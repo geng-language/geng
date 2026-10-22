@@ -9,8 +9,8 @@ module Case
   2 Basics
   3 String
 
-foldlHelp$q62 : (Task.Internal.Task x3 Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Task.Internal.Task x3 Basics.Int)
-foldlHelp$q62 =
+foldlHelp$q53 : (Task.Internal.Task x3 Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Task.Internal.Task x3 Basics.Int)
+foldlHelp$q53 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -26,38 +26,38 @@ foldlHelp$q62 =
             of
               Basics.True#0 ->
                 let
-                  $q67 =
+                  $q58 =
                     prim arr_get
                       array
                       index
-                  $q68 =
+                  $q59 =
                     acc
-                  $q71 =
+                  $q62 =
                     app
                       Task.map2
-                      \$q69, $q70 ->
+                      \$q60, $q61 ->
                         let
                           $n0 =
                             prim i32_mul
-                              $q69
+                              $q60
                               3i32
                         in
                           prim i32_add
                             $n0
-                            $q70
-                      $q68
+                            $q61
+                      $q59
                       app
                         Task.succeed
-                        $q67
-                  $q72 =
+                        $q58
+                  $q63 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q71
+                    $q62
                     array
-                    $q72
+                    $q63
                     len
               Basics.False#1 ->
                 acc
@@ -69,8 +69,8 @@ foldlHelp$q62 =
         index
         len
 
-foldlHelp$q77 : (Task.Internal.Task x2 Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Task.Internal.Task x2 Basics.Int)
-foldlHelp$q77 =
+foldlHelp$q68 : (Task.Internal.Task x2 Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Task.Internal.Task x2 Basics.Int)
+foldlHelp$q68 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -86,38 +86,38 @@ foldlHelp$q77 =
             of
               Basics.True#0 ->
                 let
-                  $q82 =
+                  $q73 =
                     prim arr_get
                       array
                       index
-                  $q83 =
+                  $q74 =
                     acc
-                  $q86 =
+                  $q77 =
                     app
                       Task.map2
-                      \$q84, $q85 ->
+                      \$q75, $q76 ->
                         let
                           $n0 =
                             prim i32_mul
-                              $q85
+                              $q76
                               2i32
                         in
                           prim i32_add
-                            $q84
+                            $q75
                             $n0
                       app
                         Task.succeed
-                        $q82
-                      $q83
-                  $q87 =
+                        $q73
+                      $q74
+                  $q78 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q86
+                    $q77
                     array
-                    $q87
+                    $q78
                     len
               Basics.False#1 ->
                 acc
@@ -258,7 +258,7 @@ run =
                         app
                           answer
                           let
-                            $q57 =
+                            $q48 =
                               app
                                 Task.concurrent
                                 array
@@ -292,7 +292,7 @@ run =
                               app
                                 String.join
                                 ","
-                              $q57
+                              $q48
                     in
                       let
                         failing =
@@ -448,40 +448,40 @@ run =
                             app
                               $n7
                               $n6
-                          $q59 =
+                          $q50 =
                             app
                               Task.succeed
                               0i32
-                          $q60 =
+                          $q51 =
                             app
                               Array.range
                               1i32
                               12i32
                           left =
                             app
-                              Case.foldlHelp$q62
-                              $q59
-                              $q60
+                              Case.foldlHelp$q53
+                              $q50
+                              $q51
                               0i32
                               prim arr_length
-                                $q60
-                          $q74 =
+                                $q51
+                          $q65 =
                             app
                               later
                               0i32
-                          $q75 =
+                          $q66 =
                             app
                               Array.range
                               1i32
                               12i32
                           right =
                             app
-                              Case.foldlHelp$q77
-                              $q74
-                              $q75
+                              Case.foldlHelp$q68
+                              $q65
+                              $q66
                               0i32
                               prim arr_length
-                                $q75
+                                $q66
                           folded =
                             app
                               Task.andThen

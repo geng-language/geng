@@ -11,21 +11,20 @@ module Case
   4 Basics
   5 Bytes
   6 Bytes.Encode
-  7 Bytes.Transient
-  8 Char
-  9 Dict
-  10 Float32
-  11 Inspect
-  12 Int64
-  13 Json.Encode
-  14 Math
-  15 Maybe
-  16 Result
-  17 Source
-  18 String
-  19 Task.Context
-  20 UInt32
-  21 UInt64
+  7 Char
+  8 Dict
+  9 Float32
+  10 Inspect
+  11 Int64
+  12 Json.Encode
+  13 Math
+  14 Maybe
+  15 Result
+  16 Source
+  17 String
+  18 Task.Context
+  19 UInt32
+  20 UInt64
 
 b32 : Basics.UInt32
 b32 =
@@ -158,7 +157,7 @@ bytes =
               $n9
             .width =
               app
-                Bytes.Encode.foldlHelp$q39
+                Bytes.Encode.foldlHelp$q28
                 0i32
                 $n9
                 0i32
@@ -326,7 +325,7 @@ bytes =
                 "Bytes decode"
                 $n30
           let
-            $n38 =
+            $n39 =
               app
                 Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
                 let
@@ -350,7 +349,7 @@ bytes =
                       Basics.False#1 ->
                         Maybe.Nothing#1
 
-            $n35 =
+            $n36 =
               app
                 Bytes.length
                 let
@@ -365,33 +364,37 @@ bytes =
                 in
                   let
                     $n33 =
-                      app
-                        Bytes.foldlHelp$q28
-                        0i32
+                      prim arr_length
                         $n32
-                        0i32
-                        prim arr_length
-                          $n32
                   in
                     let
                       $n34 =
                         app
-                          Bytes.flattenFrom
+                          Bytes.totalFrom
                           $n32
-                          prim arr_length
-                            $n32
+                          $n33
                           0i32
                           0i32
-                          prim bt_new
-                            $n33
                     in
-                      prim bt_to_bytes
-                        $n34
-            $n37 =
+                      let
+                        $n35 =
+                          app
+                            Bytes.flattenFrom
+                            $n32
+                            $n33
+                            0i32
+                            0i32
+                            prim bt_new
+                              $n34
+                            $n34
+                      in
+                        prim bt_to_bytes
+                          $n35
+            $n38 =
               let
                 $m2 =
                   prim i32_lt
-                    $n35
+                    $n36
                     0i32
               in
                 case
@@ -399,40 +402,40 @@ bytes =
                 of
                   Basics.True#0 ->
                     let
-                      $n36 =
+                      $n37 =
                         app
                           String.intDigits
-                          $n35
+                          $n36
                     in
                       prim str_append
                         "-"
-                        $n36
+                        $n37
                   Basics.False#1 ->
                     app
                       String.intDigits
                       prim i32_neg
-                        $n35
+                        $n36
 
-            $n39 =
-              prim str_append
-                " "
-                $n37
             $n40 =
               prim str_append
+                " "
                 $n38
+            $n41 =
+              prim str_append
                 $n39
+                $n40
           in
             let
-              $n41 =
+              $n42 =
                 prim str_append
                   " = "
-                  $n40
+                  $n41
             in
               prim str_append
                 "Bytes strings"
-                $n41
+                $n42
           let
-            $n42 =
+            $n43 =
               app
                 Inspect.$i$Inspect$Array$inspect$s3725294c
                 array
@@ -446,24 +449,24 @@ bytes =
                       "a"
           in
             let
-              $n43 =
+              $n44 =
                 prim str_append
                   " = "
-                  $n42
+                  $n43
             in
               prim str_append
                 "Bytes =="
-                $n43
+                $n44
           let
-            $n47 =
+            $n48 =
               app
                 Inspect.$i$Inspect$Maybe$inspect$scea7e557
                 let
-                  $n44 =
+                  $n45 =
                     Bytes.toString
                 in
                   let
-                    $n45 =
+                    $n46 =
                       app
                         Bytes.Decode.decode
                         app
@@ -474,31 +477,31 @@ bytes =
                           "abc"
                   in
                     case
-                      $n45
+                      $n46
                     of
                       (Maybe.Just#0 _) ->
                         case
-                          $n45
+                          $n46
                         of
-                          (Maybe.Just#0 $n46) ->
+                          (Maybe.Just#0 $n47) ->
                             Maybe.Just#0
                               app
-                                $n44
-                                $n46
+                                $n45
+                                $n47
 
                       Maybe.Nothing#1 ->
                         Maybe.Nothing#1
 
           in
             let
-              $n48 =
+              $n49 =
                 prim str_append
                   " = "
-                  $n47
+                  $n48
             in
               prim str_append
                 "Bytes decode bytes"
-                $n48
+                $n49
 
 chars : Array.Array String.String
 chars =
@@ -1381,8 +1384,8 @@ float32 =
               "Float32 strings"
               $n38
 
-foldlHelp$q61 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
-foldlHelp$q61 =
+foldlHelp$q52 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q52 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -1422,12 +1425,12 @@ foldlHelp$q61 =
         index
         len
 
-foldlHelp$q79 : ((String.String -> Task.Internal.Task Basics.Never {  }), Task.Internal.Task Basics.Never {  }, Array.Array String.String, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
-foldlHelp$q79 =
-  \$q80, acc, array, index, len ->
+foldlHelp$q70 : ((String.String -> Task.Internal.Task Basics.Never {  }), Task.Internal.Task Basics.Never {  }, Array.Array String.String, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
+foldlHelp$q70 =
+  \$q71, acc, array, index, len ->
     join
       $t0 =
-        \$q80, acc, array, index, len ->
+        \$q71, acc, array, index, len ->
           let
             $m0 =
               prim i32_lt
@@ -1439,44 +1442,44 @@ foldlHelp$q79 =
             of
               Basics.True#0 ->
                 let
-                  $q84 =
+                  $q75 =
                     prim arr_get
                       array
                       index
-                  $q85 =
+                  $q76 =
                     acc
-                  $q87 =
+                  $q78 =
                     app
                       Task.andThen
-                      \$q86 ->
+                      \$q77 ->
                         app
-                          $q80
-                          $q84
-                      $q85
-                  $q88 =
+                          $q71
+                          $q75
+                      $q76
+                  $q79 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q80
-                    $q87
+                    $q71
+                    $q78
                     array
-                    $q88
+                    $q79
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q80
+        $q71
         acc
         array
         index
         len
 
-foldrHelp$q66 : (Array.Array Basics.Int, Array.Array Basics.Int, Basics.Int -> Array.Array Basics.Int)
-foldrHelp$q66 =
+foldrHelp$q57 : (Array.Array Basics.Int, Array.Array Basics.Int, Basics.Int -> Array.Array Basics.Int)
+foldrHelp$q57 =
   \acc, array, index ->
     join
       $t0 =
@@ -1494,28 +1497,28 @@ foldrHelp$q66 =
                 acc
               Basics.False#1 ->
                 let
-                  $q69 =
+                  $q60 =
                     prim arr_get
                       array
                       index
-                  $q70 =
+                  $q61 =
                     acc
                   $n0 =
                     array
-                      $q69
-                  $q71 =
+                      $q60
+                  $q62 =
                     prim arr_append
-                      $q70
+                      $q61
                       $n0
-                  $q72 =
+                  $q63 =
                     prim i32_add
                       index
                       -1i32
                 in
                   jump $t0
-                    $q71
+                    $q62
                     array
-                    $q72
+                    $q63
 
     in
       jump $t0
@@ -1687,7 +1690,7 @@ arrays =
                   $n23
         $n24 =
           app
-            Case.foldlHelp$q61
+            Case.foldlHelp$q52
             0i32
             xs
             0i32
@@ -1723,12 +1726,12 @@ arrays =
           app
             Inspect.$i$Inspect$Array$inspect$s481937b7
             let
-              $q63 =
+              $q54 =
                 array
             in
               app
-                Case.foldrHelp$q66
-                $q63
+                Case.foldrHelp$q57
+                $q54
                 xs
                 let
                   $n26 =
@@ -2202,7 +2205,7 @@ arrays =
               $n94 =
                 prim tr_new
                   4i32
-              $q73 =
+              $q64 =
                 prim tr_push
                   $n94
                   1i32
@@ -2217,7 +2220,7 @@ arrays =
                   0i32
                   prim arr_length
                     $n95
-                  $q73
+                  $q64
             in
               prim tr_to_array
                 $n96
@@ -2445,7 +2448,7 @@ arrays =
               let
                 $n125 =
                   app
-                    Dict.foldl$q160
+                    Dict.foldl$q151
                     prim tr_new
                       0i32
                     $n124
@@ -2527,7 +2530,7 @@ json =
         app
           Inspect.$i$Inspect$Result$inspect$s50f20f26
           let
-            $q74 =
+            $q65 =
               app
                 Json.Decode.decodeString
                 Json.Decode.value
@@ -2540,11 +2543,11 @@ json =
                   0i32
             in
               case
-                $q74
+                $q65
               of
                 (Result.Ok#0 _) ->
                   case
-                    $q74
+                    $q65
                   of
                     (Result.Ok#0 $n6) ->
                       Result.Ok#0
@@ -2554,7 +2557,7 @@ json =
 
                 (Result.Err#1 _) ->
                   case
-                    $q74
+                    $q65
                   of
                     (Result.Err#1 $n7) ->
                       Result.Err#1
@@ -5750,15 +5753,15 @@ run =
             Case.tasks
             write
         let
-          $q76 =
+          $q67 =
             app
               Task.succeed
               record
         in
           app
-            Case.foldlHelp$q79
+            Case.foldlHelp$q70
             write
-            $q76
+            $q67
             rows
             0i32
             prim arr_length

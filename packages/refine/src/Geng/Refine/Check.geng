@@ -1848,6 +1848,7 @@ operation prims head args =
             , { module_ = "Dict", name = "count" }
             , { module_ = "Set", name = "count" }
             , { module_ = "Array.Transient", name = "length" }
+            , { module_ = "Bytes.Transient", name = "length" }
             ]
     in
     when head.fn.node is
@@ -2000,6 +2001,9 @@ primOperation op =
 
         "tr_length" ->
             Just (OMeasure "Array.Transient.length")
+
+        "bt_length" ->
+            Just (OMeasure "Bytes.Transient.length")
 
         _ ->
             Nothing
@@ -4184,6 +4188,9 @@ measureOf type_ =
 
             else if isCore "Array.Transient" "Transient" name then
                 Just "Array.Transient.length"
+
+            else if isCore "Bytes.Transient" "Transient" name then
+                Just "Bytes.Transient.length"
 
             else
                 Nothing

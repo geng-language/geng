@@ -1,0 +1,213 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+hexOf : (Bytes.Bytes -> String.String)
+hexOf =
+  \bytes ->
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        app
+          Bytes.length
+          bytes
+        715827882i32
+    of
+      Basics.True#0 ->
+        app
+          Bytes.toHexStringAt
+          record
+            .padding =
+              Basics.False#1
+          bytes
+      Basics.False#1 ->
+        "too long"
+
+
+mb : Bytes.Bytes
+mb =
+  app
+    Bytes.fromString
+    app
+      String.repeat
+      1048576i32
+      "a"
+
+show : (Maybe.Maybe Bytes.Bytes -> String.String)
+show =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 b) ->
+        app
+          String.$i$Appendable$String$append
+          "Just "
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              app
+                Bytes.length
+                b
+            " bytes"
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "flattenChecked of two megabytes"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.flattenChecked
+            array
+              Case.mb
+              Case.mb
+    record
+      .name =
+        "flattenChecked of 2047 megabytes"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.flattenChecked
+            app
+              Array.repeat
+              2047i32
+              Bytes.empty
+    record
+      .name =
+        "flattenChecked of 2048 megabytes, a sum of exactly 2^31"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.flattenChecked
+            app
+              Array.repeat
+              2048i32
+              Case.mb
+    record
+      .name =
+        "flattenChecked of 4097 megabytes, a sum that wraps to one megabyte"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.flattenChecked
+            app
+              Array.repeat
+              4097i32
+              Case.mb
+    record
+      .name =
+        "encodeChecked of a byte"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.Encode.encodeChecked
+            app
+              Bytes.Encode.sequence
+              array
+                app
+                  Bytes.Encode.bytes
+                  app
+                    Bytes.fromString
+                    "x"
+    record
+      .name =
+        "encodeChecked of 4097 megabytes"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.Encode.encodeChecked
+            app
+              Bytes.Encode.sequence
+              app
+                Array.repeat
+                4097i32
+                app
+                  Bytes.Encode.bytes
+                  Case.mb
+    record
+      .name =
+        "encodeChecked of 2048 megabytes in two sequences"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.Encode.encodeChecked
+            app
+              Bytes.Encode.sequence
+              array
+                app
+                  Bytes.Encode.sequence
+                  app
+                    Array.repeat
+                    1024i32
+                    app
+                      Bytes.Encode.bytes
+                      Case.mb
+                app
+                  Bytes.Encode.sequence
+                  app
+                    Array.repeat
+                    1024i32
+                    app
+                      Bytes.Encode.bytes
+                      Case.mb
+    record
+      .name =
+        "toHexStringChecked"
+      .value =
+        app
+          Basics.apR
+          app
+            Bytes.toHexStringChecked
+            record
+              .padding =
+                Basics.True#0
+            app
+              Bytes.fromString
+              "Hi"
+          app
+            Maybe.withDefault
+            "Nothing"
+    record
+      .name =
+        "toHexStringAt under the caller's test"
+      .value =
+        app
+          Case.hexOf
+          app
+            Bytes.fromString
+            "Hi"
+    record
+      .name =
+        "toStringLossyChecked"
+      .value =
+        app
+          Basics.apR
+          app
+            Bytes.toStringLossyChecked
+            app
+              Bytes.fromString
+              "café"
+          app
+            Maybe.withDefault
+            "Nothing"
+

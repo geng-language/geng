@@ -2058,6 +2058,10 @@ logger_geng() ->
 crashed({error, {geng_todo, Place, Message}, _Stack})
   when is_binary(Place), is_binary(Message) ->
     report([<<"Error: ">>, Place, <<"\n\n">>, Message]);
+%% A primitive past a length's limit (D863), in node's words for the `Error`
+%% the JavaScript primitive throws.
+crashed({error, {geng_limit, Message}, _Stack}) when is_binary(Message) ->
+    report([<<"Error: ">>, Message]);
 crashed(E) ->
     report([io_lib:format("~p", [E])]).
 

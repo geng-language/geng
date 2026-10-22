@@ -903,6 +903,12 @@ bytes_rows() ->
             T = geng_prim:bt_set_bytes(geng_prim:bt_new(4), 0, <<1, 2>>),
             geng_prim:bt_to_bytes(geng_prim:bt_set_bytes(T, 1, <<9, 9, 9>>))
         end),
+    %% D863: the length it was made with, whatever has been written since.
+    row("bt_length: the length bt_new was given, before and after writes", {5, 5},
+        fun() ->
+            T = geng_prim:bt_new(5),
+            {geng_prim:bt_length(T), geng_prim:bt_length(geng_prim:bt_set_u8(T, 4, 1))}
+        end),
     %% A transient is a value (D240), so holding one and writing to it twice
     %% answers two `Bytes` and not one -- which is the contract JavaScript pays
     %% a copy for and an immutable prefix gives away.

@@ -670,6 +670,11 @@ class GengHaskell(GrenJsTarget):
                 # D682: what core 7.6.0 added that the fork carries,
                 # `Bytes.toHexString` (m3-sweep.md §SW39).
                 "core-7-6-additions",
+                # D863: `Bytes.flattenChecked`, `Bytes.Encode.encodeChecked`,
+                # `Bytes.toHexStringChecked`, `Bytes.toHexStringAt` and
+                # `Bytes.toStringLossyChecked` (m4-refine.md §RF32). Stock has
+                # none of them.
+                "bytes-checked",
                 # D641: `String.Parser.keyword` ends a word at a letter or
                 # number in any script (m3-sweep.md §SW25). Stock 7.4.2 ends it
                 # at ASCII, so `let` matches the front of `letés`.

@@ -8819,7 +8819,13 @@ every milestone piece starts (a survey that is meant to find things):
       dependency's error names the package and version (D861).
       `corpus/refine/package/` holds it. Left: (b) below, and `bump`/`diff`
       do not check own goals.*
-- [ ] **`Bytes`' sizes reach unchecked writes** (`m4-refine.md` §RF27.4):
+- [x] **`Bytes`' sizes reach unchecked writes** (`m4-refine.md` §RF27.4):
+      *Done 2026-10-22 (§RF32, D863, D864): every write into a bytes
+      transient is proved within its length, the new measure
+      `Bytes.Transient.length`; a size past 2^31 − 1 ends the program naming
+      the limit, and `flattenChecked`, `encodeChecked`, `toHexStringChecked`
+      and `toStringLossyChecked` answer `Nothing`. `arr_append`'s half was
+      already a crash naming the limit natively.*
       `Bytes.flatten` sums its pieces' lengths with `+`, which wraps past
       2^31 − 1 bytes in all, and `toHexString` sizes its output as
       `count * width - (width - 2)`, which wraps past about 715 million bytes;
@@ -8829,6 +8835,12 @@ every milestone piece starts (a survey that is meant to find things):
       Needs the transient's size as a measure, and a decision on what a
       `flatten` past `Int`'s range answers. A trusted `arr_append` assumes
       the same of arrays: natively the sum of the lengths is formed in 32 bits.
+- [ ] **Growth past 2^31 − 1 has a checked form only in `Bytes`**
+      (`m4-refine.md` §RF32.4, D864): `++` on `String` and `Array`,
+      `String.repeat`, `Array.pushLast` and the rest end the program past the
+      limit, natively with a message and on node far sooner for a string, and
+      have no `Checked` form; `os`'s lossy text ends it with
+      `Bytes.toStringLossy`. Add one where a caller asks.
 - [ ] **A refined build decodes every module** (`m4-refine.md` §RF24, D834):
       a warm build of `accept/refinements-checked` takes 1.11 s against 0.44 s
       unrefined, about a third of it in the CLI between the two runs, mostly

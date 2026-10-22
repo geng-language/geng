@@ -12,10 +12,9 @@ module Case
   2 Basics
   3 Bytes.Decode
   4 Bytes.Encode
-  5 Bytes.Transient
-  6 Maybe
-  7 String
-  8 UInt8
+  5 Maybe
+  6 String
+  7 UInt8
 
 answer : ((a -> String.String), Result.Result { offset : Basics.Int, reason : String.String } a -> String.String)
 answer =
@@ -125,12 +124,12 @@ f64 =
     .size =
       8i32
 
-foldlHelp$q61 : ((String.String -> Task.Internal.Task Basics.Never {  }), Task.Internal.Task Basics.Never {  }, Array.Array String.String, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
-foldlHelp$q61 =
-  \$q62, acc, array, index, len ->
+foldlHelp$q52 : ((String.String -> Task.Internal.Task Basics.Never {  }), Task.Internal.Task Basics.Never {  }, Array.Array String.String, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
+foldlHelp$q52 =
+  \$q53, acc, array, index, len ->
     join
       $t0 =
-        \$q62, acc, array, index, len ->
+        \$q53, acc, array, index, len ->
           let
             $m0 =
               prim i32_lt
@@ -142,37 +141,37 @@ foldlHelp$q61 =
             of
               Basics.True#0 ->
                 let
-                  $q66 =
+                  $q57 =
                     prim arr_get
                       array
                       index
-                  $q67 =
+                  $q58 =
                     acc
-                  $q69 =
+                  $q60 =
                     app
                       Task.andThen
-                      \$q68 ->
+                      \$q59 ->
                         app
-                          $q62
-                          $q66
-                      $q67
-                  $q70 =
+                          $q53
+                          $q57
+                      $q58
+                  $q61 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q62
-                    $q69
+                    $q53
+                    $q60
                     array
-                    $q70
+                    $q61
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q62
+        $q53
         acc
         array
         index
@@ -392,7 +391,7 @@ hex =
               $n7
             .width =
               app
-                Bytes.Encode.foldlHelp$q39
+                Bytes.Encode.foldlHelp$q28
                 0i32
                 $n7
                 0i32
@@ -713,7 +712,7 @@ short =
               $n1
             .width =
               app
-                Bytes.Encode.foldlHelp$q39
+                Bytes.Encode.foldlHelp$q28
                 0i32
                 $n1
                 0i32
@@ -870,7 +869,7 @@ toHex =
       String.join
       " "
       let
-        $q71 =
+        $q62 =
           app
             Bytes.Decode.decode
             let
@@ -899,11 +898,11 @@ toHex =
             array
         in
           case
-            $q71
+            $q62
           of
             (Maybe.Just#0 _) ->
               case
-                $q71
+                $q62
               of
                 (Maybe.Just#0 $n3) ->
                   $n3
@@ -1679,7 +1678,7 @@ rows =
                     $n16
                   .width =
                     app
-                      Bytes.Encode.foldlHelp$q39
+                      Bytes.Encode.foldlHelp$q28
                       0i32
                       $n16
                       0i32
@@ -1963,15 +1962,15 @@ run =
         \$0 ->
           Bytes.getHostEndianness
         let
-          $q58 =
+          $q49 =
             app
               Task.succeed
               record
         in
           app
-            Case.foldlHelp$q61
+            Case.foldlHelp$q52
             write
-            $q58
+            $q49
             Case.rows
             0i32
             let

@@ -30,7 +30,9 @@ eighth and last, semver (D854–D856): every step of §RF14 is built. §RF30
 surveys a package's own goals, which nothing but an application's build
 checked (D857). Gilbert's answers are D858–D861: correctness first, so
 §RF31 has `geng make` in a package and `validate` check them, and an
-application keep checking every dependency.** D797 kept the Haskell
+application keep checking every dependency. §RF32 proves every write into
+a bytes transient (D863) and has a size past 2^31 − 1 end the program
+naming the limit, a checked form answering `Nothing` (D864).** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -3114,3 +3116,143 @@ alias `Dictionary_Of_Things` parsed. The port is reverted. Upstream's five
 inputs are kept as tests of D171 instead, each expecting `Nothing`, so
 `compiler-common`'s suite counts 475 where it counted 470, on node, the BEAM
 and native.
+
+## RF32 · `Bytes`' sizes, checked
+
+§RF27.4 registered that two sizes in `Bytes` can wrap and reach writes that
+are unchecked natively. This section measures it, records what Gilbert decided
+on 2026-10-22, and builds it.
+
+### RF32.1 · What every target did
+
+Four probes, each a corpus case built on `geng-hs`, `geng-beam`, `geng-c` and
+stock Gren. The pieces are one megabyte shared, so a probe of four gigabytes
+needs one megabyte:
+
+| probe | the sum | node | BEAM | native | stock |
+|---|---|---|---|---|---|
+| `flatten` of 2048 MB | -2^31 | `RangeError` at `new ArrayBuffer` | `binary:part` out of range | the allocation of 2^64 − 2^31 bytes fails, "out of memory" | 2147483648 |
+| `flatten` of 4097 MB | wraps to 1 MB | `RangeError` at `Uint8Array` | `binary:part` out of range | **writes past a 1 MB buffer** until it faults in the stack's guard, reported as "stack exhausted" | 4296015872 |
+| `toHexString` of 683 MB, padded | negative | `RangeError` | `binary:part` out of range | "out of memory" | did not compile (core 7.4.2 has no `toHexString`) |
+| `Encode.sequence` of 4097 MB | wraps to 1 MB | `RangeError` | `binary:part` out of range | **writes past the buffer**, as `flatten` | 4296015872 |
+
+The native nursery lives on the program thread's stack (§SW, `geng.c`), so a
+copy past a young buffer runs over the nursery and the stack before it reaches
+the guard; the "stack exhausted" message names where it faulted, not why. A
+smaller overrun would not fault at all. `Encode.sequence` was a third site
+§RF27.4 had not named. Its `arr_append` row was out of date: native
+`Array.append` and `String.append` already crash naming the limit past
+2^31 − 1 (`m3-sweep.md`, the string-append fix).
+
+### RF32.2 · What was asked, and answered
+
+Gilbert first asked for `Maybe` results and refined variants, and questioned
+`Int` as the unit of size. Two answers followed from the discussion, and the
+third is what was built:
+
+- **`Int` stays the size unit.** D2 rejected a 64-bit `Int` for JavaScript's
+  sake (`DESIGN.md` §3.1: `Int64` there is `BigInt`, 20–30× on arithmetic
+  loops, D74), and M1 kept every length an `Int` so that an index needs no
+  conversion. Gilbert accepts it on that basis; if JavaScript is dropped as a
+  platform some day, sizes may move to `Int64`. A 64-bit `Int` would cost the
+  BEAM too, past its small integers at about ±2^59, which is not measured.
+- **Running out of memory stays a crash**, in pure code as everywhere: no
+  functional language types it (GHC's `HeapOverflow` is an `IO` exception,
+  OCaml's `Out_of_memory` usually aborts, Erlang kills the process at a
+  `max_heap_size`, Rust aborts unless `try_reserve` is called), and under
+  Linux's overcommit `malloc` rarely fails at all; the OOM killer ends the
+  process later. A `Maybe` could not report it.
+- A size past 2^31 − 1 is not running out of memory: it is deterministic and
+  known before anything is allocated. `Maybe` everywhere was built first and
+  measured in the ripple: `protobuf`, `os`'s path text, `url`, the compiler's
+  Core writer and its `Git` module, about 45 call sites, nearly all of which
+  could only `withDefault` a wrong value for a case that needs two gigabytes.
+
+**D863 · Every write into a bytes transient is proved within it.**
+`Bytes.Transient` gains `length`, the primitive `bt_length` (wire code 190,
+appended) and the checker's measure `Bytes.Transient.length`, accepted by the
+front end's measure list and the checker's. `new` requires `0 <= n` and gives
+`length r == n`; `setU8` requires `0 <= i < length t`, `bt_set_bytes` that the
+piece fits, and each keeps the length. `Bytes`' and `Bytes.Encode`' loops
+test each write against the length, which the sizes they make the transient
+with always pass, and the sums are tested as subtractions, which cannot wrap.
+`refine/core` holds 457 goals proved where there were 320.
+
+**D864 · A result past 2^31 − 1 bytes ends the program, naming the limit;
+a checked form answers `Nothing`.** Gilbert's choice of the three put to him:
+the plain functions keep their types and end the program as running out of
+memory would, with `Error: Bytes: the result is longer than 2^31 - 1 bytes`
+on every backend, the words `Array.append`'s are in; beside them, after
+D147's `*Checked`, a form that answers `Nothing`; and for `toHexString`, a
+refined form the checker proves cannot reach it.
+
+| plain | checked | refined |
+|---|---|---|
+| `Bytes.flatten` | `Bytes.flattenChecked` | — (a sum over an array cannot be stated) |
+| `Bytes.Encode.encode` | `Bytes.Encode.encodeChecked` | — |
+| `Bytes.toHexString` | `Bytes.toHexStringChecked` | `Bytes.toHexStringAt`, `Bytes.length bytes <= 715827882` |
+| `Bytes.toStringLossy` | `Bytes.toStringLossyChecked` | — |
+| `Protobuf.Encode.encode` | `Protobuf.Encode.encodeChecked` | — |
+
+The crash is the primitive's: `bt_new` given a length below 0, which stands
+for one past the limit, throws on JavaScript, raises `geng_limit` on the BEAM,
+which the runtime reports in node's words, and calls `geng_crash` natively.
+`Bytes` and `Bytes.Encode` declare `bt_new` a second time without the
+requirement for it; the checked and refined forms call `Bytes.Transient.new`,
+whose requirement the checker proves. `Geng.Core.Wire.write`, which answers a
+`Result` already, uses the checked forms, so the compiler reports a module
+whose Core is too long rather than ending. A sequence whose width would pass
+the limit holds -1, which `encode` and `encodeChecked` find.
+
+### RF32.3 · What holds it, and what it costs
+
+`accept/bytes-size-limit-checked` holds the checked forms at a sum of exactly
+2^31, at one wrapped to a megabyte, and across nested sequences, and
+`toHexStringAt` under a caller's test; `accept/bytes-size-limit-crash` holds
+the message and status 1 after a written line. Both pass on all eleven Geng
+targets; stock lacks the checked forms (`bytes-checked`) and skips them. A
+call of `toHexStringAt` with no test is refused at build, as the case's first
+draft was.
+
+Warm, the median of seven runs, `--optimize`, built against `core` before and
+after:
+
+| row | node before | after | native before | after |
+|---|---|---|---|---|
+| encode u8 ×1M | 86.5 ms | 89.4 (1.03×) | 31.4 | 30.3 (0.96×) |
+| encode u32 LE ×250k | 12.7 | 14.4 (1.13×) | 9.1 | 7.5 (0.82×) |
+| encode f64 BE ×125k | 11.2 | 11.8 (1.05×) | 5.2 | 3.7 (0.71×) |
+| encode bytes ×1000 | 0.46 | 0.52 (1.13×) | 0.12 | 0.12 |
+| flatten 1000 chunks | 0.38 | 0.32 (0.84×) | 0.06 | 0.06 |
+| toHexString 1 MB | 5.7 | 6.2 (1.09×) | 1.8 | 1.6 (0.89×) |
+
+`flatten` and `toHexString` read the length once and carry it as a refined
+argument, `size == Bytes.Transient.length transient`; a first build that
+read it at every write cost 1.79× and 1.40× on node. `Bytes.Encode`'s
+writer reads it once an encoder, since its sequence threads the transient
+through `Array.foldl`'s record, where the checker does not follow a length.
+
+Of the fifteen gates, ten passed on the first run. Five moved for reasons this
+work explains, and passed once those were recorded:
+
+- refine: `refine/core`'s recording predated the refined `size` argument, and
+  gains its goals, every one proved.
+- core-golden: 69 cases move by the specializer's fresh names, which count
+  core's new bindings, and the Bytes cases by the new writers. fmt checks the
+  same recordings over formatted sources, and beam's link check follows them.
+- wire: `malformed/no-such-prim` named code 190, which is `bt_length` now, and
+  names 191.
+
+The oracle asks 9,076 questions, and Z3 agrees on all. fmt-fuzz was not run,
+since the syntax is unchanged.
+
+### RF32.4 · What this does not do
+
+- **Every other growth past 2^31 − 1 still ends the program**, as it did:
+  `++` on `String` and `Array`, `String.repeat`, `Array.pushLast` and the
+  rest, natively with a message, on node far sooner for a string (536,870,888
+  UTF-16 units). They have no checked forms.
+- **`os`'s text** of a path, an argument or a variable is
+  `Bytes.toStringLossy`'s, and ends the program past the limit with it.
+- **A `Bytes` built natively by other primitives** is not refined:
+  `str_to_utf8` and the externs answer what they answer.

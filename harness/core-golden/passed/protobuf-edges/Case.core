@@ -10,12 +10,11 @@ module Case
   3 Array.Transient
   4 Bytes
   5 Bytes.Encode
-  6 Bytes.Transient
-  7 Dict
-  8 Inspect
-  9 Maybe
-  10 Result
-  11 String
+  6 Dict
+  7 Inspect
+  8 Maybe
+  9 Result
+  10 String
 
 accepted : (Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } a -> String.String)
 accepted =
@@ -133,8 +132,8 @@ encodeEdit =
               Bytes.toArray
               $n1
 
-foldlHelp$q61 : (Edges.Every, Array.Array Basics.Int, Basics.Int, Basics.Int -> Edges.Every)
-foldlHelp$q61 =
+foldlHelp$q52 : (Edges.Every, Array.Array Basics.Int, Basics.Int, Basics.Int -> Edges.Every)
+foldlHelp$q52 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -150,13 +149,13 @@ foldlHelp$q61 =
             of
               Basics.True#0 ->
                 let
-                  $q65 =
+                  $q56 =
                     prim arr_get
                       array
                       index
-                  $q66 =
+                  $q57 =
                     acc
-                  $q68 =
+                  $q59 =
                     let
                       $m0 =
                         Edges.defaultEvery
@@ -170,17 +169,17 @@ foldlHelp$q61 =
                               $n0
                               .next =
                                 Maybe.Just#0
-                                  $q66
+                                  $q57
 
-                  $q69 =
+                  $q60 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q68
+                    $q59
                     array
-                    $q69
+                    $q60
                     len
               Basics.False#1 ->
                 acc
@@ -226,7 +225,7 @@ fromInts =
               $n3
             .width =
               app
-                Bytes.Encode.foldlHelp$q39
+                Bytes.Encode.foldlHelp$q28
                 0i32
                 $n3
                 0i32
@@ -552,19 +551,19 @@ nested : (Basics.Int -> Edges.Every)
 nested =
   \depth ->
     let
-      $q59 =
+      $q50 =
         app
           Array.range
           1i32
           depth
     in
       app
-        Case.foldlHelp$q61
+        Case.foldlHelp$q52
         Edges.defaultEvery
-        $q59
+        $q50
         0i32
         prim arr_length
-          $q59
+          $q50
 
 read : (Protobuf.Decode.Decoder a, Array.Array Basics.Int -> Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } a)
 read =
@@ -4105,7 +4104,7 @@ results =
               100i32
           $n292 =
             app
-              Case.foldlHelp$q61
+              Case.foldlHelp$q52
               Edges.defaultEvery
               $n290
               0i32
@@ -4126,7 +4125,7 @@ results =
                       100i32
                 in
                   app
-                    Case.foldlHelp$q61
+                    Case.foldlHelp$q52
                     Edges.defaultEvery
                     $n291
                     0i32

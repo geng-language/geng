@@ -1,0 +1,26 @@
+module Main exposing (main)
+
+{-| `Bytes.flatten` of 4097 pieces of a megabyte, whose sum wrapped to one
+megabyte before D863 (`docs/m4-refine.md` §RF32): natively the copy wrote
+past the buffer until it faulted, and the fault was reported as the stack
+exhausted. The sum now stops at the largest `Int`, and the primitive that makes
+the buffer ends the program with the same message on every backend, as running
+out of memory would. What was written before it is kept.
+
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Task exposing (Task)
+
+
+mb : Bytes
+mb =
+    Bytes.fromString (String.repeat 1048576 "a")
+
+
+main : Task Never {}
+main =
+    Console.write "before the flatten\n"
+        |> Task.map (\_ -> Bytes.length (Bytes.flatten (Array.repeat 4097 mb)))
+        |> Task.andThen (\n -> Console.write (String.fromInt n ++ "\n"))

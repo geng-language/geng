@@ -35,12 +35,12 @@ double$sdf565205 =
       n
       n
 
-foldlHelp$q224 : ({ add : (a, a -> a), fromInt : (Basics.Int -> a), mul : (a, a -> a), negate : (a -> a), pow : (a, a -> a), sub : (a, a -> a) }, a, Array.Array a, Basics.Int, Basics.Int -> a)
-foldlHelp$q224 =
-  \$q225, acc, array, index, len ->
+foldlHelp$q215 : ({ add : (a, a -> a), fromInt : (Basics.Int -> a), mul : (a, a -> a), negate : (a -> a), pow : (a, a -> a), sub : (a, a -> a) }, a, Array.Array a, Basics.Int, Basics.Int -> a)
+foldlHelp$q215 =
+  \$q216, acc, array, index, len ->
     join
       $t0 =
-        \$q225, acc, array, index, len ->
+        \$q216, acc, array, index, len ->
           let
             $m0 =
               prim i32_lt
@@ -52,46 +52,97 @@ foldlHelp$q224 =
             of
               Basics.True#0 ->
                 let
-                  $q228 =
+                  $q219 =
                     prim arr_get
                       array
                       index
-                  $q229 =
+                  $q220 =
                     acc
-                  $q230 =
+                  $q221 =
                     app
                       access .add
-                        $q225
-                      $q229
+                        $q216
+                      $q220
                       app
                         witapp
                           Helper.double
-                          $q225
-                        $q228
+                          $q216
+                        $q219
+                  $q222 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q216
+                    $q221
+                    array
+                    $q222
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q216
+        acc
+        array
+        index
+        len
+
+foldlHelp$q227 : (Basics.Float, Array.Array Basics.Float, Basics.Int, Basics.Int -> Basics.Float)
+foldlHelp$q227 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q230 =
+                    prim arr_get
+                      array
+                      index
                   $q231 =
+                    acc
+                  $n0 =
+                    prim f64_add
+                      $q230
+                      $q230
+                  $q232 =
+                    prim f64_add
+                      $q231
+                      $n0
+                  $q233 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q225
-                    $q230
+                    $q232
                     array
-                    $q231
+                    $q233
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q225
         acc
         array
         index
         len
 
-foldlHelp$q236 : (Basics.Float, Array.Array Basics.Float, Basics.Int, Basics.Int -> Basics.Float)
-foldlHelp$q236 =
+foldlHelp$q238 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q238 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -107,80 +158,29 @@ foldlHelp$q236 =
             of
               Basics.True#0 ->
                 let
-                  $q239 =
-                    prim arr_get
-                      array
-                      index
-                  $q240 =
-                    acc
-                  $n0 =
-                    prim f64_add
-                      $q239
-                      $q239
                   $q241 =
-                    prim f64_add
-                      $q240
-                      $n0
-                  $q242 =
-                    prim i32_add
-                      index
-                      1i32
-                in
-                  jump $t0
-                    $q241
-                    array
-                    $q242
-                    len
-              Basics.False#1 ->
-                acc
-
-    in
-      jump $t0
-        acc
-        array
-        index
-        len
-
-foldlHelp$q247 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
-foldlHelp$q247 =
-  \acc, array, index, len ->
-    join
-      $t0 =
-        \acc, array, index, len ->
-          let
-            $m0 =
-              prim i32_lt
-                index
-                len
-          in
-            case
-              $m0
-            of
-              Basics.True#0 ->
-                let
-                  $q250 =
                     prim arr_get
                       array
                       index
-                  $q251 =
+                  $q242 =
                     acc
                   $n0 =
                     prim i32_add
-                      $q250
-                      $q250
-                  $q252 =
+                      $q241
+                      $q241
+                  $q243 =
                     prim i32_add
-                      $q251
+                      $q242
                       $n0
-                  $q253 =
+                  $q244 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q252
+                    $q243
                     array
-                    $q253
+                    $q244
                     len
               Basics.False#1 ->
                 acc
@@ -221,7 +221,7 @@ sum =
   \wit $w2 ->
     \items, start ->
       app
-        Helper.foldlHelp$q224
+        Helper.foldlHelp$q215
         $w2
         start
         items
@@ -233,7 +233,7 @@ sum$sb319dc81 : (Array.Array Basics.Float, Basics.Float -> Basics.Float)
 sum$sb319dc81 =
   \items, start ->
     app
-      Helper.foldlHelp$q236
+      Helper.foldlHelp$q227
       start
       items
       0i32
@@ -244,7 +244,7 @@ sum$sf8817015 : (Array.Array Basics.Int, Basics.Int -> Basics.Int)
 sum$sf8817015 =
   \items, start ->
     app
-      Helper.foldlHelp$q247
+      Helper.foldlHelp$q238
       start
       items
       0i32

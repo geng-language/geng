@@ -246,6 +246,25 @@ from 0 while `i < Array.length a` does. Elsewhere, `Array.get` and
 `Bytes.get` answer `Nothing` outside the array. `Array.getAt` does not count
 a negative index from the end, as `Array.get` does.
 
+`Bytes.toHexStringAt` is `toHexString` for bytes the checker knows are at
+most 715,827,882 long, so that its `String` is within the largest `Int`
+([`m4-refine.md` §RF32]):
+
+```gren
+hexOf : Bytes -> String
+hexOf bytes =
+    if Bytes.length bytes <= 715827882 then
+        Bytes.toHexStringAt { padding = False } bytes
+
+    else
+        "too long"
+```
+
+Without the test, the call is refused when the program is built. The plain
+`toHexString`, like `Bytes.flatten` and `Bytes.Encode.encode`, ends the
+program with a message naming the limit past 2^31 − 1 bytes, as running out of
+memory would, and each has a `Checked` form that answers `Nothing` instead.
+
 Other functions in `Array` say what they answer, so a read after them is
 proved from that:
 
@@ -519,4 +538,5 @@ has used the first design.
 [`m4-refine.md` §RF26]: ../m4-refine.md#rf26--step-6-built-the-errors
 [`m4-refine.md` §RF27]: ../m4-refine.md#rf27--step-7s-first-piece-cores-primitives
 [`m4-refine.md` §RF28]: ../m4-refine.md#rf28--step-7s-second-piece-cores-api
+[`m4-refine.md` §RF32]: ../m4-refine.md#rf32--bytes-sizes-checked
 [`m4-refine.md` §RF30]: ../m4-refine.md#rf30--survey-a-packages-own-goals

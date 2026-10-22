@@ -98,7 +98,7 @@
 %% list as an `Array`, for the runtime and the externs (D717).
 -export([arr_to_list/1, arr_from_list/1]).
 -export([bytes_length/1, bytes_get_u8/2, bytes_slice/3, bytes_eq/2,
-         bt_new/1, bt_set_u8/3, bt_set_bytes/3, bt_to_bytes/1]).
+         bt_new/1, bt_set_u8/3, bt_set_bytes/3, bt_to_bytes/1, bt_length/1]).
 
 %% TransientOp, all 7.
 -export([tr_new/1, tr_from_array/1, tr_push/2, tr_set/3, tr_get/2,
@@ -1584,11 +1584,18 @@ bytes_eq(A, B) -> A =:= B.
 %% precondition violation and raises here rather than answering a `Bytes` of
 %% the wrong length.
 
+%% A size below 0 stands for one past 2^31 - 1, which ends the program naming
+%% the limit (D863, geng-lang m4-refine.md §RF32).
+bt_new(Size) when Size < 0 -> erlang:error({geng_limit, <<"Bytes: the result is longer than 2^31 - 1 bytes">>});
 bt_new(Size) -> {geng_bt, Size, <<>>}.
 
 bt_set_u8({geng_bt, Size, Filled}, I, V) -> {geng_bt, Size, poke(Filled, I, <<V>>)}.
 
 bt_set_bytes({geng_bt, Size, Filled}, I, B) -> {geng_bt, Size, poke(Filled, I, B)}.
+
+%% D863: the length `bt_new` was given, the checker's measure
+%% `Bytes.Transient.length` (geng-lang m4-refine.md §RF32).
+bt_length({geng_bt, Size, _}) -> Size.
 
 bt_to_bytes({geng_bt, Size, Filled}) when erlang:byte_size(Filled) =:= Size ->
     Filled;

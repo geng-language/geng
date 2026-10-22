@@ -1,0 +1,54 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+
+main task
+
+
+mb : Bytes.Bytes
+mb =
+  app
+    Bytes.fromString
+    app
+      String.repeat
+      1048576i32
+      "a"
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Basics.apR
+    app
+      Basics.apR
+      app
+        Console.write
+        "before the flatten
+"
+      app
+        Task.map
+        \$0 ->
+          app
+            Bytes.length
+            app
+              Bytes.flatten
+              app
+                Array.repeat
+                4097i32
+                Main.mb
+    app
+      Task.andThen
+      \n ->
+        app
+          Console.write
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              n
+            "
+"
+

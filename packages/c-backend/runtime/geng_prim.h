@@ -626,7 +626,9 @@ static inline int8_t geng_prim_bytes_get_u8(void *b, int32_t i) { return (int8_t
 static inline void *geng_prim_bytes_slice(void *b, int32_t from, int32_t to) { return geng_bytes_view(b, from, to); }
 static inline int32_t geng_prim_bytes_eq(void *a, void *b) { return GENG_BOOL(geng_string_equal(a, b)); }
 
+/* A size below 0 stands for one past 2^31 - 1 (D863, m4-refine.md §RF32). */
 static inline void *geng_prim_bt_new(int32_t size) {
+    if (size < 0) geng_crash("Error: Bytes: the result is longer than 2^31 - 1 bytes");
     geng_bytes *it = geng_bytes_new(size);
     memset(it->data, 0, (size_t) size);
     return it;
@@ -644,6 +646,10 @@ static inline void *geng_prim_bt_set_bytes(void *t, int32_t i, void *b) {
 }
 
 static inline void *geng_prim_bt_to_bytes(void *t) { return t; }
+
+/* D863: the length `bt_new` was given, the checker's measure
+ * `Bytes.Transient.length` (geng-lang m4-refine.md §RF32). */
+static inline int32_t geng_prim_bt_length(void *t) { return ((geng_bytes *) t)->length; }
 
 /* ---- ArrOp (D236) ---------------------------------------------------------- *
  *

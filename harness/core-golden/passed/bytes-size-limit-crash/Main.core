@@ -1,0 +1,107 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+  1 Bytes
+  2 String
+
+main task
+
+
+mb : Bytes.Bytes
+mb =
+  app
+    Bytes.fromString
+    app
+      String.repeatHelp
+      1048576i32
+      "a"
+      ""
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Task.andThen
+    \n ->
+      app
+        Console.write
+        let
+          $n1 =
+            let
+              $m0 =
+                prim i32_lt
+                  n
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n0 =
+                      app
+                        String.intDigits
+                        n
+                  in
+                    prim str_append
+                      "-"
+                      $n0
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      n
+
+        in
+          prim str_append
+            $n1
+            "
+"
+    app
+      Task.map
+      \$0 ->
+        app
+          Bytes.length
+          let
+            $n2 =
+              app
+                Array.repeat
+                4097i32
+                Main.mb
+          in
+            let
+              $n3 =
+                prim arr_length
+                  $n2
+            in
+              let
+                $n4 =
+                  app
+                    Bytes.totalFrom
+                    $n2
+                    $n3
+                    0i32
+                    0i32
+              in
+                let
+                  $n5 =
+                    app
+                      Bytes.flattenFrom
+                      $n2
+                      $n3
+                      0i32
+                      0i32
+                      prim bt_new
+                        $n4
+                      $n4
+                in
+                  prim bt_to_bytes
+                    $n5
+      app
+        Console.write
+        "before the flatten
+"
+

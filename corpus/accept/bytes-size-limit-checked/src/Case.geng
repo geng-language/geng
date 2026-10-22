@@ -1,0 +1,58 @@
+module Case exposing (results)
+
+{-| What D863 found (`docs/m4-refine.md` §RF32): `Bytes.flatten` summed its
+pieces' lengths with `+`, so 2048 pieces of a megabyte made a total of -2^31,
+and 4097 of them wrapped all the way round to one megabyte. Natively the first
+was an allocation that failed and the second a buffer of a megabyte written
+four gigabytes into. `Bytes.Encode.sequence` summed its widths the same way.
+
+The sums now stop at the largest `Int`, and the checked forms answer `Nothing`
+before anything is allocated. The pieces are one megabyte shared, so the case
+needs a megabyte of memory, not four gigabytes.
+
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Encode as Encode
+
+
+mb : Bytes
+mb =
+    Bytes.fromString (String.repeat 1048576 "a")
+
+
+show : Maybe Bytes -> String
+show m =
+    when m is
+        Just b ->
+            "Just " ++ String.fromInt (Bytes.length b) ++ " bytes"
+
+        Nothing ->
+            "Nothing"
+
+
+{-| `toHexStringAt` where the checker proves the length from the test: without
+it, the call is refused when the program is built.
+-}
+hexOf : Bytes -> String
+hexOf bytes =
+    if Bytes.length bytes <= 715827882 then
+        Bytes.toHexStringAt { padding = False } bytes
+
+    else
+        "too long"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "flattenChecked of two megabytes", value = show (Bytes.flattenChecked [ mb, mb ]) }
+    , { name = "flattenChecked of 2047 megabytes", value = show (Bytes.flattenChecked (Array.repeat 2047 Bytes.empty)) }
+    , { name = "flattenChecked of 2048 megabytes, a sum of exactly 2^31", value = show (Bytes.flattenChecked (Array.repeat 2048 mb)) }
+    , { name = "flattenChecked of 4097 megabytes, a sum that wraps to one megabyte", value = show (Bytes.flattenChecked (Array.repeat 4097 mb)) }
+    , { name = "encodeChecked of a byte", value = show (Encode.encodeChecked (Encode.sequence [ Encode.bytes (Bytes.fromString "x") ])) }
+    , { name = "encodeChecked of 4097 megabytes", value = show (Encode.encodeChecked (Encode.sequence (Array.repeat 4097 (Encode.bytes mb)))) }
+    , { name = "encodeChecked of 2048 megabytes in two sequences", value = show (Encode.encodeChecked (Encode.sequence [ Encode.sequence (Array.repeat 1024 (Encode.bytes mb)), Encode.sequence (Array.repeat 1024 (Encode.bytes mb)) ])) }
+    , { name = "toHexStringChecked", value = Bytes.toHexStringChecked { padding = True } (Bytes.fromString "Hi") |> Maybe.withDefault "Nothing" }
+    , { name = "toHexStringAt under the caller's test", value = hexOf (Bytes.fromString "Hi") }
+    , { name = "toStringLossyChecked", value = Bytes.toStringLossyChecked (Bytes.fromString "café") |> Maybe.withDefault "Nothing" }
+    ]

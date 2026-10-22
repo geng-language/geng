@@ -399,6 +399,19 @@ withHeader kind body =
         ]
 
 
+{-| `withHeader`, or `Nothing` past 2^31 − 1 bytes (D863). -}
+withHeaderChecked : Int -> Bytes -> Maybe Bytes
+withHeaderChecked kind body =
+    E.encodeChecked
+        (E.sequence
+            [ E.bytes (Bytes.fromString "GENGCORE")
+            , E.unsignedInt8 (UInt8.fromInt 7)
+            , E.unsignedInt8 (UInt8.fromInt kind)
+            , E.bytes body
+            ]
+        )
+
+
 -- READING: THE WALK
 --
 -- One function per message, in the schema's order, each returning what it read
@@ -1868,7 +1881,12 @@ reported rather than guessed at.
 write : Core.Module -> Result String Bytes
 write m =
     toWire m
-        |> Result.map (\wire -> withHeader 0 (Protobuf.Encode.encode V7.encodeModule wire))
+        |> Result.andThen
+            (\wire ->
+                Protobuf.Encode.encodeChecked V7.encodeModule wire
+                    |> Maybe.andThen (withHeaderChecked 0)
+                    |> Result.fromMaybe "the module's Core is longer than 2^31 - 1 bytes, which no Bytes can be (m4-refine.md D863)"
+            )
 
 
 {-| A program (D378). It has no table, so nothing can be missing from one. -}

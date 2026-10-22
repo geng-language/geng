@@ -7,6 +7,7 @@ module Protobuf.Encode exposing
     , dict
     , double
     , encode
+    , encodeChecked
     , enum
     , field
     , fixed32
@@ -38,7 +39,7 @@ left out when it holds its default. For a schema without maps that is what
 every conforming writer produces, which is why the bytes of C10's profile are
 an ordinary proto3 writer's bytes.
 
-@docs Encoder, encode
+@docs Encoder, encode, encodeChecked
 
 
 ## Values
@@ -86,6 +87,16 @@ prefix in front, which is what a file or a network frame holds.
 encode : Encoder a -> a -> Bytes
 encode (Encoder encoder) value =
     E.encode (encoder.write value).encoder
+
+
+{-| [`encode`](#encode), or `Nothing` where the bytes would be longer than
+2^31 − 1, which no `Bytes` can be and where `encode` ends the program
+(`Bytes.Encode.encodeChecked`, geng-lang `m4-refine.md` §RF32, D863). A nested
+message's length is past it then too, so no wrapped length is ever written.
+-}
+encodeChecked : Encoder a -> a -> Maybe Bytes
+encodeChecked (Encoder encoder) value =
+    E.encodeChecked (encoder.write value).encoder
 
 
 -- VALUES

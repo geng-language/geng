@@ -10,8 +10,8 @@ module Case
   3 Random
   4 String
 
-foldlHelp$q61 : ({ out : Array.Array String.String, seed : Random.Seed }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { out : Array.Array String.String, seed : Random.Seed })
-foldlHelp$q61 =
+foldlHelp$q52 : ({ out : Array.Array String.String, seed : Random.Seed }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { out : Array.Array String.String, seed : Random.Seed })
+foldlHelp$q52 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -27,11 +27,11 @@ foldlHelp$q61 =
             of
               Basics.True#0 ->
                 let
-                  $q65 =
+                  $q56 =
                     prim arr_get
                       array
                       index
-                  $q66 =
+                  $q57 =
                     acc
                   $n0 =
                     app
@@ -40,8 +40,8 @@ foldlHelp$q61 =
                       1.0f64
                   $n1 =
                     access .seed
-                      $q66
-                  $q67 =
+                      $q57
+                  $q58 =
                     case
                       $n0
                     of
@@ -50,13 +50,13 @@ foldlHelp$q61 =
                           $n2
                           $n1
 
-                  $q68 =
+                  $q59 =
                     record
                       .out =
                         let
                           $n3 =
                             access .out
-                              $q66
+                              $q57
                         in
                           let
                             $n4 =
@@ -64,23 +64,23 @@ foldlHelp$q61 =
                                 app
                                   String.fromFloat
                                   access .value
-                                    $q67
+                                    $q58
                           in
                             prim arr_append
                               $n3
                               $n4
                       .seed =
                         access .seed
-                          $q67
-                  $q69 =
+                          $q58
+                  $q60 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q68
+                    $q59
                     array
-                    $q69
+                    $q60
                     len
               Basics.False#1 ->
                 acc
@@ -96,25 +96,25 @@ floats : (Random.Seed -> String.String)
 floats =
   \seed0 ->
     let
-      $q58 =
+      $q49 =
         record
           .out =
             array
           .seed =
             seed0
-      $q59 =
+      $q50 =
         array
           1i32
           2i32
           3i32
       $n0 =
         app
-          Case.foldlHelp$q61
-          $q58
-          $q59
+          Case.foldlHelp$q52
+          $q49
+          $q50
           0i32
           prim arr_length
-            $q59
+            $q50
       $n1 =
         access .out
           $n0
@@ -124,12 +124,12 @@ floats =
         " "
         $n1
 
-foldlHelp$q74 : (Random.Generator Basics.Int, { out : Array.Array String.String, seed : Random.Seed }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { out : Array.Array String.String, seed : Random.Seed })
-foldlHelp$q74 =
-  \$q75, acc, array, index, len ->
+foldlHelp$q65 : (Random.Generator Basics.Int, { out : Array.Array String.String, seed : Random.Seed }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { out : Array.Array String.String, seed : Random.Seed })
+foldlHelp$q65 =
+  \$q66, acc, array, index, len ->
     join
       $t0 =
-        \$q75, acc, array, index, len ->
+        \$q66, acc, array, index, len ->
           let
             $m1 =
               prim i32_lt
@@ -141,31 +141,31 @@ foldlHelp$q74 =
             of
               Basics.True#0 ->
                 let
-                  $q79 =
+                  $q70 =
                     prim arr_get
                       array
                       index
-                  $q80 =
+                  $q71 =
                     acc
                   $n0 =
                     access .seed
-                      $q80
-                  $q81 =
+                      $q71
+                  $q72 =
                     case
-                      $q75
+                      $q66
                     of
                       (Random.Generator#0 $n1) ->
                         app
                           $n1
                           $n0
 
-                  $q82 =
+                  $q73 =
                     record
                       .out =
                         let
                           $n4 =
                             access .out
-                              $q80
+                              $q71
                         in
                           let
                             $n5 =
@@ -173,7 +173,7 @@ foldlHelp$q74 =
                                 let
                                   $n2 =
                                     access .value
-                                      $q81
+                                      $q72
                                 in
                                   let
                                     $m0 =
@@ -206,24 +206,24 @@ foldlHelp$q74 =
                               $n5
                       .seed =
                         access .seed
-                          $q81
-                  $q83 =
+                          $q72
+                  $q74 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q75
-                    $q82
+                    $q66
+                    $q73
                     array
-                    $q83
+                    $q74
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q75
+        $q66
         acc
         array
         index
@@ -233,13 +233,13 @@ ints : (Random.Generator Basics.Int, Random.Seed -> String.String)
 ints =
   \generator, seed0 ->
     let
-      $q71 =
+      $q62 =
         record
           .out =
             array
           .seed =
             seed0
-      $q72 =
+      $q63 =
         array
           1i32
           2i32
@@ -251,13 +251,13 @@ ints =
           8i32
       $n0 =
         app
-          Case.foldlHelp$q74
+          Case.foldlHelp$q65
           generator
-          $q71
-          $q72
+          $q62
+          $q63
           0i32
           prim arr_length
-            $q72
+            $q63
       $n1 =
         access .out
           $n0
