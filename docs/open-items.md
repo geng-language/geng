@@ -8840,6 +8840,14 @@ every milestone piece starts (a survey that is meant to find things):
       each way is asked knowing what both versions promise the callback's
       arguments; `corpus/refine/semver`'s `bounded` is a PATCH and
       `stretch` a MINOR, both MAJOR before.*
+- [ ] **Refined type aliases** (`m4-refine.md` §RF34, D816, D866):
+      *surveyed 2026-10-22.* `type alias Nat = (n : Int where 0 <= n)`
+      parses and formats today; only `canonicalizeAlias` refuses it.
+      Expanded at the signature position it is used in, it needs nothing of
+      the checker; its predicate must go in the defining module's interface
+      so that D99 recompiles its users. An alias refines its own value only,
+      21 of `core`'s 132 refined places; the index shape (20) needs value
+      parameters. Four questions (§RF34.5) wait on Gilbert.
 - [ ] **An exposed operator is compared by its type only** (`m4-refine.md`
       §RF29.3, §RF33.2): a `Binop` in the docs carries no names. It cannot
       arise today: only `core` declares an operator, and none of its

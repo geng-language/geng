@@ -34,7 +34,8 @@ application keep checking every dependency. §RF32 proves every write into
 a bytes transient (D863) and has a size past 2^31 − 1 end the program
 naming the limit, a checked form answering `Nothing` (D864). §RF33
 compares a callback's result knowing its arguments' facts (D865), and finds
-that an operator's refinement cannot arise.** D797 kept the Haskell
+that an operator's refinement cannot arise. §RF34 surveys refined type
+aliases (D866).** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -3356,3 +3357,136 @@ work, and passes alone. fmt-fuzz was not run, the syntax being unchanged.
   parentheses on lines of their own**, `(` and `)` alone around the
   callback's arrows, by D854's printer; the same probe shows it.
 - **An operator** (§RF33.2), registered.
+
+## RF34 · Survey: refined type aliases
+
+Taken 2026-10-22, the third of Gilbert's four items before the native
+application. D816 left refined type aliases until the native application
+showed whether they are wanted; Gilbert has put them before it, so this
+survey measures what there is to go on now and what building them takes.
+Nothing is built. **The form parses and formats today, and only
+canonicalization refuses it. Expanded where it is used, a refined alias
+needs no change to the checker, but its predicate has to be in the
+interface of the module that defines it, which no refinement is today. A
+predicate reading only its own value covers 21 of `core`'s 132 refined
+places, 16 of them `0 <= n`. The 111 others read another argument, which
+an alias whose parameters are types cannot name.**
+
+### RF34.1 · What the code does now
+
+- **Both parsers read it.** `type alias Nat = (n : Int where 0 <= n)` is
+  D814's form as an alias's body. The parser builds `Src.TNamed` for it as
+  it does in a signature, and `geng fmt --check` passes the probe as
+  written.
+- **Canonicalization refuses it.** `canonicalizeAlias` canonicalizes the
+  body as `Error.InAlias`, which answers `MISPLACED REFINEMENT`, "it is in a
+  type alias", citing D816. That is the only thing standing in the way of
+  the form.
+- **The checker reads refinements by path from Core's signature table**
+  (D824), each one a name, a path and a predicate, whatever wrote it. A
+  signature's names come from `toSignature`'s walk of the arrows
+  (`spine`, `position`), where each position's type is canonical and an
+  alias is still a `Can.TAlias` with its body. So a refined alias expanded
+  at the position where it is used, its name given the position's, is a
+  `Can.Refinement` like any other, and `Geng.Refine.Check`, the errors and
+  semver over Core read it unchanged.
+- **A refinement is not in the interface** (§RF3, D828), and
+  `Can.Expr` has no `Binary` instance. Signatures do not need one: each
+  module's own Core carries its own, and the checker reads every module's
+  Core on every build (D834). An alias is different. A module that uses
+  another module's `Nat` canonicalizes `Nat`'s predicate into *its own*
+  signature table, from `Nat`'s `Can.Alias` in the interface. If the
+  interface did not carry the predicate, the user's Core would be built
+  without it. If it carried it but D99 did not see it change, a tightened
+  `Nat` would leave its users' Core stale, since D99 recompiles a module
+  only when an import's interface changed. So the predicate goes in the
+  interface, and a changed predicate is a changed interface.
+
+### RF34.2 · What there is to refine
+
+Every package in the repository and the vendored ports: **405 type
+aliases, 362 of them records, none an `Int` and none a function type**, and
+none of the compiler's own 86 in its Geng source either.
+The rest are names for another type (`Value = Json.Value.Value`, `Parser =
+A.Parser {} Problem a`). No existing alias would become refined.
+
+The refined places, every `(name : T where p)`, are in `core`: 132 there,
+14 in `gren-format-lib`'s formatter tests, none elsewhere, since nothing
+else has refinements yet. By what `core`'s predicates read:
+
+| shape | places |
+|---|---|
+| its own value only: `0 <= ·` 16, `0 < ·` 2, `-1 <= ·`, a `Bytes` length bound, an empty transient | 21 |
+| an index into another argument, `0 <= · && · < Array.length a` and its `Bytes` and transient forms | 20 |
+| a bound by another argument, `0 <= · && · <= n`, `· <= n` | 15 |
+| an equality with another argument or its measure, a length equal to another's, to it plus one, or to a sum | 55 |
+| the rest, 18 shapes, mostly a bound by another argument's measure or offset, `0 <= · && · + 4 <= Bytes.length b` | 21 |
+
+An alias whose parameters are types names a predicate over its own value,
+so 21 of the 132 places, and `Nat` would be most of them. The index
+shape, 20 places, needs the container as a parameter, `Index a` meaning
+`0 <= · && · < Array.length a` for an argument `a` of the same signature:
+a type that takes a value, which Gren's aliases do not, and which would
+change the type parser and the kind of every alias. Liquid Haskell has
+both: `{-@ type Nat = {v:Int | 0 <= v} @-}`, and value parameters
+written in capitals, `{-@ type Btwn Lo Hi = {v:Int | Lo <= v && v < Hi} @-}`.
+
+### RF34.3 · What D814's form makes of an alias
+
+- **The name.** `Nat`'s `n` is the predicate's own name. Used as `(i : Nat)`
+  the position is named `i` and the predicate reads `i`; used as a bare
+  `Nat` the position has no name a predicate can read, and the refinement
+  is kept under the alias's `n`. A refinement at a position is keyed by its
+  path (D853), so a bare `Nat` beside an argument already named `n` is two
+  places, but the errors print names, and would need the alias's name kept
+  apart from the signature's.
+- **More than one.** `(i : Nat where i < 10)` is `Nat`'s predicate and the
+  written one, both of them asked. An alias of a refined alias,
+  `type alias Small = (s : Nat where s < 10)`, the same.
+- **A function type.** `type alias Visit = (i : Int where 0 <= i) -> Int`
+  is a callback alias. Its positions are paths under the position it is
+  used at, as a callback written out is. §RF29.3 already notes the docs do
+  not print a path through an alias.
+- **Anywhere else.** `Array Nat`, `{ count : Nat }`, a variant's argument
+  or `Maybe Nat` are places with no value a signature names (D816's record
+  fields among them). Erasing the predicate there would type-check and
+  promise a reader something nothing checks; refusing it is D816's rule as
+  it stands for a name, `MISPLACED REFINEMENT` saying the alias is refined.
+- **The errors** (D811) excerpt the predicate from the module that wrote it.
+  An expanded alias's predicate is written in the alias's module, possibly
+  another package's, which D840's source table holds only for the modules
+  the build read; a dependency's is there, by D861.
+
+### RF34.4 · What building it would take
+
+| where | what |
+|---|---|
+| `Canonicalize/Environment/Local.hs` | `canonicalizeAlias` walks the body as `toSignature` does, a name and predicate at the top and at each callback position, canonicalized against the alias's own names; anywhere else stays refused |
+| `AST/Canonical.hs` | `Can.Alias` carries its refinements by path |
+| the interface | the predicate in `.greni`: D808's content only (integers, names, `core`'s measures, `+ - *`, the comparisons, `&& || not`), so a small encoding of its own, not `Can.Expr`'s; every alias's interface entry changes shape, and D99 then recompiles a refined alias's users when it changes |
+| `Canonicalize/Type.hs` | `position` and `positionType` expand a refined `TAlias` at a signature position into a `Named` under the use's name, renaming the predicate's; refuse one anywhere `canonicalize` is used |
+| `Gren.Docs`, `Deps.Diff` | an alias printed with its refinement, and an alias whose refinement changed compared by D856 as its users' values already are over Core |
+| the checker, semver, Core | nothing |
+| `corpus/refine/` | an alias in a signature, named and bare, a callback alias, one over another, and one across modules and packages; `reject/` the misplaced uses |
+
+### RF34.5 · Questions for Gilbert
+
+1. **The form: `type alias Nat = (n : Int where 0 <= n)`, D814's
+   parenthesised name as the whole body?** It parses and formats today, and
+   says which name the predicate reads. Leaning: yes.
+2. **No value parameters in the first design?** They are what `core`'s
+   index shape needs, 20 places, and they make a type take a value: a
+   change to the type parser, to every alias's kind and to the type
+   checker. Leaning: no, an alias refines its own value only, and value
+   parameters wait for a program that wants them.
+3. **A refined alias only where a signature names a value, refused in a
+   type argument, a record field or a variant?** Leaning: yes, refused
+   (D816's rule for a name, and correctness over a silent erasure).
+4. **`core` gains `Nat`?** It would rewrite 16 signatures, a choice of
+   name `core`'s API makes once. Leaning: not with this work; what `core`
+   exports is a separate decision.
+
+- **D866 · Refined type aliases surveyed.** The form is free; the checker
+  needs nothing; the interface carries a refined alias's predicate in an
+  encoding of D808's content; an alias refines its own value only, which is
+  21 of `core`'s 132 places; and the four questions above wait on Gilbert.
