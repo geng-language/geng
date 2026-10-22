@@ -65,6 +65,7 @@ proved. A loop used as a value has nothing inferred.
 import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Core.Prim as Prim
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Lin as Lin exposing (Lin)
 import UInt32
@@ -93,6 +94,7 @@ type alias Goal =
     , exact : Maybe String
     , rewrite : Maybe String
     , outcome : Outcome
+    , notes : Array String
     }
 
 
@@ -158,6 +160,7 @@ newGoal definitionName span about requirement outcome =
     , exact = Nothing
     , rewrite = Nothing
     , outcome = outcome
+    , notes = []
     }
 
 
@@ -319,6 +322,24 @@ checkWith options own modules =
                 )
                 Dict.empty
                 modules
+
+        prims =
+            Array.foldl
+                (\m acc ->
+                    Array.foldl
+                        (\bind inner ->
+                            when primWrapper bind.value is
+                                Just p ->
+                                    Dict.set (qualKey { home = m.name, name = bind.binder.name }) p inner
+
+                                Nothing ->
+                                    inner
+                        )
+                        acc
+                        m.defs
+                )
+                Dict.empty
+                modules
     in
     modules
         |> Array.keepIf (\m -> own m.name && (options.everyModule || Basics.not (Array.isEmpty m.signatures) || callsRefined globals m))
@@ -326,7 +347,7 @@ checkWith options own modules =
             (\m acc ->
                 let
                     checked =
-                        checkModule options.recording globals constants m
+                        checkModule options.recording { globals = globals, constants = constants, prims = prims } m
                 in
                 { goals = acc.goals ++ checked.goals, queries = acc.queries ++ checked.queries }
             )
@@ -398,8 +419,8 @@ walked to infer their invariants, with goals off, and then walked again
 knowing them; the second walk's atoms start where the first's stopped, so the
 loops' parameters keep the atoms their invariants are about.
 -}
-checkModule : Bool -> Dict String Core.Signature -> Dict String Constant -> Core.Module -> { goals : Array Goal, queries : Array Query }
-checkModule recording globals constants m =
+checkModule : Bool -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper } -> Core.Module -> { goals : Array Goal, queries : Array Query }
+checkModule recording { globals, constants, prims } m =
     let
         exported =
             Array.foldl (\q acc -> Dict.set (qualKey q) {} acc) Dict.empty m.exports
@@ -423,6 +444,7 @@ checkModule recording globals constants m =
         ctx =
             { globals = globals
             , constants = constants
+            , prims = prims
             , local = Array.foldl (\sig acc -> Dict.set (binderKey sig.binder) sig acc) Dict.empty m.signatures
             , module_ = m.name.module_
             , home = m.name
@@ -468,7 +490,7 @@ checkModule recording globals constants m =
                     fresh =
                         carry prev
                 in
-                { fresh | fresh = probed.fresh, display = probed.display, measures = probed.measures }
+                { fresh | fresh = probed.fresh, display = probed.display, measures = probed.measures, defined = probed.defined }
         in
         walkAll { ctx | tops = inferred } restart { initial | queries = inferring }
             |> named
@@ -507,6 +529,7 @@ type alias Loop =
     , invariant : Array Candidate
     , reason : String
     , queries : Array Query
+    , wrapped : Array { candidate : String, sum : String }
     }
 
 
@@ -528,6 +551,7 @@ type alias TopLoop =
 type alias Context =
     { globals : Dict String Core.Signature
     , constants : Dict String Constant
+    , prims : Dict String PrimWrapper
     , local : Dict String Core.Signature
     , module_ : String
     , home : Core.ModuleName
@@ -548,6 +572,7 @@ type alias Env =
     , facts : Array Fact
     , definition : String
     , inLoops : Dict String {}
+    , notes : Array String
     }
 
 
@@ -564,6 +589,7 @@ type alias State =
     , escaped : Dict String {}
     , compared : Array { candidate : Candidate, inLoops : Dict String {} }
     , measures : Dict String String
+    , defined : Dict String Fact
     , globalValues : Dict String Value
     , recording : Bool
     , queries : Array Query
@@ -617,7 +643,7 @@ type SumUse
 -}
 emptyEnv : Env
 emptyEnv =
-    { locals = Dict.empty, names = Dict.empty, facts = [], definition = "", inLoops = Dict.empty }
+    { locals = Dict.empty, names = Dict.empty, facts = [], definition = "", inLoops = Dict.empty, notes = [] }
 
 
 emptyState : Bool -> State
@@ -634,6 +660,7 @@ emptyState recording =
     , escaped = Dict.empty
     , compared = []
     , measures = Dict.empty
+    , defined = Dict.empty
     , globalValues = Dict.empty
     , recording = recording
     , queries = []
@@ -667,12 +694,18 @@ definition ctx outer bind state =
             else
                 { outer | definition = outer.definition ++ "." ++ bind.binder.name }
     in
-    when { sig = Dict.get (binderKey bind.binder) ctx.local, loop = loopOf ctx outer bind } is
-        { sig = Nothing, loop = Nothing } ->
-            (eval ctx env Nothing bind.value state).state
+    if outer.definition == "" && isJust (primWrapper bind.value) then
+        -- A primitive has no body to prove its refinements by, so they are
+        -- trusted (D847): `core`'s promise, as the primitives themselves are.
+        state
 
-        { sig = sig, loop = loop } ->
-            refined ctx env (sig |> Maybe.map .named |> Maybe.withDefault []) loop bind state
+    else
+        when { sig = Dict.get (binderKey bind.binder) ctx.local, loop = loopOf ctx outer bind } is
+            { sig = Nothing, loop = Nothing } ->
+                (eval ctx env Nothing bind.value state).state
+
+            { sig = sig, loop = loop } ->
+                refined ctx env (sig |> Maybe.map .named |> Maybe.withDefault []) loop bind state
 
 
 {-| Whether `bind` is a loop whose invariant is inferred: a top-level one from
@@ -860,6 +893,13 @@ refined ctx env written loopInfo bind state =
                 | locals = locals
                 , names = names
                 , facts = facts
+                , notes =
+                    env.notes
+                        ++ (inferred
+                                |> Maybe.map .wrapped
+                                |> Maybe.withDefault []
+                                |> Array.map (\w -> "`" ++ w.candidate ++ "` is not inferred for the loop `" ++ bind.binder.name ++ "`, since `" ++ w.sum ++ "` can wrap past the end of `Int`.")
+                           )
                 , inLoops =
                     when loopInfo is
                         Just info ->
@@ -892,8 +932,15 @@ reportLoop env binder l state =
 
                 else
                     String.join " && " (Array.map .text l.invariant)
+
+            reason =
+                if l.reason == "" && Basics.not (Array.isEmpty l.wrapped) then
+                    String.join "; " (Array.map (\w -> w.sum ++ " can wrap, so " ++ w.candidate ++ " is not kept") l.wrapped)
+
+                else
+                    l.reason
         in
-        { state | goals = Array.pushLast (newGoal env.definition binder.span (Invariant binder.name) text (Inferred l.reason)) state.goals }
+        { state | goals = Array.pushLast (newGoal env.definition binder.span (Invariant binder.name) text (Inferred reason)) state.goals }
 
 
 {-| The binders of a definition's lambda and its body, through the type and
@@ -1302,7 +1349,7 @@ call ctx env e fn args state =
         head =
             headOf fn
     in
-    when operation head args is
+    when operation ctx.prims head args is
         Just op ->
             let
                 walked =
@@ -1625,6 +1672,7 @@ type Operation
     | ONot
     | ODivide
     | OMeasure String
+    | OChoose String
 
 
 headOf : Expr -> { fn : Expr, witness : Maybe Expr }
@@ -1653,8 +1701,8 @@ isCore module_ name q =
 in either of the two forms the lowering writes an instance method in: a
 class method applied to `Int`'s instance, or the instance's method itself.
 -}
-operation : { fn : Expr, witness : Maybe Expr } -> Array Expr -> Maybe Operation
-operation head args =
+operation : Dict String PrimWrapper -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> Maybe Operation
+operation prims head args =
     let
         arity =
             Array.length args
@@ -1693,9 +1741,10 @@ operation head args =
         measures =
             [ { module_ = "Array", name = "length" }
             , { module_ = "Bytes", name = "length" }
-            , { module_ = "String", name = "length" }
+            , { module_ = "String", name = "count" }
             , { module_ = "Dict", name = "count" }
-            , { module_ = "Set", name = "size" }
+            , { module_ = "Set", name = "count" }
+            , { module_ = "Array.Transient", name = "length" }
             ]
     in
     when head.fn.node is
@@ -1703,8 +1752,22 @@ operation head args =
             if q.home.package /= "core" then
                 Nothing
 
+            else if Dict.member (qualKey q) prims then
+                Dict.get (qualKey q) prims
+                    |> Maybe.andThen
+                        (\p ->
+                            if p.arity == arity && Basics.not (isJust head.witness) then
+                                primOperation p.op
+
+                            else
+                                Nothing
+                        )
+
             else if q.home.module_ == "Basics" then
-                if arity == 2 && witnessIs "$i$Ord$Int" then
+                if witnessIs "$i$Ord$Int" && ((arity == 2 && (q.name == "min" || q.name == "max")) || (arity == 3 && q.name == "clamp")) then
+                    Just (OChoose q.name)
+
+                else if arity == 2 && witnessIs "$i$Ord$Int" then
                     pick compares q
 
                 else if arity == 2 && witnessIs "$i$Eq$Int" then
@@ -1749,6 +1812,91 @@ operation head args =
 
             else
                 Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A definition that is one primitive applied to its arguments in order, as
+`core`'s `@prim` declarations lower: the primitive's name and its arity.
+-}
+type alias PrimWrapper =
+    { op : String
+    , arity : Int
+    }
+
+
+primWrapper : Expr -> Maybe PrimWrapper
+primWrapper e =
+    let
+        argName arg =
+            when arg.node is
+                EVar name ->
+                    Just name
+
+                _ ->
+                    Nothing
+    in
+    when e.node is
+        ETyLam { body } ->
+            primWrapper body
+
+        ELam { binders, body } ->
+            when body.node is
+                EPrim { op, args } ->
+                    let
+                        names =
+                            Array.map .name binders
+
+                        passed =
+                            Array.length args == Array.length binders && Array.mapAndKeepJust argName args == names
+                    in
+                    if passed then
+                        Prim.name op |> Maybe.map (\n -> { op = n, arity = Array.length binders })
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| The primitives `core`'s own arithmetic, comparisons and sizes are, read as
+the operators and measures they are (D847). `i32_div` is not among them: `//`
+is `Integral`'s, which guards it. A string's offsets are not its count.
+-}
+primOperation : String -> Maybe Operation
+primOperation op =
+    when op is
+        "i32_lt" ->
+            Just (OCompare { symbol = "<", f = F.lt })
+
+        "i32_eq" ->
+            Just (OCompare { symbol = "==", f = F.eq })
+
+        "i32_add" ->
+            Just OAdd
+
+        "i32_sub" ->
+            Just OSub
+
+        "i32_mul" ->
+            Just OMul
+
+        "i32_neg" ->
+            Just ONegate
+
+        "arr_length" ->
+            Just (OMeasure "Array.length")
+
+        "bytes_length" ->
+            Just (OMeasure "Bytes.length")
+
+        "tr_length" ->
+            Just (OMeasure "Array.Transient.length")
 
         _ ->
             Nothing
@@ -1825,6 +1973,48 @@ applyOperation env e op args values state =
             else
                 fresh
 
+        { op = OChoose name, values = ints } ->
+            let
+                made =
+                    freshKey ("the " ++ name ++ " at " ++ spanText e.span) state
+
+                r =
+                    Lin.variable made.key
+
+                origin =
+                    "from `" ++ name ++ "` on line " ++ String.fromInt (UInt32.toInt e.span.startRow)
+            in
+            when { name = name, ints = ints } is
+                { name = "clamp", ints = [ VInt low, VInt high, VInt v ] } ->
+                    { value = VInt r
+                    , state =
+                        define made.key
+                            (F.any
+                                [ F.all [ F.lt v low, F.eq r low ]
+                                , F.all [ F.ge v low, F.gt v high, F.eq r high ]
+                                , F.all [ F.ge v low, F.le v high, F.eq r v ]
+                                ]
+                            )
+                            origin
+                            made.state
+                    }
+
+                { name = _, ints = [ VInt x, VInt y ] } ->
+                    { value = VInt r
+                    , state =
+                        define made.key
+                            (F.any
+                                [ F.all [ choose name x y, F.eq r x ]
+                                , F.all [ F.not (choose name x y), F.eq r y ]
+                                ]
+                            )
+                            origin
+                            made.state
+                    }
+
+                _ ->
+                    fresh
+
         { op = OMeasure m, values = [ VContainer key ] } ->
             { value = VInt (Lin.variable (measureKey m key)), state = state }
 
@@ -1837,6 +2027,18 @@ applyOperation env e op args values state =
 
         _ ->
             fresh
+
+
+{-| The test `min` and `max` make, as `Basics` writes them: `min x y` is `x`
+when `x < y`, and `max x y` is `x` when `x > y`, and otherwise `y`.
+-}
+choose : String -> Lin -> Lin -> Formula
+choose name x y =
+    if name == "min" then
+        F.lt x y
+
+    else
+        F.gt x y
 
 
 {-| The sum an operand is, when the operand is that sum's own expression: its
@@ -2152,12 +2354,53 @@ evalCase ctx env tail e scrutinee alts fallback state =
                 )
                 (Just [])
                 walkedAll.branches
+
+        -- An `Int`-valued `if` is a value equal to each branch's under that
+        -- branch's condition, so `mid = if ... then lo + width else len`
+        -- is known to be one of the two (§RF27, D850).
+        asInts =
+            Array.foldl
+                (\b acc ->
+                    when { acc = acc, value = b.value, known = b.known } is
+                        { acc = Just ls, value = VInt l, known = True } ->
+                            Just (Array.pushLast { condition = b.condition, value = l } ls)
+
+                        _ ->
+                            Nothing
+                )
+                (Just [])
+                walkedAll.branches
     in
-    when asFormula is
-        Just fs ->
+    when { formula = asFormula, ints = asInts } is
+        { formula = Just fs, ints = _ } ->
             { value = VBool (F.any fs), state = walkedAll.state }
 
-        Nothing ->
+        { formula = Nothing, ints = Just ls } ->
+            -- Only an `if`'s two branches: a `when` over many literals, as
+            -- `core`'s tables are, would be a disjunction of hundreds that
+            -- every question reaching it splits on. Not in the probe walk:
+            -- inference asks a question for each candidate at each call, and
+            -- over `core` the merged values made that 25 s from 4.
+            if Array.length ls /= 2 || walkedAll.state.probing then
+                freshFor ("the case at " ++ spanText e.span) e.type_ walkedAll.state
+
+            else
+                let
+                    made =
+                        freshKey ("the case at " ++ spanText e.span) walkedAll.state
+
+                    r =
+                        Lin.variable made.key
+                in
+                { value = VInt r
+                , state =
+                    define made.key
+                        (F.any (Array.map (\b -> F.all [ b.condition, F.eq r b.value ]) ls))
+                        ("from the case on line " ++ String.fromInt (UInt32.toInt e.span.startRow))
+                        made.state
+                }
+
+        _ ->
             freshFor ("the case at " ++ spanText e.span) e.type_ walkedAll.state
 
 
@@ -2320,7 +2563,7 @@ decideHow always env span about source goal state =
     else
         let
             problem =
-                gather (env.facts ++ state.known) state.sums goal
+                gather (env.facts ++ state.known) state goal
 
             owing =
                 oweSums problem.sums state
@@ -2339,7 +2582,7 @@ decideHow always env span about source goal state =
                 raised =
                     newGoal env.definition span about source outcome
             in
-            { after | goals = Array.pushLast { raised | here = renderFormula after goal, facts = shownFacts after problem.facts } after.goals }
+            { after | goals = Array.pushLast { raised | here = renderFormula after goal, facts = shownFacts after problem.facts, notes = env.notes } after.goals }
 
         else
             after
@@ -2687,16 +2930,23 @@ sum it reaches, and every atom in it. The cone follows a sum to its operands
 and never back, so a value computed from the goal's atoms, a hash of an index,
 is not in it unless the goal or a fact in it reads that value.
 -}
-gather : Array Fact -> Dict String Sum -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
-gather facts sums goal =
+gather : Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
+gather facts { sums, defined } goal =
     let
         each =
             Array.indexedMap (\i fact -> { index = i, formula = fact.formula, origin = fact.origin, atoms = atomSet fact.formula }) facts
 
+        -- A sum's exact value, or what a merged `if` or a `min` is (D850):
+        -- a definition, followed from the atom it defines and never back.
         definitionOf key =
-            Dict.get key sums
-                |> Maybe.andThen .exact
-                |> Maybe.map (\l -> F.eq (Lin.variable key) l)
+            when Dict.get key defined is
+                Just fact ->
+                    Just fact.formula
+
+                Nothing ->
+                    Dict.get key sums
+                        |> Maybe.andThen .exact
+                        |> Maybe.map (\l -> F.eq (Lin.variable key) l)
 
         grow reached chosen expanded =
             let
@@ -2710,7 +2960,7 @@ gather facts sums goal =
 
                 opened =
                     Dict.keys reached
-                        |> Array.keepIf (\a -> isSum a && Basics.not (Dict.member a expanded))
+                        |> Array.keepIf (\a -> (isSum a || Dict.member a defined) && Basics.not (Dict.member a expanded))
             in
             if Array.isEmpty joining && Array.isEmpty opened then
                 { reached = reached, chosen = chosen }
@@ -2732,11 +2982,17 @@ gather facts sums goal =
 
         reachedSums =
             Array.keepIf isSum atoms
+
+        reachedDefined =
+            Array.keepIf (\a -> Dict.member a defined) atoms
     in
     { hypotheses =
         (Dict.values grown.chosen |> Array.sortBy .index |> Array.map .formula)
             ++ Array.mapAndKeepJust definitionOf reachedSums
-    , facts = Dict.values grown.chosen |> Array.sortBy .index |> Array.map (\h -> { formula = h.formula, origin = h.origin })
+            ++ Array.mapAndKeepJust definitionOf reachedDefined
+    , facts =
+        (Dict.values grown.chosen |> Array.sortBy .index |> Array.map (\h -> { formula = h.formula, origin = h.origin }))
+            ++ Array.mapAndKeepJust (\a -> Dict.get a defined) reachedDefined
     , atoms = atoms
     , sums = reachedSums |> Array.sortBy atomIndex
     }
@@ -2879,7 +3135,7 @@ oweSum sum state =
                     sum.facts ++ Array.takeFirst sum.known state.known
 
                 problem =
-                    gather facts state.sums (withinInt l)
+                    gather facts state (withinInt l)
 
                 owing =
                     oweSums problem.sums state
@@ -2936,7 +3192,7 @@ rewriteFor sum facts state =
         provedUnder goal st =
             let
                 problem =
-                    gather facts st.sums goal
+                    gather facts st goal
 
                 asked =
                     solve "rewrite" sum.definition problem goal st
@@ -3026,7 +3282,7 @@ infer probed key captured =
             Array.keepIf (\c -> c.key == key) probed.recorded
 
         none reason =
-            { params = Dict.get key probed.paramsOf |> Maybe.withDefault [] |> Array.map .value, invariant = [], reason = reason, queries = [] }
+            { params = Dict.get key probed.paramsOf |> Maybe.withDefault [] |> Array.map .value, invariant = [], reason = reason, queries = [], wrapped = [] }
     in
     when Dict.get key probed.paramsOf is
         Nothing ->
@@ -3050,68 +3306,120 @@ infer probed key captured =
                     recursions =
                         Array.keepIf .recursive calls
 
+                    -- A candidate holds at a call when it follows there, and
+                    -- when each sum it reads there stays within `Int`: in 32
+                    -- bits `0 <= i` is not kept by `i + 1` unless `i` is
+                    -- below the largest `Int`, and a candidate that held only
+                    -- by a sum's range would owe an obligation no goal asked
+                    -- for (D848).
                     holds facts goal queries =
                         let
+                            known =
+                                Array.map (\f -> { formula = f, origin = "" }) (facts ++ Array.map .formula probed.known)
+
+                            problem =
+                                gather known probed goal
+
                             asked =
-                                solve "invariant" key (gather (Array.map (\f -> { formula = f, origin = "" }) (facts ++ Array.map .formula probed.known)) probed.sums goal) goal { probed | queries = queries }
+                                solve "invariant" key problem goal { probed | queries = queries }
+
+                            within qs0 =
+                                problem.sums
+                                    |> Array.mapAndKeepJust (\k -> Dict.get k probed.sums |> Maybe.andThen (\sum -> sum.exact |> Maybe.map (\l -> { l = l, text = sum.text })))
+                                    |> Array.foldl
+                                        (\sum acc ->
+                                            if acc.ok then
+                                                let
+                                                    range =
+                                                        withinInt sum.l
+
+                                                    bounded =
+                                                        solve "invariant" key (gather known probed range) range { probed | queries = acc.queries }
+                                                in
+                                                if isProved bounded.outcome then
+                                                    { acc | queries = bounded.state.queries }
+
+                                                else
+                                                    { ok = False, queries = bounded.state.queries, wrap = Just sum.text }
+
+                                            else
+                                                acc
+                                        )
+                                        { ok = True, queries = qs0, wrap = Nothing }
                         in
-                        { ok = isProved asked.outcome, queries = asked.state.queries }
+                        if isProved asked.outcome then
+                            within asked.state.queries
+
+                        else
+                            { ok = False, queries = asked.state.queries, wrap = Nothing }
 
                     keeps among extra c queries =
-                        allWith
-                            (\site qs ->
-                                when substitute values site.args c.formula is
-                                    Just f ->
-                                        holds (site.facts ++ extra) f qs
+                        Array.foldl
+                            (\site acc ->
+                                if acc.ok then
+                                    when substitute values site.args c.formula is
+                                        Just f ->
+                                            holds (site.facts ++ extra) f acc.queries
 
-                                    Nothing ->
-                                        { ok = False, queries = qs }
+                                        Nothing ->
+                                            { ok = False, queries = acc.queries, wrap = Nothing }
+
+                                else
+                                    acc
                             )
+                            { ok = True, queries = queries, wrap = Nothing }
                             among
-                            queries
 
                     established =
                         keepWith (keeps entries []) (candidates probed key params captured) []
 
-                    kept current queries =
+                    kept current queries dropped =
                         let
                             next =
                                 keepWith (keeps recursions (Array.map .formula current)) current queries
                         in
                         if Array.length next.kept == Array.length current then
-                            { kept = current, queries = next.queries }
+                            { kept = current, queries = next.queries, wrapped = dropped }
 
                         else
-                            kept next.kept next.queries
+                            kept next.kept next.queries (dropped ++ next.wrapped)
 
                     invariant =
-                        kept established.kept established.queries
+                        kept established.kept established.queries established.wrapped
 
                     pruned =
                         minimal probed.recording invariant.kept
+
+                    -- The candidates dropped only because a sum may wrap
+                    -- (D848), each once, those the invariant implies left out.
+                    wrapped =
+                        invariant.wrapped
+                            |> Array.keepIf
+                                (\w ->
+                                    Basics.not (Array.any (\c -> c.text == w.item.text) invariant.kept)
+                                        && (when F.valid (Array.map .formula invariant.kept) w.item.formula is
+                                                F.Proved ->
+                                                    False
+
+                                                _ ->
+                                                    True
+                                           )
+                                )
+                            |> Array.foldl
+                                (\w acc ->
+                                    if Array.any (\x -> x.candidate == w.item.text) acc then
+                                        acc
+
+                                    else
+                                        Array.pushLast { candidate = w.item.text, sum = w.sum } acc
+                                )
+                                []
                 in
-                { params = values, invariant = pruned.invariant, reason = "", queries = invariant.queries ++ pruned.queries }
-
-
-{-| Whether `test` holds of every item, the questions it asks kept; it stops
-asking at the first that fails, as `Array.all` stops.
--}
-allWith : (a -> Array Query -> { ok : Bool, queries : Array Query }) -> Array a -> Array Query -> { ok : Bool, queries : Array Query }
-allWith test items queries =
-    Array.foldl
-        (\item acc ->
-            if acc.ok then
-                test item acc.queries
-
-            else
-                acc
-        )
-        { ok = True, queries = queries }
-        items
+                { params = values, invariant = pruned.invariant, reason = "", queries = invariant.queries ++ pruned.queries, wrapped = wrapped }
 
 
 {-| The items `test` holds of, the questions it asks kept. -}
-keepWith : (a -> Array Query -> { ok : Bool, queries : Array Query }) -> Array a -> Array Query -> { kept : Array a, queries : Array Query }
+keepWith : (a -> Array Query -> { ok : Bool, queries : Array Query, wrap : Maybe String }) -> Array a -> Array Query -> { kept : Array a, queries : Array Query, wrapped : Array { item : a, sum : String } }
 keepWith test items queries =
     Array.foldl
         (\item acc ->
@@ -3126,9 +3434,16 @@ keepWith test items queries =
                 else
                     acc.kept
             , queries = tested.queries
+            , wrapped =
+                when tested.wrap is
+                    Just sum ->
+                        Array.pushLast { item = item, sum = sum } acc.wrapped
+
+                    Nothing ->
+                        acc.wrapped
             }
         )
-        { kept = [], queries = queries }
+        { kept = [], queries = queries, wrapped = [] }
         items
 
 
@@ -3541,7 +3856,7 @@ predicate names e =
                     Nothing
 
         EApp { fn, args } ->
-            when operation (headOf fn) args is
+            when operation Dict.empty (headOf fn) args is
                 Just (OCompare { f }) ->
                     when Array.map (term names) args is
                         [ Just a, Just b ] ->
@@ -3581,7 +3896,7 @@ term names e =
                 terms =
                     Array.map (term names) args
             in
-            when { op = operation (headOf fn) args, terms = terms } is
+            when { op = operation Dict.empty (headOf fn) args, terms = terms } is
                 { op = Just OAdd, terms = [ Just a, Just b ] } ->
                     Just (Lin.add a b)
 
@@ -3703,13 +4018,7 @@ containerOrInt type_ =
             if isCore "Basics" "Int" name then
                 IsInt
 
-            else if
-                isCore "Array" "Array" name
-                    || isCore "Bytes" "Bytes" name
-                    || isCore "String" "String" name
-                    || isCore "Dict" "Dict" name
-                    || isCore "Set" "Set" name
-            then
+            else if isJust (measureOf type_) then
                 IsContainer
 
             else
@@ -3731,13 +4040,16 @@ measureOf type_ =
                 Just "Bytes.length"
 
             else if isCore "String" "String" name then
-                Just "String.length"
+                Just "String.count"
 
             else if isCore "Dict" "Dict" name then
                 Just "Dict.count"
 
             else if isCore "Set" "Set" name then
-                Just "Set.size"
+                Just "Set.count"
+
+            else if isCore "Array.Transient" "Transient" name then
+                Just "Array.Transient.length"
 
             else
                 Nothing
@@ -3780,6 +4092,12 @@ displayOf state atom =
 know : Formula -> String -> State -> State
 know f origin state =
     { state | known = Array.pushLast { formula = f, origin = origin } state.known }
+
+
+{-| What an atom is, followed only from it (D850). -}
+define : String -> Formula -> String -> State -> State
+define key f origin state =
+    { state | defined = Dict.set key { formula = f, origin = origin } state.defined }
 
 
 qualKey : Core.QualName -> String

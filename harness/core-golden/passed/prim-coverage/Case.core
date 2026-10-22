@@ -10,23 +10,22 @@ module Case
   3 Array.Transient
   4 Basics
   5 Bytes
-  6 Bytes.Decode
-  7 Bytes.Encode
-  8 Bytes.Transient
-  9 Char
-  10 Dict
-  11 Float32
-  12 Inspect
-  13 Int64
-  14 Json.Encode
-  15 Math
-  16 Maybe
-  17 Result
-  18 Source
-  19 String
-  20 Task.Context
-  21 UInt32
-  22 UInt64
+  6 Bytes.Encode
+  7 Bytes.Transient
+  8 Char
+  9 Dict
+  10 Float32
+  11 Inspect
+  12 Int64
+  13 Json.Encode
+  14 Math
+  15 Maybe
+  16 Result
+  17 Source
+  18 String
+  19 Task.Context
+  20 UInt32
+  21 UInt64
 
 b32 : Basics.UInt32
 b32 =
@@ -88,13 +87,9 @@ bytes =
         app
           Bytes.Decode.unsignedInt16
           Bytes.LE#0
-        Bytes.Decode.Decoder#0
-          app
-            Bytes.Decode.sized
-            4i32
-            app
-              Bytes.Decode.word32
-              Basics.False#1
+        app
+          Bytes.Decode.signedInt32
+          Bytes.BE#1
         app
           Bytes.Decode.unsignedInt32
           Bytes.LE#0
@@ -223,13 +218,9 @@ bytes =
             app
               Bytes.Decode.float32
               Bytes.BE#1
-            Bytes.Decode.Decoder#0
-              app
-                Bytes.Decode.sized
-                8i32
-                app
-                  Bytes.Decode.float64At
-                  Basics.True#0
+            app
+              Bytes.Decode.float64
+              Bytes.LE#0
             app
               Bytes.Decode.string
               2i32

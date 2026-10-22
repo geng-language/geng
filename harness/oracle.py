@@ -26,7 +26,9 @@ The programs are every `corpus/refine/` case, the accept and reject cases
 with a refinement, and `core`: the accept case built with
 `GENG_REFINE_EVERY_MODULE`, which walks every module of the program, so that
 the invariant candidates `core`'s loops raise are put to Z3 too (§RF23's D806
-measurement asked for that run).
+measurement asked for that run). A `corpus/refine/` case with a `checks-core`
+file is built with `GENG_REFINE_CORE`, as `refine.py` builds it, so its
+questions are the ones `core`'s own goals put (§RF27, D845).
 
 Z3 is a development dependency only (D803), from nixpkgs through
 `devbox.json`. Builds go to `.harness-work/oracle/<program>/`, with a
@@ -71,11 +73,12 @@ class Program:
     src: Path
     root: str
     every_module: bool = False
+    with_core: bool = False
 
 
 def programs() -> list[Program]:
     found = [
-        Program(f"refine/{p.name}", p / "src", "Main")
+        Program(f"refine/{p.name}", p / "src", "Main", with_core=(p / "checks-core").exists())
         for p in sorted((CORPUS / "refine").iterdir())
         if (p / "src").is_dir()
     ]
@@ -134,6 +137,8 @@ def env(work: Path, program: Program) -> dict[str, str]:
     e["GENG_REFINE_QUERIES"] = str(work / "queries.smt2")
     if program.every_module:
         e["GENG_REFINE_EVERY_MODULE"] = "1"
+    if program.with_core:
+        e["GENG_REFINE_CORE"] = "1"
     return e
 
 

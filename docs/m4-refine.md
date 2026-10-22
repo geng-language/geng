@@ -22,7 +22,9 @@ the conditions, §RF22 the third, D799's obligations (D830), §RF23
 the fourth, loop invariants (D831, D832), and §RF24 the fifth, the refusal
 on every target (D833–D835): step 4 is built. §RF25 builds the fifth step,
 the oracle gate that puts every question the checker asks its solver to Z3
-(D836–D838), and §RF26 the sixth, the errors (D839–D844).** D797 kept the Haskell
+(D836–D838), and §RF26 the sixth, the errors (D839–D844). §RF27 builds
+the seventh's first piece, `core`'s primitives refined and every goal
+`core` owes proved (D845–D852).** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -1255,7 +1257,7 @@ held to the gates as the rest of the compiler is; none is started.
 The census's defects (§RF7.4) are not in this list: each is fixed or left on
 its own, and the `Bytes.Decode` crash first. §RF15 does that.
 
-Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is built in five pieces (§RF19, D826–D829): the solver, the conditions, the obligations, loop invariants and the refusal (§RF20–§RF24, D830–D835). Step 5, the oracle gate, is built (§RF25, D836–D838), and step 6, the errors (§RF26, D839–D844).
+Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is built in five pieces (§RF19, D826–D829): the solver, the conditions, the obligations, loop invariants and the refusal (§RF20–§RF24, D830–D835). Step 5, the oracle gate, is built (§RF25, D836–D838), and step 6, the errors (§RF26, D839–D844). Step 7 is built in two pieces: `core`'s primitives refined and every goal `core` owes proved (§RF27, D845–D852), and the API (§RF28).
 
 ## RF15 · The census's defects, fixed
 
@@ -2384,3 +2386,252 @@ claim. A warm build of the reject case, refused with five errors, took
 - **Rewrites are two shapes, for sums.** A difference compared with a value
   (`level - 1`) would be the same rewrite the other way, and is not in
   D813's list.
+
+## RF27 · Step 7's first piece: `core`'s primitives
+
+Built 2026-10-21, §RF14's seventh step, at Gilbert's word ("do step 7,
+core's refined API"). Step 7 is built in two pieces. This one refines
+`core`'s primitives and proves every call `core` makes of them; the second
+is the API that programs call (§RF28). **Each index primitive of `Array`,
+the array transient and `Bytes` now carries `Core.Prim`'s precondition as a
+refinement on its `@prim` declaration, and what it promises of its result's
+length. They are trusted, since a primitive has no body to prove them by.
+The 271 goals `core` then owes are all proved, with 67 loops' invariants
+inferred, in 3.3 seconds. Getting there found three defects in the checker,
+fixed, and four sums in `core`'s merge sort that wrap past 2^30 elements and
+send it outside its buffers, fixed. No program is built differently:
+`core`'s goals are held by `refine.py`, and a build stops for the checker
+only for a module outside `core`.**
+
+`Core/Prim.hs` says what the refinements replace: "Preconditions are the
+frontend's problem... `core`'s wrappers guard every one. A backend may
+treat a violation as unreachable." Natively `arr_get`, `tr_get`, `tr_set`
+and `bytes_get_u8` index without a check (`geng_prim.h`), so a wrong index
+in `core` reads or writes outside the object. That promise is now checked.
+
+- **D845 · `core`'s goals are checked by the gate, not in a build.** `core`
+  is the compiler's: it ships beside the binary, at a version no manifest may
+  ask for (D297, D307), so its goals are the same in every program. Checking
+  them in each build would cut every build, since every program has `core`
+  and `core` now has signatures. The cut (`Generate.owesCheck`) is made
+  when a module outside `core` has a signature or calls a function that has
+  one. The checker reads `core`'s signatures and walks none of its modules,
+  unless `GENG_REFINE_CORE` is set (and `GENG_REFINE_EVERY_MODULE`, which
+  implies it). `corpus/refine/core` is built with it, and `refine.py` holds
+  its 338 report lines and refuses it any error at all. A dependency other
+  than `core` is checked in every application as before (D834).
+- **D846 · A measure's own module names it by its own name.** `Array`
+  cannot import `Array`, so `Array.length arr` resolved nowhere inside it.
+  Canonicalization takes a measure qualified by the module's own name when
+  the module defines it, as a foreign reference typed from its argument,
+  whose type must be the module's own. A reference to the top-level would
+  need the measure solved first, and a predicate is no dependency of its
+  definition: `unsafeGet` was solved before `length`, and the compiler
+  crashed (`Map.!`). The predicate then reads the same in `core` as
+  everywhere else, which step 8's documentation will print. The parser is
+  unchanged: it already read the qualified form.
+- **D847 · A primitive's refinements are trusted, and a call of a
+  one-primitive wrapper is read as the primitive.** A definition that is
+  one `EPrim` applied to its arguments in order is how `@prim` lowers. Its
+  refinements are not walked, since there is no body. A call of one is read
+  by the primitive's name: `i32_lt` and `i32_eq` as comparisons, `i32_add`,
+  `i32_sub`, `i32_mul` and `i32_neg` as arithmetic, and `arr_length`,
+  `bytes_length` and `tr_length` as measures. That is how `core` writes
+  `lt`, `add` and `unsafeLength`, which the checker had read as unknown
+  calls. The transient is a container, its measure
+  `Array.Transient.length`, which only `core` can name since the module is
+  not exposed. The measure table also named `String.length` and `Set.size`,
+  which `core` does not have; it now has `String.count` and `Set.count`,
+  as the front end always had. A refinement over a `String` or a `Set` had
+  been read as a fresh value at each mention.
+- **D848 · An inferred candidate is kept at a call only when the sums it
+  reads there stay within `Int`.** Houdini's question assumed every sum's
+  range, so `0 <= index` was kept by `index + 1` in a loop that `Array.get`
+  ends, and the walk then owed the sum's obligation and refused it. That
+  is Gren's own idiom, so any user module with a refined call and such a
+  loop would have been refused. In 32 bits `0 <= index` is not kept there,
+  so it is dropped. The report's invariant line and the error of a goal in
+  that loop name the sum that dropped it ("`0 <= i` is not inferred for the
+  loop `go`, since `i + 2` can wrap past the end of `Int`"), so the error
+  still says why.
+- **D849 · `min`, `max` and `clamp` at `Int` are read as what their bodies
+  are.** Each is a new atom equal to one of its arguments, under the test
+  `Basics` makes: `min x y` is `x` when `x < y`, and `y` otherwise.
+  `map2`'s and `map3`'s bound is a `min` of the lengths (§RF10.2), and
+  `removeMany`'s count a `clamp`.
+- **D850 · An `Int`-valued `if` is a value equal to one branch's or the
+  other's, and a definition in the cone.** `mid = if lt width (subtract len
+  lo) then add lo width else len` was an unknown value. It is now an atom
+  defined by the two branches under their tests. That definition, and
+  `min`'s, `max`'s and `clamp`'s, joins a goal's problem only when the goal
+  reaches the atom it defines, and is followed from it to its operands and
+  never back, as a sum's is (D830). As an ordinary fact, `size`'s definition
+  in `Bytes.toHexString` joined every goal that read `width`, and charged
+  its product's obligations to them. Only an `if`'s two branches are merged:
+  a `when` over many literals, as `core`'s tables are, would be a
+  disjunction of hundreds. The probe walk merges none, since inference asks
+  a question for each candidate at each call: over `core`, merging there
+  took 25 seconds against 3.3, and proved nothing more.
+- **D851 · `core`'s merge sort compares before it adds.** `sortPasses`
+  doubled `width` while `width < len`, `mergePass` took `min (lo + width)
+  len` and `min (mid + width) len` and moved on to `lo + (width + width)`.
+  Past 2^30 elements each sum can pass 2^31 − 1 and wrap negative. The merge
+  then reads and writes the transients at negative indices, which natively
+  is outside them. Each is now a test of what is left first: `width <
+  len - width`, `if width < len - lo then lo + width else len`, and the next
+  `lo` is `hi`, which is the same value. `mergeRuns` is refined with
+  `out == i + j - mid` and its bounds, which no candidate in D805's set
+  states.
+- **D852 · A `Bytes.Decode` step tests that its offset is not negative.**
+  A step is a closure the runner calls, so nothing the checker sees says
+  its offset is at least 0, though every decoder in the module is built so.
+  `sized`, `unsignedInt8` and `bytes` each test it, one comparison, and
+  `sized` refines its callback's offset with `0 <= o && o + width <=
+  Bytes.length b`, which `byte`, `word16`, `word32` and `float64At` ask
+  for.
+
+### RF27.1 · What was built
+
+| where | what |
+|---|---|
+| fork, `Canonicalize/Type.hs` | D846; `Array.Transient.length` in the measure table |
+| fork, `Generate.hs` | `owesCheck`, D845's cut |
+| fork, `src/Terminal/Refine.geng` | `core`'s modules left out of the walk, `GENG_REFINE_CORE` |
+| `packages/refine`, `Geng.Refine.Check` | `primWrapper` and `primOperation` (D847), the transient as a container and the measure names; D848 in `infer`, with `Loop.wrapped` and `Goal.notes`; `OChoose` (D849); the merged `if` and `State.defined`, which `gather` opens as it opens a sum (D850) |
+| `packages/refine`, `Geng.Refine.Error` | a goal's notes after its counterexample |
+| `core`, `Array`, `Array.Transient`, `Array.Builder`, `Bytes`, `Bytes.Decode` | the primitives' refinements, below |
+| `core`, the same | the helpers' refinements and the reshapes of §RF27.2 |
+| `corpus/refine/core` | new, `checks-core`: every goal `core` owes |
+| `harness/refine.py` | `checks-core`, and such a case refused any error |
+| `corpus/refine/loops` | re-recorded for D848, below |
+
+The primitives, as refined:
+
+| primitive | requires | promises |
+|---|---|---|
+| `arr_get` | `0 <= i && i < Array.length arr` | |
+| `arr_set` | `0 <= i && i < Array.length arr` | the same length |
+| `arr_slice` | `0 <= from && from <= to && to <= Array.length arr` | length `to - from` |
+| `arr_append` | | the sum of the lengths |
+| `arr_insert` | `0 <= i && i <= Array.length arr` | one more |
+| `arr_remove` | `0 <= i && i < Array.length arr` | one fewer |
+| `tr_new` | | length 0 |
+| `tr_push` | | one more |
+| `tr_get`, `tr_set` | `0 <= i && i < Array.Transient.length t` | `tr_set`: the same length |
+| `tr_from_array`, `tr_to_array` | | the same length |
+| `bytes_get_u8` | `0 <= i && i < Bytes.length b` | |
+| `bytes_slice` | `0 <= from && from <= to && to <= Bytes.length b` | length `to - from` |
+
+`Array.Builder`'s `fromArray` and `toArray` are the transient's two
+primitives too, but exposed, and a published refinement may name only
+`core`'s published measures (D808). They are left unrefined.
+
+### RF27.2 · What `core` needed
+
+How the goals came out as each part went in, over the same `core`:
+
+| what was in | goals | proved |
+|---|---|---|
+| `arr_get` refined alone | 59 | 47 |
+| every primitive above | 116 | 65 |
+| D848 and D849 | 107 | 71 |
+| `core`'s helpers refined and reshaped, and D851 and D852 | 264 | 257 |
+| D850, and two sums bound once | 271 | 271 |
+
+The goals that were left after the checker's fixes were `core`'s own:
+
+- **Helpers whose result is a clamped index:** `Array.spliceStart` and
+  `sliceBound`, and `Bytes.sliceBound`, refined with `0 <= r && r <= len`.
+  `slice`, `splice`, `insert` and `removeMany` are proved from them.
+- **A helper that answered `Maybe Int`:** `Array.Builder.actualIndex`. A
+  refinement cannot reach inside a `Maybe`, so it answers `-1` for an index
+  outside the builder, and its result is refined as `r == -1 || (0 <= r &&
+  r < T.length builder)`.
+- **Helpers whose caller checks (§RF10.2):** `Bytes.byteAt` and
+  `Bytes.Decode.byte`, and the reads over them, `word16`, `word32` and
+  `float64At`; the UTF-8 repair, `lossyFrom`, `replaced` and
+  `continuations`, which call each other, so inference does not follow
+  them (D831), and which are refined with what each keeps of `start`,
+  `index` and `taken`.
+- **A read in a callback nothing refines:** `Bytes.toArray` read in
+  `Array.initialize`'s callback. `initialize`'s index is its offset plus a
+  count, which can wrap, so its callback is not refined (§RF27.4) and
+  `toArray` is a loop of its own.
+- **A sum written twice:** `spliceStart`'s and `sliceBound`'s `add len
+  index`, tested and then answered, were two values, since a goal's cone
+  follows a sum to its operands and never back (D830). Each is bound once in
+  a `let`. `removeMany`'s `add start 1 < len` is `start < len - 1`.
+- **The merge sort's wraps (D851) and `Bytes.Decode`'s offsets (D852).**
+
+### RF27.3 · What it measured
+
+`corpus/refine/core`'s report is 338 lines: 271 goals proved and 67 loops'
+invariants. Two of the invariant lines name a sum that dropped a candidate.
+One of them is a defect D851 did not fix:
+`Bytes.flattenFrom`'s `offset`, the running sum of the pieces' lengths, can
+wrap (§RF27.4). The check of `core` took 3.3 seconds, the build's two runs
+of the binary included.
+
+D845 keeps that cost out of builds. `corpus/refine/core`'s program, built
+warm with no checker variables set, took 1.00 to 1.01 s over five runs
+with its one refined signature. With the refinement taken out, it took
+0.44 to 0.45 s, the one-run build D833 measured before `core` had a
+signature.
+
+`corpus/refine/loops` changed on D848's account, and on no other. `byTwos`'
+`0 <= i` is not kept by `i + 2` in 32 bits, and `compareLevels`' bound is
+not kept by `level - 1`. Both programs were refused and still are. Their
+obligation lines are gone, since nothing assumes the invariant that owed
+them. Each error now ends with the note that says which sum it was.
+`reject/refinement-not-proved`'s `levels` is the same loop, and its five
+errors are now four. The `level = -1` read is refused as before, with two
+notes for the two dropped candidates. Its `level - 1` error is gone: only
+the invariant read that sum, and D830 owes a sum's range only to a goal
+that reads it.
+
+The gates moved in four places, each re-recorded and read:
+
+- `oracle` builds a `checks-core` case with `GENG_REFINE_CORE`, as
+  `refine` does. `refine/core` puts 2,767 questions to Z3, and Z3 agrees on
+  every one. The gate now asks 7,088 questions over 12 programs.
+- `core-golden` pins 12 changed items. The six programs that call
+  `Array.sort` lose one binding, `Basics.min`, which the reshaped
+  `mergePass` no longer calls.
+  `signedInt32` and `float64` are no longer inlined at their calls, since
+  D852's lambda makes their bodies larger. That costs one call each time a
+  decoder is built, not one per byte. `prim-coverage` and the protobuf case
+  gain those bindings. The three dependency hashes changed with `core`.
+- `fmt` and `beam` compare against those goldens and moved with them.
+- `run` has the reject case above.
+
+### RF27.4 · What the first piece does not do
+
+- **`Bytes.Transient` has no length, so its writes are not refined.**
+  `bt_set_u8` and `bt_set_bytes` index without a check natively, and two
+  sizes in `Bytes` that can wrap reach them. `flatten` sums its pieces'
+  lengths with `+`, which past 2^31 − 1 bytes in all wraps negative, and
+  `toHexString` sizes its output as `count * width - (width - 2)`, which
+  wraps past about 715 million bytes. A buffer made from either is then
+  smaller than what is copied into it. Each needs `Bytes.Transient` to
+  carry its size as a measure, and a decision on what a `flatten` past
+  `Int`'s range answers. Both are registered.
+- **A trusted length assumes the runtime makes no array or `Bytes` longer
+  than `Int` allows.** `arr_append`'s promise, the sum of the lengths, is
+  what every measure's range already assumes (D801's lengths are not
+  capped, but are `Int`s). Natively the sum is formed in 32 bits and would
+  wrap first. Registered with the two above.
+- **String offsets are not refined.** `str_slice`, `str_char_at`,
+  `str_next` and `str_prev` take offsets in code units, which are not
+  `String.count`, and need them on codepoint boundaries, which is not
+  linear arithmetic.
+- **The other preconditions `Core.Prim` lists**, a divisor that is not 0
+  and a shift count in range, are guarded in Geng and not refined.
+- **`Array.initialize`'s callback is not refined.** Its argument is
+  `offset + index`, which wraps for an offset near the largest `Int`, so
+  `offset <= i && i < offset + len` would not hold of what it is given.
+- **A sum written twice is two values**, and the second knows nothing of
+  the first's tests. `core` binds each once. Merging them is sound only if
+  each site's obligation is still owed under its own facts, and is not
+  built.
+- **A `when` over more than two branches is not merged**, nor is an `if`
+  in the probe walk (D850).

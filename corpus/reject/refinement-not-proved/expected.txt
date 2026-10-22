@@ -15,24 +15,15 @@ Here, with this call's values for its names, that is:
 
 What I know here:
 
-    level < Array.length a    inferred for the loop `levels`
+    level < Array.length a    from the test on line 50
 
 With `Array.length a = 0` and `level = -1`, it is False.
 
+`level <= Array.length a` is not inferred for the loop `levels`, since `level -
+1` can wrap past the end of `Int`.
 
--- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
-
-I cannot show that `level - 1` stays inside `Int` here:
-
-51|         getAt level a + levels a (level - 1)
-                                     ^^^^^^^^^^^
-
-What I know here:
-
-    level < Array.length a    inferred for the loop `levels`
-
-With `Array.length a = 0` and `level = -2147483648`, `level - 1` is -2147483649,
-below the smallest `Int`, -2147483648.
+`level < Array.length a` is not inferred for the loop `levels`, since `level - 1`
+can wrap past the end of `Int`.
 
 
 -- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng

@@ -2,11 +2,12 @@
 
 *Draft, 2026-10-20, written before the feature was built, so that the design
 could be read the way a user would meet it, and brought up to date as it is.
-For people writing Geng. Since 2026-10-21 `geng make` checks refinements on
-every target and refuses a program whose facts it cannot prove (see [Where it
-stands](#where-it-stands)); its errors are still plain, and the error
-messages further down are drafts of step 6's, on real code, not output.
-Numbers were measured on the code Geng builds.*
+For people writing Geng. `geng make` checks refinements on every target and
+refuses a program whose facts it cannot prove, with the errors shown below,
+which are its output. `core`'s own reads are proved the same way. What is
+not built yet is `core`'s refined API, `getAt` among it, and the semver check
+(see [Where it stands](#where-it-stands)). Numbers were measured on the code
+Geng builds.*
 
 A refinement is a fact about an argument or a result, written in its type,
 that the compiler proves at every call before the program runs:
@@ -33,7 +34,8 @@ The short version:
    the tests on the way to the call, the caller's own refinements, and the
    invariants of loops it works out for itself.
 4. `Int` is 32 bits and wraps, and the checker knows it: `at + 8` that feeds
-   a refined fact must be shown not to wrap.
+   a refined fact must be shown not to wrap, and a loop's inferred facts
+   hold in 32 bits.
 5. An error names the requirement, the call, each fact it had and where
    from, values that break it, and a rewrite when there is a safe one.
 6. In a package, changing a refinement is a semver change like changing a
@@ -173,10 +175,13 @@ refinement is something it must show at each place it returns.
 
 **Which facts you write** (D805). An exposed function's arguments and
 results are its contract, and you write them. A function that is not
-exposed and calls itself, a loop, has its facts inferred. Over `core`'s
-code, inference proved 23 of the 34 reads that skip a bounds check, with no
-fact written ([`m4-refine.md` §RF10]). For the rest, you write a refinement
-on the loop or test the index before the read.
+exposed and calls itself, a loop, has its facts inferred. In `core`, 67
+loops' invariants are inferred with nothing written. What inference does
+not reach is a helper whose caller tests the index, functions that call each
+other, and a loop whose facts relate three values, such as a merge's output
+index; those have their refinements written ([`m4-refine.md` §RF27]). For
+the rest, you write a refinement on the loop or test the index before the
+read.
 
 **`Int` is 32 bits** (D799, D800, D801). Where the program's `+` or `-` feeds
 a refined fact, the checker must also show that it does not wrap. This is
@@ -190,78 +195,115 @@ the checker says so:
 | `at + 8 <= Bytes.length b` with only `at <= Bytes.length b` known | `at <= Bytes.length b - 8` |
 | `(lo + hi) // 2` | `lo + (hi - lo) // 2` |
 
+**A loop's facts are inferred in 32 bits too** (D848). A loop that starts at
+0 and adds 2 while `i < Array.length a` does not keep `0 <= i`: at the
+largest `Int`, `i + 2` wraps negative, and the loop goes on below 0. The
+checker leaves such a fact out, and an error in the loop says which sum it
+was. A loop whose test is `Array.get`'s `Nothing` needs no refinement and owes
+nothing.
+
+**The checker reads what it can see, and each `+` once.** `min`, `max` and
+`clamp` on `Int` are understood, and so is a value chosen by an `if`:
+`let mid = if width < len - lo then lo + width else len` is known to be one
+of the two (D849, D850). A `when` over more cases is not followed. The same
+sum written twice is two values, and the second knows nothing of the tests on
+the first, so test a sum once and use the name:
+
+```gren
+-- refused: the second `len + index` is not known to be the first
+if len + index < 0 then 0 else len + index
+
+-- proved
+let
+    fromEnd =
+        len + index
+in
+if fromEnd < 0 then 0 else fromEnd
+```
+
+A value inside a `Maybe` cannot be refined, so a helper that answers
+`Maybe Int` loses what its caller tested. Answering a sentinel with a
+refinement saying so keeps it, as `core`'s `Array.Builder` does:
+`(r : Int where r == -1 || (0 <= r && r < Array.length a))`.
+
 ## Errors
 
-*Drafts, on sites the census found ([`m4-refine.md` §RF12]). They are what
-the design asks of a message, not output.*
+Each refused goal is an error of its own, all of them in one report (D811,
+[`m4-refine.md` §RF26]):
 
-Each error has five parts (D811):
+1. what is required, as its author wrote it;
+2. the call, or the arithmetic, with a caret under it;
+3. the requirement as it reads there, with the call's values for its names,
+   when that reads differently;
+4. what the checker knew there, each fact with where it came from;
+5. values that break it, and for arithmetic the value they reach;
+6. what to write instead, but only when the rewrite is one the checker can
+   prove means the same and cannot wrap (D813).
 
-1. what is required, as written in the source;
-2. the call, with a caret under it;
-3. what the checker knew there, each fact with where it came from;
-4. values that break it, each the one nearest 0 that does;
-5. what to write instead, but only when the rewrite is one the checker can
-   prove means the same (D813).
-
-The decoder's crash, as the checker would have reported it:
-
-```
--- ARITHMETIC MAY WRAP -------------------------------- src/Bytes/Decode.geng
-
-The test on line 396 decides whether `primSlice` may take `n` bytes from
-`offset`:
-
-396|       else if lt (primLength bites) (add offset n) then
-                                         ^^^^^^^^^^^^^^
-and I cannot show that `add offset n` stays inside `Int`. What I know here:
-
-    0 <= n                       from the test on line 393
-    0 <= offset                  from the refinement on `offset`
-    offset <= primLength bites   from the refinement on `offset`
-
-With `primLength bites = 1`, `offset = 1` and `n = 2147483647`, `add offset
-n` wraps to -2147483648, the test is False, and `primSlice` is asked for the
-bytes from 1 to -2147483648.
-
-`lt (subtract (primLength bites) offset) n` tests the same thing and cannot
-wrap.
-```
-
-A loop that can walk off the front of an array:
+A test that wraps, as `Bytes.Decode.bytes`' did before §RF15 fixed it:
 
 ```
--- CANNOT SHOW A REFINEMENT ----------------- src/Compiler/Ast/Compare.geng
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
 
-`getAt` reads inside the array it is given, and here I cannot show
-`0 <= level`:
+I cannot show that `offset + n` stays inside `Int` here:
 
-752|     when { fst = Array.getAt level levelsA, snd = Array.getAt level levelsB } is
-                                  ^^^^^
+34|     if Array.length a < add offset n || n <= 0 then
+                            ^^^^^^^^^^^^
+
 What I know here:
 
-    level < Array.length levelsA   inferred for the loop `compareBinopLevels`
-    level < Array.length levelsB   inferred for the loop `compareBinopLevels`
+    0 <= offset && offset <= Array.length a    from the refinement on `offset`
 
-and nothing about `level` from below: the loop calls itself with `level - 1`,
-and with `Array.length levelsA = 0` and `level = -1` it reads before the
-start.
+With `Array.length a = 1`, `n = 2147483647` and `offset = 1`, `offset + n` is
+2147483648, past the largest `Int`, 2147483647.
+
+`Array.length a - offset < n` tests the same thing and cannot wrap.
 ```
 
-When the facts need more cases than the checker tries for one call, it says
+A loop whose step can wrap, so that nothing is known of its index from
+below:
+
+```
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`getAt` requires this of its argument `i`:
+
+    0 <= i && i < Array.length a
+
+and I cannot show it here:
+
+160|                 getAt i a + getAt (i + 1) a + go (i + 2)
+                     ^^^^^^^^^
+
+What I know here:
+
+    i < Array.length a    from the test on line 159
+
+With `Array.length a = 0` and `i = -1`, it is False.
+
+`0 <= i` is not inferred for the loop `go`, since `i + 2` can wrap past the end
+of `Int`.
+```
+
+When the facts need more cases than the checker tries for one goal, it says
 that rather than guessing:
 
 ```
--- CANNOT DECIDE A REFINEMENT --------------------------------- src/Main.geng
+-- CANNOT DECIDE A REFINEMENT ------------------------------------ src/Main.geng
 
-`getAt` reads inside the array it is given, and here I could not decide
-whether `i < Array.length rows` holds:
+`getAt` requires this of its argument `i`:
 
-41|         Array.getAt i rows
-                        ^
-The facts here need more cases than I try for one call. A test of `i`
-against `Array.length rows` just before the call, or a function of its own
-with the fact as a refinement, makes it one I can decide.
+    0 <= i && i < Array.length a
+
+and I could not decide whether it holds here:
+
+26|         getAt i a
+            ^^^^^^^^^
+...
+
+The facts here need more cases than I try for one goal (1024). A test of the
+values it is about just before it, or a function of its own with the fact as a
+refinement, makes it one I can decide.
 ```
 
 ## In a package
@@ -296,35 +338,28 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | 2 | names and types: a predicate's names resolved, and the predicate checked as a `Bool` | built (§RF17) |
 | 3 | refinements carried into Core, with their source text | built (§RF18) |
 | 4 | the checker: conditions from Core, the decision procedure, loop inference, `Int`'s wrap | built (§RF20–§RF24) |
-| 5 | a gate that puts every condition the checker decides to Z3 as well | not started |
-| 6 | the errors above | not started |
-| 7 | `core`'s refined functions: `getAt` for `Bytes` and `Array`, and the rest | not started |
+| 5 | a gate that puts every question the checker asks its solver to Z3 as well | built (§RF25) |
+| 6 | the errors above | built (§RF26) |
+| 7 | `core`'s refined functions: its primitives, and then `getAt` for `Bytes` and `Array` and the rest | primitives built (§RF27); the API next |
 | 8 | semver: the comparison above, and documentation that prints refinements | not started |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
 resolves each predicate's names and type-checks it, then proves every call,
 result and callback on every target, with each loop's invariant inferred and
-each sum held to `Int`'s range. A program with a goal it cannot prove is
-refused, each goal on a line of its own, until step 6 gives the errors above:
+each sum held to `Int`'s range, and refuses a program with a goal it cannot
+prove, with the errors above.
 
-```
--- REFINEMENTS NOT PROVED------------------------------------------------------
-
-I could not prove these 5 refinements, so I stop here:
-
-    Main.levels 51:9 getAt's i "0 <= i && i < Array.length a": refuted, with
-    Array.length a = 0, level = -1
-    Main.tooWeak 33:9 getAt's i "0 <= i && i < Array.length a": refuted, with
-    Array.length a = 0, i = -1
-    Main.wraps 41:19 the sum at + 4 stays within Int: refuted, with at =
-    2147483644
-    ...
-```
+`core` checks its own reads this way: each primitive that indexes an
+`Array`, a `Bytes` or an array being built carries its precondition as a
+refinement, and every call `core` makes of one is proved, 271 goals. That is
+checked when the compiler is, not in your build, since `core` comes with the
+compiler. It found four sums in `core`'s sort that wrapped past 2^30
+elements, now fixed.
 
 A program with no refinement in it, or in any package it uses, is built
 exactly as before. One that has them is built in two runs of the compiler with
-the check between them, which cost a small program 0.7 seconds more than the
-same program unrefined.
+the check between them: a warm build of a small refined program took 0.95
+seconds, against 0.44 for the same program unrefined.
 
 **Not in the first design:** refinements on type aliases, record fields and
 expression annotations (D816); a refinement on an argument that is not an
@@ -335,9 +370,9 @@ has used the first design.
 
 [`m4-refine.md`]: ../m4-refine.md
 [`m4-refine.md` §RF7]: ../m4-refine.md#rf7--the-census
-[`m4-refine.md` §RF10]: ../m4-refine.md#rf10--loops
 [`m4-refine.md` §RF11]: ../m4-refine.md#rf11--refinements-in-a-published-interface
-[`m4-refine.md` §RF12]: ../m4-refine.md#rf12--the-errors
 [`m4-refine.md` §RF13.4]: ../m4-refine.md#rf134--the-predicate-grammar
 [`m4-refine.md` §RF14]: ../m4-refine.md#rf14--the-order-of-the-work
 [`m4-refine.md` §RF15]: ../m4-refine.md#rf15--the-censuss-defects-fixed
+[`m4-refine.md` §RF26]: ../m4-refine.md#rf26--step-6-built-the-errors
+[`m4-refine.md` §RF27]: ../m4-refine.md#rf27--step-7s-first-piece-cores-primitives

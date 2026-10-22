@@ -16,6 +16,11 @@ which has the CLI write every goal's line, proved or not; and
 anyway, so that its report is there to compare (D825). The report must equal
 `expected.txt` byte for byte.
 
+A case with a `checks-core` file is built with `GENG_REFINE_CORE` as well, so
+its report holds every goal `core` raises (§RF27, D845), which no build
+checks; its `errors.txt` must be empty, since `core` is held to every goal
+proved.
+
 A third, `GENG_REFINE_ERRORS`, has the CLI write the errors the goals that
 are not proved would refuse the program with, without colour (§RF26, D811),
 and those must equal the case's `errors.txt`. The case's `src/` is copied into
@@ -52,8 +57,10 @@ source-directories = ["{src}"]
 """
 
 
-def env(work: Path) -> dict[str, str]:
+def env(work: Path, with_core: bool = False) -> dict[str, str]:
     e = dict(os.environ)
+    if with_core:
+        e["GENG_REFINE_CORE"] = "1"
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
     e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_HOME"] = str(WORK / "home")
@@ -75,7 +82,7 @@ def report(case: Path) -> tuple[str | None, str]:
     proc = subprocess.run(
         ["node", str(FORK / "app"), "make", "Main", "--output=out.js"],
         cwd=work,
-        env=env(work),
+        env=env(work, (case / "checks-core").exists()),
         capture_output=True,
         timeout=600,
     )
@@ -136,6 +143,8 @@ def main() -> int:
                             tofile="now",
                         )
                     )
+        if (case / "checks-core").exists() and errors != "":
+            differs.append("core has a goal not proved")
         if differs:
             print(f"[ FAIL ] {case.name}: " + ", ".join(differs))
             failed.append(case.name)

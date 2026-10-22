@@ -10,3 +10,9 @@ proved refuse the program with, as `geng make` prints them without colour
 report line it explains, before it was kept. `harness/refine.py` builds each
 case with `GENG_UNCHECKED_REFINEMENTS`, so that a case written to be refused
 still writes both (D825), and compares them.
+
+`core/` is the one case whose report is not written by hand. A case with a
+`checks-core` file is built with `GENG_REFINE_CORE`, so its report holds every
+goal `core` owes, which no build checks (§RF27, D845): 338 lines, recorded from
+the checker and read through. Its `errors.txt` is empty, and `refine.py`
+refuses it any error, since every one of `core`'s goals is to be proved.

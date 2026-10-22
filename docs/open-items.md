@@ -8783,6 +8783,23 @@ every milestone piece starts (a survey that is meant to find things):
       offered only when the solver proves them. `refine.py` pins 33 errors
       over eight cases; a build stopped for the checker holds its
       `Success!`. Next: step 7, `core`'s refined API.*
+      *Step 7's first piece, `core`'s primitives, built 2026-10-21
+      (`m4-refine.md` §RF27, D845–D852): `Core.Prim`'s preconditions on
+      `Array`'s, the transient's and `Bytes`' index primitives as trusted
+      refinements, and all 271 goals `core` then owes proved, held by
+      `corpus/refine/core`; no build checks `core` (D845). Three checker
+      defects fixed (D848–D850), and four sums in the merge sort that wrapped
+      past 2^30 elements (D851). Next: the API, §RF28.*
+- [ ] **`Bytes`' sizes reach unchecked writes** (`m4-refine.md` §RF27.4):
+      `Bytes.flatten` sums its pieces' lengths with `+`, which wraps past
+      2^31 − 1 bytes in all, and `toHexString` sizes its output as
+      `count * width - (width - 2)`, which wraps past about 715 million bytes;
+      the buffer `Bytes.Transient.new` makes from either is smaller than what
+      `bt_set_bytes` and `bt_set_u8` then write, and natively those index
+      without a check. `Bytes.Transient` has no length to refine them by.
+      Needs the transient's size as a measure, and a decision on what a
+      `flatten` past `Int`'s range answers. A trusted `arr_append` assumes
+      the same of arrays: natively the sum of the lengths is formed in 32 bits.
 - [ ] **A refined build decodes every module** (`m4-refine.md` §RF24, D834):
       a warm build of `accept/refinements-checked` takes 1.11 s against 0.44 s
       unrefined, about a third of it in the CLI between the two runs, mostly

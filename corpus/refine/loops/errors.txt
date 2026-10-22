@@ -7,6 +7,27 @@
 and I cannot show it here:
 
 160|                 getAt i a + getAt (i + 1) a + go (i + 2)
+                     ^^^^^^^^^
+
+What I know here:
+
+    i < Array.length a    from the test on line 159
+
+With `Array.length a = 0` and `i = -1`, it is False.
+
+`0 <= i` is not inferred for the loop `go`, since `i + 2` can wrap past the end
+of `Int`.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`getAt` requires this of its argument `i`:
+
+    0 <= i && i < Array.length a
+
+and I cannot show it here:
+
+160|                 getAt i a + getAt (i + 1) a + go (i + 2)
                                  ^^^^^^^^^^^^^^^
 
 Here, with this call's values for its names, that is:
@@ -15,26 +36,12 @@ Here, with this call's values for its names, that is:
 
 What I know here:
 
-    0 <= i                inferred for the loop `go`
     i < Array.length a    from the test on line 159
 
-With `Array.length a = 1` and `i = 0`, it is False.
+With `Array.length a = 0` and `i = -2`, it is False.
 
-
--- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
-
-I cannot show that `i + 2` stays inside `Int` here:
-
-160|                 getAt i a + getAt (i + 1) a + go (i + 2)
-                                                      ^^^^^^^
-
-What I know here:
-
-    0 <= i                inferred for the loop `go`
-    i < Array.length a    from the test on line 159
-
-With `Array.length a = 2147483647` and `i = 2147483646`, `i + 2` is 2147483648,
-past the largest `Int`, 2147483647.
+`0 <= i` is not inferred for the loop `go`, since `i + 2` can wrap past the end
+of `Int`.
 
 
 -- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
@@ -54,24 +61,15 @@ Here, with this call's values for its names, that is:
 
 What I know here:
 
-    level < Array.length levels    inferred for the loop `compareLevels`
+    level < Array.length levels    from the test on line 68
 
 With `Array.length levels = 0` and `level = -1`, it is False.
 
+`level <= Array.length levels` is not inferred for the loop `compareLevels`,
+since `level - 1` can wrap past the end of `Int`.
 
--- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
-
-I cannot show that `level - 1` stays inside `Int` here:
-
-69|         getAt level levels + compareLevels levels (level - 1)
-                                                      ^^^^^^^^^^^
-
-What I know here:
-
-    level < Array.length levels    inferred for the loop `compareLevels`
-
-With `Array.length levels = 0` and `level = -2147483648`, `level - 1` is
--2147483649, below the smallest `Int`, -2147483648.
+`level < Array.length levels` is not inferred for the loop `compareLevels`, since
+`level - 1` can wrap past the end of `Int`.
 
 
 -- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
