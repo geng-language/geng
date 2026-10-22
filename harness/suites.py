@@ -179,10 +179,12 @@ SUITES = [
     # no bare `as` (D738, m3-sweep.md §SW42).
     # 470 since 2026-10-20: SemanticVersion.fromString refuses a part that is
     # not a number (m4-refine.md §RF15).
+    # 475 since 2026-10-22: upstream 7e7211b's five module names, each refused
+    # under D171 (D862, m4-refine.md §RF31.4).
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 470, "failed": 0})],
+        [Run("Main", {"passed": 475, "failed": 0})],
         beam=True,
         native=True,
     ),

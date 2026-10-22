@@ -3097,3 +3097,20 @@ beam both pass.
 - **A dependency fetched into the cache is shown by its path from the
   root**, which is the cache's, long and wrapped by the report's bar at 80
   columns, as any long path is.
+
+### RF31.4 · Upstream's module names, not taken
+
+The drift run at §RF31's close-out found `compiler-common` 7e7211b:
+`ModuleName.fromString` reads a section's first letter with
+`Variable.isUpperCaseLetter` and the rest with `Variable.isInner`, where it
+asked `Char.isUpper` and `Char.isAlphaNum`, so `Slug_`, `Åberg` and `ǅa`
+become module names and `Hey🫵` does not.
+
+**D862.** It is not taken. `fromString`'s ASCII rule is D171's
+(`m1b-str.md` §T25): a module name is a file name, and the formatter's parser
+refuses a non-ASCII or `_` name by asking `fromString`. A first hand port took
+the commit, and the fmt gate caught it: `reject/module-name-not-ascii`'s
+alias `Dictionary_Of_Things` parsed. The port is reverted. Upstream's five
+inputs are kept as tests of D171 instead, each expecting `Nothing`, so
+`compiler-common`'s suite counts 475 where it counted 470, on node, the BEAM
+and native.
