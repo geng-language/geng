@@ -1,0 +1,52 @@
+module Main exposing (main)
+
+{-| A refined alias read where it is used (m4-refine.md §RF35, D872): its
+predicate is the argument's, read of the argument's name, with a predicate
+written there too both of them; and a body knows it of its own arguments.
+-}
+
+import Count exposing (Small)
+import Task exposing (Task)
+
+
+twice : (k : Nat) -> (r : Int where r == k + k)
+twice k =
+    k + k
+
+
+getAt : (i : Nat) -> (a : Array Int where i < Array.length a) -> Int
+getAt i a =
+    when Array.get i a is
+        Just x ->
+            x
+
+        Nothing ->
+            0
+
+
+shrink : Small -> Int
+shrink s =
+    let
+        less : (t : Nat) -> Nat
+        less t =
+            t
+    in
+    less s
+
+
+calls : Int -> Int
+calls x =
+    Count.half 4
+        + Count.half x
+        + twice 3
+        + Count.below 3
+        + Count.below 12
+        + getAt 0 [ 1 ]
+        + Count.clash 1 (0 - 1)
+        + Count.each 3 (\i -> i)
+        + Count.each 3 (\i -> getAt i [ 1, 2, 3 ])
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -108,9 +108,43 @@ same refinement as `at <= Bytes.length b - 4`. It is the program's own
 arithmetic that wraps, and the checker that watches it (below).
 
 **Where you may write one** (D814, D816): on the arguments and the result of
-a top-level or `let` signature, callbacks included. Not yet on a type alias,
-a record field or an expression's annotation. Those wait until real
-programs show whether they are wanted.
+a top-level or `let` signature, callbacks included, and as the whole of a
+type alias (below). Not yet on a record field or an expression's
+annotation. Those wait until real programs show whether they are wanted.
+
+**A refined type alias** names a refinement to write it once (D867–D872,
+[`m4-refine.md` §RF35]). `core` gives you `Nat`, an `Int` that is never
+negative, and you can write your own:
+
+```gren
+-- core's, in Basics:
+type alias Nat =
+    (n : Int where 0 <= n)
+
+-- your own: the body is one named type and its predicate, about that name.
+type alias Percent =
+    (p : Int where 0 <= p && p <= 100)
+
+half : Nat -> Int
+
+-- Named, so another refinement can read it, and with more asked of it:
+-- this is `0 <= i && i < Array.length a`.
+getAt : (i : Nat) -> (a : Array x where i < Array.length a) -> x
+
+below : (i : Nat where i < 10) -> Int
+```
+
+Where it is written, its predicate is that argument's or result's, said of
+its name: an error at a call of `getAt` says `0 <= i`. A bare `Nat` has the
+alias's own name, `n`, or `n2` when the signature already has an `n`. Its
+predicate reads only its own value, so `Nat` cannot say "an index into this
+array" (D868): write that one out.
+
+A refined alias goes only where a signature names a value (D869). `Array
+Nat`, `Maybe Nat`, `{ count : Nat }`, a variant's argument, another alias's
+body and `(x : Nat)` in an expression are refused, since nothing there is a
+value its predicate is about, and dropping it there would promise you what
+nothing checks.
 
 **Inside a `let`** (D823), a predicate may also name an argument of the
 signatures around it: the name the signature gives, not the name the body's
@@ -501,6 +535,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | 6 | the errors above | built (§RF26) |
 | 7 | `core`'s refined functions: its primitives, and then `getAt` for `Bytes` and `Array` and the rest | built (§RF27, §RF28) |
 | 8 | semver: the comparison above, and documentation that prints refinements | built (§RF29) |
+| after | refined type aliases, and `core`'s `Nat` | built (§RF35) |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
 resolves each predicate's names and type-checks it, then proves every call,
@@ -525,8 +560,8 @@ calls `getAt`, is built in two runs of the compiler with the check between
 them: a warm build of a small program calling `Array.getAt` took 1.0
 seconds, against 0.44 for one calling `Array.map`.
 
-**Not in the first design:** refinements on type aliases, record fields and
-expression annotations (D816); a refinement on an argument that is not an
+**Not in the first design:** refinements on record fields and expression
+annotations (D816); an alias with a value as a parameter (D868); a refinement on an argument that is not an
 `Int` and has no measure, such as a `UInt8` or a `Bool` (D822); facts about sets, such as an element being in
 a `Dict` (D804); and a cap on lengths, which would let two of them be added
 without a check (D801). Each is to be looked at again once a real program
@@ -543,3 +578,4 @@ has used the first design.
 [`m4-refine.md` §RF28]: ../m4-refine.md#rf28--step-7s-second-piece-cores-api
 [`m4-refine.md` §RF32]: ../m4-refine.md#rf32--bytes-sizes-checked
 [`m4-refine.md` §RF30]: ../m4-refine.md#rf30--survey-a-packages-own-goals
+[`m4-refine.md` §RF35]: ../m4-refine.md#rf35--refined-type-aliases-built

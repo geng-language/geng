@@ -1,0 +1,106 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`less` requires this of its argument `t`:
+
+    0 <= t
+
+and I cannot show it here:
+
+34|     less s
+        ^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= s
+
+What I know here:
+
+    s <= 99    from the refinement on `s`
+
+With `s = -1`, it is False.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `k + k` stays inside `Int` here:
+
+14|     k + k
+        ^^^^^
+
+What I know here:
+
+    0 <= k    from the refinement on `k`
+
+With `k = 1073741824`, `k + k` is 2147483648, past the largest `Int`, 2147483647.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`half` requires this of its argument `n`:
+
+    0 <= n
+
+and I cannot show it here:
+
+40|         + Count.half x
+              ^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= x
+
+I know nothing here that bears on it.
+
+With `x = -1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`below` requires this of its argument `i`:
+
+    0 <= i && i < 10
+
+and I cannot show it here:
+
+43|         + Count.below 12
+              ^^^^^^^^^^^^^^
+
+With this call's values for its names, it can never hold.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`clash` requires this of its argument `n2`:
+
+    0 <= n2
+
+and I cannot show it here:
+
+45|         + Count.clash 1 (0 - 1)
+              ^^^^^^^^^^^^^^^^^^^^^
+
+With this call's values for its names, it can never hold.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`getAt` requires this of its argument `a`:
+
+    i < Array.length a
+
+and I cannot show it here:
+
+47|         + Count.each 3 (\i -> getAt i [ 1, 2, 3 ])
+                                  ^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    i < Array.length the array at 47:39
+
+What I know here:
+
+    0 <= i    from the refinement on `each`'s callback's `n2`
+    Array.length the array at 47:39 == 3    an array's own length
+
+With `Array.length the array at 47:39 = 3` and `i = 3`, it is False.
+

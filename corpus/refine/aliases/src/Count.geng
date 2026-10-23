@@ -1,0 +1,35 @@
+module Count exposing (Small, half, below, clash, each)
+
+{-| Refined aliases (m4-refine.md §RF35, D867–D872): `core`'s `Nat` and an
+alias of this module's own, used in another module. A bare alias is named as
+the alias names its value, `n`, unless the signature gives that name already,
+as `clash` does, when it is `n2`.
+-}
+
+
+type alias Small =
+    (s : Int where s < 100)
+
+
+half : Nat -> Int
+half n =
+    n // 2
+
+
+below : (i : Nat where i < 10) -> Small
+below i =
+    i
+
+
+clash : (n : Int where 0 < n) -> Nat -> Int
+clash n m =
+    n + m
+
+
+each : Nat -> (Nat -> Int) -> Int
+each n f =
+    if n > 0 then
+        f (n - 1)
+
+    else
+        0

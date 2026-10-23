@@ -3,6 +3,9 @@ This is a MAJOR change.
 ---- Refined - MAJOR ----
 
     Changed:
+      - type alias Count = (c : Basics.Int where 0 <= c)
+      + type alias Count = (c : Basics.Int where 0 <= c && c < 1000)
+
       - count :
             (n : Basics.Int where 1 <= n)
             -> (r : Basics.Int where 1 <= r && r <= n)
@@ -57,6 +60,12 @@ This is a MAJOR change.
       + size : Array.Array Basics.Int -> Basics.Int
         `n`'s refinement `0 <= n` is gone, and a caller may rely on it: nothing
         now rules out `n = -1`.
+
+      - total : Array.Array Basics.Int -> (c : Refined.Count where 0 <= c)
+      + total :
+            Array.Array Basics.Int
+            -> (c : Refined.Count where 0 <= c && c < 1000)
+        `c`'s refinement promises a caller more than it did.
 
 
 

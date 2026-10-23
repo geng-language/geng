@@ -1,8 +1,8 @@
-module Refined exposing (getAt, half, count, index, size, each, keep)
+module Refined exposing (getAt, half, count, index, size, each, keep, Count, total)
 
 {-| Each change here can break a caller's program, so the diff is a MAJOR (m4-refine.md §RF11.4, §RF29).
 
-@docs getAt, half, count, index, size, each, keep
+@docs getAt, half, count, index, size, each, keep, Count, total
 -}
 
 
@@ -55,3 +55,18 @@ each n f =
 keep : (Int -> (r : Int where 0 <= r)) -> Int
 keep f =
     f 0
+
+
+{-| `Count`. -}
+type alias Count =
+    (c : Int where 0 <= c && c < 1000)
+
+
+{-| `total`. -}
+total : Array Int -> Count
+total array =
+    if Array.length array < 1000 then
+        Array.length array
+
+    else
+        999
