@@ -8967,6 +8967,81 @@ every milestone piece starts (a survey that is meant to find things):
       ending the process before node has written a piped stdout; not looked
       into.
 
+#### The native application: visiterm (D797, D888, D889)
+
+**D888, 2026-10-23 (Gilbert): D797's difficult native application is
+visiterm,** a terminal emulator Gilbert will use every day, Linux first.
+Its design and its plan live in its own repository, `~/prj/visiterm`:
+`docs/synthesis.md` (the language-neutral design) and `docs/geng-plan.md`
+(the Linux product in Geng, its phases and probes). What it finds about
+Geng, and the work it asks of Geng, is tracked here, each change a decision
+of its own when it is answered. The plan's G numbers are its proposals.
+
+**D889, 2026-10-23 (Gilbert): a native executable must run on RHEL8**,
+while development stays on Mint with devbox. Measured the same day in an
+AlmaLinux 8 container (`podman`, `almalinux:8`): glibc 2.28, and in its
+repositories HarfBuzz 1.7.5, FreeType 2.9.1, fontconfig 2.13.1, libxcb
+1.13.1, libxkbcommon 0.9.1 and tmux 2.7. RHEL8's kernel is 4.18; a
+container cannot show what that kernel has, and Gilbert has a RHEL8 host
+to look at.
+
+What the plan measured, 2026-10-23 (`geng-plan.md` §1, probes in visiterm
+`probes/geng/`): a pure `c` row costs about 1 ns a call and a `Task` row
+that answers at once about 33 ns; a package's C reached the X server
+through libxcb; a grid of immutable rows takes `ls`-like output at about
+160 MB/s and a cursor-addressed cell at about 118 ns.
+
+- [ ] **A package cannot declare the C libraries it links** (G1). A
+      package's `src/Ext/*.c` is compiled with no include path or library of
+      its own; `GENG_CFLAGS` is the only lever, the application's, and
+      `Terminal.Native` puts it before the objects, so `-lxcb` there was
+      dropped as unneeded and every symbol undefined until
+      `-Wl,--no-as-needed` came first. devbox's clang does not search
+      `/usr/include`, so a system header is not found either; the probe was
+      built with `/usr/bin/gcc`. Proposed: a `[native]` table in a package's
+      `geng.toml` naming `pkg-config` modules, their `--cflags` on that
+      package's compile and `--libs` after every object, a missing module an
+      error naming both; libraries from Nix for development and gates, a
+      system toolchain for releases (D889). Waits on Gilbert.
+- [ ] **`os` starts children with pidfds, and RHEL8's kernel is 4.18**
+      (D889, G10). `pidfd_open` came in Linux 5.3 and `waitid(P_PIDFD)` in
+      5.4; whether RHEL8 backports either is not checked. If not, `os`
+      needs a start and a wait that are still safe against pid reuse there.
+      A release build also needs a toolchain whose glibc is 2.28, which
+      devbox's (2.42) is not.
+- [ ] **A `c` row is not checked against its declaration** (G8). `ffi.md`
+      F1's prototype header is not built (`m3-native.md` §NA31); a wrong
+      type in a row corrupts memory. visiterm will have hundreds of rows, so
+      it asks for this before its X11 phase: a header per package with each
+      row's prototype, the package's C compiled against it.
+- [ ] **Signals end a native program with no release handler run** (G2,
+      `user/native.md`). A terminal must close its shells in order on
+      `SIGTERM` and `SIGHUP`. Proposed: rows that block a signal, read it
+      from a `signalfd` in the scheduler's `poll` and emit it into a
+      `Source`.
+- [ ] **A C thread cannot complete a `Task`** (G5). It can wake the loop
+      only through an fd the loop polls, so each package would write its
+      own eventfd and queue. Proposed: one runtime call, backed by one
+      eventfd and a locked queue, that answers a row's wait from any thread.
+      Gilbert is open to exploring real threads (2026-10-23) if visiterm
+      needs them; the plan's view is that it is too early, and the
+      measurement that would say otherwise is the next item and visiterm's
+      frame cost.
+- [ ] **GC pauses in a long-running interactive program are not measured**
+      (G7). Proposed: a heap shaped like visiterm's, scrollback in several
+      panes during a large `cat`, every pause recorded; the plan's bar is
+      no pause over one frame (16 ms), 4 ms the goal.
+- [ ] **`Time.monotonic`** is wanted now (G6): frame pacing, the paint
+      cooldown and the synchronized-output timeout need it. D339's
+      `Time.monotonic` item says it is built when a program needs one;
+      this is that program.
+- [ ] **Fuzzing Geng code** (G9): the plan builds visiterm's core as a
+      `runtime = "host"` library and drives it from libFuzzer in C, beside
+      libghostty-vt for a differential gate. To be checked: that an export
+      takes and answers `Bytes` without a copy it need not make.
+- [ ] **A mutable byte buffer for programs** (G4): only if visiterm's real
+      core, measured, is too slow on immutable rows. Not before.
+
 ### M7 — before the public release (D439)
 
 **D439 · A milestone after every platform is built and before Geng is released
