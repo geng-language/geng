@@ -3980,7 +3980,7 @@ prints. `compiler#304` reported a `gren make` that
 ended on `Compiling (2)`, and `compiler#326` closed it by adding the
 `readMVar` to `attemptWithStyle`'s success path, which is the wait that
 does not wait. `docs/upstream/compiler-build-reporter-wait-can-pass-early.md`
-reports it, not yet filed, with a reproduction of its own.
+reports it, filed as `compiler#392`, with a reproduction of its own.
 
 The fifteen gates beside each other pass on the first run, `run` with 3,660
 case-runs and its 55 recorded diverges, and the oracle's 7,909 questions; no
