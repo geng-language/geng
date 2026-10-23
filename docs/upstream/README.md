@@ -83,6 +83,7 @@ corpus entry changes colour on its own.
 | `compiler-common-type-arguments-are-whole-types.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-16); follows up `compiler-common#32`; the fork's parser is D738 (`m3-sweep.md` §SW42) |
 | `core-chompuntil-counts-its-offset-twice.md` | `gren-lang/core` | — | [core#175](https://github.com/gren-lang/core/issues/175), closed 2026-10-18, fixed in 7.6.1 by `3fe20b3`; a regression from `d90f90d`, the fix for core#158, which the fork did not take (`m3-comments.md` §CM8.5) |
 | `compiler-common-semver-fromstring-drops-parts.md` | `gren-lang/compiler-common` | — | not filed; fixed upstream 2026-10-22 by `d510bb9`, the same fix as the fork's D817, so it need not be filed; found by the refinement census (`m4-refine.md` §RF7) |
+| `compiler-build-reporter-wait-can-pass-early.md` | `gren-lang/compiler` | `reject/extern-erlang-not-found` (under load) | not yet filed — waiting for review (2026-10-23); follows up `compiler#304`, which `compiler#326` closed; the fork's fix is D887 (`m4-refine.md` §RF39) |
 
 Sixty-seven of the sixty-eight were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against

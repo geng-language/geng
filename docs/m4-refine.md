@@ -39,7 +39,8 @@ aliases (D866), and §RF35 builds them, with `core`'s `Nat` (D867–D872). §RF3
 refined build costs and who pays it (D873), and §RF37 cuts it to a stage of
 what the checker reads, a walk of the definitions that owe and one held run
 (D874–D877). §RF38 has an error name a value a `let` binds by the binding,
-as it names an argument (D886).** D797 kept the Haskell
+as it names an argument (D886), and §RF39 makes a held build's `Success!`
+wait for the thread that writes it (D887).** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -2327,7 +2328,8 @@ It has the shape of §RF12.3's second draft, the decoder's crash.
   In the first gate run, before the flush, that case's stdout came back
   without the line once in 3,600 case-runs, under the full gate's load. Run
   alone, it passed 8 runs out of 8. The likely cause is the line waiting in
-  the buffer for the exit, but that was not shown.
+  the buffer for the exit, but that was not shown. It was not the buffer:
+  §RF39 found a reporter thread that had not started (D887).
 
 ### RF26.1 · What was built
 
@@ -3932,3 +3934,54 @@ under load, as in the float-in's first run, and `beam`'s "a source sent to a
 process on this node, which drops it, is freed", the timing row
 `m3-sweep.md` records failing under load. fmt-fuzz was not run, the syntax
 being unchanged.
+
+
+## RF39 · A held `Success!` that was not yet held
+
+`reject/extern-erlang-not-found` failed `run` twice, in the float-in's first
+gate run and in §RF38's. Both times `geng-hs`'s standard output came back
+empty: the BEAM backend's refusal was there, the front end's `Success!` that
+`expected.txt` has after it was not. Run alone it passed, and fifteen runs on
+a machine with every CPU kept busy passed too. D844 records the same symptom
+once on `reject/extern-target-gating-beam` and guessed that the line was
+waiting in the buffer for the exit, which was not shown. It was not the
+buffer.
+
+**The cause is in `Reporting.trackBuild`, and stock Gren has it.** The build's
+progress is written by a thread `trackBuild` forks. That thread takes the
+style's `MVar` when it starts, writes `Compiling (n)` as modules finish, and at
+the end writes the final line, or with D844's hold puts it in the slot, and
+puts the `MVar` back. Whoever comes after the build waits for it with
+`readMVar`: `releaseHeld`, `attemptWithStyle`, `reportGenerate`. A `readMVar`
+waits only while the thread holds the `MVar`. A thread that has not started
+yet has not taken it, so the wait passes at once. A build whose modules are
+all cached is over in milliseconds, and `-threaded` with `-N` lets the thread
+sit on a capability whose OS thread is not running. `releaseHeld` then finds
+nothing in the slot and prints nothing, and the thread puts `Success!` there
+afterwards, where nothing reads it.
+
+**Shown, not guessed.** A `threadDelay` of 0.3 s at the start of the thread
+makes the case fail on every run, with the gate's diff: the refusal, then no
+`Success!`. With the fix and the delay both in, it passes on every run.
+
+- **D887 · `trackBuild` returns once its thread has finished.** The thread
+  fills a second `MVar` after its last write, and `trackBuild` takes it
+  after sending the result. Every `readMVar` after it then finds the line
+  written or held. A build waits at most for the thread to write one line.
+  Nothing else changes: the thread still writes its progress while the
+  modules compile.
+
+Stock Gren has the same `trackBuild`, without the slot, and loses the line
+the same way. Its `main` at `8da05185` with the same delay prints nothing at
+all for a `gren make` that succeeds, exit status 0, and nothing on stdout for
+one that fails, its `Detected problems in 1 module.` gone while the report on
+stderr stays. With the fix as well, both print what the released 0.6.6
+prints. `compiler#304` reported a `gren make` that
+ended on `Compiling (2)`, and `compiler#326` closed it by adding the
+`readMVar` to `attemptWithStyle`'s success path, which is the wait that
+does not wait. `docs/upstream/compiler-build-reporter-wait-can-pass-early.md`
+reports it, not yet filed, with a reproduction of its own.
+
+The fifteen gates beside each other pass on the first run, `run` with 3,660
+case-runs and its 55 recorded diverges, and the oracle's 7,909 questions; no
+output moved. fmt-fuzz was not run, the syntax being unchanged.
