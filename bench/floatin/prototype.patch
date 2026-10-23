@@ -1,0 +1,279 @@
+diff --git a/compiler/src/Core/Pass.hs b/compiler/src/Core/Pass.hs
+index 9a95d843..f4f5f442 100644
+--- a/compiler/src/Core/Pass.hs
++++ b/compiler/src/Core/Pass.hs
+@@ -121,6 +121,7 @@ import Core.Dump qualified as Dump
+ import Core.Pass.ArrayTransient qualified as ArrayTransient
+ import Core.Pass.Case qualified as Case
+ import Core.Pass.Float qualified as Float
++import Core.Pass.FloatIn qualified as FloatIn
+ import Core.Pass.FoldSpec qualified as FoldSpec
+ import Core.Pass.Inline qualified as Inline
+ import Core.Pass.Mono qualified as Mono
+@@ -133,6 +134,14 @@ import Data.Map (Map)
+ import Data.Map qualified as Map
+ import Data.Maybe qualified as Maybe
+ import Gren.ModuleName qualified as ModuleName
++import System.Environment qualified as Env
++import System.IO.Unsafe (unsafePerformIO)
++
++-- | PROTOTYPE (geng-lang @m3-floatin.md@): @GENG_FLOATIN=1@ runs
++-- "Core.Pass.FloatIn" after floating.
++floatIn :: Bool
++floatIn = unsafePerformIO (fmap (== Just "1") (Env.lookupEnv "GENG_FLOATIN"))
++{-# NOINLINE floatIn #-}
+ 
+ -- | The passes that run for a target: @GENG_CORE_PASSES@'s list when it names
+ -- one, and 'defaults' when it does not.
+@@ -161,6 +170,7 @@ run target cores =
+       monomorphized = pass "mono" (Mono.run (Target.language target) Dump.externBodies) arrays
+       inlined = pass "inlinematch" (Inline.runWith Inline.Matched) (pass "inline" Inline.run monomorphized)
+       floated = pass "float" (Map.map Float.run) inlined
+-      grouped = pass "mutual" (Map.map Mutual.run) floated
++      floatedIn = if floatIn then Map.map (FloatIn.run (FloatIn.logs floated)) floated else floated
++      grouped = pass "mutual" (Map.map Mutual.run) floatedIn
+       tbl = Case.table (Map.elems grouped)
+    in Map.map (pass "case" (Case.run tbl) . pass "tailcall" TailCall.run) grouped
+diff --git a/compiler/src/Core/Pass/FloatIn.hs b/compiler/src/Core/Pass/FloatIn.hs
+new file mode 100644
+index 00000000..59275674
+--- /dev/null
++++ b/compiler/src/Core/Pass/FloatIn.hs
+@@ -0,0 +1,225 @@
++{-# OPTIONS_GHC -Wall #-}
++
++-- | PROTOTYPE (geng-lang @m3-floatin.md@ §FI): a @let@ binding read by one
++-- alternative of the @case@ its @let@ is around moves into that alternative.
++--
++-- > let x = e in case s of A -> …x… ; B -> …     ⟹     case s of A -> (let x = e in …x…) ; B -> …
++--
++-- Only a non-recursive 'Core.ELet' binding moves, only through the @let@s and
++-- @case@ alternatives of its own scope's spine (never into a lambda), and only
++-- when:
++--
++--   * no later binding of its run, no scrutinee and no other alternative readsX
++--     it;
++--   * nothing it crosses binds a name its right-hand side readsX, or its own;
++--   * evaluating it cannot reach a @debug_log@ (C2's barrier): it names no
++--     @debug_log@ and no global that can reach one, and, if the program has a
++--     @debug_log@ anywhere, it calls no local function, whose body is unknown.
++--
++-- With @GENG_FLOATIN_CENSUS=<file>@ it appends a line per candidate.
++module Core.Pass.FloatIn
++  ( Logs,
++    logs,
++    run,
++  )
++where
++
++import Core.AST qualified as Core
++import Core.Prim qualified as Prim
++import Core.Refs qualified as Refs
++import Core.Pass.Specialize qualified as Specialize
++import Data.Functor.Identity (Identity (..))
++import Data.List qualified as List
++import Data.Map (Map)
++import Data.Map qualified as Map
++import Data.Monoid (Any (..))
++import Data.Set (Set)
++import Data.Set qualified as Set
++import Data.Name (Name)
++import Data.Name qualified as Name
++import Gren.ModuleName qualified as ModuleName
++import System.Environment qualified as Env
++import System.IO.Unsafe (unsafePerformIO)
++
++-- | What the program's @debug_log@s reach: whether it has one at all, and the
++-- globals whose evaluation can reach one.
++data Logs = Logs
++  { _anyLog :: !Bool,
++    _logging :: !(Set Core.QualName)
++  }
++
++logs :: Map ModuleName.Canonical Core.Module -> Logs
++logs cores =
++  let defs =
++        Map.fromList
++          [ (Core.QualName (Core._moduleName m) (Core._binderName b), v)
++          | m <- Map.elems cores,
++            Core.Bind b v <- Core._moduleDefs m
++          ]
++      direct = Map.keysSet (Map.filter hasLog defs)
++      users = Map.fromListWith (<>) [(g, Set.singleton q) | (q, v) <- Map.toList defs, g <- Set.toList (Refs._refGlobals (Refs.refsIn v))]
++      grow seen frontier =
++        case frontier of
++          [] -> seen
++          q : rest ->
++            let new = Set.toList (Set.difference (Map.findWithDefault Set.empty q users) seen)
++             in grow (foldr Set.insert seen new) (new ++ rest)
++   in Logs (not (Set.null direct)) (grow direct (Set.toList direct))
++
++hasLog :: Core.Expr -> Bool
++hasLog e =
++  case Core._exprValue e of
++    Core.EPrim Prim.DebugLog _ -> True
++    _ -> getAny (Specialize.children_ (Any . hasLog) e)
++
++-- | Whether evaluating an expression may reach a @debug_log@, and why.
++blocker :: Logs -> Core.Expr -> Maybe String
++blocker (Logs _ logging) e
++  | runs isLog e = Just "log"
++  | runs isLogging e = Just "logging-global"
++  | runs isLocalCall e = Just "unknown-call"
++  | otherwise = Nothing
++  where
++    isLog v = case v of Core.EPrim Prim.DebugLog _ -> True; _ -> False
++    isLogging v = case v of Core.EGlobal q -> Set.member q logging; _ -> False
++    isLocalCall v = case v of Core.EApp (Core.Expr (Core.EVar _) _ _) _ -> True; _ -> False
++
++-- | Whether a node the test accepts is reached by evaluating an expression:
++-- anywhere but under a lambda, whose body runs only when it is called.
++runs :: (Core.Expr_ -> Bool) -> Core.Expr -> Bool
++runs test e =
++  case Core._exprValue e of
++    Core.ELam _ _ -> False
++    v | test v -> True
++    _ -> getAny (Specialize.children_ (Any . runs test) e)
++
++-- THE PASS
++
++run :: Logs -> Core.Module -> Core.Module
++run lg m =
++  let defs = map (topLevel lg (Core._moduleName m)) (Core._moduleDefs m)
++   in report (concatMap snd defs) (m {Core._moduleDefs = map fst defs})
++
++type Line = [String]
++
++topLevel :: Logs -> ModuleName.Canonical -> Core.Bind -> (Core.Bind, [Line])
++topLevel lg (ModuleName.Canonical _ home) (Core.Bind b v) =
++  let (v', lines_) = go lg v
++      tag l = Name.toChars home : Name.toChars (Core._binderName b) : l
++   in (Core.Bind b v', map tag lines_)
++
++-- | Top down: a binding moved into an alternative is looked at again there.
++go :: Logs -> Core.Expr -> (Core.Expr, [Line])
++go lg e =
++  case Core._exprValue e of
++    Core.ELet binds body ->
++      let (kept, body', lines1) = sinkRun lg binds body
++          (body'', lines2) = go lg body'
++          (kept', lines3) = unzip [let (v', l) = go lg v in (Core.Bind x v', l) | Core.Bind x v <- kept]
++          e' = if null kept then body'' else e {Core._exprValue = Core.ELet kept' body''}
++       in (e', lines1 ++ concat lines3 ++ lines2)
++    _ ->
++      let lines_ = Specialize.children_ (snd . go lg) e
++          e' = runIdentity (Specialize.childrenA (Identity . fst . go lg) e)
++       in (e', lines_)
++
++-- | A run's bindings, last first, each moved into the body when it may be.
++sinkRun :: Logs -> [Core.Bind] -> Core.Expr -> ([Core.Bind], Core.Expr, [Line])
++sinkRun lg binds body =
++  foldr step ([], body, []) binds
++  where
++    step b (after, body0, lines_) =
++      let x = name b
++          rhsFree = Refs.freeLocals (Core._bindValue b)
++          readAfter = any (Set.member x . Refs.freeLocals . Core._bindValue) after
++          capturedAfter = any ((\n -> n == x || Set.member n rhsFree) . name) after
++          grows = growsArray (Core._bindValue b)
++          line outcome = [Name.toChars x, outcome, if grows then "grows" else "-"]
++       in if not (Set.member x (Refs.freeLocals body0)) && not readAfter
++            then (b : after, body0, line "dead" : lines_)
++            else
++              if readAfter || capturedAfter
++                then (b : after, body0, lines_)
++                else case sink b rhsFree body0 of
++                  Nothing -> (b : after, body0, line "stays" : lines_)
++                  Just body1 ->
++                    case blocker lg (Core._bindValue b) of
++                      Just why -> (b : after, body0, line ("blocked-" ++ why) : lines_)
++                      Nothing -> (after, body1, line "moved" : lines_)
++    name = Core._binderName . Core._bindBinder
++
++-- | Push one binding into an expression that readsX it in one alternative of
++-- the case on its spine. 'Nothing' when it is read anywhere else.
++sink :: Core.Bind -> Set Name -> Core.Expr -> Maybe Core.Expr
++sink b rhsFree e =
++  let x = Core._binderName (Core._bindBinder b)
++      readsX = Set.member x . Refs.freeLocals
++      clash n = n == x || Set.member n rhsFree
++   in case Core._exprValue e of
++        Core.ELet inner body
++          | not (any (readsX . Core._bindValue) inner),
++            not (any (clash . Core._binderName . Core._bindBinder) inner) -> do
++              body' <- sink b rhsFree body
++              Just e {Core._exprValue = Core.ELet inner body'}
++        Core.ECase scrut alts fallback
++          | not (readsX scrut),
++            not (any readsX fallback),
++            [(i, alt)] <- [(i, a) | (i, a) <- zip [0 :: Int ..] alts, readsX (Core._altBody a)],
++            not (any clash (Set.toList (Refs.patternBinders (Core._altPattern alt)))) ->
++              let body = Core._altBody alt
++                  placed = maybe (wrap body) id (sink b rhsFree body)
++                  wrap inner = Core.Expr (Core.ELet [b] inner) (Core.typeOf inner) (Core.spanOf inner)
++                  alts' = [if j == i then alt {Core._altBody = placed} else a | (j, a) <- zip [0 ..] alts]
++               in Just e {Core._exprValue = Core.ECase scrut alts' fallback}
++        Core.ECase scrut alts fallback
++          | readsX scrut,
++            not (any (readsX . Core._altBody) alts),
++            not (any readsX fallback) -> do
++              scrut' <- sink b rhsFree scrut
++              Just e {Core._exprValue = Core.ECase scrut' alts fallback}
++        v
++          | Just (children, rebuild) <- strict v,
++            [i] <- [i | (i, c) <- zip [0 :: Int ..] children, readsX c] -> do
++              c' <- sink b rhsFree (children !! i)
++              Just e {Core._exprValue = rebuild [if j == i then c' else c | (j, c) <- zip [0 ..] children]}
++        _ -> Nothing
++
++-- | The children each evaluated exactly once when a node is, and the node
++-- rebuilt from them: a call's function and arguments, a constructor's,
++-- a record's, an access's, an array literal's and a primitive's operands.
++strict :: Core.Expr_ -> Maybe ([Core.Expr], [Core.Expr] -> Core.Expr_)
++strict v =
++  case v of
++    Core.EApp fn args -> Just (fn : args, \cs -> case cs of f : as -> Core.EApp f as; [] -> v)
++    Core.ECtor q t args -> Just (args, Core.ECtor q t)
++    Core.ERecord fields -> Just (map snd fields, Core.ERecord . zip (map fst fields))
++    Core.EUpdate base fields -> Just (base : map snd fields, \cs -> case cs of r : fs -> Core.EUpdate r (zip (map fst fields) fs); [] -> v)
++    Core.EAccess base f -> Just ([base], \cs -> case cs of r : _ -> Core.EAccess r f; [] -> v)
++    Core.EArray items -> Just (items, Core.EArray)
++    Core.EPrim op args -> Just (args, Core.EPrim op)
++    _ -> Nothing
++
++growsArray :: Core.Expr -> Bool
++growsArray e =
++  case Core._exprValue e of
++    Core.EPrim (Prim.ArrOp op) _ | op `elem` [Prim.AAppend, Prim.AInsert] -> True
++    Core.EGlobal (Core.QualName (ModuleName.Canonical _ m) n)
++      | Name.toChars m == "Array",
++        Name.toChars n `elem` ["pushLast", "pushFirst", "append", "prepend", "insertAt"] ->
++          True
++    _ -> getAny (Specialize.children_ (Any . growsArray) e)
++
++-- THE CENSUS
++
++census :: Maybe FilePath
++census = unsafePerformIO (Env.lookupEnv "GENG_FLOATIN_CENSUS")
++{-# NOINLINE census #-}
++
++report :: [Line] -> a -> a
++report lines_ out =
++  case census of
++    Nothing -> out
++    Just path ->
++      unsafePerformIO $ do
++        appendFile path (unlines (map (List.intercalate "\t") lines_))
++        return out
+diff --git a/gren.cabal b/gren.cabal
+index a5fc44cf..09275402 100644
+--- a/gren.cabal
++++ b/gren.cabal
+@@ -133,6 +133,7 @@ Library common
+         Core.Pass.Case
+         Core.Pass.Inline
+         Core.Pass.Float
++        Core.Pass.FloatIn
+         Core.Pass.FoldSpec
+         Core.Pass.Mono
+         Core.Pass.Mutual

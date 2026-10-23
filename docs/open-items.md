@@ -7565,6 +7565,15 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
          rewrite. *The warning is withdrawn, D719 (`m3-pushlast.md`
          §PL21): Gilbert wants no compiler warnings about cost. The
          float-in stays.*
+         *Surveyed 2026-10-23 (`m3-floatin.md`, D878): a prototype moving a
+         pure binding into the one branch that reads it, through `let`s, a
+         scrutinee and the operands evaluated once, makes `performance.md`'s
+         fork linear natively and on node (0.888 s and 27.6 s at 80,000 to
+         0.042 and 0.067) at no measurable cost to `geng fmt`; it never moves
+         a binding that can reach a `debug_log` or calls a local function.
+         Today's code has no fork for it; 521 bindings move. Renaming a
+         binding does not make the fork linear, as `performance.md` said; the
+         sentence is corrected. Six questions for Gilbert, §FI9.*
       5. An audit of `core` for operations dearer than they look, with each
          function's cost in its documentation (C7 promises none), and a
          scaling assertion for users in `gren-unit-node`.

@@ -1,0 +1,98 @@
+module Probe exposing (run)
+
+{-| `performance.md`'s fork: each step pushes onto `acc` twice in a `let` and
+an `if` that reads neither push keeps one. C14 evaluates `withMarker` first,
+by name, so it claims the room, and `withX`, kept on all but every 1000th
+step, copies. -}
+
+
+marker : Int
+marker =
+    -1
+
+
+isMarked : Int -> Bool
+isMarked x =
+    modBy 1000 x == 0
+
+
+branch : Int -> Int -> Array Int -> Array Int
+branch i n acc =
+    if i > n then
+        acc
+
+    else
+        let
+            withX =
+                Array.pushLast i acc
+
+            withMarker =
+                Array.pushLast marker acc
+        in
+        branch (i + 1) n (if isMarked i then withMarker else withX)
+
+
+decided : Int -> Int -> Array Int -> Array Int
+decided i n acc =
+    if i > n then
+        acc
+
+    else
+        decided (i + 1) n (Array.pushLast (if isMarked i then marker else i) acc)
+
+
+logged : Int -> Int -> Array Int -> Array Int
+logged i n acc =
+    if i > n then
+        acc
+
+    else
+        let
+            withX =
+                Array.pushLast i acc
+
+            withMarker =
+                Array.pushLast (Debug.log "marker" marker) acc
+        in
+        logged (i + 1) n (if isMarked i then withMarker else withX)
+
+
+{-| `branch` with its bindings renamed so that C14 evaluates the kept push
+first: `performance.md` says renaming can make the loop linear. -}
+renamed : Int -> Int -> Array Int -> Array Int
+renamed i n acc =
+    if i > n then
+        acc
+
+    else
+        let
+            aWithX =
+                Array.pushLast i acc
+
+            zWithMarker =
+                Array.pushLast marker acc
+        in
+        renamed (i + 1) n (if isMarked i then zWithMarker else aWithX)
+
+
+run : (String -> String) -> Int -> String
+run given size =
+    let
+        built =
+            when given "OP" is
+                "branch" ->
+                    branch 1 size []
+
+                "decided" ->
+                    decided 1 size []
+
+                "renamed" ->
+                    renamed 1 size []
+
+                "logged" ->
+                    logged 1 size []
+
+                _ ->
+                    []
+    in
+    String.fromInt (Array.length built) ++ " " ++ String.fromInt (Array.foldl (\x s -> modBy 1000003 (s * 3 + x)) 0 built)

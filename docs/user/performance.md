@@ -131,10 +131,11 @@ step x acc =
     if isMarked x then withMarker else withX
 ```
 
-Which of the two pushes claims the room is not the one written first:
-the compiler orders a `let`'s bindings by what they depend on, and then by
-name. Renaming a binding can change whether the loop is linear. Write the
-step so that it decides first and pushes once:
+Both pushes run on every step, so one of them copies whichever runs
+first; the compiler orders a `let`'s bindings by what they depend on and
+then by name, which decides only which push copies. Renaming the bindings
+does not make the loop linear ([`m3-floatin.md` §FI2]). Write the step so
+that it decides first and pushes once:
 
 ```gren
 step x acc =
@@ -693,6 +694,7 @@ one of them was wrong until it was.
 [`m3-array.md` §AR5]: ../m3-array.md
 [`m3-array.md` §AR11]: ../m3-array.md
 [`m3-array.md` D594]: ../m3-array.md
+[`m3-floatin.md` §FI2]: ../m3-floatin.md
 [`m3-pushlast.md` §PL2]: ../m3-pushlast.md
 [`m3-pushlast.md` §PL2, §PL15]: ../m3-pushlast.md
 [`m3-pushlast.md` §PL15]: ../m3-pushlast.md
