@@ -36,7 +36,9 @@ naming the limit, a checked form answering `Nothing` (D864). §RF33
 compares a callback's result knowing its arguments' facts (D865), and finds
 that an operator's refinement cannot arise. §RF34 surveys refined type
 aliases (D866), and §RF35 builds them, with `core`'s `Nat` (D867–D872). §RF36 surveys what a
-refined build costs and who pays it (D873).** D797 kept the Haskell
+refined build costs and who pays it (D873), and §RF37 cuts it to a stage of
+what the checker reads, a walk of the definitions that owe and one held run
+(D874–D877).** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -3752,3 +3754,129 @@ programs before the next.
 4. **Leave (D) registered?** Leaning: yes. After (A)–(C), what is left is the
    check of code someone refined, and no published package but `core` is
    refined.
+
+### RF36.6 · Gilbert's answers
+
+Yes to all four, 2026-10-23. Built in §RF37, (B) before (A), since the
+stage has to hold what the walk reads.
+
+- **D874 · The stage holds what the checker reads**, (A).
+- **D875 · The walk takes the definitions that owe and the loops they
+  share**, (B), the inferred invariants of other loops no longer reported.
+- **D876 · A build runs the binary once, held at the cut**, (C).
+- **D877 · D828's record stays registered**, (D).
+
+## RF37 · A refined build's cost, cut
+
+Built 2026-10-23, as §RF36.6 decided. **The compiler's CLI with one
+`Array.getAt` call builds in 3.04–3.09 s, where it took 6.65–6.73 s and takes
+2.81–2.86 s with no refinement, and `refinements-checked` in 0.51–0.52 s,
+where it took 1.20–1.23 s. A small program calling `getAt` builds in
+0.30–0.33 s against 0.26–0.29 s for one calling `Array.map`, and an
+application listing a refined package in 0.30–0.33 s against 0.26–0.29 s
+without it. No goal that could refuse a program is dropped: `core`'s report
+loses 86 lines, 78 invariants inferred for loops no owing definition calls
+and the 8 sums those invariants reach at their calls, which D848 makes hold
+by construction.**
+
+- **D875 · The walk takes the definitions that owe.** `checkModule` walks
+  `owingDefs`: each top-level definition with a signature, a `let` inside it
+  with one, or a reference to a function that asks something of its caller,
+  closed over D831's loops, every unexported top-level loop one of them
+  calls and every definition calling one of those. The module rule changes
+  to match the binary's `owesCheck`: a module is walked when it has a
+  signature or calls a function that asks something (D853), where it was
+  walked for calling any function with a signature, `Array.map`'s among
+  them. `GENG_REFINE_EVERY_MODULE` still walks every definition of every
+  module. A loop in a definition that owes nothing has no goal, and an
+  invariant's own obligations hold by construction (D848), so what is no
+  longer walked could not refuse a program.
+- **D874 · The stage holds what the checker reads.** `Generate.checkerReads`
+  writes the modules `owing` finds in full and, of every other module, the
+  top-level definitions they name, with their signatures, closed over the
+  names those signatures' predicates read; a module none of whose
+  definitions is named is not written. A cut module keeps its `exports`,
+  `inline` and `externs` entries for the definitions kept, which the wire
+  reader requires (`InlineNotABinding`, `BodyWithoutBinding`).
+  `GENG_REFINE_CORE` and `GENG_REFINE_EVERY_MODULE` stage every module, as
+  before. The checker reads another module only at a reference (a
+  signature, a constant, a primitive's wrapper), so the oracle asks the same
+  questions of every program with the stage cut as without it.
+- **D876 · A build runs the binary once.** The CLI's build asks its first
+  run with `GENG_REFINE_HOLD` beside `GENG_REFINE_STAGE`. At the cut the
+  binary writes the stage, flushes its output, writes `stagedLine`
+  (`\0geng-refine-staged\0\n`) and reads one line from its input: `go` and
+  the build goes on in that run, anything else or the input closed and it
+  stops with nothing written. `Main.talkHeld` watches the binary's output
+  for the line, leaves it out of what it shows, runs the check, and writes
+  the verdict; a refusal stops the binary and is the build's failure once
+  the binary has exited. `GENG_REFINE_CHECKED` is no longer asked by a
+  build. `validate`, `bump` and `diff` still run twice, as D855's
+  comparison does, and do not hold.
+- **D877 · D828's record stays registered** (`open-items.md`, "A refined
+  build decodes every module").
+
+### RF37.1 · What was built
+
+| where | what |
+|---|---|
+| `packages/refine`, `Check.geng` | `owingDefs` and `asksOf` (D875); `callsRefined` by `asksOf`; `refs` records a `let`'s binders |
+| fork, `Generate.hs` | `owing`, `checkerReads` (D874); `stagedLine`, `awaitVerdict` and `GENG_REFINE_HOLD` in `cutAt` (D876) |
+| fork, `Terminal/Refine.geng` | `build` takes the held run and hands it the check; `checked`, the second run, removed |
+| fork, `Main.geng` | `talkHeld`, `watchFor`, `findBytes`, `drain` |
+| `corpus/refine/core` | 78 inferred invariants and 8 sums inside those loops no longer reported; 449 goals proved where 457 |
+
+### RF37.2 · What it measured
+
+Warm, five runs after one, under devbox's `node`, with nothing else
+running. The CLI is §RF36's large program, the fork's own `src/` with one
+`Array.getAt` call appended to `Main`:
+
+| build | §RF36 | (B) | (A) and (B) | (A), (B) and (C) | no refinement |
+|---|---|---|---|---|---|
+| the CLI, `geng make Main` | 6.65–6.73 s | 5.76–5.82 s | 3.55–3.62 s | 3.04–3.09 s | 2.81–2.86 s |
+| `accept/refinements-checked`, `--output=/dev/null` | 1.20–1.23 s | 1.18–1.20 s | 0.64–0.66 s | 0.51–0.52 s | — |
+
+(A) cuts the CLI's stage from 210 modules and 6,511,060 bytes to 40 modules
+and 311,633 bytes. Its first run takes 0.54 s where it took 1.2 s, and the
+CLI then decodes the stage in 0.122 s and checks it in 0.016 s. (C) leaves one
+start of the binary: 2.78–2.84 s for the CLI's binary run and 0.33–0.35 s
+for the small case's, `stagedLine` shown nowhere in the output.
+
+The commands `docs/user/refinements.md` quotes, timed together the same way
+(`refine.py`'s `package/proved` for the package and the application):
+
+| command | seconds | before |
+|---|---|---|
+| small program, `Array.map` and `pushLast` | 0.26–0.29 | 0.43–0.44 (§RF28.2) |
+| small program, `Array.getAt 0 a` under `0 < Array.length a` | 0.30–0.33 | 0.99–1.02 (§RF28.2) |
+| application, no dependency | 0.26–0.29 | 0.29–0.30 (§RF30.2) |
+| application listing and importing the refined package | 0.30–0.33 | 0.86–0.88 (§RF30.2) |
+| `geng make` in the package, its refinements taken out | 0.27–0.28 | 0.29–0.32 (§RF31.2) |
+| `geng make` in the package | 0.30–0.31 | 0.88–0.96 (§RF31.2) |
+| `geng package validate` in the package, a first release | 0.43–0.46 | — |
+
+The "before" column was measured on other days, and an unrefined build
+moved by up to 0.17 s between them, so only the same day's rows compare.
+`validate` still takes two runs; here it is a first release, where §RF31.2
+timed 2.0.0 over 1.0.0. With `Array.getAt 1 a` under the same test, the
+small program is refused through the held run, the error showing
+`2 <= Array.length arr` false at `Array.length arr = 1`.
+
+Of the fifteen gates, fourteen passed on the first run. refine failed on
+`package/proved` alone: `geng make` in the package and in the application
+print "Success! Compiled 1 module." where they printed "Success!". The
+binary prints the bare line when it compiled nothing, which the second run
+did, its module already built by the first. The one held run compiles it
+once and prints what an unrefined build prints. Re-recorded, refine passes
+its 15 cases. `refine/core` is re-recorded for D875's 86 lines above;
+`errors.txt` is unchanged.
+
+The oracle asks 7,902 questions over its 18 programs, where it asked 9,106,
+and Z3 agrees on all. With (A) alone the count was unchanged, so the 1,204
+belong to definitions (B) no longer walks; the per-program split before was
+not recorded. `core`, built with `GENG_REFINE_EVERY_MODULE`, still walks
+every definition (4,366 questions). core-golden, wire, cache, fmt, native,
+beam, embed, scaling, suites, proto, resolve, `run` and `optimize` did not
+move, the Core a build emits being the same. `cabal test` passes its 426
+examples. fmt-fuzz was not run, the syntax being unchanged.

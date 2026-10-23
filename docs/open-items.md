@@ -8900,6 +8900,12 @@ every milestone piece starts (a survey that is meant to find things):
       what the checker reads, a walk cut to the owing definitions, one run
       held at the cut, wait on Gilbert (§RF36.5); the record stays
       registered.*
+      *The three built 2026-10-23 (§RF37, D874–D876): the CLI with one
+      `getAt` call builds in 3.04–3.09 s, `refinements-checked` in
+      0.51–0.52 s against 1.20–1.23 s, and an application listing a
+      refined package in 0.30–0.33 s against 0.26–0.29 s without it. What
+      is left here is D828's record (D877), and `validate`, `bump` and
+      `diff`, which still run twice (0.43–0.46 s for a first `validate`).*
 - [x] **What the refinement census found** (`m4-refine.md` §RF7.4): **all
       fixed or settled, 2026-10-20 (§RF15, D817, D818).** `Bytes.Decode.bytes`
       and `sized` test what is left (`accept/bytes-decode-length-wrap`); `geng

@@ -351,7 +351,7 @@ checkWith options own modules =
             (\m acc ->
                 let
                     checked =
-                        checkModule options.recording { globals = globals, constants = constants, prims = prims } m
+                        checkModule options { globals = globals, constants = constants, prims = prims } m
                 in
                 { goals = acc.goals ++ checked.goals, queries = acc.queries ++ checked.queries }
             )
@@ -383,14 +383,119 @@ constantOf e =
             Nothing
 
 
-{-| Whether a module with no signature of its own calls a function that has
-one, which is the only way it can owe a goal. A program with no refinement
-is not walked at all.
+{-| Whether a module with no signature of its own calls a function that asks
+something of its caller (D853), which is the only way it can owe a goal. A
+function whose predicates are all facts given to its caller, as
+`Array.pushLast`'s result is, owes it nothing, the binary's `owesCheck` rule.
+A program with no refinement is not walked at all.
 -}
 callsRefined : Dict String Core.Signature -> Core.Module -> Bool
 callsRefined globals m =
     Array.foldl (\bind acc -> refs bind.value acc) Dict.empty m.defs
-        |> Dict.any (\r _ -> String.startsWith "g:" r && Dict.member (String.dropFirst 2 r) globals)
+        |> Dict.any (\r _ -> String.startsWith "g:" r && asksOf globals (String.dropFirst 2 r))
+
+
+{-| Whether the global under this key has a signature with a predicate its
+caller is asked to show.
+-}
+asksOf : Dict String Core.Signature -> String -> Bool
+asksOf globals key =
+    when Dict.get key globals is
+        Just sig ->
+            Array.any (\n -> hasPredicate n && requires n.path) sig.named
+
+        Nothing ->
+            False
+
+
+{-| The definitions of a module that the walk takes (§RF36, D875): each one
+that owes a goal, by a signature of its own or of a `let` inside it, or by a
+reference to a function that asks something of its caller; and, closed over
+both, every unexported top-level loop one of them calls and every definition
+that calls one of those loops, since D831 infers a loop's invariant from each
+call to it and checks it at each. A definition that owes nothing has no goal,
+and nothing it says reaches one that does.
+-}
+owingDefs : Dict String Core.Signature -> Dict String Core.Signature -> Dict String TopLoop -> Core.Module -> Array Core.Bind
+owingDefs globals local tops m =
+    let
+        withRefs =
+            Array.map (\bind -> { bind = bind, refs = refs bind.value Dict.empty, key = qualKey { home = m.name, name = bind.binder.name } }) m.defs
+
+        owes entry =
+            Dict.member (binderKey entry.bind.binder) local
+                || Dict.any
+                    (\r _ ->
+                        (String.startsWith "b:" r && Dict.member (String.dropFirst 2 r) local)
+                            || (String.startsWith "g:" r && asksOf globals (String.dropFirst 2 r))
+                    )
+                    entry.refs
+
+        callsLoopIn chosen entry =
+            Dict.any (\r _ -> String.startsWith "g:" r && Dict.member (String.dropFirst 2 r) tops && Dict.member (String.dropFirst 2 r) chosen) entry.refs
+
+        loopsCalledBy chosen =
+            Array.foldl
+                (\entry acc ->
+                    if Dict.member entry.key chosen then
+                        Dict.foldl
+                            (\r _ inner ->
+                                if String.startsWith "g:" r && Dict.member (String.dropFirst 2 r) tops then
+                                    Dict.set (String.dropFirst 2 r) {} inner
+
+                                else
+                                    inner
+                            )
+                            acc
+                            entry.refs
+
+                    else
+                        acc
+                )
+                chosen
+                withRefs
+
+        close chosen =
+            let
+                withLoops =
+                    loopsCalledBy chosen
+
+                withCallers =
+                    Array.foldl
+                        (\entry acc ->
+                            if callsLoopIn withLoops entry then
+                                Dict.set entry.key {} acc
+
+                            else
+                                acc
+                        )
+                        withLoops
+                        withRefs
+            in
+            if Dict.count withCallers == Dict.count chosen then
+                chosen
+
+            else
+                close withCallers
+
+        start =
+            Array.foldl
+                (\entry acc ->
+                    if owes entry then
+                        Dict.set entry.key {} acc
+
+                    else
+                        acc
+                )
+                Dict.empty
+                withRefs
+
+        chosenKeys =
+            close start
+    in
+    withRefs
+        |> Array.keepIf (\entry -> Dict.member entry.key chosenKeys)
+        |> Array.map .bind
 
 
 {-| The goals that refuse a program (D833): every one not proved. An
@@ -423,13 +528,13 @@ walked to infer their invariants, with goals off, and then walked again
 knowing them; the second walk's atoms start where the first's stopped, so the
 loops' parameters keep the atoms their invariants are about.
 -}
-checkModule : Bool -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper } -> Core.Module -> { goals : Array Goal, queries : Array Query }
-checkModule recording { globals, constants, prims } m =
+checkModule : { recording : Bool, everyModule : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper } -> Core.Module -> { goals : Array Goal, queries : Array Query }
+checkModule { recording, everyModule } { globals, constants, prims } m =
     let
         exported =
             Array.foldl (\q acc -> Dict.set (qualKey q) {} acc) Dict.empty m.exports
 
-        tops =
+        allTops =
             Array.foldl
                 (\bind acc ->
                     let
@@ -445,11 +550,38 @@ checkModule recording { globals, constants, prims } m =
                 Dict.empty
                 m.defs
 
+        local =
+            Array.foldl (\sig acc -> Dict.set (binderKey sig.binder) sig acc) Dict.empty m.signatures
+
+        defs =
+            if everyModule then
+                m.defs
+
+            else
+                owingDefs globals local allTops m
+
+        tops =
+            Array.foldl
+                (\bind acc ->
+                    let
+                        q =
+                            qualKey { home = m.name, name = bind.binder.name }
+                    in
+                    when Dict.get q allTops is
+                        Just top ->
+                            Dict.set q top acc
+
+                        Nothing ->
+                            acc
+                )
+                Dict.empty
+                defs
+
         ctx =
             { globals = globals
             , constants = constants
             , prims = prims
-            , local = Array.foldl (\sig acc -> Dict.set (binderKey sig.binder) sig acc) Dict.empty m.signatures
+            , local = local
             , module_ = m.name.module_
             , home = m.name
             , tops = tops
@@ -464,7 +596,7 @@ checkModule recording { globals, constants, prims } m =
                     definition c emptyEnv bind (start state)
                 )
                 (start first)
-                m.defs
+                defs
 
         named state =
             { goals = Array.map (\g -> { g | module_ = m.name.module_, package = m.name.package }) state.goals
@@ -481,7 +613,7 @@ checkModule recording { globals, constants, prims } m =
     else
         let
             probed =
-                Array.foldl (\bind state -> definition ctx emptyEnv bind state) { initial | probing = True } m.defs
+                Array.foldl (\bind state -> definition ctx emptyEnv bind state) { initial | probing = True } defs
 
             inferred =
                 Dict.map (\_ top -> { top | loop = Just (infer probed top.key []) }) tops
@@ -3816,7 +3948,7 @@ refs e acc =
             Array.foldl refs a es
 
         binds bs a =
-            Array.foldl (\b inner -> refs b.value inner) a bs
+            Array.foldl (\b inner -> refs b.value (Dict.set ("b:" ++ binderKey b.binder) {} inner)) a bs
     in
     when e.node is
         EVar name ->

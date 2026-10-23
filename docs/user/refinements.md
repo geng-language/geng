@@ -466,8 +466,8 @@ This is a MAJOR change.
         Array.length array = 1` met the old one and does not meet the new one.
 ```
 
-The two versions are compared between two runs of the compiler, as a refined
-build is: a warm `diff` of a small package took 0.60 seconds with a
+The two versions are compared between two runs of the compiler, as
+`validate` checks a package's own goals: a warm `diff` of a small package took 0.60 seconds with a
 refinement changed, against 0.36 with none.
 
 ### A package's own goals
@@ -514,12 +514,14 @@ This is in example.com/refined 1.0.0, a dependency, and this project cannot fix
 it. Its author can, or another version of example.com/refined may prove it.
 ```
 
-That check has a cost. A small application took 0.29 seconds to build warm
-with no refined package in its manifest, and 0.87 with one, imported or not,
-since it is then built in two runs with the check between them. `geng make`
-in a small refined package took 0.88 to 0.96 seconds against 0.30 with its
-refinements taken out, and `validate` 1.1 to 1.2 seconds, its own goals and
-the comparison checked between the same two runs.
+That check has a small cost. A small application took 0.26 to 0.29 seconds
+to build warm with no refined package in its manifest, and 0.30 to 0.33 with
+one, imported or not: the compiler stops where the check goes, hands it the
+definitions it reads, and goes on once they are proved. `geng make` in a
+small refined package took 0.30 to 0.31 seconds against 0.27 to 0.28 with its
+refinements taken out. `validate` still runs the compiler twice, with its own
+goals and the comparison checked between the two runs: 0.43 to 0.46 seconds
+for a first release.
 
 ## Where it stands
 
@@ -556,9 +558,9 @@ A package is checked the same way, by `geng make` in it and by `validate`.
 A program with no refinement in it, or in any package it uses, is built
 exactly as before, and so is one that calls only `core` functions whose
 refinements tell it something, such as `Array.map`. One that has them, or
-calls `getAt`, is built in two runs of the compiler with the check between
-them: a warm build of a small program calling `Array.getAt` took 1.0
-seconds, against 0.44 for one calling `Array.map`.
+calls `getAt`, is checked partway through its build, the compiler waiting
+for the check: a warm build of a small program calling `Array.getAt` took
+0.30 to 0.33 seconds, against 0.26 to 0.29 for one calling `Array.map`.
 
 **Not in the first design:** refinements on record fields and expression
 annotations (D816); an alias with a value as a parameter (D868); a refinement on an argument that is not an
