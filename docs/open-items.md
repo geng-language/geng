@@ -8967,7 +8967,7 @@ every milestone piece starts (a survey that is meant to find things):
       ending the process before node has written a piped stdout; not looked
       into.
 
-#### The native application: visiterm (D797, D888–D890)
+#### The native application: visiterm (D797, D888–D892, `m4-visiterm.md`)
 
 **D888, 2026-10-23 (Gilbert): D797's difficult native application is
 visiterm,** a terminal emulator Gilbert will use every day, Linux first.
@@ -8985,7 +8985,9 @@ repositories HarfBuzz 1.7.5, FreeType 2.9.1, fontconfig 2.13.1, libxcb
 container cannot show what that kernel has, and Gilbert has a RHEL8 host
 to look at. There visiterm runs in an ETX remote X11 desktop on a VM with
 no GPU (Gilbert, 2026-10-23), so its server-side X11 renderer is the main
-path.
+path. **RHEL8 is platform 2**: Gilbert uses visiterm on his Mint machine
+first, so the items below that are RHEL8's alone (`os`'s pidfds on 4.18, the
+release toolchain) wait for visiterm's platform-2 phase.
 
 What the plan measured, 2026-10-23 (`geng-plan.md` §1, probes in visiterm
 `probes/geng/`): a pure `c` row costs about 1 ns a call and a `Task` row
@@ -8993,7 +8995,12 @@ that answers at once about 33 ns; a package's C reached the X server
 through libxcb; a grid of immutable rows takes `ls`-like output at about
 160 MB/s and a cursor-addressed cell at about 118 ns.
 
-- [ ] **A package cannot declare the C libraries it links** (G1). A
+- [x] **A package cannot declare the C libraries it links** (G1).
+      *Built 2026-10-23 (`m4-visiterm.md` §VA2, D890–D892): a `[native]`
+      table's `pkg-config` list in a package's or a native application's
+      `geng.toml`; that package's C compiled apart with the `--cflags`, the
+      `--libs` after every object; devbox gains `pkg-config` and `zlib.dev`
+      for `accept/native-pkg-config`. The release container is not built.* A
       package's `src/Ext/*.c` is compiled with no include path or library of
       its own; `GENG_CFLAGS` is the only lever, the application's, and
       `Terminal.Native` puts it before the objects, so `-lxcb` there was

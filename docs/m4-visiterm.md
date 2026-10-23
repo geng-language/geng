@@ -1,0 +1,198 @@
+# M4 · The native application, visiterm: what it asks of Geng
+
+Status: **§VA2 built 2026-10-23.** visiterm is D797's difficult native
+application (D888): a terminal emulator Gilbert will use every day, Linux
+first, written in Geng for the native target. It is used on Gilbert's Linux
+Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
+Its design and its plan live in its own repository and are not repeated here:
+
+- `~/prj/visiterm/docs/synthesis.md`: the language-neutral design, from five
+  reference terminals;
+- `~/prj/visiterm/docs/geng-plan.md`: the Linux product in Geng, its phases,
+  the probes that measured where Geng stood on 2026-10-23, and Gilbert's
+  answers. Its G numbers are the changes to Geng it proposes.
+
+This document is the Geng side: each change the application asks of the
+language, the compiler, the runtime or a first-party package, surveyed and
+built here like any other Geng work, with its decisions. The register's
+"The native application: visiterm" section under M4 tracks what is open. As
+with the other surveys, a section stays as written when the work lands below
+it.
+
+Governing decisions: **D797** (a difficult native application after
+refinement types), **D888** (it is visiterm; its documents stay with it, its
+Geng work is tracked here), **D889** (native executables run on RHEL8: glibc
+2.28, kernel 4.18), **D890** (a package names the C libraries it links through
+`pkg-config`).
+
+---
+
+## VA1 · Where Geng stood, 2026-10-23
+
+`geng-plan.md` §1 has the measurements; in short, with geng-lang at
+`218cdf09` and the fork at `6d12eb99`, natively at `-O2`:
+
+| probe | result |
+|---|---|
+| a pure `c` row, 100 M calls | 100–106 ms, about 1 ns a call |
+| a `Task` `c` row answering at once, 10 M calls | 332–341 ms, about 33 ns a call |
+| a package's C calling libxcb | works, with the system gcc and `-Wl,--no-as-needed` in `GENG_CFLAGS` (§VA2) |
+| 24.3 MB of `ls`-like output into a 160×50 grid of immutable rows | 148–154 ms, about 160 MB/s |
+| 2,000,000 cursor-addressed single cells into the same grid | 234–238 ms, about 118 ns a cell |
+
+An AlmaLinux 8 container gives RHEL8's userland (D889): glibc 2.28, HarfBuzz
+1.7.5, FreeType 2.9.1, fontconfig 2.13.1, libxcb 1.13.1, libxkbcommon 0.9.1,
+ibus 1.5.19, tmux 2.7 packaged (Gilbert's hosts run 3.6), and no xcb-imdkit or
+fcitx5 even with EPEL. RHEL8's kernel, 4.18, is not something a container
+shows; `~/prj/visiterm/probes/rhel8/inspect.sh` asks a real host.
+
+---
+
+## VA2 · A package names the C libraries it links (D890, D891)
+
+### VA2.1 · What was measured first
+
+The probe's package (`~/prj/visiterm/probes/geng/c-call`) has one `c` row
+that calls `xcb_connect`. Built as every native program was:
+
+- **with devbox's clang**, `#include <xcb/xcb.h>` is not found: the Nix
+  toolchain searches the Nix store, not `/usr/include`, and a package's
+  `src/Ext/*.c` was compiled with no include path of its own;
+- **with the system gcc and `GENG_CFLAGS="-lxcb"`**, every xcb symbol is
+  undefined: `Terminal.Native` puts `GENG_CFLAGS` before the program's C and
+  the packages' objects, so a linker that drops a library nothing before it
+  needs, as Ubuntu's does, drops `-lxcb`;
+- **with `-Wl,--no-as-needed` ahead of `-lxcb`**, it links and runs.
+
+So the only lever was the application builder's environment, which said
+nothing about which package needed the library, and put it where it does not
+work.
+
+### VA2.2 · What changed
+
+**The manifest** (`compiler-node`'s `Compiler.Outline`). A package's
+`geng.toml`, and a native application's (D891), may have a `[native]` table:
+
+```toml
+[native]
+pkg-config = ["xcb", "xcb-render"]
+```
+
+`pkgConfig` is a field of `PkgOutline` and `AppOutline`. A table with any
+other key is refused, as every table's unknown key is. A module name is
+letters, digits and `. _ + -`, starting with a letter or digit, since a name
+starting with `-` is an option to `pkg-config`; a name given twice is refused.
+An application whose `target` is not `native` is refused a non-empty
+`pkg-config` (D891), as `erlang-libraries` is off the BEAM (D418). `geng init`
+writes none, and `toToml` writes the table when there is one. A package
+bundle's JSON keeps no `[native]`, as it keeps no `target`: a build reads a
+dependency's `geng.toml`.
+
+**The build** (`Terminal.Native`, and `Main.nativeLinked`, which hands it the
+build's packages that name modules, the application first). For each such
+package, in order:
+
+1. `pkg-config --cflags <modules>` and `pkg-config --libs <modules>`, split on
+   white space;
+2. each of its `src/Ext/*.c` compiled with `-c` to an object in the build's
+   scratch directory, with every flag the program's own C is compiled with,
+   `GENG_CFLAGS` among them, and then the modules' `--cflags`;
+3. the link: the program's C, the C of the packages that name no modules, the
+   objects, the libraries, then the runtime's `-lpthread -lm`.
+
+A library build (`runtime = "host"`) does the same, its objects compiled with
+the library's flags less `-shared` and `-z nodelete`. A package that names no
+modules is compiled with the program, exactly as before (D892), so no build
+that does not use the table has a different command line.
+
+`pkg-config` is the one on `PATH`, or the one `GENG_PKG_CONFIG` names; its
+search path is the environment's, `PKG_CONFIG_PATH`. Three reports are new:
+
+```
+-- A PACKAGE'S C LIBRARY IS NOT FOUND ----------------------------------------
+
+github.com/gilramir/probe-c links the C library pkg-config calls no-such-lib, in
+its [native] table, and pkg-config does not know it.
+
+Install its development files, or add the directory holding its .pc file to
+PKG_CONFIG_PATH.
+```
+
+The same heading, for a `pkg-config` that fails for another reason, gives its
+status and what it printed; and for an answer holding a backslash, which is how
+`pkg-config` writes a space in a path, says that such a path cannot be passed
+on yet rather than splitting it wrong. `I CANNOT RUN PKG-CONFIG` names the
+package and the program, and says to put `pkg-config` on `PATH` or name one with
+`GENG_PKG_CONFIG`. A module the build cannot find is named by asking
+`pkg-config --exists` of each module once the whole list has failed, so a build
+that succeeds asks nothing extra.
+
+**The toolchain.** geng-lang's `devbox.json` gains `pkg-config` and
+`zlib.dev`, from the nixpkgs commit clang and gcc come from. The harness's
+native targets set `GENG_PKG_CONFIG` to devbox's `pkg-config` and
+`PKG_CONFIG_PATH` to the profile's `share/pkgconfig` and `lib/pkgconfig`
+(`harness/run.py`'s `pkg_config_env`), so a gate's library comes from Nix and
+never from the machine: Nix's `pkg-config` wrapper, given that path, does not
+see `/usr/lib`'s `.pc` files at all (measured: it does not find `xcb`).
+
+### VA2.3 · Decisions
+
+**D890, 2026-10-23 (Gilbert): a package names the C libraries it links
+through `pkg-config`**, as `geng-plan.md` G1 proposed: a `[native]` table, its
+`pkg-config` list, `--cflags` on that package's C, `--libs` after every
+object, an unknown module an error naming the package and the module. Nix
+libraries through devbox for development and the gates; a release built in an
+AlmaLinux 8 container for D889, its compiler reached through `GENG_CC`, not
+yet built.
+
+**D891: a native application may have the table too.** An application's own
+`src/Ext/*.c` is compiled into its program like a package's, so it needs its
+libraries named the same way; visiterm's C that executes its display lists is
+the application's. An application built for another target is refused one,
+since nothing would read it.
+
+**D892: only a package that names modules is compiled apart.** Compiling every
+package's C on its own would move every native build's command line, and
+`cache.py` and the embed gate would measure a change that is not one. A
+package whose table is empty or absent stays in the one compile.
+
+### VA2.4 · What it was checked against, and what moved
+
+- The libxcb probe builds with the system gcc and **no `GENG_CFLAGS`**, its
+  package naming `xcb`, and prints "xcb: 1 screen(s)" against `DISPLAY=:0`.
+  The same C moved into the application, with the application's table naming
+  `xcb`, does the same (D891).
+- Each report above was produced by hand: an unknown module, `--libs` as a
+  module name, a name given twice, `GENG_PKG_CONFIG` naming nothing, and a
+  table in a `js` application. The unknown-module and no-`pkg-config` reports
+  come only from a build that compiles C, which a reject case's build is not
+  (`run.py` compiles a reject case with no `--output`), so they are not in the
+  corpus.
+- `corpus/accept/native-pkg-config`: a package beside the case,
+  `example.com/geng-corpus/zlib-crc`, whose table names `zlib` and whose C
+  includes `<zlib.h>`, which only zlib's `--cflags` reach, and calls `crc32`.
+  devbox's zlib answers `--libs` with its static directory first, so the link
+  takes `libz.a`, which a linker resolves only against objects before it: a
+  library ahead of the objects fails this case whatever the linker's
+  defaults. Its output, the CRC-32 of the empty string, `hello` and
+  `123456789` (0, 907060870 and -873187034, the last being 0xCBF43926 in 32
+  bits), was computed by Python's zlib, not by a run. It passes on `geng-c`
+  and `geng-c-gc`, and every other target skips it for `os`.
+- `corpus/reject/native-pkg-config-not-a-module`: a package whose table names
+  `--libs-only-other`, refused where the manifest is read; the wording is
+  recorded for `geng-c`.
+- The fifteen gates (all but `fmt-fuzz`, the syntax being unchanged) pass on
+  the first run beside each other, in 3,892 s: run 3,684 case-runs with its
+  55 recorded diverges, suites 41 of 41, the oracle's 7,909 questions, embed
+  142 of 149 with 7 skipped, scaling with its 87 expected flags, and the rest
+  as before. No output moved. Fork `ef3d5738`, compiler-node `bd88b85`.
+
+### VA2.5 · What it does not do
+
+- A `pkg-config` answer with a space in a path is refused, not passed on.
+- `geng package validate` does not ask whether a package's modules exist,
+  since what exists is the building machine's business.
+- `GENG_CFLAGS` still comes before the objects. It is the application
+  builder's, for flags; a library belongs in a table.
+- The release toolchain of D889, an AlmaLinux 8 container behind `GENG_CC`,
+  is not built: §VA3 when it is.

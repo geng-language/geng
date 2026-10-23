@@ -198,6 +198,21 @@ that do not wait for each other (D790).
 A package reaches C through `@extern(c, …)` rows, whose implementations are
 the package's `src/Ext/*.c` ([`m3-native.md` §NA31]).
 
+**A package names the C libraries it links** in its `geng.toml`, and a
+native application may too ([`m4-visiterm.md` §VA2], D890, D891):
+
+```toml
+[native]
+pkg-config = ["xcb", "xcb-render"]
+```
+
+The build asks `pkg-config` (the one on `PATH`, or `GENG_PKG_CONFIG`) for
+those modules' flags, compiles that package's C with their `--cflags`, and
+links their `--libs` after every object. A module `pkg-config` does not know
+is an error naming the package and the module. With devbox's toolchain the
+libraries must come from Nix too: devbox's clang does not search
+`/usr/include`, and its `pkg-config` reads `PKG_CONFIG_PATH`.
+
 **`stream`, `crypto` and `node` have no `c` rows**, so a native program that
 imports one is refused before any C is written, as `EXTERNS DO NOT SERVE THE
 TARGET`, naming what it reached. `node` is the node runtime's; `os` is
@@ -289,6 +304,7 @@ computed once for each natively, since the program is copied per type, so a
 [`m3-native.md` §NA30]: ../m3-native.md
 [`m3-native.md` §NA31]: ../m3-native.md
 [`m3-embed.md`]: ../m3-embed.md
+[`m4-visiterm.md` §VA2]: ../m4-visiterm.md
 [`m3-embed.md` §EM9]: ../m3-embed.md
 [`m3-os.md` §OS4]: ../m3-os.md
 [`m3-os.md` §OS15]: ../m3-os.md

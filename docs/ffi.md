@@ -158,6 +158,13 @@ are on the code path of `erlc`, of D413's check and of `geng run`. So a row, or
 a `src/Ext` module's behaviour or `-include_lib`, may name a third-party
 library that is there. Geng does not fetch them: `rebar3` does, beside it.
 
+*And by D890–D892 (`m4-visiterm.md` §VA2), 2026-10-23.* A `c` row's file may
+use a C library its package names in a `[native]` table, as `pkg-config`
+modules (`pkg-config = ["xcb"]`); a native application may have the table for
+its own `src/Ext` (D891). That package's C is compiled apart with the modules'
+`--cflags`, and their `--libs` are linked after every object. Geng does not
+fetch the libraries: the machine, or devbox, has them.
+
 *Amended by D198 (`m1b-extern.md` §H13.1, §H14).* The `js` file is a **plain
 script**, not an ES module. The program the JS backend writes is one classic
 script, and an ES module's `export` is a syntax error inside it (measured on node

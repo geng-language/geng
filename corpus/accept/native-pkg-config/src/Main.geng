@@ -1,0 +1,18 @@
+module Main exposing (main)
+
+import Bytes
+import Console
+import Task exposing (Task)
+import ZlibCrc
+
+
+line : String -> Task x String
+line text =
+    ZlibCrc.crc32 (Bytes.fromString text)
+        |> Task.map (\crc -> "crc32 " ++ String.fromInt (String.count text) ++ " bytes: " ++ String.fromInt crc ++ "\n")
+
+
+main : Task Never {}
+main =
+    Task.sequence [ line "", line "hello", line "123456789" ]
+        |> Task.andThen (\lines -> Console.write (String.join "" lines))

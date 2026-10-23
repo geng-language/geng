@@ -1191,6 +1191,18 @@ def c_boehm() -> list[str]:
     return [f"-I{C_BOEHM / 'include' / 'gc'}", f"-I{C_BOEHM / 'include'}", str(obj), "-lpthread"]
 
 
+def pkg_config_env() -> dict[str, str]:
+    """devbox's `pkg-config` and the profile's `.pc` files, so that a
+    package's `[native]` table (D890) is answered from Nix's libraries and never
+    the machine's (`m4-visiterm.md` §VA2): `accept/native-pkg-config` links
+    zlib this way."""
+    profile = devbox_bin().parent
+    return {
+        "GENG_PKG_CONFIG": str(devbox_bin() / "pkg-config"),
+        "PKG_CONFIG_PATH": f"{profile / 'share' / 'pkgconfig'}:{profile / 'lib' / 'pkgconfig'}",
+    }
+
+
 def c_env() -> dict[str, str]:
     """nixpkgs' compiler wrapper adds `-fwrapv` and three other hardening flags
     to every compile unless this is empty, and `-fwrapv` hides a signed
@@ -1382,6 +1394,7 @@ class GengC(GengHaskell):
         e = super().env()
         e["GENG_MONO_STRICT"] = "1"
         e["GENG_CC"] = str(devbox_bin() / "clang")
+        e.update(pkg_config_env())
         e["GENG_CFLAGS"] = " ".join(
             [*C_UBSAN, "-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument"]
         )
