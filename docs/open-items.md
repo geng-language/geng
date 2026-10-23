@@ -7777,7 +7777,10 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       §CL31.4) with two more of the same family: "sys during a sleep made
       in place is answered, and the sleep still ends" and "sys during a
       direct function's call is answered, and the ordinary start takes the
-      reply"; alone all 111 hold.
+      reply"; alone all 111 hold. A fourth time beside the gates of D893
+      (`m4-visiterm.md` §VA3.3), all four rows at once, each getting a
+      neighbouring row's answer (one wanted `{ok,42}` and got `{ok,done}`,
+      the next the reverse); alone all hold.
 - [ ] **A line past 65,535 columns does not parse** (`m3-sweep.md` §SW45.3,
       2026-10-16): `Parse.Primitives` keeps rows and columns as `Word16`, as
       stock does, so `type-depth` at 8,192, whose annotation is one line of
@@ -9025,11 +9028,21 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       needs a start and a wait that are still safe against pid reuse there.
       A release build also needs a toolchain whose glibc is 2.28, which
       devbox's (2.42) is not.
-- [ ] **A `c` row is not checked against its declaration** (G8). `ffi.md`
+- [x] **A `c` row is not checked against its declaration** (G8). `ffi.md`
       F1's prototype header is not built (`m3-native.md` §NA31); a wrong
       type in a row corrupts memory. visiterm will have hundreds of rows, so
       it asks for this before its X11 phase: a header per package with each
       row's prototype, the package's C compiled against it.
+      *Built 2026-10-23 (`m4-visiterm.md` §VA3, D893): `geng_rows.h`, the
+      program's row prototypes, included after each `src/Ext/*.c`. Arity,
+      scalar types and a row's shape are checked; which pointer is not (the
+      next item).*
+- [ ] **Which pointer a `c` row takes is not checked** (`m4-visiterm.md`
+      §VA3.4): every Geng value a pointer holds is `void *` in a row's
+      prototype, so a `String` where an `Array` is declared compiles. Typed
+      prototypes (`geng_bytes *`, `geng_array *`) would catch it, at the cost
+      of every row's signature: 72 of the tree's pointer parameters are
+      written `void *`. Not surveyed further.
 - [ ] **Signals end a native program with no release handler run** (G2,
       `user/native.md`). A terminal must close its shells in order on
       `SIGTERM` and `SIGHUP`. Proposed: rows that block a signal, read it

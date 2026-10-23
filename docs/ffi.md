@@ -195,6 +195,19 @@ C gets a real static check, Erlang gets an arity check, and JS gets the best
 available — which is more than the kernel splicer offers today, where nothing is
 checked at all.
 
+*Built for C by D893 (`m4-visiterm.md` §VA3), 2026-10-23, with one change: the
+implementation file does not include the header; the build does, after it.*
+The backend writes `geng_rows.h`, the prototype of every `c` row the program
+calls, exactly as `program.c` declares it, and each `src/Ext/*.c` is compiled
+through a two-line file of the build's that includes it and then the header.
+A row defined at another type, or as a plain function where the program calls
+a `Task` row, is then a declaration conflicting with its definition, which the
+C compiler refuses, naming both. The header comes after the file so that what
+the file defines before its own includes, `_GNU_SOURCE` among them, still
+comes first; forcing it first with `-include` broke the runtime's own C. Every
+pointer the program passes is `void *` in the prototype, so the check is of
+arity, scalar types and a row's shape, not of which value a pointer is.
+
 *Amended 2026-09-18 (`warts.md` X20, `m1b-bracket.md` §E18).* **The arity an
 implementation is checked against is each language's own.** On JavaScript it
 is the declared arguments plus `succeed` and `fail` for a `Task` (D193), since a

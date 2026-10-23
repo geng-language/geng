@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 built 2026-10-23.** visiterm is D797's difficult native
+Status: **§VA2 and §VA3 built 2026-10-23.** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -23,7 +23,8 @@ Governing decisions: **D797** (a difficult native application after
 refinement types), **D888** (it is visiterm; its documents stay with it, its
 Geng work is tracked here), **D889** (native executables run on RHEL8: glibc
 2.28, kernel 4.18), **D890** (a package names the C libraries it links through
-`pkg-config`).
+`pkg-config`), **D893** (a `c` row is checked against how the program calls
+it).
 
 ---
 
@@ -195,4 +196,81 @@ package whose table is empty or absent stays in the one compile.
 - `GENG_CFLAGS` still comes before the objects. It is the application
   builder's, for flags; a library belongs in a table.
 - The release toolchain of D889, an AlmaLinux 8 container behind `GENG_CC`,
-  is not built: §VA3 when it is.
+  is not built: a later section, in visiterm's platform-2 phase.
+
+---
+
+## VA3 · A `c` row is checked against how the program calls it (D893)
+
+### VA3.1 · What was there
+
+`ffi.md` F1 decided that the C toolchain checks a `c` row: the compiler emits a
+header with the expected prototype and the implementation includes it. It was
+not built (`m3-native.md` §NA31): nothing held a row's C to its declared type,
+and a wrong one corrupts memory or answers wrong. `program.c` already declares
+each row it calls, `extern int32_t probe_add(int32_t, int32_t);` and
+`extern geng_cancel probe_add_task(int32_t, int32_t, geng_wait *);`, but in its
+own translation unit, which never sees the row's definition.
+
+Counted the same day: the tree has 74 `c` rows (`core`, `os`, `log`, the
+corpus), and 72 of their pointer parameters are written `void *`, as the
+program's declarations write every pointer.
+
+### VA3.2 · What changed
+
+- **The backend** (`packages/c-backend`'s `Geng.C.Print`) answers `rows`, the
+  text of `geng_rows.h`: `geng.h` and then each row's prototype exactly as
+  `program.c` declares it (`rowPrototype`, which `program.c`'s declarations
+  now use too). `Terminal.Native.serve` writes it beside `program.c`.
+- **The build** (`Terminal.Native.checkRows`) writes, for each `src/Ext/*.c`,
+  a file `geng_row_check_<n>.c` holding `#include "<the file>"` and then
+  `#include "geng_rows.h"`, and compiles that file in the C's place, in the one
+  compile and in a package compiled apart (D892) alike.
+
+The first version passed the header with `-include`, before every file. It
+broke `geng.c`: `geng.h`, and the system headers with it, then came before
+the `_GNU_SOURCE` the runtime defines first, and `sigset_t` was unknown. A
+declaration after a definition that conflicts with it is refused just as one
+before it is, so the header goes after, where it can disturb nothing; and the
+runtime's and the program's C are not given it at all.
+
+A file's own `#include "…"` still searches its own directory first, since the
+included file is where it was; its `#line`s and debug information name it.
+
+**D893: `ffi.md` F1's header is built, included by the build after each
+`src/Ext/*.c` and not by the file.** A package's C is unchanged by it, and a
+file cannot forget to include it.
+
+### VA3.3 · What it was checked against
+
+- The c-call probe builds and runs as before. Its `probe_add_task` defined
+  with an `int64_t` second argument stops the build:
+
+  ```
+  probe.native-build/geng_rows.h:14:20: error: conflicting types for 'probe_add_task'
+  .../pkg/src/Ext/probe.c:6:13: note: previous definition is here
+  ```
+
+  and its pure `probe_add` defined as a `Task` row does too. The report around
+  it is `THE C COMPILER REFUSED THIS PROGRAM`, as before.
+- No corpus case holds the refusal: a reject case is built with no
+  `--output`, so no C is compiled for it (§VA2.4). The gates are the
+  measurement that the tree's own rows agree: every native build of the corpus,
+  the suites, the probes and the embed libraries compiles every row it reaches
+  through the check.
+- The fifteen gates beside each other: fourteen pass, `run` with 3,684
+  case-runs and its 55 recorded diverges, `embed` 142 of 149 with 7 skipped,
+  `native` 12 of 12; no output moved. `beam` failed on four of
+  `geng_rt_rules`' timing rows, the family `open-items.md` registers
+  ("sys during a declared sleep…"), each row getting its neighbour's answer;
+  `beam` alone passes. fmt-fuzz was not run, the syntax being unchanged.
+
+### VA3.4 · What it does not check
+
+- **Which pointer.** Every Geng value that is a pointer is `void *` in the
+  prototype, as in `program.c`, so a row taking a `String` where its
+  declaration says `Array` compiles. Typed prototypes would catch it, at the
+  cost of every row's signature. Registered.
+- **A row the program does not call.** The header holds the rows the program
+  reaches; a package's row that nothing calls is checked by the first program
+  that calls it.

@@ -218,11 +218,24 @@ imports one is refused before any C is written, as `EXTERNS DO NOT SERVE THE
 TARGET`, naming what it reached. `node` is the node runtime's; `os` is
 native's. `url` builds natively, its two externs having Geng bodies.
 
-**A `c` row is trusted below its value's shape** (D773, `ffi.md` F3). A number
-where a pointer belongs is caught at the boundary and ends the program, naming
-the extern. A wrong pointer, a record where a `String` is declared, is read as
-the type says and can corrupt memory. A `Bool` or a tag out of range answers
-wrong. Write a `c` row as carefully as any C.
+**A `c` row is checked against how the program calls it** (D893,
+[`m4-visiterm.md` §VA3]). The build compiles each `src/Ext/*.c` with the
+prototype of every row the program calls after it, so a row with a wrong
+number of arguments, a wrong scalar type, or a plain function where the
+program calls a `Task` row, does not compile:
+
+```
+probe.native-build/geng_rows.h:14:20: error: conflicting types for 'probe_add_task'
+.../src/Ext/probe.c:6:13: note: previous definition is here
+```
+
+**Below that, a `c` row is trusted** (D773, `ffi.md` F3). Every Geng value
+that is a pointer is `void *` in the prototype, so passing a `String` where an
+`Array` was meant compiles. A number where a pointer belongs is caught at the
+boundary and ends the program, naming the extern. A wrong pointer, a record
+where a `String` is declared, is read as the type says and can corrupt memory.
+A `Bool` or a tag out of range answers wrong. Write a `c` row as carefully as
+any C.
 
 ## Speed against node
 
@@ -305,6 +318,7 @@ computed once for each natively, since the program is copied per type, so a
 [`m3-native.md` §NA31]: ../m3-native.md
 [`m3-embed.md`]: ../m3-embed.md
 [`m4-visiterm.md` §VA2]: ../m4-visiterm.md
+[`m4-visiterm.md` §VA3]: ../m4-visiterm.md
 [`m3-embed.md` §EM9]: ../m3-embed.md
 [`m3-os.md` §OS4]: ../m3-os.md
 [`m3-os.md` §OS15]: ../m3-os.md
