@@ -8967,7 +8967,7 @@ every milestone piece starts (a survey that is meant to find things):
       ending the process before node has written a piped stdout; not looked
       into.
 
-#### The native application: visiterm (D797, D888, D889)
+#### The native application: visiterm (D797, D888–D890)
 
 **D888, 2026-10-23 (Gilbert): D797's difficult native application is
 visiterm,** a terminal emulator Gilbert will use every day, Linux first.
@@ -8983,7 +8983,9 @@ AlmaLinux 8 container (`podman`, `almalinux:8`): glibc 2.28, and in its
 repositories HarfBuzz 1.7.5, FreeType 2.9.1, fontconfig 2.13.1, libxcb
 1.13.1, libxkbcommon 0.9.1 and tmux 2.7. RHEL8's kernel is 4.18; a
 container cannot show what that kernel has, and Gilbert has a RHEL8 host
-to look at.
+to look at. There visiterm runs in an ETX remote X11 desktop on a VM with
+no GPU (Gilbert, 2026-10-23), so its server-side X11 renderer is the main
+path.
 
 What the plan measured, 2026-10-23 (`geng-plan.md` §1, probes in visiterm
 `probes/geng/`): a pure `c` row costs about 1 ns a call and a `Task` row
@@ -9002,7 +9004,14 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `geng.toml` naming `pkg-config` modules, their `--cflags` on that
       package's compile and `--libs` after every object, a missing module an
       error naming both; libraries from Nix for development and gates, a
-      system toolchain for releases (D889). Waits on Gilbert.
+      system toolchain for releases (D889).
+      **D890, 2026-10-23 (Gilbert): as proposed.** A package's `geng.toml`
+      has a `[native]` table whose `pkg-config` list names the modules its C
+      needs; their `--cflags` go on that package's C and their `--libs`
+      after every object; a module `pkg-config` does not know is an error
+      naming the package and the module. Development and the gates take the
+      libraries from Nix through devbox; a release is built in an AlmaLinux
+      8 container, its C compiler reached through `GENG_CC`. Not built.
 - [ ] **`os` starts children with pidfds, and RHEL8's kernel is 4.18**
       (D889, G10). `pidfd_open` came in Linux 5.3 and `waitid(P_PIDFD)` in
       5.4; whether RHEL8 backports either is not checked. If not, `os`
