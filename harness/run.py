@@ -142,13 +142,13 @@ FORK_NODE_NAME = "github.com/geng-language/node"
 # `transient`, which writes nothing in place on the BEAM (D518, D582). The
 # gates that pin post-pass Core from a `geng-hs` build name it, so that what
 # they pin is what the inliner makes for the BEAM.
-ALL_PASSES = "specialize,foldspec,inline,float,mutual,case,tailcall"
+ALL_PASSES = "specialize,foldspec,inline,float,floatin,mutual,case,tailcall"
 
 # Native's list (D491): every pass, with `mono` after `specialize` and `arraypop`
 # (D713). There is no
 # native backend yet, so `geng-hs-mono` runs it on node, and `core-golden.py`
 # pins what it makes (`docs/m3-native.md` §NA19).
-NATIVE_PASSES = "specialize,foldspec,transient,arraypop,mono,inline,float,mutual,case,tailcall"
+NATIVE_PASSES = "specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall"
 
 BEAM_PLATFORM = REPO / "packages" / "beam"
 BEAM_PLATFORM_NAME = "github.com/geng-language/beam"
@@ -926,7 +926,7 @@ class GengArrayTransient(GengHaskell):
 
     def env(self) -> dict[str, str]:
         e = super().env()
-        e["GENG_CORE_PASSES"] = "specialize,foldspec,transient,arraytr,inlinematch,float,mutual,case,tailcall"
+        e["GENG_CORE_PASSES"] = "specialize,foldspec,transient,arraytr,inlinematch,float,floatin,mutual,case,tailcall"
         return e
 
 

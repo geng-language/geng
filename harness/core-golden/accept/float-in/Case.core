@@ -1,0 +1,451 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+behindLet : (Maybe.Maybe Basics.Int -> Basics.Int)
+behindLet =
+  \m ->
+    let
+      doubled =
+        app
+          Basics.$i$Num$Int$mul
+          app
+            Maybe.withDefault
+            0i32
+            m
+          2i32
+    in
+      let
+        label =
+          3i32
+      in
+        case
+          m
+        of
+          (Maybe.Just#0 n) ->
+            app
+              Basics.$i$Num$Int$add
+              app
+                Basics.$i$Num$Int$add
+                n
+                doubled
+              label
+          Maybe.Nothing#1 ->
+            label
+
+
+closure : (Basics.Bool, Basics.Int -> Basics.Int)
+closure =
+  \flag, x ->
+    let
+      add =
+        \n ->
+          app
+            Basics.$i$Num$Int$add
+            n
+            x
+    in
+      case
+        flag
+      of
+        Basics.True#0 ->
+          app
+            add
+            10i32
+        Basics.False#1 ->
+          x
+
+
+fork : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+fork =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.gt
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        let
+          withMarker =
+            app
+              Array.pushLast
+              -1i32
+              acc
+        in
+          let
+            withX =
+              app
+                Array.pushLast
+                i
+                acc
+          in
+            app
+              Case.fork
+              app
+                Basics.$i$Num$Int$add
+                i
+                1i32
+              n
+              case
+                app
+                  Basics.$i$Eq$Int$eq
+                  app
+                    Basics.$i$Num$Int$mul
+                    app
+                      Basics.$i$Integral$Int$idiv
+                      i
+                      3i32
+                    3i32
+                  i
+              of
+                Basics.True#0 ->
+                  withMarker
+                Basics.False#1 ->
+                  withX
+
+
+
+nested : (Basics.Int -> Basics.Int)
+nested =
+  \x ->
+    let
+      squared =
+        app
+          Basics.$i$Num$Int$mul
+          x
+          x
+    in
+      case
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          x
+          0i32
+      of
+        Basics.True#0 ->
+          0i32
+        Basics.False#1 ->
+          case
+            app
+              witapp
+                Basics.lt
+                Basics.$i$Ord$Int
+              x
+              10i32
+          of
+            Basics.True#0 ->
+              app
+                Basics.$i$Num$Int$add
+                squared
+                1i32
+            Basics.False#1 ->
+              x
+
+
+
+operands : (Basics.Bool -> { call : Basics.Int, ctor : Maybe.Maybe Basics.Int, items : Array.Array Basics.Int, record : { a : Basics.Int, b : Basics.Int } })
+operands =
+  \flag ->
+    let
+      a =
+        app
+          String.count
+          "four"
+    in
+      let
+        b =
+          app
+            String.count
+            "seven!!"
+      in
+        let
+          c =
+            app
+              String.count
+              "two"
+        in
+          let
+            d =
+              app
+                String.count
+                "eleven....."
+          in
+            record
+              .call =
+                app
+                  witapp
+                    Basics.max
+                    Basics.$i$Ord$Int
+                  0i32
+                  case
+                    flag
+                  of
+                    Basics.True#0 ->
+                      a
+                    Basics.False#1 ->
+                      1i32
+
+              .ctor =
+                Maybe.Just#0
+                  case
+                    flag
+                  of
+                    Basics.True#0 ->
+                      c
+                    Basics.False#1 ->
+                      3i32
+
+              .items =
+                array
+                  0i32
+                  case
+                    flag
+                  of
+                    Basics.True#0 ->
+                      d
+                    Basics.False#1 ->
+                      4i32
+
+              .record =
+                record
+                  .a =
+                    0i32
+                  .b =
+                    case
+                      flag
+                    of
+                      Basics.True#0 ->
+                        b
+                      Basics.False#1 ->
+                        2i32
+
+
+showOperands : (Basics.Bool -> String.String)
+showOperands =
+  \flag ->
+    let
+      o =
+        app
+          Case.operands
+          flag
+    in
+      app
+        String.join
+        " "
+        array
+          app
+            String.fromInt
+            access .call
+              o
+          app
+            String.fromInt
+            access .b
+              access .record
+                o
+          app
+            String.fromInt
+            app
+              Maybe.withDefault
+              0i32
+              access .ctor
+                o
+          app
+            String.join
+            ","
+            app
+              Array.map
+              String.fromInt
+              access .items
+                o
+
+stays : (Basics.Int -> Basics.Int)
+stays =
+  \x ->
+    let
+      both =
+        app
+          Basics.$i$Num$Int$add
+          x
+          100i32
+    in
+      let
+        half =
+          app
+            Basics.$i$Integral$Int$idiv
+            x
+            2i32
+      in
+        case
+          app
+            witapp
+              Basics.gt
+              Basics.$i$Ord$Int
+            half
+            2i32
+        of
+          Basics.True#0 ->
+            both
+          Basics.False#1 ->
+            app
+              Basics.$i$Num$Int$sub
+              both
+              1i32
+
+
+unread : (Basics.Int -> Basics.Int)
+unread =
+  \x ->
+    let
+      ignored =
+        app
+          Array.repeat
+          x
+          x
+    in
+      app
+        Basics.$i$Num$Int$add
+        x
+        1i32
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "fork 10"
+      .value =
+        app
+          String.join
+          ","
+          app
+            Array.map
+            String.fromInt
+            app
+              Case.fork
+              1i32
+              10i32
+              array
+    record
+      .name =
+        "fork 3000 length"
+      .value =
+        app
+          String.fromInt
+          app
+            Array.length
+            app
+              Case.fork
+              1i32
+              3000i32
+              array
+    record
+      .name =
+        "nested"
+      .value =
+        app
+          String.join
+          ","
+          app
+            Array.map
+            app
+              Basics.composeR
+              Case.nested
+              String.fromInt
+            array
+              -5i32
+              3i32
+              12i32
+    record
+      .name =
+        "behind a let"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          app
+            String.fromInt
+            app
+              Case.behindLet
+              Maybe.Just#0
+                5i32
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.fromInt
+              app
+                Case.behindLet
+                Maybe.Nothing#1
+    record
+      .name =
+        "operands, True"
+      .value =
+        app
+          Case.showOperands
+          Basics.True#0
+    record
+      .name =
+        "operands, False"
+      .value =
+        app
+          Case.showOperands
+          Basics.False#1
+    record
+      .name =
+        "unread"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.unread
+            3i32
+    record
+      .name =
+        "stays"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          app
+            String.fromInt
+            app
+              Case.stays
+              10i32
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.fromInt
+              app
+                Case.stays
+                2i32
+    record
+      .name =
+        "closure"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          app
+            String.fromInt
+            app
+              Case.closure
+              Basics.True#0
+              5i32
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.fromInt
+              app
+                Case.closure
+                Basics.False#1
+                5i32
+

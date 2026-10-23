@@ -1,0 +1,198 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+direct : (Basics.Int -> Basics.Int)
+direct =
+  \x ->
+    let
+      logged =
+        app
+          Basics.$i$Num$Int$add
+          app
+            witapp
+              Debug.log
+              Inspect.$i$Inspect$Int
+            "direct"
+            x
+          1i32
+    in
+      case
+        app
+          witapp
+            Basics.gt
+            Basics.$i$Ord$Int
+          x
+          100i32
+      of
+        Basics.True#0 ->
+          logged
+        Basics.False#1 ->
+          0i32
+
+
+lambda : (Basics.Int -> Basics.Int)
+lambda =
+  \x ->
+    let
+      mapped =
+        app
+          Array.map
+          \y ->
+            app
+              witapp
+                Debug.log
+                Inspect.$i$Inspect$Int
+              "lambda"
+              y
+          array
+            x
+    in
+      case
+        app
+          witapp
+            Basics.gt
+            Basics.$i$Ord$Int
+          x
+          100i32
+      of
+        Basics.True#0 ->
+          app
+            Array.length
+            mapped
+        Basics.False#1 ->
+          0i32
+
+
+noisy : (Basics.Int -> Basics.Int)
+noisy =
+  \n ->
+    app
+      witapp
+        Debug.log
+        Inspect.$i$Inspect$Int
+      "global"
+      n
+
+global : (Basics.Int -> Basics.Int)
+global =
+  \x ->
+    let
+      called =
+        app
+          Case.noisy
+          x
+    in
+      case
+        app
+          witapp
+            Basics.gt
+            Basics.$i$Ord$Int
+          x
+          100i32
+      of
+        Basics.True#0 ->
+          called
+        Basics.False#1 ->
+          0i32
+
+
+unread : (Basics.Int -> Basics.Int)
+unread =
+  \x ->
+    let
+      ignored =
+        app
+          witapp
+            Debug.log
+            Inspect.$i$Inspect$Int
+          "unread"
+          x
+    in
+      x
+
+value : ((Basics.Int -> Basics.Int), Basics.Int -> Basics.Int)
+value =
+  \f, x ->
+    let
+      mapped =
+        app
+          Array.map
+          f
+          array
+            x
+    in
+      case
+        app
+          witapp
+            Basics.gt
+            Basics.$i$Ord$Int
+          x
+          100i32
+      of
+        Basics.True#0 ->
+          app
+            Array.length
+            mapped
+        Basics.False#1 ->
+          0i32
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "direct"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.direct
+            1i32
+    record
+      .name =
+        "lambda"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.lambda
+            2i32
+    record
+      .name =
+        "global"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.global
+            3i32
+    record
+      .name =
+        "value"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.value
+            app
+              witapp
+                Debug.log
+                Inspect.$i$Inspect$Int
+              "value"
+            4i32
+    record
+      .name =
+        "unread"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.unread
+            5i32
+

@@ -195,24 +195,24 @@ string : (String.String -> String.String)
 string =
   \text ->
     let
-      $n0 =
-        Case.codes
+      $n1 =
+        app
+          Json.Decode.decodeString
+          Json.Decode.string
+          text
     in
-      let
-        $n1 =
-          app
-            Json.Decode.decodeString
-            Json.Decode.string
-            text
-      in
-        case
-          $n1
-        of
-          (Result.Ok#0 _) ->
-            case
-              $n1
-            of
-              (Result.Ok#0 $n2) ->
+      case
+        $n1
+      of
+        (Result.Ok#0 _) ->
+          case
+            $n1
+          of
+            (Result.Ok#0 $n2) ->
+              let
+                $n0 =
+                  Case.codes
+              in
                 let
                   $n3 =
                     app
@@ -223,25 +223,25 @@ string =
                     "Ok "
                     $n3
 
-          (Result.Err#1 _) ->
-            case
-              $n1
-            of
-              (Result.Err#1 $n4) ->
-                let
-                  $n5 =
-                    app
-                      String.replace
-                      "
+        (Result.Err#1 _) ->
+          case
+            $n1
+          of
+            (Result.Err#1 $n4) ->
+              let
+                $n5 =
+                  app
+                    String.replace
+                    "
 "
-                      "\n"
-                      app
-                        Json.Decode.errorToString
-                        $n4
-                in
-                  prim str_append
-                    "Err "
-                    $n5
+                    "\n"
+                    app
+                      Json.Decode.errorToString
+                      $n4
+              in
+                prim str_append
+                  "Err "
+                  $n5
 
 
 

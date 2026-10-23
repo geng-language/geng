@@ -246,67 +246,71 @@ lastDoubled : (Array.Array Basics.Int -> Basics.Int)
 lastDoubled =
   \a ->
     let
-      $n0 =
+      $n2 =
         prim arr_length
           a
-      $n1 =
-        app
-          Array.mapHelp$kI4I4
-          \x ->
-            prim i32_mul
-              x
-              2i32
-          a
-          0i32
-          $n0
-          prim tr_new
-            $n0
-      doubled =
-        prim tr_to_array
-          $n1
     in
       let
-        $n2 =
-          prim arr_length
-            a
-      in
-        let
-          $m1 =
-            let
-              $m0 =
+        $m1 =
+          let
+            $m0 =
+              prim i32_lt
+                $n2
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                Basics.False#1
+              Basics.False#1 ->
                 prim i32_lt
-                  $n2
                   0i32
-            in
-              case
-                $m0
-              of
-                Basics.True#0 ->
-                  Basics.False#1
-                Basics.False#1 ->
-                  prim i32_lt
-                    0i32
-                    $n2
+                  $n2
 
-        in
-          case
-            $m1
-          of
-            Basics.True#0 ->
+      in
+        case
+          $m1
+        of
+          Basics.True#0 ->
+            let
+              $n0 =
+                prim arr_length
+                  a
+            in
               let
-                $n3 =
-                  prim arr_length
+                $n1 =
+                  app
+                    Array.mapHelp$kI4I4
+                    \x ->
+                      prim i32_mul
+                        x
+                        2i32
                     a
-                $n4 =
-                  prim i32_sub
-                    $n3
-                    1i32
+                    0i32
+                    $n0
+                    prim tr_new
+                      $n0
               in
-                prim arr_get
-                  doubled
-                  $n4
-            Basics.False#1 ->
-              0i32
+                let
+                  doubled =
+                    prim tr_to_array
+                      $n1
+                in
+                  let
+                    $n3 =
+                      prim arr_length
+                        a
+                    $n4 =
+                      prim i32_sub
+                        $n3
+                        1i32
+                  in
+                    prim arr_get
+                      doubled
+                      $n4
+          Basics.False#1 ->
+            0i32
 
 
 mirrored : (Array.Array Basics.Int -> Array.Array Basics.Int)

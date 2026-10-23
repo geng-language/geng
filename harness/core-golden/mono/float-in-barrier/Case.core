@@ -1,0 +1,344 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 String
+
+direct : (Basics.Int -> Basics.Int)
+direct =
+  \x ->
+    let
+      $n0 =
+        app
+          Debug.log$sdc244bc4
+          "direct"
+          x
+    in
+      let
+        $m1 =
+          let
+            $m0 =
+              prim i32_lt
+                x
+                100i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                Basics.False#1
+              Basics.False#1 ->
+                prim i32_lt
+                  100i32
+                  x
+
+      in
+        case
+          $m1
+        of
+          Basics.True#0 ->
+            let
+              logged =
+                prim i32_add
+                  $n0
+                  1i32
+            in
+              logged
+          Basics.False#1 ->
+            0i32
+
+
+global : (Basics.Int -> Basics.Int)
+global =
+  \x ->
+    let
+      called =
+        app
+          Debug.log$sdc244bc4
+          "global"
+          x
+    in
+      let
+        $m1 =
+          let
+            $m0 =
+              prim i32_lt
+                x
+                100i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                Basics.False#1
+              Basics.False#1 ->
+                prim i32_lt
+                  100i32
+                  x
+
+      in
+        case
+          $m1
+        of
+          Basics.True#0 ->
+            called
+          Basics.False#1 ->
+            0i32
+
+
+lambda : (Basics.Int -> Basics.Int)
+lambda =
+  \x ->
+    let
+      $n0 =
+        array
+          x
+      $n1 =
+        prim arr_length
+          $n0
+      $n2 =
+        app
+          Array.mapHelp$kI4I4
+          \y ->
+            app
+              Debug.log$sdc244bc4
+              "lambda"
+              y
+          $n0
+          0i32
+          $n1
+          prim tr_new
+            $n1
+    in
+      let
+        $m1 =
+          let
+            $m0 =
+              prim i32_lt
+                x
+                100i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                Basics.False#1
+              Basics.False#1 ->
+                prim i32_lt
+                  100i32
+                  x
+
+      in
+        case
+          $m1
+        of
+          Basics.True#0 ->
+            let
+              mapped =
+                prim tr_to_array
+                  $n2
+            in
+              prim arr_length
+                mapped
+          Basics.False#1 ->
+            0i32
+
+
+noisy : (Basics.Int -> Basics.Int)
+noisy =
+  \n ->
+    app
+      Debug.log$sdc244bc4
+      "global"
+      n
+
+unread : (Basics.Int -> Basics.Int)
+unread =
+  \x ->
+    let
+      ignored =
+        app
+          Debug.log$sdc244bc4
+          "unread"
+          x
+    in
+      x
+
+value : ((Basics.Int -> Basics.Int), Basics.Int -> Basics.Int)
+value =
+  \f, x ->
+    let
+      $n0 =
+        array
+          x
+      $n1 =
+        prim arr_length
+          $n0
+      $n2 =
+        app
+          Array.mapHelp$kI4I4
+          f
+          $n0
+          0i32
+          $n1
+          prim tr_new
+            $n1
+    in
+      let
+        $m1 =
+          let
+            $m0 =
+              prim i32_lt
+                x
+                100i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                Basics.False#1
+              Basics.False#1 ->
+                prim i32_lt
+                  100i32
+                  x
+
+      in
+        case
+          $m1
+        of
+          Basics.True#0 ->
+            let
+              mapped =
+                prim tr_to_array
+                  $n2
+            in
+              prim arr_length
+                mapped
+          Basics.False#1 ->
+            0i32
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "direct"
+      .value =
+        let
+          $n0 =
+            app
+              Debug.log$sdc244bc4
+              "direct"
+              1i32
+        in
+          app
+            String.intDigits
+            0i32
+    record
+      .name =
+        "lambda"
+      .value =
+        let
+          $n4 =
+            app
+              Case.lambda
+              2i32
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n4
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n5 =
+                    app
+                      String.intDigits
+                      $n4
+                in
+                  prim str_append
+                    "-"
+                    $n5
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n4
+
+    record
+      .name =
+        "global"
+      .value =
+        let
+          $n6 =
+            app
+              Debug.log$sdc244bc4
+              "global"
+              3i32
+        in
+          app
+            String.intDigits
+            0i32
+    record
+      .name =
+        "value"
+      .value =
+        let
+          $n9 =
+            app
+              Case.value
+              app
+                Debug.log$sdc244bc4
+                "value"
+              4i32
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n9
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n10 =
+                    app
+                      String.intDigits
+                      $n9
+                in
+                  prim str_append
+                    "-"
+                    $n10
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n9
+
+    record
+      .name =
+        "unread"
+      .value =
+        let
+          $n11 =
+            app
+              Debug.log$sdc244bc4
+              "unread"
+              5i32
+        in
+          app
+            String.intDigits
+            -5i32
+

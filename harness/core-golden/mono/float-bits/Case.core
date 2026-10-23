@@ -69,30 +69,34 @@ roundTrips =
             $n1
             f
       in
-        let
-          $n3 =
-            prim f64_isnan
-              $n1
-          $n4 =
-            prim f64_isnan
-              f
-          $n5 =
-            case
-              $n3
-            of
-              Basics.True#0 ->
-                $n4
-              Basics.False#1 ->
-                Basics.False#1
+        case
+          $n2
+        of
+          Basics.True#0 ->
+            Basics.True#0
+          Basics.False#1 ->
+            let
+              $n3 =
+                prim f64_isnan
+                  $n1
+            in
+              let
+                $n4 =
+                  prim f64_isnan
+                    f
+              in
+                let
+                  $n5 =
+                    case
+                      $n3
+                    of
+                      Basics.True#0 ->
+                        $n4
+                      Basics.False#1 ->
+                        Basics.False#1
 
-        in
-          case
-            $n2
-          of
-            Basics.True#0 ->
-              Basics.True#0
-            Basics.False#1 ->
-              $n5
+                in
+                  $n5
 
 
 results : Array.Array { name : String.String, value : String.String }

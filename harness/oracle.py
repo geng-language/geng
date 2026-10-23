@@ -166,7 +166,7 @@ def build(program: Program) -> tuple[str | None, str, float]:
         started = time.monotonic()
         out = work / "queries.smt2"
         run = refine_gate.semver if program.semver else refine_gate.package
-        diff, why = run(program.src, queries=out)
+        diff, why = run(program.src, queries=out, root=work)
         seconds = time.monotonic() - started
         if diff is None:
             return None, why, seconds

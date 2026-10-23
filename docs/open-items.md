@@ -7574,6 +7574,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
          Today's code has no fork for it; 521 bindings move. Renaming a
          binding does not make the fork linear, as `performance.md` said; the
          sentence is corrected. Six questions for Gilbert, §FI9.*
+         *Built 2026-10-23 (`m3-floatin.md` §FI11, §FI12, D879–D884):
+         `Core.Pass.FloatIn`, `floatin` in every target's defaults; a
+         binding moves or goes only when evaluating it can reach no
+         `debug_log` (C2, amended), the cases `accept/float-in` and
+         `accept/float-in-barrier`, and `library/array-branch` in the
+         scaling gate. The JavaScript backend's `let` in an expression is
+         registered under M3's close-out.*
       5. An audit of `core` for operations dearer than they look, with each
          function's cost in its documentation (C7 promises none), and a
          scaling assertion for users in `gren-unit-node`.
@@ -7660,7 +7667,11 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       nursery is 2–3% cheaper at every size. That series is on
       `expected.tsv` until this is fixed.* *2026-10-16, D742 (§SW43): it is
       off again. D741 took the d² out under it, and with the default nursery
-      it steps 5.94 and 5.45; the saw is still there.*
+      it steps 5.94 and 5.45; the saw is still there.* *2026-10-23, D885
+      (`m3-floatin.md` §FI12): the float-in's build stepped 6.50 and 6.18
+      there, and the build without it 6.63 and 5.60; with a 4 GB nursery
+      both are ×4. From 64 every step is 5.6–6.6, so the series is judged
+      from 16, where the first step is 4.2–4.5.*
 - [x] **The formatter writes a comment from inside `@extern(` before the
       attribute, where it does not parse** (`m3-sweep.md` §SW42,
       2026-10-16): *done, D740 (§SW43): an `@extern` row's leaf was at its
@@ -8506,6 +8517,15 @@ survey, every open item read for what bears on native.
       reachable graph is large.
 - [x] **Polymorphic recursion natively, D654** (D762, §CL3.1). *Built
       2026-10-17 as D763 (`m3-closeout.md` §CL12).*
+- [ ] **A `let` in an expression on JavaScript is a function called on the
+      spot** (D483's cost, D883, `m3-floatin.md` §FI6). `float` takes out
+      the ones the inliner leaves in a `let`'s right-hand side; a binding
+      the float-in moves into a branch the backend writes as an expression
+      (an `if` in a call's argument) makes another: one in the compiler's
+      front end, beside 151 already there, at no measurable cost. The
+      backend could write such a `let` as assignments to the function's own
+      variables and remove all of them. Fix if a program is found paying for
+      one.
 - [ ] **Specialize's written-out chain of tables types every inner node at
       the outer node's type** (§CL12): `Mono` would key an inner table from
       the wrong type natively. Reached only by a hand-written instance whose

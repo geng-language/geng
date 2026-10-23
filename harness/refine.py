@@ -151,9 +151,11 @@ def semver_env(work: Path) -> dict[str, str]:
     return e
 
 
-def semver(case: Path, queries: Path | None = None) -> tuple[str | None, str]:
-    """`geng package diff`'s output for the case and `bump`'s, or None and why."""
-    work = WORK / "semver" / case.name
+def semver(case: Path, queries: Path | None = None, root: Path = WORK) -> tuple[str | None, str]:
+    """`geng package diff`'s output for the case and `bump`'s, or None and why.
+    The case is built under `root`, which the oracle gives its own: run beside
+    this gate, it would otherwise share a directory with it."""
+    work = root / "semver" / case.name
     shutil.rmtree(work, ignore_errors=True)
     repo = work / "repo"
     (repo / "src").mkdir(parents=True)
@@ -215,9 +217,10 @@ runtime = "node"
 """
 
 
-def package(case: Path, queries: Path | None = None) -> tuple[str | None, str]:
-    """The three commands' output for a package case, or None and why."""
-    work = WORK / "package" / case.name
+def package(case: Path, queries: Path | None = None, root: Path = WORK) -> tuple[str | None, str]:
+    """The three commands' output for a package case, or None and why, built
+    under `root` as `semver`'s is."""
+    work = root / "package" / case.name
     shutil.rmtree(work, ignore_errors=True)
     repo = work / "repo"
     app = work / "app"

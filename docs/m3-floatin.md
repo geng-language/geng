@@ -1,6 +1,8 @@
 # M3 · A `let` binding moved into the branch that reads it: a survey (D878)
 
-Status: **surveyed 2026-10-23; nothing is built.** `m3-sweep.md` §SW41.7's
+Status: **built 2026-10-23 as D879–D885 (§FI11, §FI12), on Gilbert's
+answers to §FI9; the survey, written the same day before anything was built,
+is §FI1–§FI10.** `m3-sweep.md` §SW41.7's
 step 4 asked for a float-in, and D719 (`m3-pushlast.md` §PL21) withdrew the
 warning beside it and kept it. Gilbert asked for it on 2026-10-23, after
 reading `docs/user/performance.md`'s fork: a step that pushes onto one
@@ -22,7 +24,9 @@ end byte for byte as before. The probe is
 `bench/floatin/census.py` reads the census the prototype writes. As with the other surveys, these sections
 stay as written when work lands below them.
 
-Governing decisions: **D878** (this survey), **D719** (no warnings about
+Governing decisions: **D878** (this survey), **D879–D884** (its answers), **D885** (a
+scaling series judged from another size, §FI12),
+**D719** (no warnings about
 cost; the float-in kept), **D708** (the forked shapes stay quadratic under
 the slice), **D483** (floating out, the pass this mirrors), and C2's barrier
 (`core.md`: no pass may eliminate, duplicate, hoist or reorder a
@@ -332,3 +336,133 @@ it writes nothing unless it crashes.
    the slow-Debug case is written as §FI4 gives it.
 6. The register: §SW41.7's step 4 built; the JavaScript expression `let`
    (§FI6) registered.
+
+## FI11 · The decisions, 2026-10-23
+
+Gilbert took the six leanings. Building them found that §FI4's rules as the
+prototype wrote them let two kinds of log through, so D880 is the rule as
+built, not as surveyed.
+
+- **D879 · A `let` binding moves into the one branch that reads it** (§FI9.1):
+  `Core.Pass.FloatIn`, the walk of §FI3, after `float` and before `mutual`.
+- **D880 · A binding moves only if evaluating it can reach no `debug_log`,
+  whatever the program logs** (§FI9.2). Its right-hand side is a lambda, or it
+  contains no `debug_log` (inside a lambda or not), names no global from
+  which one is reachable, and reads no local value whose type can hold a
+  function. The prototype looked for logs only outside lambdas and for local
+  functions only where called, which misses `Array.map (\y -> Debug.log "y"
+  y) xs` (the lambda runs while the binding is evaluated) and `Array.map f
+  xs` with `f` a parameter (it is handed on, not called); with either moved,
+  a line would not be written. The rule as built asks of the binding's
+  locals' types instead: a function, a type variable, an open record, or a
+  data type one of whose constructors holds one apart from its parameters,
+  to a fixed point over every module's declarations. `accept/float-in-barrier`
+  holds each of the five.
+- **D881 · A binding nothing reads goes**, under D880 (§FI9.3).
+- **D882 · Every target** (§FI9.4): `floatin` is in the defaults of
+  JavaScript, native and the BEAM, and in `harness/run.py`'s `ALL_PASSES`,
+  `NATIVE_PASSES` and `geng-hs-arraytr`'s list.
+- **D883 · On JavaScript a move into an expression is taken**, and the
+  backend's fix is registered (§FI9.5, `open-items.md`, M3 close-out).
+- **D884 · A crash happens only on a path that reads it** (§FI9.6), written
+  into C2: `Debug.todo`, running out of stack and running out of memory are
+  the crashes a moved binding can have (C5's incomplete match and
+  unreachable crash are never made from a user's code), and a program that
+  finishes answers the same with and without the passes.
+- **D885 · `source/type-depth`'s native formatter series is judged from
+  16**, where it was 64: from 64 every step lands between 5.6 and 6.6 with or
+  without the pass, the registered saw of the minor collections (§FI12).
+
+## FI12 · What was built
+
+- **The pass**, `Core.Pass.FloatIn` (fork), 302 lines: `program` reads every
+  module once for the globals that reach a `debug_log` and the data types
+  that hold a function, and `run` walks each module; the census stays behind
+  `GENG_FLOATIN_CENSUS`. `core.md` C2 is amended with what the barrier means
+  for a binding, and C11 has the pass beside `float`.
+- **The corpus**: `accept/float-in` moves a binding into each place §FI3
+  names, drops one read by nothing and leaves one read by both branches and
+  one read by the scrutinee, its answers written by hand and the same under
+  `geng-hs-nopasses`; `accept/float-in-barrier` refuses each of D880's
+  five, every line written whichever branch runs. On node all five stay; on
+  native the inliner has bound each `Debug.log` call to its own binding,
+  which stays and writes its line, and the log-free rest moves. `core-golden`
+  re-recorded: of its 200 items, 32 cases' passed and monomorphized Core
+  change, a binding moved into a branch or a dead `$nK` gone, the two new
+  cases are pinned, and both dependency hashes move; and `debug-log-barrier`
+  loses only `$n9 = 5`, its `unused` log kept.
+- **The scaling gate**: `library/array-branch` with its `branch`, `decided`,
+  `logged` and `renamed` series at 20,000, 40,000 and 80,000 on every
+  target, linear; `logged` on node, quadratic by D880, is recorded `-` and not
+  judged, as `array-forked`'s node series are.
+- **`performance.md`**: the fork's row split in two (linear when a branch
+  that reads neither push keeps one, quadratic when both are read or kept),
+  the section rewritten to say why, and "What the compiler does not move",
+  the slow-Debug case with its fix: the log, or the call of a function the
+  step was handed, in a binding of its own that the pushes read. Checked on
+  node: that binding stays and writes its line, and both pushes move.
+
+**The census, as built**, over the front end and the 41 suites:
+
+| outcome | written | compiler-made | of which grow an `Array` |
+|---|---:|---:|---:|
+| moved | 190 | 305 | 11 |
+| dropped, read by nothing | 3 | 9 | 0 |
+| refused: contains `debug_log` | 0 | 0 | 0 |
+| refused: names a logging global | 0 | 0 | 0 |
+| refused: reads a value that can hold a function | 16 | 10 | 0 |
+| stays | 3,761 | 3,548 | 185 |
+
+D880's type rule refuses 26 where the prototype's refused 10, none of them
+growing an `Array`. The front end's bundle is 5,376,875 bytes, 62 more than
+without the pass; it has 152 functions called on the spot, as §FI6 found.
+`geng fmt --check` on node, best and worst of seven: 4,825–4,948 ms with the
+front end built by the pass, 4,854–5,016 without; natively 984 ms both ways.
+
+**What the gates found.** The first run, all fifteen beside each other but
+`fmt-fuzz` (the syntax is unchanged), passed ten. Of the five failures:
+
+- **`scaling`, `source/let`: the pass was N².** A chain of N one-binding
+  `let`s, each reading the last, which both of the probe's shapes become in
+  Core, made the Haskell binary's passes allocate ×10.9 and ×14.1 a 4× step
+  from 1,000 (`passes`, and `native-bin`, which runs them too), where the
+  bound is 6. At each `let` the pass asked whether the rest of the chain
+  reads the name by building the rest's whole free set. It now asks
+  `occursFree`, which stops at the first read, and carries what the bindings
+  already kept in a run read and bind as two sets instead of rescanning them
+  (`sinkRun`): every decision is the same, and the series step ×4.02 and
+  ×4.14.
+- **`scaling`, `source/type-depth` in the native formatter: the registered
+  saw (D739, D742), D885.** The series stepped 6.50 and 6.18 against 6. Built
+  without the pass it steps 6.63 and 5.60; with a 4 GB nursery, no minor
+  collection running, both are linear (×4.09, ×4.02) and the pass's build
+  does 0.5% fewer instructions (349.4 against 351.4 million at 1,024). From
+  64 every step of either build is between 5.6 and 6.6, the minors' cost
+  growing as §SG11.7 registered, so whichever side of 6 a step lands on is
+  the saw and not the code. D885: the series is judged from 16, where its
+  first step is 4.2–4.5 with or without the pass.
+- **`scaling`, `library/bytes` `encode-nested` on the BEAM** stepped 6.35
+  and 6.59 beside the other gates and 3.80 and 6.62 alone: noise under load.
+- **`run`: `accept/float-in` did not compile on stock Gren**, which has no
+  `modBy` in scope. The case now tests `(i // 3) * 3 == i`.
+- **`fmt`** read `bench/floatin/array-branch/Probe.geng`, moved to
+  `bench/sweep/probes/library/array-branch/` while the gate ran.
+- **`refine` and `oracle`** both failed in `semver/major`'s `git commit`:
+  both build that case in `.harness-work/refine/semver/major`, and beside
+  each other they raced. `refine.py`'s `semver` and `package` take the
+  directory to build in, and the oracle gives them its own.
+
+The second run, after those fixes, beside each other: eleven of fifteen
+pass, `run`'s 3,660 case-runs with 55 recorded diverges, `optimize`'s 639
+with 4, `suites` 41 of 41, `oracle` 18 programs and 7,902 questions with Z3
+agreeing, `refine` 15 of 15, `embed` 142 pass and 7 skip, `cache` and `wire`
+holding. Of the four that failed, each passes alone or after its fix:
+`core-golden` and `fmt`'s Core check read `accept/float-in`'s link golden
+from before its `modBy` went (five fewer bindings, re-recorded); `fmt` read
+the moved probe, unformatted and not yet tracked, which it now is, laid out
+by `geng fmt`; `beam` failed one runtime timing row (a source sent to a
+process that drops it is freed), which passes alone; and `scaling` flagged
+the BEAM's `string-scan` `toArray` on emoji at 15.95 and 6.56, which steps
+2.47 and 6.34 alone, as D758 found its CJK series flaky at 16,000. `fmt-fuzz` was not
+run, the syntax being unchanged.
+

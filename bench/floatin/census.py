@@ -15,7 +15,12 @@ import collections
 import re
 import sys
 
-OUTCOMES = ["moved", "blocked-log", "blocked-logging-global", "blocked-unknown-call", "dead", "stays"]
+OUTCOMES = [
+    # the pass as built (§FI12)
+    "moved", "dropped", "refused-log", "refused-logging-global", "refused-function-value", "stays",
+    # the prototype (§FI5)
+    "dead", "blocked-log", "blocked-logging-global", "blocked-unknown-call",
+]
 
 
 def norm(text: str) -> str:

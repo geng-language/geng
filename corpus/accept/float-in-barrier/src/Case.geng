@@ -1,0 +1,88 @@
+module Case exposing (results)
+
+{-| C2's barrier against `Core.Pass.FloatIn` (`m3-floatin.md` §FI4, D880).
+Each function binds a value whose evaluation writes a line, and reads it only
+in the branch its argument does not take, or not at all; Core's `let` is
+strict, so the line is written anyway, once, in this order.
+
+`direct` has the log in the binding. `lambda` hands `Array.map` a lambda
+that logs. `global` calls a function that logs. `value` hands `Array.map` a
+function value its caller passed, whose body the pass cannot see. `unread`
+binds a log nothing reads, which the pass would otherwise drop.
+-}
+
+
+direct : Int -> Int
+direct x =
+    let
+        logged =
+            Debug.log "direct" x + 1
+    in
+    if x > 100 then
+        logged
+
+    else
+        0
+
+
+lambda : Int -> Int
+lambda x =
+    let
+        mapped =
+            Array.map (\y -> Debug.log "lambda" y) [ x ]
+    in
+    if x > 100 then
+        Array.length mapped
+
+    else
+        0
+
+
+noisy : Int -> Int
+noisy n =
+    Debug.log "global" n
+
+
+global : Int -> Int
+global x =
+    let
+        called =
+            noisy x
+    in
+    if x > 100 then
+        called
+
+    else
+        0
+
+
+value : (Int -> Int) -> Int -> Int
+value f x =
+    let
+        mapped =
+            Array.map f [ x ]
+    in
+    if x > 100 then
+        Array.length mapped
+
+    else
+        0
+
+
+unread : Int -> Int
+unread x =
+    let
+        ignored =
+            Debug.log "unread" x
+    in
+    x
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "direct", value = String.fromInt (direct 1) }
+    , { name = "lambda", value = String.fromInt (lambda 2) }
+    , { name = "global", value = String.fromInt (global 3) }
+    , { name = "value", value = String.fromInt (value (Debug.log "value") 4) }
+    , { name = "unread", value = String.fromInt (unread 5) }
+    ]

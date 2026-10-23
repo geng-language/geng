@@ -6,16 +6,16 @@
   `GENG_FLOATIN_CENSUS=<file>` appends a line per binding it looks at. Without
   `GENG_FLOATIN` the binary builds the front end as the fork's does. Revert
   the patch and rebuild afterwards.
-- `array-branch/`: the sweep probe of §FI2, `performance.md`'s fork. It is not
-  under `bench/sweep/probes/` because the scaling gate judges every probe there
-  and this one has no recorded sizes until the pass is built (§FI10 step 4). To
-  run it, copy it to `bench/sweep/probes/library/array-branch` and run
-  `./sweep.py run --probe array-branch --targets native,node,beam`, with and
-  without `GENG_FLOATIN=1`; delete `.harness-work/sweep/library/array-branch`
-  between the two, since the sweep keeps a build it has made.
+- The probe of §FI2, `performance.md`'s fork, is
+  `bench/sweep/probes/library/array-branch` since the pass was built (§FI12),
+  and the scaling gate holds it. During the survey it sat here, outside the
+  gate, and was run with and without `GENG_FLOATIN=1`.
 - `census.py FILE...`: the table of §FI5 from census files, each binding
   counted once.
 
 The census of §FI5 is the front end built on node
 (`node app make Main` in the fork with `GENG_FLOATIN=1`) and
-`./harness/suites.py` with the same two variables.
+`./harness/suites.py` with the same two variables. The pass as built
+(`Core.Pass.FloatIn`, D879) runs by default and keeps
+`GENG_FLOATIN_CENSUS`, whose outcomes are `moved`, `dropped`, `refused-…`
+and `stays`; §FI12's table is that census.

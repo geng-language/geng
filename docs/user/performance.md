@@ -67,7 +67,8 @@ Shape by shape, for a loop of n steps over an array as long as its input
 | walks by `popFirst` or `dropFirst 1` | linear | linear | linear |
 | pops the last element, changes it and pushes it back, in one `when` | linear if the compiler rewrites the loop, else quadratic | the same | linear |
 | drops the last element in one step and pushes in the next | quadratic | quadratic | linear |
-| pushes twice onto one version and keeps one (a *fork*) | quadratic | quadratic | linear |
+| pushes twice onto one version and keeps one by a branch that reads neither (a *fork*) | linear: each push is moved into its branch | linear | linear |
+| pushes twice onto one version and reads both, or keeps both | quadratic | quadratic | linear |
 | sets one element at a time | quadratic | quadratic | a few nodes a step: n log n |
 | inserts or removes one element at a time, away from the ends | quadratic | quadratic | quadratic |
 | `Array.Builder`, each builder used once | linear | linear | linear |
@@ -112,14 +113,13 @@ The same rule covers the other ways of growing:
   `popFirst` and `popLast` answer a view without copying, so a loop that
   walks an array by `popFirst` is linear too.
 
-**What is still quadratic: extending one version twice.** Only the first
-push onto a version can write past its end; a second push onto the same
-version finds the room taken and copies. So a loop is quadratic on these
-targets when each step makes two arrays from one and keeps the wrong one
-(not on the BEAM, below):
+**Extending one version twice.** Only the first push onto a version can
+write past its end; a second push onto the same version finds the room taken
+and copies. The common shape is a step that makes two arrays from one and
+keeps one:
 
 ```gren
--- Each step pushes onto acc twice and keeps one. Quadratic.
+-- Linear: each push is read only by the branch that keeps it.
 step x acc =
     let
         withX =
@@ -131,16 +131,57 @@ step x acc =
     if isMarked x then withMarker else withX
 ```
 
-Both pushes run on every step, so one of them copies whichever runs
-first; the compiler orders a `let`'s bindings by what they depend on and
-then by name, which decides only which push copies. Renaming the bindings
-does not make the loop linear ([`m3-floatin.md` §FI2]). Write the step so
-that it decides first and pushes once:
+The compiler moves a `let` binding that only one branch reads into that
+branch ([`m3-floatin.md`]), so this step runs one push and is linear on every
+target. Without the move both pushes would run on every step and one of them
+would copy, whichever ran second: 27.6 s for 80,000 steps on node, where the
+step above takes 0.07 s. Renaming the bindings changes which one copies, not
+whether one does.
+
+What stays quadratic natively and on JavaScript is a step that needs both
+arrays: one that reads both before it decides (`if Array.length withMarker >
+limit then withX else withMarker`), or keeps both. Then the copy is what the
+second version costs. Decide first and push once:
 
 ```gren
 step x acc =
     Array.pushLast (if isMarked x then marker else x) acc
 ```
+
+**What the compiler does not move.** A binding stays where it is written when
+evaluating it might write a `Debug.log` line, since moving it could drop the
+line: one with a `Debug.log` in it, one that calls a function with a
+`Debug.log` in it, and one that calls, or hands on, a function it was given,
+whose body the compiler cannot see. A step whose push is one of those is
+quadratic again, and the commonest way to get there is to debug it:
+
+```gren
+-- Quadratic while the log is here: withMarker is not moved.
+withMarker =
+    Array.pushLast (Debug.log "marker" marker) acc
+```
+
+On node this step takes 28 s for 80,000 steps where it took 0.07 s. Natively
+the compiler happens to take the log out of the push before it moves it, and
+the step stays linear; do not count on that. Give the log, or the call of a
+function you were handed, its own binding, and let the pushes read it:
+
+```gren
+step f x acc =
+    let
+        logged =
+            Debug.log "marker" (f x)
+
+        withX =
+            Array.pushLast x acc
+
+        withMarker =
+            Array.pushLast logged acc
+    in
+    if isMarked x then withMarker else withX
+```
+
+`logged` stays and writes its line on every step; the pushes move.
 
 A parser's `oneOf` is the common place for this: each alternative is built
 before the parser runs, so a `Parser.succeed (Parser.Loop (Array.pushLast
@@ -648,8 +689,9 @@ D586).
 ## The same code on different targets
 
 The targets do not even agree on which code is quadratic. Growing an `Array`
-is the large case (section 1): a loop that pushes twice onto one version, or
-drops the last element and pushes in the next step, is quadratic natively and
+is the large case (section 1): a loop that pushes twice onto one version and
+reads both, or drops the last element and pushes in the next step, is
+quadratic natively and
 on JavaScript, where `Array` is a slice, and linear on the BEAM, where a grown
 array is a persistent tree. Code tested only on the BEAM can hide a quadratic
 on the other two.
@@ -694,7 +736,7 @@ one of them was wrong until it was.
 [`m3-array.md` §AR5]: ../m3-array.md
 [`m3-array.md` §AR11]: ../m3-array.md
 [`m3-array.md` D594]: ../m3-array.md
-[`m3-floatin.md` §FI2]: ../m3-floatin.md
+[`m3-floatin.md`]: ../m3-floatin.md
 [`m3-pushlast.md` §PL2]: ../m3-pushlast.md
 [`m3-pushlast.md` §PL2, §PL15]: ../m3-pushlast.md
 [`m3-pushlast.md` §PL15]: ../m3-pushlast.md

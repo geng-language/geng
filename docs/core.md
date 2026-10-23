@@ -196,6 +196,20 @@ primitive `debug_log`, and it is the one primitive with a pass-visible
 property: it is a barrier no Core→Core pass may eliminate, duplicate, hoist or
 reorder against another `debug_log` or a `task_*` boundary.
 
+*Amended 2026-10-23 — `m3-floatin.md` §FI11, D880, D884.* What the barrier
+means for a `let` binding: Core's `let` is strict, so a binding is evaluated
+whether or not it is read, but a pass may evaluate a **pure** one later, in
+the one branch that reads it, or not at all when nothing does. A binding is
+pure in this sense when evaluating it can reach no `debug_log`: it is a
+lambda, or it contains none, names no global from which one is reachable, and
+reads no local value whose type can hold a function. One that can reach a
+`debug_log` stays where it is. A pure binding that would crash, by
+`Debug.todo` or by running out of stack or memory, crashes only on a path
+that reads it, and the crash it shows may be another one first; a program
+that finishes answers the same either way. The rule that a program answers
+the same with and without the passes (C4, C12, `Core.Pass`) is about
+programs that finish.
+
 ## C3 · Arity is explicit; lambdas and applications are n-ary — **DECIDED**
 
 GHC Core is unary and recovers arity by analysis. Core is **n-ary**, because
@@ -595,6 +609,16 @@ in a `let`'s right-hand side or in a `case`'s scrutinee moves out to sit before
 it, when every binder it moves is bound once in its top-level definition. The
 inliner makes that shape, and a backend without `let` expressions (JavaScript,
 C) can only compile it as a function called where it stands.
+
+*Written, 2026-10-23 — `m3-floatin.md` §FI11, D879–D884.* Floating in is the
+seventh, `GENG_CORE_PASSES=floatin`, after `float` and before `mutual`, on
+every target: a binding of a non-recursive `let` moves into the one
+alternative of a `case` that reads it, through a nested `let`'s body, a
+scrutinee and the operands evaluated exactly once (a call's, a constructor's,
+a record's, an update's, an access's, an array literal's and a primitive's),
+never into a lambda, a recursive group or a join; a binding nothing reads
+goes. Only C2's pure bindings move. It takes `performance.md`'s fork, two
+pushes onto one version with one kept by an `if`, from quadratic to linear.
 
 M1b's specialization is entangled with the elaborator, which is Haskell, so
 writing it in Geng first would mean bootstrapping a Geng-hosted pass program
