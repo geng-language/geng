@@ -38,7 +38,8 @@ that an operator's refinement cannot arise. §RF34 surveys refined type
 aliases (D866), and §RF35 builds them, with `core`'s `Nat` (D867–D872). §RF36 surveys what a
 refined build costs and who pays it (D873), and §RF37 cuts it to a stage of
 what the checker reads, a walk of the definitions that owe and one held run
-(D874–D877).** D797 kept the Haskell
+(D874–D877). §RF38 has an error name a value a `let` binds by the binding,
+as it names an argument (D886).** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -3880,3 +3881,54 @@ every definition (4,366 questions). core-golden, wire, cache, fmt, native,
 beam, embed, scaling, suites, proto, resolve, `run` and `optimize` did not
 move, the Core a build emits being the same. `cabal test` passes its 426
 examples. fmt-fuzz was not run, the syntax being unchanged.
+
+
+## RF38 · A `let`'s value named by the binding
+
+Built 2026-10-23, from a report Gilbert passed on: an LLM writing the
+website's home-page example met `CANNOT SHOW A REFINEMENT` naming an array
+`map's result at 10:13`, four times over, where the program called it
+`temps`. With `temps` an argument the same error said `Array.length temps`.
+
+The checker names a value when it makes one: an argument by its binder, a
+call's result by the callee and the call's place, a `case`'s by its place
+(`freshFor`, `freshKey`). A `let` only bound the value made by its
+right-hand side to the name, and the display stayed the place.
+
+- **D886 · A value a `let` binds is shown by the binding's name** when it is
+  an atom the right-hand side made: a container, or an `Int` that is exactly
+  one atom. One the right-hand side did not make keeps the name it has
+  (`b = a` shows `a`), and a name the compiler made, one with a `$`, is not
+  used. Gren has no shadowing, so a name stands for one binding. A sum a
+  `let` names (`mid = lo + (hi - lo) // 2`) is shown by the name and without
+  the parentheses its text would take inside another sum.
+
+`corpus/refine/let-names` holds the report's program, which now prints the
+report's expected error word for word, the same with `temps` an argument,
+`b = a`, an `Int` a `let` binds to a measure (`n = Array.length xs`, shown
+as the measure, as before), and an array no `let` binds, which keeps
+`map's result at 50:19`. Seven goals and five errors.
+
+Every goal is asked as before and every verdict is the same; only names move. `refine/loops`'s
+`search` shows `mid + 1` and `mid - 1` where it showed
+`(lo + (hi - lo) // 2) + 1`, and `refine/core`'s eight lines show `mid`,
+`start`, `count`, `piece` and `needed`, each checked against its binding in
+`core`'s source, where they showed `the case at 1573:17`,
+`spliceStart's result at 695:13`, `the clamp at 698:13`,
+`primArrGet's result at 775:9` and `the call at 592:11`. No `errors.txt`
+other than the new case's moves.
+
+The report's third suggestion, leaving out a fact that names nothing the
+goal reads (`Array.length readings == Array.length temps`, from `map`'s
+result refinement, which is how `temps`' length is known), is not built; it
+is registered (`open-items.md`).
+
+The fifteen gates beside each other: thirteen pass. `refine` passes 16 of 16
+with `core` and `loops` re-recorded, and the oracle 19 programs, 7,909
+questions where 7,902, the 7 being the new case's, Z3 agreeing on all. The
+two that failed pass alone and cannot reach the checker: `run`'s
+`reject/extern-erlang-not-found`, whose `geng-hs` output lost its last lines
+under load, as in the float-in's first run, and `beam`'s "a source sent to a
+process on this node, which drops it, is freed", the timing row
+`m3-sweep.md` records failing under load. fmt-fuzz was not run, the syntax
+being unchanged.

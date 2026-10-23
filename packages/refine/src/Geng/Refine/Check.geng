@@ -1188,8 +1188,43 @@ letBind ctx bind acc =
                     eval ctx { env | definition = env.definition } Nothing bind.value acc.state
             in
             { env = { env | locals = Dict.set bind.binder.name walked.value env.locals }
-            , state = walked.state
+            , state = nameMade bind.binder.name walked.value acc.state walked.state
             }
+
+
+{-| A value a `let` binds is shown by the binding's name, as an argument is,
+when it is an atom its right-hand side made: `temps` and not `map's result at
+10:13`. One the right-hand side did not make (`b = a`) keeps the name it has,
+and a name the compiler made (it has a `$`) is not shown.
+-}
+nameMade : String -> Value -> State -> State -> State
+nameMade name value before after =
+    let
+        rename key =
+            if String.contains "$" name || Dict.member key before.display then
+                after
+
+            else
+                { after | display = Dict.set key name after.display }
+    in
+    when value is
+        VContainer key ->
+            rename key
+
+        VInt l ->
+            when Lin.variables l is
+                [ key ] ->
+                    if Lin.coefficient key l == BigInt.one && BigInt.isZero l.const then
+                        rename key
+
+                    else
+                        after
+
+                _ ->
+                    after
+
+        _ ->
+            after
 
 
 {-| A `let`'s group with loops in it (D805): walked once with goals off, to
@@ -2432,7 +2467,7 @@ renderLin state l =
                 |> Array.map
                     (\a ->
                         { name =
-                            if isSum a then
+                            if isWrittenSum state a then
                                 "(" ++ displayOf state a ++ ")"
 
                             else
@@ -2502,6 +2537,14 @@ atomIndex atom =
 isSum : String -> Bool
 isSum atom =
     String.startsWith "s" atom
+
+
+{-| A sum shown as its text, which goes in parentheses inside another; one a
+`let` named (`mid`) does not.
+-}
+isWrittenSum : State -> String -> Bool
+isWrittenSum state atom =
+    isSum atom && String.contains " " (displayOf state atom)
 
 
 {-| `a // k` for a literal `k > 0`: a fresh quotient `q`, with what `//`'s
@@ -3139,7 +3182,7 @@ side state terms k =
         written1 t =
             let
                 name =
-                    if isSum t.atom && Basics.not (alone && BigInt.compare t.c BigInt.one == EQ) then
+                    if isWrittenSum state t.atom && Basics.not (alone && BigInt.compare t.c BigInt.one == EQ) then
                         "(" ++ displayOf state t.atom ++ ")"
 
                     else

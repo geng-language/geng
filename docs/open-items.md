@@ -8935,6 +8935,15 @@ every milestone piece starts (a survey that is meant to find things):
       refined package in 0.30–0.33 s against 0.26–0.29 s without it. What
       is left here is D828's record (D877), and `validate`, `bump` and
       `diff`, which still run twice (0.43–0.46 s for a first `validate`).*
+- [ ] **A refinement error lists facts that name nothing the goal reads**
+      (`m4-refine.md` §RF38, 2026-10-23): with `temps = Array.map f
+      readings`, "What I know here" lists `Array.length readings ==
+      Array.length temps` from `map`'s result refinement, and the
+      counterexample gives `readings` a value, though the goal and the
+      program's line name only `temps`. The fact is how `temps`' length is
+      tied to anything, so leaving it out is a choice about what to show, not
+      what to check. The report that found it called it lower priority; not
+      surveyed.
 - [x] **What the refinement census found** (`m4-refine.md` §RF7.4): **all
       fixed or settled, 2026-10-20 (§RF15, D817, D818).** `Bytes.Decode.bytes`
       and `sized` test what is left (`accept/bytes-decode-length-wrap`); `geng

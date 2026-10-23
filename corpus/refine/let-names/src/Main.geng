@@ -1,0 +1,55 @@
+module Main exposing (main)
+
+{-| A value a `let` binds is named by the binding, as an argument is: `temps`,
+not `map's result at 22:13` (m4-refine.md §RF38). `fromLet` is the report's
+program, and `fromArgument` the same with `temps` an argument. In `renamed`
+`b` is `a` again and keeps `a`'s name; in `counted` the `Int` a `let` binds is
+named `n`; and in `unnamed` the array no `let` binds keeps the call's name.
+-}
+
+import Task exposing (Task)
+
+
+fromLet : Array Float -> Array Float
+fromLet readings =
+    let
+        temps =
+            Array.map identity readings
+    in
+    Array.indexedMap (\i t -> t - Array.getAt (i - 1) temps) temps
+
+
+fromArgument : Array Float -> Array Float
+fromArgument temps =
+    Array.indexedMap (\i t -> t - Array.getAt (i - 1) temps) temps
+
+
+renamed : Array Int -> Int
+renamed readings =
+    let
+        a =
+            Array.map identity readings
+
+        b =
+            a
+    in
+    Array.getAt 1 b
+
+
+counted : Array Int -> Int
+counted xs =
+    let
+        n =
+            Array.length xs
+    in
+    Array.getAt n xs
+
+
+unnamed : Array Int -> Int
+unnamed xs =
+    Array.getAt 0 (Array.map identity xs)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
