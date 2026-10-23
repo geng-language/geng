@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 and §VA3 built 2026-10-23.** visiterm is D797's difficult native
+Status: **§VA2, §VA3 and §VA4 built 2026-10-23.** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -24,7 +24,7 @@ refinement types), **D888** (it is visiterm; its documents stay with it, its
 Geng work is tracked here), **D889** (native executables run on RHEL8: glibc
 2.28, kernel 4.18), **D890** (a package names the C libraries it links through
 `pkg-config`), **D893** (a `c` row is checked against how the program calls
-it).
+it), **D894** (`Time.monotonic` is a `Duration` of whole milliseconds).
 
 ---
 
@@ -274,3 +274,65 @@ file cannot forget to include it.
 - **A row the program does not call.** The header holds the rows the program
   reaches; a package's row that nothing calls is checked by the first program
   that calls it.
+
+## VA4 · `Time.monotonic` is built (D894)
+
+### VA4.1 · What was there
+
+P1 names a monotonic clock among the effects every executing runtime has, and
+its table gives `Time.monotonic : Task x Duration`. D339 amended P1 to what was
+built, which had no such clock, and registered one "when a program needs
+one", sketched over `process.hrtime.bigint` and
+`erlang:monotonic_time(nanosecond)`, answering nanoseconds. visiterm is that
+program (G6): frame pacing, the paint cooldown after output and the
+synchronized-output timeout each measure how long since something happened,
+and the wall clock moves when someone sets it.
+
+### VA4.2 · What changed
+
+```gren
+monotonic : Task x Duration
+monotonic =
+  monotonicWith milliseconds
+
+@extern(js, "Time", "monotonic")
+@extern(erlang, "geng_core_time", "monotonic")
+@extern(c, "geng_core_time_monotonic")
+monotonicWith : (Int64 -> duration) -> Task x duration
+```
+
+`now`'s shape, D192's builder: a `Duration` is a Geng value, so each row is
+handed the function that builds one. The rows:
+
+| target | reads | note |
+|---|---|---|
+| JavaScript | `performance.now()`, floored | on node and in browsers; `process.hrtime` is node's alone. Zero is when the program started |
+| BEAM | `erlang:monotonic_time(millisecond)` | a direct row (D476), as `now` is. Zero is the node's to choose and is often far below it |
+| C | `clock_gettime(CLOCK_MONOTONIC)`, in integers | the clock the runtime's timers already use (`geng_now_monotonic`) |
+
+**D894: `Time.monotonic` is P1's `Task x Duration`, a `Duration` of whole
+milliseconds since a moment the host chooses, and only differences between
+two readings mean anything.** D339's sketch answered nanoseconds. Not taken:
+`Duration` is the type `Time` has for a length of time, `Process.sleep` and
+the timers take milliseconds, and so does `poll`'s timeout, which is what
+visiterm computes from the clock. A second, finer clock is a separate row if
+a measurement ever needs one; none does yet.
+
+### VA4.3 · What it was checked against
+
+- `corpus/accept/time-monotonic`: a thousand readings in a row never go
+  backwards, and a 20 ms sleep measures at least 15 ms and under ten seconds.
+  The lower bound is `core-time`'s, for node's timers, which can fire a
+  millisecond early. It passes on all eleven of the fork's targets, the BEAM
+  and native among them, and under `GENG_GC_STRESS`; stock skips it (the
+  `time-monotonic` feature).
+- `geng_core_ext_rules`: a row calls `geng_core_time:monotonic/3` with a
+  builder and holds its reading between two of the node's own.
+- `core-golden`: `core.Time`'s Core moves in every case that links it, and
+  nothing else; the goldens are re-recorded.
+- The fifteen gates beside each other: twelve pass on the first run, `run`
+  with 3,696 case-runs and its 55 recorded diverges. `core-golden` and `fmt`
+  failed on `core.Time`'s hashes, recorded first for the new case alone, and
+  pass with all of them recorded; `beam` failed on the same four timing rows
+  as §VA3.3's run and passes beside those two, its `geng_core_ext_rules`
+  16 of 16. fmt-fuzz was not run, the syntax being unchanged.

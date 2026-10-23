@@ -1,0 +1,195 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+millis : (Time.Duration -> Basics.Int64)
+millis =
+  Time.inMilliseconds
+
+neverBackwards : (Basics.Int, Basics.Int64 -> Task.Internal.Task x Basics.Bool)
+neverBackwards =
+  \remaining, before ->
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        remaining
+        0i32
+    of
+      Basics.True#0 ->
+        app
+          Task.succeed
+          Basics.True#0
+      Basics.False#1 ->
+        app
+          Basics.apR
+          Time.monotonic
+          app
+            Task.andThen
+            \reading ->
+              case
+                case
+                  app
+                    witapp
+                      Basics.lt
+                      Basics.$i$Ord$Int
+                    remaining
+                    1000i32
+                of
+                  Basics.True#0 ->
+                    app
+                      witapp
+                        Basics.lt
+                        Basics.$i$Ord$Int64
+                      app
+                        Case.millis
+                        reading
+                      before
+                  Basics.False#1 ->
+                    Basics.False#1
+
+              of
+                Basics.True#0 ->
+                  app
+                    Task.succeed
+                    Basics.False#1
+                Basics.False#1 ->
+                  app
+                    Case.neverBackwards
+                    app
+                      Basics.$i$Num$Int$sub
+                      remaining
+                      1i32
+                    app
+                      Case.millis
+                      reading
+
+
+
+sleepFor : (Basics.Float -> Task.Internal.Task x Basics.Int64)
+sleepFor =
+  \ms ->
+    app
+      Basics.apR
+      Time.monotonic
+      app
+        Task.andThen
+        \start ->
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Process.sleep
+                ms
+              app
+                Task.andThen
+                \$0 ->
+                  Time.monotonic
+            app
+              Task.map
+              \end ->
+                app
+                  Basics.$i$Num$Int64$sub
+                  app
+                    Case.millis
+                    end
+                  app
+                    Case.millis
+                    start
+
+yesNo : (Basics.Bool -> String.String)
+yesNo =
+  \ok ->
+    case
+      ok
+    of
+      Basics.True#0 ->
+        "yes"
+      Basics.False#1 ->
+        "no"
+
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          array
+            app
+              Basics.apR
+              app
+                Case.neverBackwards
+                1000i32
+                0i64
+              app
+                Task.map
+                \ok ->
+                  app
+                    String.$i$Appendable$String$append
+                    "1,000 readings never go backwards: "
+                    app
+                      Case.yesNo
+                      ok
+            app
+              Basics.apR
+              app
+                Case.sleepFor
+                20.0f64
+              app
+                Task.map
+                \ms ->
+                  app
+                    String.$i$Appendable$String$append
+                    "a sleep of 20 ms measures at least 15: "
+                    app
+                      Case.yesNo
+                      app
+                        witapp
+                          Basics.ge
+                          Basics.$i$Ord$Int64
+                        ms
+                        15i64
+            app
+              Basics.apR
+              app
+                Case.sleepFor
+                20.0f64
+              app
+                Task.map
+                \ms ->
+                  app
+                    String.$i$Appendable$String$append
+                    "a sleep of 20 ms measures under 10 seconds: "
+                    app
+                      Case.yesNo
+                      app
+                        witapp
+                          Basics.lt
+                          Basics.$i$Ord$Int64
+                        ms
+                        10000i64
+          Task.sequence
+        app
+          Task.andThen
+          \lines ->
+            app
+              Task.sequence
+              app
+                Array.map
+                write
+                lines
+      app
+        Task.map
+        \$0 ->
+          record
+

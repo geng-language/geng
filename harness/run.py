@@ -741,6 +741,9 @@ class GengHaskell(GrenJsTarget):
                 # a per-shape copy taking its witnesses as arguments. Stock
                 # compiles the `Array` shape and has no classes.
                 "polymorphic-recursion",
+                # D894: `Time.monotonic`, P1's monotonic clock (m4-visiterm.md
+                # §VA4). Stock's `Time` has no monotonic clock.
+                "time-monotonic",
             },
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"

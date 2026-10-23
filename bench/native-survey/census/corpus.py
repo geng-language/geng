@@ -28,7 +28,7 @@ LINK = REPO / "harness/core-golden/link"
 # `core`'s externs with no Geng body: what a runtime must supply (externs.py).
 CORE_HOST = {
     "Console.write", "Console.writeErr", "Process.sleep", "Random.entropyWith",
-    "Time.nowWith", "Time.hereWith", "Time.everyWith", "Time.cancelWith",
+    "Time.nowWith", "Time.monotonicWith", "Time.hereWith", "Time.everyWith", "Time.cancelWith",
     "Time.getZoneNameWith", "Bytes.hostEndianness",
     "Inbound.check", "Migrate.check", "Outbound.out",
 }

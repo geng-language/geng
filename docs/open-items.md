@@ -7780,7 +7780,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       reply"; alone all 111 hold. A fourth time beside the gates of D893
       (`m4-visiterm.md` §VA3.3), all four rows at once, each getting a
       neighbouring row's answer (one wanted `{ok,42}` and got `{ok,done}`,
-      the next the reverse); alone all hold.
+      the next the reverse); alone all hold. A fifth, the same four,
+      beside the gates of D894 (§VA4.3).
 - [ ] **A line past 65,535 columns does not parse** (`m3-sweep.md` §SW45.3,
       2026-10-16): `Parse.Primitives` keeps rows and columns as `Word16`, as
       stock does, so `type-depth` at 8,192, whose annotation is one line of
@@ -9060,10 +9061,13 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       (G7). Proposed: a heap shaped like visiterm's, scrollback in several
       panes during a large `cat`, every pause recorded; the plan's bar is
       no pause over one frame (16 ms), 4 ms the goal.
-- [ ] **`Time.monotonic`** is wanted now (G6): frame pacing, the paint
+- [x] **`Time.monotonic`** is wanted now (G6): frame pacing, the paint
       cooldown and the synchronized-output timeout need it. D339's
       `Time.monotonic` item says it is built when a program needs one;
       this is that program.
+      *Built 2026-10-23, D894 (`m4-visiterm.md` §VA4): a `Duration` of whole
+      milliseconds, as P1's table has it, over `performance.now()`,
+      `erlang:monotonic_time` and `CLOCK_MONOTONIC`.*
 - [ ] **Fuzzing Geng code** (G9): the plan builds visiterm's core as a
       `runtime = "host"` library and drives it from libFuzzer in C, beside
       libghostty-vt for a differential gate. To be checked: that an export
@@ -9229,11 +9233,13 @@ so in its own record. The obligations:
       the BEAM's `erlang` rows against the list.
       *Answered 2026-09-18 by D339: P1 and C13 are amended to that list, and
       the clock is the item below.*
-- [ ] **`Time.monotonic`** (D339, `portable-core.md` P1). One `@extern` on
+- [x] **`Time.monotonic`** (D339, `portable-core.md` P1). One `@extern` on
       JavaScript, over `process.hrtime.bigint`, answering an `Int64` of
       nanoseconds, and an `erlang` row at M2 over
       `erlang:monotonic_time(nanosecond)`. Built when a program needs one; until
       then P1's table does not list it.
+      *Built 2026-10-23 for visiterm, D894 (`m4-visiterm.md` §VA4), as P1's
+      `Task x Duration` in milliseconds rather than nanoseconds.*
 - [ ] **No semantics rests on guaranteed tail calls or `goto`.** D80's
       tail-position rule for jumps is what keeps Core's control flow
       structured; loosening it breaks this.

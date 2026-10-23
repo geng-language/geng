@@ -96,6 +96,20 @@ time_rows() ->
             end
         end),
 
+    %% A `Duration` is a Geng value too, so `monotonic` is handed its builder,
+    %% and its reading lies between two of the node's monotonic clock.
+    row("Time.monotonic builds its answer with the function it was given, off the node's monotonic clock",
+        ok,
+        fun() ->
+            Before = erlang:monotonic_time(millisecond),
+            {ok, {duration, Ms}} = call(fun geng_core_time:monotonic/3, [fun(X) -> {duration, X} end]),
+            After = erlang:monotonic_time(millisecond),
+            case Before =< Ms andalso Ms =< After of
+                true -> ok;
+                false -> {out_of_range, Before, Ms, After}
+            end
+        end),
+
     %% Minutes east of UTC, which is `-getTimezoneOffset()`'s sign.
     row("Time.here is minutes east of UTC",
         {ok, {zone, offset_minutes()}},

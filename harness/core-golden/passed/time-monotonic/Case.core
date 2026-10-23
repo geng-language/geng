@@ -1,0 +1,254 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 String
+
+millis : (Time.Duration -> Basics.Int64)
+millis =
+  Time.inMilliseconds
+
+neverBackwards : (Basics.Int, Basics.Int64 -> Task.Internal.Task x Basics.Bool)
+neverBackwards =
+  \remaining, before ->
+    let
+      $m3 =
+        prim i32_lt
+          remaining
+          0i32
+    in
+      case
+        $m3
+      of
+        Basics.True#0 ->
+          app
+            Task.succeed
+            Basics.True#0
+        Basics.False#1 ->
+          let
+            $m2 =
+              prim i32_lt
+                0i32
+                remaining
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                app
+                  Task.andThen
+                  \$n1 ->
+                    let
+                      $m1 =
+                        let
+                          $m0 =
+                            prim i32_lt
+                              remaining
+                              1000i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n2 =
+                                  app
+                                    Case.millis
+                                    $n1
+                              in
+                                prim i64_lt
+                                  $n2
+                                  before
+                            Basics.False#1 ->
+                              Basics.False#1
+
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          app
+                            Task.succeed
+                            Basics.False#1
+                        Basics.False#1 ->
+                          app
+                            Case.neverBackwards
+                            prim i32_sub
+                              remaining
+                              1i32
+                            app
+                              Case.millis
+                              $n1
+
+                  Time.monotonic
+              Basics.False#1 ->
+                app
+                  Task.succeed
+                  Basics.True#0
+
+
+
+sleepFor : (Basics.Float -> Task.Internal.Task x Basics.Int64)
+sleepFor =
+  \ms ->
+    app
+      Task.andThen
+      \start ->
+        app
+          Task.map
+          \end ->
+            let
+              $n0 =
+                app
+                  Case.millis
+                  end
+            in
+              let
+                $n1 =
+                  app
+                    Case.millis
+                    start
+              in
+                prim i64_sub
+                  $n0
+                  $n1
+          app
+            Task.andThen
+            \$0 ->
+              Time.monotonic
+            app
+              Process.sleep
+              ms
+      Time.monotonic
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    app
+      Task.map
+      \$0 ->
+        record
+      app
+        Task.andThen
+        \lines ->
+          app
+            Task.sequence
+            let
+              $n0 =
+                prim arr_length
+                  lines
+            in
+              let
+                $n1 =
+                  app
+                    Array.mapHelp
+                    write
+                    lines
+                    0i32
+                    $n0
+                    prim tr_new
+                      $n0
+              in
+                prim tr_to_array
+                  $n1
+        app
+          Task.sequence
+          array
+            app
+              Task.map
+              \ok ->
+                let
+                  $n2 =
+                    case
+                      ok
+                    of
+                      Basics.True#0 ->
+                        "yes"
+                      Basics.False#1 ->
+                        "no"
+
+                in
+                  prim str_append
+                    "1,000 readings never go backwards: "
+                    $n2
+              app
+                Case.neverBackwards
+                1000i32
+                0i64
+            app
+              Task.map
+              \ms ->
+                let
+                  $n3 =
+                    let
+                      $m0 =
+                        prim i64_lt
+                          ms
+                          15i64
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          Basics.True#0
+
+                  $n4 =
+                    case
+                      $n3
+                    of
+                      Basics.True#0 ->
+                        "yes"
+                      Basics.False#1 ->
+                        "no"
+
+                in
+                  prim str_append
+                    "a sleep of 20 ms measures at least 15: "
+                    $n4
+              app
+                Case.sleepFor
+                20.0f64
+            app
+              Task.map
+              \ms ->
+                let
+                  $n5 =
+                    prim i64_lt
+                      ms
+                      10000i64
+                  $n6 =
+                    case
+                      $n5
+                    of
+                      Basics.True#0 ->
+                        "yes"
+                      Basics.False#1 ->
+                        "no"
+
+                in
+                  prim str_append
+                    "a sleep of 20 ms measures under 10 seconds: "
+                    $n6
+              app
+                Case.sleepFor
+                20.0f64
+
+yesNo : (Basics.Bool -> String.String)
+yesNo =
+  \ok ->
+    case
+      ok
+    of
+      Basics.True#0 ->
+        "yes"
+      Basics.False#1 ->
+        "no"
+
+

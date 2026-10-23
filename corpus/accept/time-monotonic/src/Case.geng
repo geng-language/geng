@@ -1,0 +1,67 @@
+module Case exposing (run)
+
+{-| `Time.monotonic`, the clock P1 asked every executing runtime for (D894).
+
+Nothing printed depends on the clock's value, which is the host's to choose
+and may be negative on the BEAM: a row says whether readings ever went
+backwards, and whether a sleep measured about what it slept. The lower bound
+is 15 ms for a 20 ms sleep, as `core-time`'s is, because node's timers can fire
+a millisecond early by `performance.now()`.
+-}
+
+import Process
+import Task exposing (Task)
+import Time
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    [ neverBackwards 1000 0 |> Task.map (\ok -> "1,000 readings never go backwards: " ++ yesNo ok)
+    , sleepFor 20 |> Task.map (\ms -> "a sleep of 20 ms measures at least 15: " ++ yesNo (ms >= 15))
+    , sleepFor 20 |> Task.map (\ms -> "a sleep of 20 ms measures under 10 seconds: " ++ yesNo (ms < 10000))
+    ]
+        |> Task.sequence
+        |> Task.andThen (\lines -> Task.sequence (Array.map write lines))
+        |> Task.map (\_ -> {})
+
+
+yesNo : Bool -> String
+yesNo ok =
+    if ok then
+        "yes"
+
+    else
+        "no"
+
+
+millis : Time.Duration -> Int64
+millis =
+    Time.inMilliseconds
+
+
+neverBackwards : Int -> Int64 -> Task x Bool
+neverBackwards remaining before =
+    if remaining <= 0 then
+        Task.succeed True
+
+    else
+        Time.monotonic
+            |> Task.andThen
+                (\reading ->
+                    if remaining < 1000 && millis reading < before then
+                        Task.succeed False
+
+                    else
+                        neverBackwards (remaining - 1) (millis reading)
+                )
+
+
+sleepFor : Float -> Task x Int64
+sleepFor ms =
+    Time.monotonic
+        |> Task.andThen
+            (\start ->
+                Process.sleep ms
+                    |> Task.andThen (\_ -> Time.monotonic)
+                    |> Task.map (\end -> millis end - millis start)
+            )

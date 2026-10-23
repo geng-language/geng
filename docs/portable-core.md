@@ -35,7 +35,9 @@ not one of them:
 This table is the mandate on an executing runtime, and the BEAM's `erlang`
 rows are written against it. **`Time.monotonic` is registered as work, not
 built**: one `@extern` on JavaScript (`process.hrtime.bigint`) and an `erlang`
-row at M2, when a program needs one (`open-items.md`). The reasoning below —
+row at M2, when a program needs one (`open-items.md`). *Built by D894, 2026-10-23
+(`m4-visiterm.md` §VA4), for visiterm: `Time.monotonic : Task x Duration`, as
+the table below has it, an eleventh `@extern`, in whole milliseconds.* The reasoning below —
 why a few effects and not zero, why not more — is unchanged.
 
 Everything else that performs an effect — files, directories, environment,
