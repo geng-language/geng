@@ -35,7 +35,8 @@ a bytes transient (D863) and has a size past 2^31 − 1 end the program
 naming the limit, a checked form answering `Nothing` (D864). §RF33
 compares a callback's result knowing its arguments' facts (D865), and finds
 that an operator's refinement cannot arise. §RF34 surveys refined type
-aliases (D866), and §RF35 builds them, with `core`'s `Nat` (D867–D872).** D797 kept the Haskell
+aliases (D866), and §RF35 builds them, with `core`'s `Nat` (D867–D872). §RF36 surveys what a
+refined build costs and who pays it (D873).** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -3612,3 +3613,142 @@ Each is registered in `open-items.md`, "What refined aliases leave".
 - **An unused name's wording.** An alias whose predicate does not read its
   name is refused as a signature's is, "This signature names `n`", where
   it is a type alias.
+
+## RF36 · Survey: what a refined build costs, and who pays it
+
+Surveyed 2026-10-22, the fourth of Gilbert's items before the native
+application (#6, "refined-build speed", §RF24's D834 and §RF30.4's (b)).
+**Today a refined build is paid by almost no program, and by those that pay,
+in proportion to the whole program rather than to what is refined: the
+compiler's own CLI with one `Array.getAt` call added takes 6.65–6.73 s where
+it takes 2.81–2.86 s without it.** Three parts of that grow with the
+program, and each has a fix that leaves every goal checked; the record D834
+and D860 registered is not one of them and is not needed for this. Nothing
+is built. The probe is `bench/refine-build/`.
+
+- **D873 · A refined build's cost is surveyed before any of it is
+  changed**, with the program it costs most named: §RF36.1 counts who pays,
+  §RF36.2 times the parts, §RF36.3 gives a fix for each, and §RF36.5 asks
+  Gilbert which to build.
+
+### RF36.1 · Who pays
+
+A build takes D833's two runs when a module outside `core` has a signature
+or calls a function that asks something of an argument (D845, D853). A
+wrapper in place of the binary logged every start, on warm caches:
+
+| programs | built | two runs |
+|---|---|---|
+| `corpus/accept`, without a package of their own | 196 | 2: `refinements-checked` and `bytes-size-limit-checked` |
+| the ported packages' suites, `suites.py -j 1` | 50 builds of 41 suites | 0 |
+| the compiler's own CLI, `node app make Main` | 1 | 0 |
+
+The 15 `os` cases are not counted; they need a package the probe's
+workspace does not list. Of `core`'s exposed functions, 7 ask something of
+an argument, and a call to any of them puts a program on the two-run path:
+`Array.getAt`, `Bytes.getAt`, `Bytes.toHexStringAt`,
+`Bytes.Transient.new`, `Bytes.Transient.setU8`, `Array.Transient.get` and
+`Array.Transient.set`. Twelve more promise a result or a callback's
+argument only (`Array.map`, `Array.pushLast` and the rest), which owes the
+caller nothing (D853), so a program calling only those does not pay. The
+other ways onto the path are writing a refinement, a refined alias's
+included, and listing a refined dependency (§RF30.2).
+
+### RF36.2 · Where the time goes
+
+Warm, `--output=/dev/null` for the case, which has no `main`; each row is
+the range over its runs, and the profile is one run under `node
+--cpu-prof`:
+
+| | `refinements-checked` | the CLI with `probeFirst` |
+|---|---|---|
+| the build without a refinement | 0.56 s (the census's median) | 2.81–2.86 s (3 runs) |
+| refined, the whole build | 1.20–1.23 s (5 runs) | 6.65–6.73 s (3 runs) |
+| first run, to D833's cut | 0.26–0.28 s | 1.19–1.22 s |
+| second run, the build | 0.12–0.13 s | 2.52–2.59 s |
+| CLI: decoding the staged Core (`Wire.read`) | 0.37 s | 1.34 s |
+| CLI: the check (`checkWith`) | 0.21 s | 1.02 s |
+| modules staged, of them the program's own | 79, 1 | 210, 27 |
+| bytes staged, of them the owing modules' | 1,191,717, 5,778 | 6,511,060, 63,255 |
+
+Three costs grow with the program, not with what is refined:
+
+- **The first run is the front end done twice.** It loads every
+  artifact, builds the program's Core and writes it, then stops; the second
+  run does all of that again and goes on to the backend. For the CLI that
+  is 1.2 s of 2.5.
+- **Every module is staged and decoded.** The cut writes the program's
+  whole Core, `core`'s modules and every dependency's, and the CLI decodes
+  it all, though the checker walks only the modules that owe a goal and
+  reads three tables from the rest: top-level signatures, `Int` and array
+  literal constants (D835), and wrappers around primitives. `Main`, the
+  only module that owes, is 1% of the CLI's stage.
+- **An owing module is walked whole.** `checkModule` walks every definition
+  of a module that owes anything. Of the 1.02 s, 0.95 s is the walk of
+  `Main`'s definitions, the solver 0.50 s of it and loop inference 0.31 s,
+  for one goal in `probeFirst`.
+
+D834's measure, 1.11 s against 0.44 s on `refinements-checked`, was the
+first of these on a program small enough to hide the other two.
+
+### RF36.3 · A fix for each
+
+None of these skips a goal; each is held to what the refine and oracle
+gates already hold.
+
+- **(A) Stage only what the checker reads.** The binary already computes
+  which modules owe (`owesCheck`). It would write those in full and, of
+  every other module, only the top-level definitions the owing modules
+  name, with their signatures and the names those signatures' predicates
+  read (a measure, `Array.length`, reads its primitive's wrapper). An
+  unread signature cannot matter: the checker reads a global only at a
+  reference. The gate modes that walk every module (`GENG_REFINE_CORE`,
+  `GENG_REFINE_EVERY_MODULE`) and `validate`'s own stage keep writing it
+  all. Decoding is in proportion to bytes, and the owing modules are 1% of
+  the CLI's stage.
+- **(B) Walk only the definitions that owe.** In an owing module, a
+  definition owes when it has a signature, a `let` signature inside it, or
+  a reference to a function that asks something. It is not a definition at
+  a time, though: D831 infers an unexported top-level loop's invariant from
+  every call to it in the module, and checks it at each one. So the walk
+  is the owing definitions, the loops they reach, and every definition that
+  calls one of those loops, closed over again. The report changes: a loop
+  in a definition that owes nothing is no longer walked, so its inferred
+  invariant line is gone (D832), and `corpus/refine`'s reports would lose
+  those lines.
+- **(C) One run, held at the cut.** The first run writes the stage and,
+  instead of stopping, waits for the CLI's verdict on its standard input,
+  where the CLI already writes the command before anything else and copies
+  the user's input only after. Proved, it goes on to the backend; refused,
+  or the CLI gone, it stops with nothing written. The second run is gone,
+  and with it the front end done twice. Every build the CLI makes goes
+  through this path (§RF24), the `beam` and native backends' stages among
+  them, so each is to be held to the gates that build every target.
+- **(D) D828's record, per dependency version (D860's (b)).** It would skip
+  the check of a dependency's goals, which is the one cost (A)–(C) leave in
+  proportion to code a program did not write. It is a cache, keyed by the
+  version, its dependencies' resolved versions and the checker, and no
+  refined dependency other than `core` exists yet.
+
+### RF36.4 · What it would come to
+
+Not measured, since nothing is built; from the parts above: with (A), (B)
+and (C), the CLI's build would be its unrefined 2.8 s, plus decoding
+`Main` and its references, plus the check of `probeFirst`; the small case's
+would be near its 0.56 s. Each piece is to be built and timed on these two
+programs before the next.
+
+### RF36.5 · Questions for Gilbert
+
+1. **Build (A), the stage cut to what the checker reads?** Leaning: yes. It
+   changes no goal, and the decode is the largest of the three on the CLI.
+2. **Build (B), the walk cut to the owing definitions and the loops they
+   share, with inferred invariants reported only for those?** Leaning: yes.
+   The lines it drops are reports of loops nothing asked about; a gate
+   wanting them has `GENG_REFINE_EVERY_MODULE`.
+3. **Build (C), one run held at the cut?** Leaning: yes, last of the three,
+   since it changes how the CLI and the binary talk, and the gates that
+   build every target hold it.
+4. **Leave (D) registered?** Leaning: yes. After (A)–(C), what is left is the
+   check of code someone refined, and no published package but `core` is
+   refined.

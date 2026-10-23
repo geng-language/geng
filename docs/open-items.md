@@ -8892,6 +8892,14 @@ every milestone piece starts (a survey that is meant to find things):
       D860 keeps that check; its other fix, a record per dependency version
       keyed by the version, its dependencies' resolved versions and the
       checker, is registered here and not built (§RF30.4's (b)).
+      *Surveyed 2026-10-22 (`m4-refine.md` §RF36, D873): 2 of 196 accept
+      cases, no suite and not the CLI pay it; the CLI with one
+      `Array.getAt` call takes 6.65–6.73 s against 2.81–2.86 s, the front
+      end run twice (1.2 s), all 210 modules decoded (1.34 s) and `Main`
+      walked whole (1.02 s). Three fixes that skip no goal, a stage cut to
+      what the checker reads, a walk cut to the owing definitions, one run
+      held at the cut, wait on Gilbert (§RF36.5); the record stays
+      registered.*
 - [x] **What the refinement census found** (`m4-refine.md` §RF7.4): **all
       fixed or settled, 2026-10-20 (§RF15, D817, D818).** `Bytes.Decode.bytes`
       and `sized` test what is left (`accept/bytes-decode-length-wrap`); `geng
