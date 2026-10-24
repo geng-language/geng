@@ -453,3 +453,46 @@ stop : Listener -> Task x {}
   its own is not yet looked at, and is visiterm's to check.
 - **`node` and `beam`.** `os` is native's; the register holds the same
   module for the other two.
+
+### VA5.5 · The case read `posix_spawn`'s mask — 2026-10-23
+
+Beside the gates of `m2-beam-toptier.md` §TT48, `optimize` read
+`threads blocking SIGUSR1 after stop: 2 of 2` once, and alone the case held
+eight runs of eight. `Signal.stop` is not late: it gives the signal back and
+unblocks it on the program's thread before it answers. The reading is.
+
+The case's shell is started by `Process.run`, which is `posix_spawn`, and
+glibc's `posix_spawn` blocks every signal on the calling thread around its
+`clone` and restores the mask only once the child has `exec`'d. The child is
+the shell that reads `/proc/$PPID/task/*/status`; under load it can get
+there before the parent's thread has run again to restore it. A C program
+doing only that, a `posix_spawn`ed shell reading its parent's `SigBlk` with
+`SIGUSR1` never blocked, against glibc 2.39:
+
+| | runs reading `SIGUSR1` blocked |
+|---|---|
+| idle | 0 of 300 |
+| 48 busy loops on 16 cores | 4 of 300, each `fffffffffffbfeff`: everything but `SIGKILL` and `SIGSTOP` |
+
+The same window can make "2 of 2 while listening" true for the wrong reason;
+that line is held by `SIGUSR1 sent: User1` as well, which only a blocked,
+read signal gives.
+
+**The check waits for the window to close.** A thread inside it blocks
+`SIGSEGV`, which neither of the program's threads otherwise does
+(`geng_main`'s leaves the faults unblocked, §VA5.2; the program's starts
+with the process's mask), so the shell reads every thread's mask until none
+blocks `SIGSEGV`, 10 ms apart, and counts `SIGUSR1` then. It reads only
+each mask's last four hex digits, signals 1 to 16: `dash` takes a mask past
+`7fffffffffffffff`, as `geng_main`'s thread's is, as `7fffffffffffffff`,
+every bit set. The first version of the wait read whole masks and so never
+ended; the old count of `SIGUSR1` was right only because `geng_main`'s
+thread does block it. The runtime is unchanged.
+
+Checked: under 48 busy loops on sixteen cores the case holds six runs of
+six on `geng-c`, three with `--optimize`; on every target that has `os`
+(`geng-c`, `geng-c-gc`) with and without `--optimize`. With the row's
+`SIG_UNBLOCK` taken out of `update`, it prints `threads blocking SIGUSR1
+after stop: 2 of 2` and `the program went on`, so the wait does not hide a
+signal `stop` fails to give back. `fmt` and `cache` hold the case; no
+golden names it.

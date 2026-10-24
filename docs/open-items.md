@@ -7790,14 +7790,18 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       when it ran late; each `{reported, _}` reader after it took the one
       before's. A row's leftovers are now dropped when it is done, and the
       two naps are 1 s. All 111 held beside the gates.
-- [ ] **`accept/os-signal` reads SIGUSR1 still blocked after `stop` under
+- [x] **`accept/os-signal` reads SIGUSR1 still blocked after `stop` under
       load** (`m2-beam-toptier.md` §TT48.3, 2026-10-23): beside the gates,
       `optimize` on `geng-c` printed `threads blocking SIGUSR1 after stop: 2
       of 2` where 1 of 2 is recorded; alone it holds eight runs of eight. The
       line reads each thread's `SigBlk` from `/proc` right after
       `Signal.stop`, so either the unblock (D896, `m4-visiterm.md` §VA5.2)
-      lands after `stop` answers, or the read beats it. Seen once. Not looked
-      into.
+      lands after `stop` answers, or the read beats it. Seen once.
+      **Closed** (`m4-visiterm.md` §VA5.5, 2026-10-23): the read. glibc's
+      `posix_spawn` blocks every signal on the program's thread until the
+      shell it starts has `exec`'d, and under load the shell read that mask
+      (4 of 300 in a C reproduction, 0 idle). The case now waits until no
+      thread blocks `SIGSEGV`, which only that window does; `stop` was right.
 - [ ] **A line past 65,535 columns does not parse** (`m3-sweep.md` §SW45.3,
       2026-10-16): `Parse.Primitives` keeps rows and columns as `Word16`, as
       stock does, so `type-depth` at 8,192, whose annotation is one line of
