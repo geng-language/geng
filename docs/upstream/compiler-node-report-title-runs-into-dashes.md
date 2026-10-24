@@ -5,6 +5,9 @@
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-17-report-title-dashes
 **Filed:** 2026-09-24 as
 [compiler-node#15](https://github.com/gren-lang/compiler-node/issues/15).
+**Fixed:** on `main` 2026-10-23 by `7795594`, for compiler-node 6.0.0, as
+`" " ++ makeDashes (4 + String.unitLength title)`, which is 80 wide like the
+line with a path. The `5 +` below is one short.
 
 `Cli.Report.toString` puts a space between the title and the dashes when the
 report has a path, and none when it has no path, so every path-less report the

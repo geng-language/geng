@@ -5,6 +5,7 @@
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-16-lock-vanishes-during-metadata
 **Filed:** 2026-09-24 as
 [compiler-node#14](https://github.com/gren-lang/compiler-node/issues/14).
+**Fixed:** on `main` 2026-10-23 by `86b0e78`, for compiler-node 6.0.0.
 
 Taking a lock that another process holds only briefly often ends in
 `UnexpectedError`, when it should end with the lock taken or `AlreadyLocked`.

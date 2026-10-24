@@ -1081,7 +1081,7 @@ that cannot be started, which used to crash the front end with node's
 unhandled `error`, is now a report:
 
 ```
--- CANNOT START THE COMPILER BACKEND-------------------------------------------
+-- CANNOT START THE COMPILER BACKEND -------------------------------------------
 
 I could not start /…/notexec: EACCES
 ```

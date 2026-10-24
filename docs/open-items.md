@@ -8990,6 +8990,16 @@ every milestone piece starts (a survey that is meant to find things):
       and passed on every target run alone. The likeliest cause is the CLI
       ending the process before node has written a piped stdout; not looked
       into.
+- [ ] **`interop/probe-link`'s first row fails under load.** Seen once,
+      2026-10-24, in the fifteen gates beside each other: "the helper
+      crashes" read "the server lives on" where `exits boom` is right, and
+      `beam` alone passed. The driver ends one side, sleeps 50 ms, and
+      reads each process's `'DOWN'` with `after 0`; the server's death is
+      the helper's exit signal crossing the link, which on a loaded machine
+      took longer than 50 ms. As with otp-state-machine's press-4 row, the
+      fix is an event, not a margin, but the rows that expect "lives on"
+      have no event to wait for, so it needs a way to know every signal
+      bound for a process has reached it (§EI27.4).
 
 #### The native application: visiterm (D797, D888–D892, `m4-visiterm.md`)
 

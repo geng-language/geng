@@ -55,8 +55,8 @@ corpus entry changes colour on its own.
 | `core-split-empty-separator-cuts-characters.md` | `gren-lang/core` | `accept/string-kernel-edges` | [core#163](https://github.com/gren-lang/core/issues/163), closed 2026-10-03, fixed in 7.5.0 by `969cde6` |
 | `core-get-host-endianness-always-le.md` | `gren-lang/core` | — | [core#164](https://github.com/gren-lang/core/issues/164), closed 2026-10-02, fixed in 7.5.0 by `b7ee79d` |
 | `core-array-initialize-negative-count-crashes.md` | `gren-lang/core` | `accept/array-empty-build` (`m1b-arr-prim.md` §AR9 step 2) | [core#167](https://github.com/gren-lang/core/issues/167), closed 2026-10-01, fixed in 7.5.0 by `e9a7a0e` |
-| `compiler-node-lock-released-during-metadata-is-an-error.md` | `gren-lang/compiler-node` | — | [compiler-node#14](https://github.com/gren-lang/compiler-node/issues/14) |
-| `compiler-node-report-title-runs-into-dashes.md` | `gren-lang/compiler-node` | — | [compiler-node#15](https://github.com/gren-lang/compiler-node/issues/15) |
+| `compiler-node-lock-released-during-metadata-is-an-error.md` | `gren-lang/compiler-node` | — | [compiler-node#14](https://github.com/gren-lang/compiler-node/issues/14), fixed on `main` 2026-10-23 (`86b0e78`), for compiler-node 6.0.0; the fork has had the fix since §SO18 |
+| `compiler-node-report-title-runs-into-dashes.md` | `gren-lang/compiler-node` | — | [compiler-node#15](https://github.com/gren-lang/compiler-node/issues/15), fixed on `main` 2026-10-23 (`7795594`), for compiler-node 6.0.0; the fork carries it by hand |
 | `core-cancelled-task-runs-on.md` | `gren-lang/core` | — | [core#165](https://github.com/gren-lang/core/issues/165), closed 2026-10-03, fixed in 7.5.0 |
 | `core-task-sequence-is-quadratic.md` | `gren-lang/core` | — | [core#166](https://github.com/gren-lang/core/issues/166), closed 2026-10-01, fixed in 7.5.0 by `b0e2a0b` |
 | `test-suite-does-not-build.md` | `gren-lang/test` | — | [test#3](https://github.com/gren-lang/test/issues/3) |

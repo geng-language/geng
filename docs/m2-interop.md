@@ -658,7 +658,7 @@ escript before the build, since that path is the compiler's own, and
 `requireProgram` refuses by name when the build left none:
 
 ```
--- NO MAIN---------------------------------------------------------------------
+-- NO MAIN ---------------------------------------------------------------------
 
 geng run runs a program, and Library has no `main`, so for the beam target it
 builds as a library: its exposed values, for Erlang to call.
