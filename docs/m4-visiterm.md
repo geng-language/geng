@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0.** visiterm is D797's difficult native
+Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2), awaiting Gilbert.** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -1018,3 +1018,122 @@ it is, the choices are an in-place update the compiler proves safe for a row
 held in its grid (`m3-inplace.md`'s question, one level deeper), or G4's
 mutable buffer. Registered; not surveyed.
 
+
+## VA9 · What phase 1's survey asks of Geng (2026-10-24)
+
+visiterm's phase 1, the headless core, began as a survey
+(`~/prj/visiterm/docs/phase1-core.md`): two probe cores that do what D902's
+thirteen inputs ask, one on immutable rows as `geng-plan.md` §3.3 proposed
+and one on a screen of `Array.Builder`s, and each grid operation timed alone.
+The numbers are there and not repeated beyond what Geng needs from them.
+Measured on `572b6571`, the fork at `a6522467`, `core` at `3d676f7`.
+
+### VA9.1 · What it found
+
+- **No immutable grid meets D902.** A cell written through a row and the
+  screen costs 34 ns alone (`Array.set` copies the 160-cell row, 17 ns, and
+  the 50-row array, 14), where Alacritty's core takes 42 ns for the CUP and
+  the cell together. The probe core on immutable rows is 1.2–15× over on
+  twelve inputs, level on the thirteenth. This is the measurement §VA8
+  registered for phase 1: §VA8's item and G4's are answered by it.
+- **`Array.Builder` is the in-place buffer G4 asked for, and halves most
+  inputs** (`cup` 264 → 144 ms, `vte-scrolling` 1,054 → 347); a cell
+  through a builder of row builders costs 12 ns. **It is not sound**
+  (§VA9.2).
+- **What is left between the builder screen and D902 is per-call cost**:
+  each `tr_set` allocates a 32-byte handle, half of `ls`'s time; a row moved
+  within a builder costs 18 ns, so a 25-row scroll region takes 1,250 ms
+  against Alacritty's 179. A builder has no write of a run, no fill and no
+  block move.
+- **`Array.repeat`, `initialize` and `flatten` push an element at a time**
+  through `tr_push`, 3–6 ns an element natively, where `prepend` is one
+  `memcpy`. A blank row made with `repeat` at each scroll was 58% of
+  `vte-scrolling`; joining slices with `prepend` instead of `flatten` took
+  the region scrolls from 1,018 to 462 ms.
+- **No encoder from code points to UTF-8 `Bytes` in one call.** D901's
+  joined pages cost 2.5 µs a line through `String.fromArray` and
+  `Bytes.fromString`, 5 µs through `Bytes.Encode.sequence`, where a page of
+  raw cells (an atomic `Array Int`) costs 0.7.
+- **`Unicode.Grapheme` is not exposed.** `core` has the streaming UAX #29
+  state machine visiterm needs and exposes only the `String` functions over
+  whole strings.
+- **G9 can go ahead**: the embed ABI's layer 0 has `bytes_from`, so a
+  libFuzzer host can hand an export `Bytes`; devbox's clang links
+  `-fsanitize=fuzzer`. Whether `bytes_from` copies more than it must is
+  still the register's question.
+
+### VA9.2 · A builder read after another was made from it sees the newer write
+
+**What happens.** `tr_set` on a handle that has not escaped writes into the
+buffer in place, marks the handle escaped, and answers a new handle over the
+same buffer (`geng_prim.h`, `geng_transient_writable`). A later write through
+the old handle copies first, which is what `Array.Builder`'s documentation
+promises. A later **read** through the old handle reads the shared buffer
+and sees the newer value; so does an `Array` that `toArray` handed out from
+the old handle after the newer write. Node's kernel does the same. A
+top-level builder written once is changed for every later reader.
+
+```
+pushed = [1,2,3] as a builder
+after (Builder.set 0 9 pushed) pushed    -- older [9,2,3], newer [9,2,3]
+```
+
+`~/prj/visiterm/probes/geng/builder-stale/case/` is a corpus case for it,
+six rows (set then read, set then `get`, `toArray` before and after a set, two
+pushes onto one builder, a builder inside a builder). Run in
+`corpus/accept/`: **11 of 12 targets fail**, every node target and both
+native ones; `geng-beam`, whose builder is a persistent tree, passes, and
+`stock-gren` does not compile it. It is not in the corpus, since nothing
+records a fork target's expected failure; it goes in with the fix.
+
+**Whose it is.** Stock Gren's `Array.Builder` has `pushLast`, `append` and
+`toArray` only, and a push writes past the end of every older handle's view,
+so stock is sound and the finalized flag is enough for it. D753
+(`m3-cost.md` §CO11, 2026-10-16) published `set` and `get`, and a `set`
+writes inside an older handle's view; its eleven tests checked that
+`fromArray` leaves its array alone and that loops are linear, not a stale
+read. Nothing upstream to report.
+
+**What it reaches today.** In the tree, only `core`'s merge sort calls
+`tr_set` (`mergeRuns`, which reads one transient and writes another, both
+linearly) and one bench probe calls `Builder.set`; neither reads a stale
+handle. Any program that does gets the wrong answer, silently.
+
+**The options**, for Gilbert:
+
+- **A · The old handle becomes the write's undo.** `tr_set` already
+  allocates the new handle; it also turns the old one into a record of the
+  index and the value it overwrote and a pointer to the new handle (Baker's
+  persistent arrays, 1991; Conchon and Filliâtre's version for persistent
+  union-find, 2007). A read through an old handle answers from its record
+  when the index matches and follows the pointer otherwise; a write or a
+  `toArray` through it copies the newest buffer and applies the records back.
+  The newest handle stays in place; a linear loop pays one more store a
+  write and nothing else. An old handle's chain keeps newer handles alive,
+  not the reverse, so dropped versions are collected. Push needs no record
+  (it writes past every old view), so `tr_push` is unchanged. Same on node.
+- **B · Copy on every set.** Sound, and a loop of builder sets is quadratic
+  again, which is what D753 was made to end.
+- **C · Prove linearity in the compiler** and write in place only where the
+  old handle is dead, copying elsewhere. The biggest change, a uniqueness
+  analysis or a type rule, and the only one that could also drop the handle
+  each write allocates (§VA9.1). It can come after A, as the optimization
+  that A makes safe to attempt.
+- **D · Take `set` and `get` back out of `Array.Builder`**, as stock has it.
+  Sound, and visiterm's screen has no in-place buffer.
+
+*Leaning: A now, with the corpus case; C registered as what would make a
+builder's write cost what a C store does.*
+
+### VA9.3 · For Gilbert, from the survey
+
+1. §VA9.2's options. *Leaning A.*
+2. **G4 is `Array.Builder`**: no new type, the builder made sound and given a
+   write of a run, a fill and a block move, each one call (one handle).
+   *Leaning: yes, before visiterm's core is written on it.*
+3. **`core`'s element-at-a-time builders and the missing encoder**
+   (§VA9.1) are `core` work with no language question; *leaning: do them
+   with 2.*
+4. **Expose `Unicode.Grapheme`**. *Leaning: yes; one copy of UAX #29.*
+5. visiterm's own: D902 stays the bar until 1–3 are built and the builder
+   probe is measured again (`phase1-core.md` §8).

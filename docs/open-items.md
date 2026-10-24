@@ -9156,8 +9156,39 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `runtime = "host"` library and drives it from libFuzzer in C, beside
       libghostty-vt for a differential gate. To be checked: that an export
       takes and answers `Bytes` without a copy it need not make.
+      *2026-10-24 (§VA9.1): layer 0 has `bytes_from`, and devbox's clang
+      links `-fsanitize=fuzzer`; the copy is still to be measured.*
 - [ ] **A mutable byte buffer for programs** (G4): only if visiterm's real
       core, measured, is too slow on immutable rows. Not before.
+      *Measured 2026-10-24 (`m4-visiterm.md` §VA9; visiterm
+      `phase1-core.md`): it is. A probe core on immutable rows is 1.2–15×
+      over D902 on twelve inputs; the same core on a screen of
+      `Array.Builder`s halves most of them. The survey proposes that G4 is
+      the builder, made sound (the next item) and given a write of a run, a
+      fill and a block move. Awaits Gilbert.*
+- [ ] **A builder read after another was made from it sees the newer
+      write** (`m4-visiterm.md` §VA9.2). Natively and on node, `tr_set`
+      writes in place and answers a new handle over the same buffer; the old
+      handle is marked so that a later write copies, but a read through it,
+      or an `Array` `toArray` hands out from it, sees the newer value, and a
+      top-level builder set once is changed for every reader. 11 of 12
+      targets fail visiterm's `probes/geng/builder-stale/case/`; the BEAM
+      passes. D753's, not stock's: stock's builder only pushes, past every
+      old handle's view. `Array.Builder`'s documentation says a non-linear
+      use stays correct; for a read it does not. Options A–D in §VA9.2,
+      leaning A (the old handle becomes the write's undo record). Awaits
+      Gilbert.
+- [ ] **`Array.repeat`, `initialize` and `flatten` push an element at a
+      time** (§VA9.1): 3–6 ns an element natively through `tr_push`, where
+      `prepend` is one `memcpy`. A fill and a block copy would do.
+- [ ] **No encoder from code points to UTF-8 `Bytes` in one call**
+      (§VA9.1): visiterm's joined pages (D901) cost 2.5 µs a line through
+      `String.fromArray` and 5 through `Bytes.Encode`, where a page of raw
+      cells costs 0.7.
+- [ ] **`Unicode.Grapheme` is not exposed** (§VA9.1): the streaming UAX #29
+      state machine a terminal needs is in `core`, behind the `String`
+      functions over whole strings. visiterm would otherwise carry a second
+      copy and its tables.
 - [x] **visiterm's core has no throughput budget** (phase 0 item 7).
       *Measured 2026-10-24 (`m4-visiterm.md` §VA8; visiterm `geng-plan.md`
       §1.2, `probes/throughput/`): Alacritty, Ghostty, xterm and st in a
@@ -9170,12 +9201,16 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       scrollback, keeping visiterm's own 100,000 lines a pane** (`ls` 195 ms,
       `cup` 85 ms, the rest in `geng-plan.md` §1.3). Phase 1's exit holds the
       core to it.
-- [ ] **A cell write into a grid of immutable rows is 2.6× over D902**
+- [x] **A cell write into a grid of immutable rows is 2.6× over D902**
       (§VA8): §1's grid probe takes 113 ns a cell after each CUP, against
       42 for Alacritty's core; as written it allocates the cell's run and
       copies its row and the row array. Not yet the real core's number:
       phase 1 measures that first. If it is over too, an in-place update of a
       row held in its grid, proved safe by the compiler, or G4's buffer.
+      *Measured 2026-10-24 (§VA9.1): over. A cell through a row and the
+      screen costs 34 ns alone, Alacritty's core 42 ns for the CUP and the
+      cell; the probe core on immutable rows takes `cup` in 264 ms against
+      85. G4's item carries it on.*
 
 ### M7 — before the public release (D439)
 
