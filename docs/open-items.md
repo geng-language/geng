@@ -9102,10 +9102,33 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       needs them; the plan's view is that it is too early, and the
       measurement that would say otherwise is the next item and visiterm's
       frame cost.
-- [ ] **GC pauses in a long-running interactive program are not measured**
-      (G7). Proposed: a heap shaped like visiterm's, scrollback in several
-      panes during a large `cat`, every pause recorded; the plan's bar is
+- [ ] **GC pauses on visiterm's heap are over the budget** (G7). The bar is
       no pause over one frame (16 ms), 4 ms the goal.
+      *Measured 2026-10-24 (`m4-visiterm.md` §VA7, D899's `GENG_GC_PAUSES`):
+      minor collections 0.3 ms at worst; Boehm's full collections about
+      7.5 ms each 100,000 rows of scrollback, 16 ms at one pane, 31–38 at
+      four, 57–62 at eight. Cold pages joined into one `Bytes` each: 4.5 ms
+      at four panes, 4.1 at eight. §VA7.6's options (A–M) await Gilbert;
+      recommended A in visiterm and atomic self-contained strings and bytes
+      (D) in the runtime.*
+- [x] **A promotion carried the nursery's leftover words into Boehm**,
+      which read them as pointers: a 200 MB `cat` into 100,000 lines of
+      scrollback kept nearly every row it scrolled away, the heap 908 MB.
+      *Fixed 2026-10-24, D898 (`m4-visiterm.md` §VA7.2): a string's end, an
+      append buffer's room and a granule's last word are zeroed;
+      `accept/gc-leftover-words` holds it.*
+- [ ] **A `geng_slot`'s padding can carry a stale half-word to Boehm**
+      (§VA7.2, not fixed): `shape` is 4 bytes of an 8-byte word, and a slot
+      written as a compound literal may leave the other 4 as the stack had
+      them; a promoted slot array or an `ANY` object takes them to Boehm.
+      The same class as D898, rarer. Zeroing the word where a slot is made,
+      or §VA7.6's H (typed allocation), would close it.
+- [ ] **`accept/gc-leftover-words` on node without the passes keeps
+      something that grows with the rows**: `geng-hs-nopasses` and
+      `geng-hs-spec` peak at 341 MB with 2,000,000 rows and 590 with
+      4,000,000, and run out in a 300 MB old space, where `geng-hs` peaks at
+      181 MB. Recorded with a bound of its own (`divergence.txt`); what they
+      keep was not looked into.
 - [x] **`Time.monotonic`** is wanted now (G6): frame pacing, the paint
       cooldown and the synchronized-output timeout need it. D339's
       `Time.monotonic` item says it is built when a program needs one;

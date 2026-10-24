@@ -1,0 +1,226 @@
+module Main
+
+-- exports
+  Main.main
+
+-- aliases
+  Main.Back = { head : Basics.Int, page : Array.Array String.String, ring : Array.Array (Array.Array String.String) }
+
+-- files
+  0 Main
+
+main task
+
+
+filler : String.String
+filler =
+  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+
+pageRows : Basics.Int
+pageRows =
+  256i32
+
+ringPages : Basics.Int
+ringPages =
+  400i32
+
+push : (String.String, { head : Basics.Int, page : Array.Array String.String, ring : Array.Array (Array.Array String.String) } -> { head : Basics.Int, page : Array.Array String.String, ring : Array.Array (Array.Array String.String) })
+push =
+  \line, back ->
+    let
+      page =
+        app
+          Array.pushLast
+          line
+          access .page
+            back
+    in
+      case
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          app
+            Array.length
+            page
+          Main.pageRows
+      of
+        Basics.True#0 ->
+          update
+            back
+            .page =
+              page
+        Basics.False#1 ->
+          case
+            app
+              witapp
+                Basics.lt
+                Basics.$i$Ord$Int
+              app
+                Array.length
+                access .ring
+                  back
+              Main.ringPages
+          of
+            Basics.True#0 ->
+              update
+                back
+                .page =
+                  array
+                .ring =
+                  app
+                    Array.pushLast
+                    page
+                    access .ring
+                      back
+            Basics.False#1 ->
+              update
+                back
+                .head =
+                  app
+                    Basics.$i$Integral$Int$modBy
+                    Main.ringPages
+                    app
+                      Basics.$i$Num$Int$add
+                      access .head
+                        back
+                      1i32
+                .page =
+                  array
+                .ring =
+                  app
+                    Array.set
+                    access .head
+                      back
+                    page
+                    access .ring
+                      back
+
+
+
+row : (Basics.Int -> String.String)
+row =
+  \n ->
+    app
+      String.$i$Appendable$String$append
+      "drwxr-xr-x  2 user user  4096 Oct 23 directory-"
+      app
+        String.$i$Appendable$String$append
+        app
+          String.fromInt
+          n
+        app
+          String.slice
+          0i32
+          app
+            Basics.$i$Integral$Int$modBy
+            50i32
+            app
+              Basics.$i$Num$Int$mul
+              n
+              7i32
+          Main.filler
+
+run : ({ head : Basics.Int, page : Array.Array String.String, ring : Array.Array (Array.Array String.String) } -> { head : Basics.Int, page : Array.Array String.String, ring : Array.Array (Array.Array String.String) })
+run =
+  \start ->
+    let
+      thousand =
+        app
+          Array.range
+          0i32
+          999i32
+    in
+      app
+        Array.foldl
+        \i, back ->
+          app
+            Array.foldl
+            \j, b ->
+              app
+                Main.push
+                app
+                  Main.row
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$mul
+                      i
+                      1000i32
+                    j
+                b
+            back
+            thousand
+        start
+        app
+          Array.range
+          0i32
+          3999i32
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  let
+    back =
+      app
+        Main.run
+        record
+          .head =
+            0i32
+          .page =
+            array
+          .ring =
+            array
+  in
+    let
+      bytes =
+        app
+          Array.foldl
+          \page, n ->
+            app
+              Array.foldl
+              \b, m ->
+                app
+                  Basics.$i$Num$Int$add
+                  m
+                  app
+                    String.count
+                    b
+              n
+              page
+          0i32
+          access .ring
+            back
+    in
+      let
+        kept =
+          app
+            Array.foldl
+            \page, n ->
+              app
+                Basics.$i$Num$Int$add
+                n
+                app
+                  Array.length
+                  page
+            0i32
+            access .ring
+              back
+      in
+        app
+          Console.write
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              kept
+            app
+              String.$i$Appendable$String$append
+              " rows kept, "
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  bytes
+                " characters
+"
+

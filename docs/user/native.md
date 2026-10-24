@@ -144,7 +144,13 @@ pointer keeps what it points at, so:
   found it, one parse node a minor collection ([`m3-remset.md` §RS13]);
 - there is no compaction, and the heap grows to about twice what is live
   (D520);
-- marking stops the program, on one thread (D558).
+- marking stops the program, on one thread (D558), for about 7.5 ms for
+  each 100,000 small objects that are live, such as rows of a terminal's
+  scrollback each a short `String`. A minor collection is a fraction of a
+  millisecond. A large structure of few objects (one `Bytes` per page of rows
+  rather than one per row) is nearly free to mark ([`m4-visiterm.md`
+  §VA7]). `GENG_GC_PAUSES=<file>` makes a program write every collection it
+  ran, and how long it took, when it exits (D899).
 
 **A slice keeps its buffer.** An array is a view over a buffer, and a slice is
 a view over the same one, so a small slice of a large array keeps all of it
@@ -333,6 +339,7 @@ computed once for each natively, since the program is copied per type, so a
 [`m3-native.md` §NA31]: ../m3-native.md
 [`m3-embed.md`]: ../m3-embed.md
 [`m4-visiterm.md` §VA2]: ../m4-visiterm.md
+[`m4-visiterm.md` §VA7]: ../m4-visiterm.md
 [`m4-visiterm.md` §VA3]: ../m4-visiterm.md
 [`m3-embed.md` §EM9]: ../m3-embed.md
 [`m3-os.md` §OS4]: ../m3-os.md

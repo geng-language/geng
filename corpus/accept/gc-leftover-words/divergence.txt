@@ -1,0 +1,10 @@
+# targets: geng-hs-nopasses, geng-hs-spec
+# peak-resident-mb: 700
+# why: built without the Core passes, or with only the specializer, the
+# JavaScript keeps something that grows with the rows pushed through: 341 MB
+# at 2,000,000 rows and 590 at 4,000,000, and node with
+# --max-old-space-size=300 runs out, so it is live, not a heap V8 has not
+# collected yet. The shipping build, geng-hs, peaks at 181 MB and runs in a
+# 150 MB old space. What these two keep was not looked into.
+# resolved-by: open-items, visiterm's item on this case's peak without passes
+102400 rows kept, 8038400 characters

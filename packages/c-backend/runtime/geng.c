@@ -719,6 +719,10 @@ static void *copy_alloc(size_t body, geng_header h, int atomic) {
         void *it = lists[granules];
         if (it == NULL && (it = GC_malloc_many(granules * 16)) == NULL) geng_crash("out of memory");
         lists[granules] = GC_NEXT(it);
+        /* Boehm scans the whole granule, and a list's object is not
+         * always cleared: a body a word short of it leaves the last word
+         * whatever was there (D898). */
+        if (body <= granules * 16 - 8) ((uint64_t *) it)[granules * 2 - 1] = 0;
         return it;
     }
 #endif
@@ -842,17 +846,37 @@ static void *forward(void *p) {
                   ((geng_bytes *) object)->block == NULL);
     char *copy = copy_alloc(body, h, atomic);
     copy_body(copy, object, body);
+    /* What the program never wrote is the nursery's leftovers, which may
+     * hold any old pointer, and Boehm reads every word of a copy that is not
+     * atomic as one: a leftover word in an old row kept a page of old rows,
+     * and one of those another, until nothing a `cat` scrolled away was
+     * freed (D898, m4-visiterm.md §VA7). So a copy is zeroed where its object
+     * was not written. */
     if (GENG_HEADER_KIND(h) == GENG_KIND_ARRAY) {
         /* An exact array's or a buffer's items are in itself, and move with it. */
         geng_array *a = (geng_array *) copy;
         if (a->form == GENG_ARRAY_EXACT) a->data = GENG_INLINE_ITEMS(a);
-        else if (a->form == GENG_ARRAY_BUFFER) a->data = GENG_BUFFER_ITEMS(a);
+        else if (a->form == GENG_ARRAY_BUFFER) {
+            a->data = GENG_BUFFER_ITEMS(a);
+            /* An append writes only from `front` to `used`. */
+            if (!atomic) {
+                geng_array_buffer *buf = (geng_array_buffer *) a;
+                memset(a->data, 0, (size_t) buf->front * a->size);
+                memset(a->data + (size_t) buf->used * a->size, 0, (size_t) (a->length - buf->used) * a->size);
+            }
+        }
     }
     if (GENG_HEADER_KIND(h) == GENG_KIND_BYTES) {
         /* Its bytes in itself move with it. */
         geng_bytes *b = (geng_bytes *) copy;
         uintptr_t inside = (uintptr_t) b->data - ((uintptr_t) object + sizeof(geng_bytes));
-        if (inside <= body - sizeof(geng_bytes)) b->data = (uint8_t *) copy + sizeof(geng_bytes) + inside;
+        if (inside <= body - sizeof(geng_bytes)) {
+            b->data = (uint8_t *) copy + sizeof(geng_bytes) + inside;
+            /* Nothing is written past its last byte, which ends within a
+             * word of the body's end. */
+            size_t end = sizeof(geng_bytes) + inside + (size_t) b->length;
+            if (!atomic && end < body) memset(copy + end, 0, body - end);
+        }
     }
     ((geng_header *) object)[-1] = (geng_header) (uintptr_t) copy | GENG_KIND_FORWARDED;
     *(uint64_t *) object = body;
@@ -1210,10 +1234,74 @@ static __attribute__((noinline)) void minor_scan(void) {
     take_stock();
 }
 
+/* GENG_GC_PAUSES=<file> (m4-visiterm.md §VA7): every collection's wall time,
+ * one line each, written at exit. A minor collection's time includes a full
+ * one Boehm runs inside it (while promoting), which is written as well,
+ * marked nested; a full collection outside a minor one is a pause of its own.
+ * A start is on CLOCK_MONOTONIC, which `Time.monotonic` reads (D894). */
+typedef struct {
+    char kind; /* 'm' minor, 'f' full */
+    char nested;
+    uint64_t start, ns, mark_ns, bytes;
+} gc_pause;
+
+static struct {
+    int on, in_minor;
+    uint64_t full_start, mark_start, mark_ns;
+    VECTOR(gc_pause) log;
+} P;
+
+static uint64_t pause_clock(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t) t.tv_sec * 1000000000u + (uint64_t) t.tv_nsec;
+}
+
+static void pause_event(GC_EventType event) {
+    uint64_t now = pause_clock();
+    if (event == GC_EVENT_START) {
+        P.full_start = now;
+        P.mark_ns = 0;
+    } else if (event == GC_EVENT_MARK_START) {
+        P.mark_start = now;
+    } else if (event == GC_EVENT_MARK_END) {
+        P.mark_ns += now - P.mark_start;
+    } else if (event == GC_EVENT_END) {
+        PUSH(P.log, ((gc_pause) {'f', (char) P.in_minor, P.full_start, now - P.full_start, P.mark_ns, GC_get_heap_size()}));
+    }
+}
+
+static void write_pauses(void) {
+    FILE *out = fopen(getenv("GENG_GC_PAUSES"), "w");
+    if (out == NULL) return;
+    fprintf(out, "# kind nested start_us ns mark_ns bytes\n");
+    for (size_t i = 0; i < P.log.count; i++) {
+        gc_pause p = P.log.items[i];
+        fprintf(out, "%c %d %llu %llu %llu %llu\n", p.kind, p.nested, (unsigned long long) (p.start / 1000), (unsigned long long) p.ns,
+                (unsigned long long) p.mark_ns, (unsigned long long) p.bytes);
+    }
+    fclose(out);
+}
+
+static void pauses_start(void) {
+    if (getenv("GENG_GC_PAUSES") == NULL) return;
+    P.on = 1;
+    GC_set_on_collection_event(pause_event);
+    atexit(write_pauses);
+}
+
 /* The registers pushed into this frame, which `minor_scan` scans from below. */
 static __attribute__((noinline)) void minor(void) {
     __builtin_unwind_init();
-    minor_scan();
+    if (P.on) {
+        uint64_t promoted = N.promoted, start = pause_clock();
+        P.in_minor = 1;
+        minor_scan();
+        P.in_minor = 0;
+        PUSH(P.log, ((gc_pause) {'m', 0, start, pause_clock() - start, 0, N.promoted - promoted}));
+    } else {
+        minor_scan();
+    }
     __asm__ volatile("" ::: "memory");
 }
 
@@ -1336,6 +1424,7 @@ static void nursery_start(void) {
     pushed_before = GC_get_push_other_roots();
     GC_set_push_other_roots(push_nursery);
     if (getenv("GENG_NURSERY_STATS")) atexit(write_stats);
+    pauses_start();
     geng_nursery_base = (uintptr_t) reserve;
     geng_nursery_span = RESERVE;
     take_stock();

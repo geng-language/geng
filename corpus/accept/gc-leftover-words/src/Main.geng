@@ -1,0 +1,90 @@
+module Main exposing (main)
+
+import Console
+import Task exposing (Task)
+
+
+{-| A terminal's scrollback in small: each row a short `String`, gathered
+into pages of 256 with `pushLast`, and the pages kept in a ring of 400 with
+`Array.set`, the newest page written over the oldest. 4,000,000 rows go
+through it and 102,400 are kept.
+
+A copying collector that carries an object's unwritten words into the old
+generation, where a conservative one reads every word as a possible
+pointer, keeps rows long scrolled away: a leftover word in one row kept a
+page of older rows, one of those an older ring, and so on, until the native
+runtime freed almost none of them: at its peak 657 MB here, where it now
+holds 111 MB (`docs/m4-visiterm.md` §VA7, D898). `case.json`'s bound on peak
+memory catches that.
+-}
+pageRows : Int
+pageRows =
+    256
+
+
+ringPages : Int
+ringPages =
+    400
+
+
+type alias Back =
+    { ring : Array (Array String)
+    , head : Int
+    , page : Array String
+    }
+
+
+filler : String
+filler =
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+
+
+row : Int -> String
+row n =
+    "drwxr-xr-x  2 user user  4096 Oct 23 directory-" ++ String.fromInt n ++ String.slice 0 (modBy 50 (n * 7)) filler
+
+
+push : String -> Back -> Back
+push line back =
+    let
+        page =
+            Array.pushLast line back.page
+    in
+    if Array.length page < pageRows then
+        { back | page = page }
+
+    else if Array.length back.ring < ringPages then
+        { back | ring = Array.pushLast page back.ring, page = [] }
+
+    else
+        { back
+            | ring = Array.set back.head page back.ring
+            , head = modBy ringPages (back.head + 1)
+            , page = []
+        }
+
+
+{-| Four thousand rounds of a thousand rows: a fold, so that no target needs
+a stack four million calls deep. -}
+run : Back -> Back
+run start =
+    let
+        thousand =
+            Array.range 0 999
+    in
+    Array.foldl (\i back -> Array.foldl (\j b -> push (row (i * 1000 + j)) b) back thousand) start (Array.range 0 3999)
+
+
+main : Task Never {}
+main =
+    let
+        back =
+            run { ring = [], head = 0, page = [] }
+
+        kept =
+            Array.foldl (\page n -> n + Array.length page) 0 back.ring
+
+        bytes =
+            Array.foldl (\page n -> Array.foldl (\b m -> m + String.count b) n page) 0 back.ring
+    in
+    Console.write (String.fromInt kept ++ " rows kept, " ++ String.fromInt bytes ++ " characters\n")

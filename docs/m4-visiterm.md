@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 to §VA6 built 2026-10-23.** visiterm is D797's difficult native
+Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), its options for Gilbert.** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -28,7 +28,9 @@ it), **D894** (`Time.monotonic` is a `Duration` of whole milliseconds), **D895**
 (`geng_main`'s thread blocks every signal a process is sent), **D896**
 (`Os.Signal` delivers signals into a `Source`), **D897** (a C thread hands
 the program what it has through a post, and `geng_thread_start` makes a
-row's thread with every signal blocked).
+row's thread with every signal blocked), **D898** (a promotion zeroes what
+its object never wrote), **D899** (`GENG_GC_PAUSES` writes every
+collection).
 
 ---
 
@@ -640,3 +642,285 @@ thread and sends to a post per request.
 - The fifteen gates beside each other: 15 of 15 on the first run, `run` with
   3,732 case-runs and its 55 recorded diverges, `optimize` with its 4.
   fmt-fuzz was not run, the syntax being unchanged.
+
+---
+
+## VA7 · GC pauses on a heap like visiterm's (G7)
+
+Surveyed 2026-10-24. **The pauses are over the plan's budget in the shape the
+plan measures**, and the measuring found a leak first, which is fixed here
+(D898). The options for the pauses are §VA7.6's, for Gilbert; none is taken.
+
+### VA7.1 · How it was measured
+
+**D899: `GENG_GC_PAUSES=<file>` makes a native program write every
+collection it ran, at exit**, one line each: `m` for a minor collection, `f`
+for a full one (Boehm's), its start on `CLOCK_MONOTONIC` in µs (the clock
+`Time.monotonic` reads, D894), its wall time, a full one's marking time, and
+the bytes a minor one promoted or the heap a full one ended at. A full
+collection Boehm runs inside a minor one, while promoting, is written as
+well and marked nested; the minor one's time includes it. The minor ones are
+timed around `minor()`, the full ones by Boehm's
+`GC_set_on_collection_event`. With the variable unset the cost is a branch a
+minor collection. It is a diagnostic, like `GENG_NURSERY_STATS`, and is how
+visiterm's soak tests will watch pauses.
+
+**The probe**, `~/prj/visiterm/probes/geng/gcpause`, is the grid probe's
+parser (§VA1) grown into panes. Each pane has a 160×50 screen of `Array Int`
+rows and a scrollback of rows in pages of 256, filled to 100,000 lines
+before anything is timed. A row that scrolls off the screen goes to the
+scrollback as the plan's cold row (`ROWS=packed`: its text as a `Bytes`, its
+attribute runs as another), or as its cells trimmed of trailing blanks
+(`ROWS=cells`). The pages are a queue (`BACK=queue`: `pushLast` the new page,
+`dropFirst` the oldest) or a ring (`BACK=ring`: `Array.set` over the oldest).
+Then pane 0 takes 200 MB of `ls`-like output with colour, in 64 KB reads, one
+read a step of the task, as a `cat` of a large file would arrive while the
+other panes sit idle. `run.py` runs a matrix and keeps the pauses that start
+within the `cat`. Every run is under `systemd-run`'s `MemoryMax`.
+
+The probe's own throughput, about 31 MB/s packed and 70 MB/s as cells, is
+not phase 0 item 7's number: packing a row a byte at a time with
+`Bytes.Encode` is most of it. What matters here is that it allocates a lot,
+54 GB in a 6.5 s `cat`, which is a heavy load on a collector, not a light one.
+
+### VA7.2 · A leak first: the nursery's leftover words (D898)
+
+The first run, one pane, packed rows, a queue, had Boehm's heap at 52 MB when
+the `cat` began and at 908 MB when it ended, while the scrollback held 100,000
+rows throughout. The longest full collection was 98 ms. With 10,000 lines of
+scrollback instead the heap stayed at 28–68 MB, so whatever kept rows needed
+the larger heap to run away.
+
+A census (`patches/census.patch` in the probe: at the Nth full collection,
+Boehm's reachable objects by size, and the chain of objects that holds the
+oldest row whose text is still reachable) gave, with the ring:
+
+| | live | objects | the oldest row reachable |
+|---|---:|---:|---|
+| before | 396 MB | 5,136,893 | about 1.7 M of the 1.94 M rows the `cat` made |
+| after D898 | 23 MB | 306,699 | none older than the ring |
+
+The chain from an old row upward was always the same shape: a row's text
+held by **word 19 of another row's text**, a `Bytes` of 160 bytes whose data
+ended at byte 154; that row by a page buffer; the page by an old ring of
+pages; the ring by word 13 of another text; and so on to a root. Three places
+put words the program never wrote into a Boehm object that Boehm scans:
+
+1. **The end of a `String` or `Bytes`.** The nursery's memory is not zeroed
+   (D561), and an object's body is rounded up to a word. A promotion copies the
+   whole body, so the bytes past the last character are whatever the nursery
+   held there before, often part of an old pointer. A small string is not
+   atomic (it comes from Boehm's pointer free lists, §CL18), so Boehm reads
+   that word, its low bytes text and its high bytes an old address, as a
+   pointer into whatever object lies near it. With every displacement below
+   4 KB registered (D521), it keeps that object.
+2. **An append buffer's room** (D607). `arr_append` makes a buffer with room
+   on one side and writes only from `front` to `used`; the rest is the
+   nursery's leftovers, and the promotion copies them too. A page built by
+   `pushLast` to 256 rows sits in a buffer of 318.
+3. **The last word of a granule.** A copy of up to 256 bytes comes from
+   Boehm's lists 16 bytes at a time, and a body an odd number of words long
+   leaves the granule's last word as the list's object had it. The census
+   found list objects holding old text, so they are not always cleared.
+
+In a heap of ring versions, pages and rows, each leftover is a chance to
+keep a page, and a page has 256 more rows to carry leftovers of their own: at
+100,000 rows the chain closed and nothing the `cat` scrolled away was freed.
+
+**D898: a promotion zeroes what its object never wrote.** In `forward`, a
+string's or a bytes' copy past its last byte, and a pointer buffer's copy
+outside `[front, used)`; in `copy_alloc`, the last word of a granule the body
+does not reach. A young object is unchanged: the chunks in use are Boehm's
+roots and still hold leftovers, but only until the next minor collection.
+The cost is a `memset` of a few bytes a promoted string and of a buffer's
+room, which no timing in §VA7.3 could separate from noise.
+
+Measured step by step (one pane, packed, the longest full collection in the
+`cat` and the heap at its end):
+
+| | queue | ring |
+|---|---|---|
+| before | 57 ms, 564 MB | 64 ms, 556 MB |
+| the buffer's room zeroed where it is made (an experiment) | 19 ms, 164 MB | 69 ms, 420 MB and growing |
+| D898 | 18 ms, 124 MB | 12 ms, 100 MB |
+
+**How it is held**: `corpus/accept/gc-leftover-words`, the same scrollback
+small and portable: 4,000,000 short `String` rows through pages of 256 built
+with `pushLast` and a ring of 400 written with `Array.set`, under a bound of
+250 MB on peak memory. `geng-c` peaks at 111 MB with D898 and at 657 MB
+without it (279 MB at 2,000,000 rows: it grows with the rows). node peaks at
+177–181 MB and the BEAM at 150. `geng-c-gc` skips it (`SLOW`): collecting
+102,400 live rows every thousand allocations does not finish, and that
+build's Boehm objects are typed, so no leftover is read as a pointer there.
+`geng-hs-nopasses` and `geng-hs-spec` keep something on node that grows with
+the rows, 590 MB, and live (node with a 300 MB old space runs out), so they
+are recorded with a bound of their own and registered; what they keep was not
+looked into.
+
+Not fixed: **a `geng_slot`'s padding.** Its `shape` is 4 bytes of an 8-byte
+word, and a slot written as a compound literal may leave the other 4 as the
+stack had them; a slot array that is promoted, or an `ANY` object, carries
+them to Boehm, where the word can read as a pointer. Rarer than a string's
+end, and registered.
+
+### VA7.3 · The pauses
+
+With D898, one run each (the longest pauses repeat to within a few percent
+between runs), 100,000 lines of scrollback a pane, a 200 MB `cat` into pane 0:
+
+| rows, scrollback | panes | rows held | heap | longest full | its marking | fulls in the `cat` | minor p99 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| packed, queue | 1 | 100 k | 124 MB | 18.0 ms | 14.0 | 19 | 0.13 ms |
+| | 4 | 400 k | 284 MB | 31.4 | 24.7 | 9 | 0.12 |
+| | 8 | 800 k | 532 MB | 60.5 | 50.5 | 5 | 0.15 |
+| packed, ring | 1 | 100 k | 100 MB | 11.8 | 8.8 | 27 | 0.12 |
+| | 4 | 400 k | 276 MB | 35.8 | 30.1 | 9 | 0.13 |
+| | 8 | 800 k | 524 MB | 57.4 | 45.2 | 5 | 0.14 |
+| cells, queue | 1 | 100 k | 212 MB | 16.0 | 9.7 | 28 | 0.30 |
+| | 4 | 400 k | 588 MB | 38.0 | 26.8 | 14 | 0.31 |
+| | 8 | 800 k | 1,044 MB | 61.1 | 41.7 | 10 | 0.32 |
+| cells, ring | 1 | 100 k | 180 MB | 13.9 | 9.1 | 36 | 0.29 |
+| | 4 | 400 k | 500 MB | 36.1 | 27.2 | 20 | 0.28 |
+| | 8 | 800 k | 1,116 MB | 61.8 | 43.8 | 7 | 0.32 |
+
+- **Minor collections are not the problem.** Their 99th percentile is
+  0.12–0.32 ms, and their median 0.05 ms packed, 0.12 ms as cells, well
+  inside the 4 ms goal. A minor collection longer than that is one Boehm ran
+  a full collection inside.
+- **Full collections are.** Boehm marks the whole old heap with the program
+  stopped, on one thread (D558), about 7.5 ms for each 100,000 rows of
+  scrollback, so one pane is at the budget and four are twice over it. At 4
+  panes a full collection comes about every 0.7 s of a heavy `cat`, and none
+  comes while the program is idle, since only allocation starts one. The
+  longest read of the `cat` is the longest pause plus 1–2 ms.
+- **Most of it is marking**: 75–85% of a full collection with packed rows,
+  60–72% with cells, the rest
+  stopping the world and starting the sweep.
+- **A queue of pages keeps more than it holds**: 39.5 MB live where the
+  ring keeps 23 MB for the same rows. `dropFirst` answers a view while it
+  keeps no more than four times what it holds (D705), and `pushLast` appends
+  in place, so the dropped pages stay in the buffer until it is copied. That is
+  D705 working as designed; visiterm should use the ring.
+- **What Boehm marks is nearly all "pointer" objects**: of the in-use heap
+  `GC_PRINT_STATS` counts, 2–16 MB is atomic and the rest is scanned word by
+  word, the rows' text with it, since a string under 256 bytes comes from the
+  pointer free lists.
+
+### VA7.4 · What three cheap changes do
+
+Each an experiment, not a decision: the two runtime ones are
+`patches/options.patch` in the probe (`GENG_MARKERS=n` sets Boehm's marker
+threads; `GENG_ATOMIC_BYTES=1` promotes every self-contained string or bytes
+from Boehm's atomic allocator), the third a variant of the probe
+(`ROWS=page`: when a page fills, its rows' texts are joined into one `Bytes`
+and their attribute runs into another, WezTerm's cold rows, so a page is a
+few objects instead of about a thousand). Packed rows, the ring, the longest
+pause in the `cat`:
+
+| | 4 panes | heap | 8 panes | heap |
+|---|---:|---:|---:|---:|
+| as built (§VA7.3) | 35.9 ms | 268 MB | 56.6 ms | 524 MB |
+| 4 markers | 19.0 | 268 | 27.9 | 524 |
+| 8 markers | 14.6 | 268 | 22.7 | 524 |
+| atomic strings and bytes | 18.7 | 148 | 33.2 | 284 |
+| atomic, and 4 markers | 15.7 | 148 | 20.9 | 308 |
+| rows as cells, 4 markers | 24.5 | 500 | 35.1 | 996 |
+| **a page joined into one `Bytes`** | **4.5** | **60** | **4.1** | **108** |
+| a page joined, and 4 markers | 2.7 | 60 | 4.0 | 108 |
+
+The joined page is under the 16 ms budget at eight panes and at the 4 ms goal,
+with a fifth of the memory. Its heap is small enough that Boehm collects
+more often, 127–142 full collections in a run where packed rows had 14–17,
+and each one is short. Markers halve the pause and no more; atomic strings
+take half of it away and half the memory with it.
+
+### VA7.5 · What it does not measure
+
+- **visiterm's real heap**: style tables, the glyph cache's keys, the display
+  list, tmux's state. The probe's heap is scrollback and screens, which the
+  plan says is most of it.
+- **Rendering** and frame cost on the one loop, phase 2's measurement.
+- **RHEL8's VM**, whose cores and memory speed are not known; marking is
+  memory-bound, and markers need cores the VM may not have.
+- **Repeated runs.** One run a row; the full collections in a run, 5 to 142 of
+  them, vary within a run more than between runs.
+
+### VA7.6 · For Gilbert
+
+Gilbert asked (2026-10-24) for a wide discussion before anything is chosen if
+G7 came in over the budget. It did: one pane is at 16 ms, four at 31–38 ms,
+eight at 57–62 ms. Every pause over the budget is a Boehm full collection;
+the minor ones are 0.3 ms at worst. The options, across the design:
+
+**visiterm's own data**
+
+- **A. Cold pages joined into one `Bytes`** (measured: 4.5 ms at 4 panes,
+  4.1 at 8, a fifth of the memory). No Geng change. The plan's §3.3 already
+  wants cold rows compressed; this makes the page, not the row, the unit. A
+  cold row is then read by slicing its page, and reflow or search decodes a
+  page at a time. Hot rows, the screen and the page being filled, stay `Array
+  Int`.
+- **B. Cold scrollback outside the Geng heap**, in C memory behind a handle,
+  G3's rule for long-lived objects. Nothing to mark at all, at the cost of a
+  row to read a page and a table to free them; A gets most of it in pure Geng.
+- **C. One process per pane** rather than per window. A heap is one pane's
+  (12–18 ms, at the budget, not under it), at the cost of tmux `-CC`, which
+  needs a window's panes in one process.
+
+**The runtime**
+
+- **D. Atomic self-contained strings and bytes** (measured: half the pause and
+  half the heap). A string or bytes whose data is in itself holds no pointer,
+  and Boehm need not read it: no text misread as a pointer, no leftover
+  either, and binary `Bytes`, which visiterm's cells and runs will be, cannot
+  keep anything by accident. An atomic list beside the pointer lists in
+  `copy_alloc`. Worth doing whatever else is chosen.
+- **E. Parallel marking** (D558's question again; measured: 4 markers halve
+  the pause, 8 take a little more). A setting, at the cost of cores while
+  marking, which RHEL8's VM may not have. A knob, not the answer.
+- **F. Collecting when idle.** The loop knows when it has nothing ready; a full
+  collection there, when the heap has grown since the last, moves most of
+  them out of the way of input. It does not help during a long `cat`, which is
+  where the pauses are, but makes them rarer everywhere else. Small.
+- **G. Incremental marking in Boehm** (`GC_enable_incremental` with
+  `GC_set_time_limit`, manual dirty bits). Bounds each step's pause. §MM5
+  measured its generational mode 2× slower and found it crashing on writes
+  the runtime does not report; the barrier now has a known, short list of
+  sites, but the scheduler's `ANY` objects are written often. Expected cost
+  high; not measured now.
+- **H. Boehm's typed allocation everywhere.** `geng-c-gc` already allocates
+  every Boehm object with its header's map as Boehm's descriptor, so Boehm
+  reads only the words that are pointers. That ends D898's class of leak
+  wherever it is left, and the text in rows is never read. Not measured for
+  speed; typed allocation is slower to allocate and may mark no faster.
+
+**The collector itself**
+
+- **I. An old generation of Geng's own**, a mark-region heap (Immix) with
+  precise layouts, which the header word (D559) already gives, marked
+  incrementally or on a second thread. Geng's objects are written only while
+  built, so a snapshot barrier sits at the short list of mutating sites. The
+  long-term answer to pauses and to conservative leaks both, and months of
+  work.
+- **J. Reference counting with reuse** (D525's first arm), which has no
+  marking pauses at all, though freeing a large structure at once is a pause
+  of its own. Reopens D5.
+
+**The language and the compiler**
+
+- **K. Threads**, as Gilbert offered (§9.1 of the plan): a pane's VT core on a
+  thread with a heap of its own, so one pane's collection does not stop the
+  others or the renderer. A large change (`concurrency-native.md`), and it
+  does not shorten a pause, only who waits for it.
+- **L. Rendering on a C thread** fed by the display list: the window keeps
+  repainting during a pause, but input and the parser still stop. Partial.
+- **M. Pretenuring** rows the program keeps: saves copying them, not marking
+  them. Not a pause answer.
+
+**Recommendation**: A for visiterm, which is a design choice its plan already
+leans toward and which alone is under the budget at eight panes and at the
+goal; and D in the runtime, independent of A, for the memory and for the
+safety of binary `Bytes`. E stays a setting to reach for if the real heap
+proves larger than the probe's, F is cheap enough to add when the loop is
+built, and I is where the collector goes if pauses come back in a shape A
+cannot answer. Nothing here is decided.
