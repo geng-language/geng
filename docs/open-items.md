@@ -9078,10 +9078,16 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       node has `process.on('SIGTERM')` and OTP has `os:set_signal/2` for a
       few signals, so the same module could be written for both. Not wanted
       by anything yet.
-- [ ] **A C thread cannot complete a `Task`** (G5). It can wake the loop
+- [x] **A C thread cannot complete a `Task`** (G5). It can wake the loop
       only through an fd the loop polls, so each package would write its
       own eventfd and queue. Proposed: one runtime call, backed by one
       eventfd and a locked queue, that answers a row's wait from any thread.
+      *Built 2026-10-23, D897 (`m4-visiterm.md` §VA6): the pattern by hand
+      crashed 5 runs of 5, the wait kept in `malloc`'d memory moved by the
+      nursery. A post, opened on the program's thread and sent to from any,
+      delivers each message to its `ready` there, about 170 ns a message;
+      `geng_thread_start` makes a row's thread with every signal blocked
+      (§VA5.4's item).*
       Gilbert is open to exploring real threads (2026-10-23) if visiterm
       needs them; the plan's view is that it is too early, and the
       measurement that would say otherwise is the next item and visiterm's

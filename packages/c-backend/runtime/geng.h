@@ -495,6 +495,56 @@ geng_io *geng_io_wait(int fd, short events, void (*ready)(void *env, short reven
 void geng_io_cancel(geng_io *io);
 void geng_io_quiet(geng_io *io, int quiet);
 
+/* A post (D897, m4-visiterm.md §VA6): how a thread that is not the program's
+ * hands something to the scheduler's loop. Every Geng value, every wait and
+ * everything `geng_alloc` makes may move or die while the program allocates,
+ * and only the program's thread may touch one, so a thread holds none of
+ * them. It holds a post, which neither moves nor dies while it is held.
+ *
+ * The program's thread opens one, with what to run on that thread for each
+ * message (`ready`), what frees a message `ready` will not see (`drop`, or
+ * NULL), and the environment both are handed, which may be any Geng object.
+ * Any thread may then send it messages: each a pointer the sender owns, and
+ * once `geng_post_send` answers 1, the runtime's, handed to exactly one of
+ * `ready` or `drop`, on the program's thread, in the order sent. A post that
+ * is closed takes nothing: the send answers 0 and the message is the
+ * sender's still. A post costs no thread and no descriptor of its own: one
+ * eventfd wakes the loop for all of them.
+ *
+ * A post is held twice. The program's thread lets go with
+ * `geng_post_close`, after which no `ready` runs and what is queued is
+ * dropped; the senders let go with `geng_post_done`, once, after their last
+ * send, after which no sender may touch it. A post is freed when both have
+ * let go. A post its senders still hold, and that is not closed, is a wait:
+ * the program is not stalled while one is (D263). One whose senders are done
+ * without answering is not, so a thread that ends without sending what it
+ * owed is reported as the stall it causes, not a hang.
+ *
+ * `geng_post_open` answers NULL when no eventfd can be made (`EMFILE`,
+ * `ENFILE`, `ENOMEM`), with errno set; `geng_post_send` answers 0 too when it
+ * cannot allocate. A row answers its wait from another thread so:
+ *
+ *     geng_post *post = geng_post_open(answered, free, wait);
+ *     ...start the thread with `post`; it sends one malloc'd answer, then
+ *        calls geng_post_done...
+ *     return (geng_cancel) {cancel, post};    // cancel closes the post
+ *
+ * where `answered` builds the Geng value from the message, frees it, closes
+ * the post and calls `geng_succeed(env, ...)`. */
+typedef struct geng_post geng_post;
+geng_post *geng_post_open(void (*ready)(void *env, void *message), void (*drop)(void *message), void *env);
+int geng_post_send(geng_post *post, void *message);
+void geng_post_done(geng_post *post);
+void geng_post_close(geng_post *post);
+
+/* A thread for a row's blocking work (D897): detached, and blocking every
+ * signal a process is sent but the faults a thread raises in itself, so that
+ * a signal the program listens for is never handed to it (D895, §VA5.4).
+ * The collector does not know it, so it must hold no Geng object: what it
+ * has for the program goes through a post. Answers 0, or `pthread_create`'s
+ * error. */
+int geng_thread_start(void *(*run)(void *arg), void *arg);
+
 /* The program's arguments, as `main` was handed them: `geng_argv()[0]` is
  * the program's name. */
 int geng_argc(void);

@@ -1,0 +1,12 @@
+module Main exposing (main)
+
+import Console
+import PostThread
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Console.write "before the wait\n"
+        |> Task.andThen (\_ -> PostThread.forgets 0)
+        |> Task.andThen (\n -> Console.write ("answered " ++ String.fromInt n ++ "\n"))

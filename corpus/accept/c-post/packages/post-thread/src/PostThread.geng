@@ -1,0 +1,34 @@
+module PostThread exposing (later, refused, count, forgets, blocked)
+
+{-| Rows whose answers come from C threads of their own, through a post
+(D897, `m4-visiterm.md` §VA6). -}
+
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| Answers `value` after `ms` milliseconds, from a thread of its own. A
+cancelled one closes its post, and the thread's answer is refused. -}
+@extern(c, "post_thread_later")
+later : Int -> Int -> Task x Int
+
+
+{-| How many answers a closed post has refused so far. -}
+@extern(c, "post_thread_refused")
+refused : Int -> Task x Int
+
+
+{-| Starts a thread that sends 1 to `n` to a post, each emitted into the
+source in the order sent, and answers at once. -}
+@extern(c, "post_thread_count")
+count : Source Int -> Int -> Task x {}
+
+
+{-| Starts a thread that lets go of its post without answering. -}
+@extern(c, "post_thread_forgets")
+forgets : Int -> Task x Int
+
+
+{-| 1 when a row's thread blocks `SIGTERM` and `SIGUSR1` and not `SIGSEGV`. -}
+@extern(c, "post_thread_blocked")
+blocked : Int -> Task x Int

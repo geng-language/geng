@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 to §VA5 built 2026-10-23.** visiterm is D797's difficult native
+Status: **§VA2 to §VA6 built 2026-10-23.** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -26,7 +26,9 @@ Geng work is tracked here), **D889** (native executables run on RHEL8: glibc
 `pkg-config`), **D893** (a `c` row is checked against how the program calls
 it), **D894** (`Time.monotonic` is a `Duration` of whole milliseconds), **D895**
 (`geng_main`'s thread blocks every signal a process is sent), **D896**
-(`Os.Signal` delivers signals into a `Source`).
+(`Os.Signal` delivers signals into a `Source`), **D897** (a C thread hands
+the program what it has through a post, and `geng_thread_start` makes a
+row's thread with every signal blocked).
 
 ---
 
@@ -496,3 +498,145 @@ six on `geng-c`, three with `--optimize`; on every target that has `os`
 after stop: 2 of 2` and `the program went on`, so the wait does not hide a
 signal `stop` fails to give back. `fmt` and `cache` hold the case; no
 golden names it.
+
+---
+
+## VA6 · A C thread answers through a post (D897)
+
+### VA6.1 · What was measured first
+
+G5 asks for one runtime call through which a C thread completes a row's
+`Task`, so that each package does not write its own eventfd and queue. The
+plan's §3.1 said the pattern already worked by hand: a row starts a thread,
+the thread does its blocking work and writes an eventfd the loop waits on,
+and the loop answers the wait the row was handed. It does not.
+
+`~/prj/visiterm/probes/geng/answer` is that pattern: a hundred rows each
+start a thread that sleeps 200 ms and writes its eventfd, while the program
+builds 20,000 arrays of a thousand records. The row keeps the `geng_wait *`
+it was handed in the `malloc`'d job it gives the thread.
+
+| build | 5 runs |
+|---|---|
+| the wait kept in `malloc`'d memory | 5 killed, `SIGSEGV` in `geng_succeed`, from the eventfd's `ready` |
+| the wait also held from a static array | 5 answered, the sum right |
+
+A wait is a Geng object like any other: the nursery moves it at a minor
+collection, and keeps it only while something it scans points at it — the
+program thread's stack, the program's static data, objects it has reached
+(`m3-memory.md` §MM12). `malloc`'d memory is none of these, so after the first collection
+the job's pointer names a forwarding header or a freed chunk. A package can
+get it right — the signal rows hold their listeners from a static, in the
+old generation (§VA5.2) — but only by knowing the collector's rules, and a
+thread that touched the wait itself, or allocated, would be wrong in a way
+no build catches.
+
+The threads the probe started also inherit the program thread's mask, which
+§VA5.4 had already registered: a signal listened for after the thread starts
+may be handed to it, and end the program.
+
+### VA6.2 · What changed
+
+**D897: a C thread hands what it has for the program to a *post*, which the
+program's thread opens and the scheduler's loop delivers; and
+`geng_thread_start` makes a row's thread with every signal blocked.** In
+`geng.h`:
+
+```c
+geng_post *geng_post_open(void (*ready)(void *env, void *message),
+                          void (*drop)(void *message), void *env);
+int geng_post_send(geng_post *post, void *message);    /* any thread */
+void geng_post_done(geng_post *post);                  /* any thread */
+void geng_post_close(geng_post *post);
+int geng_thread_start(void *(*run)(void *arg), void *arg);
+```
+
+- **What a thread holds.** Only the post. It is allocated old, so it never
+  moves, and a static list holds it until both its holders have let go, so
+  it never dies under a sender's pointer. Its environment, which `ready`
+  and `drop` are handed, may be any Geng object — the wait, a `Source` —
+  and is reached through the post, by the program's thread only.
+- **Messages.** A message is a pointer the sender owns. Once
+  `geng_post_send` answers 1 it is the runtime's, handed to exactly one of
+  `ready` or `drop` on the program's thread, in the order sent; a post that
+  is closed answers 0 and the message stays the sender's. `ready` turns the
+  message into Geng values, as any row does, and answers, emits or both.
+- **Two holders.** The program's thread lets go with `geng_post_close`
+  (a row's cancel does it: a race's loser, a killed process), after which
+  no `ready` runs and what is queued goes to `drop`. The senders let go with
+  `geng_post_done`, once, after their last send.
+- **The stall rule.** A post the senders still hold and the program has not
+  closed is a wait, as a descriptor is (D527): `main` waiting on it is not
+  stalled. A post whose senders are done is not, so a thread that ends
+  without sending what it owed is reported as the stall it causes (D263),
+  not a hang.
+- **One eventfd for every post**, made at the first `geng_post_open` and
+  waited on beside the descriptors. A send wakes the loop only when it finds
+  the queue empty, since the loop takes the whole queue at once.
+- **`geng_thread_start`** makes a detached thread blocking every signal but
+  the faults a thread raises in itself, the mask `geng_main`'s thread has
+  (D895). Blocked around `pthread_create` and restored, since glibc 2.28,
+  RHEL8's, has no `pthread_attr_setsigmask_np`. The thread is the C
+  library's and not the collector's: `geng_rt.c` is compiled without
+  `GC_THREADS`, so Boehm neither scans nor stops it, which is right for a
+  thread that holds no Geng object, and is why it may hold none.
+
+Not taken:
+
+- **A one-shot call, `geng_answer_from_thread(wait, …)`**, as G5 sketched.
+  A thread could only hand it a `geng_slot`, and every slot that is not a
+  scalar is a Geng object the thread cannot make. The post leaves the
+  conversion to `ready`, on the program's thread, and serves a stream as well
+  as an answer: `fonts`' fallback discovery and an X event thread are
+  streams. A row answering once is a dozen lines (`geng.h` has them).
+- **A descriptor per post.** One eventfd is one entry in `poll` however many
+  rows are waiting.
+
+### VA6.3 · What it costs
+
+`probes/geng/answer/app/src/Bench.geng`, at `-O2`, three runs each:
+
+| | before coalescing wakes | after |
+|---|---|---|
+| a million messages from one thread into a `Source`, read with `Source.next` | 529–537 ms | 166–175 ms, about 170 ns a message |
+| two thousand rows in turn, each a thread started that answers at once | 162–165 ms | 163–166 ms, about 82 µs a row |
+
+Before coalescing every send wrote the eventfd, a system call each. A row's
+82 µs is the thread's start and end; a package that answers often keeps its
+thread and sends to a post per request.
+
+### VA6.4 · What it does not do
+
+- **A library.** `runtime = "host"` has no scheduler loop, so nothing
+  delivers a post's messages; no `Task` crosses a library's boundary
+  (D620, `m3-embed.md`).
+- **A sender that never lets go.** A post is freed when both holders have
+  let go, so one whose thread never calls `geng_post_done` stays in the list,
+  a few words, for the whole run. A send after `geng_post_done` is a defect
+  of the sender the runtime cannot see.
+- **ThreadSanitizer.** The post's shared state is three counts and a queue
+  under one mutex, and the probe holds 30 runs of 30 under load (§VA6.5),
+  but TSan was not run: the runtime's Boehm is not built for it.
+- **`node` and `beam`.** A JavaScript row's callback and an Erlang process
+  are what a thread is here; neither needs a post.
+
+### VA6.5 · What it was checked against
+
+- The probe's `run.sh`: the wait kept in `malloc`'d memory, 5 of 5 killed;
+  held from a static, 5 of 5 answered; through a post, 5 of 5, and its fifty
+  races each refuse the slow thread's late answer. Under sixteen busy loops on
+  sixteen cores the post build gives the same output 30 runs of 30.
+- `corpus/accept/c-post`, on `geng-c` and `geng-c-gc`: a hundred threads'
+  answers while the program allocates 3,000 arrays of a thousand records;
+  fifty races whose fifty losers' answers are refused; a hundred thousand
+  messages from one thread into a `Source`, in order; and a thread from
+  `geng_thread_start` blocking `SIGTERM` and `SIGUSR1` but not `SIGSEGV`.
+  `corpus/accept/c-post-stall`: a thread that lets go of its post without
+  answering leaves `main` stalled, status 1 and D263's line.
+- Three mutations of the runtime, each caught: a post that always counts
+  as a wait (`c-post-stall` hangs until the harness's timeout); a close that
+  does not close (`c-post` reads 0 answers refused); `geng_thread_start`
+  without its mask (`c-post` reads `no`).
+- The fifteen gates beside each other: 15 of 15 on the first run, `run` with
+  3,732 case-runs and its 55 recorded diverges, `optimize` with its 4.
+  fmt-fuzz was not run, the syntax being unchanged.

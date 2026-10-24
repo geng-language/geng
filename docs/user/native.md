@@ -128,7 +128,9 @@ and nothing else: `SIGINT` and `SIGTERM` end the program at once, and its
 them with `Os.Signal.listen`, which delivers them into a `Source` instead
 ([`m4-visiterm.md` §VA5]). A C row that blocks a signal itself with
 `pthread_sigmask` blocks it for the whole program, since the runtime's other
-thread blocks every signal (D895).
+thread blocks every signal (D895). A thread a C row starts should be started with
+`geng_thread_start`, which blocks every signal in it, so that a signal the
+program listens for is never handed to it (D897).
 
 ## Memory
 
@@ -191,6 +193,15 @@ place, so every other task waits while it does: 1 ms for a cold 1.3 MB file,
 `Time.every` fires that much late ([`m3-os.md` §OS4], registered). A pipe, a
 socket and a FIFO's `open`, `read` and `write` wait in the scheduler instead
 (D775); `readFile` and `writeFile` on a FIFO still hold it.
+
+**A C row's blocking work goes on a thread of its own**, started with
+`geng_thread_start`, and comes back through a *post* (D897,
+[`m4-visiterm.md` §VA6]): the row opens one on the program's thread, the
+thread sends it `malloc`'d messages, and the loop hands each to the row's
+`ready` on the program's thread, which builds the Geng values and answers.
+The thread must hold no Geng value, not even the wait it answers: the
+collector moves and frees them without looking at it. `geng.h` has the
+rules and the dozen lines a row takes.
 
 **Order.** What `core` promises about order is in `Task.concurrent`'s and
 `Console.write`'s documentation, and it is the same on every target: results
@@ -331,6 +342,7 @@ computed once for each natively, since the program is copied per type, so a
 [`m3-closeout.md` §CL18]: ../m3-closeout.md
 [`m3-remset.md` §RS13]: ../m3-remset.md
 [`m4-visiterm.md` §VA5]: ../m4-visiterm.md
+[`m4-visiterm.md` §VA6]: ../m4-visiterm.md
 [`m3-memory.md` §MM12]: ../m3-memory.md
 [`warts.md` §9.4]: ../warts.md
 [Keeping Geng programs linear]: performance.md

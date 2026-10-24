@@ -39,10 +39,14 @@
 
 #include <errno.h>
 #include <poll.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/eventfd.h>
 #include <time.h>
+#include <unistd.h>
 
 /* ---- MEMORY ---------------------------------------------------------------- */
 
@@ -1079,6 +1083,192 @@ static void io_poll(double wait) {
             ready(io->env, polled[k].revents);
         }
     }
+}
+
+/* ---- POSTS (D897) ---------------------------------------------------------- */
+
+/* A post is old, so it never moves, and `posts`, a static, holds it until both
+ * its holders have let go, so it never dies under a sender's pointer. Its
+ * three counts are the only fields another thread touches, under `post_lock`,
+ * as is the queue of what was sent, which is malloc'd and holds no Geng
+ * object. Everything else is the program's thread's. */
+struct geng_post {
+    void (*ready)(void *env, void *message);
+    void (*drop)(void *message);
+    void *env;
+    int32_t closed;
+    int32_t done;
+    int32_t queued;
+};
+
+typedef struct post_message {
+    geng_post *post;
+    void *message;
+    struct post_message *next;
+} post_message;
+
+static pthread_mutex_t post_lock = PTHREAD_MUTEX_INITIALIZER;
+static post_message *post_head, *post_tail;
+static int post_fd = -1;
+static geng_io *post_io;
+static geng_array *posts;
+static int32_t post_count;
+#define POST(k) (ITEMS(geng_post *, posts)[k])
+
+static void post_wake(void) {
+    uint64_t one = 1;
+    while (write(post_fd, &one, sizeof one) < 0 && errno == EINTR) {
+    }
+}
+
+/* Whether some post is still owed something: its senders hold it and it is
+ * open, or a message for it is queued. */
+static int posts_loud(void) {
+    int loud = 0;
+    pthread_mutex_lock(&post_lock);
+    for (int32_t k = 0; k < post_count && !loud; k++) {
+        geng_post *p = POST(k);
+        loud = (!p->closed && !p->done) || p->queued > 0;
+    }
+    pthread_mutex_unlock(&post_lock);
+    return loud;
+}
+
+static void posts_ready(void *env, short revents);
+
+static void posts_arm(void) {
+    if (post_count == 0) {
+        if (post_io) geng_io_cancel(post_io);
+        post_io = NULL;
+        return;
+    }
+    if (post_io == NULL) post_io = geng_io_wait(post_fd, POLLIN, posts_ready, NULL);
+    geng_io_quiet(post_io, !posts_loud());
+}
+
+/* The eventfd is readable: everything queued, each to its post's `ready`, or
+ * its `drop` when the post was closed, a `ready` before it in this round
+ * included; then the posts both holders have let go of are let go here. */
+static void posts_ready(void *env, short revents) {
+    (void) env;
+    (void) revents;
+    post_io = NULL;
+    /* The eventfd is read before the queue is taken: a message sent between
+     * the two is taken now, and one sent after finds the queue empty and
+     * wakes the loop again. The other order could read away that wake. */
+    uint64_t count;
+    while (read(post_fd, &count, sizeof count) < 0 && errno == EINTR) {
+    }
+    pthread_mutex_lock(&post_lock);
+    post_message *m = post_head;
+    post_head = post_tail = NULL;
+    pthread_mutex_unlock(&post_lock);
+    while (m != NULL) {
+        post_message *next = m->next;
+        geng_post *p = m->post;
+        pthread_mutex_lock(&post_lock);
+        p->queued--;
+        int closed = p->closed;
+        pthread_mutex_unlock(&post_lock);
+        if (!closed) p->ready(p->env, m->message);
+        else if (p->drop) p->drop(m->message);
+        free(m);
+        m = next;
+    }
+    int32_t kept = 0;
+    pthread_mutex_lock(&post_lock);
+    for (int32_t k = 0; k < post_count; k++) {
+        geng_post *p = POST(k);
+        if (!(p->closed && p->done && p->queued == 0)) {
+            SET_ITEM(posts, kept, p);
+            kept++;
+        }
+    }
+    pthread_mutex_unlock(&post_lock);
+    for (int32_t k = kept; k < post_count; k++) POST(k) = NULL;
+    post_count = kept;
+    posts_arm();
+}
+
+geng_post *geng_post_open(void (*ready)(void *env, void *message), void (*drop)(void *message), void *env) {
+    if (post_fd < 0) {
+        post_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+        if (post_fd < 0) return NULL;
+    }
+    geng_post *p = geng_alloc_old(sizeof *p, WORDS1(geng_post, env));
+    p->ready = ready;
+    p->drop = drop;
+    SET(p, env, env);
+    p->closed = p->done = p->queued = 0;
+    if (posts == NULL || post_count == posts->length) {
+        geng_array *grown = pointers_alloc(posts ? posts->length * 2 : 16);
+        if (post_count) memcpy(GENG_ITEMS(grown), GENG_ITEMS(posts), (size_t) post_count * sizeof(void *));
+        posts = grown;
+    }
+    SET_ITEM(posts, post_count, p);
+    post_count++;
+    posts_arm();
+    return p;
+}
+
+int geng_post_send(geng_post *post, void *message) {
+    post_message *m = malloc(sizeof *m);
+    if (m == NULL) return 0;
+    m->post = post;
+    m->message = message;
+    m->next = NULL;
+    pthread_mutex_lock(&post_lock);
+    if (post->closed) {
+        pthread_mutex_unlock(&post_lock);
+        free(m);
+        return 0;
+    }
+    post->queued++;
+    /* The loop takes the whole queue at once, so only the message that finds
+     * it empty needs to wake it. */
+    int first = post_head == NULL;
+    if (post_tail) post_tail->next = m;
+    else post_head = m;
+    post_tail = m;
+    pthread_mutex_unlock(&post_lock);
+    if (first) post_wake();
+    return 1;
+}
+
+void geng_post_done(geng_post *post) {
+    pthread_mutex_lock(&post_lock);
+    post->done = 1;
+    pthread_mutex_unlock(&post_lock);
+    post_wake();
+}
+
+/* What is queued for it is dropped when the loop next drains, which the wake
+ * makes the next thing it does. */
+void geng_post_close(geng_post *post) {
+    pthread_mutex_lock(&post_lock);
+    post->closed = 1;
+    pthread_mutex_unlock(&post_lock);
+    post_wake();
+    if (post_io) geng_io_quiet(post_io, !posts_loud());
+}
+
+/* The mask is the caller's for the moment `pthread_create` copies it, since
+ * glibc 2.28, RHEL8's (D889), has no `pthread_attr_setsigmask_np`. A signal
+ * sent in that moment waits, pending, until the caller's mask is back. */
+int geng_thread_start(void *(*run)(void *arg), void *arg) {
+    sigset_t all, before;
+    sigfillset(&all);
+    int faults[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGTRAP, SIGSYS, SIGABRT};
+    for (size_t n = 0; n < sizeof faults / sizeof *faults; n++) sigdelset(&all, faults[n]);
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_t thread;
+    pthread_sigmask(SIG_BLOCK, &all, &before);
+    int error = pthread_create(&thread, &attr, run, arg);
+    pthread_sigmask(SIG_SETMASK, &before, NULL);
+    pthread_attr_destroy(&attr);
+    return error;
 }
 
 /* ---- MAIN ------------------------------------------------------------------ */
