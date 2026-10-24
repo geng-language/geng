@@ -43,6 +43,7 @@
 #endif
 
 #include <gc.h>
+#include <gc/gc_inline.h>
 #include <pthread.h>
 #include <setjmp.h>
 #include <signal.h>
@@ -702,6 +703,33 @@ static void check_object(const char *p) {
 #define LISTS 16
 #ifndef GENG_GC_STRESS
 static void *lists[LISTS + 1];
+
+/* One with no pointer comes from Boehm's pointer-free objects the same way
+ * (D900). Boehm does not read a pointer-free object, so their links would
+ * keep only the first: each one waits in this array, which Boehm scans, and
+ * its slot is cleared when it is taken. One call gives one 4 KB block's
+ * worth at most, 256 of 16 bytes. */
+#define ATOMIC_STASH 256
+static void *atomic_stash[LISTS + 1][ATOMIC_STASH];
+static int atomic_top[LISTS + 1];
+
+static void *atomic_take(size_t granules) {
+    if (atomic_top[granules] == 0) {
+        void *list = NULL;
+        GC_generic_malloc_many(granules * 16, GC_I_PTRFREE, &list);
+        if (list == NULL) geng_crash("out of memory");
+        while (list != NULL) {
+            void *next = GC_NEXT(list);
+            if (atomic_top[granules] < ATOMIC_STASH) atomic_stash[granules][atomic_top[granules]++] = list;
+            else GC_FREE(list);
+            list = next;
+        }
+    }
+    int top = --atomic_top[granules];
+    void *it = atomic_stash[granules][top];
+    atomic_stash[granules][top] = NULL;
+    return it;
+}
 #endif
 
 #ifdef GENG_GC_STRESS
@@ -725,6 +753,7 @@ static void *copy_alloc(size_t body, geng_header h, int atomic) {
         if (body <= granules * 16 - 8) ((uint64_t *) it)[granules * 2 - 1] = 0;
         return it;
     }
+    if (atomic && granules <= LISTS) return atomic_take(granules);
 #endif
     return old_alloc(body, h, atomic);
 }
@@ -801,7 +830,7 @@ static void *forward(void *p) {
         geng_bytes *b = (geng_bytes *) object;
         if (b->length <= GENG_INLINE_STRING && (b->buffer ? geng_young(b->buffer) : b->block && geng_young(b->block))) {
             size_t own = sizeof(geng_bytes) + (size_t) b->length;
-            geng_bytes *copy = copy_alloc(own, GENG_HEADER_BYTES(own), 0);
+            geng_bytes *copy = copy_alloc(own, GENG_HEADER_BYTES(own), 1);
             copy->length = b->length;
             copy->pad = b->pad;
             copy->data = (uint8_t *) (copy + 1);
@@ -838,11 +867,12 @@ static void *forward(void *p) {
         }
     }
     /* A string or bytes in neither a buffer nor a block points only into
-     * itself or at a literal's bytes, so one past the free lists is not
-     * scanned (m3-closeout.md §CL18). */
+     * itself or at a literal's bytes, so it is not scanned, whatever its
+     * size (m3-closeout.md §CL18, D900): its text is never read as a
+     * pointer. */
     int atomic = GENG_HEADER_KIND(h) == GENG_KIND_RAW ||
                  (GENG_HEADER_KIND(h) == GENG_KIND_ARRAY && !((geng_array *) object)->pointers && ((geng_array *) object)->form != GENG_ARRAY_VIEW) ||
-                 (GENG_HEADER_KIND(h) == GENG_KIND_BYTES && body > LISTS * 16 && ((geng_bytes *) object)->buffer == NULL &&
+                 (GENG_HEADER_KIND(h) == GENG_KIND_BYTES && ((geng_bytes *) object)->buffer == NULL &&
                   ((geng_bytes *) object)->block == NULL);
     char *copy = copy_alloc(body, h, atomic);
     copy_body(copy, object, body);

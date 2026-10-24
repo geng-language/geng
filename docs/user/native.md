@@ -144,9 +144,11 @@ pointer keeps what it points at, so:
   found it, one parse node a minor collection ([`m3-remset.md` §RS13]);
 - there is no compaction, and the heap grows to about twice what is live
   (D520);
-- marking stops the program, on one thread (D558), for about 7.5 ms for
+- marking stops the program, on one thread (D558), for about 4 ms for
   each 100,000 small objects that are live, such as rows of a terminal's
-  scrollback each a short `String`. A minor collection is a fraction of a
+  scrollback each a short `String`. A string's or a `Bytes`' contents are
+  never read as pointers, so binary data cannot keep anything alive by
+  accident (D900). A minor collection is a fraction of a
   millisecond. A large structure of few objects (one `Bytes` per page of rows
   rather than one per row) is nearly free to mark ([`m4-visiterm.md`
   §VA7]). `GENG_GC_PAUSES=<file>` makes a program write every collection it

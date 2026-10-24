@@ -9000,6 +9000,17 @@ every milestone piece starts (a survey that is meant to find things):
       fix is an event, not a margin, but the rows that expect "lives on"
       have no event to wait for, so it needs a way to know every signal
       bound for a process has reached it (§EI27.4).
+- [ ] **`accept/c-post` on `geng-c --optimize` failed once under load:
+      "post_thread: no thread"**, `pthread_create` refusing, in 2026-10-24's
+      fifteen gates beside each other (D900's run); five runs alone pass.
+      The harness runs a native program under `ulimit -v 4000000`, and the
+      case's address space peaks at 2.7–3.1 GB idle, with up to 102 of its
+      threads alive at once: each has an 8 MB stack reserved, and glibc
+      reserves 64 MB a malloc arena for threads that allocate, which the
+      posts' messages do. On a loaded machine more of them overlap, and one
+      more stack does not fit. Not confirmed by a run at the cap. Smaller
+      stacks for `geng_thread_start`'s threads, or the case starting fewer
+      at once, would leave it room (§VA6, D897).
 
 #### The native application: visiterm (D797, D888–D892, `m4-visiterm.md`)
 
@@ -9102,7 +9113,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       needs them; the plan's view is that it is too early, and the
       measurement that would say otherwise is the next item and visiterm's
       frame cost.
-- [ ] **GC pauses on visiterm's heap are over the budget** (G7). The bar is
+- [x] **GC pauses on visiterm's heap are over the budget** (G7). The bar is
       no pause over one frame (16 ms), 4 ms the goal.
       *Measured 2026-10-24 (`m4-visiterm.md` §VA7, D899's `GENG_GC_PAUSES`):
       minor collections 0.3 ms at worst; Boehm's full collections about
@@ -9111,6 +9122,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       at four panes, 4.1 at eight. §VA7.6's options (A–M) await Gilbert;
       recommended A in visiterm and atomic self-contained strings and bytes
       (D) in the runtime.*
+      *Answered 2026-10-24 (§VA7.7): Gilbert chose A and D. D900 makes a
+      self-contained string or bytes atomic at every size, D901 is
+      visiterm's joined pages; with both the longest pause is 3.0–3.7 ms at
+      four panes and 3.0 at eight. Parallel marking (E) and collecting when
+      idle (F) stay for when the real loop is built and measured.*
 - [x] **A promotion carried the nursery's leftover words into Boehm**,
       which read them as pointers: a 200 MB `cat` into 100,000 lines of
       scrollback kept nearly every row it scrolled away, the heap 908 MB.

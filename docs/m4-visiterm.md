@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), its options for Gilbert.** visiterm is D797's difficult native
+Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7).** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -30,7 +30,8 @@ it), **D894** (`Time.monotonic` is a `Duration` of whole milliseconds), **D895**
 the program what it has through a post, and `geng_thread_start` makes a
 row's thread with every signal blocked), **D898** (a promotion zeroes what
 its object never wrote), **D899** (`GENG_GC_PAUSES` writes every
-collection).
+collection), **D900** (a self-contained string or bytes is atomic at every
+size), **D901** (visiterm keeps cold scrollback as joined pages).
 
 ---
 
@@ -923,4 +924,55 @@ goal; and D in the runtime, independent of A, for the memory and for the
 safety of binary `Bytes`. E stays a setting to reach for if the real heap
 proves larger than the probe's, F is cheap enough to add when the loop is
 built, and I is where the collector goes if pauses come back in a shape A
-cannot answer. Nothing here is decided.
+cannot answer.
+
+Gilbert chose A and D (2026-10-24), §VA7.7.
+
+### VA7.7 · Chosen: joined pages and atomic strings (D900, D901)
+
+**D900: a string or bytes that points only into itself, or at a literal's
+bytes, is atomic at every size.** §CL18 made one atomic only past the free
+lists, over 256 bytes, since the free lists were for objects with pointers
+and allocating each small one from Boehm had been a sixth of a collection's
+time. `copy_alloc` now has pointer-free lists beside them: Boehm's
+`GC_generic_malloc_many` hands over a block of pointer-free objects of a
+size, which link through their first words, words Boehm never reads, so
+each one waits in a static array Boehm scans (at most 256 a size, one 4 KB
+block's worth) and its slot is cleared when it is taken. A short string
+`forward` copies out of a young buffer (D612) is self-contained once copied,
+so it takes the atomic list too, and so do small flat arrays and raw
+objects, which went to Boehm one at a time before. `geng-c-gc` allocates
+every object typed anyway and is unchanged.
+
+**D901: visiterm keeps cold scrollback as pages joined into one `Bytes` of
+text and one of attribute runs** (§VA7.6's A), and the page, not the row, is
+the unit of cold storage; the screen and the page being filled stay `Array
+Int` rows. It is visiterm's decision, recorded here because Geng's pause
+budget rests on it, and its plan carries it (`geng-plan.md` §3.3).
+
+Measured with the probe, four panes, the ring, three runs each of a build
+against the runtime before D900 and one after, alternated:
+
+| | longest full | heap | peak RSS | the `cat` |
+|---|---:|---:|---:|---:|
+| packed rows, before | 29.0–31.6 ms | 268 MB | 298–367 MB | 6.27–6.28 s |
+| packed rows, D900 | 14.3–19.6 | 148 | 169 | 6.42–6.44 |
+| joined pages, before | 2.0–3.6 | 60 | 71–72 | 6.19–6.23 |
+| **joined pages, D900** | **3.0–3.7** | **60** | **71–72** | **6.21–6.23** |
+
+and at eight panes with both, 3.0 ms at a heap of 84 MB.
+
+- **A is what meets the goal**, under 4 ms at four and at eight panes. Three
+  runs put the joined pages at 2.0–3.7 ms either way: §VA7.4's 4.5 ms was
+  one high run, and D900 does not move them, since a page is already a few
+  large atomic objects.
+- **D900 halves the pause and the heap of rows kept one object each**, as
+  §VA7.4's experiment did, and costs the packed `cat` 2.4%: a heap half the
+  size collects more often under divisor 1, 45 full collections where there
+  were 17. Its reason is §VA7.6's: no text, binary `Bytes` or leftover in a
+  self-contained string is ever read as a pointer, whatever the program
+  keeps.
+- Why the heap halves was not looked into: §VA7.2's census with
+  `GENG_ATOMIC_BYTES` would say which objects the text was keeping.
+- `accept/gc-leftover-words` holds on every target, its native peak
+  105–113 MB as with D898 alone.
