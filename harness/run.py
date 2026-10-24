@@ -670,6 +670,10 @@ class GengHaskell(GrenJsTarget):
                 # D682: what core 7.6.0 added that the fork carries,
                 # `Bytes.toHexString` (m3-sweep.md §SW39).
                 "core-7-6-additions",
+                # D753: `Array.Builder.set` and `get`, which stock's builder
+                # does not have (m3-cost.md §CO11), and D903's soundness of
+                # them (m4-visiterm.md §VA10).
+                "builder-set",
                 # D863: `Bytes.flattenChecked`, `Bytes.Encode.encodeChecked`,
                 # `Bytes.toHexStringChecked`, `Bytes.toHexStringAt` and
                 # `Bytes.toStringLossyChecked` (m4-refine.md §RF32). Stock has

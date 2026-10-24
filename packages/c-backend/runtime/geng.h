@@ -143,6 +143,9 @@ extern char *geng_nursery_next;
 extern char *geng_nursery_limit;
 extern uintptr_t geng_nursery_base;
 extern uintptr_t geng_nursery_span;
+/* The minor collections so far, wrapping: what an array transient's handle
+ * keeps to know whether one has seen it (D903). */
+extern uint16_t geng_nursery_epoch;
 void *geng_alloc_slow(size_t bytes, geng_header header, int atomic);
 void geng_remember(void *object, void *slot);
 
@@ -327,16 +330,45 @@ void geng_array_shrink(geng_array *array, int32_t length);
 static inline int32_t geng_array_length(void *array) { return ((geng_array *) array)->length; }
 static inline void *geng_array_items(void *array) { return GENG_ITEMS(array); }
 
-/* C7's transient, JavaScript's `_ArrayPrim_Transient`: the live count, whether
- * the buffer has been handed on, and the buffer. A write through a transient
- * whose buffer has escaped copies first, so a non-linear use is correct without
- * anything checking linearity. `owner` is §N7.1's: the thread that may write in
- * place, from the first line (§NA13), which on one thread always matches. */
+/* C7's transient, JavaScript's `_ArrayPrim_Transient`, a handle on a buffer
+ * (D903, m4-visiterm.md §VA10). Only the newest handle on a buffer, its
+ * `OWNER`, writes it in place; the handle a write in place was given is then
+ * `PASSED`: `link` is the handle the write answered, and `index` and `undo`
+ * the item the write replaced (-1 for a push, which writes past every older
+ * handle's view), Baker's persistent array. A read through a passed handle
+ * follows the links to the first record of its index, or to the buffer; a
+ * write or `toArray` through one rebuilds its items in a copy. A `FROZEN`
+ * handle's buffer is written by nothing any more (an `Array`'s, one handed
+ * out by `toArray`, one a write copied away from), so it reads and copies it
+ * as it is. So a non-linear use is correct without anything checking
+ * linearity, and a linear one writes in place.
+ *
+ * The record is the older handle's, which a linear use drops, so that the
+ * newest keeps nothing the write replaced alive. `depth` is how many handles
+ * have passed the buffer on since it was made: an owner whose depth reaches
+ * the buffer's length copies instead (geng_prim.h), so that an older handle
+ * something still holds keeps at most that many handles alive; `epoch` is
+ * the nursery's when the handle was made, and an owner a collection has seen
+ * copies too. `owner` is
+ * §N7.1's: the thread that may write in place, from the first line (§NA13),
+ * which on one thread always matches. `undo` is a pointer to a collection
+ * when the items are, which the header a handle is made with says: only a
+ * handle a write made can be passed, and its write had the items' shape. */
+#define GENG_TR_OWNER 0
+#define GENG_TR_FROZEN 1
+#define GENG_TR_PASSED 2
 typedef struct geng_transient {
     int32_t live;
-    int32_t escaped;
+    uint16_t state;
+    uint16_t epoch;
     void *owner;
-    geng_array *buffer;
+    void *link;
+    int32_t index;
+    int32_t depth;
+    union {
+        int64_t i;
+        void *p;
+    } undo;
 } geng_transient;
 
 extern char geng_main_thread;

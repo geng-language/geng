@@ -877,3 +877,12 @@ instructions after compiler-common's parser fixes: D739 puts that series on
 `expected.tsv` (`m3-sweep.md` §SW42), the gate's thirteenth expected flag. D742
 took it off the same day, once D741 took `exprAlwaysBreaks`'s d² out from under
 it (§SW43).
+
+On 2026-10-24 D903, under which an older builder keeps the handles written
+after it alive, moved where `comments` `nested`'s collections fall on
+`fmt-native`: 23.65 and 6.97 at 1,000, seven of Boehm's collections at
+16,000 where there were five, and the same seven at 64,000, where it takes
+fewer instructions than before. The first step is the one above, minor
+collections starting, so the series now starts at 4,000 (`sizes.tsv`), and
+passes at 6.95 and 2.88 (`m4-visiterm.md` §VA10). `canaries/d592.patch`'s
+last hunk is written again over D903's `minor_scan`.

@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2), awaiting Gilbert.** visiterm is D797's difficult native
+Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day.** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -32,7 +32,11 @@ row's thread with every signal blocked), **D898** (a promotion zeroes what
 its object never wrote), **D899** (`GENG_GC_PAUSES` writes every
 collection), **D900** (a self-contained string or bytes is atomic at every
 size), **D901** (visiterm keeps cold scrollback as joined pages), **D902**
-(visiterm's core is at least as fast as Alacritty's, headless).
+(visiterm's core is at least as fast as Alacritty's, headless), **D903** (an
+array transient is a persistent array: an older handle reads what it held),
+**D904** (G4 is `Array.Builder`, with a run write, a fill and a block move),
+**D905** (`core`'s element-at-a-time builders and a code-point encoder),
+**D906** (`core` exposes `Unicode.Grapheme`), **D907** (D902 stays the bar).
 
 ---
 
@@ -1137,3 +1141,157 @@ builder's write cost what a C store does.*
 4. **Expose `Unicode.Grapheme`**. *Leaning: yes; one copy of UAX #29.*
 5. visiterm's own: D902 stays the bar until 1–3 are built and the builder
    probe is measured again (`phase1-core.md` §8).
+
+### VA9.4 · Gilbert's answers (2026-10-24)
+
+Gilbert took every leaning, A first:
+
+- **D903: the stale read is fixed by §VA9.2's A**, the old handle made the
+  record of what the write replaced. Built in §VA10, which measures what it
+  costs; the leaning's "one more store a write and nothing else" was not
+  what it cost.
+- **D904: G4 is `Array.Builder`.** No new type: the builder, sound by D903,
+  is given a write of a run, a fill and a block move, each one call and one
+  handle. Before visiterm's core is written on it.
+- **D905: `core`'s `repeat`, `initialize` and `flatten` stop pushing an
+  element at a time, and `core` gains an encoder from code points to UTF-8
+  `Bytes` in one call**, with D904.
+- **D906: `core` exposes `Unicode.Grapheme`**, the streaming UAX #29 state
+  machine, so that there is one copy of the rules, on the version `core`
+  pins.
+- **D907: D902 stays the bar** until D903 to D905 are built and the builder
+  probe is measured again; it is not relaxed now.
+
+visiterm's fifth question, its cell wider than Geng's 32-bit `Int`, is
+visiterm's: decided in the core's design by measurement, between `Int64`
+cells and a style table a page. Nothing in Geng asks for a change.
+
+## VA10 · D903 built: a builder is a persistent array (2026-10-24)
+
+**What a handle is now.** Natively (`geng.h`, `geng_prim.h`) and on node
+(`Generate/CoreJS/Prim.hs`) a transient handle is in one of three states:
+
+- **owner**: the newest handle on its buffer, the only one that writes it
+  in place;
+- **passed**: a write in place was given it. Its link is the handle that
+  write answered, and it holds the record of the item the write replaced,
+  index and value (a push, which writes past every older handle's view,
+  records nothing). This is Baker's persistent array (1991), the old
+  version as a diff toward the new;
+- **frozen**: its buffer is written by nothing any more (an `Array`'s, one
+  `toArray` handed out, one a write copied away from), so it reads it as it
+  is.
+
+A read through a passed handle follows the links to the first record of
+its index, or to the buffer at their end; a walk longer than 32 links
+freezes the handle on a copy of its own items, so that reading one handle
+many writes old costs that copy once and not the walk at every read. A
+write or `toArray` through a passed handle rebuilds its items into a copy:
+the buffer, with the first record of each index put back. `accept/
+builder-stale` holds it, the survey's six rows and seven more (a read after
+forty writes, which freezes; a write through an older handle after two at
+one index on the newer; a push onto an older handle; strings, so that a
+record is a pointer; floats; a builder that outgrew its room; twenty writes
+onto a three-item builder, past the bound below). It passes on the 11 fork
+targets; stock has no `Builder.set`, and the case requires a new
+`builder-set` feature, which only the fork's targets have.
+
+**Where the record goes.** The record is the *older* handle's, not the new
+one's. Kept in the new handle, the first build had the newest handle, which
+is always live, keep alive the value its write replaced; on visiterm's
+screen that value is a row's previous handle, passed, whose links reach
+every handle written on that row since, and the screen probe promoted
+298 MB where it had promoted 93. A linear use drops the older handle and
+its record with it.
+
+**Two bounds, because an older handle's links keep what follows it alive.**
+A handle something still holds keeps every handle after it alive, and the
+collector is both generational and conservative, so "holds" includes a word
+of the stack left pointing at it, and an object a minor collection promoted
+and remembered. Without bounds, each minor collection promoted all the
+handles a loop had made since the last: 808 MB on the probe's cell through
+both levels, about the whole nursery each time, and 3× the time a write
+(40 ns where it had been 12.5). So:
+
+- **A buffer is passed on at most as many times as it has room for items**
+  (on node, its length and 8 more, since a push lengthens it); then the
+  owner copies and is frozen with its buffer. A held older handle keeps at
+  most that many handles alive, and the copy is one item a write at most.
+  This also keeps a top-level builder from holding the history of every
+  builder made from it, on any collector.
+- **Natively, an owner a minor collection has seen copies instead of
+  passing on**, up to buffers of 1 MiB. Passed on, it would link an object
+  that outlived the collection to the young handles after it, and the next
+  collection promotes them for that link alone. A handle keeps the
+  collection count it was made in, in 16 bits beside its state; a wrap costs
+  one extra link, not correctness. The test is the count and not the
+  nursery's address range, because an object a stack word pins stays in
+  the nursery and still looks young (`m3-memory.md` §MM12). The slow path that allocates a
+  handle old gives it the count before, so a handle of the current count is
+  always young, and a pass skips the write barrier.
+
+A native handle is 40 bytes and its header, 48 in all, where it was 32; a
+handle is made with the two fields only a passed handle reads left
+unwritten, except a pointer record, which a collection reads. `owner`
+(§N7.1) stays.
+
+**What it costs, measured** on the working trees over `bb345790` and the
+fork's `a6522467`, against the binaries built before the change, 3–5 runs,
+least to most:
+
+| natively | before | D903 |
+|---|---:|---:|
+| `Builder.set`, a 160-cell row | 3.8–3.9 ns | 4.8–5.1 ns |
+| `Builder.set`, a cell through the screen's and the row's | 12.3–13.4 ns | 11.9–12.6 ns |
+| visiterm's builder probe, `ls` | 260–275 ms | 323–340 ms |
+| the same, `cup` | 144–153 ms | 183–189 ms |
+| the same, `gitlog` | 317–337 ms | 376–394 ms |
+| promoted on `ls`, `cup`, `gitlog` | 93, 0.4, 82 MB | 123, 47, 115 MB |
+
+| on node, each loop in a process of its own | before | D903 |
+|---|---:|---:|
+| `tr_set` into a 160-item row | 3.2–3.3 ns | 5.4–5.5 ns |
+| a cell through both levels | 14.0–14.2 ns | 18.3–18.8 ns |
+| `tr_push`, 1,000 at a time | 5.1–5.4 ns | 5.9 ns |
+
+The probe's time is the builder's calls, not the collector: `set` and
+`Array.pushAll` take 106 and 76 ms of `ls` where they took 74 and 52, and
+the collector 54 ms where it took 44. Each call is a 48-byte handle with
+more fields written and two more checks. D904 makes a run of cells one call
+and one handle, which is most of the probe's `set`s, and D905 takes
+`repeat`'s and `flatten`'s pushes out of `pushAll`; D907 measures again
+after both. On node, run after other transient loops in one process, a
+push loop measured 10 ns against the old kernel's 5 (V8's type feedback
+for the handle's fields, shared between loops); run alone, 5.9.
+
+**What would remove the handle per write** is §VA9.2's C, the compiler
+proving the older handle dead and writing with no record, which D903 makes
+safe to attempt; registered.
+
+**What the gates found.** Beside each other, 12 of the 15 a non-syntax change
+needs passed (fmt-fuzz did not run); core-golden and fmt failed only for the
+new case's missing goldens, and scaling on two series:
+
+- `canary/nursery-record` did not build: `bench/sweep/canaries/d592.patch`
+  takes D592 back out of `geng.c`, and its last hunk's context had run on
+  `patch`'s fuzz since D733 took `N.candidates.count = 0;` out of
+  `minor_scan`; the epoch's line beside it was one line more than fuzz
+  allows. The hunk is written again over `geng.c` as it is, three lines
+  of context each side, and applies with no fuzz; both canaries pass.
+- `source/comments` `KIND=nested` on `fmt-native` flagged at 23.65 and 6.97
+  against 6. The formatter on deeply nested comments pins a deep stack of
+  older builders, each of which now keeps the handles after it alive: at
+  16,000 it pinned 1.17 MB where it pinned 0.91, promoted 26.6 MB where
+  21.1, and ran 7 of Boehm's collections where 5, for 2.12 billion
+  instructions against 1.42 with the runtime before. At 64,000 both run 7,
+  and D903's takes 6.00 billion to the old 6.27: it is where a collection
+  falls, not a steeper growth, and the series' first step, ×19–24 on
+  both runtimes, is what keeps it on the bound. Like `member-scan`'s
+  (D730) its sizes now start at 4,000, where it passes at 6.95 and 2.88.
+
+`core`'s suite has five tests more, 915 on node, the BEAM and natively,
+the four reads of §VA9.2 and a fuzz of every version of a chain of sets
+read newest first against `Array.set`'s. `core.Array.Builder`'s and
+`core.Array.Transient`'s digests move for their documentation, which says
+what an older builder costs, and the wire report counts the new case's
+module.

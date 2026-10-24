@@ -139,8 +139,9 @@ SUITES = [
     # endsWith at their edges, and inspect of nested constructors (m3-cost.md).
     # 908 since: D753's Array.Builder set, get and length. 910 since
     # 2026-10-19: core 7.6.1's chompUntil and chompUntilEndOr after a token,
-    # core#175 (scripts/upstream-seen.tsv, 3fe20b3).
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 910, "failed": 0})], beam=True, native=True),
+    # core#175 (scripts/upstream-seen.tsv, 3fe20b3). 915 since 2026-10-24:
+    # D903's older builders, which read what they held (m4-visiterm.md §VA10).
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 915, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",

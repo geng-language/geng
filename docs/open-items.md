@@ -9166,7 +9166,10 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `Array.Builder`s halves most of them. The survey proposes that G4 is
       the builder, made sound (the next item) and given a write of a run, a
       fill and a block move. Awaits Gilbert.*
-- [ ] **A builder read after another was made from it sees the newer
+      **D904, 2026-10-24 (§VA9.4): G4 is `Array.Builder`**, given a write of
+      a run, a fill and a block move, each one call and one handle. To be
+      built.
+- [x] **A builder read after another was made from it sees the newer
       write** (`m4-visiterm.md` §VA9.2). Natively and on node, `tr_set`
       writes in place and answers a new handle over the same buffer; the old
       handle is marked so that a later write copies, but a read through it,
@@ -9178,17 +9181,35 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       use stays correct; for a read it does not. Options A–D in §VA9.2,
       leaning A (the old handle becomes the write's undo record). Awaits
       Gilbert.
+      *Built 2026-10-24, D903 (§VA10): a transient is a persistent array,
+      natively and on node; an older handle holds the record of what the
+      write through it replaced, a buffer is passed on at most as many
+      times as it has room for items, and natively an owner a minor
+      collection has seen copies. `accept/builder-stale` passes on the 11
+      fork targets. It costs: natively 3.8 → 5.0 ns a `Builder.set` into a
+      row, the builder probe 15–25% slower (`ls` 264 → 330 ms), on node
+      3.2 → 5.4 ns a row `set`.*
+- [ ] **A builder's write allocates a handle, and D903 a larger one**
+      (§VA10): 48 bytes natively, 32 before; half of the builder probe's
+      `ls` is the handles. D904's run, fill and block move make a run one
+      handle. What would make a write cost a store is §VA9.2's C, the
+      compiler proving the older handle dead and writing with no record;
+      D903 is what makes that safe to attempt. After D904 and D907's
+      measurement.
 - [ ] **`Array.repeat`, `initialize` and `flatten` push an element at a
       time** (§VA9.1): 3–6 ns an element natively through `tr_push`, where
       `prepend` is one `memcpy`. A fill and a block copy would do.
+      *D905, 2026-10-24 (§VA9.4): to be built with D904.*
 - [ ] **No encoder from code points to UTF-8 `Bytes` in one call**
       (§VA9.1): visiterm's joined pages (D901) cost 2.5 µs a line through
       `String.fromArray` and 5 through `Bytes.Encode`, where a page of raw
       cells costs 0.7.
+      *D905, 2026-10-24 (§VA9.4): `core` gains one, with D904.*
 - [ ] **`Unicode.Grapheme` is not exposed** (§VA9.1): the streaming UAX #29
       state machine a terminal needs is in `core`, behind the `String`
       functions over whole strings. visiterm would otherwise carry a second
       copy and its tables.
+      *D906, 2026-10-24 (§VA9.4): `core` exposes it. To be built.*
 - [x] **visiterm's core has no throughput budget** (phase 0 item 7).
       *Measured 2026-10-24 (`m4-visiterm.md` §VA8; visiterm `geng-plan.md`
       §1.2, `probes/throughput/`): Alacritty, Ghostty, xterm and st in a
@@ -9201,6 +9222,8 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       scrollback, keeping visiterm's own 100,000 lines a pane** (`ls` 195 ms,
       `cup` 85 ms, the rest in `geng-plan.md` §1.3). Phase 1's exit holds the
       core to it.
+      *D907, 2026-10-24 (§VA9.4): it stays the bar until D903–D905 are built
+      and the builder probe is measured again.*
 - [x] **A cell write into a grid of immutable rows is 2.6× over D902**
       (§VA8): §1's grid probe takes 113 ns a cell after each CUP, against
       42 for Alacritty's core; as written it allocates the cell's run and

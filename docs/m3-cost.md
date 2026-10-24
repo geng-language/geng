@@ -478,6 +478,13 @@ times the runtime, which only `arr_append` changed.
 
 ## CO11 · D753 built, 2026-10-16
 
+*Amended by D903 (`m4-visiterm.md` §VA9.2, §VA10), 2026-10-24: `set` wrote
+in place into a buffer older handles still read, so a read through one, or
+an array `toArray` had handed out, saw the newer write; the eleven tests
+checked a `fromArray`'s array and the loops' costs, not a stale read. A
+transient is now a persistent array, and a loop of builder sets is still
+linear.*
+
 `Array.Builder` exposes `set`, `get` and `length`, over `Array.Transient`'s
 `tr_set`, `tr_get` and `tr_length`, whose precondition is an index in range:
 an index is taken as `Array.set` and `Array.get` take one, a negative one

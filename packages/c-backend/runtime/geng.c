@@ -273,6 +273,7 @@ char *geng_nursery_next;
 char *geng_nursery_limit;
 uintptr_t geng_nursery_base;
 uintptr_t geng_nursery_span;
+uint16_t geng_nursery_epoch;
 #ifdef GENG_GC_STRESS
 unsigned long geng_stress_countdown = (GENG_GC_STRESS) / 4;
 static unsigned long stress_events;
@@ -1098,6 +1099,7 @@ extern void *__stop_geng_cafs[] __attribute__((weak));
 static __attribute__((noinline)) void minor_scan(void) {
     close_chunk();
     N.minors++;
+    geng_nursery_epoch++;
     N.old_since_minor = 0;
     N.scanned_roots = 0;
     N.pinned.count = 0;
