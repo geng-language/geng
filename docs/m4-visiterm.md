@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7).** visiterm is D797's difficult native
+Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0.** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -31,7 +31,8 @@ the program what it has through a post, and `geng_thread_start` makes a
 row's thread with every signal blocked), **D898** (a promotion zeroes what
 its object never wrote), **D899** (`GENG_GC_PAUSES` writes every
 collection), **D900** (a self-contained string or bytes is atomic at every
-size), **D901** (visiterm keeps cold scrollback as joined pages).
+size), **D901** (visiterm keeps cold scrollback as joined pages), **D902**
+(visiterm's core is at least as fast as Alacritty's, headless).
 
 ---
 
@@ -976,3 +977,44 @@ and at eight panes with both, 3.0 ms at a heap of 84 MB.
   `GENG_ATOMIC_BYTES` would say which objects the text was keeping.
 - `accept/gc-leftover-words` holds on every target, its native peak
   105–113 MB as with D898 alone.
+
+## VA8 · The core's throughput budget (phase 0 item 7, D902)
+
+visiterm's phase 0 ends with a budget for its core, set from the reference
+terminals on the same inputs. The measurements are visiterm's
+(`geng-plan.md` §1.2, `probes/throughput/`, 2026-10-24) and are not repeated
+here beyond what Geng needs from them.
+
+**D902: headless, visiterm's core takes each input at least as fast as
+Alacritty's core does with its default 10,000 lines of scrollback, while
+keeping visiterm's own 100,000 lines a pane** (`geng-plan.md` §1.3, with the
+table of thirteen inputs). Alacritty is the fastest of four terminals in a
+window, on every input; its core takes §1's `ls` workload, 24.3 MB, in
+195 ms, against a floor of about 170 ms that a shell's pty sets by itself
+(the line discipline's newline handling, in the writer's `write`), so a
+slower core would be what the user waits for. Ghostty's core is faster on
+most inputs (84 ms on `ls`) and is kept as the reference, not the bar. It is
+visiterm's decision, recorded here because phase 1's exit holds Geng code to
+it.
+
+**What it says about Geng today.** §1's grid probe, a row an immutable
+`Array Int` in an `Array` of rows, built again on `ac0225e5`:
+
+| | probe | budget |
+|---|---:|---:|
+| `ls`, 24.3 MB | 149–156 ms | 195 ms |
+| `cup`, 2,000,000 cells, each after a CUP | 222–230 ms | 85 ms |
+
+`ls` is under, though the probe does a fraction of a core's work. **`cup` is
+2.6× over**, 113 ns a cell where Alacritty's and Ghostty's cores take 42 and
+34. As the probe is written, writing one cell allocates its run
+(`Array.initialize`), copies its 160-cell row (`Array.setMany`) and copies
+the 50-row array (`Array.set`), about 210 words, where the reference cores
+write the cell in place. How much of the 113 ns the copies are, and whether
+a pass could already take them away (§IP10's transient is for a value
+threaded through a loop, not one held inside another), was not measured.
+Whether the real core's cell write is over too is phase 1's measurement; if
+it is, the choices are an in-place update the compiler proves safe for a row
+held in its grid (`m3-inplace.md`'s question, one level deeper), or G4's
+mutable buffer. Registered; not surveyed.
+

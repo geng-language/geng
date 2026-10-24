@@ -9012,7 +9012,7 @@ every milestone piece starts (a survey that is meant to find things):
       stacks for `geng_thread_start`'s threads, or the case starting fewer
       at once, would leave it room (§VA6, D897).
 
-#### The native application: visiterm (D797, D888–D892, `m4-visiterm.md`)
+#### The native application: visiterm (D797, D888–D902, `m4-visiterm.md`)
 
 **D888, 2026-10-23 (Gilbert): D797's difficult native application is
 visiterm,** a terminal emulator Gilbert will use every day, Linux first.
@@ -9158,6 +9158,24 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       takes and answers `Bytes` without a copy it need not make.
 - [ ] **A mutable byte buffer for programs** (G4): only if visiterm's real
       core, measured, is too slow on immutable rows. Not before.
+- [x] **visiterm's core has no throughput budget** (phase 0 item 7).
+      *Measured 2026-10-24 (`m4-visiterm.md` §VA8; visiterm `geng-plan.md`
+      §1.2, `probes/throughput/`): Alacritty, Ghostty, xterm and st in a
+      window, Ghostty's and Alacritty's cores headless, on §1's two
+      workloads, a colour `git log -p` and vtebench's ten. Alacritty is the
+      fastest in a window on every input; a shell's pty is a floor by itself
+      (`ls`, 24.3 MB: 170 ms with no terminal, 52 raw).*
+      **D902, 2026-10-24: headless, visiterm's core takes each input at
+      least as fast as Alacritty's core with its default 10,000 lines of
+      scrollback, keeping visiterm's own 100,000 lines a pane** (`ls` 195 ms,
+      `cup` 85 ms, the rest in `geng-plan.md` §1.3). Phase 1's exit holds the
+      core to it.
+- [ ] **A cell write into a grid of immutable rows is 2.6× over D902**
+      (§VA8): §1's grid probe takes 113 ns a cell after each CUP, against
+      42 for Alacritty's core; as written it allocates the cell's run and
+      copies its row and the row array. Not yet the real core's number:
+      phase 1 measures that first. If it is over too, an in-place update of a
+      row held in its grid, proved safe by the compiler, or G4's buffer.
 
 ### M7 — before the public release (D439)
 
