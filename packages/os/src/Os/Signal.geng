@@ -1,0 +1,163 @@
+module Os.Signal exposing
+    ( Listener
+    , Permission
+    , Signal(..)
+    , initialize
+    , listen
+    , stop
+    )
+
+{-| Signals another program sends this one, delivered into a `Source` as any
+other event is (geng-lang `m4-visiterm.md` §VA5).
+
+A signal a program does not listen for does what it always does: `Terminate`,
+`Hangup`, `Interrupt` and the others end the program at once, and no
+`Task.finally` runs. While a program listens for one, it no longer ends the
+program; it arrives in the source instead, and the program decides what to do,
+such as closing what it holds and then returning from `main`.
+
+    Os.Signal.initialize
+        |> Task.andThen
+            (\permission ->
+                Os.Signal.listen permission [ Os.Signal.Terminate, Os.Signal.Hangup ] events Stopping
+            )
+
+A signal the program was started with ignored, as `nohup` ignores `Hangup`
+and a shell ignores `Interrupt` for a job it runs in the background, stays
+ignored: listening for it delivers nothing.
+
+Signals another program sends are counted by kind and not by sending, so
+two `Terminate`s sent close together may arrive as one.
+
+Another program started from this one starts with every signal as it would
+from a shell, whatever this one listens for.
+
+@docs Permission, initialize, Signal, Listener, listen, stop
+
+-}
+
+import Bitwise
+import Extern
+import Os.Error exposing (Error)
+import Os.Internal.Row as Row
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| The right to take signals from the program. A signal belongs to the whole
+program, so a package may not take one it has not been handed the right to.
+-}
+type Permission
+    = Permission
+
+
+{-| The `Permission`. Only the application may call this, not a package it
+depends on (D258).
+-}
+@capability
+initialize : Task x Permission
+initialize =
+    Task.succeed Permission
+
+
+{-| The signals a program can listen for, by their POSIX names: `SIGHUP`,
+`SIGINT`, `SIGQUIT`, `SIGTERM`, `SIGUSR1` and `SIGUSR2`.
+
+`SIGKILL` and `SIGSTOP` cannot be listened for, on any system. `SIGCHLD` is
+not here, since `Os.Process.waitForExit` waits for a child without it, and
+`SIGPIPE` is not, since `Os.File` answers a closed pipe with an error.
+-}
+type Signal
+    = Hangup
+    | Interrupt
+    | Quit
+    | Terminate
+    | User1
+    | User2
+
+
+{-| Listening for some signals, until [`stop`](#stop).
+-}
+type Listener
+    = Listener Extern.Handle
+
+
+{-| Deliver each of these signals into the source, made into a message, until
+the listener is stopped or the source is closed. Several listeners may listen
+for the same signal, and each is handed it.
+
+It fails when the system will not open the descriptor signals are read
+from, as when the program has as many files open as it may; nothing is then
+listened for.
+
+It costs a few system calls, and while anything listens the scheduler waits
+on one more descriptor.
+-}
+listen : Permission -> Array Signal -> Source msg -> (Signal -> msg) -> Task Error Listener
+listen _ signals events toMsg =
+    listenWith (Array.foldl (\signal set -> Bitwise.or set (Bitwise.shiftLeftBy (number signal) 1)) 0 signals) events (\n -> toMsg (fromNumber n))
+        |> Row.attempt "listen for signals" Nothing
+        |> Task.map Listener
+
+
+{-| Stop a listener. A signal no other listener listens for does what it did
+before the program listened for it, from when this answers. One that arrived
+before and was not yet delivered is dropped. Stopping a listener twice is not
+an error.
+-}
+stop : Listener -> Task x {}
+stop (Listener handle) =
+    stopWith handle
+
+
+number : Signal -> Int
+number signal =
+    when signal is
+        Hangup ->
+            1
+
+        Interrupt ->
+            2
+
+        Quit ->
+            3
+
+        Terminate ->
+            15
+
+        User1 ->
+            10
+
+        User2 ->
+            12
+
+
+{-| The C row emits only the numbers `number` gives, Linux's. -}
+fromNumber : Int -> Signal
+fromNumber n =
+    when n is
+        1 ->
+            Hangup
+
+        2 ->
+            Interrupt
+
+        3 ->
+            Quit
+
+        10 ->
+            User1
+
+        12 ->
+            User2
+
+        _ ->
+            Terminate
+
+
+@extern(c, "geng_os_signal_listen")
+listenWith : Int -> Source msg -> (Int -> msg) -> Task Int Extern.Handle
+
+
+@extern(c, "geng_os_signal_stop")
+stopWith : Extern.Handle -> Task x {}

@@ -1436,10 +1436,14 @@ typedef struct {
     int argc;
     char **argv;
     int status;
+    sigset_t mask;
 } geng_program;
 
 static void *program_thread(void *arg) {
     geng_program *p = arg;
+    /* The mask the process started with, which `geng_main`'s thread gave up
+     * so that a signal is the program's thread's alone (D895). */
+    pthread_sigmask(SIG_SETMASK, &p->mask, NULL);
     pthread_attr_t attr;
     void *low;
     size_t size;
@@ -1479,7 +1483,22 @@ int geng_main(int argc, char **argv, int (*entry)(int argc, char **argv)) {
     GC_INIT();
     for (size_t n = 1; n < GENG_DISPLACEMENTS; n++) GC_register_displacement(n);
     nursery_start();
-    geng_program program = {entry, argc, argv, 0};
+    geng_program program = {.entry = entry, .argc = argc, .argv = argv};
+    /* D895 (m4-visiterm.md §VA5): this thread only waits for the program's,
+     * so it blocks every signal a process is sent, and the kernel hands each
+     * to the program's thread, which starts with the mask the process had
+     * and decides alone. A signal the program reads from a signalfd is then
+     * blocked everywhere, as signalfd needs. Left unblocked here: the faults,
+     * which a thread raises in itself, and Boehm's signals for stopping this
+     * thread during a collection. Blocked before the program's thread is
+     * made, so that no signal finds this thread unblocked after the program
+     * has blocked it. */
+    sigset_t quiet;
+    sigfillset(&quiet);
+    int own[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGTRAP, SIGSYS, SIGABRT,
+                 GC_get_suspend_signal(), GC_get_thr_restart_signal()};
+    for (size_t n = 0; n < sizeof own / sizeof *own; n++) sigdelset(&quiet, own[n]);
+    pthread_sigmask(SIG_BLOCK, &quiet, &program.mask);
     pthread_attr_t attr;
     pthread_attr_init(&attr);
     pthread_attr_setstacksize(&attr, GENG_STACK);

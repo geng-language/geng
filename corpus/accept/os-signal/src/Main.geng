@@ -1,0 +1,129 @@
+module Main exposing (main)
+
+{-| `Os.Signal` (`m4-visiterm.md` §VA5, D895, D896).
+
+The signals are sent by a child shell, `kill -USR1 $PPID`, whose parent is
+this program. A run waits for its child to end, and the kernel has queued the
+signal by then, so the next `Source.next` finds it.
+
+Then what the signals are blocked on: a child started while the program
+listens blocks none, and the program's two threads, `geng_main`'s and the
+program's, both block `SIGUSR1` while it is listened for and only
+`geng_main`'s after. Last, `SIGUSR1` with nothing listening ends the program
+by its default, so the case's status is the signal's, and nothing after it is
+written.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Os.Error
+import Os.Process as Process
+import Os.Signal as Signal exposing (Signal(..))
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+name : Signal -> String
+name signal =
+    when signal is
+        Hangup ->
+            "Hangup"
+
+        Interrupt ->
+            "Interrupt"
+
+        Quit ->
+            "Quit"
+
+        Terminate ->
+            "Terminate"
+
+        User1 ->
+            "User1"
+
+        User2 ->
+            "User2"
+
+
+text : Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault "<not UTF-8>" |> String.trim
+
+
+shell : Process.Permission -> String -> Task Never String
+shell permission script =
+    Process.run permission "sh" [ "-c", script ] Process.defaultRunOptions
+        |> Task.map (\ok -> text ok.stdout)
+        |> Task.onError (\_ -> Task.succeed "the shell failed")
+
+
+next : Source Signal -> Task Never String
+next source =
+    Source.next source
+        |> Task.map (\got -> got |> Maybe.map name |> Maybe.withDefault "closed")
+
+
+line : String -> Task Never {}
+line s =
+    Console.write (s ++ "\n")
+
+
+{-| How many of the program's threads block `SIGUSR1`, bit 9 of each
+thread's `SigBlk`. -}
+blockingUsr1 : String
+blockingUsr1 =
+    "n=0; b=0; for t in /proc/$PPID/task/*; do m=$(awk '/^SigBlk/ {print $2}' $t/status); n=$((n + 1)); b=$((b + (0x$m >> 9 & 1))); done; echo \"$b of $n\""
+
+
+main : Task Never {}
+main =
+    Task.map2 (\p s -> { process = p, signal = s }) Process.initialize Signal.initialize
+        |> Task.andThen
+            (\permits ->
+                Task.map3 (\a b c -> { a = a, b = b, c = c }) Source.new Source.new Source.new
+                    |> Task.andThen (\sources -> rows permits sources)
+            )
+        |> Task.onError (\e -> line ("failed: " ++ Os.Error.toString e))
+
+
+rows : { process : Process.Permission, signal : Signal.Permission } -> { a : Source Signal, b : Source Signal, c : Source Signal } -> Task Os.Error.Error {}
+rows permits sources =
+    let
+        sh =
+            shell permits.process
+    in
+    Signal.listen permits.signal [ User1, Terminate, User2 ] sources.a identity
+        |> Task.andThen
+            (\first ->
+                Signal.listen permits.signal [ User2 ] sources.b identity
+                    |> Task.andThen
+                        (\second ->
+                            Signal.listen permits.signal [ User2 ] sources.c identity
+                                |> Task.andThen
+                                    (\_ ->
+                                        [ sh "kill -USR1 $PPID" |> Task.andThen (\_ -> next sources.a) |> Task.andThen (\got -> line ("SIGUSR1 sent: " ++ got))
+                                        , sh "kill -TERM $PPID" |> Task.andThen (\_ -> next sources.a) |> Task.andThen (\got -> line ("SIGTERM sent: " ++ got))
+                                        , sh "kill -USR2 $PPID"
+                                            |> Task.andThen (\_ -> Task.map2 (\x y -> x ++ ", " ++ y) (next sources.a) (next sources.b))
+                                            |> Task.andThen (\got -> line ("SIGUSR2 to two listeners: " ++ got))
+                                        , sh "awk '/^SigBlk/ {print $2}' /proc/self/status" |> Task.andThen (\got -> line ("a child started while listening blocks: " ++ got))
+                                        , Source.close sources.c
+                                            |> Task.andThen (\_ -> sh "kill -USR2 $PPID")
+                                            |> Task.andThen (\_ -> next sources.b)
+                                            |> Task.andThen (\got -> line ("SIGUSR2 after one source closed: " ++ got))
+                                        , sh blockingUsr1 |> Task.andThen (\got -> line ("threads blocking SIGUSR1 while listening: " ++ got))
+                                        , Signal.stop second
+                                            |> Task.andThen (\_ -> Signal.stop first)
+                                            |> Task.andThen (\_ -> Signal.stop first)
+                                            |> Task.andThen (\_ -> sh blockingUsr1)
+                                            |> Task.andThen (\got -> line ("threads blocking SIGUSR1 after stop: " ++ got))
+                                        , line "SIGUSR1 sent after stop ends the program"
+                                            |> Task.andThen (\_ -> sh "kill -USR1 $PPID")
+                                            |> Task.andThen (\_ -> line "the program went on")
+                                        ]
+                                            |> Task.sequence
+                                            |> Task.map (\_ -> {})
+                                            |> Task.mapError never
+                                    )
+                        )
+            )

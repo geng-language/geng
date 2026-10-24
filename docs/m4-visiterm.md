@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2, §VA3 and §VA4 built 2026-10-23.** visiterm is D797's difficult native
+Status: **§VA2 to §VA5 built 2026-10-23.** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -24,7 +24,9 @@ refinement types), **D888** (it is visiterm; its documents stay with it, its
 Geng work is tracked here), **D889** (native executables run on RHEL8: glibc
 2.28, kernel 4.18), **D890** (a package names the C libraries it links through
 `pkg-config`), **D893** (a `c` row is checked against how the program calls
-it), **D894** (`Time.monotonic` is a `Duration` of whole milliseconds).
+it), **D894** (`Time.monotonic` is a `Duration` of whole milliseconds), **D895**
+(`geng_main`'s thread blocks every signal a process is sent), **D896**
+(`Os.Signal` delivers signals into a `Source`).
 
 ---
 
@@ -336,3 +338,118 @@ a measurement ever needs one; none does yet.
   pass with all of them recorded; `beam` failed on the same four timing rows
   as §VA3.3's run and passes beside those two, its `geng_core_ext_rules`
   16 of 16. fmt-fuzz was not run, the syntax being unchanged.
+
+## VA5 · Signals are events (D895, D896)
+
+### VA5.1 · What was measured first
+
+visiterm must close its shells in order on `SIGTERM` and `SIGHUP` (G2), and a
+native program could not take a signal at all: the runtime handled `SIGSEGV`
+and `SIGBUS` for the stack's guard, and every other signal ended the program
+with no release handler run. The plan's proposal was a row that blocks the
+signal and reads it from a `signalfd` in the scheduler's `poll`.
+
+`~/prj/visiterm/probes/geng/signal` is that row and nothing else:
+`blockHere` blocks `SIGTERM` on the calling thread, `waitFor` opens a
+`signalfd` for it and waits in `poll` through `geng_io_wait`, and `run.sh`
+starts the program 20 times and sends each `SIGTERM` once it has printed its
+pid.
+
+| build | 20 runs |
+|---|---|
+| the row as proposed | 20 killed, status 143 |
+| `SIGTERM` also blocked on the process's first thread, by a constructor | 20 read the signal from the `signalfd`, status 0 |
+
+A native program runs on two threads (D489): `geng_main`'s, which waits in
+`GC_pthread_join`, and the program's, with its 1 GiB stack, which every row
+runs on. A `signalfd` reads only a signal that is pending, and a signal
+pending on the process stays pending only while every thread blocks it:
+with the program's thread blocking `SIGTERM`, the kernel hands it to
+`geng_main`'s thread, which does not, and its default ends the process. So
+the proposal could not work from a package alone.
+
+### VA5.2 · What changed
+
+**D895: `geng_main`'s thread blocks every signal a process is sent before it
+makes the program's thread, and the program's thread starts by setting the
+mask the process started with.** The program's thread is then the only one
+the kernel can hand a signal to, so what a signal does is decided there
+alone: a signal the program does not block does its default, as before, and
+one it blocks stays pending for a `signalfd`. Left unblocked on
+`geng_main`'s thread are the faults a thread raises in itself (`SIGSEGV`,
+`SIGBUS`, `SIGFPE`, `SIGILL`, `SIGTRAP`, `SIGSYS`, `SIGABRT`) and Boehm's
+signals for stopping the thread during a collection
+(`GC_get_suspend_signal`, `GC_get_thr_restart_signal`). Blocking before the
+program's thread exists, rather than after, leaves no moment in which the
+program has blocked a signal and `geng_main`'s thread has not. A library
+(`runtime = "host"`) has no `geng_main`: its host owns the signals.
+
+**D896: `Os.Signal`, in `os`, delivers the signals a program listens for into
+a `Source`, as `Time.every` delivers ticks.**
+
+```gren
+type Signal = Hangup | Interrupt | Quit | Terminate | User1 | User2
+
+initialize : Task x Permission          -- @capability
+listen : Permission -> Array Signal -> Source msg -> (Signal -> msg) -> Task Error Listener
+stop : Listener -> Task x {}
+```
+
+- **A capability.** A signal is the whole program's, so taking one needs a
+  `Permission` only the application can make (D258), as `Os.Process`'s.
+- **One `signalfd`.** The listeners are a list in C; the signals any of them
+  listens for are blocked on the program's thread and read from one
+  `signalfd`, which the scheduler's `poll` waits on while anything listens.
+  Each signal read goes to every listener for it. Listening is not a quiet
+  wait (D774): a program whose `main` waits only for a signal is waiting,
+  not stalled.
+- **Giving a signal back.** When a listener stops, or its source is closed,
+  a signal nobody listens for any more is unblocked again, after what is
+  pending on the `signalfd` has been read and delivered to the listeners
+  left. One for the stopped listener alone is dropped rather than ending the
+  program after the fact.
+- **Failing.** `listen` fails with `Os.Error` when the `signalfd` cannot be
+  opened (`EMFILE`, `ENFILE`, `ENOMEM`), with nothing blocked.
+- **Six signals.** `SIGKILL` and `SIGSTOP` cannot be caught; `SIGCHLD` is not
+  needed, since `Os.Process` waits on pidfds; `SIGPIPE` is answered as
+  `EPIPE` already (D527). `SIGWINCH` is what a terminal sends, not what it
+  receives.
+- **What it does not change.** A signal the program was started with ignored
+  stays ignored, as `nohup` means and as a shell ignores `SIGINT` for a
+  background job: the probe's `SIGINT` from a shell's `&` job was never
+  delivered, `SigIgn` 0x6. A child starts with an empty mask, which
+  `Os.Process` already gave it (D531); visiterm's PTY spawn, which is its
+  own C, must do the same.
+
+### VA5.3 · What it was checked against
+
+- The probe, with D895 and without its constructor: 20 of 20 read
+  `SIGTERM`; `SIGUSR1`, which it does not block, still ends it with 138.
+  `/proc`'s masks: `geng_main`'s thread `fffffffe1f7bfa07`, everything but
+  the faults and Boehm's two; the program's `0x4000`, `SIGTERM` alone.
+- `corpus/accept/os-signal`, on `geng-c` and `geng-c-gc`: a child shell
+  sends `SIGUSR1`, `SIGTERM` and `SIGUSR2` to the program, and each arrives
+  in the source, `SIGUSR2` to both of two listeners; a child started while
+  listening blocks nothing; with one of `SIGUSR2`'s sources closed the other
+  still gets it; both threads block `SIGUSR1` while it is listened for and
+  one of two after `stop` (stopped twice, which is not an error); and
+  `SIGUSR1` sent after that ends the program by its default, the case's
+  status. Ten runs of ten pass. UBSan found `1 << 31` in the first version
+  of the row's set arithmetic, which is unsigned since.
+- The fifteen gates beside each other: fourteen pass, `run` with 3,708
+  case-runs and its 55 recorded diverges, `native`, `embed` and `suites` on
+  the new `geng_main`; no output moved. `beam` failed on §VA3.3's four timing
+  rows again and passes alone. fmt-fuzz was not run, the syntax being
+  unchanged.
+
+### VA5.4 · What it does not do
+
+- **A thread a C row makes.** It starts with the program's thread's mask,
+  which blocks only what the program listened for when the thread was made.
+  A signal listened for later can be handed to it, and its default ends the
+  program, as §VA5.1's was by `geng_main`'s thread. A row's thread must
+  block every signal; G5's helper for answering from another thread will
+  make its threads so. Whether any library visiterm links makes threads of
+  its own is not yet looked at, and is visiterm's to check.
+- **`node` and `beam`.** `os` is native's; the register holds the same
+  module for the other two.

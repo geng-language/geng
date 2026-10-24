@@ -124,7 +124,11 @@ it then does not run out of memory. A library silences them.
 
 **Signals.** The runtime handles `SIGSEGV` and `SIGBUS`, for the stack's guard,
 and nothing else: `SIGINT` and `SIGTERM` end the program at once, and its
-`Task.bracket` release handlers do not run.
+`Task.bracket` release handlers do not run, unless the program listens for
+them with `Os.Signal.listen`, which delivers them into a `Source` instead
+([`m4-visiterm.md` §VA5]). A C row that blocks a signal itself with
+`pthread_sigmask` blocks it for the whole program, since the runtime's other
+thread blocks every signal (D895).
 
 ## Memory
 
@@ -326,6 +330,7 @@ computed once for each natively, since the program is copied per type, so a
 [`m3-closeout.md` §CL13]: ../m3-closeout.md
 [`m3-closeout.md` §CL18]: ../m3-closeout.md
 [`m3-remset.md` §RS13]: ../m3-remset.md
+[`m4-visiterm.md` §VA5]: ../m4-visiterm.md
 [`m3-memory.md` §MM12]: ../m3-memory.md
 [`warts.md` §9.4]: ../warts.md
 [Keeping Geng programs linear]: performance.md

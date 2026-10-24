@@ -7781,7 +7781,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       (`m4-visiterm.md` §VA3.3), all four rows at once, each getting a
       neighbouring row's answer (one wanted `{ok,42}` and got `{ok,done}`,
       the next the reverse); alone all hold. A fifth, the same four,
-      beside the gates of D894 (§VA4.3).
+      beside the gates of D894 (§VA4.3), and a sixth beside D895's
+      (§VA5.3): on every full run of the gates since D893, so no longer
+      rare.
 - [ ] **A line past 65,535 columns does not parse** (`m3-sweep.md` §SW45.3,
       2026-10-16): `Parse.Primitives` keeps rows and columns as `Word16`, as
       stock does, so `type-depth` at 8,192, whose annotation is one line of
@@ -9044,11 +9046,20 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       prototypes (`geng_bytes *`, `geng_array *`) would catch it, at the cost
       of every row's signature: 72 of the tree's pointer parameters are
       written `void *`. Not surveyed further.
-- [ ] **Signals end a native program with no release handler run** (G2,
+- [x] **Signals end a native program with no release handler run** (G2,
       `user/native.md`). A terminal must close its shells in order on
       `SIGTERM` and `SIGHUP`. Proposed: rows that block a signal, read it
       from a `signalfd` in the scheduler's `poll` and emit it into a
       `Source`.
+      *Built 2026-10-23, D895 and D896 (`m4-visiterm.md` §VA5): the rows
+      alone could not work, since `geng_main`'s thread took the signal the
+      program's thread blocked (20 runs of 20 killed); `geng_main`'s thread
+      now blocks every signal, and `Os.Signal.listen` delivers into a
+      `Source`.*
+- [ ] **`node` and `beam` have no `Os.Signal`** (`m4-visiterm.md` §VA5):
+      node has `process.on('SIGTERM')` and OTP has `os:set_signal/2` for a
+      few signals, so the same module could be written for both. Not wanted
+      by anything yet.
 - [ ] **A C thread cannot complete a `Task`** (G5). It can wake the loop
       only through an fd the loop polls, so each package would write its
       own eventfd and queue. Proposed: one runtime call, backed by one
