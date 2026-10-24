@@ -7764,7 +7764,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       (`m3-closeout.md` §CL29), `reject/escape-surrogate` on `geng-hs`
       without its closing `Detected problems in 1 module.`, which passes
       alone.
-- [ ] **Two BEAM runtime rules fail under load** (`m3-sweep.md` §SW45.3,
+- [x] **Two BEAM runtime rules fail under load** (`m3-sweep.md` §SW45.3,
       2026-10-16): beside the other eleven gates, `geng_rt_rules`' "sys
       during a declared sleep is answered, and the sleep still ends" got
       `{'EXIT',{normal,{sys,get_state,…}}}` and "a parent's shutdown: the
@@ -7783,7 +7783,21 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       the next the reverse); alone all hold. A fifth, the same four,
       beside the gates of D894 (§VA4.3), and a sixth beside D895's
       (§VA5.3): on every full run of the gates since D893, so no longer
-      rare.
+      rare
+      **Closed** (`m2-beam-toptier.md` §TT48, 2026-10-23): one late row and
+      three that read its answer. The rows share a mailbox, and "sys during
+      a sleep made in place", with a 200 ms nap, left its tree's report there
+      when it ran late; each `{reported, _}` reader after it took the one
+      before's. A row's leftovers are now dropped when it is done, and the
+      two naps are 1 s. All 111 held beside the gates.
+- [ ] **`accept/os-signal` reads SIGUSR1 still blocked after `stop` under
+      load** (`m2-beam-toptier.md` §TT48.3, 2026-10-23): beside the gates,
+      `optimize` on `geng-c` printed `threads blocking SIGUSR1 after stop: 2
+      of 2` where 1 of 2 is recorded; alone it holds eight runs of eight. The
+      line reads each thread's `SigBlk` from `/proc` right after
+      `Signal.stop`, so either the unblock (D896, `m4-visiterm.md` §VA5.2)
+      lands after `stop` answers, or the read beats it. Seen once. Not looked
+      into.
 - [ ] **A line past 65,535 columns does not parse** (`m3-sweep.md` §SW45.3,
       2026-10-16): `Parse.Primitives` keeps rows and columns as `Word16`, as
       stock does, so `type-depth` at 8,192, whose annotation is one line of

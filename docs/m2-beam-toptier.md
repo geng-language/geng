@@ -4752,3 +4752,63 @@ compares against those same link goldens, and held once they were updated,
 with the prim table at 171 names, each at its code; and `fmt` wanted
 `Geng.Core.Prim` formatted. `wire`'s reports moved with the Core. `fmt-fuzz`
 left out, since no syntax moved.
+
+## TT48 · `geng_rt_rules`' four timing rows were one late row — 2026-10-23
+
+### TT48.1 · What was measured
+
+The register's "Two BEAM runtime rules fail under load" had become four rows
+failing on every full run of the gates since D893 (`m4-visiterm.md` §VA3.3,
+§VA4.3, §VA5.3), each getting a neighbouring row's answer, and all 111 holding
+when `beam.py` ran alone. Three runs of the rules under 48 busy loops on
+sixteen cores held all 111, so CPU alone does not make it; the gates also bring
+memory, disk and a dozen VMs at once.
+
+It is one row that runs late and three that read its answer. The rows run in
+one process and share its mailbox. "sys during a sleep made in place" gives its
+tree a 200 ms nap, sleeps 20 ms itself, and asks the tree for its state. When
+the VM stalls past the 180 ms between them, the tree has finished: the row
+fails, and the tree's `{reported, {ok, done}}` is still in the mailbox. The
+next row that reads `{reported, _}` ("sys during a direct function's call",
+wanting `{ok, 42}`) takes it and leaves its own; "sys during a declared sleep"
+takes that `{ok, 42}` and leaves its `{ok, done}`; "a parent's shutdown", which
+wants no report at all, takes the last one. A copy of the rules with that one
+20 ms wait made 250 ms gives exactly those four failures, with exactly the
+answers the gates' logs record:
+
+| row | wanted | got |
+|---|---|---|
+| sys during a sleep made in place | `{1,{reported,{ok,done}}}` | `{'EXIT',{noproc,{sys,get_state,…}}}` |
+| sys during a direct function's call | `{1,{reported,{ok,42}}}` | `{1,{reported,{ok,done}}}` |
+| sys during a declared sleep | `{1,{reported,{ok,done}}}` | `{1,{reported,{ok,42}}}` |
+| a parent's shutdown | `{shutdown,[{released,sup}],none}` | `{shutdown,[{released,sup}],{ok,done}}` |
+
+The first sighting (`m3-sweep.md` §SW45.3) is the same chain started one row
+later, at the declared sleep, whose `{'EXIT',{normal,…}}` is the tree caught
+exiting rather than gone. Nothing here is the runtime: `geng_rt:slept` answers
+a `sys` request in place, which every one of these rows holds when it is on
+time.
+
+### TT48.2 · What changed
+
+- **A row's leftovers are dropped when it is done.** `row/3` empties the
+  mailbox after the row's function returns or throws, so a late row fails
+  alone. A tree's report is sent before it exits, so by the time the late row
+  has seen the tree gone, its report is already there to drop.
+- **The two sleeps a `sys` request must land in are 1 s, not 200 ms**, the
+  sleep made in place and the declared one, which is the same widening §TT29
+  gave "sys:get_state and a suspend and resume" (30 ms to 300). The rules take
+  1.6 s longer.
+
+The same copy with its wait made 1,100 ms, past the new nap, fails that one
+row and holds the other 110.
+
+### TT48.3 · The gates
+
+The fifteen beside each other, fmt-fuzz left out since no syntax moved, in
+3,975 s: `beam` held all 111 of `geng_rt_rules`' rows, on the first full run
+since D893 that it has. Fourteen pass. `optimize` failed one case-run,
+`accept/os-signal` on `geng-c`, `threads blocking SIGUSR1 after stop: 2 of
+2` where 1 of 2 is recorded: D895's case, not these rules, and alone it holds
+five runs of five with `--optimize` and three of three without. It is
+registered.

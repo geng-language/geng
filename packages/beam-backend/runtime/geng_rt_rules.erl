@@ -25,8 +25,15 @@
 start() -> put(?ROWS, {0, 0}), ok.
 
 %% A row: what it is, what it must answer, and what answering it is.
+%%
+%% Every row runs in this one process, so a message a row's tree sends after
+%% the row has stopped reading -- a `{reported, _}` from a row that failed
+%% partway -- would be the next row's answer. What a row leaves in the mailbox
+%% is dropped once it is done, so that one late row fails alone and not with
+%% three neighbours each reading the one before's answer (§TT48).
 row(Name, Expected, Fun) ->
     Got = (catch Fun()),
+    flush(),
     {Ok, Bad} = get(?ROWS),
     case Got of
         Expected ->
@@ -36,6 +43,8 @@ row(Name, Expected, Fun) ->
             put(?ROWS, {Ok, Bad + 1}),
             io:format("FAIL ~s~n     wanted ~p~n     got    ~p~n", [Name, Expected, Got])
     end.
+
+flush() -> receive _ -> flush() after 0 -> ok end.
 
 %% A row whose answer is a time or a rate, which is measured and not asserted.
 measured(Name, Fun) ->
@@ -1156,7 +1165,9 @@ inplace_rows() ->
         {1, {reported, {ok, done}}},
         fun() ->
             Self = self(),
-            Tree = geng_rt:spawn_tree(then(nap(200), task_succeed(done)), fun(R) -> Self ! {reported, R} end),
+            %% 1 s and not 200 ms: beside the gates, the 20 ms below has run
+            %% past 200 ms and found the tree gone (§TT48).
+            Tree = geng_rt:spawn_tree(then(nap(1000), task_succeed(done)), fun(R) -> Self ! {reported, R} end),
             timer:sleep(20),
             #{geng_tree := #{processes := N}} = sys:get_state(Tree, 5000),
             receive {reported, _} = Rep -> {N, Rep} after 5000 -> {N, no_report} end
@@ -1252,7 +1263,8 @@ inplace_direct_rows() ->
         {1, {reported, {ok, done}}},
         fun() ->
             Self = self(),
-            Tree = geng_rt:spawn_tree(then(declared_nap(200), task_succeed(done)), fun(R) -> Self ! {reported, R} end),
+            %% 1 s, as the sleep made in place above (§TT48).
+            Tree = geng_rt:spawn_tree(then(declared_nap(1000), task_succeed(done)), fun(R) -> Self ! {reported, R} end),
             timer:sleep(20),
             #{geng_tree := #{processes := N}} = sys:get_state(Tree, 5000),
             receive {reported, _} = Rep -> {N, Rep} after 5000 -> {N, no_report} end
