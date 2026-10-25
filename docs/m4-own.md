@@ -13,7 +13,8 @@ elements and borrowing closures, measured, with five questions for Gilbert;
 `Builder.slice` and `Builder.copy`; §OW14 §OW8's two open rules, measured,
 with five questions for Gilbert, explained in `m4-own-questions.md`;
 §OW15 his answers (D933–D937), which close §OW8's open rules; §OW16 the checker's design,
-and §OW17 his answers (D938–D940).
+and §OW17 his answers (D938–D940); §OW18 a `let`'s order, found
+starting D934, with one question, explained in `m4-own-let-order.md`.
 The user's guide, written ahead of the checker, is `user/affine.md`. Sections are added as each is measured, and stay as
 written when work lands below them.
 
@@ -1618,3 +1619,22 @@ withdrawn in favour of a list.
   first.
 
 **Next**: D934, record fields evaluated in the order they are written.
+
+## OW18 · A `let`'s bindings run in name order too (2026-10-25)
+
+Starting D934, its premise was checked: that with a record's fields in
+written order, no ownership rule depends on a name. It does not hold for a
+`let`. C14 (D79) orders a `let` run's independent bindings by the least
+name, and a temporary corpus case logging from two `let` bindings written
+`zebra` then `apple` printed `apple` first on node, natively and on the BEAM,
+where stock Gren 0.6.6 prints `zebra` first; records are in name order on all
+four, stock Gren's included. The census refuses a read of a builder in a
+binding `n` and its push in a binding `b2`, and accepts the same code with
+the push called `pushed`; nesting the second `let` inside the first is
+merged into the same run and refused the same way. Every one prints the
+right answer today, under D903.
+
+One question for Gilbert, explained with the examples in
+`m4-own-let-order.md`: whether a `let` run's ready bindings go in written
+order, C14's tie-break changed for `let` runs only and built with D934.
+*Leaning: yes.* Modules' and the program's order keep the least name.
