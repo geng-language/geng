@@ -14,7 +14,8 @@ elements and borrowing closures, measured, with five questions for Gilbert;
 with five questions for Gilbert, explained in `m4-own-questions.md`;
 §OW15 his answers (D933–D937), which close §OW8's open rules; §OW16 the checker's design,
 and §OW17 his answers (D938–D940); §OW18 a `let`'s order, found
-starting D934, with one question, explained in `m4-own-let-order.md`.
+starting D934, with one question, explained in `m4-own-let-order.md`, and
+§OW19 his answer (D941).
 The user's guide, written ahead of the checker, is `user/affine.md`. Sections are added as each is measured, and stay as
 written when work lands below them.
 
@@ -1638,3 +1639,20 @@ One question for Gilbert, explained with the examples in
 `m4-own-let-order.md`: whether a `let` run's ready bindings go in written
 order, C14's tie-break changed for `let` runs only and built with D934.
 *Leaning: yes.* Modules' and the program's order keep the least name.
+
+## OW19 · Gilbert's answer to §OW18 (2026-10-25)
+
+Gilbert took the leaning, `m4-own-let-order.md`'s A.
+
+- **D941 · A `let` run's ready bindings go in the order they are
+  written.** C14's (D79) tie-break changes for `let` runs only:
+  dependencies first, as now, and where several bindings are ready, the one
+  written first goes first. A module's definitions and a linked program's
+  bindings keep the least name. A `let` run is all in one file and no two of
+  its bindings share a position (D63), so the order is as reproducible as
+  C14 asks. With D934, no rule the checker applies to a builder's reads and
+  moves depends on a name, and `Debug.log` in a `let` comes out as written,
+  as in stock Gren.
+
+**Next**: D934 and D941, built together, one change to lowering and one
+gate run.

@@ -9309,6 +9309,12 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *Answered the same day (§OW17): D938 the checker as designed, D939
       `core`'s below-the-rule functions named in the checker, no attribute,
       D940 the pieces in order. Next: D934.*
+      *Starting D934, its premise failed for a `let` (§OW18): C14 orders
+      a `let` run's independent bindings by the least name, so a read and
+      a push of one builder in two bindings are judged by what they are
+      called. Answered the same day (§OW19): D941 a `let` run's ready
+      bindings in written order; modules and the program keep the least
+      name. Next: D934 and D941 together.*
 - [ ] **A `tr_slice` primitive, if a program copies builders in a loop**
       (`m4-own.md` §OW13): `Builder.slice` and `copy` are a loop of `get`
       and `push`, 2.3 ns an element natively and 4.1–5.5 on node, where a
