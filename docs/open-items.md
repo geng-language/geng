@@ -9211,24 +9211,44 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       programs do not move. A proof would fire on most of `core` given
       borrowing reads and the fold and one-shot facts (§UQ6); visiterm's
       rows need an exchange first (§UQ7). §UQ11 asks Gilbert.*
+      *Answered 2026-10-25, D913 (§UQ12): the analysis is built, the
+      exchange first; the plan is `m4-unique-questions.md` Q1.*
 - [ ] **A builder inside a builder has two owners while an element is out**
       (`m4-unique.md` §UQ7): visiterm takes a row out with `get`, writes it
       and puts it back with `set`, so no uniqueness rule proves the row's
       writes, and under D903 each is a record. `Builder.swap` or
       `Builder.update i f` (Lean's `Array.modify`, Swift's `_modify`) would
       make them linear. §UQ11 question 1.
+      *D913, 2026-10-25: `update`, `swap` and `moveWithin` are its first
+      step.*
 - [ ] **The barrier does not merge remembered slots** (`m4-unique.md`
       §UQ5): writing pointers in place into an old buffer with no copy rule
       took `bottom_small_region` 247 ms → 7.4 s, 95% in the nursery's
       `forward` and `minor_scan`. D903's copy once a collection is what keeps
       it away today; anything that writes old objects in place more than
       D903 does needs a card table or a deduplicating remembered set first.
+      *D916, 2026-10-25 (§UQ12): it merges before anything writes old
+      buffers in place past D903's copy; first, measure a pointer buffer
+      over 1 MiB, which D903 already writes with an entry a write.*
+- [ ] **Geng's types do not say who owns a value** (`m4-unique-questions.md`
+      Q2): uniqueness, once-ness and locality are at most inferred (D913),
+      so a refactor can silently lose an in-place write. Gilbert is open to
+      modes, multiplicities beside the refinements, or counting combined
+      with them, for speed. Q2 leans to a design survey after D913's pass
+      and census; asked again.
+- [ ] **Boehm is conservative** (`m4-unique.md` §UQ9 D): a precise collector
+      of Geng's own would remove pinning, false retention and the
+      conservative scan's defects (D565, D898), and give the old generation a
+      card table. *D915, 2026-10-25: registered, not now; UQ4 leaves it
+      little time to win and none of its defects is open.*
 - [ ] **`undo`'s shape is the generational collector's worst case**
       (`m4-unique.md` §UQ4): a history where every version is kept spends
       0.52 s of 0.77 copying out of the nursery and marking, against an arena
       that never frees; on six other programs the collector is within 0.1 s
       of it. §MM6 had reference counting best there. Revisit if a real
       program keeps a long history.
+      *D914, 2026-10-25 (§UQ12): counting does not replace the collector;
+      this shape stays the reason to look again.*
 - [x] **`Array.repeat`, `initialize` and `flatten` push an element at a
       time** (§VA9.1): 3–6 ns an element natively through `tr_push`, where
       `prepend` is one `memcpy`. A fill and a block copy would do.

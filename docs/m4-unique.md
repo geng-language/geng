@@ -1,8 +1,9 @@
 # M4 · A builder the compiler proves unique, and Geng's memory management (survey, 2026-10-25)
 
-Status: **survey**. Nothing here is built; the prototype it measures with is
-unsound and is kept only as a patch (`bench/unique/`). Questions for Gilbert in
-§UQ10.
+Status: **survey, answered 2026-10-25 (§UQ12, D913–D916)**, except B, which
+is widened and asked again in `m4-unique-questions.md` Q2. Nothing here is
+built; the prototype it measures with is unsound and is kept only as a patch
+(`bench/unique/`). Questions for Gilbert in §UQ11.
 
 Governing decisions: **D5**/**D47** (Boehm is the native collector, revisitable
 for performance), **D554**–**D566** (the nursery in front of it,
@@ -404,3 +405,38 @@ measurements and examples.
    set before anything writes old objects in place more than D903 does.
    *Leaning: register it as the condition on A's native half, measured on
    visiterm's screen once the rows are linear.*
+
+## UQ12 · Gilbert's answers (2026-10-25)
+
+`m4-unique-questions.md` explains each question; its Q1 now says how the
+proof would be built and Q7 answers a question Gilbert asked beside them.
+
+- **D913 · A, the analysis over Core, is built, with UQ7's exchange first.**
+  Its plan is `m4-unique-questions.md` Q1, "How it would be built": `_u`
+  twins of the builder's writing primitives that, when the handle's `depth`
+  says older handles may read the buffer or a collection has seen it, copy
+  once into a new handle and leave the old one frozen, and otherwise store
+  and answer the same handle; `Core.Pass.Unique`,
+  D583's rule widened to owned, borrowed and shared names, signatures
+  inferred over the call graph and `$u` copies of the callees at a last use;
+  `GENG_UNIQUE_CENSUS`, held per suite by `suites.py`. Gilbert asked for an
+  example of a refactor that silently loses the proof; Q1 has one (a `when`
+  rewritten as `Maybe.map` and `withDefault`, which under strict evaluation
+  really does use the handle twice).
+- **B is widened, not answered.** Gilbert is open to a change in the type
+  system, usable by a programmer or put on Core by the compiler, and to
+  reference counting, with speed the aim: Geng is unpublished and anything
+  may change. Q2 now sets out OxCaml's modes as shipped (in-place
+  overwriting not yet implemented there), counting combined with types
+  (Perceus, `fip`, Lean 4, Roc, Swift, Rust), monad, Idris 2's
+  multiplicities and Linear Haskell, against Q0's measurements, and leans
+  to a design survey once A's pass and census exist.
+- **D914 · C, reference counting in place of the collector: no.** D557
+  stands, on UQ4's reason: the collector is within 0.1 s of an arena that
+  never frees on six programs of eight. `undo`'s shape stays registered.
+- **D915 · D, a precise collector: registered, not now.**
+- **D916 · The barrier merges** (a card table or a deduplicating remembered
+  set) before anything writes old buffers in place more than D903's copy
+  once a collection allows. A's twins keep that copy, so A does not wait on
+  it; the first measurement is a pointer buffer over 1 MiB, which D903
+  already writes in place with an entry a write.
