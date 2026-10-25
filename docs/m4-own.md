@@ -6,7 +6,8 @@ measurements; §OW4 is the first, a census of an affine rule over the code
 there is (`bench/own/`); §OW5 the higher-order facts, locality set aside, and
 what an affine builder removes; §OW6 the design; §OW7 the questions for
 Gilbert; §OW8 the words and marks taken with him (D920, D921); §OW9 his
-answers (D922–D926). Sections are added as each is measured, and stay as
+answers (D922–D926); §OW10 D923 built, as D927 (the parser's builders are
+arrays again; 208 violations are 44). Sections are added as each is measured, and stay as
 written when work lands below them.
 
 Governing decisions: **D918** (this survey: Geng's types may say who owns a
@@ -684,3 +685,91 @@ place of the syntax §OW6 sketched.
 rules (a non-affine field read after its record is moved; how a type
 parameter says it is not duplicated).
 
+
+## OW10 · D923 built: the parser holds nothing written in place (2026-10-25)
+
+**D927 · The parser's comments and its loops' accumulators are `Array`s, not
+`Array.Builder`s.** D923 named `many` (D720) or a step that answers the item
+for the loops. Neither is needed, because the reason the builders went in
+has since gone: D594 (`m3-array.md` §AR13, 2026-10-05) gave every collecting
+`Parser.loop` a builder because `Array.pushLast` copied, and D703
+(2026-10-13) made a push onto the newest version of an array write in place,
+amortized O(1) natively and on JavaScript and O(log₃₂ n) on the BEAM
+(`m3-cost.md`). An `Array` is persistent, so under D922 the payload and a
+loop's state may be shared by backtracking and by two alternatives, as they
+are, and nothing in the parser is affine. The other two routes were weighed
+and set aside:
+
+- **`many`** stops on an item that fails without chomping and drops that
+  item's expected set, so `oneOf [ separator then item, ender ]` written as
+  `many (separator then item)` and then `ender` loses "expected `,`" from
+  the error at a missing `]`, in `core`'s `sequence` and in every
+  compiler-common loop of that shape. It also cannot hold
+  `argOrOperatorLoop`, whose builder is one field of a state record that an
+  operator resets.
+- **A combinator that holds the accumulator and runs a step answering the
+  item** (`fold step initial item`) keeps the `oneOf`, and so the errors,
+  unchanged, but the parser it returns captures `initial` and may run more
+  than once, which is the `generic-many` the census finds in `loop`. It
+  would need its seed as a thunk or as a parser, API that `core` would carry
+  for one caller.
+
+With an `Array`, every loop reads as it did, each push still runs only in
+the alternative that matched, and the error messages are unchanged.
+
+What changed, in four checkouts:
+
+| where | what |
+|---|---|
+| `compiler-common` | `Context.comments : Array (Located Comment)`, `Space`'s two pushes `Array.pushLast`; the 23 loops in `Declaration`, `Expression`, `Module`, `Pattern` and `Type`, `argOrOperatorLoop`'s `currentArgs` among them, on `Array`; two tests' readers |
+| `core` | `String.Parser.Advanced`'s `sequenceEndForbidden`, `…Optional` and `…Mandatory` on `Array`, and `sequence`'s cost sentence in both modules; `many` keeps its builder, which is an argument of a function on `PStep`, never captured |
+| `gren-format-lib` | three readers of `ctx.comments` (`Context.Json`, `Logical.Comments`, the format test) |
+| `gren-format` | `RemoveUnusedImports` reads and writes `ctx.comments` as an array |
+
+**The census, rerun** (`bench/own/census.py`, the same `census.patch`
+compiler, since the fork is still at `4afee030`; `known` first, as expected):
+compiler-common has no violation left (152 before) and no builder write
+(25 shared, 3 proved, before); `core`'s three `sequenceEnd…` loops are gone,
+along with its four `generic-many`, leaving its four `top-level` seeds
+(§OW4.2's shape 7). The fork's own `geng fmt` module has neither its
+`generic-many` nor its `top-level` (`Context.empty`'s builder). Outside the
+test suites, **§OW4.2's 208 violations are 44**: 163 gone as D923 counted
+them, and `Context.empty`. What is left is `gren-format-lib`'s 17 (shapes
+3 and 6) and visiterm's probe's 23 (shapes 3, 4, 5 and 7), as §OW6.4 lists
+them. Builder writes outside the tests are **146 proved of 157 (93%)**, where
+they were 149 of 188: the 31 that went were compiler-common's 28 and
+`core`'s three, 28 of them shared. Every program the census builds passes,
+`gren-format`'s CLI suite once its reader was changed.
+
+**What it costs**, measured with the formatter's two drivers
+(`bench/native-fmt`) built over compiler-common and `gren-format-lib` at
+their commits before this change, and over the working trees, on §AR13's
+inputs (`perf stat` instructions, one run each):
+
+| input | driver | builders | arrays | change |
+|---|---|---:|---:|---:|
+| `wide` 16,000 | native | 7.84 G | 7.61 G | −2.9% |
+| `wide` 64,000 | native | 32.4 G | 30.6 G | −5.5% |
+| `list` 16,000 | native | 3.24 G | 3.19 G | −1.7% |
+| `list` 64,000 | native | 14.7 G | 12.6 G | −13.8% |
+| `wide` 16,000 | node | 32.2 G | 32.6 G | +1.2% |
+| `wide` 64,000 | node | 109.4 G | 105.1 G | −3.9% |
+| `list` 16,000 | node | 15.4 G | 15.6 G | +1.2% |
+| `list` 64,000 | node | 43.5 G | 43.8 G | +0.6% |
+
+Natively the arrays also allocate 1.3–6.7% fewer bytes. Wall time moves by
+at most 0.12 s on any row, and down (64,000 `wide` on node, 5.75 → 5.63 s;
+natively 1.72 → 1.64 s), and is up by at most 0.02 s on the 16,000 rows on node. Every
+column grows about four times from 16,000 to 64,000, so nothing is
+quadratic; the scaling gate holds the same drivers to that over three
+sizes (`fmt-wide-control`).
+
+**The gates.** Fifteen pass (`fmt-fuzz` not run: no syntax changed).
+`core-golden`'s three `deps.sha256` move by `core.String.Parser.Advanced`'s
+hash alone, and no case's Core moves; `wire`'s reports move by at most
+270 nodes a kind: `sequenceEnd…` makes array literals where it called
+`Builder.empty` and `Builder.toArray`.
+
+**Next**: D925's survey, borrowed elements and borrowing closures (F5), which
+is what most of the 44 left need (shapes 3 and 7); then §OW8's two open
+rules.

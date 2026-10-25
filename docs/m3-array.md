@@ -444,6 +444,11 @@ fork splits a signature's segments at `=>` as at `->` (D116), so the one-pass
 
 ### D594 · Every collecting loop in the fork's parser keeps an `Array.Builder`
 
+*Reversed 2026-10-25 by D927 (`m4-own.md` §OW10): since D703 a push onto the
+newest array writes in place, so the loops and the comments are `Array`s
+again, which a backtracking parser may share under D922; the second rule
+below still holds for an array.*
+
 Each `Parser.loop` in `Compiler.Parse.*` that collects its results keeps an
 `Array.Builder` and makes it an `Array` once, when the loop ends: the
 declarations, imports, operators and exposing list of a module; list and

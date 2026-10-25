@@ -9261,6 +9261,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       type holding one).*
       *Answered 2026-10-25 (§OW9): D922 H, D923 the parser first, D924 an
       ownership kind, D925 F5 surveyed next, D926 D913's rest held.*
+      *D923 built the same day as D927 (§OW10): the parser's comments and
+      loop accumulators are `Array`s again (D594 reversed, its premise spent
+      by D703), not `many`, which drops an expected set from the errors;
+      the census's 208 violations outside the tests are 44, and 146 of 157
+      builder writes are proved. Next: D925's survey.*
 - [ ] **Other values written in place, for a user, later** (`m4-own.md`
       §OW6.6): today `Array.Builder` is the only one a program outside `core`
       can name (`Array.Transient` is its alias, `Bytes.Transient` is
