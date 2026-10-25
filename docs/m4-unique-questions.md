@@ -143,7 +143,9 @@ Every other write would stay D903's, which is always correct.
 
 **Answered: yes (D913), with an exchange added to `Array.Builder` first**
 (`swap` or `update`, below). The exchange makes visiterm's rows provable, and
-it makes today's D903 builds cheaper whatever the analysis turns out to be.
+it is the shape the proof needs. (This also said the exchange makes today's
+D903 builds cheaper. Measured in §UQ14, it does not: level on text, 7–16%
+slower on region scrolls until the proof makes its writes stores.)
 "How it would be built", below, is the plan.
 
 ### What the analysis does
@@ -281,9 +283,15 @@ swap : Int -> a -> Builder a -> { old : a, builder : Builder a }
 ```
 
 With `update`, the screen gives up the row while `f` runs, so the row has one
-owner and its writes are class A. With D903 as it stands, `update` also saves
-the row's put-back from recording anything, so it is faster today whatever
-happens to the analysis. On JS and the BEAM it is an ordinary function.
+owner and its writes are class A. On JS and the BEAM it is an ordinary
+function.
+
+*Corrected 2026-10-25 (`m4-unique.md` §UQ14): this said that under D903 as
+it stands `update` would also be faster today. Measured, it is not. Built in
+`core` as a `get`, the function and a `set`, it is level with the old shape
+on visiterm's text inputs, and `swap` and `moveWithin` are 7–16% slower on
+the four region scrolls, since each makes two D903 writes where the old
+shape made one. The exchange pays only with the proof.*
 
 `copyRows`, which scrolls by moving row handles within the ring, leaves one
 row in two slots until a later `setRow` overwrites the vacated slot. Proving
@@ -517,6 +525,11 @@ examples need.
    and the `oneOf`/`loop` facts (class E).
 6. Measured: visiterm's probe against Q0's "handle removed" column, and
    `bench/memory`, natively and on node.
+
+*Amended 2026-10-25 (`m4-unique.md` §UQ14): step 1 is built and measured;
+step 2 is dropped, since under the call-site copies a shared empty seed
+costs only its first write; step 3 goes with steps 4–6, after D918's
+survey.*
 
 The gates that hold it:
 

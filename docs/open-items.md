@@ -9224,6 +9224,10 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       make them linear. §UQ11 question 1.
       *D913, 2026-10-25: `update`, `swap` and `moveWithin` are its first
       step.*
+      *Built 2026-10-25 (`m4-unique.md` §UQ14), core's suite 961, visiterm's
+      probe on them with every screen as it was: level on text, 7–16% slower
+      on region scrolls, two D903 writes where there was one. They pay with
+      the proof.*
 - [ ] **The barrier does not merge remembered slots** (`m4-unique.md`
       §UQ5): writing pointers in place into an old buffer with no copy rule
       took `bottom_small_region` 247 ms → 7.4 s, 95% in the nursery's
@@ -9241,6 +9245,12 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       and census; asked again.
       *D918, 2026-10-25 (§UQ13): surveyed, after D913's steps 1–3 (D919);
       the aim is the guarantee, fragility made an error.*
+- [ ] **`scaling`'s `library/dict-ops` is unstable on the BEAM**
+      (`m4-unique.md` §UQ14, 2026-10-25): on most runs one operation or
+      another (`any`, `findFirst`, `build`, `update`) is flagged with a first
+      step of "inf", its count at 1,000 at or below the empty program's, with
+      `core` at HEAD as with D913's first step. Not looked into; the "inf"
+      says only that the first size's count is not above the baseline.
 - [ ] **Boehm is conservative** (`m4-unique.md` §UQ9 D): a precise collector
       of Geng's own would remove pinning, false retention and the
       conservative scan's defects (D565, D898), and give the old generation a

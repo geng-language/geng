@@ -146,8 +146,10 @@ SUITES = [
     # Bytes.fromCodePoints against what they were (§VA11). 948 since: D906's
     # Unicode.Grapheme, its walk over each rule that reads what came before and
     # across a printable ASCII character, and a walk carried from one piece of
-    # a text to the next against String.graphemes (§VA13).
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 948, "failed": 0})], beam=True, native=True),
+    # a text to the next against String.graphemes (§VA13). 961 since: D913's
+    # Array.Builder update, swap and moveWithin, and the three in the fuzz of
+    # every version of a chain of writes (m4-unique.md §UQ14).
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 961, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",

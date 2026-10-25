@@ -464,4 +464,88 @@ proof would be built and Q7 answers a question Gilbert asked beside them.
   written twice. The survey's item 2, Q1's census on real code, is then
   taken from a census-only prototype of the pass, as `m3-pushlast.md` took
   its census from a patch.
+  *Amended by §UQ14: step 2 is dropped and step 3 goes with the pass, so
+  the survey follows step 1.*
+
+## UQ14 · D913's first step: the exchange in `core`, measured (2026-10-25)
+
+`core` gains three functions in `Array.Builder`, written in Geng over the
+transient's existing primitives, so they are the same on every target:
+
+- `update i f b`: the element at `i` replaced by `f` of it (a `get`, `f` and
+  a `set`). Out of bounds, the builder as it was and `f` not called.
+- `swap i x b`: `x` put at `i`, answering `{ old : Maybe a, builder }`.
+- `moveWithin at from to vacated b`: `copyWithin`, then a `fill` of the
+  source slots it did not copy over with `vacated`, so each moved element is
+  in one place.
+
+`core`'s suite is 961 (948): thirteen tests, and the three joined to the
+fuzz that checks every older builder of a chain of writes against the same
+writes on an `Array`. It passes on node, natively and on the BEAM.
+
+**visiterm's builder probe rewritten on them** (visiterm `probes/geng/core`).
+A row is written through `update`; `decodeRun`, which answers more than the
+row, takes it out with `swap` and puts it back with `set`; a run of rows
+moves with `moveWithin`, a one-row move with `swap` and `set`, and the row a
+scroll turns to the bottom is taken with `swap`. The placeholder is one
+top-level empty row that nothing writes. All thirteen inputs leave the
+screen, pages and checksum as they were. On the 9950X, five runs, least and
+most, ms, the same `core` and fork (`4afee030`) for both:
+
+| input | before | on the exchange | runs of rows by `copyWithin` |
+|---|---:|---:|---:|
+| `cup` | 131–152 | 129–132 | |
+| `gitlog` | 204–208 | 203–206 | |
+| `ls` | 154–160 | 155–158 | |
+| vte-cursor_motion | 63–64 | 62–66 | |
+| vte-dense_cells | 60–62 | 61–63 | |
+| vte-light_cells | 37–39 | 37–40 | |
+| vte-scrolling | 263–267 | 264–270 | |
+| vte-scrolling_bottom_region | 204–217 | 221–226 | 219–222 |
+| vte-scrolling_bottom_small_region | 245–251 | 264–269 | 246–251 |
+| vte-scrolling_fullscreen | 47–49 | 45–48 | |
+| vte-scrolling_top_region | 198–209 | 231–236 | 229–231 |
+| vte-scrolling_top_small_region | 333–337 | 389–391 | 364–369 |
+| vte-unicode | 59–61 | 59–60 | |
+
+What it says:
+
+- **On the text inputs the exchange is level.** `update` is the `get` and
+  `set` the old shape made, so under D903 it costs the same.
+- **On the four region scrolls it is 7–16% slower**, and `top_region`, which
+  met D902's budget (223), is now just over it at 231–236. The last column puts
+  `copyWithin` back for runs of rows and keeps the rest: `moveWithin`'s fill
+  is all of `bottom_small_region`'s loss and a third of
+  `top_small_region`'s; the rest is a one-row move made with `swap` and
+  `set`, two D903 writes where `get` and `set` were one.
+- So UQ7's statement that the exchange makes D903's sound build cheaper
+  whatever the rest decides is wrong; `m4-unique-questions.md` says so where
+  it repeated it. **The exchange pays only with the proof**, which makes
+  both of its writes stores. visiterm's probe stays on it, since it is the
+  shape the proof is built for, and these numbers are its cost until then.
+
+**Steps 2 and 3, looked at again before they were done:**
+
+- **Step 2, the shared empty builders, is dropped.** Under the call-site
+  copies of Q1's plan, a shared seed costs its first write only, and the
+  first write onto an empty builder allocates a buffer whatever proves it.
+  Making `Json.Value`'s `noElements` and `noPairs` fresh at each use would
+  add an allocation at each reset in its `run`, which hands them on at steps
+  that never write them. Read from the code, not measured.
+- **Step 3, the `_u` twins, moves to go with the pass.** Nothing can call
+  them until the pass exists, so built now they could not be tested. D919's
+  order becomes: this step; D918's survey; then D913's twins, pass, census
+  and measurement together.
+
+**The gates** (fifteen, fmt-fuzz not run: no syntax change). `refine`'s
+`corpus/refine/core` report has twenty new goals, every one proved, and the
+rest of `Array/Builder.geng`'s lines moved; `core-golden` (and `fmt`, which
+compares against it) moved `Array.Builder`'s digests alone; the wire report
+counts the new Core; `suites` holds `core` at 961. `scaling` flagged
+`library/dict-ops` on the BEAM (`any` at 4,000: inf, 7.43 against 7), which
+this change does not touch. Run again, the series fails on most runs whichever
+`core` is built (with this change: `build` once in three; with `core` at
+HEAD: `update`, `build`, then `build` and `update`), each time an operation
+whose first step is "inf", a count at 1,000 at or below the empty program's.
+Registered. The other eleven pass, `run` with 57 recorded diverges.
 
