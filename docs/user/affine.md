@@ -340,7 +340,7 @@ refused on the BEAM too.
 | the framing | affine builders, everything else shared (D922); an ownership kind (D924) | decided |
 | the parser | no builder where backtracking shares state (D923, D927) | built |
 | borrowing | borrowed elements and closures, escape and borrowed results inferred and not written | decided (D928–D930, [`m4-own.md` §OW11, §OW12]), not built |
-| copying reads | `Builder.slice`, `Builder.copy` | decided (D931), not built |
+| copying reads | `Builder.slice`, `Builder.copy` | built in `core` (D931, [`m4-own.md` §OW13]) |
 | sorting builders | `Array.sortWith` refused at an affine element type | decided (D932) |
 | open rules | a plain field read after its record was moved; how a type parameter says it is not duplicated | open ([`m4-own.md` §OW8]) |
 | `once` callbacks | a callback a function runs at most once may capture a builder (`Task.andThen`) | part of D924, not designed in detail |
@@ -357,6 +357,7 @@ builds, not a check: `bench/own/census.py` in the repository.
 [`m4-own.md` §OW6.3, §OW8]: ../m4-own.md#ow8--the-words-and-the-marks-with-gilbert-2026-10-25
 [`m4-own.md` §OW8]: ../m4-own.md#ow8--the-words-and-the-marks-with-gilbert-2026-10-25
 [`m4-own.md` §OW11, §OW12]: ../m4-own.md#ow12--gilberts-answers-to-ow11-2026-10-25
+[`m4-own.md` §OW13]: ../m4-own.md#ow13--d931-built-copying-reads-of-a-builder-2026-10-25
 [`m4-unique.md` §UQ3]: ../m4-unique.md
 [`m4-visiterm.md` D903]: ../m4-visiterm.md
 [`m4-visiterm.md` §VA10]: ../m4-visiterm.md

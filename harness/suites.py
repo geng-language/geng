@@ -148,8 +148,10 @@ SUITES = [
     # across a printable ASCII character, and a walk carried from one piece of
     # a text to the next against String.graphemes (§VA13). 961 since: D913's
     # Array.Builder update, swap and moveWithin, and the three in the fuzz of
-    # every version of a chain of writes (m4-unique.md §UQ14).
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 961, "failed": 0})], beam=True, native=True),
+    # every version of a chain of writes (m4-unique.md §UQ14). 971 since:
+    # D931's Builder.slice and Builder.copy, and the two in the same fuzz
+    # (m4-own.md §OW13).
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 971, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",

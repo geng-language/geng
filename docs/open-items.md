@@ -9014,6 +9014,8 @@ every milestone piece starts (a survey that is meant to find things):
       more stack does not fit. Not confirmed by a run at the cap. Smaller
       stacks for `geng_thread_start`'s threads, or the case starting fewer
       at once, would leave it room (§VA6, D897).
+      *Again 2026-10-25, on plain `geng-c`, in D931's fifteen gates beside
+      each other (`m4-own.md` §OW13); three runs alone pass.*
 
 #### The native application: visiterm (D797, D888–D910, `m4-visiterm.md`)
 
@@ -9277,6 +9279,15 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       inferred and not written, D930 borrowed results the same, D931
       `Builder.slice` and `Builder.copy`, D932 `sortWith` refused at an
       affine element type. Next: D931 in `core`, then §OW8's open rules.*
+      *D931 built the same day (§OW13): `Builder.slice` and `Builder.copy`
+      in `core`, a loop over the transient's `get` and `push` whose
+      indexes the refinement checker proves; core's suite is 971 on every
+      target. Next: §OW8's open rules.*
+- [ ] **A `tr_slice` primitive, if a program copies builders in a loop**
+      (`m4-own.md` §OW13): `Builder.slice` and `copy` are a loop of `get`
+      and `push`, 2.3 ns an element natively and 4.1–5.5 on node, where a
+      primitive copy (`Array.flatten`) is 0.29 and 2.2. visiterm copies a
+      row a scrolled line, so it is not built.
 - [ ] **Other values written in place, for a user, later** (`m4-own.md`
       §OW6.6): today `Array.Builder` is the only one a program outside `core`
       can name (`Array.Transient` is its alias, `Bytes.Transient` is

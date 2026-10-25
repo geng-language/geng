@@ -6,6 +6,9 @@ own over a terminal's shapes: a 160-cell row and a 50-row screen. The "loop"
 rows are what `core` did before, or what visiterm's probe does today, written
 here with the primitives that are unchanged, so that both run in one binary.
 
+The last three are D931's copying reads (geng-lang `m4-own.md` §OW13),
+beside `Array.flatten`, a primitive that copies, on the same row.
+
 `Main` runs them: natively `src/Main.geng`, on node `node/Main.geng`.
 -}
 
@@ -208,6 +211,54 @@ encodedByCodePoints i n sum =
         encodedByCodePoints (i + 1) n (sum + (Result.withDefault Bytes.empty (Bytes.fromCodePoints line) |> Bytes.length))
 
 
+-- READING A ROW OUT: D931's copying reads (geng-lang `m4-own.md` §OW13).
+
+
+{-| 159 or 158 cells of a row that stays a builder, by `Builder.slice`, a loop of
+the transient's get and push. -}
+slicedFromBuilder : Builder Int -> Int -> Int -> Int -> Int
+slicedFromBuilder b i n sum =
+    if i >= n then
+        sum
+
+    else
+        slicedFromBuilder b (i + 1) n (sum + used (Builder.slice (1 + modBy 2 i) cols b))
+
+
+{-| A row's 160 cells and one more copied into a fresh array by
+`Array.flatten`, a primitive that allocates once, for what a copying
+primitive would cost. (`Array.slice` answers a view of a long array, and
+copies nothing.) -}
+flattenedRow : Array Int -> Int -> Int -> Int -> Int
+flattenedRow a i n sum =
+    if i >= n then
+        sum
+
+    else
+        flattenedRow a (i + 1) n (sum + used (Array.flatten [ a, [ i ] ]))
+
+
+{-| What a probe answers of a slice, so that it is made and read: its
+length and its first element. -}
+used : Array Int -> Int
+used a =
+    Array.length a + Maybe.withDefault 0 (Array.get 0 a)
+
+
+usedBuilder : Builder Int -> Int
+usedBuilder b =
+    Builder.length b + Maybe.withDefault 0 (Builder.get 0 b)
+
+
+copied : Builder Int -> Int -> Int -> Int -> Int
+copied b i n sum =
+    if i >= n then
+        sum
+
+    else
+        copied b (i + 1) n (sum + usedBuilder (Builder.copy b))
+
+
 -- TIMING
 
 
@@ -239,6 +290,9 @@ probes =
     , { name = "8 rows of 160 flattened, flatten", per = 8 * cols, run = \n -> flattened Array.flatten (Array.repeat 8 row) 0 n 0 }
     , { name = "a 160-cell line to UTF-8, through String", per = cols, run = \n -> encodedByString 0 n 0 }
     , { name = "a 160-cell line to UTF-8, fromCodePoints", per = cols, run = \n -> encodedByCodePoints 0 n 0 }
+    , { name = "158-159 cells read out of a row, Builder.slice", per = cols - 1, run = \n -> slicedFromBuilder (Builder.pushLast 0 (Builder.fromArray row)) 0 n 0 }
+    , { name = "161 cells copied by a primitive, Array.flatten", per = cols + 1, run = \n -> flattenedRow row 0 n 0 }
+    , { name = "a 160-cell row copied, Builder.copy", per = cols, run = \n -> copied (Builder.set 0 0 (Builder.fromArray row)) 0 n 0 }
     ]
 
 

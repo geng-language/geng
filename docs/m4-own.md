@@ -9,7 +9,8 @@ Gilbert; §OW8 the words and marks taken with him (D920, D921); §OW9 his
 answers (D922–D926); §OW10 D923 built, as D927 (the parser's builders are
 arrays again; 208 violations are 44); §OW11 D925's survey of borrowed
 elements and borrowing closures, measured, with five questions for Gilbert;
-§OW12 his answers (D928–D932).
+§OW12 his answers (D928–D932); §OW13 D931 built, `core`'s
+`Builder.slice` and `Builder.copy`.
 The user's guide, written ahead of the checker, is `user/affine.md`. Sections are added as each is measured, and stay as
 written when work lands below them.
 
@@ -1072,3 +1073,66 @@ Gilbert took §OW11.6's leanings.
 two open rules, the second now partly answered (a generic function
 duplicates a type parameter when it keeps a value of it twice, a borrowed one
 included); then the checker's own design.
+
+## OW13 · D931 built: copying reads of a builder (2026-10-25)
+
+`core`'s `Array.Builder` has `slice` and `copy` as §OW12 decided them:
+
+```gren
+slice : Int -> Int -> Builder a -> Array a
+copy : Builder a -> Builder a
+```
+
+`slice` bounds its indexes as `Array.slice` and `fill` do (a negative one
+counts back from the end, one past either end stops there) and answers `[]`
+when the ends cross; `copy` answers a builder with a buffer of its own. Both
+are one private loop, `copyRange`, which pushes the builder's elements from
+one index up to another onto a fresh transient made with room for them, with
+the transient's `get` and `push`. So there is no new primitive, they are the
+same on every target, and neither writes the builder it reads, which is what
+D928 needs of a function given a borrow.
+
+**The indexes are proved.** `copyRange`'s `get` is `tr_get`, refined to an
+index inside the transient. Its signature says `0 <= i` and
+`to <= T.length b`, and the checker infers the loop's invariant
+`0 <= i && to <= length b && i <= to` from it and from the two callers; the
+eleven goals `slice`, `copy` and `copyRange` raise are proved, and
+`corpus/refine/core/expected.txt` holds them. Changed to pass one past the
+end, `copy` is refuted by the `refine` gate, with a builder of length 0 as
+the counterexample.
+
+**Tests.** Ten in `Test.ArrayBuilder`: `slice` at plain, negative,
+past-both-ends and crossed indexes, of an empty builder, of a builder then
+written, and of a row of a builder of rows; `copy`, of an empty builder, and
+a copy and its original written apart. The fuzz of every builder of a chain
+of writes gains a `copy` and a `slice` made a builder again, against
+`Array.slice`. Core's suite is 971 on JavaScript, the BEAM and natively.
+
+**What it costs, measured** with `bench/builder-runs`, the three probes added
+there (a million calls, three runs, ns an element): a row of 160 that stays
+a builder, read out with `slice` (158 or 159 cells, by the loop's index, so
+the call is not hoisted) or copied whole with `copy`, and, for what a
+copying primitive would cost, `Array.flatten` of the row and one element
+more, a primitive that allocates once. `Array.slice` is no measure here: on
+a long array it answers a view, and copies nothing.
+
+| | natively | node |
+|---|---:|---:|
+| `Builder.slice` | 2.33–2.35 | 5.29–5.46 |
+| `Builder.copy` | 2.31–2.38 | 4.07–4.08 |
+| a primitive copy (`Array.flatten`) | 0.29 | 2.19–2.25 |
+
+A copy of a 160-cell row is about 370 ns natively and 650 ns on node. A
+`tr_slice` primitive would save about 2 ns an element natively, 330 ns a row,
+and 2–3 ns an element on node. visiterm's use is a scrolled-off line, one row a
+line scrolled, so it is not built; if a program copies builders in a loop
+that matters, the primitive is the step (`open-items.md`). The BEAM is not
+measured: there a builder is a persistent tree, and each loop step is a
+`get` and a `push`, O(log n), so a copy is O(n log n), as the
+documentation says.
+
+`docs/user/affine.md` lists the copying reads as built.
+
+**Next**: §OW8's two open rules, the second partly answered (a generic
+function duplicates a type parameter when it keeps a value of it twice, a
+borrowed one included); then the checker's own design.
