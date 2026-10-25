@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes.** visiterm is D797's difficult native
+Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25).** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -1690,6 +1690,8 @@ time is:
    only change that reaches all of them. *Leaning: survey it next, as a
    refinement-era analysis (it is a proof about uses), before visiterm's
    core is written.*
+   *Surveyed 2026-10-25 in `m4-unique.md`, which widens it to Geng's memory
+   management as a whole; its §UQ11 has the questions.*
 2. **`core`'s `map`, `keepIf` and `mapAndFlatten` written as runs** where
    the result's length is known or bounded. Cheaper than 1 and narrower.
    *Leaning: only if 1 is far off.*

@@ -9205,6 +9205,30 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       probe, `Builder.set` a cell is 39% of `ls`, the largest single cost on
       the inputs over D902, and the handle is what `keepIf` and `map` pay an
       element. §VA14.1 asks Gilbert whether C is surveyed next.*
+      *Surveyed 2026-10-25 (`m4-unique.md`): with no handle and no record
+      (an unsound mode, `bench/unique/`) the builder probe is 1.1–2.1×
+      faster and meets D902 on 4 inputs of 13; `bench/memory`'s ten
+      programs do not move. A proof would fire on most of `core` given
+      borrowing reads and the fold and one-shot facts (§UQ6); visiterm's
+      rows need an exchange first (§UQ7). §UQ11 asks Gilbert.*
+- [ ] **A builder inside a builder has two owners while an element is out**
+      (`m4-unique.md` §UQ7): visiterm takes a row out with `get`, writes it
+      and puts it back with `set`, so no uniqueness rule proves the row's
+      writes, and under D903 each is a record. `Builder.swap` or
+      `Builder.update i f` (Lean's `Array.modify`, Swift's `_modify`) would
+      make them linear. §UQ11 question 1.
+- [ ] **The barrier does not merge remembered slots** (`m4-unique.md`
+      §UQ5): writing pointers in place into an old buffer with no copy rule
+      took `bottom_small_region` 247 ms → 7.4 s, 95% in the nursery's
+      `forward` and `minor_scan`. D903's copy once a collection is what keeps
+      it away today; anything that writes old objects in place more than
+      D903 does needs a card table or a deduplicating remembered set first.
+- [ ] **`undo`'s shape is the generational collector's worst case**
+      (`m4-unique.md` §UQ4): a history where every version is kept spends
+      0.52 s of 0.77 copying out of the nursery and marking, against an arena
+      that never frees; on six other programs the collector is within 0.1 s
+      of it. §MM6 had reference counting best there. Revisit if a real
+      program keeps a long history.
 - [x] **`Array.repeat`, `initialize` and `flatten` push an element at a
       time** (§VA9.1): 3–6 ns an element natively through `tr_push`, where
       `prepend` is one `memcpy`. A fill and a block copy would do.

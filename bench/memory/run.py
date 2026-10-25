@@ -48,6 +48,8 @@ import run  # noqa: E402
 WORK = REPO / ".harness-work" / "bench-memory"
 RUNTIME = HERE / "runtime"
 VARIANTS = ["boehm", "gen", "bump", "bumph", "census"]
+# `unique` is built only when MEM_VARIANTS names it, with bench/unique's patch
+# applied to the runtime and embedded first (bench/unique/README.md).
 # Columns `time` knows: a built variant, or one of them with an environment.
 COLUMNS = {
     "boehm": ("boehm", {}),
@@ -163,7 +165,11 @@ def patched_runtime(source: str) -> str:
     for old, new in (
         ("void *geng_alloc(size_t bytes, geng_header header) {", "void *geng_boehm_alloc(size_t bytes, geng_header header) {"),
         ("void *geng_alloc_atomic(size_t bytes, geng_header header) {", "void *geng_boehm_alloc_atomic(size_t bytes, geng_header header) {"),
-        ("    GC_INIT();", "    geng_mem_before_init();\n    GC_INIT();"),
+        # geng_main's, not the library start's (D616), which sets a stack bottom first.
+        (
+            "    GC_set_all_interior_pointers(0);\n    GC_INIT();",
+            "    GC_set_all_interior_pointers(0);\n    geng_mem_before_init();\n    GC_INIT();",
+        ),
     ):
         if source.count(old) != 1:
             sys.exit(f"!! geng.c no longer has one {old!r}")
@@ -179,7 +185,8 @@ def build_variant(p: Program, args: list[str], variant: str) -> Path:
     where = WORK / p.name / "variants" / variant
     shutil.rmtree(where, ignore_errors=True)
     shutil.copytree(original, where)
-    (where / "geng.c").write_text(patched_runtime((original / "geng.c").read_text()))
+    if variant != "unique":
+        (where / "geng.c").write_text(patched_runtime((original / "geng.c").read_text()))
     new = []
     skip = False
     for a in args:
@@ -201,6 +208,10 @@ def build_variant(p: Program, args: list[str], variant: str) -> Path:
     # The variants stand in front of Boehm as the runtime was before the
     # nursery, which `boehm` is.
     extra = [define, "-DGENG_NO_NURSERY", "-include", str(RUNTIME / "bump.h"), str(RUNTIME / "mem.c")]
+    if variant == "unique":
+        # The program as `geng make` made it, every builder write taken to be
+        # through the only handle (m4-unique.md; unsound, measurement only).
+        extra = ["-DGENG_TR_UNIQUE"]
     sh([str(run.devbox_bin() / "clang"), *extra, *new], where, {**os.environ, **run.c_env()})
     return where / "program"
 
@@ -220,7 +231,7 @@ def build(only: list[str]) -> None:
             sh(native.gren() + ["make", "Main"], where, {**native_env(log), "GENG_STAGE_WRITE": f"passed:{stage}"})
         sh(native.gren() + ["make", p.module, "--output=program", "--debug-info"], where, native_env(log))
         args = log.read_text().split("\0")[:-1]
-        for v in VARIANTS:
+        for v in os.environ.get("MEM_VARIANTS", ",".join(VARIANTS)).split(","):
             build_variant(p, args, v)
         node = p.project("node", js)
         sh(js.gren() + ["make", p.module, "--output=program"], node, js.env())
