@@ -9012,7 +9012,7 @@ every milestone piece starts (a survey that is meant to find things):
       stacks for `geng_thread_start`'s threads, or the case starting fewer
       at once, would leave it room (§VA6, D897).
 
-#### The native application: visiterm (D797, D888–D909, `m4-visiterm.md`)
+#### The native application: visiterm (D797, D888–D910, `m4-visiterm.md`)
 
 **D888, 2026-10-23 (Gilbert): D797's difficult native application is
 visiterm,** a terminal emulator Gilbert will use every day, Linux first.
@@ -9217,12 +9217,19 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       answers the index of the first value that is not a scalar value; a
       160-cell line costs 138 ns natively where `String` took 1,670, and
       0.8–1.0 µs on node where it took 3.1.*
-- [ ] **Two source cases are over their memory bound on the BEAM** on the
+- [x] **Two source cases are over their memory bound on the BEAM** on the
       second machine (`m4-visiterm.md` §VA11): `accept/source-parallel-
       children-freed` peaks at 166–177 MB and `source-bracketed-readers-
       freed` at 151–157 against 150, alone, with or without D904 and D905;
       `run` and `optimize` fail on them. §VA8 had them as node's, under
       load. Not looked into: whether the bound or the BEAM's memory moved.
+      *Answered 2026-10-24, D910 (§VA12): neither; the BEAM's peak follows
+      its scheduler count, a scheduler a hardware thread, 32 here and 16
+      before. At 16 the first case is 120 MB, D569's own figure, and with
+      the per-scheduler allocator instances off it is 97 at 32: freed
+      carriers each instance keeps, not a leak. `run.py` runs a
+      memory-bounded case on `geng-beam` with `ERL_FLAGS=+S 16`; all six
+      pass, with and without `--optimize`.*
 - [ ] **A printable run costs a call an element however it is written**
       (§VA11): made with `initialize` and written with one `setMany`, a run
       of 40 cells costs 2.3 ns a cell natively against 2.1 for a `set` a
@@ -9336,6 +9343,13 @@ platforms as they are by then.
         43.4 s to 20.1 s, and peak RSS from 1.0 to 1.3 GB. Below a gigabyte
         it gains nothing and costs memory, so built programs leave it off
         (D599, `m3-sweep.md` §SW12.4).
+      - *The BEAM:* a program's peak memory grows with the machine's
+        hardware threads, a scheduler each, each keeping the memory its share
+        of the processes freed: a case of 100 parallel children a round peaks
+        at 72 MB on one scheduler, 120 on 16 and 168 on 32. `ERL_FLAGS="+S
+        N"` caps the schedulers, and `+Mea min` (one allocator instance) took
+        that case at 32 to 97 MB. The corpus runs its memory-bounded cases on
+        16 (D910, `m4-visiterm.md` §VA12).
       - *The BEAM:* an `Array` is a tuple, so a push, a slice and a `set`
         each copy it. A loop that grows an array is linear only where the
         `arraytr` pass takes it (D697, D706, `m3-pushlast.md` §PL16), and a

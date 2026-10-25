@@ -844,6 +844,9 @@ now.
   reaches it. A `divergence.txt` may now give `peak-resident-mb` for its
   targets, a bound of their own that `run.py` holds them to (800 MB here),
   and calls stale once they are back under the case's.
+  *Since D910 (`m4-visiterm.md` §VA12) such a case runs on `geng-beam`
+  with 16 schedulers, since the BEAM's peak grows with its scheduler
+  count, one a hardware thread.*
 - **The barrier, broken on purpose**, over `geng-c` and `geng-c-gc`:
 
 | broken on purpose | `geng-c-gc` | `geng-c` |

@@ -39,7 +39,8 @@ array transient is a persistent array: an older handle reads what it held),
 **D906** (`core` exposes `Unicode.Grapheme`), **D907** (D902 stays the bar),
 **D908** (four transient primitives, a run recorded as it is replaced),
 **D909** (`Bytes.fromCodePoints` refuses with the index of the first value
-that is not a scalar value).
+that is not a scalar value), **D910** (a memory-bounded case runs on 16 BEAM
+schedulers).
 
 ---
 
@@ -1476,3 +1477,45 @@ at 166–177 and 151–157 MB against the cases' 150. With `core`, the BEAM
 backend and the fork as they were before this work they measure the same
 (166–172, 152), so it is not this work's; it is the second machine's.
 Registered.
+
+## VA12 · The BEAM's peak follows its schedulers (D910, 2026-10-24)
+
+§VA11 left `accept/source-parallel-children-freed` and `source-bracketed-
+readers-freed` over their 150 MB on `geng-beam`, alone, on the second
+machine, and the register asked whether the bound or the BEAM's memory
+moved. Neither case changed: the BEAM starts a scheduler a hardware thread,
+32 here where the 8845HS had 16. Each built program, run with its scheduler
+count set by `ERL_FLAGS`, under `harness/peak-resident.py`:
+
+| schedulers | `parallel-children-freed` | `bracketed-readers-freed` | idle `erl` |
+|---:|---:|---:|---:|
+| 32 (this machine's default) | 168 MB | 151 MB | 84 MB |
+| 16 (the 8845HS's) | 120 | 114 | 74 |
+| 8 | 94 | 93 | |
+| 4 | 81 | 82 | |
+| 1 | 72 | 70 | 66 |
+
+At 16 the first is D569's own figure, 119–121 (`m3-memory.md` §MM18). Idle
+grows 18 MB from 1 to 32; the cases grow 80–100, so it is not the
+emulator's start. Each scheduler has its own allocator instances, a
+case's processes are spread across all of them, and each instance keeps
+the carriers its share freed. At 32 schedulers with the instances off
+(`+Mea min`) the first case peaks at 97 MB, where live data would not have
+moved; so what the extra schedulers hold is free memory, not a leak.
+
+**D910: a case that bounds its peak memory runs on `geng-beam` with
+`ERL_FLAGS=+S 16`**, through a new `Target.measured_env` that only
+`GengBeam` fills and that a case's own `env` overrides. The bound is there
+for a runtime that keeps what the case frees, and that grows with the work,
+not the threads: this case peaked at 670 MB before D569. Sixteen is the
+machine the bounds were set on, so every figure already written down still
+compares, and the gate answers the same on a machine with more threads. A
+bound raised to fit 32, or a recorded divergence, would fail again on the
+next machine; setting allocator flags in the escript would change what a
+user's program gets, to settle a gate, and was not done.
+
+With it, all six memory-bounded cases pass on `geng-beam`, with and without
+`--optimize`: `parallel-children-freed` at 120–123 MB. Its bound set to 100
+for one run, it failed at 123, so the gate still fails. A program run by a
+user still gets one scheduler a thread and the peak that goes with it; that
+belongs in the BEAM's release notes (register M7).

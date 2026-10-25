@@ -380,6 +380,11 @@ class Target:
     def env(self) -> dict[str, str]:
         raise NotImplementedError
 
+    def measured_env(self) -> dict[str, str]:
+        """What a run whose peak memory a case bounds (`peak-resident-mb`)
+        adds to `env`, so that the figure does not depend on the machine."""
+        return {}
+
     def core(self) -> str:
         """Where this target's `gren-lang/core` comes from."""
         return "7.4.2"
@@ -1335,6 +1340,16 @@ class GengBeam(GengHaskell):
         detail = ", ".join(missing[:3]) + ("…" if len(missing) > 3 else "")
         return f"the backend has no Erlang for {count} bindings: {detail or 'see the log'}"
 
+    def measured_env(self) -> dict[str, str]:
+        # The BEAM starts a scheduler a hardware thread, each with its own
+        # allocator instances, and each keeps the carriers its share of a
+        # case's processes freed: `source-parallel-children-freed` peaks at
+        # 72 MB on one scheduler, 120 on 16 and 168 on 32, where idle `erl`
+        # is 66, 74 and 84. A leak grows with the work and not with the
+        # threads (670 MB before D569), so the bound is held at 16, the
+        # machine the bounds were set on (`m4-visiterm.md` §VA12).
+        return {"ERL_FLAGS": "+S 16"}
+
     def run_cmd(self, output: str) -> list[str]:
         # The escript, by its shebang, which is how a user runs it: `escript`
         # is in the devbox profile and `Target.env` puts that on `PATH`.
@@ -1979,7 +1994,10 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
         run = ws.sh(
             case.measured(case.limited(ws.target.run_cmd("app") + case.args()), ws.dir / "peak-resident"),
             HANG_SECONDS if hangs else timeout,
-            case.meta.get("env"),
+            {
+                **(ws.target.measured_env() if "peak-resident-mb" in case.meta else {}),
+                **(case.meta.get("env") or {}),
+            },
             case.stdin(),
         )
     except subprocess.TimeoutExpired:
