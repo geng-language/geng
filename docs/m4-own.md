@@ -509,6 +509,19 @@ write in place, as a speed and never a rule, which is where P belongs.
 `update`, `swap` and `moveWithin` (D913's first step) stay: they are F6's
 and F5's shape for a builder of builders.
 
+### OW6.6 · What is written in place today, and what may be
+
+Read from the code, 2026-10-25. `Array.Builder` is the only value written in
+place that a program outside `core` can name: every package and fork that
+writes in place imports it and nothing else. Inside, `Array.Transient` is
+its alias, `Bytes.Transient` is `core`'s own (`Bytes`, `Bytes.Encode`,
+`Json.Decode`), and `Dict`'s owned nodes are what the compiler inserts in a
+loop it has proved (D579, D582). The slice's push (D703) and `String`'s spare
+capacity (D607) write in place under a check at run time and stay
+persistent, so H leaves them alone. Likely candidates later, each affine
+under H, are registered: a bytes builder, a `Dict` builder, and Q7's buffer
+in C behind a pure extern, which is sound exactly when its type is affine.
+
 ## OW7 · For Gilbert
 
 1. **A, P or H.** An affine builder (A) is the guarantee: every builder

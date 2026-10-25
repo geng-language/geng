@@ -9255,6 +9255,14 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       design (H: affine builders and transients, persistent types as they
       are, an ownership kind with inferred parameters), and five questions
       for Gilbert.*
+- [ ] **Other values written in place, for a user, later** (`m4-own.md`
+      §OW6.6): today `Array.Builder` is the only one a program outside `core`
+      can name (`Array.Transient` is its alias, `Bytes.Transient` is
+      `core`'s own, and `Dict`'s owned nodes are the compiler's). Likely
+      candidates, each affine under §OW6's H: a bytes builder over
+      `Bytes.Transient`, a `Dict` builder, and Q7's mutable buffer in C
+      behind a pure extern (`m4-unique-questions.md`). Look at them once
+      §OW7 is answered.
 - [ ] **How many allocations never leave their function is not measured**
       (`m4-own.md` §OW5): stack allocation, OxCaml's locality, can win only
       inside Q0's column (`m4-unique-questions.md`), within 0.1 s of an
