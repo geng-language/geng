@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11).** visiterm is D797's difficult native
+Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13).** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -40,7 +40,9 @@ array transient is a persistent array: an older handle reads what it held),
 **D908** (four transient primitives, a run recorded as it is replaced),
 **D909** (`Bytes.fromCodePoints` refuses with the index of the first value
 that is not a scalar value), **D910** (a memory-bounded case runs on 16 BEAM
-schedulers).
+schedulers), **D911** (a package's cached build is named for its exposed
+modules and platform too), **D912** (`Unicode.Grapheme.State` is one opaque
+`Int`, read by `isBoundary`).
 
 ---
 
@@ -1519,3 +1521,89 @@ With it, all six memory-bounded cases pass on `geng-beam`, with and without
 for one run, it failed at 123, so the gate still fails. A program run by a
 user still gets one scheduler a thread and the peak that goes with it; that
 belongs in the BEAM's release notes (register M7).
+
+## VA13 · D906 built: `Unicode.Grapheme` exposed, a walk that allocates nothing (2026-10-24)
+
+`core`'s manifest lists `Unicode.Grapheme` beside `Unicode`. The module was
+`String`'s since §T19 (`m1b-str.md`): UAX #29's sixteen rules on the version
+`core` pins, `step : Char -> State -> { break : Bool, state : State }`, with
+`State` a record of the previous character's packed class and the three
+counters the context rules read (GB9c, GB11, GB12–13). Made public as it
+was, the record's fields would have been API, `previous` among them, which
+is a table's bit layout; and the walk cost more than a terminal has.
+
+**What it cost, as it was.** `bench/grapheme-step` walks a 160-character
+line by `step`, natively at `-O2` with geng-c's passes and on node with
+geng-hs's, beside the same loop with no segmentation (0.3 ns a character
+natively, 1.0 on node). Natively a printable ASCII character cost 7.1 ns.
+D902's budget for `ls` is 124 ms for 24.3 MB (§VA8), 5.1 ns a byte for all
+of the core's work; `step` alone was over it.
+
+**D912: `Unicode.Grapheme.State` is opaque and one `Int`; `step : Char ->
+State -> State` answers the walk after the character, and `isBoundary :
+State -> Bool` says whether there is a boundary before it.** The class takes
+7 bits, the three counters 5, the "no character yet" of GB1 and the
+boundary one each, so the state is a number and a step allocates nothing:
+the record the old `step` answered and the record it held are gone. And a
+printable ASCII character, `Other` with no pictographic or `InCB` bit, is
+joined only by GB9b, to a `Prepend`, so `step` answers it without the table,
+and the walk after it is the same whatever came before. The rules are the
+ones they were, in the same order with the same comments; `String`'s
+`foldlGraphemes` reads `isBoundary`.
+
+ns a character, a 160-character line; node's each in a process of its own,
+since one probe's run moved the next one's by up to 20%:
+
+| line | native, before | native, D912 | node, before | node, D912 |
+|---|---:|---:|---:|---:|
+| `ls`-like ASCII | 7.1 | **1.6** | 9.2 | **3.2** |
+| Hangul syllables | 5.7 | 4.3 | 10.1 | 7.1 |
+| Thai | 15.1 | 14.0 | 43.3 | 42.4 |
+| mixed: Hangul, Thai, Devanagari, a combining mark, a ZWJ family, a flag | 12.2 | 10.9 | 34.5 | 31.5 |
+| `String.graphemeLength`, ASCII | 13.0 | 8.2 | 20.2 | 14.7 |
+| `String.graphemeLength`, mixed | 21.5 | 20.5 | 37.1 | **41.1** |
+
+ASCII is a quarter of what it was natively: 1.3 ns over the loop, a
+quarter of the byte's budget. Anything else costs what the table costs: a
+Hangul syllable is arithmetic (D162), a Thai or Devanagari character is a
+binary search of 833 ranges, about ten `Array.get`s, 14 ns natively and 42
+on node. That is `Unicode.Lookup`'s, shared with `trim`, `toUpper` and
+`inspect`, and U2's rule (ranges and a search) is what a faster table would
+change; registered, for after D907 says whether non-ASCII text is where
+visiterm's time goes. `graphemeLength` of mixed text on node is 10% slower,
+which was not looked into: the walk under it is faster in isolation, and
+most of its time is building a cluster's string.
+
+**Tests.** `core`'s suite gains 19 (948): `start` is no boundary; each rule
+that reads what came before, and each context ended by a printable ASCII
+character, which is the path that skips the table; Thai SARA AM joining its
+consonant; and a fuzz over twenty characters, one per rule, that a walk
+carried from one piece of a text to the next makes the clusters
+`String.graphemes` makes of the whole. With GB9b broken in the ASCII path
+two of them fail. `corpus/accept/graphemes`, `GraphemeBreakTest.txt` in
+full, holds the rules through `String.graphemes` on every target, and its
+pairs include each class before a space.
+
+### VA13.1 · A package's cached build did not see its exposed list (D911)
+
+Building the probe against `core` with `Unicode.Grapheme` newly listed
+answered `MODULE NOT FOUND`: the fork handed back `core`'s cached artifacts.
+D101 names them by a fingerprint of the package's name, version, sources
+and dependencies' fingerprints, and not its manifest; D321 had already
+found that for `target`, and answered it by checking a declared `target`
+against the artifacts each time they are read. The exposed modules are
+where `compileDep`'s crawl starts and which interfaces the artifacts make
+public, and the platform is what `compile` is handed, so neither can be
+checked afterwards.
+
+**D911: a package's fingerprint includes its exposed modules, sorted, and
+its platform** (`Gren.Details.manifestOf`). Their order and grouping in
+`geng.toml` are documentation and are left out; so are the summary, the
+license and the constraints, which do not reach the artifacts, and `target`,
+which D321 checks. Three tests in the fork's suite (431): the fingerprint
+moves when a module is exposed and no source changes, moves with the
+platform, and stays with the order and the grouping. By hand: with
+`Unicode.Grapheme` taken back out of the list, the probe is `MODULE NOT
+FOUND` again, and builds when it is put back. Every package's fingerprint
+moves once, so every cache is cold the first time; the compiler's own build
+moves the artifact key anyway.

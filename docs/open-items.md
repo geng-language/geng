@@ -9243,6 +9243,27 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       functions over whole strings. visiterm would otherwise carry a second
       copy and its tables.
       *D906, 2026-10-24 (§VA9.4): `core` exposes it. To be built.*
+      *Built 2026-10-24 (§VA13): exposed, and D912 makes its `State` one
+      opaque `Int`, `step` answering the next state and `isBoundary` reading
+      it, with a printable ASCII character answered without the table:
+      natively 7.1 → 1.6 ns a character, on node 9.2 → 3.2.*
+- [ ] **A non-ASCII character costs a binary search** (§VA13): a Thai or
+      Devanagari character is about ten `Array.get`s over `Unicode.Lookup`'s
+      833 grapheme ranges, 14 ns natively and 42 on node a `step`, where
+      ASCII is 1.6 and a Hangul syllable 4.3. The search is shared with
+      `trim`, `toUpper` and `inspect`; a two-level table would make it a
+      constant, and U2 (ranges and a search) is the rule it would change.
+      After D907 says whether non-ASCII text is where visiterm's time goes.
+- [ ] **`String.graphemeLength` of mixed text is 10% slower on node since
+      D912** (§VA13): 37.1 → 41.1 ns a character, where the walk under it is
+      faster in isolation (34.5 → 31.5) and natively it is 21.5 → 20.5. Not
+      looked into.
+- [x] **A package's cached build did not see its exposed list** (§VA13.1):
+      exposing `Unicode.Grapheme` with no source change got `core`'s old
+      artifacts and `MODULE NOT FOUND`, since D101's fingerprint covered a
+      package's sources and not its manifest.
+      *Fixed 2026-10-24, D911: the fingerprint includes the exposed modules,
+      sorted, and the platform; `target` stays D321's check.*
 - [x] **visiterm's core has no throughput budget** (phase 0 item 7).
       *Measured 2026-10-24 (`m4-visiterm.md` §VA8; visiterm `geng-plan.md`
       §1.2, `probes/throughput/`): Alacritty, Ghostty, xterm and st in a

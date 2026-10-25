@@ -143,8 +143,11 @@ SUITES = [
     # D903's older builders, which read what they held (m4-visiterm.md §VA10).
     # 929 since: D904's setMany, fill and copyWithin with a fuzz of every
     # version of a chain of writes, and D905's initialize, repeat, flatten and
-    # Bytes.fromCodePoints against what they were (§VA11).
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 929, "failed": 0})], beam=True, native=True),
+    # Bytes.fromCodePoints against what they were (§VA11). 948 since: D906's
+    # Unicode.Grapheme, its walk over each rule that reads what came before and
+    # across a printable ASCII character, and a walk carried from one piece of
+    # a text to the next against String.graphemes (§VA13).
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 948, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",
