@@ -9245,6 +9245,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       and census; asked again.
       *D918, 2026-10-25 (§UQ13): surveyed, after D913's steps 1–3 (D919);
       the aim is the guarantee, fragility made an error.*
+      *Started 2026-10-25, `m4-own.md`; §OW4 measured an affine rule over the
+      code there is: 149 of 188 builder writes proved with no annotation;
+      under an affine builder, 208 errors in seven shapes, 163 of them the
+      parser's (its payload's builder under backtracking, and two
+      alternatives capturing one accumulator).*
 - [ ] **`scaling`'s `library/dict-ops` is unstable on the BEAM**
       (`m4-unique.md` §UQ14, 2026-10-25): on most runs one operation or
       another (`any`, `findFirst`, `build`, `update`) is flagged with a first

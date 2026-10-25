@@ -1,0 +1,759 @@
+diff --git a/compiler/src/Core/Pass.hs b/compiler/src/Core/Pass.hs
+index 3ecc1f1d..c117cda3 100644
+--- a/compiler/src/Core/Pass.hs
++++ b/compiler/src/Core/Pass.hs
+@@ -138,6 +138,7 @@ import Core.Pass.Mono qualified as Mono
+ import Core.Pass.Mutual qualified as Mutual
+ import Core.Pass.Specialize qualified as Specialize
+ import Core.Pass.TailCall qualified as TailCall
++import Core.Pass.OwnCensus qualified as OwnCensus
+ import Core.Pass.Transient qualified as Transient
+ import Core.Target qualified as Target
+ import Data.Map (Map)
+@@ -165,7 +166,7 @@ defaults target =
+ run :: Target.Target -> Map ModuleName.Canonical Core.Module -> Map ModuleName.Canonical Core.Module
+ run target cores =
+   let pass name f = if name `elem` names target then f else id
+-      specialized = pass "specialize" Specialize.run cores
++      specialized = pass "specialize" Specialize.run (OwnCensus.run cores)
+       folded = pass "foldspec" FoldSpec.run specialized
+       transient = pass "transient" Transient.run folded
+       arrays = pass "arraypop" (ArrayTransient.run True) (pass "arraytr" (ArrayTransient.run False) transient)
+diff --git a/compiler/src/Core/Pass/OwnCensus.hs b/compiler/src/Core/Pass/OwnCensus.hs
+new file mode 100644
+index 00000000..31edf5f4
+--- /dev/null
++++ b/compiler/src/Core/Pass/OwnCensus.hs
+@@ -0,0 +1,720 @@
++{-# LANGUAGE OverloadedStrings #-}
++{-# OPTIONS_GHC -Wall #-}
++
++-- | A census, not a pass (geng-lang @m4-own.md@ §OW3, D918): an ownership
++-- check over Core as lowered, before any pass, which leaves the Core as it was
++-- and writes what it finds to @GENG_OWN_CENSUS@.
++--
++-- __Affine__: a value whose type holds a transient (@Array.Transient@'s,
++-- @Bytes.Transient@'s), or a record, constructor or container of one. Such a
++-- value may be used once: consumed (written through, stored, answered, handed
++-- to a parameter that consumes it) at most once on each path, and read
++-- (borrowed) only before that. A record's affine fields are places of their
++-- own, so one field may be consumed and another read, as Rust's move paths are.
++--
++-- __Summaries__: every parameter of every top-level function is borrowed,
++-- used once, or used more than once, inferred to a fixed point over the
++-- program, whatever its type. For a function-typed parameter, "more than
++-- once" means it may be called more than once: a closure that captures an
++-- affine value and is handed to such a parameter is refused.
++--
++-- What it writes, a line each:
++--
++--   * @V@: a violation, by module, definition, the binder, the field path,
++--     the kind and where;
++--   * @W@: a write to a transient, through a builder function or a
++--     transient primitive, with whether the handle's binder had a violation
++--     (what D913's pass, written to this rule, would leave to D903).
++module Core.Pass.OwnCensus
++  ( run,
++  )
++where
++
++import Core.AST qualified as Core
++import Core.Prim qualified as Prim
++import Data.List qualified as List
++import Data.Map.Strict (Map)
++import Data.Map.Strict qualified as Map
++import Data.Maybe qualified as Maybe
++import Data.Name (Name)
++import Data.Name qualified as Name
++import Data.Set qualified as Set
++import Gren.ModuleName qualified as ModuleName
++import Gren.Package qualified as Pkg
++import System.Environment qualified as Env
++import System.IO.Unsafe (unsafePerformIO)
++
++census :: Maybe FilePath
++census = unsafePerformIO (Env.lookupEnv "GENG_OWN_CENSUS")
++{-# NOINLINE census #-}
++
++run :: Map ModuleName.Canonical Core.Module -> Map ModuleName.Canonical Core.Module
++run cores =
++  case census of
++    Nothing -> cores
++    Just path -> unsafePerformIO (appendFile path (report cores) >> pure cores)
++
++-- PLACES AND USES
++
++-- | A binder, told apart from another of the same name by where it is.
++type Root = (Name, Core.Span)
++
++type Place = (Root, [Core.Field])
++
++data U = U
++  { _cons :: !Int,
++    _consAt :: [Core.Span],
++    _captures :: !Int,
++    _reads :: [Core.Span],
++    _bad :: [Bad]
++  }
++
++data Bad = Bad
++  { _kind :: String,
++    _at :: [Core.Span],
++    _note :: String
++  }
++
++zeroU :: U
++zeroU = U 0 [] 0 [] []
++
++type Uses = Map Place U
++
++seqU :: U -> U -> U
++seqU a b =
++  U
++    (min 3 (_cons a + _cons b))
++    (take 4 (_consAt a ++ _consAt b))
++    (min 3 (_captures a + _captures b))
++    (take 4 (_reads a ++ _reads b))
++    ( _bad a
++        ++ _bad b
++        ++ [ Bad "read-after" (take 1 (_consAt a) ++ take 1 (_reads b)) ""
++           | _cons a > 0,
++             not (null (_reads b))
++           ]
++    )
++
++altU :: U -> U -> U
++altU a b =
++  U
++    (max (_cons a) (_cons b))
++    (take 4 (_consAt a ++ _consAt b))
++    (max (_captures a) (_captures b))
++    (take 4 (_reads a ++ _reads b))
++    (_bad a ++ _bad b)
++
++seqM :: Uses -> Uses -> Uses
++seqM = Map.unionWith seqU
++
++altM :: Uses -> Uses -> Uses
++altM = Map.unionWith altU
++
++-- THE CONTEXT
++
++-- | How an expression's value is used where it stands.
++data Mode
++  = Consume
++  | Borrow
++  | -- | Handed to a parameter that may use it more than once: a closure
++    -- that may be called more than once, a value that may be kept twice.
++    Many String
++  deriving (Eq)
++
++data Param = PBorrow | POnce | PMany String
++  deriving (Eq, Show)
++
++type Summaries = Map Core.QualName [Param]
++
++data Env = Env
++  { _summaries :: Summaries,
++    _affineData :: Map Core.QualName Core.DataDecl,
++    -- | Each local name in scope: its root, its affine leaves (empty when it
++    -- is not affine), and whether it is a closure that captured an affine
++    -- value.
++    _scope :: Map Name (Root, [[Core.Field]], Bool),
++    -- | For a binder that is not affine but whose type holds a type
++    -- variable in a record field, the paths to those fields: a read of
++    -- another field is no use of a value of the variable's type.
++    _gleaves :: Map Name [[Core.Field]],
++    -- | For each polymorphic function, which of its type parameters it may
++    -- use a value of more than once.
++    _generic :: Map Core.QualName [Name],
++    -- | Each global's declared type, its type variables free (lowering makes
++    -- no type abstraction, C2's M1a note), to match a use's type against.
++    _types :: Map Core.QualName Core.Type,
++    _home :: Core.Module
++  }
++
++-- | What the walk gathers besides the uses: violations of closed binders and
++-- write sites, each with its root.
++data Out = Out
++  { _violations :: [(Root, [Core.Field], Bad)],
++    _writes :: [(Root, Core.Span, String)],
++    -- | The type variables of which a value is used more than once.
++    _dups :: [Name]
++  }
++
++instance Semigroup Out where
++  Out a b e <> Out c d f = Out (a ++ c) (b ++ d) (e ++ f)
++
++instance Monoid Out where
++  mempty = Out [] [] []
++
++-- AFFINE TYPES
++
++transients :: [Core.QualName]
++transients =
++  [ Core.QualName ModuleName.arrayTransient (Name.fromChars "Transient"),
++    Core.QualName ModuleName.bytesTransient (Name.fromChars "Transient")
++  ]
++
++-- | A transient, or a type that holds one: a record field, or a field of one
++-- of a data type's constructors with its parameters given, or an argument of
++-- a built-in container (@Array@, @Dict@). A function holds nothing: a
++-- closure's captures are its own question.
++isAffine :: Map Core.QualName Core.DataDecl -> Core.Type -> Bool
++isAffine ds = holds False ds
++
++-- | Whether a type holds a transient, or with @vars@ a type variable too.
++holds :: Bool -> Map Core.QualName Core.DataDecl -> Core.Type -> Bool
++holds vars ds = go Set.empty
++  where
++    go seen t =
++      case t of
++        Core.TCon q args
++          | q `elem` transients -> True
++          | Just d <- Map.lookup q ds ->
++              not (Set.member q seen)
++                && let sub = Map.fromList (zip (Core._dataParams d) args)
++                    in any (go (Set.insert q seen) . subst sub) (concatMap Core._ctorFields (Core._dataCtors d))
++          | otherwise -> any (go seen) args
++        Core.TRecord fs _ -> any (go seen . snd) fs
++        Core.TFun _ _ -> False
++        Core.TVar _ -> vars
++        Core.TForall _ _ b -> go seen b
++
++-- | The field paths under a type that hold a type variable.
++varLeaves :: Map Core.QualName Core.DataDecl -> Core.Type -> [[Core.Field]]
++varLeaves ds t =
++  case t of
++    Core.TRecord fs _ -> [f : p | (f, ft) <- fs, p <- varLeaves ds ft]
++    _
++      | holds True ds t -> [[]]
++      | otherwise -> []
++
++subst :: Map Name Core.Type -> Core.Type -> Core.Type
++subst sub t =
++  case t of
++    Core.TVar n -> Map.findWithDefault t n sub
++    Core.TCon q args -> Core.TCon q (map (subst sub) args)
++    Core.TFun as r -> Core.TFun (map (subst sub) as) (subst sub r)
++    Core.TRecord fs row -> Core.TRecord [(f, subst sub ft) | (f, ft) <- fs] row
++    Core.TForall vs cs b -> Core.TForall vs cs (subst (foldr Map.delete sub vs) b)
++
++-- | The field paths under a type that are affine: @[[]]@ for an affine value
++-- that is not a record, none for one that is not affine.
++leaves :: Map Core.QualName Core.DataDecl -> Core.Type -> [[Core.Field]]
++leaves ds t =
++  case t of
++    Core.TRecord fs _ -> [f : p | (f, ft) <- fs, p <- leaves ds ft]
++    _
++      | isAffine ds t -> [[]]
++      | otherwise -> []
++
++-- THE WALK
++
++-- | A function's parameters and body, under its type and witness lambdas.
++params :: Core.Expr -> Maybe ([Core.Binder], Core.Expr)
++params e =
++  case Core._exprValue e of
++    Core.ETyLam _ b -> params b
++    Core.EWitLam _ b -> params b
++    Core.ELam ps b -> Just (ps, b)
++    _ -> Nothing
++
++-- | The global a call is to, under type and witness applications.
++callee :: Core.Expr -> Maybe Core.QualName
++callee e =
++  case Core._exprValue e of
++    Core.EGlobal g -> Just g
++    Core.ETyApp f _ -> callee f
++    Core.EWitApp f _ -> callee f
++    _ -> Nothing
++
++-- | A local name and the fields read from it.
++placeOf :: Core.Expr -> Maybe (Name, [Core.Field])
++placeOf e =
++  case Core._exprValue e of
++    Core.EVar n -> Just (n, [])
++    Core.EAccess b f -> fmap (\(n, p) -> (n, p ++ [f])) (placeOf b)
++    _ -> Nothing
++
++-- | The leaves a use of @path@ of a binder touches: the leaves under it, and
++-- the leaf it is under. A binder that is not affine is tracked whole, so that
++-- a parameter's summary sees every use of it.
++touched :: [[Core.Field]] -> [Core.Field] -> [[Core.Field]]
++touched ls path
++  | null ls = [[]]
++  | otherwise = [l | l <- ls, path `List.isPrefixOf` l || (l `List.isPrefixOf` path && l /= path)]
++
++-- | An occurrence of a place in a mode, less the leaves under @except@.
++occur :: Env -> Mode -> Core.Span -> (Name, [Core.Field]) -> [[Core.Field]] -> Uses
++occur env mode sp (n, path) except =
++  case Map.lookup n (_scope env) of
++    Nothing -> Map.empty
++    Just (root, ls, closure) ->
++      Map.fromList
++        [ ((root, l), u)
++        | l <- touched (if null ls then Map.findWithDefault [] n (_gleaves env) else ls) path,
++          not (any (`List.isPrefixOf` l) except),
++          let u = case mode of
++                Consume -> U 1 [sp] 0 [] []
++                Borrow
++                  | closure -> U 1 [sp] 0 [] []
++                  | otherwise -> U 0 [] 0 [sp] []
++                Many why
++                  | closure -> U 1 [sp] 0 [] [Bad "closure-many" [sp] why]
++                  | not (null ls) -> U 1 [sp] 0 [] [Bad "to-many" [sp] why]
++                  | otherwise -> U 2 [sp, sp] 0 [] []
++        ]
++
++-- | An expression in a mode: what it does to the places in scope, and what
++-- the binders it closes found.
++ex :: Env -> Mode -> Core.Expr -> (Uses, Out)
++ex env mode e =
++  let sp = Core._exprSpan e
++   in case Core._exprValue e of
++        Core.EVar n -> (occur env mode sp (n, []) [], mempty)
++        Core.EAccess b _ ->
++          case placeOf e of
++            Just p -> (occur env mode sp p [], mempty)
++            Nothing -> ex env (if mode == Borrow then Borrow else Consume) b
++        Core.EGlobal g ->
++          ( if mode /= Borrow && isAffine (_affineData env) (Core._exprType e)
++              then Map.singleton ((Core._qnName g, sp), []) (U 0 [] 0 [] [Bad "top-level" [sp] (qual g)])
++              else Map.empty,
++            mempty
++          )
++            `seqO2` instantiate env sp g (Core._exprType e)
++        Core.ELit _ -> (Map.empty, mempty)
++        Core.ECrash (Core.Todo _ m) -> ex env Borrow m
++        Core.ECrash _ -> (Map.empty, mempty)
++        Core.ETyLam _ b -> ex env mode b
++        Core.ETyApp f _ -> ex env mode f
++        Core.EWitLam _ b -> ex env mode b
++        Core.EWitApp f ws -> seqMany [ex env mode f] `seqO2` seqMany (map (ex env Borrow) ws)
++        Core.ELam ps body -> lambda env mode sp ps body
++        Core.EApp f args -> app env sp e f args
++        Core.ELet binds body -> letIn env mode binds body
++        Core.ELetRec binds body ->
++          let names = [(Core._binderName b, ((Core._binderName b, Core._binderSpan b), [], False)) | Core.Bind b _ <- binds]
++              env' = env {_scope = Map.union (Map.fromList names) (_scope env)}
++              defs = seqMany [ex env' (Many "a local recursive function") v | Core.Bind _ v <- binds]
++           in close env' [b | Core.Bind b _ <- binds] (defs `seqO2` ex env' mode body)
++        Core.EJoin binds body -> seqMany [ex env Consume v | Core.Bind _ v <- binds] `seqO2` ex env mode body
++        Core.EJump _ args -> seqMany (map (ex env Consume) args)
++        Core.ECase scrut alts fallback ->
++          let binds = any (patternBindsAffine env . Core._altPattern) alts
++              s = ex env (if binds then Consume else Borrow) scrut
++              arms = [alt env mode a | a <- alts] ++ [ex env mode fb | Just fb <- [fallback]]
++              merged = case arms of
++                [] -> (Map.empty, mempty)
++                (a : rest) -> List.foldl' (\(u1, o1) (u2, o2) -> (altM u1 u2, o1 <> o2)) a rest
++           in s `seqO2` merged
++        Core.ECtor _ _ args -> seqMany (map (ex env Consume) args)
++        Core.ERecord fields -> seqMany [ex env Consume v | (_, v) <- fields]
++        Core.EUpdate base fields ->
++          let b = case placeOf base of
++                Just (n, path) -> (occur env Consume sp (n, path) [path ++ [f] | (f, _) <- fields], mempty)
++                Nothing -> ex env Consume base
++           in seqMany [ex env Consume v | (_, v) <- fields] `seqO2` b
++        Core.EArray elems -> seqMany (map (ex env Consume) elems)
++        Core.EPrim op args -> prim env sp e op args
++
++-- | A polymorphic global at a use: its type matched against the use's gives
++-- each type variable's type there. A variable it may duplicate, given an
++-- affine type, is refused; given the enclosing function's own type
++-- variables, makes them duplicated in turn.
++instantiate :: Env -> Core.Span -> Core.QualName -> Core.Type -> (Uses, Out)
++instantiate env sp g used =
++  case (Map.lookup g (_generic env), Map.lookup g (_types env)) of
++    (Just dup@(_ : _), Just declared) ->
++      let sub = match declared used
++          hits = [ty | v <- dup, Just ty <- [Map.lookup v sub]]
++          bad = filter (isAffine (_affineData env)) hits
++       in ( if null bad then Map.empty else Map.singleton ((Core._qnName g, sp), []) (U 0 [] 0 [] [Bad "generic-many" [sp] (qual g)]),
++            Out [] [] (concatMap ftv hits)
++          )
++    _ -> (Map.empty, mempty)
++
++-- | The type each type variable of the first type has in the second.
++match :: Core.Type -> Core.Type -> Map Name Core.Type
++match a b =
++  case (a, b) of
++    (Core.TVar n, _) -> Map.singleton n b
++    (Core.TCon _ as, Core.TCon _ bs) -> Map.unions (zipWith match as bs)
++    (Core.TFun as r, Core.TFun bs s) -> Map.unions (match r s : zipWith match as bs)
++    (Core.TRecord fs _, Core.TRecord gs _) -> Map.unions [match ft gt | (f, ft) <- fs, Just gt <- [lookup f gs]]
++    (Core.TForall _ _ x, _) -> match x b
++    _ -> Map.empty
++
++-- | The type variables a value of the type holds, not counting those only
++-- under a function's arrow: sharing a function shares no value of its
++-- argument or result types.
++dataVars :: Core.Type -> [Name]
++dataVars t =
++  case t of
++    Core.TVar n -> [n]
++    Core.TCon _ args -> concatMap dataVars args
++    Core.TFun _ _ -> []
++    Core.TRecord fs row -> concatMap (dataVars . snd) fs ++ Maybe.maybeToList row
++    Core.TForall vs _ b -> filter (`notElem` vs) (dataVars b)
++
++ftv :: Core.Type -> [Name]
++ftv t =
++  case t of
++    Core.TVar n -> [n]
++    Core.TCon _ args -> concatMap ftv args
++    Core.TFun as r -> concatMap ftv as ++ ftv r
++    Core.TRecord fs row -> concatMap (ftv . snd) fs ++ Maybe.maybeToList row
++    Core.TForall vs _ b -> filter (`notElem` vs) (ftv b)
++
++seqO2 :: (Uses, Out) -> (Uses, Out) -> (Uses, Out)
++seqO2 (u1, o1) (u2, o2) = (seqM u1 u2, o1 <> o2)
++
++seqMany :: [(Uses, Out)] -> (Uses, Out)
++seqMany = List.foldl' seqO2 (Map.empty, mempty)
++
++qual :: Core.QualName -> String
++qual (Core.QualName (ModuleName.Canonical _ m) n) = Name.toChars m ++ "." ++ Name.toChars n
++
++patternBindsAffine :: Env -> Core.Pattern -> Bool
++patternBindsAffine env p =
++  any (isAffine (_affineData env) . Core._binderType) (patternBinders p)
++
++patternBinders :: Core.Pattern -> [Core.Binder]
++patternBinders p =
++  case p of
++    Core.PVar b -> [b]
++    Core.PWild -> []
++    Core.PLit _ -> []
++    Core.PCtor _ _ ps -> concatMap patternBinders ps
++    Core.PRecord fs -> concatMap (patternBinders . snd) fs
++    Core.PArray ps rest -> concatMap patternBinders ps ++ Maybe.maybeToList rest
++    Core.PAs b q -> b : patternBinders q
++
++-- | A binder brought into scope.
++bind :: Env -> Core.Binder -> Bool -> Env
++bind env b closure =
++  env
++    { _scope =
++        Map.insert
++          (Core._binderName b)
++          ((Core._binderName b, Core._binderSpan b), leaves (_affineData env) (Core._binderType b), closure)
++          (_scope env),
++      _gleaves = Map.insert (Core._binderName b) (varLeaves (_affineData env) (Core._binderType b)) (_gleaves env)
++    }
++
++-- | The uses of the binders a scope closes, taken out of the uses and
++-- checked: the uses without them, and what they found.
++close :: Env -> [Core.Binder] -> (Uses, Out) -> (Uses, Out)
++close env bs (uses, out) =
++  let roots = Set.fromList [(Core._binderName b, Core._binderSpan b) | b <- bs]
++      (mine, rest) = Map.partitionWithKey (\(r, _) _ -> Set.member r roots) uses
++      reported =
++        [ (r, path, bad)
++        | ((r, path), u) <- Map.toList mine,
++          tracked r,
++          bad <- verdict u
++        ]
++      tracked r = case [s | (_, s@(r', _, _)) <- Map.toList (_scope env), r' == r] of
++        ((_, ls, closure) : _) -> closure || not (null ls)
++        [] -> False
++      dups =
++        [ v
++        | b <- bs,
++          let us = [u | ((r, _), u) <- Map.toList mine, r == (Core._binderName b, Core._binderSpan b)],
++          any ((`notElem` ["element", "top-level"]) . _kind) (concatMap verdict us),
++          v <- dataVars (Core._binderType b)
++        ]
++   in (rest, out <> Out reported [] dups)
++
++-- | What a binder's uses say is wrong.
++verdict :: U -> [Bad]
++verdict u =
++  _bad u
++    ++ [ Bad
++           (if _captures u >= 2 then "captured-twice" else if _captures u == 1 then "captured-and-used" else "twice")
++           (_consAt u)
++           ""
++       | _cons u >= 2
++       ]
++
++alt :: Env -> Mode -> Core.Alt -> (Uses, Out)
++alt env mode (Core.Alt p body) =
++  let bs = patternBinders p
++      env' = List.foldl' (\en b -> bind en b False) env bs
++   in close env' bs (ex env' mode body)
++
++letIn :: Env -> Mode -> [Core.Bind] -> Core.Expr -> (Uses, Out)
++letIn env mode binds body =
++  let step (en, acc, bs) (Core.Bind b v) =
++        let r = ex en Consume v
++            closure = capturesAffine en v
++         in (bind en b closure, acc `seqO2` r, b : bs)
++      (env', defs, bound) = List.foldl' step (env, (Map.empty, mempty), []) binds
++   in close env' bound (defs `seqO2` ex env' mode body)
++
++-- | Whether a value is a lambda that captures an affine value.
++capturesAffine :: Env -> Core.Expr -> Bool
++capturesAffine env v =
++  case Core._exprValue v of
++    Core.ELam ps body ->
++      let env' = List.foldl' (\en b -> bind en b False) env ps
++          (uses, _) = ex env' Borrow body
++          inner = Set.fromList [(Core._binderName b, Core._binderSpan b) | b <- ps]
++       in or
++            [ not (null ls) || closure
++            | ((r, _), _) <- Map.toList uses,
++              not (Set.member r inner),
++              (_, (r', ls, closure)) <- Map.toList (_scope env),
++              r' == r
++            ]
++    Core.ETyLam _ b -> capturesAffine env b
++    _ -> False
++
++-- | A lambda: its body walked with its parameters in scope, each checked;
++-- what it uses of the places around it is a capture, made when the lambda
++-- is, and refused when the lambda may be called more than once.
++lambda :: Env -> Mode -> Core.Span -> [Core.Binder] -> Core.Expr -> (Uses, Out)
++lambda env mode sp ps body =
++  let env' = List.foldl' (\en b -> bind en b False) env ps
++      (inner, out) = close env' ps (ex env' Consume body)
++      affineRoot r = or [not (null ls) || closure | (r', ls, closure) <- Map.elems (_scope env), r' == r]
++      local r = any (\(r', _, _) -> r' == r) (Map.elems (_scope env))
++      captured =
++        Map.mapWithKey
++          ( \(r, _) u ->
++              let used = _cons u > 0 || not (null (_reads u)) || not (null (_bad u))
++               in if not (local r)
++                    then u
++                    else if not used
++                    then zeroU
++                    else
++                      if affineRoot r
++                        then U 1 [sp] 1 [] (_bad u ++ [Bad "closure-many" [sp] why | Many why <- [mode]])
++                        else U 1 [sp] 1 [] [Bad "captured" [sp] ""]
++          )
++          inner
++   in (Map.filter (\u -> _cons u > 0 || not (null (_bad u))) captured, out)
++
++-- | A call: each argument in the mode the callee's parameter says, a place
++-- handed to a parameter that consumes it consumed after every argument is
++-- evaluated, as the call itself is. Calling a local function is a use of it.
++app :: Env -> Core.Span -> Core.Expr -> Core.Expr -> [Core.Expr] -> (Uses, Out)
++app env sp whole f args =
++  let name = callee f
++      summary = name >>= \g -> Map.lookup g (_summaries env)
++      modes = case summary of
++        Just ps -> map paramMode ps ++ repeat Consume
++        Nothing -> repeat Consume
++      label = maybe "" qual name
++      fnUse = case name of
++        Just _ -> ex env Borrow f
++        Nothing -> ex env Consume f
++      resultAffine = isAffine (_affineData env) (Core._exprType whole)
++      evaluated =
++        [ ex env (inMode m) a
++        | (m, a) <- zip modes args,
++          m == Borrow || Maybe.isNothing (placeOf a)
++        ]
++      inMode m = case m of
++        Many why -> Many (label ++ ": " ++ why)
++        _ -> m
++      deferred =
++        [ (occur env (inMode m) (Core._exprSpan a) p [], mempty)
++        | (m, a) <- zip modes args,
++          m /= Borrow,
++          Just p <- [placeOf a]
++        ]
++      elements =
++        [ (Map.map (\u -> u {_bad = Bad "element" [Core._exprSpan a] label : _bad u}) (occur env Borrow (Core._exprSpan a) p []), mempty)
++        | resultAffine,
++          (Borrow, a) <- zip modes args,
++          Core._exprType a /= Core._exprType whole,
++          Just p <- [placeOf a],
++          isAffinePlace env p
++        ]
++      writes =
++        [ (mempty, Out [] [(r, sp, label)] [])
++        | Just g <- [name],
++          isWriter g,
++          not (null args),
++          Just (n, _) <- [placeOf (last args)],
++          Just (r, _, _) <- [Map.lookup n (_scope env)]
++        ]
++   in seqMany (fnUse : evaluated ++ deferred ++ elements ++ writes)
++
++isAffinePlace :: Env -> (Name, [Core.Field]) -> Bool
++isAffinePlace env (n, path) =
++  case Map.lookup n (_scope env) of
++    Just (_, ls, closure) -> closure || any (\l -> path `List.isPrefixOf` l || l `List.isPrefixOf` path) ls
++    Nothing -> False
++
++paramMode :: Param -> Mode
++paramMode p =
++  case p of
++    PBorrow -> Borrow
++    POnce -> Consume
++    PMany why -> Many why
++
++-- | The functions whose call writes a builder.
++isWriter :: Core.QualName -> Bool
++isWriter (Core.QualName (ModuleName.Canonical pkg m) n) =
++  pkg == Pkg.core
++    && Name.toChars m == "Array.Builder"
++    && Name.toChars n `elem` ["pushLast", "append", "set", "setMany", "fill", "copyWithin", "update", "swap", "moveWithin"]
++
++-- | A primitive: the transients' writes consume their first argument and
++-- their reads borrow it; an array's set, slice and append store or share
++-- what they are given; a function handed to a primitive may be called many
++-- times; everything else borrows.
++prim :: Env -> Core.Span -> Core.Expr -> Prim.PrimOp -> [Core.Expr] -> (Uses, Out)
++prim env sp whole op args =
++  let modes = case op of
++        Prim.TransientOp p -> case p of
++          Prim.TrGet -> [Borrow, Borrow]
++          Prim.TrLength -> [Borrow]
++          Prim.TrNew -> [Borrow]
++          Prim.TrFromArray -> [Consume]
++          _ -> Consume : repeat Consume
++        Prim.BytesOp p -> case p of
++          Prim.BtSetU8 -> Consume : repeat Borrow
++          Prim.BtSetBytes -> Consume : repeat Borrow
++          Prim.BtToBytes -> [Consume]
++          _ -> repeat Borrow
++        Prim.ArrOp p -> case p of
++          Prim.ALength -> [Borrow]
++          Prim.AGet -> [Borrow, Borrow]
++          _ -> repeat Consume
++        _ -> repeat Borrow
++      modes' = [if isFun a then Many "a primitive" else m | (m, a) <- zip modes args]
++      isFun a = case Core._exprType a of
++        Core.TFun _ _ -> True
++        _ -> False
++      resultAffine = isAffine (_affineData env) (Core._exprType whole)
++      evaluated =
++        [ ex env m a
++        | (m, a) <- zip modes' args,
++          m == Borrow || Maybe.isNothing (placeOf a)
++        ]
++      deferred = [(occur env m (Core._exprSpan a) p [], mempty) | (m, a) <- zip modes' args, m /= Borrow, Just p <- [placeOf a]]
++      elements =
++        [ (Map.map (\u -> u {_bad = Bad "element" [Core._exprSpan a] "a primitive's read" : _bad u}) (occur env Borrow (Core._exprSpan a) p []), mempty)
++        | resultAffine,
++          (Borrow, a) <- zip modes' args,
++          Just p <- [placeOf a],
++          isAffinePlace env p
++        ]
++      writes =
++        [ (mempty, Out [] [(r, sp, "prim")] [])
++        | isPrimWrite op,
++          (a : _) <- [args],
++          Just (n, _) <- [placeOf a],
++          Just (r, _, _) <- [Map.lookup n (_scope env)]
++        ]
++   in seqMany (evaluated ++ deferred ++ elements ++ writes)
++
++isPrimWrite :: Prim.PrimOp -> Bool
++isPrimWrite op =
++  case op of
++    Prim.TransientOp p -> p `elem` [Prim.TrPush, Prim.TrSet, Prim.TrFill, Prim.TrSetArray, Prim.TrCopyWithin, Prim.TrGenerate]
++    Prim.BytesOp p -> p `elem` [Prim.BtSetU8, Prim.BtSetBytes]
++    _ -> False
++
++-- SUMMARIES
++
++-- | A definition walked with its parameters in scope: their summaries, and
++-- what its body found.
++definition :: Env -> Core.Expr -> Maybe ([Param], Out)
++definition env v =
++  case params v of
++    Nothing ->
++      let (uses, out) = ex env Consume v
++       in Just ([], out <> Out [(r, path, bad) | ((r, path), u) <- Map.toList uses, bad <- _bad u] [] [])
++    Just (ps, body) ->
++      let env' = List.foldl' (\en b -> bind en b False) env ps
++          (uses, out) = ex env' Consume body
++          summary =
++            [ summarize [u | ((r, _), u) <- Map.toList uses, r == (Core._binderName b, Core._binderSpan b)]
++            | b <- ps
++            ]
++          (rest, closed) = close env' ps (uses, mempty)
++          leftover = Out [(r, path, bad) | ((r, path), u) <- Map.toList rest, bad <- _bad u] [] []
++       in Just (summary, out <> closed <> leftover)
++
++summarize :: [U] -> Param
++summarize us =
++  case filter ((`notElem` ["element", "top-level"]) . _kind) (concatMap verdict us) of
++    (b : _) -> PMany (_kind b)
++    [] ->
++      if any ((> 0) . _cons) us then POnce else PBorrow
++
++report :: Map ModuleName.Canonical Core.Module -> String
++report cores =
++  let modules = Map.elems cores
++      ds = Map.fromList [(Core._dataName d, d) | d <- concatMap Core._moduleData modules]
++      defs = [(m, b, v) | m <- modules, Core.Bind b v <- Core._moduleDefs m]
++      types = Map.fromList [(Core.QualName (Core._moduleName m) (Core._binderName b), Core._binderType b) | (m, b, _) <- defs]
++      envFor (sums, gens) m = Env sums ds Map.empty Map.empty gens types m
++      step st =
++        let results =
++              [ (Core.QualName (Core._moduleName m) (Core._binderName b), s, List.nub [n | n <- ftv (Core._binderType b), n `elem` _dups out])
++              | (m, b, v) <- defs,
++                Just (s, out) <- [definition (envFor st m) v]
++              ]
++         in (Map.fromList [(q, s) | (q, s, _) <- results], Map.fromList [(q, g) | (q, _, g) <- results])
++      bottom =
++        ( Map.fromList
++            [ (Core.QualName (Core._moduleName m) (Core._binderName b), map (const PBorrow) ps)
++            | (m, b, v) <- defs,
++              Just (ps, _) <- [params v]
++            ],
++          Map.fromList [(Core.QualName (Core._moduleName m) (Core._binderName b), []) | (m, b, _) <- defs]
++        )
++      fixed = go (0 :: Int) bottom
++      go n sums =
++        let sums' = step sums
++         in if sums' == sums || n >= 40 then sums' else go (n + 1) sums'
++      lines_ =
++        concat
++          [ [ "V\t" ++ modName m ++ "\t" ++ Name.toChars (Core._binderName b) ++ "\t" ++ Name.toChars rn ++ "\t" ++ List.intercalate "." (map Name.toChars path) ++ "\t" ++ _kind bad ++ "\t" ++ unwords (map (where_ m) (_at bad)) ++ "\t" ++ _note bad
++              | (((rn, _), path, bad)) <- dedupe (_violations out)
++            ]
++              ++ [ "W\t" ++ modName m ++ "\t" ++ Name.toChars (Core._binderName b) ++ "\t" ++ Name.toChars rn ++ "\t" ++ what ++ "\t" ++ where_ m wsp ++ "\t" ++ (if Set.member r violated then "shared" else "proved")
++                 | (r@(rn, _), wsp, what) <- _writes out
++                 ]
++              ++ [ "S\t" ++ modName m ++ "\t" ++ Name.toChars (Core._binderName b) ++ "\t" ++ unwords (map show s)
++                 | Just s <- [Map.lookup (Core.QualName (Core._moduleName m) (Core._binderName b)) (fst fixed)],
++                   any (/= PBorrow) s
++                 ]
++          | (m, b, v) <- defs,
++            Just (_, out) <- [definition (envFor fixed m) v],
++            let violated = Set.fromList [r | (r, _, _) <- _violations out]
++          ]
++   in unlines lines_
++
++dedupe :: [(Root, [Core.Field], Bad)] -> [(Root, [Core.Field], Bad)]
++dedupe = List.nubBy (\(r1, p1, b1) (r2, p2, b2) -> r1 == r2 && p1 == p2 && _kind b1 == _kind b2)
++
++modName :: Core.Module -> String
++modName m =
++  let ModuleName.Canonical pkg n = Core._moduleName m
++   in Pkg.toChars pkg ++ ":" ++ Name.toChars n
++
++where_ :: Core.Module -> Core.Span -> String
++where_ m (Core.Span file r c _ _) =
++  case Map.lookup file (Core._moduleFiles m) of
++    Just (ModuleName.Canonical _ n) -> Name.toChars n ++ ":" ++ show r ++ ":" ++ show c
++    Nothing -> "?:" ++ show r ++ ":" ++ show c
+diff --git a/gren.cabal b/gren.cabal
+index e6aa4b9a..d41cdc99 100644
+--- a/gren.cabal
++++ b/gren.cabal
+@@ -139,6 +139,7 @@ Library common
+         Core.Pass.Mutual
+         Core.Pass.Specialize
+         Core.Pass.TailCall
++        Core.Pass.OwnCensus
+         Core.Pass.Transient
+         Core.Prim
+         Core.Program

@@ -1,0 +1,150 @@
+module Main exposing (main)
+
+{-| Shapes with a known answer, for the ownership census (m4-own.md §OW3).
+Each function's comment says what the census must say.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+{-| Proved: the fold's accumulator is used once a step. No V. -}
+linearFold : Array Int -> Array Int
+linearFold xs =
+    Array.foldl (\x acc -> Builder.pushLast x acc) (Builder.empty 0) xs
+        |> Builder.toArray
+
+
+{-| read-after: the older builder is read after a newer one is made. -}
+readAfter : Builder Int -> Int
+readAfter b =
+    let
+        b2 =
+            Builder.pushLast 1 b
+    in
+    Builder.length b + Builder.length b2
+
+
+{-| twice: two builders made from one. -}
+twice : Builder Int -> { a : Builder Int, b : Builder Int }
+twice b =
+    { a = Builder.pushLast 1 b, b = Builder.pushLast 2 b }
+
+
+{-| captured-and-used: m4-unique-questions.md Q1's fragility example 1. -}
+viaWithDefault : Maybe Int -> Builder Int -> Builder Int
+viaWithDefault m acc =
+    m
+        |> Maybe.map (\x -> Builder.pushLast x acc)
+        |> Maybe.withDefault (Builder.pushLast 0 acc)
+
+
+{-| The same step written with when: proved. No V. -}
+viaWhen : Maybe Int -> Builder Int -> Builder Int
+viaWhen m acc =
+    when m is
+        Just x ->
+            Builder.pushLast x acc
+
+        Nothing ->
+            Builder.pushLast 0 acc
+
+
+{-| element: a row read out of a screen that still holds it. -}
+rowOut : Builder (Builder Int) -> Builder (Builder Int)
+rowOut screen =
+    when Builder.get 0 screen is
+        Just row ->
+            Builder.set 0 (Builder.set 0 9 row) screen
+
+        Nothing ->
+            screen
+
+
+{-| Proved: the row is written through update. No V. -}
+rowUpdate : Builder (Builder Int) -> Builder (Builder Int)
+rowUpdate screen =
+    Builder.update 0 (Builder.set 0 9) screen
+
+
+{-| Proved: two fields of a record, each written once. No V. -}
+fields : { rows : Builder Int, extent : Builder Int, n : Int } -> { rows : Builder Int, extent : Builder Int, n : Int }
+fields s =
+    { s | rows = Builder.pushLast s.n s.rows, extent = Builder.pushLast 2 s.extent }
+
+
+{-| closure-many: a closure that only reads the builder, run once an element. -}
+readInFold : Builder Int -> Array Int -> Int
+readInFold b xs =
+    Array.foldl (\x n -> n + x + Builder.length b) 0 xs
+
+
+{-| captured-twice: two closures capture one builder, as oneOf's alternatives do. -}
+twoClosures : Builder Int -> Array (Int -> Builder Int)
+twoClosures acc =
+    [ \x -> Builder.pushLast x acc, \_ -> Builder.pushLast 0 acc ]
+
+
+{-| Proved: a helper that consumes its builder, called with the last use. No V. -}
+helper : Int -> Builder Int -> Builder Int
+helper x b =
+    Builder.pushLast x (Builder.pushLast x b)
+
+
+callsHelper : Builder Int -> Builder Int
+callsHelper b =
+    helper 1 (helper 2 b)
+
+
+{-| Generic, keeps its argument twice. -}
+pair : a -> { x : a, y : a }
+pair v =
+    { x = v, y = v }
+
+
+{-| generic-many: pair given a builder. -}
+pairBuilder : Builder Int -> Int
+pairBuilder b =
+    Builder.length (pair b).x
+
+
+{-| Generic and linear: no V. -}
+keepOne : a -> { x : a }
+keepOne v =
+    { x = v }
+
+
+oneBuilder : Builder Int -> Int
+oneBuilder b =
+    Builder.length (keepOne b).x
+
+
+main : Task Never {}
+main =
+    let
+        b =
+            Builder.fromArray [ 1, 2, 3 ]
+
+        screen =
+            Builder.fromArray [ Builder.fromArray [ 1 ] ]
+
+        r =
+            fields { rows = Builder.empty 0, extent = Builder.empty 0, n = 3 }
+
+        sum =
+            Array.length (linearFold [ 1, 2 ])
+                + readAfter (Builder.empty 0)
+                + Builder.length (twice (Builder.empty 0)).a
+                + Builder.length (viaWithDefault (Just 1) (Builder.empty 0))
+                + Builder.length (viaWhen (Just 1) (Builder.empty 0))
+                + Builder.length (rowOut screen)
+                + Builder.length (rowUpdate (Builder.fromArray [ Builder.fromArray [ 1 ] ]))
+                + Builder.length r.rows
+                + readInFold b [ 1 ]
+                + Array.length (twoClosures (Builder.empty 0))
+                + Builder.length (callsHelper (Builder.empty 0))
+                + pairBuilder (Builder.empty 0)
+                + oneBuilder (Builder.empty 0)
+    in
+    Console.write (String.fromInt sum ++ "\n")

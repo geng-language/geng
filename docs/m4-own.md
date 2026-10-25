@@ -2,8 +2,9 @@
 
 Status: **started 2026-10-25.** Nothing is built. §OW1 sets out what is
 asked; §OW2 the design question the survey turns on; §OW3 the plan of
-measurements. Sections are added as each is measured, and stay as written
-when work lands below them.
+measurements; §OW4 is the first, a census of an affine rule over the code
+there is (`bench/own/`). Sections are added as each is measured, and stay as
+written when work lands below them.
 
 Governing decisions: **D918** (this survey: Geng's types may say who owns a
 value, for the guarantee that losing an in-place write is an error, not a
@@ -133,3 +134,176 @@ Each item is measured or read, and says which.
    runtime, sound once the checker has refused the programs it would get
    wrong).
 6. **For Gilbert**: A or P or both, and the design to take into syntax.
+
+## OW4 · The census: an affine rule over the code there is (2026-10-25)
+
+§OW3's first item. `bench/own/census.patch` is `Core.Pass.OwnCensus` against
+the fork at `4afee030`: a report, not a pass. It runs on Core as lowered,
+before any pass, so it judges the program as written, and it leaves the Core
+as it was. `bench/own/census.py build` builds the self-compile, `geng fmt`,
+every ported suite (node and native) and visiterm's builder probe with it,
+and `report` takes each line once however many programs hold it. Every
+suite passed under it. Built and run 2026-10-25 against `core` `c06a315`.
+
+### OW4.1 · The rule
+
+- **Affine**: a value whose type holds an `Array.Transient` or a
+  `Bytes.Transient`, a `Builder` among them, through a record field, a data
+  type's constructor field with its parameters given, or an argument of a
+  built-in container. A function holds nothing: what a closure captures is
+  checked where it is made.
+- **Used once**: consumed (written through, stored, answered, handed to a
+  parameter that consumes it) at most once on each path, and read only
+  before that. Each affine field of a record is a place of its own, as a
+  Rust move path is, so one field can be consumed and another read.
+- **Summaries**: every parameter of every top-level function is borrowed,
+  used once, or used more than once, inferred to a fixed point from "all
+  borrowed" over the whole program, whatever its type. For a parameter that
+  is a function, "more than once" means it may be called more than once.
+- **Closures**: what a lambda uses of the places around it is captured when
+  the lambda is made, as OxCaml's rule has it. A lambda capturing an affine
+  value and handed to a parameter that may call it more than once is
+  refused. A captured function parameter counts as called many times.
+- **Type parameters**: lowering puts no type application in Core (C2's M1a
+  note), so a use's instantiation is recovered by matching the global's
+  declared type against the use's. A polymorphic function that keeps a value
+  of one of its type parameters twice (a data binder, not a function) is
+  recorded as duplicating it, to a fixed point, and every use that
+  instantiates such a parameter at an affine type is refused.
+
+The violations it writes, each with its spans:
+
+| kind | what was found |
+|---|---|
+| `twice` | consumed twice on one path |
+| `read-after` | read after it was consumed |
+| `captured-and-used` | captured by a closure and used directly too |
+| `captured-twice` | captured by two closures |
+| `closure-many` | captured by a closure that may run more than once |
+| `element` | an affine element read out of a container that still holds it |
+| `top-level` | a top-level affine value used, which every caller shares |
+| `generic-many` | a polymorphic function that keeps a value of a type parameter twice, given an affine type for it |
+| `to-many` | handed to a parameter that uses it more than once: follows from a violation in the callee |
+
+It also writes every builder write (`Array.Builder`'s writers and the
+transient primitives) with whether the handle's binder had a violation:
+`proved` is what D913's pass, written to this rule, would make a store.
+
+**Held to known answers.** `bench/own/known/` is one program with a function
+for each shape: a fold, a read after a write, two writes from one builder,
+Q1's `withDefault` example, `viaWhen` (the same step with `when`), a row read
+out of a screen, `update`, two record fields written, a closure reading a
+builder in a fold, two closures over one builder, a helper that consumes
+its builder, and a generic function that keeps its argument twice beside
+one that keeps it once. `census.py known` holds the census's lines for it to
+`known/expected.tsv`: the six shapes that should be refused are, with the
+kinds above, the generic one as `generic-many`, and none of the six that
+should not be. A line taken out of the expected file fails it.
+
+**What building it found wrong first**, each fixed before the numbers below
+and each a thing a real checker must get right: a record update's base
+consumed before its fields are evaluated (`{ s | base = phys s 1 }` read as
+a read after a move); a callback that is only called counted as borrowed;
+a fixed point started from "unknown is consumed", which is not monotone and
+locked `Array`'s merge sort into "used many"; a type argument taken as a
+container (`Parser c x a` is a function of states, not a holder of `c`); a
+generic binder tracked whole, so reading `s.src` and `s.offset` counted as
+two uses of the payload; and sharing a function taken to share values of
+its argument types.
+
+### OW4.2 · What it found
+
+Writes to a builder, each once (test suites' own modules left out):
+
+| tree | proved | shared |
+|---|---:|---:|
+| `core` | 30 | 3 |
+| `compiler-common` | 3 | 25 |
+| `gren-format-lib` | 76 | 4 |
+| visiterm's probe | 15 | 7 |
+| `c-backend`, `gren-bignum`, `gren-diff`, `os`, `protobuf`, `url`, `core-wire` | 25 | 0 |
+
+**Under P, a proof needs no annotation for 149 of 188 writes outside the
+tests (79%), and for every write outside the parser and visiterm but
+three.** `core`'s three shared are `String.Parser.Advanced`'s
+`sequenceEnd…` loops, the parser shape below.
+
+Violations, each once, outside the test suites, leaving out `to-many` (56,
+each following from one of these in a callee):
+
+| kind | `compiler-common` | `core` | `gren-format-lib` | visiterm | all |
+|---|---:|---:|---:|---:|---:|
+| `generic-many` | 108 | 4 | 0 | 0 | 113¹ |
+| `closure-many` | 23 | 3 | 2 | 5 | 33 |
+| `captured-twice` | 21 | 3 | 2 | 0 | 26 |
+| `twice` | 0 | 0 | 5 | 8 | 13 |
+| `captured-and-used` | 0 | 0 | 8 | 0 | 8 |
+| `top-level` | 0 | 4 | 0 | 3 | 8¹ |
+| `element` | 0 | 0 | 0 | 7 | 7 |
+| `read-after` | 0 | 0 | 0 | 0 | 0 |
+
+¹ with `geng fmt`'s own module's one `generic-many` and one `top-level`.
+
+**Under A, those are compile errors.** Read site by site, they are seven
+shapes, each something a design must answer:
+
+1. **The parser's payload holds a builder, and backtracking keeps the state
+   (`generic-many`, 113).** `oneOf` (71 uses), `loop` (10), `getPayload`,
+   `succeed` and the rest keep or hand out the state or a value a re-runnable
+   parser also keeps, so the comment builder in the payload is held twice:
+   §UQ5's `Space.geng` sharing, seen from the types. A type system answers
+   it at one place, not 108: a type parameter that generic code may
+   duplicate is declared so (an unrestricted kind, OxCaml's mode crossing),
+   and `Parser c x a` with a builder in `c` is refused where the payload type
+   is written. The parser would keep its comments in something persistent,
+   or collect them after parsing.
+2. **Two alternatives capture one accumulator (`captured-twice` 26,
+   `closure-many` 33 of which 23 in the parser).** `oneOf [ … Loop
+   (pushLast x acc) …, … Done (toArray acc) … ]`. Only one alternative's
+   continuation runs, which is linear logic's additive choice; OxCaml has no
+   form for it. The alternative is the library: D720's collecting `many`
+   (`m3-pushlast.md` §PL22) already parses a sequence without a loop that
+   captures its accumulator.
+3. **A closure that only reads (`closure-many`, visiterm's `checksum`,
+   `gren-format-lib`'s two folds).** A closure reading a builder, run once an
+   element. It needs closures that borrow, which OxCaml's documentation says
+   it plans and does not have.
+4. **A callback known to run once (`closure-many`, visiterm's `main`).**
+   `Task.andThen`'s callback runs once, but its summary says "more than
+   once". A `once` on callback types states it; the census has no way to
+   know it.
+5. **A record passed on after a field was moved out (`twice`, visiterm's
+   `written`, `printUnicode`, `copyRows`).** `putBack x (update p f
+   t.screen.rows) t` hands on `t` whose `screen.rows` was consumed; the
+   stale field is never read, but Rust refuses the same ("use of partially
+   moved value"). Either the checker lets a moved field be replaced before
+   the record is used, or the code puts it back first.
+6. **A strict `let` a branch does not need, and try-then-fall-back
+   (`twice`, `captured-and-used`).** visiterm's `eraseDisplay` computes
+   `line = eraseLine how t` before branching and then uses `t` in a branch
+   that does not use `line`: two uses, and work thrown away.
+   `gren-format-lib`'s `addOneComment` hands `state` to
+   `tryLeadingGluedAttach` and uses the original on `Nothing`.
+   `flattenBinopHelp` captures both builders in a local `finish` and uses
+   them in the other branch, which a rule that moves captures when a closure
+   is called, not made, would take.
+7. **Seeds and placeholders (`top-level` 8, `element` 7).** `Json.Value`'s
+   `noElements` and `noPairs` and visiterm's `holeRow` are one shared
+   value; an affine type needs a fresh one at each use, or an empty builder
+   that is not affine. visiterm's `element`s are rows read out with `get`
+   for the checksum and the scrollback, which need a borrowed view of an
+   element.
+
+**What it says for §OW2.** Code written for a persistent builder is linear
+almost everywhere except the parser: 79% of writes proved with no annotation,
+and the rest is the seven shapes, of which 1 and 2 in the parser carry 163
+of the 208 violations above (113, and 24 `captured-twice` and 26
+`closure-many` in `compiler-common` and `core`'s `sequenceEnd…`). An affine builder (A) would refuse today's
+parser and need answers to shapes 1–3 in the type system (kinds for type
+parameters, an additive choice or a different loop, borrowing closures) and
+the parser rewritten; everywhere else it would ask for a handful of local
+changes. P needs none of it to compile, and its proof would take the same
+79% today.
+
+Not measured here: what a proof makes faster (Q0's column is the ceiling),
+locality (§OW3 item 3), and any of the design (§OW3 item 4).
