@@ -9201,6 +9201,10 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       compiler proving the older handle dead and writing with no record;
       D903 is what makes that safe to attempt. After D904 and D907's
       measurement.
+      *Measured 2026-10-25, D907 (§VA14): with D904's writes in the builder
+      probe, `Builder.set` a cell is 39% of `ls`, the largest single cost on
+      the inputs over D902, and the handle is what `keepIf` and `map` pay an
+      element. §VA14.1 asks Gilbert whether C is surveyed next.*
 - [x] **`Array.repeat`, `initialize` and `flatten` push an element at a
       time** (§VA9.1): 3–6 ns an element natively through `tr_push`, where
       `prepend` is one `memcpy`. A fill and a block copy would do.
@@ -9238,6 +9242,15 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       cheaper call from a primitive, would be what takes it out. After
       D907 says whether the builder probe's text is still where its time
       goes.
+      *2026-10-25 (§VA14): it is: `ls` spends 39% in `Builder.set` a cell.*
+- [ ] **`Array.map`, `keepIf` and `mapAndFlatten` write their result an
+      element at a time** (§VA14): a 48-byte handle an element natively, and
+      the hot loop of visiterm's joined pages, which cost 270 ms of `ls`'s
+      425 (`attrRuns`' `Bytes.Encode` sequence is 16% more). A
+      `mapAndKeepJust` a cell is worse, 484: a one-element array a cell
+      makes minor collections frequent, and after each a builder under
+      1 MiB is copied (D903). Written as runs, where the length is known or
+      bounded, or answered by §VA9.2's C.
 - [ ] **`Unicode.Grapheme` is not exposed** (§VA9.1): the streaming UAX #29
       state machine a terminal needs is in `core`, behind the `String`
       functions over whole strings. visiterm would otherwise carry a second
@@ -9278,6 +9291,10 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       core to it.
       *D907, 2026-10-24 (§VA9.4): it stays the bar until D903–D905 are built
       and the builder probe is measured again.*
+      *Measured 2026-10-25 (§VA14): the builder probe on D904's writes meets
+      it on `top_region`, is level on `fullscreen`, and is 1.3–6.3× over on
+      eleven (`ls` 1.3×, `cup` 2.4×, `vte-scrolling` 6.3×). It stays the
+      bar.*
 - [x] **A cell write into a grid of immutable rows is 2.6× over D902**
       (§VA8): §1's grid probe takes 113 ns a cell after each CUP, against
       42 for Alacritty's core; as written it allocates the cell's run and

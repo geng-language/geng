@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13).** visiterm is D797's difficult native
+Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes.** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -1607,3 +1607,92 @@ platform, and stays with the order and the grouping. By hand: with
 FOUND` again, and builds when it is put back. Every package's fingerprint
 moves once, so every cache is cold the first time; the compiler's own build
 moves the artifact key anyway.
+
+## VA14 · D907: the builder probe measured again (2026-10-25)
+
+D907 kept D902 as the bar until D903 to D905 were built and the builder
+probe measured again. visiterm's `probes/geng/core/src/Hot.geng` is
+rewritten on D904's writes: an erase in line is one `Builder.fill`, the rows
+a scroll moves are one `copyWithin` of the screen and one of the extents for
+each stretch of the ring the move covers (at most three; one row stays two
+`set`s, which cost less than a `copyWithin`'s bounds and record), an erase
+in display is a `fill` for each stretch, and `PACK=points` joins a page's
+text with `Bytes.fromCodePoints` (D901's pages). A printable run is still a
+`set` a cell, as §VA11 found. On all thirteen inputs the rewritten probe
+leaves the screen, the pages and the styles as they were (`checksum`).
+
+Five runs, least and most, ms, natively; the budget is Alacritty's core on
+this machine (§VA8); "§10" is visiterm's `phase1-core.md` §10, D903 built;
+"probe as it was" is the same source built on `core` with D904, D905 and
+D906:
+
+| input | budget | §10 | probe as it was | rewritten | ÷ budget | rewritten, joined pages |
+|---|---:|---:|---:|---:|---:|---:|
+| `ls` | 124 | 203–205 | 151–155 | 155–157 | 1.3 | 422–435 |
+| `cup` | 56 | 129–135 | 132–134 | 133–158 | 2.4 | 131–136 |
+| `gitlog` | 132 | 248–252 | 199–202 | 201–209 | 1.5 | 462–468 |
+| vte-cursor_motion | 28 | 62–64 | 63–66 | 63–66 | 2.3 | 64–66 |
+| vte-dense_cells | 28 | 61–63 | 60–63 | 59–61 | 2.1 | 59–63 |
+| vte-light_cells | 24 | 36–37 | 36 | 38–39 | 1.6 | 37–39 |
+| vte-scrolling | 42 | 254–256 | 258–260 | 264–266 | 6.3 | 417–428 |
+| vte-scrolling_bottom_region | 37 | 195–197 | 195–199 | 206–211 | 5.6 | 207–208 |
+| vte-scrolling_bottom_small_region | 132 | 858–870 | 860–874 | **247–254** | 1.9 | 247–249 |
+| vte-scrolling_fullscreen | 45 | 62–67 | 45–47 | 45–48 | 1.0 | 136–143 |
+| vte-scrolling_top_region | 223 | 194–200 | 195–198 | 197–204 | **0.9** | 197–203 |
+| vte-scrolling_top_small_region | 125 | 866–875 | 886–894 | **333–343** | 2.7 | 331–338 |
+| vte-unicode | 25 | 59 | 59–63 | 59–62 | 2.4 | 59–61 |
+
+- **D904 and D905 took the two small-region scrolls from 7× to 2–2.7×**, and
+  `core`'s one-call `flatten` and `repeat` alone took `ls` from 203 to 153
+  and `gitlog` from 250 to 200, with the probe unchanged.
+- **The builder screen meets the budget on one input and is level on a
+  second** (`top_region`, `fullscreen`), and is 1.3–6.3× over on eleven.
+  D902 stays the bar, as D907 says; nothing here is a reason to move it.
+- A row moved by `copyWithin` is a little slower than by two `set`s where a
+  scroll moves one or two rows: `bottom_region`, whose scroll moves one, is
+  206–211 against 195–199. The text inputs are within 1–3% of the probe as
+  it was, in the code they share.
+
+**Where the time goes now** (`perf`, the rewritten probe, cells):
+
+- `ls`: **39% is `Builder.set`**, the printable text a cell at a time, a
+  48-byte handle each (§VA10); the parser's ASCII run is 11% and its CSIs
+  6%. The text is still where `ls`'s time goes, which is the register's
+  question about a printable run: neither `setMany` of an array (§VA11) nor
+  anything in D904 writes a run from the input without a call or a handle a
+  cell. §VA9.2's C, the compiler proving the older handle dead, is what
+  takes the handle out.
+- `cup`: the parser, the cursor's record update and `Builder.set` share it,
+  none over 12%.
+- `vte-scrolling`: the scroll and the scrollback, a row handed to it a line
+  (`regionUp` 25%, inlined `pushBack` and its page).
+
+**Joined pages cost 270 ms of `ls`** (422–435 against 155–157), and 130 to
+260 of the other scrolling inputs. A first version, `mapAndKeepJust` a cell
+into `fromCodePoints`, was 484: a one-element array a cell made minor
+collections frequent, and after each D903's rule copies a builder under
+1 MiB. Written as `flatten`, `keepIf` and `map` it is 425, and what is left
+is `keepIf` and `map` writing their result an element at a time, a handle
+each (the allocation is the hot loop), and `attrRuns`' `Bytes.Encode`
+sequence, 16%. `fromCodePoints` itself is not in the profile's first
+twenty. `core`'s element-at-a-time `map`, `keepIf` and `mapAndFlatten` are
+the next instance of §VA9.1's finding, registered.
+
+### VA14.1 · For Gilbert
+
+D903 to D907 are done. What the measurement says is next, in the order the
+time is:
+
+1. **The handle a builder write allocates** (register; §VA9.2's C). 39% of
+   `ls`, and the cost under `keepIf`, `map` and every element-at-a-time
+   builder loop in `core`. A uniqueness rule that lets the compiler write in
+   place with no record or handle where the older builder is dead is the
+   only change that reaches all of them. *Leaning: survey it next, as a
+   refinement-era analysis (it is a proof about uses), before visiterm's
+   core is written.*
+2. **`core`'s `map`, `keepIf` and `mapAndFlatten` written as runs** where
+   the result's length is known or bounded. Cheaper than 1 and narrower.
+   *Leaning: only if 1 is far off.*
+3. **Start visiterm's core** on the builder screen with D902 as the exit
+   bar, the oracle and esctest2 harnesses from the start, and come back to
+   1 when its own profile says so. *Leaning: in parallel with 1's survey.*
