@@ -43,8 +43,9 @@ The short version:
 5. Generic code that keeps a value twice cannot be given an affine one
    (D924; how a type parameter says so is open).
 6. Reading a builder inside a closure that a fold runs, and reading an
-   element without taking it out, are **borrowing**: proposed, and waiting
-   for a decision (D925, [`m4-own.md` §OW11]).
+   element without taking it out, are **borrowing**, and allowed (D928).
+   Nothing about borrowing is written; the compiler reads it off the code
+   (D929, D930).
 7. A refused program gets an `OWNERSHIP` error naming where the value was
    used up and where it was used again, and what to write instead.
 
@@ -191,23 +192,23 @@ Each of these is a shape the census found in real code
 
 | refused | why | instead |
 |---|---|---|
-| `{ a = Builder.pushLast 1 b, c = Builder.pushLast 2 b }` | two builders written from one | build one, then the other; or copy first (`Builder.copy`, proposed in D925) |
+| `{ a = Builder.pushLast 1 b, c = Builder.pushLast 2 b }` | two builders written from one | build one, then the other; or copy first with `Builder.copy` (D931) |
 | `Maybe.withDefault (Builder.pushLast 0 acc)` beside `Maybe.map (\x -> … acc)` | the default is computed whichever is used | a `when` with one use in each branch |
 | a parser whose payload holds a builder | backtracking keeps the state it may go back to | keep an `Array` in the payload (D927) |
 | `let line = eraseLine t in if … then line else use t` | the `let` runs whichever branch is taken | move the `let` into the branch that uses it |
 | `putBack x (update p f t.screen.rows) t` | `t` is passed on with its `rows` taken out | put the field back with a record update first |
 | `holeRow = Builder.empty 0` used from many places | a top-level builder is shared by every use | make it at each use: `holeRow {}` |
 | `pair b` where `pair v = { x = v, y = v }` | generic code keeps the value twice | a function that keeps it once |
+| `Array.sortWith compare rows` on an `Array (Builder Int)` | the sort keeps an element in two places while it merges (D932) | sort the indexes instead, comparing the rows they point at, and read the rows in that order |
 
-## Borrowing (proposed, D925)
+## Borrowing
 
-*This section is a proposal from [`m4-own.md` §OW11], measured but not yet
-decided.*
+*Decided (D928–D930, [`m4-own.md` §OW11, §OW12]), not built.*
 
-Two things the rules above refuse, real code does: reading a builder inside
-a closure that a fold runs many times, and reading an element of a builder
-of builders without taking it out. Both only look. Under the proposal they
-are **borrows**, and allowed:
+Two things that look like a second use are only looks: reading a builder
+inside a closure that a fold runs many times, and reading an element of a
+builder of builders without taking it out. They are **borrows**, and
+allowed:
 
 ```gren
 checksum : Screen -> Int
@@ -234,12 +235,40 @@ holds the same promise. The closure in `checksum` only reads `s`, and
 same closure handed to `Task.andThen`, which keeps it in the task, is
 refused.
 
-Nothing on this is written: whether a function keeps the function you give
-it, and whether it answers a borrow, are read off its body, printed by
-`geng docs`, and compared between versions by `geng package diff`. A borrowed
-row cannot be given to `Builder.toArray`, which takes the builder and
-answers its buffer; a copying read (`Builder.slice`, proposed) answers a
-fresh array instead.
+**Nothing about this is written** (D929, D930). Whether a function keeps the
+function you give it, and whether it answers a borrow of an argument, are
+read off its body. `geng docs` prints both, and `geng package diff` compares
+them between versions: a callback that starts being kept, or a result that
+becomes a borrow, is a MAJOR change. So `rowAt`'s signature above is all
+you write, and the first time you try to write the row it answers, the
+error says it is a borrow of `s`.
+
+`Array.get`, `Array.first`, `Array.findFirst` and `Builder.get` answer a
+borrow the same way when their elements are affine, so they work on an
+`Array (Builder Int)`, and `Array.get` on an `Array Int` is what it always
+was.
+
+**Getting a copy out** (D931). `Builder.toArray` takes the builder and
+answers its own buffer as an array, with no copy, so it cannot be given a
+borrow. Two functions only look, and copy:
+
+```gren
+-- the first `extent` cells of a row that stays in the screen
+scrolledOff : Int -> Screen -> Array Int
+scrolledOff extent s =
+    Builder.slice 0 extent (rowAt 0 s)
+
+
+-- two builders from one starting point, each written its own way
+variants : Builder Int -> { a : Builder Int, b : Builder Int }
+variants b =
+    { a = Builder.pushLast 1 (Builder.copy b), b = Builder.pushLast 2 b }
+```
+
+`Builder.slice from to b` answers a fresh array of the elements from `from`
+up to `to`, with `Array.slice`'s arguments, so a negative index counts from
+the end. `Builder.copy b` answers a second builder with its own buffer.
+Each costs O(n) in what it copies, and leaves `b` as it was.
 
 ## Errors
 
@@ -310,7 +339,9 @@ refused on the BEAM too.
 | the words | `moved` (D920), `@affine` (D921) | decided, not built |
 | the framing | affine builders, everything else shared (D922); an ownership kind (D924) | decided |
 | the parser | no builder where backtracking shares state (D923, D927) | built |
-| borrowing | borrowed elements and closures, escape and borrowed results inferred | surveyed and measured, waiting for a decision (D925, [`m4-own.md` §OW11]) |
+| borrowing | borrowed elements and closures, escape and borrowed results inferred and not written | decided (D928–D930, [`m4-own.md` §OW11, §OW12]), not built |
+| copying reads | `Builder.slice`, `Builder.copy` | decided (D931), not built |
+| sorting builders | `Array.sortWith` refused at an affine element type | decided (D932) |
 | open rules | a plain field read after its record was moved; how a type parameter says it is not duplicated | open ([`m4-own.md` §OW8]) |
 | `once` callbacks | a callback a function runs at most once may capture a builder (`Task.andThen`) | part of D924, not designed in detail |
 | the checker | the rules over Core, the errors, the semver comparison | not built |
@@ -325,7 +356,7 @@ builds, not a check: `bench/own/census.py` in the repository.
 [`m4-own.md` §OW6.3]: ../m4-own.md#ow63--the-proposal-affine-in-place-types-persistent-everything-else
 [`m4-own.md` §OW6.3, §OW8]: ../m4-own.md#ow8--the-words-and-the-marks-with-gilbert-2026-10-25
 [`m4-own.md` §OW8]: ../m4-own.md#ow8--the-words-and-the-marks-with-gilbert-2026-10-25
-[`m4-own.md` §OW11]: ../m4-own.md#ow11--d925s-survey-borrowed-elements-and-borrowing-closures-2026-10-25
+[`m4-own.md` §OW11, §OW12]: ../m4-own.md#ow12--gilberts-answers-to-ow11-2026-10-25
 [`m4-unique.md` §UQ3]: ../m4-unique.md
 [`m4-visiterm.md` D903]: ../m4-visiterm.md
 [`m4-visiterm.md` §VA10]: ../m4-visiterm.md

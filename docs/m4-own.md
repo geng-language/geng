@@ -8,7 +8,8 @@ what an affine builder removes; §OW6 the design; §OW7 the questions for
 Gilbert; §OW8 the words and marks taken with him (D920, D921); §OW9 his
 answers (D922–D926); §OW10 D923 built, as D927 (the parser's builders are
 arrays again; 208 violations are 44); §OW11 D925's survey of borrowed
-elements and borrowing closures, measured, with five questions for Gilbert.
+elements and borrowing closures, measured, with five questions for Gilbert;
+§OW12 his answers (D928–D932).
 The user's guide, written ahead of the checker, is `user/affine.md`. Sections are added as each is measured, and stay as
 written when work lands below them.
 
@@ -1028,3 +1029,46 @@ read together with the rest of the array it consumed.
 second partly answered (a generic function duplicates a type parameter when
 it keeps a value of it twice, a borrowed one included); then the checker's
 own design, where it lives (§OW6.3), and the first piece to build.
+
+## OW12 · Gilbert's answers to §OW11 (2026-10-25)
+
+Gilbert took §OW11.6's leanings.
+
+- **D928 · The borrow rule.** A borrow is second-class, as §OW11.3 sets it
+  out: an affine parameter that only looks (D920's default), an element read
+  out of a container that still holds it, or a closure that only reads what
+  it captures. It may be read any number of times and handed to what only
+  looks; it may not be moved, stored, or captured by a closure that escapes;
+  and what it borrows from may not be moved while it is still used. `core`'s
+  `Builder.update`, `swap` and `moveWithin` are written below the rule and
+  held by their tests, as a primitive is.
+- **D929 · Whether a function parameter escapes is inferred and never
+  written.** Read off the body exactly, recorded in the package's
+  interface, printed by `geng docs`, and compared by `geng package diff`: a
+  parameter that starts to escape is MAJOR, one that stops is MINOR. A
+  primitive's callbacks are read from its declaration. Unlike D805's
+  refinements and D920's `moved`, nothing is written, since about 220 of
+  the 506 parameters there are escape in APIs that never see a builder,
+  and the only caller who learns anything from it is a closure that reads
+  one, which the error tells.
+- **D930 · Whether a function answers a borrow of a parameter is inferred
+  and never written**, the same way: in the interface, in the docs, and in
+  `diff`, where a result that becomes a borrow is MAJOR and one that stops
+  being one is MINOR. The functions that answer one are element readers
+  (`Array.get`, `first`, `findFirst`, `Builder.get`) whose borrow only exists
+  at an affine element type, and helpers like visiterm's `rowAt`.
+- **D931 · `core` gains `Builder.slice` and `Builder.copy`**, each of which
+  only looks at its builder. `slice : Int -> Int -> Builder a -> Array a`
+  answers a fresh array of the elements between two indexes, with
+  `Array.slice`'s arguments; `copy : Builder a -> Builder a` answers a second
+  builder with its own buffer. Each is O(n). `Builder.toArray` stays the
+  freeze that takes the builder and costs nothing.
+- **D932 · `Array.sortWith` and the sorts built on it are refused at an
+  affine element type**, under F2's bound, since the merge sort keeps an
+  element in two places (§OW11.4), rather than `core` being given a sort
+  that moves. To revisit when a program wants to sort builders.
+
+**Next**: D931's two functions in `core`, which can be built now; then §OW8's
+two open rules, the second now partly answered (a generic function
+duplicates a type parameter when it keeps a value of it twice, a borrowed one
+included); then the checker's own design.

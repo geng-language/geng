@@ -9273,6 +9273,10 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       parameters escape; `Array.mergeRuns` keeps an element twice, F2 seen
       from the borrow side. The user's guide is drafted ahead of the
       checker, `docs/user/affine.md`.*
+      *Answered 2026-10-25 (§OW12): D928 the borrow rule, D929 escaping
+      inferred and not written, D930 borrowed results the same, D931
+      `Builder.slice` and `Builder.copy`, D932 `sortWith` refused at an
+      affine element type. Next: D931 in `core`, then §OW8's open rules.*
 - [ ] **Other values written in place, for a user, later** (`m4-own.md`
       §OW6.6): today `Array.Builder` is the only one a program outside `core`
       can name (`Array.Transient` is its alias, `Bytes.Transient` is
