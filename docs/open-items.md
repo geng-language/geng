@@ -9258,7 +9258,9 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *§OW8, the same day: D920 (`moved` on a parameter of an affine type
       that the function takes, nothing for the default, nothing at call
       sites) and D921 (`@affine` on a type written in place and on a custom
-      type holding one). §OW7 still waits on Gilbert.*
+      type holding one).*
+      *Answered 2026-10-25 (§OW9): D922 H, D923 the parser first, D924 an
+      ownership kind, D925 F5 surveyed next, D926 D913's rest held.*
 - [ ] **Other values written in place, for a user, later** (`m4-own.md`
       §OW6.6): today `Array.Builder` is the only one a program outside `core`
       can name (`Array.Transient` is its alias, `Bytes.Transient` is

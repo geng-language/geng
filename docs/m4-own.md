@@ -5,7 +5,8 @@ asked; §OW2 the design question the survey turns on; §OW3 the plan of
 measurements; §OW4 is the first, a census of an affine rule over the code
 there is (`bench/own/`); §OW5 the higher-order facts, locality set aside, and
 what an affine builder removes; §OW6 the design; §OW7 the questions for
-Gilbert; §OW8 the words and marks taken with him (D920, D921). Sections are added as each is measured, and stay as
+Gilbert; §OW8 the words and marks taken with him (D920, D921); §OW9 his
+answers (D922–D926). Sections are added as each is measured, and stay as
 written when work lands below them.
 
 Governing decisions: **D918** (this survey: Geng's types may say who owns a
@@ -653,4 +654,33 @@ order would be the parser's comments out of its payload and its loops on
 `many` (§OW7 2, worth doing under P as well), then a survey of borrowed
 elements and borrowing closures (F5, §OW7 4), then the two open rules
 above; D913's remaining steps stay held (§OW7 5).
+
+## OW9 · Gilbert's answers to §OW7 (2026-10-25)
+
+Gilbert took §OW7's leanings, with §OW8's words and marks (D920, D921) in
+place of the syntax §OW6 sketched.
+
+- **D922 · H.** The types written in place are affine: `Builder` and the
+  transients, declared `@affine` (D921), and whatever holds one. The
+  persistent types stay freely shared, and in place for them stays a speed
+  the compiler finds, never a rule.
+- **D923 · The parser goes first.** `compiler-common`'s comments leave the
+  parser's payload (an `Array`, or collected after parsing), and its loops
+  that capture an accumulator, with `core`'s `sequenceEnd…`, move to `many`
+  (D720) or to a step that answers the item. 163 of §OW4's 208 errors, and
+  worth doing under P too: it is §UQ5's sharing and D720's library fix.
+- **D924 · An ownership kind.** Affinity belongs to the type (D921); a
+  parameter is moved or only looked at (D920); a type parameter has a bound
+  on whether generic code may duplicate it; callbacks may be `once`; a moved
+  field is put back by an update. Not OxCaml's modes or Idris 2's
+  multiplicities, which stay open if dependent types come.
+- **D925 · Borrowed elements and borrowing closures (F5) are surveyed next,
+  after D923.** The one piece with no shipped design to copy.
+- **D926 · D913's remaining steps are held.** Under H a builder needs no
+  proof pass, `_u` twins or census; its analysis moves to the persistent
+  types as a speed, and is decided after D924's checker is designed.
+
+**Next**: D923, the parser change, then D925's survey, then §OW8's open
+rules (a non-affine field read after its record is moved; how a type
+parameter says it is not duplicated).
 
