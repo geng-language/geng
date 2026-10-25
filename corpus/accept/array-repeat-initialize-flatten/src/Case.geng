@@ -1,0 +1,107 @@
+module Case exposing (results)
+
+{-| `repeat`, `initialize` and `flatten` each fill their array in one call on
+JavaScript and natively, where they pushed an element at a time. A native
+primitive is one C function an element shape, so each is run at every shape
+an element can have, and `initialize`'s function is called from inside the
+primitive: at a function it answers a closure, and over strings long enough
+it allocates past a collection.
+-}
+
+
+ints : Array Int -> String
+ints array =
+    "[" ++ String.join "," (Array.map String.fromInt array) ++ "]"
+
+
+floats : Array Float -> String
+floats array =
+    "[" ++ String.join "," (Array.map String.fromFloat array) ++ "]"
+
+
+bools : Array Bool -> String
+bools array =
+    "[" ++ String.join "," (Array.map (\b -> if b then "T" else "F") array) ++ "]"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "repeat of Int"
+      , value = ints (Array.repeat 4 7)
+      }
+    , { name = "repeat of nothing"
+      , value = ints (Array.repeat 0 7)
+      }
+    , { name = "repeat of Float, Bool, String and a record"
+      , value =
+            floats (Array.repeat 3 0.5)
+                ++ " "
+                ++ bools (Array.repeat 2 True)
+                ++ " "
+                ++ String.join "" (Array.repeat 3 "ab")
+                ++ " "
+                ++ String.fromInt (Array.foldl (\r sum -> sum + r.x) 0 (Array.repeat 5 { x = 3 }))
+      }
+    , { name = "repeat of {}"
+      , value = String.fromInt (Array.length (Array.repeat 6 {}))
+      }
+    , { name = "repeat, large, its length and its last"
+      , value = String.fromInt (Array.length (Array.repeat 100000 3)) ++ " " ++ String.fromInt (Maybe.withDefault 0 (Array.get 99999 (Array.repeat 100000 3)))
+      }
+    , { name = "repeat of an array, each a copy that can be read alone"
+      , value = String.join " " (Array.map ints (Array.repeat 2 [ 1, 2 ]))
+      }
+    , { name = "initialize with an offset"
+      , value = ints (Array.initialize 3 5 identity)
+      }
+    , { name = "initialize of nothing"
+      , value = ints (Array.initialize 0 5 identity)
+      }
+    , { name = "initialize of Float and Bool"
+      , value = floats (Array.initialize 3 1 (\i -> toFloat i / 4)) ++ " " ++ bools (Array.initialize 4 0 (\i -> i == 0 || i == 2))
+      }
+    , { name = "initialize of strings, enough to collect while it runs"
+      , value =
+            Array.initialize 2000 0 String.fromInt
+                |> Array.foldl (\s n -> n + Maybe.withDefault 0 (String.toInt s)) 0
+                |> String.fromInt
+      }
+    , { name = "initialize of functions, each applied after"
+      , value = ints (Array.map (\f -> f 100) (Array.initialize 3 0 (\i x -> i * x)))
+      }
+    , { name = "initialize of functions of two arguments, each applied after"
+      , value = ints (Array.map (\f -> f 10 1) (Array.initialize 3 0 (\i x y -> i + x * y)))
+      }
+    , { name = "initialize of Maybe, its function reading another array"
+      , value =
+            Array.initialize 5 -1 (\i -> Array.get i [ 10, 20, 30 ])
+                |> Array.map (Maybe.withDefault 0)
+                |> ints
+      }
+    , { name = "initialize inside initialize"
+      , value = String.join " " (Array.map ints (Array.initialize 3 1 (\i -> Array.initialize i 0 (\j -> i * 10 + j))))
+      }
+    , { name = "flatten"
+      , value = ints (Array.flatten [ [ 1 ], [], [ 2, 3 ], [], [ 4, 5, 6 ] ])
+      }
+    , { name = "flatten of nothing, and of empties"
+      , value = ints (Array.flatten []) ++ " " ++ ints (Array.flatten [ [], [] ])
+      }
+    , { name = "flatten of strings, and of floats"
+      , value = String.join "," (Array.flatten [ [ "a", "b" ], [ "c" ] ]) ++ " " ++ floats (Array.flatten [ [ 0.5 ], [ 1.5, 2.5 ] ])
+      }
+    , { name = "flatten of slices"
+      , value = ints (Array.flatten [ Array.slice 1 3 [ 0, 1, 2, 3 ], Array.slice 0 1 [ 9, 8 ], Array.dropFirst 2 [ 5, 6, 7 ] ])
+      }
+    , { name = "flatten of many, summed"
+      , value = String.fromInt (Array.foldl (+) 0 (Array.flatten (Array.initialize 1000 0 (\i -> [ i, 1 ]))))
+      }
+    , { name = "mapAndFlatten"
+      , value = ints (Array.mapAndFlatten (\i -> Array.repeat i i) [ 1, 2, 3 ])
+      }
+    , { name = "flatten, then a push onto the result and onto a piece"
+      , value =
+            (\pieces -> (\flat -> ints (Array.pushLast 9 flat) ++ " " ++ ints flat ++ " " ++ ints (Array.pushLast 8 (Maybe.withDefault [] (Array.get 0 pieces)))) (Array.flatten pieces))
+                [ [ 1, 2 ], [ 3 ] ]
+      }
+    ]

@@ -973,6 +973,36 @@ tr_rows() ->
         fun() -> geng_prim:tr_to_array(geng_prim:tr_push(geng_prim:tr_new(4), 1)) end),
     row("tr_to_array: of an empty transient", {},
         fun() -> geng_prim:tr_to_array(geng_prim:tr_new(4)) end),
+    %% D904's and D905's four (m4-visiterm.md §VA11): each writes what a loop
+    %% of `tr_set` or `tr_push` would, and the older transient keeps its own.
+    row("tr_fill: within, and the older transient unchanged", {{1, 7, 7, 4}, {1, 2, 3, 4}},
+        fun() ->
+            T = geng_prim:tr_from_array({1, 2, 3, 4}),
+            {geng_prim:tr_to_array(geng_prim:tr_fill(T, 1, 2, 7)), geng_prim:tr_to_array(T)}
+        end),
+    row("tr_fill: past the end lengthens it", {{1, 2, 0, 0, 0}, 5},
+        fun() ->
+            T = geng_prim:tr_fill(geng_prim:tr_from_array({1, 2, 3}), 2, 3, 0),
+            {geng_prim:tr_to_array(T), geng_prim:tr_length(T)}
+        end),
+    row("tr_set_array: over the end, and an empty array leaves it", {{1, 8, 9}, {1, 2}},
+        fun() ->
+            T = geng_prim:tr_from_array({1, 2}),
+            {geng_prim:tr_to_array(geng_prim:tr_set_array(T, 1, {8, 9})),
+             geng_prim:tr_to_array(geng_prim:tr_set_array(T, 0, {}))}
+        end),
+    row("tr_copy_within: overlapping, read before written", {{1, 1, 2, 3, 5}, {2, 3, 4, 4, 5}},
+        fun() ->
+            T = geng_prim:tr_from_array({1, 2, 3, 4, 5}),
+            {geng_prim:tr_to_array(geng_prim:tr_copy_within(T, 1, 0, 3)),
+             geng_prim:tr_to_array(geng_prim:tr_copy_within(T, 0, 1, 3))}
+        end),
+    row("tr_generate: pushes f(first) onward, wrapping as an Int", {{0, 10, 2147483647, -2147483648}, 4},
+        fun() ->
+            T = geng_prim:tr_generate(geng_prim:tr_push(geng_prim:tr_new(0), 0), 10, 1, fun(X) -> X end),
+            U = geng_prim:tr_generate(T, 2147483647, 2, fun(X) -> X end),
+            {geng_prim:tr_to_array(U), geng_prim:tr_length(U)}
+        end),
     %% The same contract the bytes transient has, and the one JavaScript's
     %% `escaped` flag pays a copy for.
     row("a transient is a value: two pushes onto one are two arrays",

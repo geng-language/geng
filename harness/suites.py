@@ -141,7 +141,10 @@ SUITES = [
     # 2026-10-19: core 7.6.1's chompUntil and chompUntilEndOr after a token,
     # core#175 (scripts/upstream-seen.tsv, 3fe20b3). 915 since 2026-10-24:
     # D903's older builders, which read what they held (m4-visiterm.md §VA10).
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 915, "failed": 0})], beam=True, native=True),
+    # 929 since: D904's setMany, fill and copyWithin with a fuzz of every
+    # version of a chain of writes, and D905's initialize, repeat, flatten and
+    # Bytes.fromCodePoints against what they were (§VA11).
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 929, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",

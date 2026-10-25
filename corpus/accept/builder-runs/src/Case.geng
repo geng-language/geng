@@ -1,0 +1,183 @@
+module Case exposing (results)
+
+{-| `setMany`, `fill` and `copyWithin` each write a run of elements in one
+call. On JavaScript and natively a run written into the builder the call
+before answered is written in place, and the builder it was given keeps the
+run it replaced, so that it still reads what it held. Each row reads the
+older builder after the newer exists, as `accept/builder-stale` does for one
+element: the arguments of `after` are evaluated before its body.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+
+
+ints : Array Int -> String
+ints array =
+    "[" ++ String.join "," (Array.map String.fromInt array) ++ "]"
+
+
+after : Builder Int -> Builder Int -> String
+after newer older =
+    "older " ++ ints (Builder.toArray older) ++ ", newer " ++ ints (Builder.toArray newer)
+
+
+{-| A builder of `0 .. n - 1` pushed one at a time, so that it owns its
+buffer and the next write is in place. -}
+pushed : Int -> Builder Int
+pushed n =
+    Array.foldl Builder.pushLast (Builder.empty n) (Array.range 0 (n - 1))
+
+
+{-| Each element of a builder read with `get`, from the first to the last. -}
+gets : Builder Int -> String
+gets b =
+    ints (Array.map (\i -> Maybe.withDefault -1 (Builder.get i b)) (Array.range 0 (Builder.length b - 1)))
+
+
+{-| `n` runs, each a fill of three at a place that comes round again, each
+value its step. -}
+fills : Int -> Int -> Builder Int -> Builder Int
+fills i n b =
+    if i >= n then
+        b
+
+    else
+        fills (i + 1) n (Builder.fill (modBy 7 (i * 3)) (modBy 7 (i * 3) + 3) (100 + i) b)
+
+
+strings : Builder String
+strings =
+    Array.foldl Builder.pushLast (Builder.empty 6) [ "a", "b", "c", "d", "e", "f" ]
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "setMany within"
+      , value = after (Builder.setMany 1 [ 7, 8 ] (pushed 5)) (pushed 5)
+      }
+    , { name = "setMany, the older read after"
+      , value = (\b -> after (Builder.setMany 1 [ 7, 8 ] b) b) (pushed 5)
+      }
+    , { name = "setMany past the end lengthens it, the older read after"
+      , value = (\b -> after (Builder.setMany 3 [ 7, 8, 9 ] b) b) (pushed 5)
+      }
+    , { name = "setMany at a negative index counts from the end"
+      , value = (\b -> after (Builder.setMany -2 [ 7, 8, 9 ] b) b) (pushed 5)
+      }
+    , { name = "setMany at an index far below zero starts at 0"
+      , value = (\b -> after (Builder.setMany -50 [ 7, 8 ] b) b) (pushed 5)
+      }
+    , { name = "setMany at an index past the end appends"
+      , value = (\b -> after (Builder.setMany 50 [ 7, 8 ] b) b) (pushed 5)
+      }
+    , { name = "setMany of nothing"
+      , value = (\b -> after (Builder.setMany 1 [] b) b) (pushed 5)
+      }
+    , { name = "setMany as Array.setMany at every index"
+      , value =
+            Array.range -7 7
+                |> Array.map
+                    (\i ->
+                        if Builder.toArray (Builder.setMany i [ 7, 8 ] (pushed 5)) == Array.setMany i [ 7, 8 ] (Array.range 0 4) then
+                            "="
+
+                        else
+                            "!" ++ String.fromInt i
+                    )
+                |> String.join ""
+      }
+    , { name = "fill, the older read after"
+      , value = (\b -> after (Builder.fill 1 4 0 b) b) (pushed 6)
+      }
+    , { name = "fill with negative ends, and ends past the builder"
+      , value =
+            (\b -> ints (Builder.toArray (Builder.fill -3 -1 0 b)) ++ " " ++ ints (Builder.toArray (Builder.fill -50 50 0 b)) ++ " " ++ ints (Builder.toArray b))
+                (pushed 6)
+      }
+    , { name = "fill of an empty or backward range leaves it"
+      , value = (\b -> ints (Builder.toArray (Builder.fill 3 3 0 b)) ++ " " ++ ints (Builder.toArray (Builder.fill 4 2 0 b))) (pushed 6)
+      }
+    , { name = "fill of one element, the older read after"
+      , value = (\b -> after (Builder.fill 2 3 0 b) b) (pushed 6)
+      }
+    , { name = "copyWithin forward, overlapping, the older read after"
+      , value = (\b -> after (Builder.copyWithin 1 0 4 b) b) (pushed 6)
+      }
+    , { name = "copyWithin backward, overlapping, the older read after"
+      , value = (\b -> after (Builder.copyWithin 0 2 6 b) b) (pushed 6)
+      }
+    , { name = "copyWithin copies only what fits before the end"
+      , value = (\b -> after (Builder.copyWithin 4 0 6 b) b) (pushed 6)
+      }
+    , { name = "copyWithin with negative indexes, as JavaScript's"
+      , value = (\b -> after (Builder.copyWithin -2 -4 -3 b) b) (pushed 6)
+      }
+    , { name = "copyWithin onto itself, or of nothing, leaves it"
+      , value = (\b -> ints (Builder.toArray (Builder.copyWithin 2 2 5 b)) ++ " " ++ ints (Builder.toArray (Builder.copyWithin 0 4 2 b))) (pushed 6)
+      }
+    , { name = "the older read by get, after a run and a set on the newer"
+      , value = (\b -> gets b ++ " " ++ gets (Builder.set 0 9 (Builder.fill 1 5 0 b)) ++ " " ++ gets b) (pushed 6)
+      }
+    , { name = "a set, then a run over it, then the builders between read"
+      , value =
+            (\b0 ->
+                (\b1 ->
+                    (\b2 -> gets b0 ++ " " ++ gets b1 ++ " " ++ gets b2)
+                        (Builder.fill 0 6 7 b1)
+                )
+                    (Builder.set 2 9 b0)
+            )
+                (pushed 6)
+      }
+    , { name = "forty runs onto the newer, the older read after and again"
+      , value = (\b -> ints (Builder.toArray (fills 0 40 b)) ++ " " ++ gets b ++ " " ++ gets b) (pushed 7)
+      }
+    , { name = "a write through an older builder after a run on the newer"
+      , value = (\b -> (\n -> ints (Builder.toArray (Builder.set 0 5 b)) ++ " " ++ ints (Builder.toArray n)) (Builder.fill 0 3 1 b)) (pushed 4)
+      }
+    , { name = "a push onto an older builder after a run on the newer"
+      , value = (\b -> (\n -> ints (Builder.toArray (Builder.pushLast 5 b)) ++ " " ++ ints (Builder.toArray n)) (Builder.copyWithin 0 1 4 b)) (pushed 4)
+      }
+    , { name = "strings, each run read back through the older"
+      , value =
+            (\b ->
+                String.join ""
+                    [ String.join "" (Array.map identity (Builder.toArray (Builder.fill 1 4 "x" b)))
+                    , " "
+                    , String.join "" (Array.map identity (Builder.toArray (Builder.copyWithin 0 3 6 b)))
+                    , " "
+                    , String.join "" (Array.map identity (Builder.toArray (Builder.setMany 4 [ "y", "z", "w" ] b)))
+                    , " "
+                    , String.join "" (Array.map identity (Builder.toArray b))
+                    ]
+            )
+                strings
+      }
+    , { name = "floats, filled and read through the older"
+      , value =
+            (\b -> String.join "," (Array.map String.fromFloat (Builder.toArray (Builder.fill 0 2 1.5 b))) ++ " " ++ String.join "," (Array.map String.fromFloat (Builder.toArray b)))
+                (Array.foldl Builder.pushLast (Builder.empty 3) [ 0.5, 0.25, 0.125 ])
+      }
+    , { name = "a run past the builder's room, the older read after"
+      , value = (\b -> after (Builder.setMany 2 (Array.range 10 30) b) b) (pushed 3)
+      }
+    , { name = "a builder of row builders, a row filled through the outer's older value"
+      , value =
+            (\screen ->
+                (\newer ->
+                    String.join " "
+                        (Array.map (\r -> ints (Builder.toArray r)) (Builder.toArray screen))
+                        ++ " | "
+                        ++ String.join " " (Array.map (\r -> ints (Builder.toArray r)) (Builder.toArray newer))
+                )
+                    (Builder.copyWithin 0 1 3 (Builder.set 2 (Builder.fill 0 2 9 (pushed 2)) screen))
+            )
+                (Array.foldl Builder.pushLast (Builder.empty 3) [ pushed 2, pushed 2, pushed 2 ])
+      }
+    , { name = "append, the older read after"
+      , value = (\b -> after (Builder.append [ 7, 8 ] b) b) (pushed 3)
+      }
+    , { name = "Array.initialize's offset wraps as Int does, inside the primitive that calls the function"
+      , value = ints (Array.initialize 3 2147483646 identity)
+      }
+    ]

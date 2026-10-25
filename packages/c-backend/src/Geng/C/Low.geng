@@ -3823,6 +3823,9 @@ primSuffix name args result =
         "tr_push" ->
             argAt 1
 
+        "tr_fill" ->
+            argAt 3
+
         "debug_log" ->
             argAt 1
 
@@ -3897,6 +3900,12 @@ taskExtras t name args result =
 
         "task_bracket" ->
             { none | adapters = [ adapter [ valueOf (arg 0) ] P, adapter [ valueOf (arg 0) ] P ] }
+
+        "tr_generate" ->
+            -- Not a task's, but a primitive that calls a Geng function too
+            -- (D905): named by the transient's element and handed an adapter
+            -- from the `Int` it calls the function with to the element.
+            { suffix = "_" ++ shapeCode (elementShape t result), adapters = [ adapter [ I4 ] (elementShape t result) ] }
 
         _ ->
             none

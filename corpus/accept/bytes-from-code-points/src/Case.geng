@@ -1,0 +1,84 @@
+module Case exposing (results)
+
+{-| `Bytes.fromCodePoints` writes each code point's UTF-8 straight into the
+bytes it answers, with no `Char` or `String` on the way. Each row is either
+the bytes in hex, or the index it refused at. The boundaries are each
+width's first and last code point, and the surrogates either side.
+-}
+
+import Bytes
+
+
+shown : Result Int Bytes.Bytes -> String
+shown result =
+    when result is
+        Ok bytes ->
+            "Ok " ++ Bytes.toHexString { padding = False } bytes
+
+        Err index ->
+            "Err " ++ String.fromInt index
+
+
+{-| Whether the bytes are `String`'s own UTF-8 for the same characters. -}
+asString : Array Int -> String
+asString codePoints =
+    let
+        string =
+            String.fromArray (Array.mapAndKeepJust Char.fromCode codePoints)
+    in
+    if Bytes.fromCodePoints codePoints == Ok (Bytes.fromString string) then
+        "same as fromString"
+
+    else
+        "differs from fromString"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "nothing"
+      , value = shown (Bytes.fromCodePoints [])
+      }
+    , { name = "ASCII"
+      , value = shown (Bytes.fromCodePoints [ 0x48, 0x69, 0x00, 0x7F ])
+      }
+    , { name = "two bytes, first and last"
+      , value = shown (Bytes.fromCodePoints [ 0x80, 0xE9, 0x7FF ])
+      }
+    , { name = "three bytes, either side of the surrogates"
+      , value = shown (Bytes.fromCodePoints [ 0x800, 0xD7FF, 0xE000, 0xFFFD, 0xFFFF ])
+      }
+    , { name = "four bytes, first and last"
+      , value = shown (Bytes.fromCodePoints [ 0x10000, 0x1F603, 0x10FFFF ])
+      }
+    , { name = "a mix, against fromString"
+      , value = asString [ 0x48, 0xE9, 0x20AC, 0x1F603, 0x41, 0x10FFFF, 0x800 ]
+      }
+    , { name = "every code point below 0x100, around 0x800, and either side of the surrogates, against fromString"
+      , value = asString (Array.range 0 0xFF ++ Array.range 0x7F0 0x810 ++ Array.range 0xD7F0 0xD7FF ++ Array.range 0xE000 0xE00F)
+      }
+    , { name = "a high surrogate"
+      , value = shown (Bytes.fromCodePoints [ 0x41, 0xD800 ])
+      }
+    , { name = "a low surrogate"
+      , value = shown (Bytes.fromCodePoints [ 0xDFFF ])
+      }
+    , { name = "past 0x10FFFF"
+      , value = shown (Bytes.fromCodePoints [ 0x41, 0x42, 0x110000 ])
+      }
+    , { name = "below zero"
+      , value = shown (Bytes.fromCodePoints [ -1 ])
+      }
+    , { name = "the smallest Int"
+      , value = shown (Bytes.fromCodePoints [ 0x41, -2147483648 ])
+      }
+    , { name = "the first of several refused"
+      , value = shown (Bytes.fromCodePoints [ 0x41, 0x110000, 0xD800, -1 ])
+      }
+    , { name = "a long one, its length"
+      , value =
+            Bytes.fromCodePoints (Array.repeat 1000 0x20AC)
+                |> Result.map Bytes.length
+                |> Result.withDefault -1
+                |> String.fromInt
+      }
+    ]

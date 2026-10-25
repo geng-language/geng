@@ -353,10 +353,17 @@ static inline void *geng_array_items(void *array) { return GENG_ITEMS(array); }
  * §N7.1's: the thread that may write in place, from the first line (§NA13),
  * which on one thread always matches. `undo` is a pointer to a collection
  * when the items are, which the header a handle is made with says: only a
- * handle a write made can be passed, and its write had the items' shape. */
+ * handle a write made can be passed, and its write had the items' shape.
+ *
+ * A write of a run in place (D904, m4-visiterm.md §VA11) passes the handle
+ * it was given on to a `RANGE` record and the record to the handle the write
+ * answered: the record's `index` is the run's first item and `undo` an exact
+ * array of the items it replaced, so it is made with `undo` a pointer
+ * whatever the items are. Its `depth` cost is the items it holds. */
 #define GENG_TR_OWNER 0
 #define GENG_TR_FROZEN 1
 #define GENG_TR_PASSED 2
+#define GENG_TR_RANGE 3
 typedef struct geng_transient {
     int32_t live;
     uint16_t state;

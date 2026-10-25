@@ -1,0 +1,266 @@
+module Probes exposing (probes, timed)
+
+{-| What D904's and D905's one-call writes cost against the element-at-a-time
+loops they replace (geng-lang `m4-visiterm.md` §VA11), each in a loop of its
+own over a terminal's shapes: a 160-cell row and a 50-row screen. The "loop"
+rows are what `core` did before, or what visiterm's probe does today, written
+here with the primitives that are unchanged, so that both run in one binary.
+
+`Main` runs them: natively `src/Main.geng`, on node `node/Main.geng`.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Bitwise
+import Bytes
+import Console
+import Int64
+import Task exposing (Task)
+import Time
+
+
+cols : Int
+cols =
+    160
+
+
+row : Array Int
+row =
+    Array.repeat cols 32
+
+
+-- A RUN OF CELLS: k cells written from column x, as a printable run is.
+
+
+{-| A run of `k` cells a cell at a time, as visiterm's probe writes one. -}
+setLoop : Int -> Int -> Int -> Builder Int -> Builder Int
+setLoop x k v b =
+    if k <= 0 then
+        b
+
+    else
+        setLoop (x + 1) (k - 1) v (Builder.set x v b)
+
+
+runsBySet : Int -> Int -> Int -> Builder Int -> Builder Int
+runsBySet k i n b =
+    if i >= n then
+        b
+
+    else
+        runsBySet k (i + 1) n (setLoop (modBy (cols - k + 1) (i * 13)) k i b)
+
+
+{-| The same run as one `setMany` of an array `initialize` makes. -}
+runsBySetMany : Int -> Int -> Int -> Builder Int -> Builder Int
+runsBySetMany k i n b =
+    if i >= n then
+        b
+
+    else
+        runsBySetMany k (i + 1) n (Builder.setMany (modBy (cols - k + 1) (i * 13)) (Array.initialize k i (\c -> Bitwise.or 0x100 c)) b)
+
+
+-- ERASING: k cells blanked, as an erase in line is.
+
+
+fillBySet : Int -> Int -> Int -> Builder Int -> Builder Int
+fillBySet k i n b =
+    if i >= n then
+        b
+
+    else
+        fillBySet k (i + 1) n (setLoop (modBy (cols - k + 1) (i * 13)) k 32 b)
+
+
+fillByFill : Int -> Int -> Int -> Builder Int -> Builder Int
+fillByFill k i n b =
+    if i >= n then
+        b
+
+    else
+        let
+            x =
+                modBy (cols - k + 1) (i * 13)
+        in
+        fillByFill k (i + 1) n (Builder.fill x (x + k) i b)
+
+
+-- SCROLLING A REGION: 25 rows of a 50-row screen move up one.
+
+
+moveLoop : Int -> Int -> Builder (Builder Int) -> Builder (Builder Int)
+moveLoop y bottom s =
+    if y >= bottom then
+        s
+
+    else
+        when Builder.get (y + 1) s is
+            Just r ->
+                moveLoop (y + 1) bottom (Builder.set y r s)
+
+            Nothing ->
+                s
+
+
+scrollBySet : Int -> Int -> Builder (Builder Int) -> Builder (Builder Int)
+scrollBySet i n s =
+    if i >= n then
+        s
+
+    else
+        scrollBySet (i + 1) n (moveLoop 25 49 s)
+
+
+scrollByCopy : Int -> Int -> Builder (Builder Int) -> Builder (Builder Int)
+scrollByCopy i n s =
+    if i >= n then
+        s
+
+    else
+        scrollByCopy (i + 1) n (Builder.copyWithin 25 26 50 s)
+
+
+-- MAKING ARRAYS: what `repeat`, `initialize` and `flatten` were.
+
+
+repeatByPush : Int -> Int -> Array Int
+repeatByPush k v =
+    Builder.toArray (pushTimes k v (Builder.empty k))
+
+
+pushTimes : Int -> Int -> Builder Int -> Builder Int
+pushTimes k v b =
+    if k <= 0 then
+        b
+
+    else
+        pushTimes (k - 1) v (Builder.pushLast v b)
+
+
+initializeByPush : Int -> Int -> (Int -> a) -> Array a
+initializeByPush k offset fn =
+    Builder.toArray (pushCalls 0 k offset fn (Builder.empty k))
+
+
+pushCalls : Int -> Int -> Int -> (Int -> a) -> Builder a -> Builder a
+pushCalls i k offset fn b =
+    if i >= k then
+        b
+
+    else
+        pushCalls (i + 1) k offset fn (Builder.pushLast (fn (offset + i)) b)
+
+
+flattenByPush : Array (Array a) -> Array a
+flattenByPush arrays =
+    Builder.toArray (Array.foldl (\a b -> Array.foldl Builder.pushLast b a) (Builder.empty 0) arrays)
+
+
+repeated : (Int -> Int -> Array Int) -> Int -> Int -> Int -> Int
+repeated make i n sum =
+    if i >= n then
+        sum
+
+    else
+        repeated make (i + 1) n (sum + Array.length (make cols i))
+
+
+flattened : (Array (Array Int) -> Array Int) -> Array (Array Int) -> Int -> Int -> Int -> Int
+flattened flat pieces i n sum =
+    if i >= n then
+        sum
+
+    else
+        flattened flat pieces (i + 1) n (sum + Array.length (flat pieces))
+
+
+-- ENCODING A LINE: 160 code points to UTF-8 bytes.
+
+
+line : Array Int
+line =
+    Array.initialize cols 0 (\i -> if modBy 7 i == 0 then 0xE9 else 0x41 + modBy 26 i)
+
+
+encodedByString : Int -> Int -> Int -> Int
+encodedByString i n sum =
+    if i >= n then
+        sum
+
+    else
+        encodedByString (i + 1) n (sum + Bytes.length (Bytes.fromString (String.fromArray (Array.mapAndKeepJust Char.fromCode line))))
+
+
+encodedByCodePoints : Int -> Int -> Int -> Int
+encodedByCodePoints i n sum =
+    if i >= n then
+        sum
+
+    else
+        encodedByCodePoints (i + 1) n (sum + (Result.withDefault Bytes.empty (Bytes.fromCodePoints line) |> Bytes.length))
+
+
+-- TIMING
+
+
+sumRow : Builder Int -> Int
+sumRow b =
+    Array.foldl (+) 0 (Builder.toArray b)
+
+
+screen : {} -> Builder (Builder Int)
+screen _ =
+    Array.foldl (\_ s -> Builder.pushLast (Builder.fromArray row) s) (Builder.empty 50) (Array.range 1 50)
+
+
+probes : Array { name : String, per : Int, run : Int -> Int }
+probes =
+    [ { name = "a run of 8 cells, set a cell at a time", per = 8, run = \n -> sumRow (runsBySet 8 0 n (Builder.fromArray row)) }
+    , { name = "a run of 8 cells, setMany of an initialize", per = 8, run = \n -> sumRow (runsBySetMany 8 0 n (Builder.fromArray row)) }
+    , { name = "a run of 40 cells, set a cell at a time", per = 40, run = \n -> sumRow (runsBySet 40 0 n (Builder.fromArray row)) }
+    , { name = "a run of 40 cells, setMany of an initialize", per = 40, run = \n -> sumRow (runsBySetMany 40 0 n (Builder.fromArray row)) }
+    , { name = "80 cells erased, set a cell at a time", per = 80, run = \n -> sumRow (fillBySet 80 0 n (Builder.fromArray row)) }
+    , { name = "80 cells erased, fill", per = 80, run = \n -> sumRow (fillByFill 80 0 n (Builder.fromArray row)) }
+    , { name = "25 rows scrolled, a row at a time", per = 25, run = \n -> Builder.length (scrollBySet 0 n (screen {})) }
+    , { name = "25 rows scrolled, copyWithin", per = 25, run = \n -> Builder.length (scrollByCopy 0 n (screen {})) }
+    , { name = "a 160-cell row, pushes", per = cols, run = \n -> repeated repeatByPush 0 n 0 }
+    , { name = "a 160-cell row, repeat", per = cols, run = \n -> repeated Array.repeat 0 n 0 }
+    , { name = "a 160-cell row, initialize by pushes", per = cols, run = \n -> repeated (\k o -> initializeByPush k o (\c -> c + 1)) 0 n 0 }
+    , { name = "a 160-cell row, initialize", per = cols, run = \n -> repeated (\k o -> Array.initialize k o (\c -> c + 1)) 0 n 0 }
+    , { name = "8 rows of 160 flattened, pushes", per = 8 * cols, run = \n -> flattened flattenByPush (Array.repeat 8 row) 0 n 0 }
+    , { name = "8 rows of 160 flattened, flatten", per = 8 * cols, run = \n -> flattened Array.flatten (Array.repeat 8 row) 0 n 0 }
+    , { name = "a 160-cell line to UTF-8, through String", per = cols, run = \n -> encodedByString 0 n 0 }
+    , { name = "a 160-cell line to UTF-8, fromCodePoints", per = cols, run = \n -> encodedByCodePoints 0 n 0 }
+    ]
+
+
+timed : { name : String, per : Int, run : Int -> Int } -> Int -> Task x {}
+timed probe n =
+    Time.monotonic
+        |> Task.andThen
+            (\t0 ->
+                let
+                    v =
+                        probe.run n
+                in
+                Time.monotonic
+                    |> Task.andThen
+                        (\t1 ->
+                            let
+                                ms =
+                                    Int64.toInt (Time.inMilliseconds t1) - Int64.toInt (Time.inMilliseconds t0)
+                            in
+                            Console.write
+                                (probe.name
+                                    ++ ": "
+                                    ++ String.fromInt ms
+                                    ++ " ms, "
+                                    ++ String.fromFloat (toFloat ms * 1000000 / toFloat n)
+                                    ++ " ns a call, "
+                                    ++ String.fromFloat (toFloat ms * 1000000 / (toFloat n * toFloat probe.per))
+                                    ++ " ns an element ("
+                                    ++ String.fromInt v
+                                    ++ ")\n"
+                                )
+                        )
+            )

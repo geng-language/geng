@@ -1,0 +1,982 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+fills : (Basics.Int, Basics.Int, Array.Transient.Transient Basics.Int -> Array.Transient.Transient Basics.Int)
+fills =
+  \i, n, b ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        b
+      Basics.False#1 ->
+        app
+          Case.fills
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Array.Builder.fill
+            app
+              Basics.$i$Integral$Int$modBy
+              7i32
+              app
+                Basics.$i$Num$Int$mul
+                i
+                3i32
+            app
+              Basics.$i$Num$Int$add
+              app
+                Basics.$i$Integral$Int$modBy
+                7i32
+                app
+                  Basics.$i$Num$Int$mul
+                  i
+                  3i32
+              3i32
+            app
+              Basics.$i$Num$Int$add
+              100i32
+              i
+            b
+
+
+ints : (Array.Array Basics.Int -> String.String)
+ints =
+  \array ->
+    app
+      String.$i$Appendable$String$append
+      "["
+      app
+        String.$i$Appendable$String$append
+        app
+          String.join
+          ","
+          app
+            Array.map
+            String.fromInt
+            array
+        "]"
+
+after : (Array.Transient.Transient Basics.Int, Array.Transient.Transient Basics.Int -> String.String)
+after =
+  \newer, older ->
+    app
+      String.$i$Appendable$String$append
+      "older "
+      app
+        String.$i$Appendable$String$append
+        app
+          Case.ints
+          app
+            Array.Builder.toArray
+            older
+        app
+          String.$i$Appendable$String$append
+          ", newer "
+          app
+            Case.ints
+            app
+              Array.Builder.toArray
+              newer
+
+gets : (Array.Transient.Transient Basics.Int -> String.String)
+gets =
+  \b ->
+    app
+      Case.ints
+      app
+        Array.map
+        \i ->
+          app
+            Maybe.withDefault
+            -1i32
+            app
+              Array.Builder.get
+              i
+              b
+        app
+          Array.range
+          0i32
+          app
+            Basics.$i$Num$Int$sub
+            app
+              Array.Builder.length
+              b
+            1i32
+
+pushed : (Basics.Int -> Array.Transient.Transient Basics.Int)
+pushed =
+  \n ->
+    app
+      Array.foldl
+      Array.Builder.pushLast
+      app
+        Array.Builder.empty
+        n
+      app
+        Array.range
+        0i32
+        app
+          Basics.$i$Num$Int$sub
+          n
+          1i32
+
+strings : Array.Transient.Transient String.String
+strings =
+  app
+    Array.foldl
+    Array.Builder.pushLast
+    app
+      Array.Builder.empty
+      6i32
+    array
+      "a"
+      "b"
+      "c"
+      "d"
+      "e"
+      "f"
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "setMany within"
+      .value =
+        app
+          Case.after
+          app
+            Array.Builder.setMany
+            1i32
+            array
+              7i32
+              8i32
+            app
+              Case.pushed
+              5i32
+          app
+            Case.pushed
+            5i32
+    record
+      .name =
+        "setMany, the older read after"
+      .value =
+        app
+          \b ->
+            app
+              Case.after
+              app
+                Array.Builder.setMany
+                1i32
+                array
+                  7i32
+                  8i32
+                b
+              b
+          app
+            Case.pushed
+            5i32
+    record
+      .name =
+        "setMany past the end lengthens it, the older read after"
+      .value =
+        app
+          \b ->
+            app
+              Case.after
+              app
+                Array.Builder.setMany
+                3i32
+                array
+                  7i32
+                  8i32
+                  9i32
+                b
+              b
+          app
+            Case.pushed
+            5i32
+    record
+      .name =
+        "setMany at a negative index counts from the end"
+      .value =
+        app
+          \b ->
+            app
+              Case.after
+              app
+                Array.Builder.setMany
+                -2i32
+                array
+                  7i32
+                  8i32
+                  9i32
+                b
+              b
+          app
+            Case.pushed
+            5i32
+    record
+      .name =
+        "setMany at an index far below zero starts at 0"
+      .value =
+        app
+          \b ->
+            app
+              Case.after
+              app
+                Array.Builder.setMany
+                -50i32
+                array
+                  7i32
+                  8i32
+                b
+              b
+          app
+            Case.pushed
+            5i32
+    record
+      .name =
+        "setMany at an index past the end appends"
+      .value =
+        app
+          \b ->
+            app
+              Case.after
+              app
+                Array.Builder.setMany
+                50i32
+                array
+                  7i32
+                  8i32
+                b
+              b
+          app
+            Case.pushed
+            5i32
+    record
+      .name =
+        "setMany of nothing"
+      .value =
+        app
+          \b ->
+            app
+              Case.after
+              app
+                Array.Builder.setMany
+                1i32
+                array
+                b
+              b
+          app
+            Case.pushed
+            5i32
+    record
+      .name =
+        "setMany as Array.setMany at every index"
+      .value =
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Array.range
+              -7i32
+              7i32
+            app
+              Array.map
+              \i ->
+                case
+                  app
+                    witapp
+                      Array.$i$Eq$Array$eq
+                      Basics.$i$Eq$Int
+                    app
+                      Array.Builder.toArray
+                      app
+                        Array.Builder.setMany
+                        i
+                        array
+                          7i32
+                          8i32
+                        app
+                          Case.pushed
+                          5i32
+                    app
+                      Array.setMany
+                      i
+                      array
+                        7i32
+                        8i32
+                      app
+                        Array.range
+                        0i32
+                        4i32
+                of
+                  Basics.True#0 ->
+                    "="
+                  Basics.False#1 ->
+                    app
+                      String.$i$Appendable$String$append
+                      "!"
+                      app
+                        String.fromInt
+                        i
+
+          app
+            String.join
+            ""
+    record
+      .name =
+        "fill, the older read after"
+      .value =
+        app
+          \b ->
+            app
+              Case.after
+              app
+                Array.Builder.fill
+                1i32
+                4i32
+                0i32
+                b
+              b
+          app
+            Case.pushed
+            6i32
+    record
+      .name =
+        "fill with negative ends, and ends past the builder"
+      .value =
+        app
+          \b ->
+            app
+              String.$i$Appendable$String$append
+              app
+                Case.ints
+                app
+                  Array.Builder.toArray
+                  app
+                    Array.Builder.fill
+                    -3i32
+                    -1i32
+                    0i32
+                    b
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Case.ints
+                    app
+                      Array.Builder.toArray
+                      app
+                        Array.Builder.fill
+                        -50i32
+                        50i32
+                        0i32
+                        b
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      Case.ints
+                      app
+                        Array.Builder.toArray
+                        b
+          app
+            Case.pushed
+            6i32
+    record
+      .name =
+        "fill of an empty or backward range leaves it"
+      .value =
+        app
+          \b ->
+            app
+              String.$i$Appendable$String$append
+              app
+                Case.ints
+                app
+                  Array.Builder.toArray
+                  app
+                    Array.Builder.fill
+                    3i32
+                    3i32
+                    0i32
+                    b
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  Case.ints
+                  app
+                    Array.Builder.toArray
+                    app
+                      Array.Builder.fill
+                      4i32
+                      2i32
+                      0i32
+                      b
+          app
+            Case.pushed
+            6i32
+    record
+      .name =
+        "fill of one element, the older read after"
+      .value =
+        app
+          \b ->
+            app
+              Case.after
+              app
+                Array.Builder.fill
+                2i32
+                3i32
+                0i32
+                b
+              b
+          app
+            Case.pushed
+            6i32
+    record
+      .name =
+        "copyWithin forward, overlapping, the older read after"
+      .value =
+        app
+          \b ->
+            app
+              Case.after
+              app
+                Array.Builder.copyWithin
+                1i32
+                0i32
+                4i32
+                b
+              b
+          app
+            Case.pushed
+            6i32
+    record
+      .name =
+        "copyWithin backward, overlapping, the older read after"
+      .value =
+        app
+          \b ->
+            app
+              Case.after
+              app
+                Array.Builder.copyWithin
+                0i32
+                2i32
+                6i32
+                b
+              b
+          app
+            Case.pushed
+            6i32
+    record
+      .name =
+        "copyWithin copies only what fits before the end"
+      .value =
+        app
+          \b ->
+            app
+              Case.after
+              app
+                Array.Builder.copyWithin
+                4i32
+                0i32
+                6i32
+                b
+              b
+          app
+            Case.pushed
+            6i32
+    record
+      .name =
+        "copyWithin with negative indexes, as JavaScript's"
+      .value =
+        app
+          \b ->
+            app
+              Case.after
+              app
+                Array.Builder.copyWithin
+                -2i32
+                -4i32
+                -3i32
+                b
+              b
+          app
+            Case.pushed
+            6i32
+    record
+      .name =
+        "copyWithin onto itself, or of nothing, leaves it"
+      .value =
+        app
+          \b ->
+            app
+              String.$i$Appendable$String$append
+              app
+                Case.ints
+                app
+                  Array.Builder.toArray
+                  app
+                    Array.Builder.copyWithin
+                    2i32
+                    2i32
+                    5i32
+                    b
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  Case.ints
+                  app
+                    Array.Builder.toArray
+                    app
+                      Array.Builder.copyWithin
+                      0i32
+                      4i32
+                      2i32
+                      b
+          app
+            Case.pushed
+            6i32
+    record
+      .name =
+        "the older read by get, after a run and a set on the newer"
+      .value =
+        app
+          \b ->
+            app
+              String.$i$Appendable$String$append
+              app
+                Case.gets
+                b
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Case.gets
+                    app
+                      Array.Builder.set
+                      0i32
+                      9i32
+                      app
+                        Array.Builder.fill
+                        1i32
+                        5i32
+                        0i32
+                        b
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      Case.gets
+                      b
+          app
+            Case.pushed
+            6i32
+    record
+      .name =
+        "a set, then a run over it, then the builders between read"
+      .value =
+        app
+          \b0 ->
+            app
+              \b1 ->
+                app
+                  \b2 ->
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        Case.gets
+                        b0
+                      app
+                        String.$i$Appendable$String$append
+                        " "
+                        app
+                          String.$i$Appendable$String$append
+                          app
+                            Case.gets
+                            b1
+                          app
+                            String.$i$Appendable$String$append
+                            " "
+                            app
+                              Case.gets
+                              b2
+                  app
+                    Array.Builder.fill
+                    0i32
+                    6i32
+                    7i32
+                    b1
+              app
+                Array.Builder.set
+                2i32
+                9i32
+                b0
+          app
+            Case.pushed
+            6i32
+    record
+      .name =
+        "forty runs onto the newer, the older read after and again"
+      .value =
+        app
+          \b ->
+            app
+              String.$i$Appendable$String$append
+              app
+                Case.ints
+                app
+                  Array.Builder.toArray
+                  app
+                    Case.fills
+                    0i32
+                    40i32
+                    b
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Case.gets
+                    b
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      Case.gets
+                      b
+          app
+            Case.pushed
+            7i32
+    record
+      .name =
+        "a write through an older builder after a run on the newer"
+      .value =
+        app
+          \b ->
+            app
+              \n ->
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Case.ints
+                    app
+                      Array.Builder.toArray
+                      app
+                        Array.Builder.set
+                        0i32
+                        5i32
+                        b
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      Case.ints
+                      app
+                        Array.Builder.toArray
+                        n
+              app
+                Array.Builder.fill
+                0i32
+                3i32
+                1i32
+                b
+          app
+            Case.pushed
+            4i32
+    record
+      .name =
+        "a push onto an older builder after a run on the newer"
+      .value =
+        app
+          \b ->
+            app
+              \n ->
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Case.ints
+                    app
+                      Array.Builder.toArray
+                      app
+                        Array.Builder.pushLast
+                        5i32
+                        b
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      Case.ints
+                      app
+                        Array.Builder.toArray
+                        n
+              app
+                Array.Builder.copyWithin
+                0i32
+                1i32
+                4i32
+                b
+          app
+            Case.pushed
+            4i32
+    record
+      .name =
+        "strings, each run read back through the older"
+      .value =
+        app
+          \b ->
+            app
+              String.join
+              ""
+              array
+                app
+                  String.join
+                  ""
+                  app
+                    Array.map
+                    Basics.identity
+                    app
+                      Array.Builder.toArray
+                      app
+                        Array.Builder.fill
+                        1i32
+                        4i32
+                        "x"
+                        b
+                " "
+                app
+                  String.join
+                  ""
+                  app
+                    Array.map
+                    Basics.identity
+                    app
+                      Array.Builder.toArray
+                      app
+                        Array.Builder.copyWithin
+                        0i32
+                        3i32
+                        6i32
+                        b
+                " "
+                app
+                  String.join
+                  ""
+                  app
+                    Array.map
+                    Basics.identity
+                    app
+                      Array.Builder.toArray
+                      app
+                        Array.Builder.setMany
+                        4i32
+                        array
+                          "y"
+                          "z"
+                          "w"
+                        b
+                " "
+                app
+                  String.join
+                  ""
+                  app
+                    Array.map
+                    Basics.identity
+                    app
+                      Array.Builder.toArray
+                      b
+          Case.strings
+    record
+      .name =
+        "floats, filled and read through the older"
+      .value =
+        app
+          \b ->
+            app
+              String.$i$Appendable$String$append
+              app
+                String.join
+                ","
+                app
+                  Array.map
+                  String.fromFloat
+                  app
+                    Array.Builder.toArray
+                    app
+                      Array.Builder.fill
+                      0i32
+                      2i32
+                      1.5f64
+                      b
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  String.join
+                  ","
+                  app
+                    Array.map
+                    String.fromFloat
+                    app
+                      Array.Builder.toArray
+                      b
+          app
+            Array.foldl
+            Array.Builder.pushLast
+            app
+              Array.Builder.empty
+              3i32
+            array
+              0.5f64
+              0.25f64
+              0.125f64
+    record
+      .name =
+        "a run past the builder's room, the older read after"
+      .value =
+        app
+          \b ->
+            app
+              Case.after
+              app
+                Array.Builder.setMany
+                2i32
+                app
+                  Array.range
+                  10i32
+                  30i32
+                b
+              b
+          app
+            Case.pushed
+            3i32
+    record
+      .name =
+        "a builder of row builders, a row filled through the outer's older value"
+      .value =
+        app
+          \screen ->
+            app
+              \newer ->
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    String.join
+                    " "
+                    app
+                      Array.map
+                      \r ->
+                        app
+                          Case.ints
+                          app
+                            Array.Builder.toArray
+                            r
+                      app
+                        Array.Builder.toArray
+                        screen
+                  app
+                    String.$i$Appendable$String$append
+                    " | "
+                    app
+                      String.join
+                      " "
+                      app
+                        Array.map
+                        \r ->
+                          app
+                            Case.ints
+                            app
+                              Array.Builder.toArray
+                              r
+                        app
+                          Array.Builder.toArray
+                          newer
+              app
+                Array.Builder.copyWithin
+                0i32
+                1i32
+                3i32
+                app
+                  Array.Builder.set
+                  2i32
+                  app
+                    Array.Builder.fill
+                    0i32
+                    2i32
+                    9i32
+                    app
+                      Case.pushed
+                      2i32
+                  screen
+          app
+            Array.foldl
+            Array.Builder.pushLast
+            app
+              Array.Builder.empty
+              3i32
+            array
+              app
+                Case.pushed
+                2i32
+              app
+                Case.pushed
+                2i32
+              app
+                Case.pushed
+                2i32
+    record
+      .name =
+        "append, the older read after"
+      .value =
+        app
+          \b ->
+            app
+              Case.after
+              app
+                Array.Builder.append
+                array
+                  7i32
+                  8i32
+                b
+              b
+          app
+            Case.pushed
+            3i32
+    record
+      .name =
+        "Array.initialize's offset wraps as Int does, inside the primitive that calls the function"
+      .value =
+        app
+          Case.ints
+          app
+            Array.initialize
+            3i32
+            2147483646i32
+            Basics.identity
+

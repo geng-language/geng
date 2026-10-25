@@ -63,9 +63,28 @@ apply_prim(tr_reverse, [A]) ->
     geng_prim:tr_to_array(
       lists:foldl(fun(I, Acc) -> geng_prim:tr_set(Acc, I, geng_prim:tr_get(T, N - 1 - I)) end,
                   T, lists:seq(0, N - 1)));
+apply_prim(tr_fill_run, [A, I, N]) ->
+    run(A, fun(T) -> geng_prim:tr_fill(T, I, N, 99) end);
+apply_prim(tr_set_array_run, [A, I, C]) ->
+    run(A, fun(T) -> geng_prim:tr_set_array(T, I, C) end);
+apply_prim(tr_copy_within_run, [A, To, From]) ->
+    N = erlang:tuple_size(A) - erlang:max(To, From),
+    run(A, fun(T) -> geng_prim:tr_copy_within(T, To, From, N) end);
+apply_prim(tr_generate_run, [A, First, N]) ->
+    run(A, fun(T) ->
+               geng_prim:tr_generate(T, First, N,
+                                     fun(X) -> geng_prim:i32_add(geng_prim:i32_mul(X, 3), 1) end)
+           end);
 apply_prim(str_foldl, [S]) -> geng_prim:str_foldl(S, 0, mix());
 apply_prim(str_foldr, [S]) -> geng_prim:str_foldr(S, 0, mix());
 apply_prim(Fun, Args) -> erlang:apply(geng_prim, Fun, Args).
+
+%% A transient pushed from empty, `Op` applied, and the array it answers
+%% followed by the older transient's.
+run(A, Op) ->
+    T = lists:foldl(fun(V, Acc) -> geng_prim:tr_push(Acc, V) end, geng_prim:tr_new(0), erlang:tuple_to_list(A)),
+    New = geng_prim:tr_to_array(Op(T)),
+    erlang:list_to_tuple(erlang:tuple_to_list(New) ++ erlang:tuple_to_list(geng_prim:tr_to_array(T))).
 
 mix() -> fun(C) -> fun(Acc) -> geng_prim:i32_add(geng_prim:i32_mul(Acc, 1000003), C) end end.
 

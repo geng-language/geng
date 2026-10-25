@@ -1,0 +1,582 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+bools : (Array.Array Basics.Bool -> String.String)
+bools =
+  \array ->
+    app
+      String.$i$Appendable$String$append
+      "["
+      app
+        String.$i$Appendable$String$append
+        app
+          String.join
+          ","
+          app
+            Array.map
+            \b ->
+              case
+                b
+              of
+                Basics.True#0 ->
+                  "T"
+                Basics.False#1 ->
+                  "F"
+
+            array
+        "]"
+
+floats : (Array.Array Basics.Float -> String.String)
+floats =
+  \array ->
+    app
+      String.$i$Appendable$String$append
+      "["
+      app
+        String.$i$Appendable$String$append
+        app
+          String.join
+          ","
+          app
+            Array.map
+            String.fromFloat
+            array
+        "]"
+
+ints : (Array.Array Basics.Int -> String.String)
+ints =
+  \array ->
+    app
+      String.$i$Appendable$String$append
+      "["
+      app
+        String.$i$Appendable$String$append
+        app
+          String.join
+          ","
+          app
+            Array.map
+            String.fromInt
+            array
+        "]"
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "repeat of Int"
+      .value =
+        app
+          Case.ints
+          app
+            Array.repeat
+            4i32
+            7i32
+    record
+      .name =
+        "repeat of nothing"
+      .value =
+        app
+          Case.ints
+          app
+            Array.repeat
+            0i32
+            7i32
+    record
+      .name =
+        "repeat of Float, Bool, String and a record"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          app
+            Case.floats
+            app
+              Array.repeat
+              3i32
+              0.5f64
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.$i$Appendable$String$append
+              app
+                Case.bools
+                app
+                  Array.repeat
+                  2i32
+                  Basics.True#0
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    String.join
+                    ""
+                    app
+                      Array.repeat
+                      3i32
+                      "ab"
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.fromInt
+                      app
+                        Array.foldl
+                        \r, sum ->
+                          app
+                            Basics.$i$Num$Int$add
+                            sum
+                            access .x
+                              r
+                        0i32
+                        app
+                          Array.repeat
+                          5i32
+                          record
+                            .x =
+                              3i32
+    record
+      .name =
+        "repeat of {}"
+      .value =
+        app
+          String.fromInt
+          app
+            Array.length
+            app
+              Array.repeat
+              6i32
+              record
+    record
+      .name =
+        "repeat, large, its length and its last"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          app
+            String.fromInt
+            app
+              Array.length
+              app
+                Array.repeat
+                100000i32
+                3i32
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.fromInt
+              app
+                Maybe.withDefault
+                0i32
+                app
+                  Array.get
+                  99999i32
+                  app
+                    Array.repeat
+                    100000i32
+                    3i32
+    record
+      .name =
+        "repeat of an array, each a copy that can be read alone"
+      .value =
+        app
+          String.join
+          " "
+          app
+            Array.map
+            Case.ints
+            app
+              Array.repeat
+              2i32
+              array
+                1i32
+                2i32
+    record
+      .name =
+        "initialize with an offset"
+      .value =
+        app
+          Case.ints
+          app
+            Array.initialize
+            3i32
+            5i32
+            Basics.identity
+    record
+      .name =
+        "initialize of nothing"
+      .value =
+        app
+          Case.ints
+          app
+            Array.initialize
+            0i32
+            5i32
+            Basics.identity
+    record
+      .name =
+        "initialize of Float and Bool"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          app
+            Case.floats
+            app
+              Array.initialize
+              3i32
+              1i32
+              \i ->
+                app
+                  Basics.$i$Fractional$Float$fdiv
+                  app
+                    Basics.toFloat
+                    i
+                  4.0f64
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              Case.bools
+              app
+                Array.initialize
+                4i32
+                0i32
+                \i ->
+                  case
+                    app
+                      Basics.$i$Eq$Int$eq
+                      i
+                      0i32
+                  of
+                    Basics.True#0 ->
+                      Basics.True#0
+                    Basics.False#1 ->
+                      app
+                        Basics.$i$Eq$Int$eq
+                        i
+                        2i32
+
+    record
+      .name =
+        "initialize of strings, enough to collect while it runs"
+      .value =
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Array.initialize
+              2000i32
+              0i32
+              String.fromInt
+            app
+              Array.foldl
+              \s, n ->
+                app
+                  Basics.$i$Num$Int$add
+                  n
+                  app
+                    Maybe.withDefault
+                    0i32
+                    app
+                      String.toInt
+                      s
+              0i32
+          String.fromInt
+    record
+      .name =
+        "initialize of functions, each applied after"
+      .value =
+        app
+          Case.ints
+          app
+            Array.map
+            \f ->
+              app
+                f
+                100i32
+            app
+              Array.initialize
+              3i32
+              0i32
+              \i, x ->
+                app
+                  Basics.$i$Num$Int$mul
+                  i
+                  x
+    record
+      .name =
+        "initialize of functions of two arguments, each applied after"
+      .value =
+        app
+          Case.ints
+          app
+            Array.map
+            \f ->
+              app
+                f
+                10i32
+                1i32
+            app
+              Array.initialize
+              3i32
+              0i32
+              \i, x, y ->
+                app
+                  Basics.$i$Num$Int$add
+                  i
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    y
+    record
+      .name =
+        "initialize of Maybe, its function reading another array"
+      .value =
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Array.initialize
+              5i32
+              -1i32
+              \i ->
+                app
+                  Array.get
+                  i
+                  array
+                    10i32
+                    20i32
+                    30i32
+            app
+              Array.map
+              app
+                Maybe.withDefault
+                0i32
+          Case.ints
+    record
+      .name =
+        "initialize inside initialize"
+      .value =
+        app
+          String.join
+          " "
+          app
+            Array.map
+            Case.ints
+            app
+              Array.initialize
+              3i32
+              1i32
+              \i ->
+                app
+                  Array.initialize
+                  i
+                  0i32
+                  \j ->
+                    app
+                      Basics.$i$Num$Int$add
+                      app
+                        Basics.$i$Num$Int$mul
+                        i
+                        10i32
+                      j
+    record
+      .name =
+        "flatten"
+      .value =
+        app
+          Case.ints
+          app
+            Array.flatten
+            array
+              array
+                1i32
+              array
+              array
+                2i32
+                3i32
+              array
+              array
+                4i32
+                5i32
+                6i32
+    record
+      .name =
+        "flatten of nothing, and of empties"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          app
+            Case.ints
+            app
+              Array.flatten
+              array
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              Case.ints
+              app
+                Array.flatten
+                array
+                  array
+                  array
+    record
+      .name =
+        "flatten of strings, and of floats"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          app
+            String.join
+            ","
+            app
+              Array.flatten
+              array
+                array
+                  "a"
+                  "b"
+                array
+                  "c"
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              Case.floats
+              app
+                Array.flatten
+                array
+                  array
+                    0.5f64
+                  array
+                    1.5f64
+                    2.5f64
+    record
+      .name =
+        "flatten of slices"
+      .value =
+        app
+          Case.ints
+          app
+            Array.flatten
+            array
+              app
+                Array.slice
+                1i32
+                3i32
+                array
+                  0i32
+                  1i32
+                  2i32
+                  3i32
+              app
+                Array.slice
+                0i32
+                1i32
+                array
+                  9i32
+                  8i32
+              app
+                Array.dropFirst
+                2i32
+                array
+                  5i32
+                  6i32
+                  7i32
+    record
+      .name =
+        "flatten of many, summed"
+      .value =
+        app
+          String.fromInt
+          app
+            Array.foldl
+            Basics.$i$Num$Int$add
+            0i32
+            app
+              Array.flatten
+              app
+                Array.initialize
+                1000i32
+                0i32
+                \i ->
+                  array
+                    i
+                    1i32
+    record
+      .name =
+        "mapAndFlatten"
+      .value =
+        app
+          Case.ints
+          app
+            Array.mapAndFlatten
+            \i ->
+              app
+                Array.repeat
+                i
+                i
+            array
+              1i32
+              2i32
+              3i32
+    record
+      .name =
+        "flatten, then a push onto the result and onto a piece"
+      .value =
+        app
+          \pieces ->
+            app
+              \flat ->
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Case.ints
+                    app
+                      Array.pushLast
+                      9i32
+                      flat
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        Case.ints
+                        flat
+                      app
+                        String.$i$Appendable$String$append
+                        " "
+                        app
+                          Case.ints
+                          app
+                            Array.pushLast
+                            8i32
+                            app
+                              Maybe.withDefault
+                              array
+                              app
+                                Array.get
+                                0i32
+                                pieces
+              app
+                Array.flatten
+                pieces
+          array
+            array
+              1i32
+              2i32
+            array
+              3i32
+

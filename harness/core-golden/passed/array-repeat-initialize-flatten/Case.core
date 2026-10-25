@@ -1,0 +1,1542 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Maybe
+  5 String
+
+bools : (Array.Array Basics.Bool -> String.String)
+bools =
+  \array ->
+    let
+      $n2 =
+        app
+          String.join
+          ","
+          let
+            $n0 =
+              prim arr_length
+                array
+          in
+            let
+              $n1 =
+                app
+                  Array.mapHelp
+                  \b ->
+                    case
+                      b
+                    of
+                      Basics.True#0 ->
+                        "T"
+                      Basics.False#1 ->
+                        "F"
+
+                  array
+                  0i32
+                  $n0
+                  prim tr_new
+                    $n0
+            in
+              prim tr_to_array
+                $n1
+      $n3 =
+        prim str_append
+          $n2
+          "]"
+    in
+      prim str_append
+        "["
+        $n3
+
+floats : (Array.Array Basics.Float -> String.String)
+floats =
+  \array ->
+    let
+      $n3 =
+        app
+          String.join
+          ","
+          let
+            $n0 =
+              String.fromFloat
+          in
+            let
+              $n1 =
+                prim arr_length
+                  array
+            in
+              let
+                $n2 =
+                  app
+                    Array.mapHelp
+                    $n0
+                    array
+                    0i32
+                    $n1
+                    prim tr_new
+                      $n1
+              in
+                prim tr_to_array
+                  $n2
+      $n4 =
+        prim str_append
+          $n3
+          "]"
+    in
+      prim str_append
+        "["
+        $n4
+
+foldlHelp$q52 : (Basics.Int, Array.Array { x : Basics.Int }, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q52 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q55 =
+                    prim arr_get
+                      array
+                      index
+                  $q56 =
+                    acc
+                  $n0 =
+                    access .x
+                      $q55
+                  $q57 =
+                    prim i32_add
+                      $q56
+                      $n0
+                  $q58 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q57
+                    array
+                    $q58
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q63 : (Basics.Int, Array.Array String.String, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q63 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q66 =
+                    prim arr_get
+                      array
+                      index
+                  $q67 =
+                    acc
+                  $n0 =
+                    app
+                      String.toInt
+                      $q66
+                  $n2 =
+                    case
+                      $n0
+                    of
+                      (Maybe.Just#0 _) ->
+                        case
+                          $n0
+                        of
+                          (Maybe.Just#0 $n1) ->
+                            $n1
+
+                      Maybe.Nothing#1 ->
+                        0i32
+
+                  $q68 =
+                    prim i32_add
+                      $q67
+                      $n2
+                  $q69 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q68
+                    array
+                    $q69
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q75 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q75 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  let
+                    $n0 =
+                      prim arr_get
+                        array
+                        index
+                  in
+                    prim i32_add
+                      $n0
+                      acc
+                  array
+                  prim i32_add
+                    index
+                    1i32
+                  len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+ints : (Array.Array Basics.Int -> String.String)
+ints =
+  \array ->
+    let
+      $n3 =
+        app
+          String.join
+          ","
+          let
+            $n0 =
+              String.fromInt
+          in
+            let
+              $n1 =
+                prim arr_length
+                  array
+            in
+              let
+                $n2 =
+                  app
+                    Array.mapHelp
+                    $n0
+                    array
+                    0i32
+                    $n1
+                    prim tr_new
+                      $n1
+              in
+                prim tr_to_array
+                  $n2
+      $n4 =
+        prim str_append
+          $n3
+          "]"
+    in
+      prim str_append
+        "["
+        $n4
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "repeat of Int"
+      .value =
+        app
+          Case.ints
+          let
+            $n2 =
+              prim tr_new
+                4i32
+            $n3 =
+              prim tr_fill
+                $n2
+                0i32
+                4i32
+                7i32
+          in
+            prim tr_to_array
+              $n3
+    record
+      .name =
+        "repeat of nothing"
+      .value =
+        app
+          Case.ints
+          array
+    record
+      .name =
+        "repeat of Float, Bool, String and a record"
+      .value =
+        let
+          $n32 =
+            app
+              Case.floats
+              let
+                $n8 =
+                  prim tr_new
+                    3i32
+                $n9 =
+                  prim tr_fill
+                    $n8
+                    0i32
+                    3i32
+                    0.5f64
+              in
+                prim tr_to_array
+                  $n9
+        in
+          let
+            $n29 =
+              app
+                Case.bools
+                let
+                  $n12 =
+                    prim tr_new
+                      2i32
+                  $n13 =
+                    prim tr_fill
+                      $n12
+                      0i32
+                      2i32
+                      Basics.True#0
+                in
+                  prim tr_to_array
+                    $n13
+            $n26 =
+              app
+                String.join
+                ""
+                let
+                  $n16 =
+                    prim tr_new
+                      3i32
+                  $n17 =
+                    prim tr_fill
+                      $n16
+                      0i32
+                      3i32
+                      "ab"
+                in
+                  prim tr_to_array
+                    $n17
+            $n18 =
+              record
+                .x =
+                  3i32
+            $n21 =
+              prim tr_new
+                5i32
+            $n22 =
+              prim tr_fill
+                $n21
+                0i32
+                5i32
+                $n18
+            $q50 =
+              prim tr_to_array
+                $n22
+            $n23 =
+              app
+                Case.foldlHelp$q52
+                0i32
+                $q50
+                0i32
+                prim arr_length
+                  $q50
+            $n25 =
+              let
+                $m0 =
+                  prim i32_lt
+                    $n23
+                    0i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n24 =
+                        app
+                          String.intDigits
+                          $n23
+                    in
+                      prim str_append
+                        "-"
+                        $n24
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        $n23
+
+            $n27 =
+              prim str_append
+                " "
+                $n25
+            $n28 =
+              prim str_append
+                $n26
+                $n27
+            $n30 =
+              prim str_append
+                " "
+                $n28
+            $n31 =
+              prim str_append
+                $n29
+                $n30
+            $n33 =
+              prim str_append
+                " "
+                $n31
+          in
+            prim str_append
+              $n32
+              $n33
+    record
+      .name =
+        "repeat of {}"
+      .value =
+        let
+          $n34 =
+            record
+          $n37 =
+            prim tr_new
+              6i32
+          $n38 =
+            prim tr_fill
+              $n37
+              0i32
+              6i32
+              $n34
+          $n39 =
+            prim tr_to_array
+              $n38
+          $n40 =
+            prim arr_length
+              $n39
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n40
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n41 =
+                    app
+                      String.intDigits
+                      $n40
+                in
+                  prim str_append
+                    "-"
+                    $n41
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n40
+
+    record
+      .name =
+        "repeat, large, its length and its last"
+      .value =
+        let
+          $n44 =
+            prim tr_new
+              100000i32
+          $n45 =
+            prim tr_fill
+              $n44
+              0i32
+              100000i32
+              3i32
+          $n46 =
+            prim tr_to_array
+              $n45
+          $n47 =
+            prim arr_length
+              $n46
+          $n63 =
+            let
+              $m2 =
+                prim i32_lt
+                  $n47
+                  0i32
+            in
+              case
+                $m2
+              of
+                Basics.True#0 ->
+                  let
+                    $n48 =
+                      app
+                        String.intDigits
+                        $n47
+                  in
+                    prim str_append
+                      "-"
+                      $n48
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      $n47
+
+        in
+          let
+            $n51 =
+              prim tr_new
+                100000i32
+            $n52 =
+              prim tr_fill
+                $n51
+                0i32
+                100000i32
+                3i32
+            $n53 =
+              prim tr_to_array
+                $n52
+            $n54 =
+              prim arr_length
+                $n53
+            $n57 =
+              prim i32_lt
+                99999i32
+                $n54
+            $n58 =
+              case
+                $n57
+              of
+                Basics.True#0 ->
+                  Maybe.Just#0
+                    prim arr_get
+                      $n53
+                      99999i32
+                Basics.False#1 ->
+                  Maybe.Nothing#1
+
+            $n60 =
+              case
+                $n58
+              of
+                (Maybe.Just#0 _) ->
+                  case
+                    $n58
+                  of
+                    (Maybe.Just#0 $n59) ->
+                      $n59
+
+                Maybe.Nothing#1 ->
+                  0i32
+
+            $n62 =
+              let
+                $m3 =
+                  prim i32_lt
+                    $n60
+                    0i32
+              in
+                case
+                  $m3
+                of
+                  Basics.True#0 ->
+                    let
+                      $n61 =
+                        app
+                          String.intDigits
+                          $n60
+                    in
+                      prim str_append
+                        "-"
+                        $n61
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        $n60
+
+            $n64 =
+              prim str_append
+                " "
+                $n62
+          in
+            prim str_append
+              $n63
+              $n64
+    record
+      .name =
+        "repeat of an array, each a copy that can be read alone"
+      .value =
+        app
+          String.join
+          " "
+          let
+            $n70 =
+              Case.ints
+          in
+            let
+              $n65 =
+                array
+                  1i32
+                  2i32
+              $n68 =
+                prim tr_new
+                  2i32
+              $n69 =
+                prim tr_fill
+                  $n68
+                  0i32
+                  2i32
+                  $n65
+              $n71 =
+                prim tr_to_array
+                  $n69
+            in
+              let
+                $n72 =
+                  prim arr_length
+                    $n71
+              in
+                let
+                  $n73 =
+                    app
+                      Array.mapHelp
+                      $n70
+                      $n71
+                      0i32
+                      $n72
+                      prim tr_new
+                        $n72
+                in
+                  prim tr_to_array
+                    $n73
+    record
+      .name =
+        "initialize with an offset"
+      .value =
+        app
+          Case.ints
+          let
+            $n74 =
+              Basics.identity
+          in
+            let
+              $n77 =
+                prim tr_new
+                  3i32
+              $n78 =
+                prim tr_generate
+                  $n77
+                  5i32
+                  3i32
+                  $n74
+            in
+              prim tr_to_array
+                $n78
+    record
+      .name =
+        "initialize of nothing"
+      .value =
+        app
+          Case.ints
+          array
+    record
+      .name =
+        "initialize of Float and Bool"
+      .value =
+        let
+          $n95 =
+            app
+              Case.floats
+              let
+                $n85 =
+                  prim tr_new
+                    3i32
+                $n88 =
+                  prim tr_generate
+                    $n85
+                    1i32
+                    3i32
+                    \$n86 ->
+                      let
+                        $n87 =
+                          app
+                            Basics.toFloat
+                            $n86
+                      in
+                        prim f64_div
+                          $n87
+                          4.0f64
+              in
+                prim tr_to_array
+                  $n88
+        in
+          let
+            $n94 =
+              app
+                Case.bools
+                let
+                  $n91 =
+                    prim tr_new
+                      4i32
+                  $n93 =
+                    prim tr_generate
+                      $n91
+                      0i32
+                      4i32
+                      \$n92 ->
+                        let
+                          $m4 =
+                            prim i32_eq
+                              $n92
+                              0i32
+                        in
+                          case
+                            $m4
+                          of
+                            Basics.True#0 ->
+                              Basics.True#0
+                            Basics.False#1 ->
+                              prim i32_eq
+                                $n92
+                                2i32
+
+                in
+                  prim tr_to_array
+                    $n93
+            $n96 =
+              prim str_append
+                " "
+                $n94
+          in
+            prim str_append
+              $n95
+              $n96
+    record
+      .name =
+        "initialize of strings, enough to collect while it runs"
+      .value =
+        let
+          $n97 =
+            String.fromInt
+          $n100 =
+            prim tr_new
+              2000i32
+          $n101 =
+            prim tr_generate
+              $n100
+              0i32
+              2000i32
+              $n97
+          $q61 =
+            prim tr_to_array
+              $n101
+          $n102 =
+            app
+              Case.foldlHelp$q63
+              0i32
+              $q61
+              0i32
+              prim arr_length
+                $q61
+        in
+          let
+            $m5 =
+              prim i32_lt
+                $n102
+                0i32
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $n103 =
+                    app
+                      String.intDigits
+                      $n102
+                in
+                  prim str_append
+                    "-"
+                    $n103
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n102
+
+    record
+      .name =
+        "initialize of functions, each applied after"
+      .value =
+        app
+          Case.ints
+          let
+            $n106 =
+              prim tr_new
+                3i32
+            $n109 =
+              prim tr_generate
+                $n106
+                0i32
+                3i32
+                \$n107, $n108 ->
+                  prim i32_mul
+                    $n107
+                    $n108
+            $n110 =
+              prim tr_to_array
+                $n109
+          in
+            let
+              $n111 =
+                prim arr_length
+                  $n110
+            in
+              let
+                $n112 =
+                  app
+                    Array.mapHelp
+                    \f ->
+                      app
+                        f
+                        100i32
+                    $n110
+                    0i32
+                    $n111
+                    prim tr_new
+                      $n111
+              in
+                prim tr_to_array
+                  $n112
+    record
+      .name =
+        "initialize of functions of two arguments, each applied after"
+      .value =
+        app
+          Case.ints
+          let
+            $n116 =
+              prim tr_new
+                3i32
+            $n121 =
+              prim tr_generate
+                $n116
+                0i32
+                3i32
+                \$n117, $n118, $n119 ->
+                  let
+                    $n120 =
+                      prim i32_mul
+                        $n118
+                        $n119
+                  in
+                    prim i32_add
+                      $n117
+                      $n120
+            $n122 =
+              prim tr_to_array
+                $n121
+          in
+            let
+              $n123 =
+                prim arr_length
+                  $n122
+            in
+              let
+                $n124 =
+                  app
+                    Array.mapHelp
+                    \f ->
+                      app
+                        f
+                        10i32
+                        1i32
+                    $n122
+                    0i32
+                    $n123
+                    prim tr_new
+                      $n123
+              in
+                prim tr_to_array
+                  $n124
+    record
+      .name =
+        "initialize of Maybe, its function reading another array"
+      .value =
+        app
+          Case.ints
+          let
+            $n131 =
+              prim tr_new
+                5i32
+            $n137 =
+              prim tr_generate
+                $n131
+                -1i32
+                5i32
+                \$n132 ->
+                  let
+                    $n133 =
+                      array
+                        10i32
+                        20i32
+                        30i32
+                  in
+                    let
+                      $n134 =
+                        prim arr_length
+                          $n133
+                    in
+                      let
+                        $n135 =
+                          let
+                            $m6 =
+                              prim i32_lt
+                                $n132
+                                0i32
+                          in
+                            case
+                              $m6
+                            of
+                              Basics.True#0 ->
+                                prim i32_add
+                                  $n134
+                                  $n132
+                              Basics.False#1 ->
+                                $n132
+
+                      in
+                        let
+                          $m7 =
+                            prim i32_lt
+                              $n135
+                              0i32
+                        in
+                          case
+                            $m7
+                          of
+                            Basics.True#0 ->
+                              Maybe.Nothing#1
+                            Basics.False#1 ->
+                              let
+                                $n136 =
+                                  prim i32_lt
+                                    $n135
+                                    $n134
+                              in
+                                case
+                                  $n136
+                                of
+                                  Basics.True#0 ->
+                                    Maybe.Just#0
+                                      prim arr_get
+                                        $n133
+                                        $n135
+                                  Basics.False#1 ->
+                                    Maybe.Nothing#1
+
+
+            $q70 =
+              prim tr_to_array
+                $n137
+          in
+            let
+              $n138 =
+                app
+                  Maybe.withDefault
+                  0i32
+            in
+              let
+                $n139 =
+                  prim arr_length
+                    $q70
+              in
+                let
+                  $n140 =
+                    app
+                      Array.mapHelp
+                      $n138
+                      $q70
+                      0i32
+                      $n139
+                      prim tr_new
+                        $n139
+                in
+                  prim tr_to_array
+                    $n140
+    record
+      .name =
+        "initialize inside initialize"
+      .value =
+        app
+          String.join
+          " "
+          let
+            $n153 =
+              Case.ints
+          in
+            let
+              $n146 =
+                prim tr_new
+                  3i32
+              $n152 =
+                prim tr_generate
+                  $n146
+                  1i32
+                  3i32
+                  \$n147 ->
+                    let
+                      $m8 =
+                        prim i32_lt
+                          $n147
+                          1i32
+                    in
+                      case
+                        $m8
+                      of
+                        Basics.True#0 ->
+                          array
+                        Basics.False#1 ->
+                          let
+                            $n148 =
+                              prim tr_new
+                                $n147
+                            $n151 =
+                              prim tr_generate
+                                $n148
+                                0i32
+                                $n147
+                                \$n149 ->
+                                  let
+                                    $n150 =
+                                      prim i32_mul
+                                        $n147
+                                        10i32
+                                  in
+                                    prim i32_add
+                                      $n150
+                                      $n149
+                          in
+                            prim tr_to_array
+                              $n151
+
+              $n154 =
+                prim tr_to_array
+                  $n152
+            in
+              let
+                $n155 =
+                  prim arr_length
+                    $n154
+              in
+                let
+                  $n156 =
+                    app
+                      Array.mapHelp
+                      $n153
+                      $n154
+                      0i32
+                      $n155
+                      prim tr_new
+                        $n155
+                in
+                  prim tr_to_array
+                    $n156
+    record
+      .name =
+        "flatten"
+      .value =
+        app
+          Case.ints
+          let
+            $n157 =
+              array
+                array
+                  1i32
+                array
+                array
+                  2i32
+                  3i32
+                array
+                array
+                  4i32
+                  5i32
+                  6i32
+          in
+            let
+              $n158 =
+                app
+                  Array.flattenHelp
+                  $n157
+                  0i32
+                  prim arr_length
+                    $n157
+                  prim tr_new
+                    0i32
+            in
+              prim tr_to_array
+                $n158
+    record
+      .name =
+        "flatten of nothing, and of empties"
+      .value =
+        let
+          $n164 =
+            app
+              Case.ints
+              let
+                $n159 =
+                  array
+              in
+                let
+                  $n160 =
+                    app
+                      Array.flattenHelp
+                      $n159
+                      0i32
+                      prim arr_length
+                        $n159
+                      prim tr_new
+                        0i32
+                in
+                  prim tr_to_array
+                    $n160
+        in
+          let
+            $n163 =
+              app
+                Case.ints
+                let
+                  $n161 =
+                    array
+                      array
+                      array
+                in
+                  let
+                    $n162 =
+                      app
+                        Array.flattenHelp
+                        $n161
+                        0i32
+                        prim arr_length
+                          $n161
+                        prim tr_new
+                          0i32
+                  in
+                    prim tr_to_array
+                      $n162
+            $n165 =
+              prim str_append
+                " "
+                $n163
+          in
+            prim str_append
+              $n164
+              $n165
+    record
+      .name =
+        "flatten of strings, and of floats"
+      .value =
+        let
+          $n171 =
+            app
+              String.join
+              ","
+              let
+                $n166 =
+                  array
+                    array
+                      "a"
+                      "b"
+                    array
+                      "c"
+              in
+                let
+                  $n167 =
+                    app
+                      Array.flattenHelp
+                      $n166
+                      0i32
+                      prim arr_length
+                        $n166
+                      prim tr_new
+                        0i32
+                in
+                  prim tr_to_array
+                    $n167
+        in
+          let
+            $n170 =
+              app
+                Case.floats
+                let
+                  $n168 =
+                    array
+                      array
+                        0.5f64
+                      array
+                        1.5f64
+                        2.5f64
+                in
+                  let
+                    $n169 =
+                      app
+                        Array.flattenHelp
+                        $n168
+                        0i32
+                        prim arr_length
+                          $n168
+                        prim tr_new
+                          0i32
+                  in
+                    prim tr_to_array
+                      $n169
+            $n172 =
+              prim str_append
+                " "
+                $n170
+          in
+            prim str_append
+              $n171
+              $n172
+    record
+      .name =
+        "flatten of slices"
+      .value =
+        app
+          Case.ints
+          let
+            $n174 =
+              array
+                app
+                  Array.slice
+                  1i32
+                  3i32
+                  array
+                    0i32
+                    1i32
+                    2i32
+                    3i32
+                app
+                  Array.slice
+                  0i32
+                  1i32
+                  array
+                    9i32
+                    8i32
+                let
+                  $n173 =
+                    array
+                      5i32
+                      6i32
+                      7i32
+                in
+                  app
+                    Array.slice
+                    2i32
+                    prim arr_length
+                      $n173
+                    $n173
+          in
+            let
+              $n175 =
+                app
+                  Array.flattenHelp
+                  $n174
+                  0i32
+                  prim arr_length
+                    $n174
+                  prim tr_new
+                    0i32
+            in
+              prim tr_to_array
+                $n175
+    record
+      .name =
+        "flatten of many, summed"
+      .value =
+        let
+          $n178 =
+            prim tr_new
+              1000i32
+          $n180 =
+            prim tr_generate
+              $n178
+              0i32
+              1000i32
+              \$n179 ->
+                array
+                  $n179
+                  1i32
+          $n181 =
+            prim tr_to_array
+              $n180
+          $n182 =
+            app
+              Array.flattenHelp
+              $n181
+              0i32
+              prim arr_length
+                $n181
+              prim tr_new
+                0i32
+          $q73 =
+            prim tr_to_array
+              $n182
+          $n183 =
+            app
+              Case.foldlHelp$q75
+              0i32
+              $q73
+              0i32
+              prim arr_length
+                $q73
+        in
+          let
+            $m9 =
+              prim i32_lt
+                $n183
+                0i32
+          in
+            case
+              $m9
+            of
+              Basics.True#0 ->
+                let
+                  $n184 =
+                    app
+                      String.intDigits
+                      $n183
+                in
+                  prim str_append
+                    "-"
+                    $n184
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n183
+
+    record
+      .name =
+        "mapAndFlatten"
+      .value =
+        app
+          Case.ints
+          let
+            $n187 =
+              array
+                1i32
+                2i32
+                3i32
+          in
+            let
+              $n188 =
+                app
+                  Array.mapAndFlattenHelp
+                  \i ->
+                    let
+                      $m10 =
+                        prim i32_lt
+                          i
+                          1i32
+                    in
+                      case
+                        $m10
+                      of
+                        Basics.True#0 ->
+                          array
+                        Basics.False#1 ->
+                          let
+                            $n185 =
+                              prim tr_new
+                                i
+                            $n186 =
+                              prim tr_fill
+                                $n185
+                                0i32
+                                i
+                                i
+                          in
+                            prim tr_to_array
+                              $n186
+
+                  $n187
+                  0i32
+                  prim arr_length
+                    $n187
+                  prim tr_new
+                    0i32
+            in
+              prim tr_to_array
+                $n188
+    record
+      .name =
+        "flatten, then a push onto the result and onto a piece"
+      .value =
+        let
+          pieces =
+            array
+              array
+                1i32
+                2i32
+              array
+                3i32
+        in
+          let
+            $n205 =
+              app
+                Array.flattenHelp
+                pieces
+                0i32
+                prim arr_length
+                  pieces
+                prim tr_new
+                  0i32
+            $n206 =
+              prim tr_to_array
+                $n205
+          in
+            let
+              $n208 =
+                app
+                  Case.ints
+                  let
+                    $n207 =
+                      array
+                        9i32
+                  in
+                    prim arr_append
+                      $n206
+                      $n207
+            in
+              let
+                $n209 =
+                  app
+                    Case.ints
+                    $n206
+                $n217 =
+                  app
+                    Case.ints
+                    let
+                      $n210 =
+                        array
+                      $n211 =
+                        prim arr_length
+                          pieces
+                      $n212 =
+                        prim i32_lt
+                          0i32
+                          $n211
+                      $n213 =
+                        case
+                          $n212
+                        of
+                          Basics.True#0 ->
+                            Maybe.Just#0
+                              prim arr_get
+                                pieces
+                                0i32
+                          Basics.False#1 ->
+                            Maybe.Nothing#1
+
+                      $n215 =
+                        case
+                          $n213
+                        of
+                          (Maybe.Just#0 _) ->
+                            case
+                              $n213
+                            of
+                              (Maybe.Just#0 $n214) ->
+                                $n214
+
+                          Maybe.Nothing#1 ->
+                            $n210
+
+                    in
+                      let
+                        $n216 =
+                          array
+                            8i32
+                      in
+                        prim arr_append
+                          $n215
+                          $n216
+                $n218 =
+                  prim str_append
+                    " "
+                    $n217
+                $n219 =
+                  prim str_append
+                    $n209
+                    $n218
+                $n220 =
+                  prim str_append
+                    " "
+                    $n219
+              in
+                prim str_append
+                  $n208
+                  $n220
+

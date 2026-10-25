@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day.** visiterm is D797's difficult native
+Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11).** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -36,7 +36,10 @@ size), **D901** (visiterm keeps cold scrollback as joined pages), **D902**
 array transient is a persistent array: an older handle reads what it held),
 **D904** (G4 is `Array.Builder`, with a run write, a fill and a block move),
 **D905** (`core`'s element-at-a-time builders and a code-point encoder),
-**D906** (`core` exposes `Unicode.Grapheme`), **D907** (D902 stays the bar).
+**D906** (`core` exposes `Unicode.Grapheme`), **D907** (D902 stays the bar),
+**D908** (four transient primitives, a run recorded as it is replaced),
+**D909** (`Bytes.fromCodePoints` refuses with the index of the first value
+that is not a scalar value).
 
 ---
 
@@ -1309,3 +1312,167 @@ read newest first against `Array.set`'s. `core.Array.Builder`'s and
 `core.Array.Transient`'s digests move for their documentation, which says
 what an older builder costs, and the wire report counts the new case's
 module.
+
+## VA11 · D904 and D905 built: a run in one call (2026-10-24)
+
+**What `core` has now.** `Array.Builder` gains three writes of a run, each
+one call and one builder (D904), and `append` becomes one:
+
+- `setMany index values`: `Array.setMany`'s rules exactly, which are
+  `splice`'s: a negative index counts back from the end and one far below
+  it is 0, and values past the end make the builder longer.
+  `accept/builder-runs` holds it to `Array.setMany` at every index from −7
+  to 7.
+- `fill from to value`: the elements from `from` up to `to`, each index read
+  as `Array.slice` reads one; the length does not change.
+- `copyWithin at from to`: JavaScript's `copyWithin`, each index read the
+  same way, as many copied as fit before the end, read before written where
+  the runs overlap. A scroll region is `copyWithin top (top + 1) (bottom +
+  1)` and a write of the bottom row.
+
+`Array.repeat`, `initialize` and `flatten` each make their array in one call
+(D905), and `mapAndFlatten`, which shares `flatten`'s loop, with them; and
+`Bytes.fromCodePoints` encodes an `Array Int` of code points as UTF-8 with
+no `Char` or `String` on the way (D909, below).
+
+**D908: four transient primitives, appended as codes 191 to 194**, so that
+no earlier code moved (the table is 195; `wire.py`'s no-such-primitive case
+is 195 now):
+
+| primitive | writes | its length after |
+|---|---|---|
+| `tr_fill t i n v` | `v` at `i` to `i + n − 1`, `0 <= i <= length` | the length, or `i + n` past it |
+| `tr_set_array t i a` | `a`'s items from `i`, `0 <= i <= length` | the same, with `length a` |
+| `tr_copy_within t to from n` | the `n` items at `from` copied to `to`, both runs within the length | the length |
+| `tr_generate t first n f` | pushes `f first` to `f (first + n − 1)`, the sum wrapping | the length and `n` |
+
+A fill or a write of an array may start at the end and run past it, as a
+push does, so `repeat` is `tr_fill (tr_new n) 0 n v`, and `flatten` and
+`append` are `tr_set_array` at the length: one primitive each for the write
+within and the write that lengthens. Their refinements say the length after
+as two linear cases (`i + n <= length t && length r == length t`, or
+`length t < i + n && length r == i + n`), since a refinement has no `max`.
+`tr_generate` is the third primitive kind that calls a Geng function, after
+the string folds and the task primitives: natively it is handed an adapter
+from `Int` to the element's shape at the call site (D507's), so the function
+may be a closure of any arity and the element any shape; at the unit shape
+the call is still made, since `geng_get_U` does not read its slot and the
+first build dropped it. On the BEAM, whose builder is a tree, each is a loop
+of `tr_write` or `tr_push`: the contract, not a faster path.
+
+**What a run records.** A write of a run in place keeps the run it
+replaced, as D903's single write keeps one item, so an older builder still
+reads what it held:
+
+- **On node** the handle the write was given goes to state 3, its `index`
+  the run's first item and `undo` an array of the run.
+- **Natively** a handle's `undo` is a pointer only when the items are, which
+  its header says from when it was made, so a run is kept in a `RANGE`
+  record: an object of a handle's shape made with `undo` a pointer, to an
+  exact array of the run, linked between the handle the write was given and
+  the one it answered. A walk, a rebuild and a `get` through an older handle
+  read a record's run as they read a single item.
+- A run of one item is `tr_set`'s record, and the part of a run past the
+  old length records nothing, as a push does; `tr_generate` records nothing.
+- `depth` counts the **items** recorded, not the writes, so D903's bound
+  holds: a buffer passes on at most its length of recorded items before it
+  copies, and an older handle something holds keeps at most that much alive.
+  The epoch rule is unchanged.
+
+**On node, `copyWithin` is a loop.** V8's `Array.prototype.copyWithin` on a
+builder's array, which `new Array(n)` makes holey, took its generic path:
+24 rows moved cost 480 ns, four times a loop of `tr_set`s. A loop in the
+direction that reads before it writes costs 50.
+
+**What holds it.** `accept/builder-runs` (each write, at negative and
+outside indexes, of nothing, of ints, strings and floats, a run past the
+buffer's room, forty runs and then the older read twice, a write and a push
+through an older builder after a run, a builder of row builders),
+`accept/array-repeat-initialize-flatten` (every element shape, a function
+that answers closures of one and two arguments, 2,000 strings made while
+the nursery collects; stock passes it too), `accept/bytes-from-code-points`
+(each width's ends, the surrogates either side, every refusal): all pass on
+the 11 fork targets, `geng-c-gc` among them. `harness/c-prim-diff` and
+`beam-prim-diff` hold four compositions, each a transient built by pushes so
+that it writes in place, the primitive applied, and the older transient read
+after: they agree with the JavaScript natively under clang, gcc and UBSan,
+and on the BEAM. `core`'s suite is 929 on node, the BEAM and natively,
+fourteen more: a fuzz of every version of a chain of the six builder writes,
+read newest first against the same writes made on arrays by definitions of
+their own, and `initialize`, `repeat`, `flatten`, `mapAndFlatten` and
+`fromCodePoints` against what they were.
+
+**D909: `Bytes.fromCodePoints : Array Int -> Result Int Bytes`**, refusing
+with the index of the first value that is not a scalar value, which
+`Char.fromCode` refuses too: below 0, past `0x10FFFF`, or a surrogate. A
+cell of visiterm's is built from a code point it decoded, so it never sees
+the error; a value it cannot encode says where it is (keep the reason, not
+a bare `Nothing`). It is Geng over the bytes transient, a pass for the size
+and one for the writes, each write tested against what is left so that the
+checker proves it (D863), not a primitive: at 0.86 ns a code point natively
+a primitive has little to win. Bytes longer than 2^31 − 1 end the program
+as `flatten`'s do.
+
+**What it costs, measured** with `bench/builder-runs` (each operation in a
+loop of its own, a million calls, three runs, least to most, ns an element;
+the "loop" column is the element-at-a-time way, written with the primitives
+that did not change, in the same binary): natively at `-O2` with `geng-c`'s
+passes, and on node each operation in a process of its own.
+
+| | natively, loop | natively, one call | node, loop | node, one call |
+|---|---:|---:|---:|---:|
+| 80 cells erased: `set`s, `fill` | 2.01–2.03 | 0.18–0.19 | 3.91–4.15 | 0.93–0.96 |
+| 25 rows scrolled, a row: `get` and `set`, `copyWithin` | 2.96–3.36 | 0.48–0.52 | 4.80–4.88 | 1.96–2.04 |
+| a 160-cell row: `initialize` as it was, `repeat` | 3.30–3.36 | 0.11 | 3.68–3.79 | 0.89–0.93 |
+| a 160-cell row: `initialize` as it was, as it is | 3.30–3.36 | 1.59–1.61 | 3.68–3.79 | 1.08–1.13 |
+| 8 rows of 160: pushes, `flatten` | 2.25–2.26 | 0.13 | 6.56–6.58 | 1.71–1.76 |
+| 160 code points to UTF-8: through `String`, `fromCodePoints` | 10.41–10.46 | 0.86 | 19.29–19.55 | 5.09–6.56 |
+| a run of 40 cells: `set`s, `setMany` of an `initialize` | 2.10–2.28 | 2.30–2.40 | 4.20–4.23 | 3.43 |
+| a run of 8 cells: the same | 2.38–3.00 | 4.13–5.25 | 4.88–5.13 | 10.13–10.75 |
+
+`repeat` was `initialize` of a constant, so the first column of its row is
+`initialize`'s; pushes of the value alone cost 1.86–1.89 natively.
+
+**What it does not do: a printable run.** visiterm's probe writes a run of
+printable text a cell at a time, each cell made from an input byte and the
+pen. Made into an array by `initialize` and written with one `setMany`, the
+run is no faster natively, and for 8 cells slower: making each element
+through `initialize`'s function costs 1.6 ns natively, the adapter's slot
+there and back, which is most of what the `set` it replaces cost, and the
+array and the record are a fixed cost on top. So D904's run write takes the
+handle a cell out of an erase, a scroll and a row copied in, and not out of
+the text itself. What would is a write whose elements come without a call
+each: a builder write from a function, saving the array (`initialize`'s 1.6
+against `set`'s 2.1, natively), or a cheaper call from a primitive than the
+adapter's. Neither is built; D907's measurement of the builder probe with
+what is built says whether the text is still where the time goes.
+Registered.
+
+**What the gates found.** Of the fifteen a non-syntax change needs (no
+`fmt-fuzz`), the first run passed eight. What moved:
+
+- `core-golden`, `fmt` and `beam`'s link check, on the same goldens: 46
+  programs' Core lost `appendHelp`, `initializeHelp` and `pushAll`'s loop
+  for `tr_set_array`, `tr_generate` and `tr_fill`, and `repeat`, now small,
+  is inlined where it is called; recorded again. `accept/prim-coverage`
+  reached no `tr_copy_within`, and reaches `tr_length` now through
+  `append`: its builder row calls `copyWithin`, and `tr_length` is off its
+  unreachable list.
+- `wire`: its no-such-primitive case was 191, now `tr_fill`; it is 195. The
+  coverage and size reports count the new cases.
+- `refine`: `core` had goals not proved, all in the new code: `bound` tested
+  a sum it had not bound with a `let`, `utf8From` wrote its tests as `1 <=
+  size - offset` where the checker reads `offset <= size - 1`, and
+  `utf8SizeFrom` tested `width == 0` where `width <= 0` says the rest is
+  positive. Written as the checker reads them, `core` proves all 536 goals,
+  449 before; the report is recorded again, the goals of the loops that went
+  gone and the rest moved.
+
+On the second run thirteen passed, and `run` and `optimize` failed on
+`accept/source-parallel-children-freed` and `accept/source-bracketed-
+readers-freed` alone. **§VA8's note on them names the wrong target**: they
+fail on `geng-beam`, not node, and alone, not only under the gates' load,
+at 166–177 and 151–157 MB against the cases' 150. With `core`, the BEAM
+backend and the fork as they were before this work they measure the same
+(166–172, 152), so it is not this work's; it is the second machine's.
+Registered.

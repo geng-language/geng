@@ -6,10 +6,11 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Basics
-  3 Maybe
-  4 String
-  5 Task
+  2 Array.Transient
+  3 Basics
+  4 Maybe
+  5 String
+  6 Task
 
 foldlHelp$q52 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
 foldlHelp$q52 =
@@ -525,18 +526,18 @@ run =
                                           app
                                             Task.sequence
                                             let
-                                              $n23 =
-                                                app
-                                                  Array.initializeHelp
-                                                  numbered
-                                                  0i32
+                                              $n24 =
+                                                prim tr_new
+                                                  1001i32
+                                              $n25 =
+                                                prim tr_generate
+                                                  $n24
                                                   0i32
                                                   1001i32
-                                                  prim tr_new
-                                                    1001i32
+                                                  numbered
                                             in
                                               prim tr_to_array
-                                                $n23
+                                                $n25
                                     app
                                       Task.andThen
                                       \$0 ->
@@ -549,53 +550,18 @@ run =
                                                 joined
                                                 array
                                                   let
-                                                    $n24 =
+                                                    $n26 =
                                                       prim arr_length
                                                         xs
                                                   in
                                                     let
                                                       $m5 =
                                                         prim i32_lt
-                                                          $n24
-                                                          0i32
-                                                    in
-                                                      case
-                                                        $m5
-                                                      of
-                                                        Basics.True#0 ->
-                                                          let
-                                                            $n25 =
-                                                              app
-                                                                String.intDigits
-                                                                $n24
-                                                          in
-                                                            prim str_append
-                                                              "-"
-                                                              $n25
-                                                        Basics.False#1 ->
-                                                          app
-                                                            String.intDigits
-                                                            prim i32_neg
-                                                              $n24
-
-                                                  let
-                                                    $n26 =
-                                                      app
-                                                        Case.foldlHelp$q52
-                                                        0i32
-                                                        xs
-                                                        0i32
-                                                        prim arr_length
-                                                          xs
-                                                  in
-                                                    let
-                                                      $m6 =
-                                                        prim i32_lt
                                                           $n26
                                                           0i32
                                                     in
                                                       case
-                                                        $m6
+                                                        $m5
                                                       of
                                                         Basics.True#0 ->
                                                           let
@@ -615,15 +581,50 @@ run =
 
                                                   let
                                                     $n28 =
+                                                      app
+                                                        Case.foldlHelp$q52
+                                                        0i32
+                                                        xs
+                                                        0i32
+                                                        prim arr_length
+                                                          xs
+                                                  in
+                                                    let
+                                                      $m6 =
+                                                        prim i32_lt
+                                                          $n28
+                                                          0i32
+                                                    in
+                                                      case
+                                                        $m6
+                                                      of
+                                                        Basics.True#0 ->
+                                                          let
+                                                            $n29 =
+                                                              app
+                                                                String.intDigits
+                                                                $n28
+                                                          in
+                                                            prim str_append
+                                                              "-"
+                                                              $n29
+                                                        Basics.False#1 ->
+                                                          app
+                                                            String.intDigits
+                                                            prim i32_neg
+                                                              $n28
+
+                                                  let
+                                                    $n30 =
                                                       prim arr_length
                                                         xs
-                                                    $n31 =
+                                                    $n33 =
                                                       prim i32_lt
                                                         0i32
-                                                        $n28
-                                                    $n32 =
+                                                        $n30
+                                                    $n34 =
                                                       case
-                                                        $n31
+                                                        $n33
                                                       of
                                                         Basics.True#0 ->
                                                           Maybe.Just#0
@@ -633,16 +634,16 @@ run =
                                                         Basics.False#1 ->
                                                           Maybe.Nothing#1
 
-                                                    $n34 =
+                                                    $n36 =
                                                       case
-                                                        $n32
+                                                        $n34
                                                       of
                                                         (Maybe.Just#0 _) ->
                                                           case
-                                                            $n32
+                                                            $n34
                                                           of
-                                                            (Maybe.Just#0 $n33) ->
-                                                              $n33
+                                                            (Maybe.Just#0 $n35) ->
+                                                              $n35
 
                                                         Maybe.Nothing#1 ->
                                                           -1i32
@@ -651,7 +652,7 @@ run =
                                                     let
                                                       $m7 =
                                                         prim i32_lt
-                                                          $n34
+                                                          $n36
                                                           0i32
                                                     in
                                                       case
@@ -659,31 +660,31 @@ run =
                                                       of
                                                         Basics.True#0 ->
                                                           let
-                                                            $n35 =
+                                                            $n37 =
                                                               app
                                                                 String.intDigits
-                                                                $n34
+                                                                $n36
                                                           in
                                                             prim str_append
                                                               "-"
-                                                              $n35
+                                                              $n37
                                                         Basics.False#1 ->
                                                           app
                                                             String.intDigits
                                                             prim i32_neg
-                                                              $n34
+                                                              $n36
 
                                                   let
-                                                    $n36 =
+                                                    $n38 =
                                                       prim arr_length
                                                         xs
-                                                    $n39 =
+                                                    $n41 =
                                                       prim i32_lt
                                                         1000i32
-                                                        $n36
-                                                    $n40 =
+                                                        $n38
+                                                    $n42 =
                                                       case
-                                                        $n39
+                                                        $n41
                                                       of
                                                         Basics.True#0 ->
                                                           Maybe.Just#0
@@ -693,16 +694,16 @@ run =
                                                         Basics.False#1 ->
                                                           Maybe.Nothing#1
 
-                                                    $n42 =
+                                                    $n44 =
                                                       case
-                                                        $n40
+                                                        $n42
                                                       of
                                                         (Maybe.Just#0 _) ->
                                                           case
-                                                            $n40
+                                                            $n42
                                                           of
-                                                            (Maybe.Just#0 $n41) ->
-                                                              $n41
+                                                            (Maybe.Just#0 $n43) ->
+                                                              $n43
 
                                                         Maybe.Nothing#1 ->
                                                           -1i32
@@ -711,7 +712,7 @@ run =
                                                     let
                                                       $m8 =
                                                         prim i32_lt
-                                                          $n42
+                                                          $n44
                                                           0i32
                                                     in
                                                       case
@@ -719,53 +720,53 @@ run =
                                                       of
                                                         Basics.True#0 ->
                                                           let
-                                                            $n43 =
+                                                            $n45 =
                                                               app
                                                                 String.intDigits
-                                                                $n42
+                                                                $n44
                                                           in
                                                             prim str_append
                                                               "-"
-                                                              $n43
+                                                              $n45
                                                         Basics.False#1 ->
                                                           app
                                                             String.intDigits
                                                             prim i32_neg
-                                                              $n42
+                                                              $n44
 
                                                   let
-                                                    $n44 =
-                                                      Basics.identity
                                                     $n46 =
-                                                      app
-                                                        Array.initializeHelp
-                                                        $n44
-                                                        0i32
+                                                      Basics.identity
+                                                    $n49 =
+                                                      prim tr_new
+                                                        1001i32
+                                                    $n50 =
+                                                      prim tr_generate
+                                                        $n49
                                                         0i32
                                                         1001i32
-                                                        prim tr_new
-                                                          1001i32
-                                                    $n47 =
-                                                      prim tr_to_array
                                                         $n46
+                                                    $n51 =
+                                                      prim tr_to_array
+                                                        $n50
                                                   in
                                                     let
-                                                      $n48 =
+                                                      $n52 =
                                                         prim arr_length
                                                           xs
                                                     in
                                                       let
-                                                        $n49 =
+                                                        $n53 =
                                                           prim arr_length
-                                                            $n47
+                                                            $n51
                                                       in
                                                         let
                                                           $m10 =
                                                             let
                                                               $m9 =
                                                                 prim i32_eq
-                                                                  $n48
-                                                                  $n49
+                                                                  $n52
+                                                                  $n53
                                                             in
                                                               case
                                                                 $m9
@@ -775,7 +776,7 @@ run =
                                                                     Array.eqFrom$s33d80685
                                                                     0i32
                                                                     xs
-                                                                    $n47
+                                                                    $n51
                                                                 Basics.False#1 ->
                                                                   Basics.False#1
 
@@ -791,22 +792,22 @@ run =
                                             app
                                               Task.sequence
                                               let
-                                                $n50 =
+                                                $n54 =
                                                   Task.succeed
                                               in
                                                 let
-                                                  $n52 =
-                                                    app
-                                                      Array.initializeHelp
-                                                      $n50
-                                                      0i32
+                                                  $n57 =
+                                                    prim tr_new
+                                                      1001i32
+                                                  $n58 =
+                                                    prim tr_generate
+                                                      $n57
                                                       0i32
                                                       1001i32
-                                                      prim tr_new
-                                                        1001i32
+                                                      $n54
                                                 in
                                                   prim tr_to_array
-                                                    $n52
+                                                    $n58
                                       app
                                         Task.andThen
                                         \$0 ->
@@ -841,18 +842,18 @@ run =
                                             Task.map
                                             \xs ->
                                               let
-                                                $n53 =
+                                                $n59 =
                                                   app
                                                     joined
                                                     xs
-                                                $n54 =
+                                                $n60 =
                                                   prim str_append
-                                                    $n53
+                                                    $n59
                                                     "]"
                                               in
                                                 prim str_append
                                                   "["
-                                                  $n54
+                                                  $n60
                                             app
                                               Task.sequence
                                               array

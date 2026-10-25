@@ -100,9 +100,11 @@
 -export([bytes_length/1, bytes_get_u8/2, bytes_slice/3, bytes_eq/2,
          bt_new/1, bt_set_u8/3, bt_set_bytes/3, bt_to_bytes/1, bt_length/1]).
 
-%% TransientOp, all 7.
+%% TransientOp, all 11: D904's and D905's four (geng-lang m4-visiterm.md
+%% §VA11) last.
 -export([tr_new/1, tr_from_array/1, tr_push/2, tr_set/3, tr_get/2,
-         tr_length/1, tr_to_array/1]).
+         tr_length/1, tr_to_array/1,
+         tr_fill/4, tr_set_array/3, tr_copy_within/4, tr_generate/4]).
 
 %% DictOp, all 4 (D582, geng-lang m3-fold.md §FL10).
 -export([dict_owner/1, dict_node/6, dict_edit/5, dict_edit_value/3]).
@@ -1726,6 +1728,47 @@ tr_slot(empty, I, V) -> tr_slot([{1, 0, 5, {}, {undefined}}], I, V);
 tr_slot([{Cnt, _, _, _, _}] = G, I, V) when I < Cnt -> ga_set(G, I, V);
 tr_slot([{Cnt, _, _, _, _}] = G, Cnt, V) -> ga_push(G, V);
 tr_slot(G, I, V) -> tr_slot(ga_push(G, undefined), I, V).
+
+%% D904's and D905's four (m4-visiterm.md §VA11), one call each where a loop
+%% of `tr_set` or `tr_push` was a call an item on JavaScript and natively. A
+%% tree is persistent whatever writes it, so each is a loop of `tr_write`s
+%% here, O(n log n): the transient's contract, not a faster path, which the
+%% BEAM's builder did not lack. A write past `Live` lengthens it, as a push.
+tr_fill(T, _I, N, _V) when N =< 0 -> T;
+tr_fill({geng_tr, Live, G, F}, I, N, V) ->
+    tr_fill(erlang:max(Live, I + N), G, F, I, I + N, V).
+
+tr_fill(Live, G, F, I, End, _V) when I >= End -> {geng_tr, Live, G, F};
+tr_fill(Live, G, F, I, End, V) ->
+    {geng_tr, _, G1, F1} = tr_write(Live, G, F, I, V),
+    tr_fill(Live, G1, F1, I + 1, End, V).
+
+tr_set_array({geng_tr, Live, G, F} = T, I, A) ->
+    case arr_length(A) of
+        0 -> T;
+        N -> tr_write_list(erlang:max(Live, I + N), G, F, I, arr_to_list(A))
+    end.
+
+tr_write_list(Live, G, F, _I, []) -> {geng_tr, Live, G, F};
+tr_write_list(Live, G, F, I, [V | Rest]) ->
+    {geng_tr, _, G1, F1} = tr_write(Live, G, F, I, V),
+    tr_write_list(Live, G1, F1, I + 1, Rest).
+
+%% The run is read whole before any of it is written, as `copyWithin` does
+%% where the two overlap.
+tr_copy_within(T, _To, _From, N) when N =< 0 -> T;
+tr_copy_within(T, To, To, _N) -> T;
+tr_copy_within({geng_tr, Live, G, F} = T, To, From, N) ->
+    Run = [tr_get(T, K) || K <- lists:seq(From, From + N - 1)],
+    tr_write_list(Live, G, F, To, Run).
+
+%% `F(First)` onward, `First + K` wrapping as an `Int` does.
+tr_generate(T, _First, N, _Fun) when N =< 0 -> T;
+tr_generate(T, First, N, Fun) -> tr_generate(T, First, 0, N, Fun).
+
+tr_generate(T, _First, N, N, _Fun) -> T;
+tr_generate(T, First, K, N, Fun) ->
+    tr_generate(tr_push(T, Fun(wrap32(First + K))), First, K + 1, N, Fun).
 
 %% The whole of a tree whose slots are all live, as an array.
 tr_whole([{Cnt, 0, _, {}, Tail}]) when Cnt =< ?W -> Tail;

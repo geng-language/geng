@@ -6,8 +6,9 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Basics
-  3 String
+  2 Array.Transient
+  3 Basics
+  4 String
 
 maybe : (Maybe.Maybe Basics.Int -> String.String)
 maybe =
@@ -5148,28 +5149,37 @@ results =
               Basics.identity$kI4
           in
             let
-              $n188 =
-                app
-                  Array.initializeHelp$kI4
-                  $n186
-                  5i32
-                  0i32
+              $n189 =
+                prim tr_new
                   3i32
-                  prim tr_new
-                    3i32
+              $n190 =
+                prim tr_generate
+                  $n189
+                  5i32
+                  3i32
+                  $n186
             in
               prim tr_to_array
-                $n188
+                $n190
     record
       .name =
         "repeat 3"
       .value =
         app
           Case.show
-          app
-            Array.repeat$kI4
-            3i32
-            7i32
+          let
+            $n193 =
+              prim tr_new
+                3i32
+            $n194 =
+              prim tr_fill
+                $n193
+                0i32
+                3i32
+                7i32
+          in
+            prim tr_to_array
+              $n194
     record
       .name =
         "sortWith keeps the order of equal keys"
@@ -5177,25 +5187,25 @@ results =
         app
           Case.show
           let
-            $n194 =
+            $n200 =
               app
                 Array.sortWith$kP
                 \a, b ->
                   let
-                    $n189 =
+                    $n195 =
                       access .key
                         a
                   in
                     let
-                      $n190 =
+                      $n196 =
                         access .key
                           b
                     in
                       let
                         $m23 =
                           prim i32_lt
-                            $n189
-                            $n190
+                            $n195
+                            $n196
                       in
                         case
                           $m23
@@ -5206,8 +5216,8 @@ results =
                             let
                               $m22 =
                                 prim i32_lt
-                                  $n190
-                                  $n189
+                                  $n196
+                                  $n195
                             in
                               case
                                 $m22
@@ -5219,7 +5229,7 @@ results =
 
 
                 let
-                  $n191 =
+                  $n197 =
                     array
                       5i32
                       4i32
@@ -5232,12 +5242,12 @@ results =
                       6i32
                 in
                   let
-                    $n192 =
+                    $n198 =
                       prim arr_length
-                        $n191
+                        $n197
                   in
                     let
-                      $n193 =
+                      $n199 =
                         app
                           Array.indexedMapHelp$kI4P
                           \i, x ->
@@ -5248,35 +5258,35 @@ results =
                                   3i32
                               .tag =
                                 i
-                          $n191
+                          $n197
                           0i32
-                          $n192
+                          $n198
                           prim tr_new
-                            $n192
+                            $n198
                     in
                       prim tr_to_array
-                        $n193
+                        $n199
           in
             let
-              $n195 =
+              $n201 =
                 prim arr_length
-                  $n194
+                  $n200
             in
               let
-                $n196 =
+                $n202 =
                   app
                     Array.mapHelp$kPI4
                     \r ->
                       access .tag
                         r
-                    $n194
+                    $n200
                     0i32
-                    $n195
+                    $n201
                     prim tr_new
-                      $n195
+                      $n201
               in
                 prim tr_to_array
-                  $n196
+                  $n202
     record
       .name =
         "sort of duplicates"
@@ -5284,7 +5294,7 @@ results =
         app
           Case.show
           let
-            $n197 =
+            $n203 =
               array
                 3i32
                 1i32
@@ -5295,7 +5305,7 @@ results =
             app
               Array.sortWith$kI4
               Basics.$i$Ord$Int$compare
-              $n197
+              $n203
     record
       .name =
         "sortBy a key with ties"
@@ -5322,7 +5332,7 @@ results =
         app
           Case.show
           let
-            $n198 =
+            $n204 =
               array
                 1i32
                 2i32
@@ -5334,7 +5344,7 @@ results =
             app
               Array.sortWith$kI4
               Basics.$i$Ord$Int$compare
-              $n198
+              $n204
     record
       .name =
         "sort of an ordered array but its last"
@@ -5342,7 +5352,7 @@ results =
         app
           Case.show
           let
-            $n199 =
+            $n205 =
               array
                 1i32
                 2i32
@@ -5353,7 +5363,7 @@ results =
             app
               Array.sortWith$kI4
               Basics.$i$Ord$Int$compare
-              $n199
+              $n205
     record
       .name =
         "sortBy on input already ordered by the key"

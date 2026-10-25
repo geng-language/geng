@@ -674,6 +674,10 @@ class GengHaskell(GrenJsTarget):
                 # does not have (m3-cost.md §CO11), and D903's soundness of
                 # them (m4-visiterm.md §VA10).
                 "builder-set",
+                # D904 and D905: `Array.Builder.setMany`, `fill` and
+                # `copyWithin`, and `Bytes.fromCodePoints` (m4-visiterm.md
+                # §VA11). Stock has none of them.
+                "builder-runs",
                 # D863: `Bytes.flattenChecked`, `Bytes.Encode.encodeChecked`,
                 # `Bytes.toHexStringChecked`, `Bytes.toHexStringAt` and
                 # `Bytes.toStringLossyChecked` (m4-refine.md §RF32). Stock has

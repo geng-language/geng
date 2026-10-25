@@ -145,6 +145,41 @@ static void call_tr_reverse(val *a, val *o) {
     o->p = geng_prim_tr_to_array(w);
 }
 
+/* D904's and D905's four (m4-visiterm.md §VA11), as `check.erl`'s: a
+ * transient pushed from empty, so that the primitive writes in place, and the
+ * array it answers followed by what the older transient reads. */
+static void *pushed(geng_array *in) {
+    void *t = geng_prim_tr_new(0);
+    for (int32_t k = 0; k < in->length; k++) t = geng_prim_tr_push_I4(t, ((int32_t *) GENG_ITEMS(in))[k]);
+    return t;
+}
+static void *both(void *written, void *older) {
+    return geng_prim_arr_append(geng_prim_tr_to_array(written), geng_prim_tr_to_array(older));
+}
+static void call_tr_fill_run(val *a, val *o) {
+    void *t = pushed(a[0].p);
+    o->p = both(geng_prim_tr_fill_I4(t, a[1].i32, a[2].i32, 99), t);
+}
+static void call_tr_set_array_run(val *a, val *o) {
+    void *t = pushed(a[0].p);
+    o->p = both(geng_prim_tr_set_array(t, a[1].i32, a[2].p), t);
+}
+static void call_tr_copy_within_run(val *a, val *o) {
+    void *t = pushed(a[0].p);
+    int32_t to = a[1].i32, from = a[2].i32;
+    int32_t n = ((geng_array *) a[0].p)->length - (to > from ? to : from);
+    o->p = both(geng_prim_tr_copy_within(t, to, from, n), t);
+}
+static geng_slot thrice_call(void *closure, geng_slot *args) {
+    (void) closure;
+    return geng_slot_I4(geng_prim_i32_add(geng_prim_i32_mul(geng_get_I4(args[0]), 3), 1));
+}
+static geng_adapter thrice = {thrice_call};
+static void call_tr_generate_run(val *a, val *o) {
+    void *t = pushed(a[0].p);
+    o->p = both(geng_prim_tr_generate_I4(t, a[1].i32, a[2].i32, NULL, &thrice), t);
+}
+
 typedef struct {
     const char *name;
     int arity;
@@ -164,6 +199,10 @@ static const entry table[] = {
     {"str_foldr", 1, {T_S, T_I32, T_I32}, T_I32, call_str_foldr},
     {"tr_build", 1, {T_A, T_I32, T_I32}, T_A, call_tr_build},
     {"tr_reverse", 1, {T_A, T_I32, T_I32}, T_A, call_tr_reverse},
+    {"tr_fill_run", 3, {T_A, T_I32, T_I32}, T_A, call_tr_fill_run},
+    {"tr_set_array_run", 3, {T_A, T_I32, T_A}, T_A, call_tr_set_array_run},
+    {"tr_copy_within_run", 3, {T_A, T_I32, T_I32}, T_A, call_tr_copy_within_run},
+    {"tr_generate_run", 3, {T_A, T_I32, T_I32}, T_A, call_tr_generate_run},
 };
 #define TABLE_SIZE (sizeof table / sizeof table[0])
 

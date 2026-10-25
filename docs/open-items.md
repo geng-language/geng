@@ -9012,7 +9012,7 @@ every milestone piece starts (a survey that is meant to find things):
       stacks for `geng_thread_start`'s threads, or the case starting fewer
       at once, would leave it room (§VA6, D897).
 
-#### The native application: visiterm (D797, D888–D902, `m4-visiterm.md`)
+#### The native application: visiterm (D797, D888–D909, `m4-visiterm.md`)
 
 **D888, 2026-10-23 (Gilbert): D797's difficult native application is
 visiterm,** a terminal emulator Gilbert will use every day, Linux first.
@@ -9167,8 +9167,13 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       the builder, made sound (the next item) and given a write of a run, a
       fill and a block move. Awaits Gilbert.*
       **D904, 2026-10-24 (§VA9.4): G4 is `Array.Builder`**, given a write of
-      a run, a fill and a block move, each one call and one handle. To be
-      built.
+      a run, a fill and a block move, each one call and one handle.
+      *Built 2026-10-24 (§VA11, D908): `setMany`, `fill` and `copyWithin`,
+      over four primitives appended as codes 191–194; a run written in place
+      records the run it replaced. Natively an erase is 2.0 → 0.18 ns a cell
+      and a 25-row scroll 3.2 → 0.5 ns a row. A printable run made with
+      `initialize` and written with `setMany` is no faster than a `set` a
+      cell (next item but one).*
 - [x] **A builder read after another was made from it sees the newer
       write** (`m4-visiterm.md` §VA9.2). Natively and on node, `tr_set`
       writes in place and answers a new handle over the same buffer; the old
@@ -9196,15 +9201,36 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       compiler proving the older handle dead and writing with no record;
       D903 is what makes that safe to attempt. After D904 and D907's
       measurement.
-- [ ] **`Array.repeat`, `initialize` and `flatten` push an element at a
+- [x] **`Array.repeat`, `initialize` and `flatten` push an element at a
       time** (§VA9.1): 3–6 ns an element natively through `tr_push`, where
       `prepend` is one `memcpy`. A fill and a block copy would do.
       *D905, 2026-10-24 (§VA9.4): to be built with D904.*
-- [ ] **No encoder from code points to UTF-8 `Bytes` in one call**
+      *Built 2026-10-24 (§VA11): natively `repeat` 3.3 → 0.11 ns an
+      element, `initialize` 3.3 → 1.6, `flatten` 2.25 → 0.13; on node
+      3.7 → 0.9, 3.7 → 1.1 and 6.6 → 1.7.*
+- [x] **No encoder from code points to UTF-8 `Bytes` in one call**
       (§VA9.1): visiterm's joined pages (D901) cost 2.5 µs a line through
       `String.fromArray` and 5 through `Bytes.Encode`, where a page of raw
       cells costs 0.7.
       *D905, 2026-10-24 (§VA9.4): `core` gains one, with D904.*
+      *Built 2026-10-24, D909 (§VA11): `Bytes.fromCodePoints`, which
+      answers the index of the first value that is not a scalar value; a
+      160-cell line costs 138 ns natively where `String` took 1,670, and
+      0.8–1.0 µs on node where it took 3.1.*
+- [ ] **Two source cases are over their memory bound on the BEAM** on the
+      second machine (`m4-visiterm.md` §VA11): `accept/source-parallel-
+      children-freed` peaks at 166–177 MB and `source-bracketed-readers-
+      freed` at 151–157 against 150, alone, with or without D904 and D905;
+      `run` and `optimize` fail on them. §VA8 had them as node's, under
+      load. Not looked into: whether the bound or the BEAM's memory moved.
+- [ ] **A printable run costs a call an element however it is written**
+      (§VA11): made with `initialize` and written with one `setMany`, a run
+      of 40 cells costs 2.3 ns a cell natively against 2.1 for a `set` a
+      cell, and a run of 8 is slower; `initialize`'s call through the
+      adapter is 1.6 ns of it. A builder write from a function, or a
+      cheaper call from a primitive, would be what takes it out. After
+      D907 says whether the builder probe's text is still where its time
+      goes.
 - [ ] **`Unicode.Grapheme` is not exposed** (§VA9.1): the streaming UAX #29
       state machine a terminal needs is in `core`, behind the `String`
       functions over whole strings. visiterm would otherwise carry a second

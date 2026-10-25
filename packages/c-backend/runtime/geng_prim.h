@@ -842,7 +842,7 @@ static inline void geng_transient_pass(geng_transient *t, geng_transient *next, 
 
 /* The buffer at the end of a passed handle's links. */
 static inline geng_array *geng_transient_buffer(geng_transient *t) {
-    while (t->state == GENG_TR_PASSED) t = t->link;
+    while (t->state >= GENG_TR_PASSED) t = t->link;
     return t->link;
 }
 
@@ -857,11 +857,16 @@ static GENG_UNUSED void geng_transient_rebuild(geng_transient *t, geng_array *in
     if (live > 0) memcpy(items, GENG_ITEMS(buffer), (size_t) live * size);
     uint8_t *seen = calloc((size_t) live / 8 + 1, 1);
     if (seen == NULL) geng_crash("Array.Builder: no memory to copy an older builder into");
-    for (geng_transient *h = t; h->state == GENG_TR_PASSED; h = h->link) {
-        int32_t i = h->index;
-        if (i >= 0 && i < live && !(seen[i >> 3] & (1u << (i & 7)))) {
-            seen[i >> 3] |= (uint8_t) (1u << (i & 7));
-            memcpy(items + (size_t) i * size, &h->undo, size);
+    for (geng_transient *h = t; h->state >= GENG_TR_PASSED; h = h->link) {
+        int32_t first = h->index;
+        int32_t run = h->state == GENG_TR_RANGE ? ((geng_array *) h->undo.p)->length : 1;
+        char *from = h->state == GENG_TR_RANGE ? GENG_ITEMS(h->undo.p) : (char *) &h->undo;
+        for (int32_t j = 0; j < run; j++) {
+            int32_t i = first + j;
+            if (i >= 0 && i < live && !(seen[i >> 3] & (1u << (i & 7)))) {
+                seen[i >> 3] |= (uint8_t) (1u << (i & 7));
+                memcpy(items + (size_t) i * size, from + (size_t) j * size, size);
+            }
         }
     }
     free(seen);
@@ -890,10 +895,15 @@ static GENG_UNUSED char *geng_transient_find(geng_transient *t, int32_t i) {
     int32_t steps = 0;
     geng_transient *h = t;
     do {
-        if (h->index == i) return (char *) &h->undo;
+        if (h->state == GENG_TR_PASSED) {
+            if (h->index == i) return (char *) &h->undo;
+        } else {
+            geng_array *run = h->undo.p;
+            if (i >= h->index && i - h->index < run->length) return GENG_ITEMS(run) + (size_t) (i - h->index) * run->size;
+        }
         h = h->link;
         steps++;
-    } while (h->state == GENG_TR_PASSED);
+    } while (h->state >= GENG_TR_PASSED);
     if (steps > GENG_TR_WALK) {
         geng_transient_freeze(t);
         h = t;
@@ -961,6 +971,99 @@ GENG_TR_INLINE int geng_transient_in_place(geng_transient *t, int32_t index, siz
 #endif
 }
 
+/* `geng_transient_in_place` for a write of a run that ends at `end` and
+ * records `cost` items (D904, m4-visiterm.md §VA11): the buffer must have
+ * room for all of it, and its depth counts the items recorded, so that an
+ * older handle something holds keeps at most the buffer's length of them. */
+static inline int geng_transient_run_in_place(geng_transient *t, int32_t end, int32_t cost, size_t size, int pointers) {
+    if (t->state != GENG_TR_OWNER || t->owner != &geng_main_thread) return 0;
+    geng_array *own = t->link;
+    if (own->size != size || own->pointers != pointers || own->length < end || t->depth > own->length - cost) return 0;
+#ifdef GENG_NO_NURSERY
+    return 1;
+#else
+    return t->epoch == geng_nursery_epoch || (size_t) own->length * own->size > GENG_TR_COPY_SEEN;
+#endif
+}
+
+/* A write of `count` items at `index`, which is at most `t`'s length, past
+ * which the write lengthens it as a push does: the buffer the caller writes
+ * them into, and in `*out` the handle the write answers. In place, `t`
+ * records the items below its length the write replaces: one in itself, as
+ * `tr_set`'s write does, and more in a `RANGE` record between it and the
+ * new handle. Otherwise `t`'s items are copied first. */
+static GENG_UNUSED geng_array *geng_transient_run(geng_transient *t, int32_t index, int32_t count, size_t size, int pointers,
+                                                  geng_transient **out) {
+    int32_t live = t->live;
+    int64_t reach = (int64_t) index + count;
+    if (reach > INT32_MAX) geng_crash("Array.Builder: a builder of more than 2147483647 elements");
+    int32_t end = (int32_t) reach;
+    int32_t over = (end < live ? end : live) - index;
+    if (over < 0) over = 0;
+    int32_t cost = over > 1 ? over : 1;
+    int32_t after = end > live ? end : live;
+    if (geng_transient_run_in_place(t, end, cost, size, pointers)) {
+        geng_array *buffer = t->link;
+        geng_transient *it = geng_transient_new(after, GENG_TR_OWNER, buffer, t->depth + cost, pointers);
+        char *replaced = GENG_ITEMS(buffer) + (size_t) index * size;
+        if (over == 1) {
+            memcpy(&t->undo, replaced, size);
+            if (pointers) geng_write_barrier(t, &t->undo.p, t->undo.p);
+            geng_transient_pass(t, it, index);
+        } else if (over > 1) {
+            geng_array *saved = geng_array_alloc_unset(over, size, !pointers);
+            memcpy(GENG_ITEMS(saved), GENG_ITEMS(buffer) + (size_t) index * size, (size_t) over * size);
+            geng_array_written(saved, GENG_ITEMS(saved), over);
+            geng_transient *record = geng_transient_new(live, GENG_TR_RANGE, it, 0, 1);
+            record->index = index;
+            record->undo.p = saved;
+            geng_write_barrier(record, &record->undo.p, saved);
+            geng_write_barrier(record, &record->link, it);
+            geng_transient_pass(t, record, -1);
+        } else {
+            geng_transient_pass(t, it, -1);
+        }
+        *out = it;
+        return buffer;
+    }
+    geng_array *buffer = geng_transient_copy(t, end - 1, size, pointers);
+    *out = geng_transient_new(after, GENG_TR_OWNER, buffer, 0, pointers);
+    return buffer;
+}
+
+/* `tr_set_array`'s items, as many as the array holds, at `index` (D904).
+ * Its element's size and shape are the array's, as `arr_append`'s are. */
+static inline void *geng_prim_tr_set_array(void *transient, int32_t index, void *array) {
+    geng_transient *t = transient;
+    geng_array *a = array;
+    int32_t n = a->length;
+    if (n == 0) return t;
+    geng_transient *it;
+    geng_array *buffer = geng_transient_run(t, index, n, a->size, a->pointers, &it);
+    char *at = GENG_ITEMS(buffer) + (size_t) index * a->size;
+    memmove(at, GENG_ITEMS(a), (size_t) n * a->size);
+    geng_array_written(buffer, at, n);
+    return it;
+}
+
+/* `copyWithin`'s move of `n` items from `from` to `to`, both runs within the
+ * length (D904): a `memmove`, which reads before it writes where they
+ * overlap, into the buffer the run is written to, which holds `t`'s items
+ * whether it is `t`'s own or a copy. */
+static inline void *geng_prim_tr_copy_within(void *transient, int32_t to, int32_t from, int32_t n) {
+    geng_transient *t = transient;
+    if (n <= 0 || to == from) return t;
+    geng_array *old = geng_transient_buffer(t);
+    size_t size = old->size;
+    int pointers = old->pointers;
+    geng_transient *it;
+    geng_array *buffer = geng_transient_run(t, to, n, size, pointers, &it);
+    char *items = GENG_ITEMS(buffer);
+    memmove(items + (size_t) to * size, items + (size_t) from * size, (size_t) n * size);
+    geng_array_written(buffer, items + (size_t) to * size, n);
+    return it;
+}
+
 static inline int32_t geng_prim_tr_length(void *t) { return ((geng_transient *) t)->live; }
 
 /* The owner hands its buffer out, which nothing writes after; any other
@@ -1015,7 +1118,7 @@ static inline void *geng_prim_tr_to_array(void *transient) {
     }                                                                                                        \
     GENG_TR_INLINE T geng_prim_tr_get_##S(void *transient, int32_t i) {                                      \
         geng_transient *t = transient;                                                                       \
-        if (__builtin_expect(t->state != GENG_TR_PASSED, 1))                                                 \
+        if (__builtin_expect(t->state < GENG_TR_PASSED, 1))                                                  \
             return ((T *) GENG_ITEMS((geng_array *) t->link))[i];                                            \
         T v;                                                                                                 \
         memcpy(&v, geng_transient_find(t, i), sizeof(T));                                                    \
@@ -1047,6 +1150,37 @@ static inline void *geng_prim_tr_to_array(void *transient) {
         }                                                                                                    \
         *slot = v;                                                                                           \
         GENG_BARRIER_##S(buffer, slot, v);                                                                   \
+        return it;                                                                                           \
+    }                                                                                                        \
+    static inline void *geng_prim_tr_fill_##S(void *transient, int32_t i, int32_t n, T v) {                 \
+        geng_transient *t = transient;                                                                       \
+        if (n <= 0) return t;                                                                                \
+        geng_transient *it;                                                                                  \
+        geng_array *buffer = geng_transient_run(t, i, n, sizeof(T), POINTERS, &it);                          \
+        T *slot = (T *) GENG_ITEMS(buffer) + i;                                                              \
+        for (int32_t k = 0; k < n; k++) slot[k] = v;                                                         \
+        geng_array_written(buffer, (char *) slot, n);                                                        \
+        return it;                                                                                           \
+    }                                                                                                        \
+    /* `f` is called through its adapter, and may allocate past a minor                                      \
+     * collection: the buffer stays where it is, since this frame points at                                  \
+     * it, and each item it is given passes the barrier. */                                                   \
+    static inline void *geng_prim_tr_generate_##S(void *transient, int32_t first, int32_t n, void *f,        \
+                                                  geng_adapter *adapter) {                                   \
+        geng_transient *t = transient;                                                                       \
+        if (n <= 0) return t;                                                                                \
+        int32_t live = t->live;                                                                              \
+        geng_transient *it;                                                                                  \
+        geng_array *buffer = geng_transient_run(t, live, n, sizeof(T), POINTERS, &it);                       \
+        for (int32_t k = 0; k < n; k++) {                                                                    \
+            geng_slot arg = geng_slot_I4((int32_t) ((uint32_t) first + (uint32_t) k));                       \
+            geng_slot answer = adapter->call(f, &arg);                                                       \
+            T v = geng_get_##S(answer);                                                                      \
+            (void) answer;                                                                                   \
+            T *slot = (T *) GENG_ITEMS(buffer) + live + k;                                                   \
+            *slot = v;                                                                                       \
+            GENG_BARRIER_##S(buffer, slot, v);                                                               \
+        }                                                                                                    \
         return it;                                                                                           \
     }
 

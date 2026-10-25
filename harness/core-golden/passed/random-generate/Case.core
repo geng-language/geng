@@ -6,9 +6,10 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Basics
-  3 Random
-  4 String
+  2 Array.Transient
+  3 Basics
+  4 Random
+  5 String
 
 die : Random.Generator Basics.Int
 die =
@@ -102,34 +103,43 @@ rolls =
   app
     Task.sequence
     let
-      $n0 =
+      $n5 =
         Random.generate
     in
       let
-        $n1 =
-          app
-            Array.repeat
+        $n0 =
+          Case.die
+        $n3 =
+          prim tr_new
             600i32
-            Case.die
+        $n4 =
+          prim tr_fill
+            $n3
+            0i32
+            600i32
+            $n0
+        $n6 =
+          prim tr_to_array
+            $n4
       in
         let
-          $n2 =
+          $n7 =
             prim arr_length
-              $n1
+              $n6
         in
           let
-            $n3 =
+            $n8 =
               app
                 Array.mapHelp
-                $n0
-                $n1
+                $n5
+                $n6
                 0i32
-                $n2
+                $n7
                 prim tr_new
-                  $n2
+                  $n7
           in
             prim tr_to_array
-              $n3
+              $n8
 
 everyFace : Task.Internal.Task Basics.Never String.String
 everyFace =

@@ -6,9 +6,10 @@ module Main
 -- files
   0 Main
   1 Array
-  2 Basics
-  3 Source
-  4 String
+  2 Array.Transient
+  3 Basics
+  4 Source
+  5 String
 
 main task
 
@@ -18,20 +19,20 @@ garbage =
   \n ->
     let
       $n2 =
-        app
-          Array.initializeHelp
-          \$n1 ->
-            prim i32_mul
-              $n1
-              n
-          0i32
+        prim tr_new
+          64i32
+      $n4 =
+        prim tr_generate
+          $n2
           0i32
           64i32
-          prim tr_new
-            64i32
+          \$n3 ->
+            prim i32_mul
+              $n3
+              n
     in
       prim tr_to_array
-        $n2
+        $n4
 
 reader : (Source.Source Basics.Int -> Task.Internal.Task Basics.Never {  })
 reader =

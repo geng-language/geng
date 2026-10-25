@@ -6,9 +6,10 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Basics
-  3 String
-  4 UInt8
+  2 Array.Transient
+  3 Basics
+  4 String
+  5 UInt8
 
 signature clamp at 60:1 : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
   arg 1 a : Array.Array Basics.Int where "Array.length a > 0"
@@ -185,8 +186,13 @@ initialize =
         Basics.False#1 ->
           let
             $n0 =
-              app
-                Array.initializeHelp
+              prim tr_new
+                n
+            $n1 =
+              prim tr_generate
+                $n0
+                0i32
+                n
                 \i ->
                   let
                     $m2 =
@@ -232,14 +238,9 @@ initialize =
                       Basics.False#1 ->
                         0i32
 
-                0i32
-                0i32
-                n
-                prim tr_new
-                  n
           in
             prim tr_to_array
-              $n0
+              $n1
 
 
 lastDoubled : (Array.Array Basics.Int -> Basics.Int)
