@@ -380,6 +380,9 @@ D903 with D902 as its exit bar.
 
 ## UQ11 · For Gilbert
 
+`m4-unique-questions.md` explains each question with its background,
+measurements and examples.
+
 1. **A, the Core-level analysis, as the next piece, with UQ7's exchange in
    `core` first.** *Leaning: yes, but after the exchange*: `swap`/`update`
    make visiterm's rows linear and D903 cheaper whatever the analysis
