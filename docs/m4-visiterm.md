@@ -1022,6 +1022,20 @@ it is, the choices are an in-place update the compiler proves safe for a row
 held in its grid (`m3-inplace.md`'s question, one level deeper), or G4's
 mutable buffer. Registered; not surveyed.
 
+**On the second machine** (2026-10-24: a Ryzen 9 9950X, 32 threads, where
+development moved; visiterm `geng-plan.md` §1.4, `phase1-core.md` §10), D902's
+rule is unchanged and its numbers are measured again: Alacritty's core is
+1.3–1.8× faster there (`ls` 124 ms, `cup` 56, `gitlog` 132), and a probe is
+held to the budget of the machine it ran on. The builder screen with D903 is
+1.7× over on `ls`, 2.4× on `cup` and 1.9× on `gitlog`, about where it was on
+the first machine (1.7×, 2.2×, 1.6×), and meets the budget on one input of
+thirteen. G7's joined pages pause 1.3–1.9 ms at four panes and 1.7 at eight,
+marking still serial. All fifteen gates but `fmt-fuzz` ran there first: twelve
+passed, `refine` failed on `core`'s positions alone (re-recorded, `d027d333`),
+and `run` and `optimize` failed `accept/source-parallel-children-freed` and
+`accept/source-bracketed-readers-freed` on node under the gates' load, 160–177 MB
+against the case's 150, where alone they peak at 60 and 63 MB and pass.
+
 
 ## VA9 · What phase 1's survey asks of Geng (2026-10-24)
 
