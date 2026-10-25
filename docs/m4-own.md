@@ -12,7 +12,8 @@ elements and borrowing closures, measured, with five questions for Gilbert;
 §OW12 his answers (D928–D932); §OW13 D931 built, `core`'s
 `Builder.slice` and `Builder.copy`; §OW14 §OW8's two open rules, measured,
 with five questions for Gilbert, explained in `m4-own-questions.md`;
-§OW15 his answers (D933–D937), which close §OW8's open rules.
+§OW15 his answers (D933–D937), which close §OW8's open rules; §OW16 the checker's design,
+with three questions for Gilbert.
 The user's guide, written ahead of the checker, is `user/affine.md`. Sections are added as each is measured, and stay as
 written when work lands below them.
 
@@ -1381,3 +1382,212 @@ designed in detail.
 (§OW6.3), how it reads Core, and the first piece to build. D934's field
 order is a separate compiler change, which can be built before the checker
 and measured on its own.
+
+## OW16 · The checker's design: where it runs, what it reads, what it costs (2026-10-25)
+
+§OW15 closed the rules. This section is the checker that holds a program to
+them: what it decides, what Core gives it, where it runs and what that costs
+on every build, and the pieces in the order they would be built. Nothing is
+built. The fork is at `4afee030`, `core` at `7ee6bdf`; the census binary is
+`bench/own/census/geng-census-open`, built from `census.patch` against it.
+
+### OW16.1 · What the checker decides
+
+For each definition, two things: a **verdict**, the violations of §OW4.1's
+rule as D920–D937 amend it, each with its spans; and **facts**, which the
+callers' checks read and which are the package's interface:
+
+| fact | of | decided by |
+|---|---|---|
+| looks, moved, or used more than once | each parameter | D920, §OW4.1's summaries |
+| escapes | each function parameter | D929 |
+| answers a borrow of | each parameter, by field path | D930 |
+| may keep a value of it twice | each type parameter | D935 |
+| given a borrow, or the value | each callback's argument | D936 |
+| runs at most once | each callback | D924's F4, not designed |
+| affine | each type | D921: `@affine` on a custom type, a record by its fields |
+
+A written signature is held to its facts: an affine parameter marked `moved`
+must be moved somewhere, one unmarked must only be looked at, and `moved` on
+a type that is not affine is an error (D920). A definition with no
+signature, a local one or a top-level one, has its facts inferred and
+nothing to hold them to. The other facts are never written (D929, D930,
+D935, D936); they go where D854's refinements go, into `geng docs` and the
+comparison `geng package diff` makes.
+
+### OW16.2 · What Core gives it
+
+Read off the fork, with the places:
+
+- **A type and a span on every expression and every binder** (`Core/AST.hs`
+  540–545, 606–611): lambda parameters, `let`s, `letrec`s, case binders and
+  top-level definitions. Both go over the wire (`Core/Wire/Encode.hs`
+  837–841, 893–897) and `packages/core-wire` reads them
+  (`Geng/Core.geng` 346–350, 394–398). This is what the census reads, and
+  what it needs: affinity is a walk of a binder's type over the program's
+  data declarations, and a generic use's instantiation is the global's
+  declared type matched against the use's (§OW4.1), since lowering puts no
+  type application in Core.
+- **A record's fields in alphabetical order** (`Core/Lower/Expression.hs`
+  702–709; `ERecord` is documented so, `Core/AST.hs` 105–109). The
+  canonical AST keeps each field's region in its key, and lowering drops it.
+  JavaScript evaluates an object literal in Core's order, and C in the record
+  layout's, alphabetical too. D934 is a change to that one function: bind
+  each field's value in source order with a `let`, then build the record
+  from the names. The checker then reads the order a program runs in with
+  nothing of its own.
+- **No ownership marks yet.** `moved` sits in a refinement's binder position
+  (D920) and `@affine` on a type (D921). Refinements travel from
+  `Parse/Type.hs`'s `namedType` through the canonical `Signature` into
+  `_moduleSignatures`, wire field 18; the nearest model for `@affine` is
+  `@derive`, an attribute on a type declaration (`Parse/Declaration.hs`
+  117–155, `AST/Source.hs` 321). Either needs both parsers (D86), as any
+  syntax change does.
+- **Each module's Core cached on disk.** An application's module is written
+  as `.grenc` beside its `.greni` (`builder/src/Build.hs` 787–815); a
+  dependency's Core is in the package's artifact, keyed by its fingerprint
+  (D101, `Gren/Details.hs` 516–540), and re-lowered only on a miss. What runs
+  on every build is `Pass.run` over the whole program (`Generate.hs`
+  551–554), where the census sits.
+
+So D797's condition holds for this checker as it did for refinements: Core
+as lowered carries what the checker reads, and only the marks are new.
+
+### OW16.3 · Where it runs
+
+Three places, each measured or costed:
+
+**A · A Haskell pass over the whole program, where the census is.**
+`census.patch` is that pass. Measured today, warm, on the compiler's own
+CLI (`node app make Main`, the fork's `src/`, §RF36's 210 modules, whose
+7,184 top-level functions the census summarizes): 2.31–2.38 s with the census off, 17.7–18.4 s with it on,
+whether or not the borrow and open rules are on. A census binary that logs
+its fixed point shows 8 rounds before the summaries stop changing; Haskell's
+laziness spreads the work, but about a quarter of the added time is in the
+rounds and the rest is the report it writes. On `known/`'s small program,
+built natively, it adds 0.23 s to 3.43 s. Whatever the split, a pass over
+every module of the program on every build is wrong for a large one, and
+the port to a Geng front end (D761, D797) rewrites it.
+
+**B · Geng over Core, the whole program on every build, through
+refinement's held run** (D833, D876). The decode alone is §RF36.2's
+measure: 0.37 s for a small program's 79 modules and 1.34 s for the CLI's
+210, most of it `core`'s and the dependencies'. Every program that names a
+builder, and through `core` every program, would pay it, where a refined
+build pays only when it owes a goal (§RF36.1).
+
+**C · Geng over Core, a module at a time, with each module's facts
+cached** (proposed). There are no import cycles, so a module's facts depend
+only on its own Core and its imports' facts, and within a module the
+definitions are taken a strongly connected component at a time, each
+component to its fixed point, where the census iterates the whole program.
+The facts and the verdict of a module are kept keyed by its Core's bytes,
+its imports' facts and the checker's version: D860's (b), registered for
+refinements, built here because every build needs it. A build checks the
+modules without a record, which after a first build is the modules just
+edited and those whose imports' facts changed; a dependency is checked on
+this machine when it is first built and not again, which is D860's
+correctness with (b)'s cost. The checker is Geng, as the refinement checker
+and the backends are, so it carries over to a Geng front end unchanged and
+leaves the Haskell compiler a valid oracle for the port (D797).
+
+What C needs measured before it is promised:
+
+| | measured | not measured |
+|---|---|---|
+| modules a build walks | after a first build, the edited ones and their dependents whose imports' facts moved | how often a fact moves on an edit |
+| where builders are | outside the compiler, 24 modules import a builder or transient module: `core` 10 of 54, `gren-format-lib` 12 of 36, `gren-bignum` 1 of 2, `gren-diff` 1 of 1; the compiler's `src/` none | how many more hold one through a type |
+| a cold build | the decode, as B's, once a machine | the walk, in Geng, per definition |
+
+A module with no affine type in any binder still has facts, since D935 and
+D936 are about type parameters, so every module is walked once; only the
+violation search can skip one.
+
+**Why not the Haskell type checker.** Affinity follows from types the type
+checker has, and Rust's and Swift's checks run after type checking for the
+same reason the census does: the rule is about paths through the code,
+which Core makes plain (a `when` is a case, `&&` is a case on `Bool`, a
+`let` is strict) and the canonical AST does not. D797 put refinements over
+Core for this reason too.
+
+### OW16.4 · Errors
+
+The checker's errors are `OWNERSHIP` errors in the refinement errors' form
+(D811), with excerpts from the source the CLI sent the binary (D840); a
+dependency's says whose it is (D861). The spans come from Core, which has
+one on every node. The drafts in `user/affine.md` are their shape.
+
+### OW16.5 · What it pays for: the runtime
+
+The checker is there so that a builder can be a buffer written in place with
+no record of what each write replaced. That is a change to the runtime after
+the checker refuses, not before:
+
+- **Natively and on JavaScript, D903's handle goes**: no owner, passed and
+  frozen states, no record, no links. A write writes the buffer and answers
+  the same handle, which is §UQ3's mode, 1.1–2.1× faster on visiterm's
+  probe. `accept/builder-stale` and `builder-runs` become reject cases and
+  tests of `Builder.copy`.
+- **D916 first.** Writing pointers in place into an old buffer with no copy
+  rule took `bottom_small_region` from 247 ms to 7.4 s (§UQ5); the barrier
+  must merge remembered slots before D903's copy once a collection goes.
+- **The BEAM is unchanged**: a builder stays a persistent tree there, correct
+  whatever the checker says (§OW6.3).
+- **D913's pass is not built for builders** (D926, §OW6.5), and its analysis
+  is decided for the persistent types afterwards.
+
+Until then a program the checker accepts runs as it does today, and one it
+refuses is refused on every target, the BEAM included, since the language
+is one.
+
+### OW16.6 · The pieces, in order
+
+1. **D934, fields evaluated as written.** One function in lowering, and
+   independent of the rest; it moves Core wherever a record literal's fields
+   are not already in alphabetical order, which core-golden and the wire
+   reports will count. `run.py` holds every target to the same output, and a
+   corpus case logging from two fields says the order.
+2. **The marks.** `moved` in the binder position and `@affine` on a type,
+   both parsers, into Core and into `geng docs`; and the mark for `core`'s
+   functions written below the rule (Q2). Nothing checked yet.
+3. **The checker, as a report.** `packages/own`, over `packages/core-wire`,
+   a module at a time with its facts (C), run on every build through the
+   held run but refusing nothing, writing the census's lines. It is held to
+   `known/`'s three expected files, and to the census's counts over
+   everything `census.py` builds, each difference explained. F4's `once` is
+   designed here, against what the report says needs it (`Task.andThen`,
+   `update`'s function).
+4. **The cache** (C's record), measured on the CLI cold, warm and after an
+   edit.
+5. **The refusal**, with the errors, a gate of its own as `refine.py` is
+   (`corpus/own/`, each case's errors pinned), and the reject cases.
+   visiterm's and `gren-format-lib`'s remaining violations (§OW10's 44, §OW11's
+   41) are rewritten first, as §OW6.4 lists, so that nothing the gates build
+   is refused.
+6. **The facts in `geng docs` and `geng package diff`**, D929, D930, D935
+   and D936's MAJOR and MINOR, as D854 compares refinements.
+7. **The runtime** (§OW16.5): D916, then D903's handle out natively and on
+   node.
+
+The census stays until 3 matches it, and goes with 5.
+
+### OW16.7 · For Gilbert
+
+1. **The checker is Geng over Core as lowered, a module at a time, each
+   module's facts and verdict kept by its Core, its imports' facts and the
+   checker's version, through refinement's held run (C).** *Leaning: yes.*
+   It is D797's argument for refinements, and the only one of the three
+   whose cost does not grow with the whole program on every build: A costs
+   the CLI 15 s and is rewritten at the port, B decodes every module every
+   time.
+2. **How `core` marks a function written below the rule** (`Builder.update`,
+   `swap`, `moveWithin`, D928), whose signature the checker takes as written
+   and whose body it does not check, its tests holding it as a primitive's
+   do. The census trusts them by name. *Leaning: an attribute on the
+   definition, allowed only in `core` as `@prim` is, so that the trust is
+   in the source where a reader sees it; the word is yours* (`@trusted`
+   says who is trusted, not in what; `@unchecked` says what is skipped).
+3. **The order above, with D934 first.** *Leaning: yes.* It is small, it
+   changes what every target does, and the checker's design assumes it.
+
+**Next** (after the answers): D934.

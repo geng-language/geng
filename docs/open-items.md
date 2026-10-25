@@ -9298,6 +9298,14 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       the value, D937 splitters refused at affine elements (Q5's B left for
       M7, below). §OW8's open rules are decided. Next: the checker's design,
       and D934's field order as its own compiler change.*
+      *The checker's design the same day (§OW16): Geng over Core as
+      lowered, a module at a time, each module's facts and verdict kept by
+      its Core, its imports' facts and the checker's version (D860's (b),
+      built here since every build needs it). Measured: the census, a
+      whole-program pass, takes the CLI from 2.3 s to 18 s, 8 rounds of
+      its fixed point; Core carries a type and a span on every expression
+      and binder, and its record fields alphabetically. Seven pieces, D934
+      first; three questions for Gilbert.*
 - [ ] **A `tr_slice` primitive, if a program copies builders in a loop**
       (`m4-own.md` §OW13): `Builder.slice` and `copy` are a loop of `get`
       and `push`, 2.3 ns an element natively and 4.1–5.5 on node, where a
