@@ -1,6 +1,10 @@
 # M4 · Ownership's open rules: §OW14's five questions, explained (2026-10-25)
 
-Status: **asked, not answered.** The survey is `m4-own.md`; its §OW14
+Status: **answered 2026-10-25** (`m4-own.md` §OW15): Gilbert took every
+leaning, as D933 (Q1's A), D934 (Q2's A), D935 (Q3's A), D936 (Q4) and D937
+(Q5's A), and expects that Q5's B will be needed sometime, to be weighed
+before the public release if nothing has asked for it by then (register,
+M7). The rest of this document is as it was asked. The survey is `m4-own.md`; its §OW14
 measures §OW8's two open rules and §OW14.3 asks five questions in a few lines
 each. This document gives the background, the measurements and examples
 behind each one, so that each can be answered without reading the survey

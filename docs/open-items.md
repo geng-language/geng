@@ -9292,6 +9292,12 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       for Gilbert (§OW14.3): plain fields readable, fields evaluated as
       written, duplication inferred, a callback given a borrow, and
       container splitters refused at affine elements.*
+      *Answered the same day (§OW15): D933 plain fields readable after a
+      move, D934 fields evaluated as written, D935 duplication inferred and
+      not written, D936 a callback given a borrow when the function keeps
+      the value, D937 splitters refused at affine elements (Q5's B left for
+      M7, below). §OW8's open rules are decided. Next: the checker's design,
+      and D934's field order as its own compiler change.*
 - [ ] **A `tr_slice` primitive, if a program copies builders in a loop**
       (`m4-own.md` §OW13): `Builder.slice` and `copy` are a loop of `get`
       and `push`, 2.3 ns an element natively and 4.1–5.5 on node, where a
@@ -9572,6 +9578,16 @@ platforms as they are by then.
       file calls that hold the thread), with D708's shapes left to
       `performance.md`. The item stays open for JavaScript's and the
       BEAM's.*
+- [ ] **Container splitters at an affine element type** (D937,
+      `m4-own.md` §OW15, `m4-own-questions.md` Q5). `Array.remove`,
+      `removeMany`, `insertMany`, `setMany`, `splice`, `popLast` and
+      `Task.sequence` are refused on an `Array` of builders, since each takes
+      its array twice and the checker cannot prove the parts disjoint.
+      Gilbert expects Q5's B to be needed sometime: the seven written below
+      the rule, as `Builder.update` is, each declared to hand each element on
+      once and held by its tests. If no program has asked for it by the
+      release, weigh building it before, so that the first users do not meet
+      the refusal.
 
 ### Standing constraint — keeping the JVM reachable (D173)
 

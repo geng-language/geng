@@ -41,7 +41,8 @@ The short version:
    `String`, records of them (D922). Geng still writes those in place when it
    can prove no one else holds them, but that is a speed, never a rule.
 5. Generic code that keeps a value twice cannot be given an affine one
-   (D924; how a type parameter says so is open).
+   (D924). Nothing about it is written; the compiler reads it off the code
+   (D935).
 6. Reading a builder inside a closure that a fold runs, and reading an
    element without taking it out, are **borrowing**, and allowed (D928).
    Nothing about borrowing is written; the compiler reads it off the code
@@ -148,7 +149,24 @@ round from Rust, where an unmarked argument is moved and a borrow is `&`.
 
 **A type that holds a builder.** A record holding one is affine with no
 declaration, field by field: one affine field may be written and another
-read, and the plain fields read freely.
+read, and the plain fields read freely. Moving a record, or one of its affine
+fields, takes the builders and nothing else, so a plain field may still be
+read afterwards (D933): `r.title` below is read after `r.lines` was
+moved.
+
+```gren
+finish : Array Line -> (moved r : Report) -> { title : String, lines : Array Line }
+finish more r =
+    let
+        lines =
+            Builder.toArray (addLines more r.lines)
+    in
+    { title = r.title ++ "!", lines = lines }
+```
+
+A record's fields are evaluated in the order they are written, whatever
+they are called (D934), so a field that reads a builder and a later field
+that moves it are judged in the order you read them.
 
 ```gren
 type alias Screen =
@@ -200,6 +218,7 @@ Each of these is a shape the census found in real code
 | `holeRow = Builder.empty 0` used from many places | a top-level builder is shared by every use | make it at each use: `holeRow {}` |
 | `pair b` where `pair v = { x = v, y = v }` | generic code keeps the value twice | a function that keeps it once |
 | `Array.sortWith compare rows` on an `Array (Builder Int)` | the sort keeps an element in two places while it merges (D932) | sort the indexes instead, comparing the rows they point at, and read the rows in that order |
+| `Array.remove 2 rows` on an `Array (Builder Int)` | it takes the array once for each part it keeps, and the compiler cannot prove the parts do not overlap (D937); so are `splice`, `popLast` and the other splitters | keep the rows in a `Builder`, and move them with `Builder.moveWithin` |
 
 ## Borrowing
 
@@ -242,6 +261,28 @@ them between versions: a callback that starts being kept, or a result that
 becomes a borrow, is a MAJOR change. So `rowAt`'s signature above is all
 you write, and the first time you try to write the row it answers, the
 error says it is a borrow of `s`.
+
+**A callback's argument** (D936). A function you give to `Array.findFirst`,
+`any` or `all` is given a borrow of each element, since `findFirst` answers
+the element it handed over and the others keep theirs: it may look, and not
+write. A function given to `Maybe.map` or `Result.map` is given the value
+itself, since `map` hands it over and keeps nothing, so it may take it:
+
+```gren
+-- accepted: the callback only looks at each row
+Array.findFirst (\row -> Builder.length row > 80) rows
+
+
+-- accepted: Maybe.map gives its contents away
+Maybe.map Builder.toArray maybeRow
+
+
+-- refused: findFirst keeps the row it hands over, and this writes it
+Array.findFirst (\row -> Builder.length (Builder.pushLast 0 row) > 80) rows
+```
+
+Which a function does is read off its body, like the rest, and printed by
+`geng docs`.
 
 `Array.get`, `Array.first`, `Array.findFirst` and `Builder.get` answer a
 borrow the same way when their elements are affine, so they work on an
@@ -297,15 +338,15 @@ Hint: a `when` on the Maybe uses `acc` once in each branch.
 ```
 -- OWNERSHIP ------------------------------------------------ src/Report.geng
 
-`report` was moved here:
+`report.lines` was moved here:
 
-46|             render [] report
-                          ^^^^^^
+46|             render report
+                       ^^^^^^
 and is used again here:
 
-48|     { written | title = report.title ++ "!" }
-                            ^^^^^^^^^^^^
-Use `written.title`, which is the same text.
+48|     Builder.length report.lines
+                       ^^^^^^^^^^^^
+Use `written.lines`, which is the builder `render` answered.
 ```
 
 ## In a package
@@ -319,6 +360,7 @@ and `validate` as a refinement's is ([`m4-own.md` §OW6.3]):
 | a parameter that only looked is now `moved` | MAJOR |
 | a `moved` parameter now only looks | MINOR |
 | a type parameter generic code may now duplicate | MAJOR |
+| a type parameter generic code no longer duplicates | MINOR |
 | a callback that ran at most once may now run more | MAJOR |
 
 A type that becomes affine, because a field became a builder, makes every
@@ -345,7 +387,7 @@ refused on the BEAM too.
 | borrowing | borrowed elements and closures, escape and borrowed results inferred and not written | decided (D928–D930, [`m4-own.md` §OW11, §OW12]), not built |
 | copying reads | `Builder.slice`, `Builder.copy` | built in `core` (D931, [`m4-own.md` §OW13]) |
 | sorting builders | `Array.sortWith` refused at an affine element type | decided (D932) |
-| open rules | a plain field read after its record was moved; how a type parameter says it is not duplicated | measured, five questions for Gilbert ([`m4-own.md` §OW14]) |
+| open rules | a plain field readable after a move (D933); fields evaluated as written (D934); duplication inferred and not written (D935); a callback given a borrow when the function keeps the value (D936); splitters refused at affine elements (D937) | decided ([`m4-own.md` §OW14, §OW15]), not built |
 | `once` callbacks | a callback a function runs at most once may capture a builder (`Task.andThen`) | part of D924, not designed in detail |
 | the checker | the rules over Core, the errors, the semver comparison | not built |
 
@@ -362,6 +404,7 @@ builds, not a check: `bench/own/census.py` in the repository.
 [`m4-own.md` §OW11, §OW12]: ../m4-own.md#ow12--gilberts-answers-to-ow11-2026-10-25
 [`m4-own.md` §OW13]: ../m4-own.md#ow13--d931-built-copying-reads-of-a-builder-2026-10-25
 [`m4-own.md` §OW14]: ../m4-own.md#ow14--ow8s-two-open-rules-measured-2026-10-25
+[`m4-own.md` §OW14, §OW15]: ../m4-own.md#ow15--gilberts-answers-to-ow14-2026-10-25
 [`m4-unique.md` §UQ3]: ../m4-unique.md
 [`m4-visiterm.md` D903]: ../m4-visiterm.md
 [`m4-visiterm.md` §VA10]: ../m4-visiterm.md

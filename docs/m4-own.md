@@ -11,7 +11,8 @@ arrays again; 208 violations are 44); §OW11 D925's survey of borrowed
 elements and borrowing closures, measured, with five questions for Gilbert;
 §OW12 his answers (D928–D932); §OW13 D931 built, `core`'s
 `Builder.slice` and `Builder.copy`; §OW14 §OW8's two open rules, measured,
-with five questions for Gilbert, explained in `m4-own-questions.md`.
+with five questions for Gilbert, explained in `m4-own-questions.md`;
+§OW15 his answers (D933–D937), which close §OW8's open rules.
 The user's guide, written ahead of the checker, is `user/affine.md`. Sections are added as each is measured, and stay as
 written when work lands below them.
 
@@ -1322,3 +1323,61 @@ examples, in `m4-own-questions.md`.
 **Next** (after Gilbert's answers): the checker's own design, where it
 lives (§OW6.3), and the first piece to build; the user's guide changes
 with each answer.
+
+## OW15 · Gilbert's answers to §OW14 (2026-10-25)
+
+Gilbert took §OW14.3's five leanings, each as `m4-own-questions.md` sets it
+out.
+
+- **D933 · A plain field may be read after its record was moved.** A move
+  takes a record's affine fields; its plain fields stay readable, since
+  sharing them costs nothing at run time (§OW14.1, Q1's A). visiterm's two
+  sites are accepted as written, and the guide's draft error reads an affine
+  field after the move instead of `report.title`. The one-line rule is "a
+  move takes the builders out of a record", not Rust's "a moved value is
+  gone": Rust refuses the read to protect memory, which Geng's shared plain
+  values do not need.
+- **D934 · A record's fields are evaluated in the order they are written**,
+  not by name (Q2's A). Lowering orders a record expression's fields by
+  their source region, which the canonical AST already keeps in each key,
+  and binds each value in that order before building the record; the
+  checker follows the same order, so no rule depends on what a field is
+  called, and the guide's `variants` is accepted under any names. It is a
+  compiler change, not yet built or measured, and a difference from
+  upstream Gren that only a program logging or crashing in two fields of
+  one record can see (`Debug.log`'s order, which crash comes first).
+- **D935 · Whether generic code duplicates a type parameter is inferred and
+  never written** (Q3's A), as D929 and D930: read off each body to a fixed
+  point, recorded in the package's interface, printed by `geng docs`, and
+  compared by `geng package diff`, where a type parameter that starts being
+  duplicated is MAJOR and one that stops is MINOR. The refusal is at the
+  call that passes an affine value, and points into the callee. No
+  signature in `core` or elsewhere gains a mark.
+- **D936 · A callback is given a borrow when the function keeps the value or
+  uses it again, and the value when the function hands it over and never
+  touches it again** (Q4), read off the generic function's body and never
+  written: D928's borrow rule applied to a lambda's own parameter. So
+  `Array.findFirst` and `any` take a callback that only looks, and
+  `Maybe.map Builder.toArray` and `Result.map Builder.toArray` consume their
+  contents. This removes §OW14.2's 17 callback cases from what D935 marks.
+- **D937 · Functions that split a container they take into disjoint parts
+  are refused at an affine element type** until a program wants one (Q5's
+  A), as D932 did for `sortWith`: `Array.remove`, `removeMany`,
+  `insertMany`, `setMany`, `splice`, `popLast` and `Task.sequence`. The
+  error points at a `Builder` and `Builder.moveWithin`. **Gilbert expects
+  that Q5's B will be needed eventually**, the seven written below the rule
+  as `Builder.update` is (each declared to hand each element on once, the
+  checker trusting it and their tests holding it), and asks that it be
+  weighed before the public release if no program has asked for it by then,
+  so that the first users do not meet the refusal. The register carries it
+  under M7. Functions that copy out of a container the caller keeps
+  (`keepIf`, `partition`, `repeat`, `Builder.copy`) are second owners under
+  D924's bound, and were never in question.
+
+With these, §OW8's open rules are decided. F4's `once` is still to be
+designed in detail.
+
+**Next**: the checker's own design: where in the compiler it runs
+(§OW6.3), how it reads Core, and the first piece to build. D934's field
+order is a separate compiler change, which can be built before the checker
+and measured on its own.
