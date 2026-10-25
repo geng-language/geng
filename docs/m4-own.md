@@ -13,7 +13,7 @@ elements and borrowing closures, measured, with five questions for Gilbert;
 `Builder.slice` and `Builder.copy`; §OW14 §OW8's two open rules, measured,
 with five questions for Gilbert, explained in `m4-own-questions.md`;
 §OW15 his answers (D933–D937), which close §OW8's open rules; §OW16 the checker's design,
-with three questions for Gilbert.
+and §OW17 his answers (D938–D940).
 The user's guide, written ahead of the checker, is `user/affine.md`. Sections are added as each is measured, and stay as
 written when work lands below them.
 
@@ -1548,8 +1548,8 @@ is one.
    reports will count. `run.py` holds every target to the same output, and a
    corpus case logging from two fields says the order.
 2. **The marks.** `moved` in the binder position and `@affine` on a type,
-   both parsers, into Core and into `geng docs`; and the mark for `core`'s
-   functions written below the rule (Q2). Nothing checked yet.
+   both parsers, into Core and into `geng docs`. Nothing checked yet.
+   `core`'s functions written below the rule need no mark (below).
 3. **The checker, as a report.** `packages/own`, over `packages/core-wire`,
    a module at a time with its facts (C), run on every build through the
    held run but refusing nothing, writing the census's lines. It is held to
@@ -1580,14 +1580,41 @@ The census stays until 3 matches it, and goes with 5.
    whose cost does not grow with the whole program on every build: A costs
    the CLI 15 s and is rewritten at the port, B decodes every module every
    time.
-2. **How `core` marks a function written below the rule** (`Builder.update`,
-   `swap`, `moveWithin`, D928), whose signature the checker takes as written
-   and whose body it does not check, its tests holding it as a primitive's
-   do. The census trusts them by name. *Leaning: an attribute on the
-   definition, allowed only in `core` as `@prim` is, so that the trust is
-   in the source where a reader sees it; the word is yours* (`@trusted`
-   says who is trusted, not in what; `@unchecked` says what is skipped).
-3. **The order above, with D934 first.** *Leaning: yes.* It is small, it
+2. **The order above, with D934 first.** *Leaning: yes.* It is small, it
    changes what every target does, and the checker's design assumes it.
 
+**`core`'s functions written below the rule are a list in the checker,
+not a mark.** `Builder.update`, `swap` and `moveWithin` (D928) are refused
+by the rule and safe: each takes an element out while the builder still
+holds its slot, and writes the slot before anything reads it. The checker
+takes their signatures as written and does not check their bodies; their
+tests hold them, as a primitive's do. An attribute would show the trust in
+the source, but it is syntax in both parsers (D86) for three functions in
+one module of `core`, which nothing outside `core` may use, and a comment on
+each shows a reader the same. A list by name is what the census does, and
+what the specializer's twins table does for `Dict`'s (`Core/Pass/
+Specialize.hs`). Primitives instead would put the same code below the rule
+in C, JavaScript and Erlang. A mark is designed if a user's code needs the
+trust, as an `@extern` buffer in C might (§OW6.6).
+
 **Next** (after the answers): D934.
+
+## OW17 · Gilbert's answers to §OW16 (2026-10-25)
+
+Gilbert took both of §OW16.7's leanings, and the third question it first
+asked, an attribute for `core`'s functions written below the rule, was
+withdrawn in favour of a list.
+
+- **D938 · The checker is Geng over Core as lowered, a module at a time,**
+  each module's facts and verdict kept by its Core's bytes, its imports'
+  facts and the checker's version, run through refinement's held run
+  (§OW16.3's C). A dependency is checked on this machine when it is first
+  built.
+- **D939 · `core`'s functions written below the rule are named in the
+  checker**, `Builder.update`, `swap` and `moveWithin` (D928), with a
+  comment on each in `Array/Builder.geng` saying so. No attribute: the
+  trust is three functions in one module that only `core` may have.
+- **D940 · The pieces are built in §OW16.6's order**, D934's field order
+  first.
+
+**Next**: D934, record fields evaluated in the order they are written.

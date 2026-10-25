@@ -389,7 +389,7 @@ refused on the BEAM too.
 | sorting builders | `Array.sortWith` refused at an affine element type | decided (D932) |
 | open rules | a plain field readable after a move (D933); fields evaluated as written (D934); duplication inferred and not written (D935); a callback given a borrow when the function keeps the value (D936); splitters refused at affine elements (D937) | decided ([`m4-own.md` §OW14, §OW15]), not built |
 | `once` callbacks | a callback a function runs at most once may capture a builder (`Task.andThen`) | part of D924, not designed in detail |
-| the checker | the rules over Core, the errors, the semver comparison | designed, waiting on three questions ([`m4-own.md` §OW16]); not built |
+| the checker | the rules over Core, the errors, the semver comparison | designed (D938–D940, [`m4-own.md` §OW16]); not built |
 
 The census that measures the rules today is a report over the code Geng
 builds, not a check: `bench/own/census.py` in the repository.

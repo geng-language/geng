@@ -9306,6 +9306,9 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       its fixed point; Core carries a type and a span on every expression
       and binder, and its record fields alphabetically. Seven pieces, D934
       first; three questions for Gilbert.*
+      *Answered the same day (§OW17): D938 the checker as designed, D939
+      `core`'s below-the-rule functions named in the checker, no attribute,
+      D940 the pieces in order. Next: D934.*
 - [ ] **A `tr_slice` primitive, if a program copies builders in a loop**
       (`m4-own.md` §OW13): `Builder.slice` and `copy` are a loop of `get`
       and `push`, 2.3 ns an element natively and 4.1–5.5 on node, where a
