@@ -3,7 +3,9 @@
 Status: **started 2026-10-25.** Nothing is built. §OW1 sets out what is
 asked; §OW2 the design question the survey turns on; §OW3 the plan of
 measurements; §OW4 is the first, a census of an affine rule over the code
-there is (`bench/own/`). Sections are added as each is measured, and stay as
+there is (`bench/own/`); §OW5 the higher-order facts, locality set aside, and
+what an affine builder removes; §OW6 the design; §OW7 the questions for
+Gilbert. Sections are added as each is measured, and stay as
 written when work lands below them.
 
 Governing decisions: **D918** (this survey: Geng's types may say who owns a
@@ -307,3 +309,232 @@ changes. P needs none of it to compile, and its proof would take the same
 
 Not measured here: what a proof makes faster (Q0's column is the ceiling),
 locality (§OW3 item 3), and any of the design (§OW3 item 4).
+
+## OW5 · The higher-order facts, locality, and what A removes (2026-10-25)
+
+**§OW3 item 2, the higher-order facts**, from the census's notes: every
+`closure-many` names the callee whose parameter may run a closure more than
+once, outside the tests:
+
+| callee | sites | what is true of it |
+|---|---:|---|
+| `String.Parser.Advanced.map` | 14 | a parser is a function that may run many times; a builder captured in one is shared |
+| `String.Parser.Advanced.succeed` | 12 | the same: `succeed acc` hands the same `acc` out at every run |
+| `Array.foldl` | 5 | runs its callback once an element; these closures only read |
+| `Task.andThen` | 3 | runs its callback once; the census cannot know, since `task_and_then` is a primitive and every callback handed to a primitive is taken to run many times |
+
+So of the facts §UQ6 thought a rule would need, the fold's is already
+answered without one: the census takes a fold's accumulator as linear from
+`foldl`'s own body, since the callback's parameter is checked inside the
+callback and `foldlHelp` hands its accumulator on once. What a design needs
+written down is **`once` on callbacks a primitive runs once** (`Task`'s
+`andThen`, `onError`, `map` and the rest), and **closures that borrow** for a
+fold that only reads. The parser's captures are not a missing fact: they
+really are shared, and the answer is a combinator that does not capture its
+accumulator (D720's `many`).
+
+**§OW3 item 3, locality, is set aside.** Q0 bounds everything memory
+management can win at the right-hand column of its table: within 0.1 s of
+an arena that never frees on six programs of eight. Stack allocation can win
+only inside that column, and a count of allocations that never escape their
+function would not change §OW2's choice. Registered, to measure if Q0's
+column grows.
+
+**§OW3 item 5, what A removes, is already measured.** `m4-unique.md` §UQ3's
+mode `-DGENG_TR_UNIQUE` writes every builder write in place with no handle
+and no record, which is unsound for a persistent builder and is exactly an
+affine builder's runtime, sound once the checker has refused the programs it
+would get wrong. visiterm's builder screen is 1.1–2.1× faster under it and
+meets D902 on 4 inputs of 13 where D903 meets 1 (`m4-unique-questions.md` Q0
+has the table); `bench/memory` does not move. Natively it keeps D903's copy
+once a collection, or D916's merging barrier: what A removes is the handle
+and the record, not the generational question. `Builder.set` a cell was
+3.8–3.9 ns before D903 and 4.8–5.1 after (`m4-visiterm.md` §VA10).
+
+## OW6 · The design (2026-10-25)
+
+§OW3 item 4. Read from the census and the literature (`m4-unique-questions.md`
+Q2); nothing here is built or measured. The syntax in the examples is only an
+illustration: Gilbert will settle it once the design is chosen.
+
+### OW6.1 · What the census says a design must express
+
+| | feature | the shapes it answers (§OW4.2) | sites |
+|---|---|---|---:|
+| F1 | **an affine kind**: a type whose values may be used once, `Builder` and the transients, and any type that holds one | all of them: it is what makes a double use an error | |
+| F2 | **a bound on type parameters**: whether generic code may duplicate a value of the parameter's type, so that instantiating a duplicating parameter at an affine type is an error where the type is written | 1 (the parser's payload) | 113 |
+| F3 | **borrowed parameters**: a function that only reads a value takes it without consuming it (`length`, `get`, a helper that measures) | every read before a write; it is what makes 79% of writes provable | — |
+| F4 | **`once` callbacks**: a callback the callee runs at most once (`Task.andThen`) may capture an affine value | 4 | 3 |
+| F5 | **borrowing closures and borrowed elements**: a closure that only reads, run many times; an element read out of a builder it stays in | 3, 7 | 12 |
+| F6 | **moving a field out and putting it back**: a record whose affine field was consumed may be used again once that field is replaced | 5 | 3 |
+| F7 | **an additive choice**: alternatives of which only one runs may each capture the same value | 2 | 26 |
+
+F7 is the one no shipped design has, and the census says what to do instead:
+the 26 sites are parser loops, and a combinator that does not capture its
+accumulator (D720's `many`) removes them. So the proposal below has no F7.
+
+### OW6.2 · Three framings
+
+**Modes** (OxCaml). A mode is a property of a use, not of a type: `t @
+unique`, `f @ once`, `x @ local`. Modes are inferred inside a module and
+written at its interface. F3 is `borrow_` and `local`; F4 is `once`; F2 is
+mode crossing and kinds; F5 is planned and not shipped; there is no F7.
+Uniqueness is checked, and overwriting in place is not implemented yet.
+
+**Multiplicities** (Idris 2's quantitative type theory). Every binder
+carries 0 (erased), 1 (used once) or ω (unrestricted). It joins linearity and
+dependent types in one checker: Geng's refinements are already
+multiplicity 0. It has no borrowing: a value used once is consumed by its
+one use, so `length b` followed by a write of `b` is two uses unless the
+read hands `b` back. F3 would have to be added; it is most of the census's
+writes.
+
+**An ownership kind** (Clean's `*`, Rust's affine default, Swift's
+`~Copyable`). Affinity belongs to the type: `Builder a` is affine, and so is
+a record that holds one. Parameters are borrowed or consumed (Swift's
+`borrowing` and `consuming`), and type parameters have a bound (Rust's
+`Copy`, Swift's `~Copyable` generics). F1, F2, F3 and F6 are its native
+features; F4 and F5 are additions.
+
+### OW6.3 · The proposal: affine in-place types, persistent everything else
+
+**H · A hybrid.** The types that are written in place, `Builder` and the
+transients, are affine (A); the persistent types, `Array`, `Dict`, `String`
+and records of them, stay freely shared, and in place for them stays a
+speed the compiler finds (D579, D703, D913's analysis), never a rule (P).
+The guarantee Gilbert asked for is where the mutation is: a program that
+writes a builder writes it in place on every path, or does not compile.
+
+The pieces, each inferred inside a module and written only in an exposed
+function's signature, as refinements are (`m4-refine.md` §RF11):
+
+1. **Affinity is a kind** (F1). A type is affine when it holds a builder or
+   transient, as the census computes it. It is not written; it follows.
+2. **A parameter is borrowed or consumed** (F3), as the census's summaries
+   infer: `length : Builder a -> Int` borrows, `pushLast : a -> Builder a ->
+   Builder a` consumes. In an exposed signature a consumed affine parameter
+   is marked; a borrowed one is the default, since most are.
+3. **A type parameter may be duplicated unless it says otherwise** (F2).
+   Generic code that keeps a value of `a` twice (`oneOf`'s state, `pair v =
+   { x = v, y = v }`) cannot be given an affine `a`; code linear in `a`
+   (`Maybe.map`, `foldl`'s accumulator, `identity`) can, and says so in an
+   exposed signature. The census found seven used at an affine type: six of
+   `core`'s parser (`oneOf`, `loop`, `succeed`, `getPayload`,
+   `scopedUpdatePayload`, `multiComment`) and `compiler-common`'s
+   `indentedParser`. How many other generic functions duplicate a type
+   parameter without being used so, it does not count.
+4. **A callback may be `once`** (F4) where the callee says so: `Task`'s
+   callbacks, `Maybe.map`'s. A `once` callback may capture an affine value.
+5. **A moved field is put back by an update** (F6): `{ t | rows =
+   Builder.update i f t.rows }` is one use of `t.rows`, and `t` may be used
+   after it. Passing on `t` while its field is out is an error.
+6. **Borrowed elements through a callback** (F5), not a mode: `Builder.read
+   i (\row -> …) screen` hands the element to a function that may only
+   borrow it, which is F3 again and needs no new kind of value. A closure
+   that only reads a builder is a borrowing closure; it may be run many
+   times only if it is created and run while the builder is borrowed, which
+   is OxCaml's planned rule. This is the piece most worth designing
+   carefully, and the census has only 12 sites for it.
+
+**What a programmer sees.** Most code says nothing new. Where it shares a
+builder, it is refused with where and why, as the refinement errors are
+(D811):
+
+```
+-- OWNERSHIP ------------------------------------------------ src/Render.geng
+
+`acc` is a Builder, which is written in place, so it can be used once. Here
+it is used twice:
+
+14|         |> Maybe.map (\x -> Builder.pushLast x acc)
+                                                    ^^^
+15|         |> Maybe.withDefault (Builder.pushLast 0 acc)
+                                                      ^^^
+The first is captured by this function, and the second is computed before
+`Maybe.withDefault` is called, whichever is used.
+
+Hint: a `when` on the Maybe uses `acc` once in each branch. If you want two
+builders, `Builder.copy acc` makes the second one.
+```
+
+```
+-- OWNERSHIP ------------------------------------------- src/Parse/Space.geng
+
+The payload of this parser holds a Builder:
+
+12| type alias Payload = { comments : Builder Comment, … }
+
+but `Parser.oneOf` keeps the state it started from, to try the next
+alternative, so the payload would be held twice.
+
+Hint: keep the comments in an Array, which can be shared, or collect them
+after parsing.
+```
+
+**Semver** (D854). A parameter that changes from borrowed to consumed, a
+type parameter that becomes duplicating, or a callback that loses `once` is
+MAJOR; the reverse is MINOR. The same as a refinement made stronger or
+weaker.
+
+**On the BEAM** a builder stays a persistent tree, which is correct whatever
+the checker says, so H costs nothing there and gains nothing; a program
+refused natively is refused on the BEAM too, since the language is one.
+
+**Where the checker lives.** The refinement checker is Geng, over Core,
+between two runs of the compiler (D833). An ownership checker is the
+census's rule, which already runs over Core; it could live in either place.
+Its errors need the source excerpts the refinement errors already draw
+(D840).
+
+### OW6.4 · What would change in the code there is
+
+| what | where | how |
+|---|---|---|
+| the parser's comments | `compiler-common`'s payload (`Space.geng`) | an `Array`, or collected after parsing; 113 errors become none |
+| parser loops capturing an accumulator | `compiler-common` (21), `core`'s `sequenceEnd…` (3) | `many` (D720), or the loop's step answering the item |
+| seeds and placeholders | `Json.Value`'s `noElements`, `noPairs`; visiterm's `holeRow`; `Compiler.Parse.Context.empty` | a fresh builder at each use; an empty builder could be made unrestricted, since writing it allocates anyway |
+| try-then-fall-back | `gren-format-lib`'s `addOneComment` | `tryLeadingGluedAttach` borrows the state and answers what to change |
+| a local closure over builders | `gren-format-lib`'s `flattenBinopHelp` | `finish` a function of the two builders |
+| partial moves, strict `let` | visiterm's `written`, `printUnicode`, `copyRows`, `eraseDisplay` | put the field back with an update first; move the `let` into its branch |
+| tests of persistence | `accept/builder-runs`, `builder-stale`, `core`'s suite | become tests of the error, and of `Builder.copy` |
+
+### OW6.5 · What it means for D913
+
+Under H, a builder needs no proof: the checker has refused every program in
+which a write could not be a store. D913's pass, its `_u` twins and its
+census are then not needed for builders, and D903's handle and records go:
+the runtime is §UQ3's mode, sound. D913's analysis would still have a use
+for the persistent types: `Array.set` on an array nobody else holds could
+write in place, as a speed and never a rule, which is where P belongs.
+`update`, `swap` and `moveWithin` (D913's first step) stay: they are F6's
+and F5's shape for a builder of builders.
+
+## OW7 · For Gilbert
+
+1. **A, P or H.** An affine builder (A) is the guarantee: every builder
+   write is a store or the program does not compile, D903's machinery goes,
+   and §UQ3's column is the speed. A persistent builder with a proof (P)
+   compiles everything there is and takes 79% of writes in place today,
+   silently less after a refactor. H is A for the types written in place and
+   P's speed for the persistent ones. *Leaning: H.* It puts the promise
+   where the mutation is, and the census says the cost is the parser and a
+   handful of local changes (§OW6.4).
+2. **If H: the parser's comments leave the payload, and its loops use
+   `many`.** That is `compiler-common` and `core`'s `sequenceEnd…`, 163 of
+   the 208 errors. *Leaning: yes, as the first piece, since it is worth
+   doing under P as well: it is D720's library fix and §UQ5's sharing.*
+3. **The framing.** An ownership kind with inferred borrowed and consumed
+   parameters, a bound on type parameters, `once` callbacks and update-based
+   moves (§OW6.3), rather than OxCaml's modes or Idris 2's multiplicities.
+   *Leaning: the kind.* It needs the fewest new ideas for F1–F6, it is
+   what Swift and Rust ship, and it does not close the door on
+   multiplicities if dependent types come, whose 0 the refinements already
+   are.
+4. **Borrowed elements and closures (F5).** A `read` that hands an element
+   to a function that borrows it, and closures that may only borrow, needs
+   its own design. *Leaning: survey it next, with the parser change, since
+   it is the one piece with no shipped precedent to copy.*
+5. **D913 under H.** The builder pass and its twins are not needed (§OW6.5);
+   the analysis moves to the persistent types as a speed. *Leaning: hold
+   D913's remaining steps until 1 is answered.*
+

@@ -9250,6 +9250,16 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       under an affine builder, 208 errors in seven shapes, 163 of them the
       parser's (its payload's builder under backtracking, and two
       alternatives capturing one accumulator).*
+      *§OW5–§OW7, the same day: the higher-order facts (`once` for
+      `Task`'s callbacks, borrowing closures for folds that only read), the
+      design (H: affine builders and transients, persistent types as they
+      are, an ownership kind with inferred parameters), and five questions
+      for Gilbert.*
+- [ ] **How many allocations never leave their function is not measured**
+      (`m4-own.md` §OW5): stack allocation, OxCaml's locality, can win only
+      inside Q0's column (`m4-unique-questions.md`), within 0.1 s of an
+      arena that never frees on six programs of eight. Measure if that
+      column grows.
 - [ ] **`scaling`'s `library/dict-ops` is unstable on the BEAM**
       (`m4-unique.md` §UQ14, 2026-10-25): on most runs one operation or
       another (`any`, `findFirst`, `build`, `update`) is flagged with a first
