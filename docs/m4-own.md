@@ -11,7 +11,7 @@ arrays again; 208 violations are 44); §OW11 D925's survey of borrowed
 elements and borrowing closures, measured, with five questions for Gilbert;
 §OW12 his answers (D928–D932); §OW13 D931 built, `core`'s
 `Builder.slice` and `Builder.copy`; §OW14 §OW8's two open rules, measured,
-with five questions for Gilbert.
+with five questions for Gilbert, explained in `m4-own-questions.md`.
 The user's guide, written ahead of the checker, is `user/affine.md`. Sections are added as each is measured, and stay as
 written when work lands below them.
 
@@ -1295,6 +1295,9 @@ signatures no program hands a builder, or 680 the other way round.
    checked against it once D10 opens instances to users.
 
 ### OW14.3 · For Gilbert
+
+Each is explained at length, with background, the measurements and
+examples, in `m4-own-questions.md`.
 
 1. **A plain field read after its record was moved** is allowed: only the
    affine fields are moved (§OW14.1). *Leaning: yes.* Two sites in all the
