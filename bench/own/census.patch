@@ -1,9 +1,30 @@
+diff --git a/compiler/src/Core/Pass.hs b/compiler/src/Core/Pass.hs
+index 3ecc1f1d..72024516 100644
+--- a/compiler/src/Core/Pass.hs
++++ b/compiler/src/Core/Pass.hs
+@@ -136,6 +136,7 @@ import Core.Pass.FoldSpec qualified as FoldSpec
+ import Core.Pass.Inline qualified as Inline
+ import Core.Pass.Mono qualified as Mono
+ import Core.Pass.Mutual qualified as Mutual
++import Core.Pass.OwnCensus qualified as OwnCensus
+ import Core.Pass.Specialize qualified as Specialize
+ import Core.Pass.TailCall qualified as TailCall
+ import Core.Pass.Transient qualified as Transient
+@@ -165,7 +166,7 @@ defaults target =
+ run :: Target.Target -> Map ModuleName.Canonical Core.Module -> Map ModuleName.Canonical Core.Module
+ run target cores =
+   let pass name f = if name `elem` names target then f else id
+-      specialized = pass "specialize" Specialize.run cores
++      specialized = pass "specialize" Specialize.run (OwnCensus.run cores)
+       folded = pass "foldspec" FoldSpec.run specialized
+       transient = pass "transient" Transient.run folded
+       arrays = pass "arraypop" (ArrayTransient.run True) (pass "arraytr" (ArrayTransient.run False) transient)
 diff --git a/compiler/src/Core/Pass/OwnCensus.hs b/compiler/src/Core/Pass/OwnCensus.hs
 new file mode 100644
-index 00000000..c902273c
+index 00000000..c4298a73
 --- /dev/null
 +++ b/compiler/src/Core/Pass/OwnCensus.hs
-@@ -0,0 +1,1010 @@
+@@ -0,0 +1,1064 @@
 +{-# LANGUAGE OverloadedStrings #-}
 +{-# OPTIONS_GHC -Wall #-}
 +
@@ -65,6 +86,30 @@ index 00000000..c902273c
 +borrowOn :: Bool
 +borrowOn = unsafePerformIO (fmap (== Just "1") (Env.lookupEnv "GENG_OWN_BORROW"))
 +{-# NOINLINE borrowOn #-}
++
++-- | @GENG_OWN_OPEN=1@: §OW8's two open rules (geng-lang @m4-own.md@
++-- §OW14). For the second, a @G@ line for each polymorphic definition: the
++-- type parameters it may keep a value of twice, and all of them. For the
++-- first, each affine record, at each level, gets a leaf of its own,
++-- @$plain@, for its fields that are not affine: moving the record whole
++-- consumes it, and reading such a field reads it, so a read of one after its
++-- record was moved is a @plain-after@, which Rust and Swift refuse and the
++-- field paths above allow. It changes no summary and no other verdict.
++plainOn :: Bool
++plainOn = unsafePerformIO (fmap (== Just "1") (Env.lookupEnv "GENG_OWN_OPEN"))
++{-# NOINLINE plainOn #-}
++
++plainField :: Core.Field
++plainField = Name.fromChars "$plain"
++
++isPlainLeaf :: [Core.Field] -> Bool
++isPlainLeaf path = not (null path) && last path == plainField
++
++-- | A plain leaf's uses: a read after it was consumed is @plain-after@, and
++-- nothing else is reported on it, since the affine leaves beside it report
++-- their own.
++plainVerdict :: [Bad] -> [Bad]
++plainVerdict bads = [b {_kind = "plain-after"} | b <- bads, _kind b == "read-after"]
 +
 +run :: Map ModuleName.Canonical Core.Module -> Map ModuleName.Canonical Core.Module
 +run cores =
@@ -244,7 +289,11 @@ index 00000000..c902273c
 +leaves :: Map Core.QualName Core.DataDecl -> Core.Type -> [[Core.Field]]
 +leaves ds t =
 +  case t of
-+    Core.TRecord fs _ -> [f : p | (f, ft) <- fs, p <- leaves ds ft]
++    Core.TRecord fs _ ->
++      let inner = [f : p | (f, ft) <- fs, p <- leaves ds ft]
++       in if plainOn && not (null inner) && any (not . isAffine ds . snd) fs
++            then [plainField] : inner
++            else inner
 +    _
 +      | isAffine ds t -> [[]]
 +      | otherwise -> []
@@ -283,7 +332,18 @@ index 00000000..c902273c
 +touched :: [[Core.Field]] -> [Core.Field] -> [[Core.Field]]
 +touched ls path
 +  | null ls = [[]]
-+  | otherwise = [l | l <- ls, path `List.isPrefixOf` l || (l `List.isPrefixOf` path && l /= path)]
++  | otherwise =
++      let real = [l | l <- ls, not (isPlainLeaf l), path `List.isPrefixOf` l || (l `List.isPrefixOf` path && l /= path)]
++          whole = [l | l <- ls, isPlainLeaf l, path `List.isPrefixOf` l, not (null real)]
++       in real ++ whole
++
++-- | The plain leaf a path that touches no affine leaf reads: that of the
++-- innermost affine record it is a field of.
++plainRead :: [[Core.Field]] -> [Core.Field] -> [[Core.Field]]
++plainRead ls path =
++  case [l | l <- ls, isPlainLeaf l, init l `List.isPrefixOf` path, init l /= path] of
++    [] -> []
++    pls -> [List.maximumBy (\a b -> compare (length a) (length b)) pls]
 +
 +-- | An occurrence of a place in a mode, less the leaves under @except@.
 +occur :: Env -> Mode -> Core.Span -> (Name, [Core.Field]) -> [[Core.Field]] -> Uses
@@ -291,9 +351,15 @@ index 00000000..c902273c
 +  case Map.lookup n (_scope env) of
 +    Nothing -> Map.empty
 +    Just (root, ls, closure) ->
-+      Map.fromList
++      let ls' = if null ls then Map.findWithDefault [] n (_gleaves env) else ls
++          real = touched ls' path
++          plain =
++            if plainOn && not (null ls) && null [l | l <- real, not (isPlainLeaf l)]
++              then [((root, l), U 0 [] 0 [sp] []) | l <- plainRead ls path, not (any (`List.isPrefixOf` l) except)]
++              else []
++       in Map.fromList plain `Map.union` Map.fromList
 +        [ ((root, l), u)
-+        | l <- touched (if null ls then Map.findWithDefault [] n (_gleaves env) else ls) path,
++        | l <- real,
 +          not (any (`List.isPrefixOf` l) except),
 +          let u = case mode of
 +                Consume -> U 1 [sp] 0 [] []
@@ -496,7 +562,7 @@ index 00000000..c902273c
 +        [ (r, path, bad)
 +        | ((r, path), u) <- Map.toList mine,
 +          tracked r,
-+          bad <- verdict u
++          bad <- (if isPlainLeaf path then plainVerdict else id) (verdict u)
 +        ]
 +      tracked r = case [s | (_, s@(r', _, _)) <- Map.toList (_scope env), r' == r] of
 +        ((_, ls, closure) : _) -> closure || not (null ls)
@@ -504,7 +570,7 @@ index 00000000..c902273c
 +      dups =
 +        [ v
 +        | b <- bs,
-+          let us = [u | ((r, _), u) <- Map.toList mine, r == (Core._binderName b, Core._binderSpan b)],
++          let us = [u | ((r, path), u) <- Map.toList mine, r == (Core._binderName b, Core._binderSpan b), not (isPlainLeaf path)],
 +          any ((`notElem` ["element", "top-level", "borrow-escapes"]) . _kind) (concatMap verdict us),
 +          v <- dataVars (Core._binderType b)
 +        ]
@@ -886,7 +952,7 @@ index 00000000..c902273c
 +  case params v of
 +    Nothing ->
 +      let (uses, out) = ex env Consume v
-+       in Just ([], [], out <> Out [(r, path, bad) | ((r, path), u) <- Map.toList uses, bad <- _bad u] [] [])
++       in Just ([], [], out <> Out [(r, path, bad) | ((r, path), u) <- Map.toList uses, bad <- (if isPlainLeaf path then plainVerdict else id) (_bad u)] [] [])
 +    Just (ps, body) ->
 +      let env' = List.foldl' (\en b -> bind en b False) env ps
 +          (uses0, out) = ex env' (if borrowOn then Return else Consume) body
@@ -898,11 +964,11 @@ index 00000000..c902273c
 +          strayOut = Out [((n, bsp), path, Bad "borrow-escapes" [bsp] "answers a borrow of a local") | (n, path) <- strays] [] []
 +          uses = uses0
 +          summary =
-+            [ summarize [u | ((r, _), u) <- Map.toList uses, r == (Core._binderName b, Core._binderSpan b)]
++            [ summarize [u | ((r, path), u) <- Map.toList uses, r == (Core._binderName b, Core._binderSpan b), not (isPlainLeaf path)]
 +            | b <- ps
 +            ]
 +          (rest, closed) = close env' ps (uses, mempty)
-+          leftover = Out [(r, path, bad) | ((r, path), u) <- Map.toList rest, bad <- _bad u] [] []
++          leftover = Out [(r, path, bad) | ((r, path), u) <- Map.toList rest, bad <- (if isPlainLeaf path then plainVerdict else id) (_bad u)] [] []
 +       in Just (summary, rsum, out <> closed <> leftover <> strayOut)
 +
 +summarize :: [U] -> Param
@@ -955,6 +1021,12 @@ index 00000000..c902273c
 +              ++ [ "R\t" ++ modName m ++ "\t" ++ Name.toChars (Core._binderName b) ++ "\t" ++ unwords [show i ++ concatMap (("." ++) . Name.toChars) path | (i, path) <- r]
 +                 | Just r <- [Map.lookup (Core.QualName (Core._moduleName m) (Core._binderName b)) (thd3 fixed)]
 +                 ]
++              ++ [ "G\t" ++ modName m ++ "\t" ++ Name.toChars (Core._binderName b) ++ "\t" ++ unwords (map Name.toChars dup) ++ "\t" ++ unwords (map Name.toChars vs)
++                 | plainOn,
++                   let vs = List.nub (ftv (Core._binderType b)),
++                   not (null vs),
++                   let dup = Map.findWithDefault [] (Core.QualName (Core._moduleName m) (Core._binderName b)) (snd3 fixed)
++                 ]
 +              ++ [ "E\t" ++ modName m ++ "\t" ++ Name.toChars (Core._binderName b) ++ "\t" ++ show i ++ "\t" ++ (if e then "escapes" else "stays")
 +                 | borrowOn,
 +                   Just (ps, _) <- [params v],
@@ -991,6 +1063,9 @@ index 00000000..c902273c
 +fst3 :: (a, b, c) -> a
 +fst3 (a, _, _) = a
 +
++snd3 :: (a, b, c) -> b
++snd3 (_, b, _) = b
++
 +thd3 :: (a, b, c) -> c
 +thd3 (_, _, c) = c
 +
@@ -1014,3 +1089,15 @@ index 00000000..c902273c
 +  case Map.lookup file (Core._moduleFiles m) of
 +    Just (ModuleName.Canonical _ n) -> Name.toChars n ++ ":" ++ show r ++ ":" ++ show c
 +    Nothing -> "?:" ++ show r ++ ":" ++ show c
+diff --git a/gren.cabal b/gren.cabal
+index e6aa4b9a..49afd287 100644
+--- a/gren.cabal
++++ b/gren.cabal
+@@ -137,6 +137,7 @@ Library common
+         Core.Pass.FoldSpec
+         Core.Pass.Mono
+         Core.Pass.Mutual
++        Core.Pass.OwnCensus
+         Core.Pass.Specialize
+         Core.Pass.TailCall
+         Core.Pass.Transient

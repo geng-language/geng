@@ -269,6 +269,9 @@ variants b =
 up to `to`, with `Array.slice`'s arguments, so a negative index counts from
 the end. `Builder.copy b` answers a second builder with its own buffer.
 Each costs O(n) in what it copies, and leaves `b` as it was.
+Neither copies an element itself, so on a builder of builders a copy would
+share its rows, and both are refused there, as `Array.sortWith` is (D932,
+[`m4-own.md` §OW14]).
 
 ## Errors
 
@@ -342,7 +345,7 @@ refused on the BEAM too.
 | borrowing | borrowed elements and closures, escape and borrowed results inferred and not written | decided (D928–D930, [`m4-own.md` §OW11, §OW12]), not built |
 | copying reads | `Builder.slice`, `Builder.copy` | built in `core` (D931, [`m4-own.md` §OW13]) |
 | sorting builders | `Array.sortWith` refused at an affine element type | decided (D932) |
-| open rules | a plain field read after its record was moved; how a type parameter says it is not duplicated | open ([`m4-own.md` §OW8]) |
+| open rules | a plain field read after its record was moved; how a type parameter says it is not duplicated | measured, five questions for Gilbert ([`m4-own.md` §OW14]) |
 | `once` callbacks | a callback a function runs at most once may capture a builder (`Task.andThen`) | part of D924, not designed in detail |
 | the checker | the rules over Core, the errors, the semver comparison | not built |
 
@@ -358,6 +361,7 @@ builds, not a check: `bench/own/census.py` in the repository.
 [`m4-own.md` §OW8]: ../m4-own.md#ow8--the-words-and-the-marks-with-gilbert-2026-10-25
 [`m4-own.md` §OW11, §OW12]: ../m4-own.md#ow12--gilberts-answers-to-ow11-2026-10-25
 [`m4-own.md` §OW13]: ../m4-own.md#ow13--d931-built-copying-reads-of-a-builder-2026-10-25
+[`m4-own.md` §OW14]: ../m4-own.md#ow14--ow8s-two-open-rules-measured-2026-10-25
 [`m4-unique.md` §UQ3]: ../m4-unique.md
 [`m4-visiterm.md` D903]: ../m4-visiterm.md
 [`m4-visiterm.md` §VA10]: ../m4-visiterm.md

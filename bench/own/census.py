@@ -31,6 +31,13 @@ escape summaries for function parameters, borrowing closures, borrowed
 elements and borrowed results. `known --borrow` holds it to
 `known/expected-borrow.tsv`; `build --borrow` and `report --borrow` use
 `census-borrow/`, beside the plain census's `census/`.
+
+`--open` (GENG_OWN_OPEN=1, with the borrow rule) measures §OW8's two open
+rules (m4-own.md §OW14): a `plain-after` violation where a field that is not
+affine is read after its record was moved, and a `G` line for every
+polymorphic definition with the type parameters it may keep a value of twice.
+`known --open` holds it to `known/expected-open.tsv`; `build --open` and
+`report --open` use `census-open/`.
 """
 
 import argparse
@@ -74,16 +81,17 @@ def native_env(geng: str, out: Path) -> dict:
     }
 
 
-def known(geng: str, borrow: bool = False) -> None:
+def known(geng: str, borrow: bool = False, opened: bool = False) -> None:
     CENSUS.mkdir(exist_ok=True)
-    out = CENSUS / ("known-borrow.tsv" if borrow else "known.tsv")
+    out = CENSUS / ("known-open.tsv" if opened else "known-borrow.tsv" if borrow else "known.tsv")
     out.unlink(missing_ok=True)
     c = REPO / "vendor" / "gren-lang" / "compiler"
-    env = {**native_env(geng, out), **({"GENG_OWN_BORROW": "1"} if borrow else {})}
+    env = {**native_env(geng, out), **({"GENG_OWN_BORROW": "1"} if borrow or opened else {}), **({"GENG_OWN_OPEN": "1"} if opened else {})}
     subprocess.run(["node", str(c / "app"), "make", "Main", f"--output={CENSUS / 'known-program'}"], cwd=HERE / "known", env=env, check=True)
     got = sorted("\t".join([p[2], p[3], p[5]]) for p in (l.split("\t") for l in out.read_text().splitlines()) if p[0] == "V" and p[1] == "app:Main")
     got = sorted(got + ["\t".join(["R", p[2], p[3]]) for p in (l.split("\t") for l in out.read_text().splitlines()) if p[0] == "R" and p[1] == "app:Main"])
-    want = (HERE / "known" / ("expected-borrow.tsv" if borrow else "expected.tsv")).read_text().splitlines()
+    got = sorted(got + ["\t".join(["G", p[2], p[3]]) for p in (l.split("\t") for l in out.read_text().splitlines()) if p[0] == "G" and p[1] == "app:Main" and p[3]])
+    want = (HERE / "known" / ("expected-open.tsv" if opened else "expected-borrow.tsv" if borrow else "expected.tsv")).read_text().splitlines()
     if got == want:
         print(f"known: {len(got)} lines, as expected")
     else:
@@ -133,10 +141,14 @@ def group(module: str) -> str:
     return module.partition(":")[0].rsplit("/", 1)[-1]
 
 
+gs: dict = {}
+
+
 def read():
     """Every line once: V by (module, def, root, path, kind), W by (module,
     def, where), with the programs that hold it."""
     vs, ws = {}, {}
+    gs.clear()
     for f in sorted(CENSUS.glob("*.tsv")):
         program = f.stem
         for line in f.read_text().splitlines():
@@ -145,6 +157,10 @@ def read():
                 _, module, d, root, path, kind, at, note = (parts + [""] * 8)[:8]
                 key = (module if not module.startswith("app:") else f"app[{program}]:{module[4:]}", d, root, path, kind)
                 vs.setdefault(key, (at, note, set()))[2].add(program)
+            elif parts[0] == "G":
+                _, module, d, dup, allv = (parts + [""] * 5)[:5]
+                key = (module if not module.startswith("app:") else f"app[{program}]:{module[4:]}", d)
+                gs[key] = (dup.split(), allv.split())
             elif parts[0] == "W":
                 _, module, d, root, what, at, verdict = parts[:7]
                 key = (module if not module.startswith("app:") else f"app[{program}]:{module[4:]}", d, at)
@@ -169,6 +185,21 @@ def report(verbose: bool, kind: str | None) -> None:
     for g in sorted(writes):
         c = writes[g]
         print(f"{g:<28} proved {c['proved']:>5}   shared {c['shared']:>5}")
+    if gs:
+        poly = collections.defaultdict(collections.Counter)
+        for (module, _), (dup, _) in gs.items():
+            if module.startswith("app[") and "Test" in module:
+                continue
+            poly[group(module)]["polymorphic"] += 1
+            poly[group(module)]["duplicating"] += bool(dup)
+        print("\npolymorphic definitions, each once, and those that may keep a value of a type parameter twice (G)")
+        for g in sorted(poly):
+            print(f"{g:<28} {poly[g]['polymorphic']:>6} {poly[g]['duplicating']:>6}")
+        if verbose:
+            print()
+            for (module, d), (dup, allv) in sorted(gs.items()):
+                if dup:
+                    print(f"G {module}.{d}  {' '.join(dup)}  of  {' '.join(allv)}")
     if verbose or kind:
         print()
         for key, (at, note, programs) in sorted(vs.items()):
@@ -184,21 +215,28 @@ def main() -> None:
     k = sub.add_parser("known")
     k.add_argument("geng")
     k.add_argument("--borrow", action="store_true", help="D925's borrow rule (GENG_OWN_BORROW=1), against known/expected-borrow.tsv")
+    k.add_argument("--open", action="store_true", help="§OW8's open rules (GENG_OWN_OPEN=1), against known/expected-open.tsv")
     b = sub.add_parser("build")
     b.add_argument("geng")
     b.add_argument("--borrow", action="store_true", help="D925's borrow rule, into census-borrow/")
+    b.add_argument("--open", action="store_true", help="§OW8's open rules, into census-open/")
     b.add_argument("--only", default="")
     r = sub.add_parser("report")
     r.add_argument("-v", action="store_true")
     r.add_argument("--kind")
     r.add_argument("--borrow", action="store_true", help="read census-borrow/")
+    r.add_argument("--open", action="store_true", help="read census-open/")
     a = ap.parse_args()
-    if a.cmd in ("build", "report") and a.borrow:
-        global CENSUS
+    global CENSUS
+    if a.cmd in ("build", "report") and a.open:
+        CENSUS = HERE / "census-open"
+        os.environ["GENG_OWN_BORROW"] = "1"
+        os.environ["GENG_OWN_OPEN"] = "1"
+    elif a.cmd in ("build", "report") and a.borrow:
         CENSUS = HERE / "census-borrow"
         os.environ["GENG_OWN_BORROW"] = "1"
     if a.cmd == "known":
-        known(a.geng, a.borrow)
+        known(a.geng, a.borrow, a.open)
     elif a.cmd == "build":
         build(a.geng, set(filter(None, a.only.split(","))))
     else:

@@ -9283,6 +9283,15 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       in `core`, a loop over the transient's `get` and `push` whose
       indexes the refinement checker proves; core's suite is 971 on every
       target. Next: §OW8's open rules.*
+      *§OW8's open rules measured the same day (§OW14), with
+      `census.py --open`: two sites in all the code read a plain field
+      after its record was moved, both visiterm's; 269 of 952 polymorphic
+      definitions keep a value of a type parameter twice as the census
+      counts it, and none is instantiated at an affine type. A record's
+      fields are evaluated by name, natively and on node. Five questions
+      for Gilbert (§OW14.3): plain fields readable, fields evaluated as
+      written, duplication inferred, a callback given a borrow, and
+      container splitters refused at affine elements.*
 - [ ] **A `tr_slice` primitive, if a program copies builders in a loop**
       (`m4-own.md` §OW13): `Builder.slice` and `copy` are a loop of `get`
       and `push`, 2.3 ns an element natively and 4.1–5.5 on node, where a

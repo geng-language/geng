@@ -205,6 +205,57 @@ escapingClosure b =
     (keepFn (\x -> x + Builder.length b)).f 1 + Builder.length b
 
 
+-- UNDER THE OPEN RULES (GENG_OWN_OPEN=1, m4-own.md §OW14), with the borrow
+-- rule: a plain field read after its record was moved is plain-after, and a
+-- G line names each generic function that keeps a value of a type parameter
+-- twice (expected-open.tsv). Without the variable each of these is proved.
+
+
+type alias Report =
+    { lines : Builder Int, title : String }
+
+
+{-| Takes its report: the update consumes it. -}
+render : Report -> Report
+render r =
+    { r | lines = Builder.pushLast 1 r.lines }
+
+
+{-| plain-after: the title is read after the report was moved. -}
+titleAfterMove : Report -> { r : Report, t : String }
+titleAfterMove report =
+    let
+        written =
+            render report
+    in
+    { r = written, t = report.title }
+
+
+{-| Proved: the title read before the move. A record's fields are in Core by
+name, and walked so, so `a` comes first here; written `{ t = …, r = … }`, the
+read comes after the move (m4-own.md §OW14). -}
+titleBeforeMove : Report -> { a : String, b : Report }
+titleBeforeMove report =
+    { a = report.title, b = render report }
+
+
+{-| Proved: only the lines were moved, as Rust allows. -}
+titleAfterField : Report -> { b : Builder Int, t : String }
+titleAfterField report =
+    { b = Builder.pushLast 1 report.lines, t = report.title }
+
+
+{-| plain-after on `t.screen`, moved whole, and nothing on `t.n`, since `t`
+itself was not. -}
+nestedTitle : { screen : Report, n : Int } -> { r : Report, t : String, n : Int }
+nestedTitle t =
+    let
+        s =
+            render t.screen
+    in
+    { r = s, t = t.screen.title, n = t.n }
+
+
 main : Task Never {}
 main =
     let
@@ -237,5 +288,9 @@ main =
                 + Array.length (rowToArray (Builder.fromArray [ Builder.fromArray [ 1 ] ]))
                 + rowAfterWrite (Builder.fromArray [ Builder.fromArray [ 1 ] ])
                 + escapingClosure (Builder.empty 0)
+                + String.count (titleAfterMove { lines = Builder.empty 0, title = "a" }).t
+                + String.count (titleBeforeMove { lines = Builder.empty 0, title = "a" }).a
+                + String.count (titleAfterField { lines = Builder.empty 0, title = "a" }).t
+                + (nestedTitle { screen = { lines = Builder.empty 0, title = "a" }, n = 1 }).n
     in
     Console.write (String.fromInt sum ++ "\n")

@@ -10,7 +10,8 @@ answers (D922–D926); §OW10 D923 built, as D927 (the parser's builders are
 arrays again; 208 violations are 44); §OW11 D925's survey of borrowed
 elements and borrowing closures, measured, with five questions for Gilbert;
 §OW12 his answers (D928–D932); §OW13 D931 built, `core`'s
-`Builder.slice` and `Builder.copy`.
+`Builder.slice` and `Builder.copy`; §OW14 §OW8's two open rules, measured,
+with five questions for Gilbert.
 The user's guide, written ahead of the checker, is `user/affine.md`. Sections are added as each is measured, and stay as
 written when work lands below them.
 
@@ -1136,3 +1137,185 @@ documentation says.
 **Next**: §OW8's two open rules, the second partly answered (a generic
 function duplicates a type parameter when it keeps a value of it twice, a
 borrowed one included); then the checker's own design.
+
+## OW14 · §OW8's two open rules, measured (2026-10-25)
+
+§OW8 left two rules open: whether a field that is not affine may be read
+after its record was moved, and how a type parameter says generic code may
+not duplicate it. This section measures both with the census
+(`bench/own/census.py --open`, `GENG_OWN_OPEN=1`, on top of the borrow rule)
+and proposes an answer to each, with what the measurements turned up on the
+way. Nothing in the compiler is built.
+
+**The census, extended.** Each affine record gets, at each level, one more
+place, `$plain`, for its fields that are not affine: moving the record whole
+consumes it, and reading such a field reads it, so a read after the move is
+a `plain-after`, which changes no summary and no other verdict. And a `G`
+line for every polymorphic definition names the type parameters the census
+already found it may keep a value of twice, which it had computed (§OW4.1)
+and not written. `known/` gains four shapes, each with its answer: a title
+read after its report was moved (`plain-after`), read before (proved), read
+after only the lines were moved (proved, as Rust allows), and a nested
+record moved whole, beside a plain field of the outer one (`plain-after` on
+the inner only); `known/expected-open.tsv` holds them with `pair`'s `G`
+line, and `known` and `known --borrow` are unchanged. `census.patch` now
+carries its hook into `Core.Pass` and `gren.cabal`, which it lacked: it held
+the module alone.
+
+### OW14.1 · A plain field after its record was moved
+
+**Measured.** In everything the census builds, **two** sites read a plain
+field of a record after moving it, both in visiterm's probe:
+
+- `feed` (`Hot:564`): `csi bytes n 0 { t | ps = 0, params = [] } t.params
+  t.cur t.priv`, the update consuming `t` before the three fields are read
+  as arguments after it;
+- `eraseDisplay` (`Hot:1179`, `1185`): `line = eraseLine how t`, then `t.y`
+  in a branch (the same function's shape-6 `twice`, §OW4.2).
+
+**What others do.** Rust refuses any use of a value after it is moved whole,
+a field included (E0382), and allows the other fields
+after one field is moved out. Swift refuses any use after a `consume`, and
+since SE-0429 allows a noncopyable field to be consumed out of a struct
+with the rest still usable.
+
+**Proposed: allowed.** Rust refuses because a moved value's memory belongs
+to its new owner, which may drop it or reuse it. Neither holds here. D921
+makes a record affine through its fields, so moving a record moves its
+affine fields, and those are all that are written in place; a plain field
+is a persistent value that nothing writes, and the record the caller still
+names holds the same one. The collector keeps the record alive while a
+field of it is read, and reusing a record's allocation for an update stays
+what D922 makes it, the compiler's choice by liveness, which a later read
+already rules out. So the rule stays the census's: each affine field is a
+place, and only those places are moved. The same holds for an `@affine`
+custom type's constructor fields when a pattern binds only the plain ones.
+§OW8's draft error, which reads `report.title` after `report` was moved,
+would then be accepted, and its example becomes an affine field read.
+
+**Found on the way: a record's fields are evaluated by name.** Core keeps a
+record literal's fields in name order (`core-golden`'s
+`probe/record-field-order` pins it), and the backends evaluate them in that
+order: `{ zebra = Debug.log "zebra" …, apple = Debug.log "apple" … }` logs
+`apple` first, natively and on node. So in `{ t = report.title, r = render
+report }` the move comes first, and the census's known shape had to be
+written `{ a = …, b = … }` to read before it. For a plain field that does
+not matter under the proposal; for an affine one it decides whether a read
+sees a builder before or after a write in place. A checker that follows the
+real order accepts `{ a = Builder.length b, z = Builder.pushLast 1 b }` and
+refuses `{ z = Builder.length b, a = Builder.pushLast 1 b }`, the same
+record with its fields renamed.
+The shape is a natural one: `user/affine.md`'s own example of
+`Builder.copy`, `variants`, `{ a = Builder.pushLast 1 (Builder.copy b), b =
+Builder.pushLast 2 b }`, reads `b` in one field and moves it in the other,
+and is accepted only because `a` sorts before `b`. Two ways to make the
+rule not depend on names:
+
+- **Evaluate a record's fields as written.** Lowering binds each field's
+  value in source order before it builds the record, and the checker
+  follows that order. `variants` is accepted as
+  written, under any names. It is a change to lowering, whose cost is not
+  measured, and two things a pure program can see change with it:
+  `Debug.log`'s order, and which of two fields that crash crashes first.
+- **Refuse a read and a move of one affine place in two fields of one
+  record**, whichever is first, with an error that says to bind the read
+  with a `let`. The language stays as it is, and `variants` needs the `let`.
+
+**Proposed: the first**, since it makes the order the reader sees the order
+that runs. How often code has the shape is not measured: the census follows
+the order, and reports only the move-then-read half, of which there is none
+outside the tests.
+
+### OW14.2 · Generic code that keeps a value twice
+
+**Measured.** Of 952 polymorphic definitions outside the test programs, the
+census marks 269 as keeping a value of a type parameter twice; `core` 104
+of 394. **No program instantiates any of them at an affine type**: after
+D927 there is no `generic-many` anywhere.
+
+Read one by one, `core`'s 104 are:
+
+| | n | what | a checker |
+|---|---:|---|---|
+| kept by something that runs again | 55 | `String.Parser`'s and `Json.Decode`'s `succeed`, `oneOf`, `loop` and their kin, `Bytes.Decode.succeed`, `Random.constant`, `uniform`, `weighted`, `getByWeight`, `Json.Value.foldHost` (its `null` answered at every null); `Array.intersperse`; `sortWith` and its merge (D932) | refuses at an affine type: each is a real second owner |
+| copies elements out of a container it only looks at | 8 | `Array.keepIf`, `indexedKeepIf`, `partition` and their helpers; `Json.Value.dedupe`, `members` | refuses: the caller still holds the input, and the output holds the same elements |
+| hands an element to a callback, and keeps it | 17 | `Array`'s, `Set`'s and `Dict`'s `all`, `any`, `findFirst`, `findLast`; `Dict.map`'s key; `Maybe.keepIf`; `Result.firstOk` | accepts, if the callback is given a borrow (below) |
+| splits a container it takes into disjoint parts | 7 | `Array.remove`, `removeMany`, `insertMany`, `setMany`, `splice`, `popLast`; `Task.sequence` | cannot see that the parts are disjoint |
+| a callback that runs once | 3 | `Task.finally`, `Task.Context.with`, `Random.generate` | F4's `once` |
+| the census's limit | 14 | `Dict`'s rebalancing (`balance`, `moveRedLeft`, `removeMin` and their `T` twins, `getMin`, `compareSizes`), `Json.Value.take` | the census reads a `when` as moving its scrutinee in every arm, and an arm that does not match took nothing |
+
+And it **misses five**, each a real second owner: `Array.repeat` and
+`Builder.fill`, through `tr_fill`, which the census reads as using its value
+once and which stores it n times; and D931's `Builder.copy`, `slice` and
+their `copyRange`, which push an element read out of a builder that still
+holds it (`borrow-escapes` there, which the census does not count as
+duplicating). So a copy of a builder of builders would share its rows, and
+D931's two functions are refused at an affine element type, as `sortWith`
+is (D932). A checker reads a primitive's duplication from the primitive's
+declaration, as D929 has it read a primitive's callbacks.
+
+Outside `core` the 165 are the same kinds: decoders, parsers, fuzzers and
+generators (`Toml.Decode`, `Protobuf.Decode`, `Fuzz`, `Argparse.Parser`,
+`Url.Parser`) that keep a value in something that runs again, and
+`Task`-shaped APIs (`FileSystem.FileHandle`, `HttpClient`, `Stream`) whose
+callbacks run once.
+
+**Proposed: inferred and never written, as D929 and D930.** Whether a
+function may keep a value of each type parameter twice is read off its body
+to a fixed point, as the census does it, recorded in the package's
+interface, printed by `geng docs`, and compared by `geng package diff`, a
+parameter that starts to be duplicated MAJOR (`user/affine.md` already lists
+it) and one that stops MINOR. The refusal is at the use that instantiates it
+at an affine type, and names the line in the callee where the value is kept
+the second time. Written instead, as Rust's `T: Clone` or Swift's
+`~Copyable` on a generic parameter, it would be about 270 marks on
+signatures no program hands a builder, or 680 the other way round.
+
+**Three things a checker has to settle that the census could not:**
+
+1. **A callback's parameter.** When a generic function hands a value to a
+   callback and keeps it too (`if fn value then T.push acc value`), the
+   callback is given a borrow: the lambda the caller writes is checked to
+   only look, and the error, if it does not, names the function that keeps
+   the value. This is D928's rule applied to a lambda's own parameter, and
+   takes the 17 above.
+2. **Disjoint parts.** `Array.remove` slices its array twice, and each
+   element lands in one of the two; the rule sees the array used twice.
+   **Proposed:** refused at an affine element type until a program wants
+   one, as D932 does for `sortWith`; written below the rule then, as
+   `Builder.update` is (D928). The code there is holds builders in
+   `Builder`s, not `Array`s, and consumes a container's element only
+   through `Builder.update`, `swap`, or a pattern (`Result.map
+   Builder.toArray` in `gren-format-lib`).
+3. **A class method.** A method's modes cannot be read off a body, since
+   another instance may be written later. Today every instance is derived
+   (D10), and the four open classes only look (`eq`, `compare`, `inspect`)
+   or take both arguments (`append`). **Proposed:** the class declaration
+   says it, as D920's `moved` would in any signature, and an instance is
+   checked against it once D10 opens instances to users.
+
+### OW14.3 · For Gilbert
+
+1. **A plain field read after its record was moved** is allowed: only the
+   affine fields are moved (§OW14.1). *Leaning: yes.* Two sites in all the
+   code there is, and refusing them buys nothing at run time.
+2. **A record's fields are evaluated as written**, not by name, so that a
+   read and a move of one builder in two fields are judged in the order the
+   reader sees. *Leaning: yes*, over refusing the two in either order,
+   which would refuse the guide's own `variants`; either way the rule
+   stops depending on what the fields are called.
+3. **Whether generic code duplicates a type parameter is inferred and not
+   written**, in the interface, the docs and `diff` (§OW14.2). *Leaning:
+   yes*, as D929 and D930.
+4. **A callback given a value the function also keeps is given a borrow.**
+   *Leaning: yes.*
+5. **Functions that split a container they take into disjoint parts**
+   (`Array.remove`, `splice`, `popLast`) are refused at an affine element
+   type until a program wants one, then written below the rule. *Leaning:
+   yes*, as D932. Those that copy elements out of a container that keeps
+   them (`keepIf`, `repeat`, `Builder.copy`) are real second owners, which
+   D924's bound refuses with no question to answer.
+
+**Next** (after Gilbert's answers): the checker's own design, where it
+lives (§OW6.3), and the first piece to build; the user's guide changes
+with each answer.
