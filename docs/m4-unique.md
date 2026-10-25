@@ -440,3 +440,28 @@ proof would be built and Q7 answers a question Gilbert asked beside them.
   once a collection allows. A's twins keep that copy, so A does not wait on
   it; the first measurement is a pointer buffer over 1 MiB, which D903
   already writes in place with an entry a write.
+
+## UQ13 · Gilbert's second answers (2026-10-25)
+
+- **D917 · A report on request, never a warning** (amends D721, which had
+  "no report on request"). A user who asks gets a report of writes in
+  place, double uses and copies in a loop; nothing reaches the compiler's
+  stdout or stderr otherwise. `m4-unique-questions.md` Q1, "The report",
+  leans on its form: versioned, byte-stable JSON keyed by source spans, with
+  Core as a secondary field, a plain-text reading of the same data, and a
+  flag on a build. The form is settled when D913's pass is built, since
+  that is the first thing to fill it.
+- **D918 · B is surveyed: Geng's types may say who owns a value.** The point
+  is the guarantee: a promise the programmer writes is checked, and
+  fragility becomes an error rather than a silent slowdown, since Geng
+  should promise correctness. Syntax comes after the design. The BEAM gains
+  nothing, and native and JavaScript gaining is worth that. The survey is
+  `m4-unique-questions.md` Q2's "If yes" list, in a document of its own.
+- **D919 · The order.** D913's steps 1–3 (the exchange in `core`, the
+  shared constants made fresh, the `_u` twins), which any design needs,
+  come first; then D918's survey; then D913's pass (steps 4–6), written as
+  the inference half of whatever the survey chooses, so that it is not
+  written twice. The survey's item 2, Q1's census on real code, is then
+  taken from a census-only prototype of the pass, as `m3-pushlast.md` took
+  its census from a patch.
+

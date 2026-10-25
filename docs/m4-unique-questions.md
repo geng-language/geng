@@ -14,7 +14,7 @@ extern.
 ## Contents
 
 - Q0 · The finding the questions rest on
-- Q1 · Should the compiler prove a builder's older handle dead?
+- Q1 · Should the compiler prove a builder's older handle dead? (and the report)
 - Q2 · Should Geng's types say who owns a value?
 - Q3 · Should reference counting replace the collector?
 - Q4 · Should Geng have a precise collector of its own?
@@ -528,6 +528,74 @@ The gates that hold it:
   A change that moves a site out of the proof then fails a gate rather than
   going unseen.
 
+### The report (D917)
+
+Gilbert, 2026-10-25: no warnings from the compiler, but an optional report
+that a user asks for is fine. It may show writes in place, double uses and
+quadratic behaviour. Nothing reaches the compiler's stdout or stderr unless
+the user asked for the report. This amends D721 (`m3-pushlast.md` §PL21.1),
+which said a user finds a quadratic by measuring, with no report on
+request. Measuring stays; the report is added beside it. Three questions
+decide its form.
+
+**Should it be data a machine reads?** Yes. There are three readers, and two
+of them are programs:
+
+- `suites.py` holds each suite to its count of proved and unproved sites
+  (Q1's gates). Today that would come from `GENG_UNIQUE_CENSUS`, an
+  environment variable for Geng's developers. A gate that reads the report a
+  user gets tests the report too.
+- An editor showing it beside the code, on request, as a language server
+  shows hints. A user who wants a CI check ("no new double uses in this
+  module") can diff it.
+- A person. They should not need the data's shape to read it.
+
+So: **one form, data, and a reading of it for a person**, the way the
+compiler's errors are already one `Report` drawn for a terminal or as
+`--report=json` (`m4-refine.md` §RF26). The data is a versioned JSON
+document. It is **byte-stable**: the same program gives the same bytes, in
+source order, with nothing from the machine in it. That is D79's rule for
+the compiler's output, and it is what makes a diff or a gate meaningful.
+
+**Should it be keyed to Core?** No, to the source, with Core as a secondary
+field. A user never sees Core, and its names are the compiler's own
+(`set$u`, `foldlHelp$s1a2b3c4d`, a copy per lambda) and change with any
+pass. Each entry's key is a source span, the region the compiler's errors
+already carry, and the chain of uses that explains it is spans too. Core
+already carries spans as far as the backends (D514's spans on inlined
+bodies, `#line`s natively), so this asks nothing new of it. The Core
+definition and pass go in a field for Geng's own developers and for
+`geng core`'s dump to correlate with.
+
+**What does an entry say?** What the compiler did and why, never a guess at
+what it costs at run time:
+
+| kind | says | example |
+|---|---|---|
+| `in-place` | this write was proved and is a store | `Render.geng:14 pushLast acc` |
+| `shared` | this write keeps D903's handle, and the use that made it shared | `acc` captured by the lambda at `Render.geng:15`; the default at `Render.geng:19` is evaluated first |
+| `double-use` | an older version is used after a newer one is made (class D), with both spans | the parser's backtracking, `Space.geng:107` and `:144` |
+| `copy-in-loop` | a write copies the whole value, inside a loop the compiler can see | a fork of `acc` in a `Parser.loop` step |
+
+`copy-in-loop` is as close as a static report can honestly get to
+"quadratic". §PL18 found that the compiler cannot tell a loop bounded by
+something small from one as long as its input. So the entry says "copies
+`acc` at each step of this loop", and the user confirms with a measurement
+(D721's scaling assertion). Each entry also names its target, since the same
+`shared` costs a handle on native and on node and nothing on the BEAM.
+
+**How it is asked for.** As a flag on a build, `geng make --report-memory
+FILE` (the name is to be settled with the syntax, Q2), so that the report
+describes the build the user made with its passes and its target, and
+nothing is printed unless the flag is given. A plain-text reading is the
+same flag with `-` for the file, or a `geng report` that reads the file
+back. Which of the two is a detail for when it is built.
+
+**With Q2's modes** the report changes role. A promise the user wrote is an
+error when it fails, so the report covers only code without promises. For
+that code, a `shared` entry can also say which promise would have caught it,
+which tells the user where writing one is worth it.
+
 ## Q2 · Should Geng's types say who owns a value?
 
 **The question, as Gilbert widened it.** Should a better type system
@@ -537,7 +605,7 @@ programmer writes, or something the compiler puts on Core for itself. Where
 does reference counting fit? Geng is unpublished, so nothing is fixed:
 "basically I'm interested in making Geng as fast as possible."
 
-**Leaning now: yes to a design survey, started once Q1's pass exists.**
+**Answered: yes (D918), a design survey, before Q1's pass is written.** Gilbert: the guarantees and making fragility an error are the point, since Geng should promise correctness; the syntax is fine-tuned once the design is chosen; the BEAM cannot use it, and making native (and JavaScript) better is worth that. The leaning as it was written:
 Q1's analysis is the inference half of OCaml's design. Written at a
 function's interface, the same states (owned, borrowed, shared, runs once)
 become a mode system. The survey would choose between OCaml's modes and

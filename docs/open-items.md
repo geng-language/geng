@@ -7608,6 +7608,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 
       *2026-10-14, D721 (`m3-pushlast.md` §PL21): steps 3 and 5 are how a
       user finds a quadratic; there is no report on request.*
+      *Amended 2026-10-25, D917 (`m4-unique.md` §UQ13): a report on request
+      is added beside measuring, never a warning; its form is
+      `m4-unique-questions.md` Q1, "The report", built with D913's pass.*
 - [x] **The `pushlast` canary is linear on every target** (`m3-scaling.md`
       §SG8.1, 2026-10-15): since D703 and D715, `canary/pushlast` grows
       linearly natively, on node and on the BEAM, and its three
@@ -9236,6 +9239,8 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       modes, multiplicities beside the refinements, or counting combined
       with them, for speed. Q2 leans to a design survey after D913's pass
       and census; asked again.
+      *D918, 2026-10-25 (§UQ13): surveyed, after D913's steps 1–3 (D919);
+      the aim is the guarantee, fragility made an error.*
 - [ ] **Boehm is conservative** (`m4-unique.md` §UQ9 D): a precise collector
       of Geng's own would remove pinning, false retention and the
       conservative scan's defects (D565, D898), and give the old generation a
