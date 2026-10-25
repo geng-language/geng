@@ -7,7 +7,9 @@ there is (`bench/own/`); §OW5 the higher-order facts, locality set aside, and
 what an affine builder removes; §OW6 the design; §OW7 the questions for
 Gilbert; §OW8 the words and marks taken with him (D920, D921); §OW9 his
 answers (D922–D926); §OW10 D923 built, as D927 (the parser's builders are
-arrays again; 208 violations are 44). Sections are added as each is measured, and stay as
+arrays again; 208 violations are 44); §OW11 D925's survey of borrowed
+elements and borrowing closures, measured, with five questions for Gilbert.
+The user's guide, written ahead of the checker, is `user/affine.md`. Sections are added as each is measured, and stay as
 written when work lands below them.
 
 Governing decisions: **D918** (this survey: Geng's types may say who owns a
@@ -773,3 +775,256 @@ hash alone, and no case's Core moves; `wire`'s reports move by at most
 **Next**: D925's survey, borrowed elements and borrowing closures (F5), which
 is what most of the 44 left need (shapes 3 and 7); then §OW8's two open
 rules.
+
+## OW11 · D925's survey: borrowed elements and borrowing closures (2026-10-25)
+
+F5 (§OW6.1) is the piece of D924's design with no shipped precedent to copy.
+This section reads its sites again, sets out what others do, proposes a rule,
+and measures that rule with the census (`bench/own/census.py --borrow`,
+`GENG_OWN_BORROW=1`). Nothing in the compiler is built.
+
+### OW11.1 · The sites, read again
+
+§OW6.1 counted 12 sites for F5. Read one by one after D927, **nine are F5**,
+all in visiterm's probe, and all are one thing: reading a row of a
+`Builder (Builder Int)` without taking it out.
+
+- `rowAt y s` answers the row at `y` (`Builder.get`), which stays in the
+  screen: `element`. Its callers `checksum` and `screenUp` only read the row,
+  to fold over it or keep its first cells as a scrolled-off line: four more
+  `element`s, two each, since the census took `rowAt` to read the screen's
+  `rows` and `extent` both.
+- `screenUp` and `printUnicode` each give `Maybe.withDefault` a row that
+  `Builder.swap` had already taken out: two more `element`s, which the census
+  misread. The row is theirs; a `when` that binds a value of a type parameter
+  moves the `Maybe` it scrutinizes, which the rule below assumes.
+- `checksum` folds over the rows with a closure that reads `t.screen`, run
+  once a row: two `closure-many`.
+
+`gren-format-lib`'s two `closure-many` (`assembleFlowImpl`'s `step` and
+`placeCommentItem`, run by `Array.foldl`) are not F5. Both capture `noRow`,
+a record holding an empty builder, and put it into what they answer, which
+consumes it at every element: shape 7, a seed, answered by a fresh `noRow`
+at each use.
+
+### OW11.2 · What others do
+
+| | a borrowed element | a closure that borrows | what is written |
+|---|---|---|---|
+| **Rust** | `get(&self, i) -> Option<&T>`: a reference with a lifetime | `Fn` closures capture by reference, checked by lifetimes | `&`, lifetimes where inference stops (structs, some signatures) |
+| **Swift** | `borrowing` parameters (SE-0377); an accessor that yields (`_read`, SE-0474's yielding accessors); returning a value that depends on an argument (`@lifetime(borrow x)`) is still a pitch behind an experimental flag, since SE-0446 left it out | closure parameters do not escape unless marked `@escaping`, and a non-escaping closure may capture a borrowed value | `borrowing`, `consuming`, `@escaping` |
+| **Hylo** | a `subscript` *yields* a part of a value to its caller for the length of an access, and there are no first-class references, which is how it does without Rust's lifetimes | a closure sees a `let` parameter as read-only, for the call | parameter conventions (`let`, `inout`, `sink`), subscripts |
+| **OxCaml** | the paper (Lorenzen et al., ICFP 2024) borrows a unique value as `aliased` and `local` for a region, after which it is unique again; the documentation says a `global` value cannot hold a `local` one, so a borrow cannot leave its region | a closure that captures a `local` value is itself `local`, and can only be passed to a parameter that promises not to keep it (`List.iter`'s `local` `f`) | modes, inferred in a module and written at its interface |
+| **Clean** | none: a unique array's element is taken out and put back (`uselect`, `replace`) | none | uniqueness attributes |
+| **Mojo** | `read` arguments, and *origins* (lifetimes) that are inferred and rarely written | the same | `read`, `mut`, `owned`, origins where inference stops |
+
+Two ideas recur. **A borrow is second-class**: it may be used, and handed on
+to something that only uses it, but not kept (Swift's non-escaping closures
+and borrowing parameters, OxCaml's `local`, Hylo's `let`). And **a part may
+be handed out for the length of a use** without a reference that outlives
+it (Hylo's subscripts, Swift's yielding accessors). What only Rust has, and
+Swift is adding, is a returned value that names how long it lives.
+
+### OW11.3 · The rule proposed
+
+A **borrow** is one of three things, all inferred:
+
+1. an affine parameter the function only looks at (D920's default);
+2. an element read out of an affine container that still holds it
+   (`Builder.get`), or a value built from one (`Just row`), or bound to one
+   (`when … is Just row`, `let row = …`);
+3. a closure that only reads the affine values it captures.
+
+**What a borrow may do.** Be read any number of times, and be handed to a
+parameter that only looks (a borrow of a borrow is a borrow). Nothing else:
+it may not be moved (handed to a `moved` parameter, written through),
+stored in a record, constructor or array, or captured by a closure that
+escapes. And **the value it borrows from may not be moved while the borrow
+is used later**: `let row = rowAt 0 s in … Builder.set 1 x s … Builder.length
+row` is refused, as a read after a move is (§OW4.1).
+
+**Closures.** A function parameter **escapes** when the function keeps it:
+stores it, answers it, captures it in a closure that escapes, or hands it to
+a parameter that escapes. Calling it is not escaping. Whether each parameter
+escapes is inferred, as the census infers whether a parameter is moved. A
+closure that only reads what it captures may be handed to a parameter that
+does not escape, and run there any number of times: its reads happen at the
+call, while what it reads is still there. `Array.foldl (\y sum -> … rowAt y
+t.screen …) 0 ys` is accepted; the same closure handed to `Task.andThen`,
+which keeps it in the task, is not.
+
+**Borrowed results.** A function may answer a borrow of one of its
+parameters, as `rowAt` answers a borrow of `s.rows`; its call is then a
+borrow of the argument. This is Swift's `@lifetime(borrow s)` and a Hylo
+subscript, inferred. Without it, every function that hands out an element
+(`Array.get`, `Array.first`, `Array.findFirst`, `Builder.get`) would be
+refused at an affine element type, and `rowAt` would have to be written to
+take a callback.
+
+**Written below the rule.** `core`'s `Builder.update`, `swap` and
+`moveWithin` take an element out while the builder still holds it and put
+something in its place before anyone can look, which is what they exist for
+(D913). They are checked as primitives are: by their own tests, not by the
+rule, and each takes its builder once and answers what it took out as its
+own.
+
+**A copying read.** `Builder.toArray` takes its builder: under D922 the
+array it answers is the builder's buffer, frozen, with no copy. A borrowed
+row cannot be given to it, and both of visiterm's remaining sites need the
+same thing, a read that copies. `core` would gain a function that only looks
+and answers a fresh array (and one that answers a fresh builder, which
+§OW6.3's error hint already names as `Builder.copy`).
+
+### OW11.4 · The census under the rule
+
+`census.patch` gains the rule behind `GENG_OWN_BORROW=1`: an escape summary
+for every parameter, inferred to a fixed point from "none escapes" (every
+primitive is taken to keep a function it is given); a lambda handed to a
+parameter that does not escape, which only reads its captures, reads them at
+the call; a borrow is tracked to the places it borrows, its uses are reads of
+them, and a use that moves, stores or answers it is `borrow-escapes`; a
+function answering a borrow of a parameter is summarized (an `R` line) and
+its call is a borrow of the argument; a type variable counts as possibly
+affine wherever a borrow is inferred, so that generic readers are summarized,
+and a `when` that binds a value of a type parameter moves what it scrutinizes;
+and `update`, `swap` and `moveWithin` are taken as written below the rule.
+Without the variable the census is as it was, and `known/expected.tsv` holds
+it so.
+
+**Held to known answers.** `known/` gains seven shapes, each with its answer
+both ways: a row only read (`element`, then proved), a row stored in a record
+(the record is then a borrowed result), `rowAt` (an `R` line) and a caller
+that only measures its row (proved), a caller that hands it to `toArray`
+(`borrow-escapes`), a row read after its screen was written (`read-after`),
+and a reading closure kept by a function that stores it (`read-after` both
+ways, since a closure that escapes captures and does not borrow).
+`readInFold` is proved under the rule and `rowOut`, which writes the row it
+read, is `borrow-escapes`. `census.py known --borrow` holds the rule to
+`known/expected-borrow.tsv`.
+
+**What it found, outside the test suites**, against §OW10's 44:
+
+| tree | §OW10 | the rule | what moved |
+|---|---:|---:|---|
+| visiterm's probe | 23 | 17 | the 7 `element`s go; one of `checksum`'s 2 `closure-many` goes, and the other stays only because its closure hands a borrowed row to `toArray`; that, and `screenUp`'s, are 2 `borrow-escapes` |
+| `core` | 4 | 5 | its 4 seeds stay; `Array.mergeRuns` is new |
+| `gren-format-lib` | 17 | 17 | none of its shapes is F5 |
+| `test` | 0 | 2 | `Queue.front` and `dequeue`: the census's limit, below |
+
+**With a copying read**, measured on a copy of the probe in which `checksum`
+and `screenUp` read the row element by element into an array (what such a
+function would do), both `borrow-escapes` and the last `closure-many` go:
+**every F5 site is accepted**, and the probe has 14 left, none of them F5:
+8 `twice` (shapes 5 and 6, a record passed on after a field was moved and a
+strict `let`), 3 `holeRow` seeds (shape 7) and `main`'s 3 `closure-many`,
+which are `Task.andThen` running its callback once (F4). Builder writes
+proved in the probe go from 15 to 16 of 22; the six still shared are
+`copyRows`' four, `screenUp`'s `swap` and `written`'s `update`, each on a
+binder whose violation is a shape-5 or shape-7 one or follows from one in a
+callee (`screenUp`'s `s0` is handed to `copyRows`).
+
+**`Array.mergeRuns` is a finding.** `core`'s merge sort reads an element out
+of `src` and writes it into `dst` while `src` still holds it. For an
+affine element type that is two owners, so sorting an array of builders
+would duplicate them; the plain census never saw it, because inside generic
+code the element is a type variable. It is §OW8's second open rule (F2: how
+a type parameter says generic code may not duplicate it) seen from the
+other side: under the rule, generic code that keeps a borrowed value of a
+type parameter is generic code that duplicates it, and `Array.sortWith` is
+one. The checker would mark that parameter duplicating, and refuse
+`sortWith` at an affine type, rather than report it in `core`.
+
+**How often a function's parameter escapes**, every function-typed
+parameter of every definition the census sees, each once:
+
+| | stays | escapes |
+|---|---:|---:|
+| `core` | 121 | 68 |
+| everything else | 163 | 154 |
+| all | 284 | 222 |
+
+`core`'s escapes are mostly real: a `Decoder`, a `Parser`, a `Task`, a
+`Random.Generator` and `composeL` all keep the function they are given in
+what they build (`Json.Decode` 10, `String.Parser.Advanced` 15, `Task` 9,
+`Bytes.Decode` 6, `Random` 5). About a dozen are the census being careful:
+`String.foldl`, `map`, `keepIf` and `all` hand their function to a primitive,
+as do `Array.initialize` and `Transient.generate`, and `Dict.merge` and
+`partition` capture theirs in a local helper. A checker would read a
+primitive's callbacks from its declaration, as the refinements read a
+primitive's preconditions.
+
+**How often a function answers a borrow**: 15 in `core` and 8 elsewhere.
+All but `rowAt` are generic readers of an element, borrowed only when the
+element type is affine: `Array.get`, `getAt`, `first`, `last`,
+`findFirst`, `findLast` and their helpers, `Builder.get` and
+`Transient.get` in `core`; `core-wire`'s `indexAt`, `url`'s `getFirstMatch`,
+`test`'s `arrayClassicGet` and `gren-format-lib`'s four `findIndexed…`
+outside it. `Array.popFirst`, `popLast` and `Result.sequence` (with its
+helper) are counted too, and are moves, not borrows: each answers what it
+read together with the rest of the array it consumed.
+
+**What the census cannot tell, and a checker must:**
+
+- a move from a borrow: `popFirst` reads `first` out of the array and answers
+  it with the array's rest, consuming the array, so `first` is its own;
+- a part of a parameter taken apart by its pattern: `Queue.front (Queue q)`
+  answers an element of `q`, which is the parameter's, and the census sees
+  `q` as a local of its own and calls it `borrow-escapes`;
+- a primitive's callback: every primitive is taken to keep the function it
+  is given.
+
+### OW11.5 · What it means for the design
+
+- **F5 needs no new kind of value and no lifetimes.** Second-class borrows,
+  escape summaries and borrowed results, all inferred, accept every F5 site
+  there is once `core` has a copying read, and refuse the shapes they should
+  (a borrowed row written, stored past its screen's write, or kept by a
+  closure that escapes).
+- **Borrowed results are what keep generic code working.** Without them
+  every element reader is refused at an affine type; with them, inferred,
+  nothing in any signature changes. Swift is adding the same thing, written
+  (`@lifetime`); Geng can infer it because a function's body is always
+  there, as Hylo argues for its subscripts.
+- **F2 and F5 meet.** A generic function that keeps a borrowed value of a
+  type parameter duplicates it. The borrow rule finds those for F2's bound
+  without a separate analysis: one in `core`, its merge sort.
+- **The API gap is one function, maybe two.** A copying read of a builder
+  into an array, and a copy of a builder.
+
+### OW11.6 · For Gilbert
+
+1. **The borrow rule as §OW11.3 sets it out**: borrows are second-class,
+   inferred, and may be read and handed to what only looks; closures that only
+   read may go to a parameter that does not escape; functions may answer a
+   borrow of a parameter. *Leaning: yes.* It accepts every F5 site with
+   one `core` function added, and needs no syntax.
+2. **Whether an exposed function's escaping parameters are written.**
+   D805 and D920 write a contract in the exposed signature. Escaping is
+   different in two ways: 222 of the 506 parameters escape, mostly in
+   `Task`-, `Decoder`- and `Parser`-shaped APIs that never see a builder, so
+   a word (Swift's `@escaping`) would be written about 220 times across the
+   code there is to tell callers something only a closure capturing a
+   builder cares about; and it is read off the body exactly, never guessed.
+   *Leaning: inferred and not written; recorded in the package's interface,
+   printed by `geng docs`, and compared by `geng package diff`, where a
+   parameter that starts to escape is MAJOR and one that stops is MINOR.*
+3. **Whether a borrowed result is written.** *Leaning: the same as 2.* The
+   functions that answer one are element readers, whose borrow only exists
+   at an affine element type, and writing it on `Array.get` would explain to
+   every reader a case almost none of them meet. The documentation prints
+   it, and `diff` holds it.
+4. **The copying read.** `Builder.toArray` stays the consuming freeze that
+   costs nothing. The copy needs a name: `Builder.copyToArray`, or
+   `Builder.slice` with `Array.slice`'s arguments (which visiterm's
+   scrolled-off line wants anyway, the row's first `extent` cells), and
+   `Builder.copy` for a builder. *Leaning: `Builder.slice` and
+   `Builder.copy`.*
+5. **`Array.sortWith` at an affine element type** is refused under F2's bound
+   (its merge sort keeps an element in two places), rather than `core` being
+   given a sort that moves. *Leaning: refused, until a program wants to sort
+   builders.*
+
+**Next** (after Gilbert's answers): §OW8's two open rules, now with the
+second partly answered (a generic function duplicates a type parameter when
+it keeps a value of it twice, a borrowed one included); then the checker's
+own design, where it lives (§OW6.3), and the first piece to build.

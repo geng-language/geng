@@ -51,7 +51,8 @@ viaWhen m acc =
             Builder.pushLast 0 acc
 
 
-{-| element: a row read out of a screen that still holds it. -}
+{-| element: a row read out of a screen that still holds it; with the rule,
+borrow-escapes: the borrowed row is written. -}
 rowOut : Builder (Builder Int) -> Builder (Builder Int)
 rowOut screen =
     when Builder.get 0 screen is
@@ -74,7 +75,8 @@ fields s =
     { s | rows = Builder.pushLast s.n s.rows, extent = Builder.pushLast 2 s.extent }
 
 
-{-| closure-many: a closure that only reads the builder, run once an element. -}
+{-| closure-many: a closure that only reads the builder, run once an element;
+with the rule, proved: `foldl`'s function does not escape. -}
 readInFold : Builder Int -> Array Int -> Int
 readInFold b xs =
     Array.foldl (\x n -> n + x + Builder.length b) 0 xs
@@ -120,6 +122,89 @@ oneBuilder b =
     Builder.length (keepOne b).x
 
 
+-- UNDER THE BORROW RULE (GENG_OWN_BORROW=1, m4-own.md §OW11). Each comment
+-- gives the answer without the rule, then with it (expected-borrow.tsv).
+
+
+{-| element; with the rule, proved: the row is only read while the screen
+holds it. -}
+rowRead : Builder (Builder Int) -> Int
+rowRead screen =
+    when Builder.get 0 screen is
+        Just row ->
+            Builder.length row
+
+        Nothing ->
+            0
+
+
+{-| element; with the rule, rowStored answers a borrow of `screen` (an R line):
+the record holds the row, so its caller may only read the record while the
+screen is not written. -}
+rowStored : Builder (Builder Int) -> { r : Builder Int, n : Int }
+rowStored screen =
+    when Builder.get 0 screen is
+        Just row ->
+            { r = row, n = Builder.length screen }
+
+        Nothing ->
+            { r = Builder.empty 0, n = 0 }
+
+
+{-| element; with the rule, proved, and rowAt answers a borrow of its second
+argument (an R line). -}
+rowAt : Int -> Builder (Builder Int) -> Builder Int
+rowAt i screen =
+    when Builder.get i screen is
+        Just r ->
+            r
+
+        Nothing ->
+            Builder.empty 0
+
+
+{-| element (rowAt's result is read out of the screen); with the rule,
+proved: the borrowed row is only measured. -}
+viaRowAt : Builder (Builder Int) -> Int
+viaRowAt screen =
+    Builder.length (rowAt 0 screen)
+
+
+{-| element; with the rule, borrow-escapes: toArray takes the builder it is
+given. -}
+rowToArray : Builder (Builder Int) -> Array Int
+rowToArray screen =
+    Builder.toArray (rowAt 0 screen)
+
+
+{-| element; with the rule, read-after: the row is read after the screen it
+borrows from was written. -}
+rowAfterWrite : Builder (Builder Int) -> Int
+rowAfterWrite screen =
+    when Builder.get 0 screen is
+        Just row ->
+            let
+                s2 =
+                    Builder.set 1 (Builder.empty 0) screen
+            in
+            Builder.length s2 + Builder.length row
+
+        Nothing ->
+            0
+
+
+keepFn : (Int -> Int) -> { f : Int -> Int }
+keepFn f =
+    { f = f }
+
+
+{-| read-after both ways: the closure that reads the builder is kept, so the
+builder is captured, not borrowed, and read after. -}
+escapingClosure : Builder Int -> Int
+escapingClosure b =
+    (keepFn (\x -> x + Builder.length b)).f 1 + Builder.length b
+
+
 main : Task Never {}
 main =
     let
@@ -146,5 +231,11 @@ main =
                 + Builder.length (callsHelper (Builder.empty 0))
                 + pairBuilder (Builder.empty 0)
                 + oneBuilder (Builder.empty 0)
+                + rowRead (Builder.fromArray [ Builder.fromArray [ 1 ] ])
+                + (rowStored (Builder.fromArray [ Builder.fromArray [ 1 ] ])).n
+                + viaRowAt (Builder.fromArray [ Builder.fromArray [ 1 ] ])
+                + Array.length (rowToArray (Builder.fromArray [ Builder.fromArray [ 1 ] ]))
+                + rowAfterWrite (Builder.fromArray [ Builder.fromArray [ 1 ] ])
+                + escapingClosure (Builder.empty 0)
     in
     Console.write (String.fromInt sum ++ "\n")

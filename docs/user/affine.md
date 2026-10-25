@@ -1,0 +1,331 @@
+# Affine types
+
+*Draft, 2026-10-25, written before the feature is built, so that the design
+can be read the way a user would meet it, and brought up to date as it is
+built, as [refinements.md](refinements.md) was. For people writing Geng.
+Nothing on this page is checked yet: `geng make` builds every program below
+today, with a builder that stays correct however it is shared and is fast
+only when it is not. What is decided is marked with its decision; what is
+proposed and waiting for a decision says so. The errors are drafts.*
+
+A value of an **affine** type can be used once. Geng's affine types are the
+ones it writes in place: `Array.Builder`, and any type that holds one. A
+program that writes a builder writes it in place on every path, or it does
+not compile:
+
+```gren
+squares : Int -> Array Int
+squares n =
+    Array.foldl (\i acc -> Builder.pushLast (i * i) acc) (Builder.empty n) (Array.range 0 (n - 1))
+        |> Builder.toArray
+```
+
+Each `pushLast` is given the builder the one before answered, and nothing
+else holds it, so each writes into the same buffer. That is how builders are
+meant to be used, and how almost all code uses them already. What changes is
+the code that does not: today it still gives the right answer and quietly
+copies; with affine types it is refused, with where and why.
+
+The short version:
+
+1. `Array.Builder` is affine, and so is a record, custom type or container
+   that holds one (D921, D922). A custom type that holds one says so with
+   `@affine`; a record is affine when a field is.
+2. A value of an affine type is **used once**: written through, stored,
+   answered, or handed to a function that takes it, at most once on each
+   path through the code. Before that it may be **looked at** (its length,
+   an element) as often as you like.
+3. A function's affine parameter only looks, unless it is marked `moved`
+   (D920). The compiler holds the body to what the signature says.
+4. Everything else is shared freely, as it always was: `Array`, `Dict`,
+   `String`, records of them (D922). Geng still writes those in place when it
+   can prove no one else holds them, but that is a speed, never a rule.
+5. Generic code that keeps a value twice cannot be given an affine one
+   (D924; how a type parameter says so is open).
+6. Reading a builder inside a closure that a fold runs, and reading an
+   element without taking it out, are **borrowing**: proposed, and waiting
+   for a decision (D925, [`m4-own.md` §OW11]).
+7. A refused program gets an `OWNERSHIP` error naming where the value was
+   used up and where it was used again, and what to write instead.
+
+## Why
+
+A builder is a mutable buffer behind a pure interface. Two builders made
+from one cannot both write the same buffer, so today an older builder keeps
+a record of what each write replaced, and a write to a builder that has
+already been written through copies it ([`m4-visiterm.md` D903]). Every
+program is correct. But the speed depends on a property no one wrote down,
+and a refactor that keeps an old builder around makes a hot loop copy on
+every step without a word.
+
+Geng's aim is to promise correctness and make fragility an error, and the
+promise belongs where the mutation is. Measured on the code Geng builds
+([`m4-own.md` §OW4, §OW10]):
+
+- **Most code already uses builders once.** Of 157 writes to a builder
+  outside the test suites, 146 are proved used once with no annotation.
+  The rest are a handful of shapes, each with a local rewrite (below).
+- **The bookkeeping is the cost.** Writing every builder in place with no
+  record, which is what an affine builder allows, makes visiterm's screen
+  1.1 to 2.1 times faster, and `Builder.set` costs 3.8 to 3.9 ns instead of
+  4.8 to 5.1 ([`m4-unique.md` §UQ3], [`m4-visiterm.md` §VA10]).
+- **The parser was the one big exception**, holding a builder in state that
+  backtracking shares. It now keeps arrays instead (D927).
+
+## Writing affine code
+
+**A fold, a loop, a pipeline.** Hand each step the builder the step before
+answered, and use it nowhere else:
+
+```gren
+render : Array Line -> Builder Line -> Builder Line
+render lines out =
+    Array.foldl Builder.pushLast out lines
+```
+
+**Look first, then write.** Reads of a builder are not uses, as long as they
+happen before it is written:
+
+```gren
+appendIfRoom : Line -> Builder Line -> Builder Line
+appendIfRoom line out =
+    if Builder.length out < 80 then
+        Builder.pushLast line out
+
+    else
+        out
+```
+
+**Each branch uses it once.** A `when` or an `if` may use a builder in every
+branch, once each:
+
+```gren
+step : Maybe Int -> Builder Int -> Builder Int
+step m acc =
+    when m is
+        Just x ->
+            Builder.pushLast x acc
+
+        Nothing ->
+            Builder.pushLast 0 acc
+```
+
+The same step written as `m |> Maybe.map (\x -> Builder.pushLast x acc) |>
+Maybe.withDefault (Builder.pushLast 0 acc)` is refused: `withDefault`'s
+argument is computed before it is called, so both pushes happen, from the
+same builder (the error is below).
+
+**A function that takes the builder says `moved`** (D920). An affine
+parameter is looked at by default; one the function writes, stores or
+answers is marked, so its caller knows it cannot use the builder after the
+call:
+
+```gren
+addLines : Array Line -> (moved b : Builder Line) -> Builder Line
+addLines lines b =
+    Array.foldl Builder.pushLast b lines
+
+
+lineCount : Report -> Int
+lineCount report =
+    Builder.length report.lines
+```
+
+`moved` goes in the place a refinement's name goes, and a refinement may
+still talk about the parameter after it is moved, since refinements are
+checked and erased:
+
+```gren
+setLine : (i : Int where 0 <= i && i < Builder.length b) -> Line -> (moved b : Builder Line) -> (r : Builder Line where Builder.length r == Builder.length b)
+```
+
+`moved` on a type that is not affine is an error: sharing an `Array` changes
+nothing for the caller, so the mark would say nothing. There is no word for
+"only looks", and nothing is written at the call: the error says where a
+value was moved, the first time it matters. Note that this is the other way
+round from Rust, where an unmarked argument is moved and a borrow is `&`.
+
+**A type that holds a builder.** A record holding one is affine with no
+declaration, field by field: one affine field may be written and another
+read, and the plain fields read freely.
+
+```gren
+type alias Screen =
+    { rows : Builder (Builder Int)
+    , extent : Builder Int
+    , base : Int
+    }
+
+
+setExtent : Int -> Int -> (moved s : Screen) -> Screen
+setExtent y n s =
+    { s | extent = Builder.set (s.base + y) n s.extent }
+```
+
+A custom type that holds one is declared so, as `@prim` and `@extern` are
+declared (D921):
+
+```gren
+@affine
+type Document
+    = Document { title : String, body : Builder Line }
+```
+
+**A builder of builders.** Take a row out to write it with `Builder.update`,
+which hands the row to your function and puts back what it answers; do not
+`get` a row and `set` it:
+
+```gren
+blankCell : Int -> Int -> Screen -> Screen
+blankCell y x s =
+    { s | rows = Builder.update y (Builder.set x 0) s.rows }
+```
+
+`Builder.swap` takes an element out and puts another in its place, and
+answers both, for when the element must travel further than a function.
+
+## What is refused, and what to write instead
+
+Each of these is a shape the census found in real code
+([`m4-own.md` §OW4.2]):
+
+| refused | why | instead |
+|---|---|---|
+| `{ a = Builder.pushLast 1 b, c = Builder.pushLast 2 b }` | two builders written from one | build one, then the other; or copy first (`Builder.copy`, proposed in D925) |
+| `Maybe.withDefault (Builder.pushLast 0 acc)` beside `Maybe.map (\x -> … acc)` | the default is computed whichever is used | a `when` with one use in each branch |
+| a parser whose payload holds a builder | backtracking keeps the state it may go back to | keep an `Array` in the payload (D927) |
+| `let line = eraseLine t in if … then line else use t` | the `let` runs whichever branch is taken | move the `let` into the branch that uses it |
+| `putBack x (update p f t.screen.rows) t` | `t` is passed on with its `rows` taken out | put the field back with a record update first |
+| `holeRow = Builder.empty 0` used from many places | a top-level builder is shared by every use | make it at each use: `holeRow {}` |
+| `pair b` where `pair v = { x = v, y = v }` | generic code keeps the value twice | a function that keeps it once |
+
+## Borrowing (proposed, D925)
+
+*This section is a proposal from [`m4-own.md` §OW11], measured but not yet
+decided.*
+
+Two things the rules above refuse, real code does: reading a builder inside
+a closure that a fold runs many times, and reading an element of a builder
+of builders without taking it out. Both only look. Under the proposal they
+are **borrows**, and allowed:
+
+```gren
+checksum : Screen -> Int
+checksum s =
+    Array.foldl (\y sum -> sum * 31 + Builder.length (rowAt y s)) 0 (Array.range 0 23)
+
+
+rowAt : Int -> Screen -> Builder Int
+rowAt y s =
+    when Builder.get (phys s y) s.rows is
+        Just r ->
+            r
+
+        Nothing ->
+            blankRow {}
+```
+
+A borrow may be read, and handed to a function that only looks at it, as
+often as you like. It may not be written, stored or answered beyond the
+function it came from, and the builder it came from may not be written while
+the borrow is still used. `rowAt` answers a borrow of `s`, so its caller
+holds the same promise. The closure in `checksum` only reads `s`, and
+`Array.foldl` runs it and does not keep it, so it may run once a row. The
+same closure handed to `Task.andThen`, which keeps it in the task, is
+refused.
+
+Nothing on this is written: whether a function keeps the function you give
+it, and whether it answers a borrow, are read off its body, printed by
+`geng docs`, and compared between versions by `geng package diff`. A borrowed
+row cannot be given to `Builder.toArray`, which takes the builder and
+answers its buffer; a copying read (`Builder.slice`, proposed) answers a
+fresh array instead.
+
+## Errors
+
+*Drafts ([`m4-own.md` §OW6.3, §OW8]), in the form the refinement errors
+take.*
+
+```
+-- OWNERSHIP ------------------------------------------------ src/Render.geng
+
+`acc` is a Builder, which is written in place, so it can be used once. Here
+it is used twice:
+
+14|         |> Maybe.map (\x -> Builder.pushLast x acc)
+                                                    ^^^
+15|         |> Maybe.withDefault (Builder.pushLast 0 acc)
+                                                      ^^^
+The first is captured by this function, and the second is computed before
+`Maybe.withDefault` is called, whichever is used.
+
+Hint: a `when` on the Maybe uses `acc` once in each branch.
+```
+
+```
+-- OWNERSHIP ------------------------------------------------ src/Report.geng
+
+`report` was moved here:
+
+46|             render [] report
+                          ^^^^^^
+and is used again here:
+
+48|     { written | title = report.title ++ "!" }
+                            ^^^^^^^^^^^^
+Use `written.title`, which is the same text.
+```
+
+## In a package
+
+How a function treats its affine parameters is part of its type, so
+changing it is a semver change, worked out by `geng package diff`, `bump`
+and `validate` as a refinement's is ([`m4-own.md` §OW6.3]):
+
+| change | magnitude |
+|---|---|
+| a parameter that only looked is now `moved` | MAJOR |
+| a `moved` parameter now only looks | MINOR |
+| a type parameter generic code may now duplicate | MAJOR |
+| a callback that ran at most once may now run more | MAJOR |
+
+A type that becomes affine, because a field became a builder, makes every
+function taking it look by default, and each body that moves it refuses to
+compile until its signature says `moved`.
+
+## On each target
+
+Natively and on JavaScript, an affine builder is a buffer written in place
+with no record of what each write replaced and no copy. On the BEAM a
+builder stays the persistent tree it is today, which is correct whatever the
+checker says, so the checker gains nothing there and costs nothing. The
+rules are the language's, not a target's: a program refused natively is
+refused on the BEAM too.
+
+## Where it stands
+
+| piece | what | state |
+|---|---|---|
+| the survey | what ownership in the types would buy, measured over the code Geng builds | done ([`m4-own.md` §OW1–§OW7]) |
+| the words | `moved` (D920), `@affine` (D921) | decided, not built |
+| the framing | affine builders, everything else shared (D922); an ownership kind (D924) | decided |
+| the parser | no builder where backtracking shares state (D923, D927) | built |
+| borrowing | borrowed elements and closures, escape and borrowed results inferred | surveyed and measured, waiting for a decision (D925, [`m4-own.md` §OW11]) |
+| open rules | a plain field read after its record was moved; how a type parameter says it is not duplicated | open ([`m4-own.md` §OW8]) |
+| `once` callbacks | a callback a function runs at most once may capture a builder (`Task.andThen`) | part of D924, not designed in detail |
+| the checker | the rules over Core, the errors, the semver comparison | not built |
+
+The census that measures the rules today is a report over the code Geng
+builds, not a check: `bench/own/census.py` in the repository.
+
+[`m4-own.md`]: ../m4-own.md
+[`m4-own.md` §OW1–§OW7]: ../m4-own.md#ow1--what-is-asked
+[`m4-own.md` §OW4, §OW10]: ../m4-own.md#ow4--the-census-an-affine-rule-over-the-code-there-is-2026-10-25
+[`m4-own.md` §OW4.2]: ../m4-own.md#ow42--what-it-found
+[`m4-own.md` §OW6.3]: ../m4-own.md#ow63--the-proposal-affine-in-place-types-persistent-everything-else
+[`m4-own.md` §OW6.3, §OW8]: ../m4-own.md#ow8--the-words-and-the-marks-with-gilbert-2026-10-25
+[`m4-own.md` §OW8]: ../m4-own.md#ow8--the-words-and-the-marks-with-gilbert-2026-10-25
+[`m4-own.md` §OW11]: ../m4-own.md#ow11--d925s-survey-borrowed-elements-and-borrowing-closures-2026-10-25
+[`m4-unique.md` §UQ3]: ../m4-unique.md
+[`m4-visiterm.md` D903]: ../m4-visiterm.md
+[`m4-visiterm.md` §VA10]: ../m4-visiterm.md

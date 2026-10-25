@@ -25,6 +25,12 @@ builder (`W`) by whether the handle's binder had one.
 `census.patch` is `Core.Pass.OwnCensus` against the fork at 4afee030: a
 report, not a pass, run on Core as lowered, before any pass, which leaves the
 Core as it was.
+
+`--borrow` (GENG_OWN_BORROW=1) adds D925's borrow rule (m4-own.md §OW11):
+escape summaries for function parameters, borrowing closures, borrowed
+elements and borrowed results. `known --borrow` holds it to
+`known/expected-borrow.tsv`; `build --borrow` and `report --borrow` use
+`census-borrow/`, beside the plain census's `census/`.
 """
 
 import argparse
@@ -68,14 +74,16 @@ def native_env(geng: str, out: Path) -> dict:
     }
 
 
-def known(geng: str) -> None:
+def known(geng: str, borrow: bool = False) -> None:
     CENSUS.mkdir(exist_ok=True)
-    out = CENSUS / "known.tsv"
+    out = CENSUS / ("known-borrow.tsv" if borrow else "known.tsv")
     out.unlink(missing_ok=True)
     c = REPO / "vendor" / "gren-lang" / "compiler"
-    subprocess.run(["node", str(c / "app"), "make", "Main", f"--output={CENSUS / 'known-program'}"], cwd=HERE / "known", env=native_env(geng, out), check=True)
+    env = {**native_env(geng, out), **({"GENG_OWN_BORROW": "1"} if borrow else {})}
+    subprocess.run(["node", str(c / "app"), "make", "Main", f"--output={CENSUS / 'known-program'}"], cwd=HERE / "known", env=env, check=True)
     got = sorted("\t".join([p[2], p[3], p[5]]) for p in (l.split("\t") for l in out.read_text().splitlines()) if p[0] == "V" and p[1] == "app:Main")
-    want = (HERE / "known" / "expected.tsv").read_text().splitlines()
+    got = sorted(got + ["\t".join(["R", p[2], p[3]]) for p in (l.split("\t") for l in out.read_text().splitlines()) if p[0] == "R" and p[1] == "app:Main"])
+    want = (HERE / "known" / ("expected-borrow.tsv" if borrow else "expected.tsv")).read_text().splitlines()
     if got == want:
         print(f"known: {len(got)} lines, as expected")
     else:
@@ -175,15 +183,22 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     k = sub.add_parser("known")
     k.add_argument("geng")
+    k.add_argument("--borrow", action="store_true", help="D925's borrow rule (GENG_OWN_BORROW=1), against known/expected-borrow.tsv")
     b = sub.add_parser("build")
     b.add_argument("geng")
+    b.add_argument("--borrow", action="store_true", help="D925's borrow rule, into census-borrow/")
     b.add_argument("--only", default="")
     r = sub.add_parser("report")
     r.add_argument("-v", action="store_true")
     r.add_argument("--kind")
+    r.add_argument("--borrow", action="store_true", help="read census-borrow/")
     a = ap.parse_args()
+    if a.cmd in ("build", "report") and a.borrow:
+        global CENSUS
+        CENSUS = HERE / "census-borrow"
+        os.environ["GENG_OWN_BORROW"] = "1"
     if a.cmd == "known":
-        known(a.geng)
+        known(a.geng, a.borrow)
     elif a.cmd == "build":
         build(a.geng, set(filter(None, a.only.split(","))))
     else:

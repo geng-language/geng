@@ -9266,6 +9266,13 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       by D703), not `many`, which drops an expected set from the errors;
       the census's 208 violations outside the tests are 44, and 146 of 157
       builder writes are proved. Next: D925's survey.*
+      *D925 surveyed the same day (§OW11), and waits on Gilbert's five
+      answers: second-class borrows, escape summaries and borrowed results,
+      all inferred, measured with `census.py --borrow`, accept every F5 site
+      once `core` has a copying read of a builder; 222 of 506 function
+      parameters escape; `Array.mergeRuns` keeps an element twice, F2 seen
+      from the borrow side. The user's guide is drafted ahead of the
+      checker, `docs/user/affine.md`.*
 - [ ] **Other values written in place, for a user, later** (`m4-own.md`
       §OW6.6): today `Array.Builder` is the only one a program outside `core`
       can name (`Array.Transient` is its alias, `Bytes.Transient` is
