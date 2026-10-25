@@ -5,7 +5,7 @@ asked; §OW2 the design question the survey turns on; §OW3 the plan of
 measurements; §OW4 is the first, a census of an affine rule over the code
 there is (`bench/own/`); §OW5 the higher-order facts, locality set aside, and
 what an affine builder removes; §OW6 the design; §OW7 the questions for
-Gilbert. Sections are added as each is measured, and stay as
+Gilbert; §OW8 the words and marks taken with him (D920, D921). Sections are added as each is measured, and stay as
 written when work lands below them.
 
 Governing decisions: **D918** (this survey: Geng's types may say who owns a
@@ -550,4 +550,107 @@ in C behind a pure extern, which is sound exactly when its type is affine.
 5. **D913 under H.** The builder pass and its twins are not needed (§OW6.5);
    the analysis moves to the persistent types as a speed. *Leaning: hold
    D913's remaining steps until 1 is answered.*
+
+## OW8 · The words and the marks, with Gilbert (2026-10-25)
+
+A conversation after §OW7, recorded as Gilbert took it. §OW7's questions are
+not answered by it; what follows holds if H (§OW6.3) is taken.
+
+**D920 · `moved` marks a parameter whose value the function takes; nothing
+marks the default.**
+
+- **The words that were turned down, and why.** Swift's `consuming` and
+  `borrowing` read as mutation, though neither says the value changes: they
+  say who may use a name after the call. `read` for the default
+  distinguishes nothing in a language where every function only reads.
+  `once` is imprecise: most parameters of every type are used once. What
+  the mark states is narrower: the function takes the value (it ends up in
+  the result, or is used up), so the caller cannot use it after the call.
+  `taken` says that; Gilbert chose `moved`, which Rust's "use of moved
+  value" has made familiar, and which the errors use in the same sense.
+- **Rust's default is the other way round**: an unmarked Rust argument is
+  moved and a borrow is `&`. Here an unmarked affine parameter is only
+  looked at. The errors correct the expectation the first time it matters.
+- **The mark is only for affine types.** On an `Array` it would state
+  nothing, since sharing one changes nothing for the caller; written there
+  it is an error. On an affine parameter it is how the signature says
+  whether the function takes it: unmarked means it only looks, and the
+  checker holds the body to that, at the definition, not at a caller.
+- **No word for the default.** An unmarked affine parameter is one of two
+  states, checked, so it is as precise as a marked one. When a type becomes
+  affine later (a record gains a builder), every function taking it
+  defaults to "only looks", and each body that moves it fails to compile
+  until its signature says `moved`; a required word would catch nothing
+  more.
+- **Nothing at call sites.** `render input (move report)` would show where a
+  value is lost, at the cost of every step of a pipeline that moves its
+  value. Left unmarked, the error says where the move was; revisit once
+  there is code to read.
+
+```
+addLines : Array Line -> (moved b : Builder Line) -> Builder Line
+addLines lines b =
+    Array.foldl (\line acc -> Builder.pushLast line acc) b lines
+
+
+lineCount : Report -> Int
+lineCount report =
+    Builder.length report.lines
+
+
+setLine : (i : Int where 0 <= i && i < Builder.length b) -> Line -> (moved b : Builder Line) -> (r : Builder Line where Builder.length r == Builder.length b)
+setLine i line b =
+    Builder.set i line b
+```
+
+The mark sits in a refinement's binder position. `setLine`'s predicates
+name `b` after it is moved, which a checker must allow: refinements are
+checked and erased, Idris 2's multiplicity 0.
+
+**D921 · A type written in place is declared `@affine`; a custom type that
+holds one says so too; a record follows from its fields.**
+
+```
+@affine
+type Transient a
+```
+
+An attribute, since it is a property of a declaration, as `@prim`, `@extern`
+and `@inline` are. Who may write it: `core`, on a type its primitives write
+in place (`Array.Transient`, `Bytes.Transient`); an `@extern` type whose host
+code writes in place (Q7's buffer); a user's use-once protocol type is a
+later question, the same mark for a different feature. A custom type that
+holds an affine one must be declared `@affine` itself, as Swift requires
+`~Copyable` of a struct with such a field (Rust infers it); a record type is
+structural and can appear in a signature with no declaration, so it is
+affine when a field is, and the documentation shows it.
+
+**Left open, for the design:**
+
+- Whether a field that is not affine (`report.title`) may be read after its
+  record was moved. Rust refuses it after a whole-value move; the census's
+  field paths would allow it.
+- How a type parameter says that generic code may not duplicate it (F2): the
+  same question one level up, for `pair v = { x = v, y = v }`.
+- The errors' wording, drafted in this conversation:
+
+```
+-- OWNERSHIP ------------------------------------------------ src/Report.geng
+
+`report` was moved here:
+
+46|             render [] report
+                          ^^^^^^
+and is used again here:
+
+48|     { written | title = report.title ++ "!" }
+                            ^^^^^^^^^^^^
+Use `written.title`, which is the same text.
+```
+
+**Next** (for the next session): Gilbert answers §OW7. On its leanings, the
+order would be the parser's comments out of its payload and its loops on
+`many` (§OW7 2, worth doing under P as well), then a survey of borrowed
+elements and borrowing closures (F5, §OW7 4), then the two open rules
+above; D913's remaining steps stay held (§OW7 5).
 
