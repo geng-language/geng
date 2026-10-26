@@ -1,0 +1,215 @@
+diff --git a/packages/c-backend/runtime/geng.c b/packages/c-backend/runtime/geng.c
+index 5c2de5de..7b47feb4 100644
+--- a/packages/c-backend/runtime/geng.c
++++ b/packages/c-backend/runtime/geng.c
+@@ -343,6 +343,9 @@ static struct {
+      * what still points at a pinned object; and old objects to scan whole,
+      * allocated old since the last collection. */
+     VECTOR(old_slot) slots, slots_next;
++#ifdef GENG_REMSET_DEDUPE
++    size_t dedupe_dropped;
++#endif
+     VECTOR(old_object) remembered;
+     VECTOR(old_object) copied;
+     /* An old array's slots and an old object still pointing at a pinned one
+@@ -574,7 +577,73 @@ void *geng_alloc_old(size_t bytes, geng_header header) {
+     return it;
+ }
+ 
+-void geng_remember(void *object, void *slot) { PUSH(N.slots, ((old_slot) {object, slot})); }
++#ifdef GENG_REMSET_HASH
++/* MEASUREMENT ONLY (m4-own.md §OW34): a slot remembered once between
++ * collections, by an open-addressed set of slot addresses. */
++static uintptr_t *seen_table;
++static size_t seen_mask, seen_count;
++static int seen_insert(uintptr_t slot) {
++    if (seen_count * 2 >= seen_mask) {
++        size_t old_size = seen_table ? seen_mask + 1 : 0, size = old_size ? old_size * 2 : 1024;
++        uintptr_t *old = seen_table;
++        seen_table = calloc(size, sizeof *seen_table);
++        seen_mask = size - 1;
++        seen_count = 0;
++        for (size_t i = 0; i < old_size; i++)
++            if (old[i]) seen_insert(old[i]);
++        free(old);
++    }
++    size_t h = (slot * 0x9E3779B97F4A7C15ull) >> 20;
++    for (;; h++) {
++        uintptr_t *at = &seen_table[h & seen_mask];
++        if (*at == slot) return 0;
++        if (*at == 0) {
++            *at = slot;
++            seen_count++;
++            return 1;
++        }
++    }
++}
++static void seen_reset(void);
++#endif
++
++void geng_remember(void *object, void *slot) {
++#ifdef GENG_REMSET_HASH
++    if (!seen_insert((uintptr_t) slot)) return;
++#endif
++#ifdef GENG_REMSET_DEDUPE
++    /* MEASUREMENT ONLY (m4-own.md §OW34): the slot just remembered is not
++     * remembered again. */
++    if (N.slots.count > 0 && N.slots.items[N.slots.count - 1].slot == slot) return;
++#endif
++    PUSH(N.slots, ((old_slot) {object, slot}));
++}
++
++#ifdef GENG_REMSET_HASH
++static void seen_reset(void) {
++    if (seen_table) memset(seen_table, 0, (seen_mask + 1) * sizeof *seen_table);
++    seen_count = 0;
++    for (size_t i = 0; i < N.slots.count; i++) seen_insert((uintptr_t) N.slots.items[i].slot);
++}
++#endif
++
++#ifdef GENG_REMSET_DEDUPE
++static int by_slot(const void *a, const void *b) {
++    uintptr_t x = (uintptr_t) ((const old_slot *) a)->slot, y = (uintptr_t) ((const old_slot *) b)->slot;
++    return x < y ? -1 : x > y;
++}
++
++/* MEASUREMENT ONLY: the remembered slots merged, each once. */
++static void dedupe_slots(void) {
++    if (N.slots.count < 2) return;
++    qsort(N.slots.items, N.slots.count, sizeof(old_slot), by_slot);
++    size_t kept = 1;
++    for (size_t i = 1; i < N.slots.count; i++)
++        if (N.slots.items[i].slot != N.slots.items[kept - 1].slot) N.slots.items[kept++] = N.slots.items[i];
++    N.dedupe_dropped += N.slots.count - kept;
++    N.slots.count = kept;
++}
++#endif
+ 
+ void geng_array_shrink(geng_array *array, int32_t length) {
+     if (geng_young(array)) {
+@@ -1170,6 +1239,9 @@ static __attribute__((noinline)) void minor_scan(void) {
+             cell_keep(w.cell);
+         }
+     }
++#ifdef GENG_REMSET_DEDUPE
++    dedupe_slots();
++#endif
+     for (size_t i = 0; i < N.slots.count; i++) {
+         old_slot s = N.slots.items[i];
+         void **at = s.slot;
+@@ -1252,6 +1324,9 @@ static __attribute__((noinline)) void minor_scan(void) {
+         (b) = t;                \
+     } while (0)
+     SWAP(N.slots, N.slots_next);
++#ifdef GENG_REMSET_HASH
++    seen_reset();
++#endif
+     SWAP(N.weak_slots, N.weak_slots_next);
+     SWAP(N.weak_objects, N.weak_objects_next);
+     N.slots_next.count = 0;
+diff --git a/packages/c-backend/runtime/geng_prim.h b/packages/c-backend/runtime/geng_prim.h
+index 33fc1516..c077ca39 100644
+--- a/packages/c-backend/runtime/geng_prim.h
++++ b/packages/c-backend/runtime/geng_prim.h
+@@ -986,6 +986,47 @@ static inline int geng_transient_run_in_place(geng_transient *t, int32_t end, in
+ #endif
+ }
+ 
++#ifdef GENG_TR_UNIQUE
++#ifdef GENG_TR_NOCOPY
++#define GENG_TR_NOCOPY_ON 1
++#else
++#define GENG_TR_NOCOPY_ON 0
++#endif
++/* MEASUREMENT ONLY (bench/unique, m4-unique.md): every handle is taken to be
++ * the only one, as a compiler that proved the older handle dead would know.
++ * A write goes into `t`'s own buffer, grown or copied first only when it has
++ * no room or is not `t`'s to write, and answers `t` itself: no new handle, no
++ * record, no depth or epoch. Unsound wherever an older handle is used. */
++static GENG_UNUSED geng_array *geng_transient_unique(geng_transient *t, int32_t end, size_t size, int pointers) {
++    geng_array *own = t->link;
++    /* A buffer of pointers that is old and under GENG_TR_COPY_SEEN is copied
++     * young once, as D903's epoch rule does: the barrier remembers every
++     * young pointer written into an old object, and does not merge them. */
++    if (t->state == GENG_TR_OWNER && own->size == size && own->pointers == pointers && own->length >= end &&
++        (!pointers || GENG_TR_NOCOPY_ON || geng_young(own) || t->depth == (int32_t) (geng_nursery_epoch | 0x10000) ||
++         (size_t) own->length * own->size > ((size_t) 1 << 20)))
++        return own;
++    int32_t capacity = own->length > t->live ? own->length : t->live;
++    if (capacity < end) {
++        int64_t doubled = (int64_t) capacity * 2;
++        capacity = doubled > end ? (int32_t) (doubled > INT32_MAX ? INT32_MAX : doubled) : end;
++    }
++    if (capacity < 4) capacity = 4;
++    geng_array *fresh = geng_array_alloc_unset(capacity, size, !pointers);
++    own = t->link;
++    int32_t keep = own->size != size ? 0 : t->live;
++    if (keep > 0) memcpy(GENG_ITEMS(fresh), GENG_ITEMS(own), (size_t) keep * size);
++    if (pointers) memset(GENG_ITEMS(fresh) + (size_t) keep * size, 0, (size_t) (capacity - keep) * size);
++    t->link = fresh;
++    geng_write_barrier(t, &t->link, fresh);
++    t->state = GENG_TR_OWNER;
++    /* A buffer too large for the nursery is born old: copied once this
++     * epoch, it is written in place until the next (D903's rule). */
++    t->depth = (int32_t) (geng_nursery_epoch | 0x10000);
++    return fresh;
++}
++#endif
++
+ /* A write of `count` items at `index`, which is at most `t`'s length, past
+  * which the write lengthens it as a push does: the buffer the caller writes
+  * them into, and in `*out` the handle the write answers. In place, `t`
+@@ -994,6 +1035,16 @@ static inline int geng_transient_run_in_place(geng_transient *t, int32_t end, in
+  * new handle. Otherwise `t`'s items are copied first. */
+ static GENG_UNUSED geng_array *geng_transient_run(geng_transient *t, int32_t index, int32_t count, size_t size, int pointers,
+                                                   geng_transient **out) {
++#ifdef GENG_TR_UNIQUE
++    {
++        int64_t r = (int64_t) index + count;
++        if (r > INT32_MAX) geng_crash("Array.Builder: a builder of more than 2147483647 elements");
++        geng_array *b = geng_transient_unique(t, (int32_t) r, size, pointers);
++        if ((int32_t) r > t->live) t->live = (int32_t) r;
++        *out = t;
++        return b;
++    }
++#endif
+     int32_t live = t->live;
+     int64_t reach = (int64_t) index + count;
+     if (reach > INT32_MAX) geng_crash("Array.Builder: a builder of more than 2147483647 elements");
+@@ -1097,6 +1148,20 @@ static inline void *geng_prim_tr_to_array(void *transient) {
+ #define GENG_BARRIER_F8(buffer, slot, v) ((void) 0)
+ #define GENG_BARRIER_U(buffer, slot, v) ((void) 0)
+ #define GENG_BARRIER_P(buffer, slot, v) geng_write_barrier((buffer), (slot), (v))
++#ifdef GENG_TR_UNIQUE
++#define GENG_TR_UNIQUE_WRITE(S, T, POINTERS, t, i, v, newlive)                                               \
++    {                                                                                                        \
++        int32_t at_ = (i), live_ = (newlive);                                                                \
++        geng_array *b_ = geng_transient_unique((t), live_ > at_ + 1 ? live_ : at_ + 1, sizeof(T), POINTERS); \
++        T *slot_ = (T *) GENG_ITEMS(b_) + at_;                                                               \
++        *slot_ = (v);                                                                                        \
++        GENG_BARRIER_##S(b_, slot_, (v));                                                                    \
++        (t)->live = live_;                                                                                   \
++        return (t);                                                                                          \
++    }
++#else
++#define GENG_TR_UNIQUE_WRITE(S, T, POINTERS, t, i, v, newlive)
++#endif
+ #define GENG_ELEMENT(S, T, POINTERS)                                                                         \
+     static inline T geng_prim_arr_get_##S(void *a, int32_t i) { return ((T *) GENG_ITEMS(a))[i]; }           \
+     static inline void *geng_prim_arr_set_##S(void *array, int32_t i, T v) {                                 \
+@@ -1126,6 +1191,7 @@ static inline void *geng_prim_tr_to_array(void *transient) {
+     }                                                                                                        \
+     GENG_TR_INLINE void *geng_prim_tr_push_##S(void *transient, T v) {                                       \
+         geng_transient *t = transient;                                                                       \
++        GENG_TR_UNIQUE_WRITE(S, T, POINTERS, t, t->live, v, t->live + 1)                                     \
+         int in_place = geng_transient_in_place(t, t->live, sizeof(T), POINTERS);                             \
+         geng_array *buffer = in_place ? t->link : geng_transient_copy(t, t->live, sizeof(T), POINTERS);      \
+         int32_t depth = in_place ? t->depth + 1 : 0;                                                         \
+@@ -1138,6 +1204,7 @@ static inline void *geng_prim_tr_to_array(void *transient) {
+     }                                                                                                        \
+     GENG_TR_INLINE void *geng_prim_tr_set_##S(void *transient, int32_t i, T v) {                             \
+         geng_transient *t = transient;                                                                       \
++        GENG_TR_UNIQUE_WRITE(S, T, POINTERS, t, i, v, t->live)                                               \
+         int in_place = geng_transient_in_place(t, i, sizeof(T), POINTERS);                                   \
+         geng_array *buffer = in_place ? t->link : geng_transient_copy(t, i, sizeof(T), POINTERS);            \
+         int32_t depth = in_place ? t->depth + 1 : 0;                                                         \

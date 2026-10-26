@@ -1,0 +1,95 @@
+module Main exposing (main)
+
+{-| A pointer builder of `N` boxes, written `K` times at scattered indices
+with fresh boxes: m4-own.md §OW34's probe of a large old pointer buffer.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Bitwise
+import Console
+import Dict exposing (Dict)
+import Int64
+import Os.Env
+import Task exposing (Task)
+import Time
+
+
+type alias Box =
+    { v : Int }
+
+
+fillUp : Int -> Int -> (moved b : Builder Box) -> Builder Box
+fillUp i n b =
+    if i >= n then
+        b
+
+    else
+        fillUp (i + 1) n (Builder.pushLast { v = i } b)
+
+
+writes : Int -> Int -> Int -> Int -> Int -> (moved b : Builder Box) -> Builder Box
+writes k n w seed i b =
+    if i >= k then
+        b
+
+    else
+        let
+            next =
+                Bitwise.and (seed * 1103515245 + 12345) 0x7FFFFFFF
+        in
+        writes k n w next (i + 1) (Builder.set (modBy w next) { v = i } b)
+
+
+sum : Int -> Int -> Int -> Builder Box -> Int
+sum i n acc b =
+    if i >= n then
+        acc
+
+    else
+        sum (i + 1) n (Bitwise.and (acc + (Builder.get i b |> Maybe.map .v |> Maybe.withDefault 0)) 0x3FFFFFFF) b
+
+
+setting : String -> Int -> Dict String String -> Int
+setting name default env =
+    Dict.get name env |> Maybe.andThen String.toInt |> Maybe.withDefault default
+
+
+main : Task Never {}
+main =
+    Os.Env.getEnvironmentVariables
+        |> Task.andThen
+            (\env ->
+                let
+                    n =
+                        setting "N" 262144 env
+
+                    k =
+                        setting "K" 20000000 env
+
+                    w =
+                        setting "W" n env
+                in
+                Time.monotonic
+                    |> Task.andThen
+                        (\t0 ->
+                            let
+                                b =
+                                    writes k n w 1 0 (fillUp 0 n (Builder.empty n))
+
+                                s =
+                                    sum 0 n 0 b
+                            in
+                            Time.monotonic
+                                |> Task.andThen
+                                    (\t1 ->
+                                        Console.write
+                                            (String.fromInt n
+                                                ++ " in "
+                                                ++ String.fromInt (Int64.toInt (Time.inMilliseconds t1) - Int64.toInt (Time.inMilliseconds t0))
+                                                ++ " ms; sum "
+                                                ++ String.fromInt s
+                                                ++ "\n"
+                                            )
+                                    )
+                        )
+            )

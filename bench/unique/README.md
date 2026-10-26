@@ -20,3 +20,29 @@ To measure with it:
 and afterwards `git checkout packages/c-backend/runtime/geng_prim.h`, embed
 and build again. The default build is not changed by the patch, only by the
 define.
+
+## `inplace.patch` — piece 7's survey (`m4-own.md` §OW34)
+
+`unique.patch` with two more switches, for D916's question:
+`-DGENG_TR_NOCOPY` drops the copy once a collection, and
+`-DGENG_REMSET_HASH` remembers a slot once between collections by a hash set
+at the barrier (`-DGENG_REMSET_DEDUPE`, a sort and merge at each collection,
+was slower than either). Applied in place of `unique.patch`, the same way.
+
+- `big/` — a pointer builder of `N` boxes written `K` times with fresh boxes,
+  at scattered indices or over a window of `W` (environment variables;
+  defaults 262,144, 20,000,000 and `N`). Natively, with the runtime as the
+  table in §OW34.2 builds it.
+- `jsinplace.py BUILT OUT` — a program built for node with its
+  `_ArrayPrim_tr*` functions rewritten to write in place with no record,
+  JavaScript's half of the mode. `big/`'s node runs set `N` in the source,
+  since node has no `os` package.
+- `twice/` — a loop that grows one `Array` version twice, and a pop loop
+  that reads both versions it grew: what `Core.Pass.ArrayTransient` gets
+  wrong in place (§OW34.4). Built with `GENG_ARRAYTR_CENSUS` it says which
+  loops the pass took.
+- `order/` — a builder copied, then written, in one `let`, the copy's
+  binding read last: `Core.Pass.FloatIn` moves the copy below the write,
+  and in place it reads the write (§OW34.4). Built for node; `1 2 3 4` is
+  right, `1 7 3 4` is the pass. `GENG_CORE_PASSES` without `floatin` puts
+  it right.

@@ -21,6 +21,7 @@ starting D934, with one question, explained in `m4-own-let-order.md`, and
 (D942–D946); §OW22–§OW26 the checker as a report, its lends and its cache
 (D948–D958); §OW27 the refusal (D959–D963); §OW28 the marks held, and a pattern's
 binders not borrows (D964–D966); §OW29 the binders as paths, surveyed, and §OW30 taken and built (D967, D968).
+§OW31 the census gone (D969); §OW32 the facts in the docs and the diff, surveyed, and §OW33 built (D970–D974); §OW34 the runtime, surveyed, with three questions for Gilbert.
 The user's guide, written ahead of the checker, is `user/affine.md`. Sections are added as each is measured, and stay as
 written when work lands below them.
 
@@ -3232,3 +3233,239 @@ ormolu found unformatted before this change (`Generate.hs` and three of
 
 **Next**: piece 7 of §OW16.6, the runtime (§OW16.5): D916, then D903's
 handle out natively and on node.
+
+## OW34 · The runtime: a survey (2026-10-26)
+
+§OW16.6's piece 7, surveyed before it is built: what writing a builder in
+place with no record would change, what it buys, what D916 asks first, and
+what still makes an array transient without the checker having seen it.
+Nothing is built. The fork is at `bb7ef72b`, `core` at `2457d83`, visiterm at
+`12e61ef`; the measuring patch is `bench/unique/inplace.patch`, which is
+`unique.patch` (§UQ3) with two switches added, below.
+
+### OW34.1 · What there is
+
+- **Natively** a builder is D903's handle (`geng.h`'s `geng_transient`,
+  `geng_prim.h`'s `TransientOp`): an owner writes in place and is passed
+  on to a new 48-byte handle, the old one keeping the item it replaced;
+  a passed or frozen handle copies before it writes; `depth` bounds what
+  an old handle keeps alive, and an owner a collection has seen copies a
+  pointer buffer under 1 MiB once (`epoch`, `GENG_TR_COPY_SEEN`).
+- **On JavaScript** the same, `_ArrayPrim_Transient` in
+  `Generate/CoreJS/Prim.hs`, with no epoch.
+- **On the BEAM** a builder is a persistent tree; nothing changes there.
+- **`Bytes.Transient`** already writes in place with no record (D233):
+  nothing in it is D903's.
+- **Who makes an array transient.** `core`'s `Array.Transient`,
+  `Array.Builder` and the modules that use them, all checked (D963), with
+  D939's three functions below the rule; and **`Core.Pass.ArrayTransient`**,
+  which turns an `Array` a loop only appends to into a transient after the
+  checker has run (`arraypop` by default natively and on node, `arraytr`
+  when `GENG_CORE_PASSES` names it). Its header says what that pass relies
+  on: "a cost rule, not a safety rule … a version used twice costs a copy,
+  never a wrong answer, and nothing here checks that a version is used
+  once." The checker sees an `Array`, which is not affine, so it says
+  nothing about what the pass makes of it.
+- **Passes that move a binding.** `Core.Pass.FloatIn` moves a `let`
+binding later when evaluating it writes nothing (D878–D884); a read of a
+builder writes nothing, so it may be moved past a write of the same
+builder. The checker reads Core as lowered, in written order (D941), and
+accepts a read before the write.
+- **What builds unchecked.** `GENG_UNCHECKED_OWNERSHIP`, set by
+  `bench/sweep/sweep.py` for `fmt-wide` (`gren-format-lib` at `f5f596f`,
+  whose parser keeps a builder in its payload under backtracking, on
+  purpose, §OW27.5) and by `bench/own/measure.py`, which dumps Core and
+  runs the suites; and the binary run without the CLI (§OW27.7). Every
+  harness and bench build goes through the CLI's `node app`.
+
+### OW34.2 · In place, measured
+
+The patch's mode `-DGENG_TR_UNIQUE` (§UQ3): a write goes into the handle's
+own buffer and answers the same handle, no record and no depth, growing or
+copying only when there is no room or the buffer is not the handle's; a
+pointer buffer under 1 MiB that a collection has seen is copied young once,
+D903's rule. `-DGENG_TR_NOCOPY` drops that copy. On JavaScript the same
+mode is `bench/unique/jsinplace.py`, which rewrites a built program's
+`_ArrayPrim_tr*` functions.
+
+**visiterm's builder screen** (`probes/geng/core`, `Hot.geng` on the
+exchange, §UQ14), ms, least–most of five runs, every checksum the same:
+
+| input | D903 | in place | D902's budget |
+|---|---:|---:|---:|
+| `cup` | 129–150 | 96–99 | 56 |
+| `gitlog` | 203–207 | 154–160 | 132 |
+| `ls` | 155–158 | **103–106** | 124 |
+| `cursor_motion` | 60–61 | 47–50 | 28 |
+| `dense_cells` | 59–63 | 55–60 | 28 |
+| `light_cells` | 36–39 | **18–20** | 24 |
+| `scrolling` | 272–276 | 232–235 | 42 |
+| `bottom_region` | 230–235 | 187–190 | 37 |
+| `bottom_small_region` | 270–274 | 182–186 | 132 |
+| `fullscreen` | 45–47 | **28–29** | 45 |
+| `top_region` | 239–242 | **198–203** | 223 |
+| `top_small_region` | 420–422 | 276–279 | 125 |
+| `unicode` | 59–61 | 49–52 | 25 |
+
+1.1–2.0× faster, and 4 inputs of 13 within D902's budget where D903 meets
+at most `fullscreen`, at 45–47 against 45. The region scrolls §UQ14 lost on
+the exchange are faster than before it too (`bottom_region` 204–217 then,
+187–190 now; `top_small_region` 333–337, 276–279): its two writes are
+stores.
+
+**A pointer builder of N boxes written 20 million times at scattered
+indices with fresh boxes** (`bench/unique/big/`), ms, three runs:
+
+| N | buffer | D903 | in place |
+|---|---:|---:|---:|
+| 16,384 | 128 KB | 302–328 | 112–118 |
+| 65,536 | 512 KB | 364–371 | 146–147 |
+| 262,144 | 2 MB | 369–379 | 355–363 |
+| 1,048,576 | 8 MB | 449–459 | 411–421 |
+
+On node, the same probe with 5 million writes: 74–84 ms against 40–46 at
+16,384, and 156–221 against 173–195 at 262,144, level within the noise.
+A large buffer's writes are cache misses whatever the runtime does.
+
+### OW34.3 · D916, measured
+
+D916 asked the barrier to merge remembered slots before anything writes old
+buffers in place past D903's copy once a collection, and to measure first a
+pointer buffer over 1 MiB, which D903 already writes with an entry a write.
+
+| | `bottom_small_region`, ms, least–most of five |
+|---|---:|
+| in place, D903's copy kept | 182–186 |
+| in place, no copy | 10,019–11,420 |
+| no copy, the remembered set sorted and merged at each collection | 2,882–2,985 |
+| no copy, a slot remembered once by a hash set at the barrier | 360 (one run) |
+| D903's copy kept and the hash set | 185 (one run) |
+
+`perf`: with no copy, 70% in `forward` and 27% in `minor_scan` (§UQ5's
+7.4 s, again); sorting, 63% in the sort; the hash set, a third in its
+probe, since every row written into an old screen is a barrier hit, where
+the copy keeps the screen young and the barrier's first test fails.
+
+The large buffer: at 262,144 and 1,048,576 boxes, scattered (above) or
+written over a window of 64 or 4,096 slots again and again, in place is
+level with D903 or faster, with the copy (which a buffer that size does not
+take) or without; no row of it is pathological. The hash set adds 15–45% to
+every scattered row there (at 262,144: 511–524 against 349–363).
+
+So **the copy once a collection is the cheapest merge measured, and piece 7
+keeps it**: the handle keeps `epoch`, and nothing writes old buffers in
+place past what D903 does. D916's condition is not met by piece 7, and a
+card table stays what it was, the answer if a program makes the copy cost
+(a screen over 1 MiB written row by row).
+
+### OW34.4 · What the checker does not see
+
+**The array pass.** `harness/run.py` on `geng-hs`, `geng-c` and
+`geng-c-gc`, with every builder written in place (the mode made the
+default natively and the JavaScript rewritten in `Prim.hs`, the compiler's
+own front end built that way too): 963 case-runs, the two known
+`let-generalized-log` divergences, and **one case failing on all three**,
+`accept/array-transient`'s "pop what a push made":
+
+```
+let grown = Array.pushLast (next i) acc in
+... when Array.popLast grown is Just { last, initial } ->
+        Array.pushLast (last + Array.length acc) initial
+```
+
+`arraypop` takes the loop, and in place `Array.length acc`, read after the
+push, sees `grown`'s length. A version grown twice fails the same way,
+natively and on node, `arraypop` and `arraytr` alike (a scratch probe:
+`1 2 1003 1007 1007 1007 7` where `1 2 1003 8 1007 8 7` is right). Every
+other case, `builder-runs` and `builder-stale` among them, answers as it
+does today, since the checker refuses what D903 was there for.
+
+What making the pass a safety rule would cost: over the compiler's CLI
+build, `GENG_ARRAYTR_CENSUS` has the pass take 7 loops (refusing 136), and
+none has a `let` that grows its version twice. Whether any reads a version
+after growing it the census does not say.
+
+**The passes that move a binding.** `harness/suites.py` the same way:
+39 of 41 suites pass, and `core`'s fails on node and natively, one test of
+971, "an array `toArray` handed out of a copy does not change":
+
+```
+builder = Builder.fromArray [ 1, 2, 3 ] |> Builder.pushLast 4
+frozen = Builder.toArray (Builder.copy builder)
+_ = Builder.set 1 7 builder
+```
+
+`frozen` reads `[ 1, 7, 3, 4 ]`. The checker accepts it, rightly: the copy
+is read before the write, in the order written. `FloatIn` then moves
+`frozen` into the `let`'s body, past `_`, since evaluating it writes
+nothing, and in place the copy reads the write. With `floatin` left out of
+`GENG_CORE_PASSES` it reads `[ 1, 2, 3, 4 ]` (`bench/unique/order/`). Every
+other suite, the compiler's front end, the formatter's and `gren-toml`'s
+among them, passes, as the front end that built them did, built in place
+itself.
+
+So the checker's verdict is about Core as lowered, and **two passes after
+it change what it was about**: `ArrayTransient` makes a builder the
+checker never saw, and `FloatIn` reorders a builder's uses. The other
+passes keep each binding's evaluations and their order (`Float`'s
+"changes no evaluation and no binding", `Inline`'s copies of a body at a
+call, case-of-case's copies into branches that run one at a time), read
+from their headers, not measured.
+
+**Unchecked builds.** `fmt-wide`'s parser is §UQ5's case: built in place
+it reads a module wrongly (`Different number of imports: 1 vs 2`), and its
+scaling series would measure that.
+
+### OW34.5 · What piece 7 would be
+
+1. **The passes hold to the checker** (first). `FloatIn` does not move a
+   binding that names a local whose type is affine, as it does not move
+   one that names a local that may hold a function (D880's
+   `holdsFunction`). `Core.Pass.ArrayTransient` becomes a safety rule: a version, and
+   each name bound to it or to a growth of it, used once on every path,
+   and `Array.length` of it read only before it is grown. Held by
+   `accept/array-transient` with the in-place runtime, and by the census:
+   the loops taken over the CLI, the corpus and the suites, before and
+   after, each one refused explained. And a gate that says they hold: the
+   checker run over the Core the passes answer, a transient affine there,
+   must refuse nothing it accepted before them.
+2. **Natively**: `geng_transient` keeps `live`, `epoch`, `owner` and the
+   buffer, and two states, owner and frozen (an `Array`'s, or one
+   `toArray` handed out, copied at its first write). A write stores and
+   answers the same handle. Records, `depth`, `RANGE`, the rebuild and the
+   walk go; so does `bench/unique/`'s mode, which is then the runtime.
+3. **On JavaScript**: the same, with no epoch.
+4. **Unchecked builds** (§OW34.6's question 3).
+5. **The documents**: `Array/Transient.geng`'s and `Array/Builder.geng`'s
+   doc comments, which promise a non-linear use stays correct; `core.md`'s
+   C7; `user/memory.md`; visiterm's `Hot.geng`, whose comment says the
+   same; `m3-pushlast.md` §PL5's cost rule.
+
+The gates then: `own`'s new oracle, `run`, `optimize`, `suites` (`core`'s fuzz of every older
+builder against an `Array` is a persistence test and goes or becomes
+`copy`'s), `native`, `embed` and `scaling`, whose builder probes move.
+
+### OW34.6 · For Gilbert
+
+1. **D903's copy once a collection stays**, and D916 is not built before
+   piece 7: it is the cheapest merge measured (182 ms where a hash set
+   takes 360 and nothing 10,000), and with it nothing writes old buffers
+   in place past what D903 does. *Leaning: yes.*
+2. **The passes after the checker hold to it, and a gate says so**, before
+   the runtime changes: `FloatIn` moves nothing that names an affine local,
+   `ArrayTransient` becomes a safety rule (a version used once on every
+   path, its length read before it grows), and the checker is run over the
+   passes' Core as an oracle of the two. They are the only things the
+   in-place runtime broke, a corpus case and a `core` test. *Leaning: yes.*
+   The other way, keeping D903's handle for the pass's transients, keeps
+   all of D903's code for a pass that takes 7 loops in the CLI, and does
+   nothing for `FloatIn`.
+3. **An unchecked build stops making programs.** `GENG_UNCHECKED_OWNERSHIP`
+   would only stage and dump (what `measure.py` needs), and the binary run
+   without the CLI would refuse to generate code, rather than build a
+   program that may answer wrong. `fmt-wide` keeps its
+   old commit with D923's change to the parser's comments carried as a
+   sweep patch, if it applies there, so that it is checked and still
+   measures the parser it was chosen for; if it does not, the canary moves
+   to the first commit after D923. *Leaning: yes;*
+   it is D963's "every build is checked" made a rule.

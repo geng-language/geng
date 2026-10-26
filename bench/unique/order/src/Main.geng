@@ -1,0 +1,25 @@
+module Main exposing (main)
+
+import Array.Builder as Builder
+import Console
+import Task exposing (Task)
+
+
+frozenOf : {} -> Array Int
+frozenOf {} =
+    let
+        builder =
+            Builder.fromArray [ 1, 2, 3 ] |> Builder.pushLast 4
+
+        frozen =
+            Builder.toArray (Builder.copy builder)
+
+        _ =
+            Builder.set 1 7 builder
+    in
+    frozen
+
+
+main : Task Never {}
+main =
+    Console.write (String.join " " (Array.map String.fromInt (frozenOf {})) ++ "\n")

@@ -9239,6 +9239,26 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *D916, 2026-10-25 (§UQ12): it merges before anything writes old
       buffers in place past D903's copy; first, measure a pointer buffer
       over 1 MiB, which D903 already writes with an entry a write.*
+      *Measured 2026-10-26 (`m4-own.md` §OW34.3): in place, the copy once a
+      collection is the cheapest merge (`bottom_small_region` 182 ms; a hash
+      set at the barrier 360, a sort at each collection 2,900, nothing
+      10,000), and a hash set costs 15–45% where nothing repeats. A pointer
+      buffer over 1 MiB, written scattered or over a window of 64 slots, is
+      not pathological with an entry a write. §OW34.6 asks Gilbert to keep
+      the copy for piece 7 and leave D916 unbuilt.*
+- [ ] **Two passes after the ownership checker change what it checked**
+      (`m4-own.md` §OW34.4): `Core.Pass.FloatIn` moves a read of a builder
+      past a write of it (`core`'s "an array toArray handed out of a copy
+      does not change" reads the write in place), and
+      `Core.Pass.ArrayTransient` (`arraypop`, `arraytr`) makes a transient
+      of an `Array` used twice, or its length read after it grew
+      (`accept/array-transient`'s "pop what a push made"). Correct under
+      D903, which copies; wrong once a write is a store. Piece 7 waits on
+      them (§OW34.6 question 2).
+- [ ] **An unchecked build makes a program** (`m4-own.md` §OW34.4):
+      `GENG_UNCHECKED_OWNERSHIP` and the binary run without the CLI. Right
+      under D903; once a builder is written in place, a refused program may
+      answer wrong (`fmt-wide`'s parser, §UQ5). §OW34.6 question 3.
 - [ ] **Geng's types do not say who owns a value** (`m4-unique-questions.md`
       Q2): uniqueness, once-ness and locality are at most inferred (D913),
       so a refactor can silently lose an in-place write. Gilbert is open to
@@ -9370,6 +9390,12 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       by the running checker; `corpus/own/semver/` holds a MAJOR, a MINOR
       and a PATCH. `geng docs` on `url` 0.24 s to 0.53 s warm. Next: piece
       7, the runtime (§OW16.6).*
+      *Piece 7 surveyed 2026-10-26 (§OW34): in place, visiterm's builder
+      screen is 1.1–2.0× faster than D903 with every checksum the same;
+      D903's copy once a collection is the cheapest barrier merge measured;
+      with every builder written in place the corpus and suites break only
+      where `FloatIn` and `ArrayTransient` change what the checker checked.
+      Three questions (§OW34.6).*
 - [x] **`scaling`'s BEAM instruction counts do not repeat on
       `array-builder-hint`'s `string` series** (`m4-own.md` §OW21): run
       alone, twice or three times over the same build, `ELEM=string`'s

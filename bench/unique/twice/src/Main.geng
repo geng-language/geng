@@ -1,0 +1,66 @@
+module Main exposing (main)
+
+import Console
+import Task exposing (Task)
+
+
+grow : Int -> Int -> Array Int -> Array Int
+grow i n acc =
+    if i >= n then
+        acc
+
+    else
+        let
+            a =
+                Array.pushLast i acc
+
+            b =
+                Array.pushLast (i * 100) acc
+        in
+        grow (i + 1)
+            n
+            (if Array.length a + modBy 2 i > Array.length b then
+                a
+
+             else
+                b
+            )
+
+
+popBack : Int -> Array Int -> Array Int
+popBack i acc =
+    if i <= 0 then
+        acc
+
+    else
+        when Array.popLast acc is
+            Just { last, initial } ->
+                let
+                    x =
+                        Array.pushLast (last + 1) initial
+
+                    y =
+                        Array.pushLast (last + 1000) initial
+                in
+                popBack (i - 1)
+                    (Array.pushLast 7
+                        (if Array.length x + modBy 2 i > Array.length y then
+                            x
+
+                         else
+                            y
+                        )
+                    )
+
+            Nothing ->
+                acc
+
+
+main : Task Never {}
+main =
+    Console.write
+        (String.join " " (Array.map String.fromInt (grow 0 6 [ -1 ]))
+            ++ " / "
+            ++ String.join " " (Array.map String.fromInt (popBack 4 [ 1, 2, 3 ]))
+            ++ "\n"
+        )
