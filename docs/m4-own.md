@@ -1,7 +1,8 @@
 # M4 · Ownership in Geng's types: a survey (D918)
 
 Status: **started 2026-10-25.** The checker refuses on every build
-(§OW27) and holds a signature's marks (§OW28). §OW1 sets out what is
+(§OW27), holds a signature's marks (§OW28) and reads a pattern's binders
+as paths (§OW30). §OW1 sets out what is
 asked; §OW2 the design question the survey turns on; §OW3 the plan of
 measurements; §OW4 is the first, a census of an affine rule over the code
 there is (`bench/own/`); §OW5 the higher-order facts, locality set aside, and
@@ -19,7 +20,7 @@ starting D934, with one question, explained in `m4-own-let-order.md`, and
 §OW19 his answer (D941); §OW20 D934 and D941 built; §OW21 the marks built
 (D942–D946); §OW22–§OW26 the checker as a report, its lends and its cache
 (D948–D958); §OW27 the refusal (D959–D963); §OW28 the marks held, and a pattern's
-binders not borrows (D964–D966); §OW29 the binders as paths, surveyed.
+binders not borrows (D964–D966); §OW29 the binders as paths, surveyed, and §OW30 taken and built (D967, D968).
 The user's guide, written ahead of the checker, is `user/affine.md`. Sections are added as each is measured, and stay as
 written when work lands below them.
 
@@ -2735,7 +2736,7 @@ is the rules decided with it. Under it:
 - **A `when` on a place only looks at it**, a local in scope that is not a
   borrow. Each arm binder that may hold an affine value is an alias,
   `Env.aliases`, for the place at its path: a record field's name, or
-  `#Ctor.i` for a constructor's `i`th field, an `as` binder the path so far.
+  `#Ctor@i` for a constructor's `i`th field, an `as` binder the path so far.
   Every lookup of a name resolves it first: an occurrence, which closures'
   captures go through too, a borrow's source, a builder write's site, and
   whether a place is affine. A binder under an array pattern has no path,
@@ -2842,3 +2843,63 @@ been refused since §OW27.
    field holding only a type variable, used twice, is the `G` fact's as a
    constructor's is. *Leaning yes, measured first:* it is the same reasoning,
    and today the two disagree.
+
+## OW30 · Paths taken, and built (2026-10-26)
+
+Gilbert took §OW29.4's leanings.
+
+- **D967 · A pattern's binders are paths into what it matched**, as §OW29
+  measured them: a `when` on a place only looks at it, each binder that may
+  hold an affine value names the place at its path, and a custom type's
+  constructors' fields are its leaves wherever it is tracked. Built in the
+  rules decided (`Options.paths`); the census's three rule sets keep the
+  reading before it, as their oracle does.
+- **D968 · A field that holds only type variables, used more than once, is
+  the `G` fact's, a record's as a constructor's**, and the parameter is taken
+  once for it. Measured first, as asked: over §OW29's run, the six
+  parameters that went from once to used twice, all a record field holding
+  a type variable (`nestableComment`, `Test.Runner.simplify`,
+  `randomValueTestsHelper`, the two `binarySearch` `as` patterns'
+  parameters), are taken once again, and 23 more parameters go from used
+  twice to once. A bare type-variable parameter, `x : a` used twice, keeps
+  its fact as it was; nothing measured asks about it.
+
+### OW30.1 · What was built
+
+- **The escape facts follow a binder of the whole value.** A function value
+  cannot be taken apart, so the one way a pattern names a function-typed
+  parameter is binding all of it, `when f is g -> …`, which `escWalk` did not
+  follow: the scrutinee was walked as not escaping and `g` was not a name it
+  asked about. A `when` that binds its whole scrutinee now walks it as
+  escaping, as a `let`'s value already is. It is in every rule set, and
+  moves no line of the 39 programs.
+- **`paths` is on in the rules decided**, with D968, and the report app's
+  separate `paths` is gone. Against the rules as they were, over the 39
+  programs: no `V` or `M` line moves; 12 `G` lines lose type variables kept
+  twice (§OW29.2's); 149 parameter facts move, 109 from used twice to once,
+  31 from once to only looking, 8 from used twice to only looking, and one
+  from one reason to another; `runWrite`'s nine `W` lines name `$1`.
+- **The errors name what the program wrote.** A constructor's step is
+  `#Ctor@i`, with no `.` in it, and an error leaves it out, so
+  `l.#Lines@0.body` is `l.body`; an argument that is a pattern is named by
+  the path in it, `lines`, not `$0.lines`; and what a value is follows a
+  constructor's fields, `a Builder` where it said `a Lines`. A `not-moved`
+  through a pattern shows the take where it is, `Builder.toArray lines`,
+  where it showed the function's name.
+- **`corpus/own/paths`**, the thirteenth case: a read through a constructor
+  and a rebuild from its binder accepted, a constructor's two fields each
+  taken once accepted, and a field then the whole, and an `as` name's part
+  then the whole, refused. `corpus/own/marks` re-records `lastLine`'s take;
+  `accept/ownership-marks`' `render` loses its `moved`. The census's `known
+  --checker --rules` is unchanged.
+- **The user's guide** (`user/affine.md`) says how a pattern reads.
+
+**The gates.** All sixteen a non-syntax change needs pass. The first run
+failed two, both `accept/ownership-marks`' Core: `render`'s signature lost
+its `moved` and a comment moved the lines below it, so `core-golden` holds
+the case re-recorded and `fmt` against it; both then passed. `own` holds 13
+cases, `suites` 41, `run` 3,852 case-runs with its 58 known divergences,
+`scaling` 989 series with no failure. `fmt-fuzz` is not run: no syntax
+changed.
+
+**Next**: the census goes (§OW27.7).

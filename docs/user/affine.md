@@ -218,6 +218,27 @@ type Document
 fields already, so `@affine` on one is an error (D944). A type takes one
 attribute, so an `@affine` type cannot also `@derive(…)` today.
 
+**Matching one.** A pattern's names are parts of what it matched, as a
+record's fields are (D967): reading through them only looks at the value,
+taking one takes that part, and a constructor's fields are parts each of its
+own. So a function that reads a `Document` through its constructor needs no
+`moved`, one that builds a new `Document` from the parts takes it, and taking
+`d.body` and then `d` itself is the value used twice:
+
+```gren
+title : Document -> String
+title (Document d) =
+    d.title
+
+
+retitle : String -> (moved doc : Document) -> Document
+retitle t (Document d) =
+    Document { d | title = t }
+```
+
+An `as` name is the whole of what the pattern matched, so `({ lines } as
+report)` taking `lines` and then `report` uses the builder twice.
+
 **A helper in a `let`.** A function a `let` binds is held to the same facts
 as a top-level one (D961): a local that only looks at a record holding a
 builder does not take it. One limit: a local without a signature is generic,
@@ -456,6 +477,7 @@ refused on the BEAM too.
 | borrowing | borrowed elements and closures, escape and borrowed results inferred and not written | decided (D928–D930, [`m4-own.md` §OW11, §OW12]), checked ([`m4-own.md` §OW22, §OW27]) |
 | copying reads | `Builder.slice`, `Builder.copy` | built in `core` (D931, [`m4-own.md` §OW13]) |
 | sorting builders | `Array.sortWith` refused at an affine element type | decided (D932) |
+| patterns | a pattern's names are paths into what it matched, a constructor's fields parts of their own (D966–D968) | built ([`m4-own.md` §OW29, §OW30]) |
 | open rules | a plain field readable after a move (D933); fields evaluated as written (D934), a `let`'s bindings too (D941); duplication inferred and not written (D935); a callback given a borrow when the function keeps the value (D936); splitters refused at affine elements (D937) | decided ([`m4-own.md` §OW14, §OW15]); the evaluation order built (D934, D941, §OW20), the rest with the checker |
 | `once` callbacks | a callback a function runs at most once may capture a builder (`Task.andThen`) | built (D952, D960, [`m4-own.md` §OW27]): the task primitives' callbacks run once, and a task or record holding a builder's closure is used once |
 | the checker | the rules over Core, the errors, the semver comparison | designed (D938–D940, [`m4-own.md` §OW16]); built as a report (D948–D951, [`m4-own.md` §OW22]), each module's check kept so that a build checks only what changed (D957, D958, [`m4-own.md` §OW26]); refusing on every build, with its errors (D959–D963, [`m4-own.md` §OW27]), a signature held to its `moved` marks (D964, D965, [`m4-own.md` §OW28]). Not yet: the semver comparison |
@@ -482,6 +504,7 @@ builds, not a check: `bench/own/census.py` in the repository.
 [`m4-own.md` §OW26]: ../m4-own.md#ow26--the-cache-2026-10-26
 [`m4-own.md` §OW27]: ../m4-own.md#ow27--the-refusal-2026-10-26
 [`m4-own.md` §OW28]: ../m4-own.md#ow28--the-marks-held-2026-10-26
+[`m4-own.md` §OW29, §OW30]: ../m4-own.md#ow30--paths-taken-and-built-2026-10-26
 [`m4-own.md` §OW27.7]: ../m4-own.md#ow277--what-it-leaves
 [`m4-own.md` §OW22, §OW27]: ../m4-own.md#ow27--the-refusal-2026-10-26
 [`m4-unique.md` §UQ3]: ../m4-unique.md

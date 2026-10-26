@@ -9434,7 +9434,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `moved-plain`). 90 parameters were marked, every one an accumulator
       or state threaded through and answered; `corpus/own/marks` holds the
       kinds.*
-- [ ] **A pattern takes what it matches** (`m4-own.md` §OW28.3): a `when`
+- [x] **A pattern takes what it matches** (`m4-own.md` §OW28.3): a `when`
       that binds an affine value takes its scrutinee, and a constructor or
       record pattern in an argument takes the argument, so a function that
       reads an `@affine` type through its constructor must be marked
@@ -9446,9 +9446,8 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       move over the census's 39 programs before deciding.
       *Surveyed 2026-10-26 (§OW29): no `V` or `M` line moves over the 39
       programs or `corpus/own`; 12 `G` lines lose type variables kept twice
-      and 132 parameter facts move, +6% on the report. **For Gilbert,
-      §OW29.4:** take it as the rule (D967), and the type-variable split for
-      record fields too?*
+      and 132 parameter facts move, +6% on the report. Gilbert took both
+      leanings (D967, D968); built 2026-10-26, §OW30.*
 - [ ] **visiterm's `core-ops` probe is refused** (`m4-own.md` §OW28.3): a
       borrow escapes `builderBoth` (since §OW27) and two parameters want
       `moved`. No gate builds it; rewrite it when it is next measured.

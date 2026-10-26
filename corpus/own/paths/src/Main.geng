@@ -1,0 +1,68 @@
+module Main exposing (main)
+
+{-| A pattern's binders are paths into what it matched (D967): a use of a
+binder is a use of the value matched at that path, as a record's field is
+under D933, and a custom type's constructors' fields are its parts.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+@affine
+type Lines
+    = Lines { title : String, body : Builder String }
+
+
+@affine
+type Pair
+    = Pair { x : Builder Int, y : Builder Int }
+
+
+type alias Report =
+    { title : String
+    , lines : Builder String
+    }
+
+
+{-| Accepted: reads through the constructor, so it only looks. -}
+render : Lines -> String
+render (Lines r) =
+    r.title ++ String.fromInt (Builder.length r.body)
+
+
+{-| Accepted: rebuilds the value from the binder, so it takes it. -}
+titled : String -> (moved lines : Lines) -> Lines
+titled t (Lines r) =
+    Lines { r | title = t }
+
+
+{-| Accepted: the constructor's two fields are two parts, each taken once. -}
+both : (moved p : Pair) -> { a : Array Int, b : Array Int }
+both (Pair { x, y }) =
+    { a = Builder.toArray x, b = Builder.toArray y }
+
+
+{-| Refused: the body is taken through the binder, then the whole value. -}
+bodyThenWhole : (moved l : Lines) -> { a : Array String, b : Lines }
+bodyThenWhole l =
+    when l is
+        Lines r ->
+            { a = Builder.toArray r.body, b = l }
+
+
+{-| Refused: `lines` is part of `report`, so taking it and then `report` is
+two uses of the builder. -}
+asOverlap : (moved report : Report) -> { a : Array String, b : Report }
+asOverlap ({ lines } as report) =
+    { a = Builder.toArray lines, b = report }
+
+
+main : Task Never {}
+main =
+    let
+        l =
+            titled "t" (Lines { title = "x", body = Builder.empty 0 })
+    in
+    Console.write (render l)

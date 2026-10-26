@@ -196,11 +196,20 @@ fromGroup source g =
             g.first
 
         named path =
-            if path == "" then
+            let
+                -- a constructor's field is no name a program writes (D967)
+                steps =
+                    String.split "." path |> Array.keepIf (\step -> step /= "" && not (String.startsWith "#" step))
+            in
+            if String.startsWith "$" v.root && not (Array.isEmpty steps) then
+                -- an argument that is a pattern has no name of its own
+                String.join "." steps
+
+            else if Array.isEmpty steps then
                 v.root
 
             else
-                v.root ++ "." ++ path
+                v.root ++ "." ++ String.join "." steps
 
         names =
             Array.map named g.paths

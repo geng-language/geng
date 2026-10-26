@@ -11,7 +11,6 @@ module Geng.Own.Check exposing
     , recordFromText
     , recordToText
     , rules
-    , rulesWithPaths
     , withDeclarations
     )
 
@@ -64,7 +63,7 @@ The census is the port's oracle until this checker replaces it (§OW16.6): its
 three rule sets are [`census`](#census)'s, and the rules decided are
 [`rules`](#rules).
 
-@docs Options, rules, rulesWithPaths, census
+@docs Options, rules, census
 @docs Facts, emptyFacts, withDeclarations, checkModule, check
 @docs Record, Fragment, checkAll, recordToText, recordFromText
 
@@ -113,11 +112,13 @@ import UInt32
     fields it does not.
   - `spans`: each `V` line ends with every place's span in full and what the
     value is (D962), which the errors are drawn from.
-  - `paths` is a survey's (`m4-own.md` §OW29, D966), in no rule set a build
-    uses: a `when` on a place only looks at it, and each pattern binder that
-    may hold an affine value is a path into it, a record field's name or a
-    constructor's field a step, so that a use of the binder is a use of the
-    scrutinee there.
+  - `paths` is D967 (`m4-own.md` §OW29, §OW30): a `when` on a place only
+    looks at it, and each pattern binder that may hold an affine value is a
+    path into it, a record field's name or a constructor's field a step, so
+    that a use of the binder is a use of the scrutinee there; a custom type's
+    constructors' fields are its leaves; and a field that holds only type
+    variables, used more than once, is the `G` fact's while the parameter is
+    taken once (D968).
 
 -}
 type alias Options =
@@ -135,19 +136,13 @@ type alias Options =
     }
 
 
-{-| The rules decided with §OW29's `paths`, for the survey's report. -}
-rulesWithPaths : Options
-rulesWithPaths =
-    { rules | paths = True }
-
-
 {-| The rules decided (D928, D933, D935, D936): the borrow rule, a plain field
 readable after its record was moved, the `G` lines, and a callback lent what
 the function uses again.
 -}
 rules : Options
 rules =
-    { borrow = True, plain = False, generic = True, marks = True, lend = True, varEscape = True, once = True, locals = True, rows = True, spans = True, paths = False }
+    { borrow = True, plain = False, generic = True, marks = True, lend = True, varEscape = True, once = True, locals = True, rows = True, spans = True, paths = True }
 
 
 {-| The census's rule sets, by its environment variables: `plain` is none of
@@ -708,7 +703,7 @@ varLeavesSeen options ds seen t =
                                 (\ctor ->
                                     Array.indexedMap
                                         (\i field ->
-                                            Array.map (Array.pushFirst ("#" ++ ctor.name.name ++ "." ++ String.fromInt i)) (varLeavesSeen options ds (Set.set key seen) (subst sub field))
+                                            Array.map (Array.pushFirst (ctorStep ctor.name i)) (varLeavesSeen options ds (Set.set key seen) (subst sub field))
                                         )
                                         ctor.fields
                                         |> Array.flatten
@@ -839,8 +834,15 @@ leavesSeen options ds seen t =
                 []
 
 
+{-| A constructor's `i`th field as a step of a path (D967), `#Ctor@i`: no
+program writes it, and it holds no `.`, which a report joins steps with. -}
+ctorStep : Core.QualName -> Int -> String
+ctorStep name i =
+    "#" ++ name.name ++ "@" ++ String.fromInt i
+
+
 {-| Under `paths` (§OW29), an affine custom type's leaves are its
-constructors' fields', `#Ctor.i` a step, as a record's are its fields', so
+constructors' fields', `#Ctor@i` a step, as a record's are its fields', so
 that a pattern binder's path into it names part of it. A type with no
 constructors, or none holding an affine field, is whole, and so is a type
 met again inside itself, so that a recursive type has finitely many.
@@ -866,7 +868,7 @@ ctorLeaves options ds seen name args =
                             (\ctor ->
                                 Array.indexedMap
                                     (\i field ->
-                                        Array.map (Array.pushFirst ("#" ++ ctor.name.name ++ "." ++ String.fromInt i)) (leavesSeen options ds (Set.set key seen) (subst sub field))
+                                        Array.map (Array.pushFirst (ctorStep ctor.name i)) (leavesSeen options ds (Set.set key seen) (subst sub field))
                                     )
                                     ctor.fields
                                     |> Array.flatten
@@ -1781,7 +1783,7 @@ describe : Env -> Array String -> Core.Type -> String
 describe env path t =
     let
         at =
-            typeAt path t
+            typeAtIn env.known path t
 
         held =
             affineName env.known.data Set.empty at
@@ -1849,16 +1851,17 @@ article name =
 
 
 {-| Under `paths` (§OW29), whether a leaf of a parameter is a constructor's
-field that holds no affine type, only type variables: that generic code uses
-it more than once is the `G` fact's, so the parameter is taken once for it. -}
+or a record's field that holds no affine type, only type variables: that
+generic code uses it more than once is the `G` fact's, so the parameter is
+taken once for it (D968). -}
 varOnlyCtorLeaf : Env -> Core.Binder -> Array String -> Bool
 varOnlyCtorLeaf env b leaf =
     env.options.paths
-        && Array.any (String.startsWith "#") leaf
+        && not (Array.isEmpty leaf)
         && not (isAffine env.known (typeAtIn env.known leaf b.type_))
 
 
-{-| The type at a path, through records' fields and, as `#Ctor.i`,
+{-| The type at a path, through records' fields and, as `#Ctor@i`,
 constructors' (§OW29). -}
 typeAtIn : Known -> Array String -> Core.Type -> Core.Type
 typeAtIn known path t =
@@ -1885,7 +1888,7 @@ typeAtIn known path t =
 
                                 field =
                                     d.ctors
-                                        |> Array.mapAndFlatten (\ctor -> Array.indexedMap (\i f -> { step = "#" ++ ctor.name.name ++ "." ++ String.fromInt i, type_ = f }) ctor.fields)
+                                        |> Array.mapAndFlatten (\ctor -> Array.indexedMap (\i f -> { step = ctorStep ctor.name i, type_ = f }) ctor.fields)
                                         |> Array.findFirst (\f -> f.step == first)
                             in
                             when field is
@@ -1894,26 +1897,6 @@ typeAtIn known path t =
 
                                 Nothing ->
                                     t
-
-                        Nothing ->
-                            t
-
-                _ ->
-                    t
-
-
-typeAt : Array String -> Core.Type -> Core.Type
-typeAt path t =
-    when Array.popFirst path is
-        Nothing ->
-            t
-
-        Just { first, rest } ->
-            when t is
-                TRecord { fields } ->
-                    when Array.findFirst (\f -> f.field == first) fields is
-                        Just found ->
-                            typeAt rest found.value.type_
 
                         Nothing ->
                             t
@@ -2084,7 +2067,7 @@ pathCase env scrutinee alts =
 
 
 {-| Each binder of a pattern with its path from the value matched: a record
-field's name, or `#Ctor.i` for a constructor's `i`th field. `Nothing` when a
+field's name, or `#Ctor@i` for a constructor's `i`th field. `Nothing` when a
 binder that may hold an affine value is under an array pattern, which has no
 path.
 -}
@@ -2115,7 +2098,7 @@ patternPaths env prefix p =
             Just []
 
         PCtor { name, args } ->
-            all (Array.indexedMap (\i a -> patternPaths env (Array.pushLast ("#" ++ name.name ++ "." ++ String.fromInt i) prefix) a) args)
+            all (Array.indexedMap (\i a -> patternPaths env (Array.pushLast (ctorStep name i) prefix) a) args)
 
         PRecord { fields } ->
             all (Array.map (\f -> patternPaths env (Array.pushLast f.field prefix) f.pattern) fields)
@@ -2974,8 +2957,27 @@ escWalk names esc ctx e =
             unionsOf (Array.map (escWalk names esc True) args)
 
         ECase { scrutinee, alts, fallback } ->
+            let
+                -- A binder of the whole value is a second name for it, which
+                -- is not followed: the scrutinee escapes, as a `let`'s value
+                -- does (m4-own.md §OW30).
+                whole =
+                    Array.any
+                        (\a ->
+                            when a.pattern is
+                                PVar _ ->
+                                    True
+
+                                PAs _ ->
+                                    True
+
+                                _ ->
+                                    False
+                        )
+                        alts
+            in
             unionsOf
-                (Array.pushFirst (escWalk names esc False scrutinee) (Array.map (\a -> escWalk names esc ctx a.body) alts)
+                (Array.pushFirst (escWalk names esc whole scrutinee) (Array.map (\a -> escWalk names esc ctx a.body) alts)
                     ++ (maybeToArray fallback |> Array.map (escWalk names esc ctx))
                 )
 
