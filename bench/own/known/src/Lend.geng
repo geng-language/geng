@@ -1,0 +1,143 @@
+module Lend exposing (total)
+
+{-| Shapes with a known answer for D936 (m4-own.md §OW24): a callback is lent
+a value the function uses again, and given one it does not; a lambda lent its
+argument may only look at it. Under the rules decided only, held by
+`census.py known --checker --rules` to `known/expected-rules.tsv`. Each
+function's comment says what the checker must say.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+
+
+{-| L 0.0: the value is handed to the test and answered too. No G: the test
+only looks at it. -}
+findIn : (a -> Bool) -> Array a -> Maybe a
+findIn test xs =
+    findFrom test xs 0
+
+
+{-| L 0.0, the loop that lends. -}
+findFrom : (a -> Bool) -> Array a -> Int -> Maybe a
+findFrom test xs i =
+    when Array.get i xs is
+        Just x ->
+            if test x then
+                Just x
+
+            else
+                findFrom test xs (i + 1)
+
+        Nothing ->
+            Nothing
+
+
+{-| No L: the contents are handed over and never touched again. -}
+mapMaybe : (a -> b) -> Maybe a -> Maybe b
+mapMaybe f m =
+    when m is
+        Just x ->
+            Just (f x)
+
+        Nothing ->
+            Nothing
+
+
+{-| L 0.0: a callback handed on to a function that lends it is lent the same. -}
+findPass : (a -> Bool) -> Array a -> Maybe a
+findPass test xs =
+    findIn test xs
+
+
+{-| L 0.0: and so is one called from a lambda that is itself lent its argument. -}
+findVia : (a -> Bool) -> Array a -> Maybe a
+findVia test xs =
+    findIn (\x -> test x) xs
+
+
+{-| L 0.0: a fold lends the element, which the array still holds, and gives the
+accumulator, which it hands on. -}
+foldIn : (a -> b -> b) -> b -> Array a -> b
+foldIn f acc xs =
+    foldFrom f acc xs 0
+
+
+foldFrom : (a -> b -> b) -> b -> Array a -> Int -> b
+foldFrom f acc xs i =
+    when Array.get i xs is
+        Just x ->
+            foldFrom f (f x acc) xs (i + 1)
+
+        Nothing ->
+            acc
+
+
+{-| Proved: the lambda only looks at the row it is lent. -}
+looks : Array (Builder Int) -> Int
+looks rows =
+    when findIn (\row -> Builder.length row > 0) rows is
+        Just _ ->
+            1
+
+        Nothing ->
+            0
+
+
+{-| callback-keeps: the lambda writes the row it is only lent. -}
+writesLent : Array (Builder Int) -> Int
+writesLent rows =
+    when findIn (\row -> Builder.length (Builder.pushLast 0 row) > 0) rows is
+        Just _ ->
+            1
+
+        Nothing ->
+            0
+
+
+{-| Takes its row. -}
+keepsRow : (moved row : Builder Int) -> Bool
+keepsRow row =
+    Builder.length (Builder.pushLast 0 row) > 0
+
+
+{-| callback-keeps: a function that takes its argument handed where it is only
+lent one. -}
+takesLent : Array (Builder Int) -> Int
+takesLent rows =
+    when findIn keepsRow rows is
+        Just _ ->
+            1
+
+        Nothing ->
+            0
+
+
+{-| Proved: what the callback is given it may take. -}
+givenTaken : Maybe (Builder Int) -> Maybe (Array Int)
+givenTaken m =
+    mapMaybe Builder.toArray m
+
+
+{-| Proved: a fold's accumulator is given, so the step may write it. -}
+foldWrites : Array Int -> Builder Int
+foldWrites xs =
+    foldIn (\x acc -> Builder.pushLast x acc) (Builder.empty 0) xs
+
+
+{-| G a: the lambda keeps an element the array still holds, a second owner of
+each value (D924's bound refuses it at an affine type). -}
+copiesOut : Array { key : String, value : a } -> Array a
+copiesOut pairs =
+    foldIn (\p acc -> Array.pushLast p.value acc) [] pairs
+
+
+total : {} -> Int
+total {} =
+    looks [ Builder.empty 0 ]
+        + writesLent [ Builder.empty 0 ]
+        + takesLent [ Builder.empty 0 ]
+        + (givenTaken (Just (Builder.empty 0)) |> Maybe.map Array.length |> Maybe.withDefault 0)
+        + Builder.length (foldWrites [ 1 ])
+        + Array.length (copiesOut [ { key = "a", value = 1 } ])
+        + (findPass (\n -> n > 0) [ 1 ] |> Maybe.withDefault 0)
+        + (findVia (\n -> n > 0) [ 1 ] |> Maybe.withDefault 0)

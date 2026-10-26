@@ -300,6 +300,13 @@ Array.findFirst (\row -> Builder.length (Builder.pushLast 0 row) > 80) rows
 Which a function does is read off its body, like the rest, and printed by
 `geng docs`.
 
+`Array.map` and `Array.foldl` lend each element too, since the array they read
+still holds it, so `Array.map Builder.toArray rows` on an `Array (Builder Int)`
+is refused, and so is a fold step that stores an element it was handed. Rows
+that are taken one by one are kept in a `Builder` and taken with
+`Builder.update` or `swap` ([`m4-own.md` §OW24] asks whether `map` should
+hand each element on instead).
+
 `Array.get`, `Array.first`, `Array.findFirst` and `Builder.get` answer a
 borrow the same way when their elements are affine, so they work on an
 `Array (Builder Int)`, and `Array.get` on an `Array Int` is what it always
@@ -425,6 +432,7 @@ builds, not a check: `bench/own/census.py` in the repository.
 [`m4-own.md` §OW21]: ../m4-own.md#ow21--the-marks-built-2026-10-25
 [`m4-own.md` §OW22]: ../m4-own.md#ow22--the-checker-as-a-report-2026-10-25
 [`m4-own.md` §OW23]: ../m4-own.md#ow23--gilberts-answer-to-ow225-and-cores-marks-2026-10-26
+[`m4-own.md` §OW24]: ../m4-own.md#ow24--d936-built-a-callback-lent-what-the-function-uses-again-2026-10-26
 [`m4-unique.md` §UQ3]: ../m4-unique.md
 [`m4-visiterm.md` D903]: ../m4-visiterm.md
 [`m4-visiterm.md` §VA10]: ../m4-visiterm.md

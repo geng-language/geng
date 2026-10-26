@@ -41,6 +41,9 @@ comes after every module it names.
   - `G`: a polymorphic definition's type parameters it may keep twice, and all
     of them (with `generic`);
   - `E`: whether each function parameter escapes (with `borrow`);
+  - `L`: the arguments a function lends its callbacks (with `lend`), each
+    `k.j`, the `j`th argument of the callback that is the function's `k`th
+    parameter;
   - `M`: each top-level function's parameter whose type is affine, or that is
     marked `moved` (with `marks`): its index and name, whether its signature
     marks it `moved`, whether the function takes it (`takes`, used once or more)
@@ -77,6 +80,9 @@ import UInt32
     the rule D933 decided against; the census measured it (§OW14.1).
   - `generic` writes the `G` lines (D935).
   - `marks` writes the `M` lines (D920, D945).
+  - `lend` is D936: a callback is lent a value the function uses again, and
+    given one it does not, and a lambda lent its argument may only look at it;
+    it writes the `L` lines.
 
 -}
 type alias Options =
@@ -84,15 +90,17 @@ type alias Options =
     , plain : Bool
     , generic : Bool
     , marks : Bool
+    , lend : Bool
     }
 
 
-{-| The rules decided (D928, D933, D935): the borrow rule, a plain field
-readable after its record was moved, and the `G` lines.
+{-| The rules decided (D928, D933, D935, D936): the borrow rule, a plain field
+readable after its record was moved, the `G` lines, and a callback lent what
+the function uses again.
 -}
 rules : Options
 rules =
-    { borrow = True, plain = False, generic = True, marks = True }
+    { borrow = True, plain = False, generic = True, marks = True, lend = True }
 
 
 {-| The census's rule sets, by its environment variables: `plain` is none of
@@ -103,13 +111,13 @@ census : String -> Maybe Options
 census name =
     when name is
         "plain" ->
-            Just { borrow = False, plain = False, generic = False, marks = False }
+            Just { borrow = False, plain = False, generic = False, marks = False, lend = False }
 
         "borrow" ->
-            Just { borrow = True, plain = False, generic = False, marks = False }
+            Just { borrow = True, plain = False, generic = False, marks = False, lend = False }
 
         "open" ->
-            Just { borrow = True, plain = True, generic = True, marks = False }
+            Just { borrow = True, plain = True, generic = True, marks = False, lend = False }
 
         _ ->
             Nothing
@@ -130,6 +138,7 @@ type alias Facts =
     , generic : Dict String (Array String)
     , escapes : Dict String (Array Bool)
     , rsums : Dict String (Array Borrowed)
+    , lends : Dict String (Array Lend)
     }
 
 
@@ -143,6 +152,7 @@ emptyFacts =
     , generic = Dict.empty
     , escapes = Dict.empty
     , rsums = Dict.empty
+    , lends = Dict.empty
     }
 
 
@@ -252,6 +262,16 @@ type Param
     | PMany String
 
 
+{-| An argument a function lends a callback (D936): the `arg`th argument of
+the callback that is its `param`th parameter, which the function uses again,
+so that the callback may only look at it. An argument not lent is given.
+-}
+type alias Lend =
+    { param : Int
+    , arg : Int
+    }
+
+
 {-| A borrowed result's source: which parameter, and the field path into it. -}
 type alias Borrowed =
     { index : Int
@@ -285,6 +305,7 @@ type alias U =
     , captures : Int
     , reads : Array Core.Span
     , bad : Array Bad
+    , lent : Array Core.Span
     }
 
 
@@ -301,7 +322,7 @@ type alias Uses =
 
 zeroU : U
 zeroU =
-    { cons = 0, consAt = [], captures = 0, reads = [], bad = [] }
+    { cons = 0, consAt = [], captures = 0, reads = [], bad = [], lent = [] }
 
 
 consumedAt : Core.Span -> U
@@ -344,6 +365,7 @@ seqU x y =
                 else
                     []
                )
+    , lent = Array.takeFirst 4 (x.lent ++ y.lent)
     }
 
 
@@ -354,6 +376,7 @@ altU x y =
     , captures = max x.captures y.captures
     , reads = Array.takeFirst 4 (x.reads ++ y.reads)
     , bad = x.bad ++ y.bad
+    , lent = Array.takeFirst 4 (x.lent ++ y.lent)
     }
 
 
@@ -399,13 +422,16 @@ altM =
 {-| How an expression's value is used where it stands. `Many` is handed to a
 parameter that may use it more than once; `Return` is a definition's result
 under the borrow rule, which a borrow may be only as the function's borrowed
-result.
+result. `Lend` is a value handed to a callback (D936): consumed, unless the
+binder is used again on the same path, when the walk is done again with the
+callback lent it (`Borrow` there).
 -}
 type Mode
     = Consume
     | Borrow
     | Many String
     | Return
+    | Lend
 
 
 type alias Scoped =
@@ -433,6 +459,10 @@ type alias Env =
     , escapes : Dict String (Array Bool)
     , borrows : Dict String (Array Local)
     , rsums : Dict String (Array Borrowed)
+    , lends : Dict String (Array Lend)
+    , callbacks : Dict String Int
+    , lent : Set String
+    , borrowAt : Set (Array UInt32)
     }
 
 
@@ -457,12 +487,14 @@ type alias Out =
     { violations : Array Violation
     , writes : Array Write
     , dups : Array String
+    , lends : Array Lend
+    , relend : Array (Array UInt32)
     }
 
 
 noOut : Out
 noOut =
-    { violations = [], writes = [], dups = [] }
+    { violations = [], writes = [], dups = [], lends = [], relend = [] }
 
 
 andOut : Out -> Out -> Out
@@ -470,6 +502,8 @@ andOut x y =
     { violations = x.violations ++ y.violations
     , writes = x.writes ++ y.writes
     , dups = x.dups ++ y.dups
+    , lends = x.lends ++ y.lends
+    , relend = x.relend ++ y.relend
     }
 
 
@@ -832,6 +866,13 @@ occur env mode sp local except =
                         Consume ->
                             consumedAt sp
 
+                        Lend ->
+                            if s.closure then
+                                consumedAt sp
+
+                            else
+                                { zeroU | cons = 1, consAt = [ sp ], lent = [ sp ] }
+
                         Return ->
                             consumedAt sp
 
@@ -980,7 +1021,7 @@ ex0 env mode e =
             seqW (seqMany [ ex env mode fn ]) (seqMany (Array.map (ex env Borrow) args))
 
         ELam { binders, body } ->
-            lambdaWith False env mode sp binders body
+            lambdaWith False [] "" env mode sp binders body
 
         EApp { fn, args } ->
             app env sp e fn args
@@ -1301,6 +1342,8 @@ bind env b closure =
         | scope = Dict.set b.name { root = rootOf b, leaves = leaves env.options env.known b.type_, closure = closure } env.scope
         , gleaves = Dict.set b.name (varLeaves env.known b.type_) env.gleaves
         , borrows = Dict.remove b.name env.borrows
+        , callbacks = Dict.remove b.name env.callbacks
+        , lent = Set.remove b.name env.lent
     }
 
 
@@ -1399,8 +1442,20 @@ close env bs walked =
                         []
                 )
                 bs
+
+        relend =
+            Dict.foldl
+                (\k u acc ->
+                    if u.cons >= 2 && not (Array.isEmpty u.lent) then
+                        acc ++ Array.map spanKey u.lent
+
+                    else
+                        acc
+                )
+                []
+                trues
     in
-    { uses = falses, out = andOut walked.out { violations = reported, writes = [], dups = dups } }
+    { uses = falses, out = andOut walked.out { noOut | violations = reported, dups = dups, relend = relend } }
 
 
 {-| The kinds that make no parameter used more than once. -}
@@ -1544,14 +1599,37 @@ and refused when the lambda may be called more than once. With `borrowing`,
 a lambda handed to a parameter that does not escape: what it only reads of
 the places around it is read where it is made.
 -}
-lambdaWith : Bool -> Env -> Mode -> Core.Span -> Array Core.Binder -> Expr -> Walked
-lambdaWith borrowing env mode sp binders body =
+lambdaWith : Bool -> Array Int -> String -> Env -> Mode -> Core.Span -> Array Core.Binder -> Expr -> Walked
+lambdaWith borrowing lentArgs who env mode sp binders body =
     let
-        inner =
+        bound =
             Array.foldl bindPlain env binders
 
+        lentBinders =
+            Array.mapAndKeepJust (\j -> Array.get j binders) lentArgs
+
+        inner =
+            { bound | lent = Array.foldl (\b acc -> Set.set b.name acc) bound.lent lentBinders }
+
+        body_ =
+            ex inner Consume body
+
+        lentRoots =
+            Array.map rootOf lentBinders
+
+        kept =
+            Dict.map
+                (\k u ->
+                    if Array.member k.a lentRoots && u.cons > 0 then
+                        { u | bad = Array.pushLast { kind = "callback-keeps", at = Array.takeFirst 1 u.consAt, note = who } u.bad }
+
+                    else
+                        u
+                )
+                body_.uses
+
         closed =
-            close inner binders (ex inner Consume body)
+            close inner binders { body_ | uses = kept }
 
         many =
             when mode is
@@ -1581,10 +1659,10 @@ lambdaWith borrowing env mode sp binders body =
                                         readAt sp
 
                                     else if not (Array.isEmpty s.leaves) || s.closure then
-                                        { cons = 1, consAt = [ sp ], captures = 1, reads = [], bad = u.bad ++ many }
+                                        { zeroU | cons = 1, consAt = [ sp ], captures = 1, bad = u.bad ++ many }
 
                                     else
-                                        { cons = 1, consAt = [ sp ], captures = 1, reads = [], bad = [ badAt "captured" sp "" ] }
+                                        { zeroU | cons = 1, consAt = [ sp ], captures = 1, bad = [ badAt "captured" sp "" ] }
                     in
                     if mapped.cons > 0 || not (Array.isEmpty mapped.bad) || not (Array.isEmpty mapped.reads) then
                         Dict.set k mapped acc
@@ -1611,16 +1689,62 @@ app env sp whole f args =
         summary =
             name |> Maybe.andThen (\g -> Dict.get (qkey g) env.summaries)
 
-        modeAt i =
+        modeAt i a =
             when summary |> Maybe.andThen (Array.get i) is
                 Just p ->
                     paramMode p
 
                 Nothing ->
-                    Consume
+                    if calledParam /= Nothing then
+                        lendMode a
+
+                    else
+                        Consume
 
         label =
             name |> Maybe.map qual |> Maybe.withDefault ""
+
+        calledParam =
+            if env.options.lend then
+                when f.node is
+                    EVar n ->
+                        Dict.get n env.callbacks
+
+                    _ ->
+                        Nothing
+
+            else
+                Nothing
+
+        lendMode a =
+            if not (holds True env.known a.type_) then
+                Consume
+
+            else
+                when placeOf a is
+                    Just p ->
+                        if Dict.member p.name env.borrows || Set.member p.name env.lent || Set.member (spanKey a.span) env.borrowAt then
+                            Borrow
+
+                        else
+                            Lend
+
+                    Nothing ->
+                        if borrowSrc env a /= Nothing then
+                            Borrow
+
+                        else
+                            Consume
+
+        calleeLends =
+            if env.options.lend then
+                name |> Maybe.andThen (\g -> Dict.get (qkey g) env.lends) |> Maybe.withDefault []
+
+            else
+                []
+
+        lentAt i =
+            calleeLends |> Array.keepIf (\l -> l.param == i) |> Array.map .arg
 
         inMode m =
             when m is
@@ -1650,19 +1774,54 @@ app env sp whole f args =
                     True
 
         argEx i m a =
-            if env.options.borrow && not (escapes i) then
-                when lamOf a is
-                    Just lam ->
-                        lambdaWith True env (inMode m) a.span lam.binders lam.body
+            let
+                lentArgs =
+                    lentAt i
+            in
+            when lamOf a is
+                Just lam ->
+                    if env.options.borrow && not (escapes i) then
+                        lambdaWith True lentArgs label env (inMode m) a.span lam.binders lam.body
 
-                    Nothing ->
+                    else if not (Array.isEmpty lentArgs) then
+                        lambdaWith False lentArgs label env (inMode m) a.span lam.binders lam.body
+
+                    else
                         ex env (inMode m) a
 
-            else
-                ex env (inMode m) a
+                Nothing ->
+                    seqW (ex env (inMode m) a) (handedLent env label a lentArgs)
 
         indexed =
-            Array.indexedMap (\i a -> { i = i, m = modeAt i, a = a }) args
+            Array.indexedMap (\i a -> { i = i, m = modeAt i a, a = a }) args
+
+        lentOut =
+            when calledParam is
+                Just k ->
+                    [ { uses = Dict.empty
+                      , out =
+                            { noOut
+                                | lends =
+                                    indexed
+                                        |> Array.keepIf (\x -> x.m == Borrow)
+                                        |> Array.map (\x -> { param = k, arg = x.i })
+                            }
+                      }
+                    ]
+
+                Nothing ->
+                    []
+
+        handedOnLends =
+            Array.mapAndKeepJust
+                (\x ->
+                    if placeOf x.a == Nothing || x.m == Borrow then
+                        Nothing
+
+                    else
+                        Just (handedLent env label x.a (lentAt x.i))
+                )
+                indexed
 
         evaluated =
             indexed
@@ -1720,7 +1879,70 @@ app env sp whole f args =
                 Nothing ->
                     []
     in
-    seqMany (Array.pushFirst fnUse (evaluated ++ deferred ++ elements ++ writes))
+    seqMany (Array.pushFirst fnUse (evaluated ++ deferred ++ handedOnLends ++ elements ++ writes ++ lentOut))
+
+
+{-| A function value that is not a lambda, handed to a parameter whose callback
+the callee lends `lentArgs` (D936): a callback parameter of the definition's
+own lends them in turn, and a global function that takes one of them, at an
+affine type, keeps what it is only lent.
+-}
+handedLent : Env -> String -> Expr -> Array Int -> Walked
+handedLent env who a lentArgs =
+    if Array.isEmpty lentArgs then
+        nothing
+
+    else
+        when a.node is
+            EVar n ->
+                when Dict.get n env.callbacks is
+                    Just k ->
+                        { uses = Dict.empty, out = { noOut | lends = Array.map (\j -> { param = k, arg = j }) lentArgs } }
+
+                    Nothing ->
+                        nothing
+
+            _ ->
+                when callee a is
+                    Just g ->
+                        let
+                            takesAt j =
+                                when Dict.get (qkey g) env.summaries |> Maybe.andThen (Array.get j) is
+                                    Just PBorrow ->
+                                        False
+
+                                    Just _ ->
+                                        funArg j a.type_ |> Maybe.map (isAffine env.known) |> Maybe.withDefault False
+
+                                    Nothing ->
+                                        False
+                        in
+                        if Array.any takesAt lentArgs then
+                            usesOnly (Dict.singleton { a = { a = g.name, b = spanKey a.span }, b = [] } { zeroU | bad = [ badAt "callback-keeps" a.span who ] })
+
+                        else
+                            nothing
+
+                    Nothing ->
+                        nothing
+
+
+{-| A function type's `j`th argument. -}
+funArg : Int -> Core.Type -> Maybe Core.Type
+funArg j t =
+    when t is
+        TFun { args, result } ->
+            if j < Array.length args then
+                Array.get j args
+
+            else
+                funArg (j - Array.length args) result
+
+        TForall { body } ->
+            funArg j body
+
+        _ ->
+            Nothing
 
 
 markElement : Core.Span -> String -> Uses -> Uses
@@ -2304,11 +2526,30 @@ definition env v =
 
         Just lam ->
             let
-                inner =
+                bound =
                     Array.foldl bindPlain env lam.binders
 
-                walked =
-                    ex inner
+                inner =
+                    if env.options.lend then
+                        { bound
+                            | callbacks =
+                                Array.foldl
+                                    (\b acc ->
+                                        if isFunType b.value.type_ then
+                                            Dict.set b.value.name b.index acc
+
+                                        else
+                                            acc
+                                    )
+                                    Dict.empty
+                                    (Array.indexedMap (\i b -> { index = i, value = b }) lam.binders)
+                        }
+
+                    else
+                        bound
+
+                walkWith en =
+                    ex en
                         (if env.options.borrow then
                             Return
 
@@ -2316,6 +2557,19 @@ definition env v =
                             Consume
                         )
                         lam.body
+
+                first =
+                    walkWith inner
+
+                relent =
+                    first.out.relend ++ (close inner lam.binders { uses = first.uses, out = noOut }).out.relend
+
+                walked =
+                    if Array.isEmpty relent then
+                        first
+
+                    else
+                        walkWith { inner | borrowAt = Array.foldl Set.set inner.borrowAt relent }
 
                 src =
                     if env.options.borrow then
@@ -2399,7 +2653,8 @@ summarize us =
 {-| A definition, with `core`'s writes that move an element out of a builder
 while it holds it taken, under the borrow rule, as written below it, as a
 primitive is (D928, D939): each takes its arguments at most once, answers no
-borrow, and is refused nothing. Their tests hold them.
+borrow, lends its callback nothing (`update`'s is handed the element it takes
+out, D936), and is refused nothing. Their tests hold them.
 -}
 defn : Env -> Core.Bind -> Defined
 defn env b =
@@ -2428,7 +2683,7 @@ defn env b =
                 )
                 found.summary
         , rsum = []
-        , out = { violations = [], writes = found.out.writes, dups = [] }
+        , out = { noOut | writes = found.out.writes }
         }
 
     else
@@ -2442,6 +2697,7 @@ type alias State =
     { summaries : Dict String (Array Param)
     , generic : Dict String (Array String)
     , rsums : Dict String (Array Borrowed)
+    , lends : Dict String (Array Lend)
     }
 
 
@@ -2480,6 +2736,10 @@ checkModule options facts0 m =
             , escapes = escapes
             , borrows = Dict.empty
             , rsums = Dict.union st.rsums facts.rsums
+            , lends = Dict.union st.lends facts.lends
+            , callbacks = Dict.empty
+            , lent = Set.empty
+            , borrowAt = Set.empty
             }
 
         step st =
@@ -2504,9 +2764,16 @@ checkModule options facts0 m =
 
                         else
                             Dict.set key d.rsum acc.rsums
+                    , lends =
+                        when nub d.out.lends is
+                            [] ->
+                                acc.lends
+
+                            found ->
+                                Dict.set key (Array.sortBy (\l -> l.param * 1000 + l.arg) found) acc.lends
                     }
                 )
-                { summaries = Dict.empty, generic = Dict.empty, rsums = Dict.empty }
+                { summaries = Dict.empty, generic = Dict.empty, rsums = Dict.empty, lends = Dict.empty }
                 defs
 
         bottom =
@@ -2524,6 +2791,7 @@ checkModule options facts0 m =
                     defs
             , generic = Array.foldl (\b acc -> Dict.set (keyOf b) [] acc) Dict.empty defs
             , rsums = Dict.empty
+            , lends = Dict.empty
             }
 
         fixed =
@@ -2540,6 +2808,7 @@ checkModule options facts0 m =
             | summaries = Dict.union fixed.summaries facts.summaries
             , generic = Dict.union fixed.generic facts.generic
             , rsums = Dict.union fixed.rsums facts.rsums
+            , lends = Dict.union fixed.lends facts.lends
             , escapes = escapes
         }
     , lines = lines
@@ -2723,6 +2992,18 @@ definitionLines options m env fixed escapes b =
             else
                 []
 
+        lLines =
+            if options.lend then
+                when Dict.get key fixed.lends is
+                    Just ls ->
+                        [ head "L" ++ String.join " " (Array.map (\l -> String.fromInt l.param ++ "." ++ String.fromInt l.arg) ls) ]
+
+                    Nothing ->
+                        []
+
+            else
+                []
+
         mLines =
             if options.marks then
                 markLines m env (Dict.get key fixed.summaries |> Maybe.withDefault []) b |> Array.map (\rest -> head "M" ++ rest)
@@ -2730,7 +3011,7 @@ definitionLines options m env fixed escapes b =
             else
                 []
     in
-    vLines ++ wLines ++ sLines ++ rLines ++ gLines ++ eLines ++ mLines
+    vLines ++ wLines ++ sLines ++ rLines ++ gLines ++ eLines ++ lLines ++ mLines
 
 
 {-| A function's parameters held to its signature's `moved` marks (D920): the

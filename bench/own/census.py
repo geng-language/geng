@@ -8,6 +8,9 @@
 `known --checker GENG`, with the fork's own `geng`, asks the build for
 `packages/own`'s report (`GENG_OWN_REPORT`, `GENG_OWN_RULES`) in place of the
 census's lines and holds it to the same expected file (m4-own.md §OW22).
+`known --checker --rules GENG` asks for the rules decided and holds the lines of
+`known/src/Lend.geng`, D936's shapes, to `known/expected-rules.tsv`, which the
+census has no rule set for (m4-own.md §OW24).
 
 `known` builds `known/src/Main.geng`, one function a shape with a known
 answer (a fold, a read after a write, two writes from one builder, Q1's
@@ -93,9 +96,9 @@ def native_env(geng: str, out: Path) -> dict:
     }
 
 
-def known(geng: str, borrow: bool = False, opened: bool = False, checker: bool = False) -> None:
+def known(geng: str, borrow: bool = False, opened: bool = False, checker: bool = False, ruled: bool = False) -> None:
     CENSUS.mkdir(exist_ok=True)
-    out = CENSUS / ("known-open.tsv" if opened else "known-borrow.tsv" if borrow else "known.tsv")
+    out = CENSUS / ("known-rules.tsv" if ruled else "known-open.tsv" if opened else "known-borrow.tsv" if borrow else "known.tsv")
     if checker:
         out = out.with_name("checker-" + out.name)
     out.unlink(missing_ok=True)
@@ -106,7 +109,26 @@ def known(geng: str, borrow: bool = False, opened: bool = False, checker: bool =
         del env["GENG_OWN_CENSUS"]
         env["GENG_OWN_REPORT"] = str(out)
         env["GENG_OWN_RULES"] = "open" if opened else "borrow" if borrow else "plain"
+        if ruled:
+            del env["GENG_OWN_RULES"]
     subprocess.run(["node", str(c / "app"), "make", "Main", f"--output={CENSUS / 'known-program'}"], cwd=HERE / "known", env=env, check=True)
+    if ruled:
+        # The rules decided (m4-own.md §OW24): Lend's lines, D936's shapes.
+        rows = [l.split("\t") for l in out.read_text().splitlines()]
+        got = sorted(
+            ["\t".join([p[2], p[3], p[5]]) for p in rows if p[0] == "V" and p[1] == "app:Lend"]
+            + ["\t".join(["G", p[2], p[3]]) for p in rows if p[0] == "G" and p[1] == "app:Lend" and p[3]]
+            + ["\t".join(["L", p[2], p[3]]) for p in rows if p[0] == "L" and p[1] == "app:Lend"]
+        )
+        want = (HERE / "known" / "expected-rules.tsv").read_text().splitlines()
+        if got == want:
+            print(f"known: {len(got)} lines, as expected")
+        else:
+            print("known: DIFFERS")
+            for line in sorted(set(got) ^ set(want)):
+                print(("  got  " if line in got else "  want ") + line)
+            sys.exit(1)
+        return
     got = sorted("\t".join([p[2], p[3], p[5]]) for p in (l.split("\t") for l in out.read_text().splitlines()) if p[0] == "V" and p[1] == "app:Main")
     got = sorted(got + ["\t".join(["R", p[2], p[3]]) for p in (l.split("\t") for l in out.read_text().splitlines()) if p[0] == "R" and p[1] == "app:Main"])
     got = sorted(got + ["\t".join(["G", p[2], p[3]]) for p in (l.split("\t") for l in out.read_text().splitlines()) if p[0] == "G" and p[1] == "app:Main" and p[3]])
@@ -286,6 +308,7 @@ def main() -> None:
     k.add_argument("--borrow", action="store_true", help="D925's borrow rule (GENG_OWN_BORROW=1), against known/expected-borrow.tsv")
     k.add_argument("--open", action="store_true", help="§OW8's open rules (GENG_OWN_OPEN=1), against known/expected-open.tsv")
     k.add_argument("--checker", action="store_true", help="GENG is the fork's own geng, and the lines are packages/own's, from GENG_OWN_REPORT (m4-own.md §OW22)")
+    k.add_argument("--rules", action="store_true", help="with --checker, the rules decided, against known/expected-rules.tsv (m4-own.md §OW24)")
     b = sub.add_parser("build")
     b.add_argument("geng")
     b.add_argument("--borrow", action="store_true", help="D925's borrow rule, into census-borrow/")
@@ -310,7 +333,9 @@ def main() -> None:
         CENSUS = HERE / "census-borrow"
         os.environ["GENG_OWN_BORROW"] = "1"
     if a.cmd == "known":
-        known(a.geng, a.borrow, a.open, a.checker)
+        if a.rules and not a.checker:
+            sys.exit("known --rules needs --checker: the census has no rule set of D936")
+        known(a.geng, a.borrow, a.open, a.checker, a.rules)
     elif a.cmd == "build":
         build(a.geng, set(filter(None, a.only.split(","))), a.dump)
     elif a.cmd == "compare":

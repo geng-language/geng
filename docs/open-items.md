@@ -9334,6 +9334,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *Gilbert put F4's `once` with the refusal (§OW23, D952), and `core`'s
       66 taken parameters are `moved` (D953), every `core` `M` line agreeing.
       Next: D936 in the checker, then the cache.*
+      *D936 built the same day (§OW24, D954, D955): a callback is lent what
+      the function uses again on the same path, an `L` line, a lambda lent
+      its argument checked to only look; 41 `G` lines lose every variable
+      they kept, six gain one. Asked of Gilbert: `Array.map` over builders
+      (§OW24.3). Next: the cache.*
 - [x] **`scaling`'s BEAM instruction counts do not repeat on
       `array-builder-hint`'s `string` series** (`m4-own.md` §OW21): run
       alone, twice or three times over the same build, `ELEM=string`'s
@@ -9359,6 +9364,12 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `setLine`, refines a moved builder by `Builder.length`, and only
       `core` may read `Array.Transient.length`. `accept/ownership-marks`
       writes `where True` in its place.
+- [ ] **`Array.map` over builders is refused** (`m4-own.md` §OW24.3):
+      `map`, `indexedMap` and `foldl` lend each element (D928, D954), so
+      `Array.map Builder.toArray rows` is `callback-keeps` even when `rows`
+      is dead after the call; `core`'s own Builder tests do it three times.
+      Asked of Gilbert, leaning to leave it lent and weigh it with D937's
+      splitters before the public release.
 - [ ] **F4's `once`, when a program needs it** (`m4-own.md` §OW22.5):
       the report finds one call that `once` would accept, visiterm's
       `Task.andThen` in `main`; the other five `closure-many` are

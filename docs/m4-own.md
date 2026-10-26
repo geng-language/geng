@@ -2039,3 +2039,118 @@ with it. `wire`'s report grows by 1,368 bytes, the signatures' names.
 run.
 
 **Next**: D936 in the checker, then the cache (piece 4).
+
+## OW24 · D936 built: a callback lent what the function uses again (2026-10-26)
+
+D936 in `packages/own`, under the rules decided only (`Options.lend`), so
+the census's three rule sets are untouched: over all 39 programs the checker
+still writes the census's 44,830, 57,869 and 80,756 lines, none differing,
+and `known/` holds its three expected files from the census and from the
+checker.
+
+**Measured first.** §OW14.2's functions that hand an element to a callback
+and keep it had their `G` line from one shape, all but one: a call of a
+callback parameter consumed its argument, since a local function has no
+summary, and the function then answered or stored the value too
+(`findFirstHelp`'s `if fn value then Just { index = index, value = value }`,
+`Dict.map`'s key). The one, `Maybe.keepIf`, is the census's limit
+instead: a `when` that binds an affine value takes its scrutinee, and
+`keepIf` answers `maybe` after matching it.
+
+### OW24.1 · What was built
+
+- **D954 · A function lends its callback an argument when the value is used
+  again on the same path, and gives it otherwise; the fact is kept per
+  callback parameter and argument, and printed as an `L` line.** A call of
+  one of the definition's own function parameters hands each argument whose
+  type may hold an affine value in a mode of its own: a borrow, a binder
+  lent to the lambda the walk is in, or an element read out of a container
+  that still holds it is lent at once; any other name is taken, as before,
+  and marked. Where a binder's uses on one path come to two and one of them
+  was such a mark, the definition is walked again with that argument lent.
+  One extra walk, only of a definition that needs it, keeps "used again"
+  to a path: `Array.foldl`'s accumulator is returned in one arm and handed
+  to the step in the other, and is given. A callback parameter handed to a
+  function that lends its own callback, by name or from inside a lambda that
+  is itself lent, lends the same.
+- **At the caller**, a lambda in a lent position is checked to only look at
+  what it is lent: a take of it is `callback-keeps`, a violation at an affine
+  type and, at a type variable of the caller, a value kept twice for D935.
+  A global function handed there that takes the argument at an affine type
+  is `callback-keeps` at the call.
+- **D955 · `Builder.update`, `swap` and `moveWithin` lend their callbacks
+  nothing**, with the rest of D939's trust: `update`'s body reads the
+  element out of the builder before writing the slot back, which the walk
+  sees as a lend, and the trust is that the callback is handed the element.
+  The first measurement had visiterm's probe refused at `Hot.written`, which
+  hands its row writer to `Builder.update`.
+
+`known/src/Lend.geng` is D936's shapes with known answers, each function's
+comment saying what the checker must write: a finder that lends, a `map`
+that gives, a callback handed on by name and from inside a lambda, a fold
+that lends the element and gives the accumulator, a lambda that looks, one
+that writes what it is lent, a function that takes passed where it is lent,
+and a step that copies an element out (`G a`). `census.py known --checker
+--rules` holds its lines to `known/expected-rules.tsv`, nine of them; the
+census has no rule set to hold it to.
+
+### OW24.2 · What it says
+
+Over the same 39 programs, each line once, against the checker before:
+
+| | before | after |
+|---|---:|---:|
+| `G` lines with a type parameter kept twice | 299 | 264 |
+| `L` lines | 0 | 112 |
+| `V` lines | 116 | 119 |
+
+49 `G` lines change. **41 lose every variable they kept**: §OW14.2's
+callback functions but `Maybe.keepIf`, with `findFirst`'s and `findLast`'s
+helpers, and the functions built on the same shape (`Array.keepIf`,
+`partition` and their helpers; the sort's merge passes, whose comparison is
+lent both elements; `String.Parser.Advanced.many`; `Stream`'s custom
+transformations; `gren-format-lib`'s `findIndexed` family and
+`Formatter.Results`; `c-backend`'s `takeWhile` and `packed`;
+`Protobuf.Decode.fixed`; `test`'s `findIndex` and `Queue.filter`). Two
+lose one of two (`Json.Decode.oneOrMore` and its helper keep `value`).
+**Six gain one**, each a lambda that stores a value out of an element a
+fold or a map is only lent, so that the array and the result share it, a
+second owner the census did not count because the element's escape was
+exempt inside `foldl`'s body: `Dict.fromStringPairs` (`v`),
+`Json.Decode.dict` (`a`), `Protobuf.Encode.repeated` (`a`),
+`test`'s `AsciiTable.view` (`a`) and `collectPairs` (`a b`), and a parse
+test's `run` (`p x`). None is instantiated at an affine type.
+
+The three new `V` lines are `core`'s own Builder tests, each
+`callback-keeps` through `Array.map`: twice `Array.map (\v -> Builder.toArray
+v.builder) versions`, a test of stale versions that shares on purpose, and
+once `Builder.toArray |> Array.map Builder.toArray` over a builder of rows.
+The fourth moved line is `mergeRuns`' `borrow-escapes`, reported at its next
+site since the comparison it had at the first is now lent.
+
+**What it costs.** The self-compile's 89 modules take 1.64–1.67 s, from
+1.54–1.57 s, three runs each: the second walk is about 6%.
+
+**The gates.** All fifteen pass on the first run, `fmt-fuzz` not run since
+no syntax changed: a build not asked for the report does not run the checker
+(D948), and `fmt`'s check 6 holds `Check.geng` and `Lend.geng` formatted.
+
+### OW24.3 · For Gilbert
+
+**`Array.map` lends each element, so mapping an array of builders with a
+function that takes them is refused.** `map`, `indexedMap` and `foldl` read
+each element out of an array that still holds it, which D928 makes a
+borrow, so their callbacks are lent the element, as `findFirst`'s is. That is
+right while the array lives on, and it is what D936 says. But
+`Array.map Builder.toArray rows` on an array that is dead after the call is
+safe, and the only code that does it is `core`'s own test above. It is the
+same shape as D937's splitters: a function that takes its container and
+hands each element on once could be written below the rule, as
+`Builder.update` is, and is not until a program wants it. *Leaning: leave
+it lent, as D937 does, and weigh it with D937's list before the public
+release (M7)*, since a builder of rows taken one at a time is already
+written with `Builder.update` and `swap`, and `core`'s test can build its
+rows in a `Builder` when the refusal comes (piece 5).
+
+**Next**: the cache (piece 4): a module's facts, now with its lends, kept by
+its Core, its imports' facts and the checker's version.
