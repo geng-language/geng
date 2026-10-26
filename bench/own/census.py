@@ -5,6 +5,10 @@
     ./own/census.py build GENG [--only NAME,...]   # GENG: a geng built with census.patch
     ./own/census.py report [-v] [--kind KIND]
 
+`known --checker GENG`, with the fork's own `geng`, asks the build for
+`packages/own`'s report (`GENG_OWN_REPORT`, `GENG_OWN_RULES`) in place of the
+census's lines and holds it to the same expected file (m4-own.md §OW22).
+
 `known` builds `known/src/Main.geng`, one function a shape with a known
 answer (a fold, a read after a write, two writes from one builder, Q1's
 `withDefault` example, a row read out of a screen, `update`, record fields, a
@@ -32,6 +36,13 @@ elements and borrowed results. `known --borrow` holds it to
 `known/expected-borrow.tsv`; `build --borrow` and `report --borrow` use
 `census-borrow/`, beside the plain census's `census/`.
 
+`build --dump` has every build the census makes also write its Core, each
+build to a directory of its own under `<census>/dump/<program>/`, and
+`compare` runs `packages/own`'s checker (`packages/own/report/app`, built
+first) over each, in the same rule set, and holds the lines it writes to the
+census's, program by program (m4-own.md §OW22): the checker is the census's
+port, so every line differs only where a difference is explained.
+
 `--open` (GENG_OWN_OPEN=1, with the borrow rule) measures §OW8's two open
 rules (m4-own.md §OW14): a `plain-after` violation where a field that is not
 affine is read after its record was moved, and a `G` line for every
@@ -44,6 +55,7 @@ import argparse
 import collections
 import importlib.util
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -81,12 +93,19 @@ def native_env(geng: str, out: Path) -> dict:
     }
 
 
-def known(geng: str, borrow: bool = False, opened: bool = False) -> None:
+def known(geng: str, borrow: bool = False, opened: bool = False, checker: bool = False) -> None:
     CENSUS.mkdir(exist_ok=True)
     out = CENSUS / ("known-open.tsv" if opened else "known-borrow.tsv" if borrow else "known.tsv")
+    if checker:
+        out = out.with_name("checker-" + out.name)
     out.unlink(missing_ok=True)
     c = REPO / "vendor" / "gren-lang" / "compiler"
     env = {**native_env(geng, out), **({"GENG_OWN_BORROW": "1"} if borrow or opened else {}), **({"GENG_OWN_OPEN": "1"} if opened else {})}
+    if checker:
+        # The fork's own build, its report asked for in the same rule set.
+        del env["GENG_OWN_CENSUS"]
+        env["GENG_OWN_REPORT"] = str(out)
+        env["GENG_OWN_RULES"] = "open" if opened else "borrow" if borrow else "plain"
     subprocess.run(["node", str(c / "app"), "make", "Main", f"--output={CENSUS / 'known-program'}"], cwd=HERE / "known", env=env, check=True)
     got = sorted("\t".join([p[2], p[3], p[5]]) for p in (l.split("\t") for l in out.read_text().splitlines()) if p[0] == "V" and p[1] == "app:Main")
     got = sorted(got + ["\t".join(["R", p[2], p[3]]) for p in (l.split("\t") for l in out.read_text().splitlines()) if p[0] == "R" and p[1] == "app:Main"])
@@ -101,8 +120,28 @@ def known(geng: str, borrow: bool = False, opened: bool = False) -> None:
         sys.exit(1)
 
 
-def build(geng: str, only: set[str]) -> None:
+DUMP_WRAP = """#!/bin/sh
+# The census binary, each run writing its Core to a directory of its own.
+dir=$(mktemp -d "{root}/build-XXXXXX")
+GENG_DUMP_WIRE="$dir" exec {geng} "$@"
+"""
+
+
+def dumping(geng: str, program: str) -> str:
+    """A `GENG_BIN` that dumps each build's Core under `dump/<program>/`."""
+    root = CENSUS / "dump" / program
+    shutil.rmtree(root, ignore_errors=True)
+    root.mkdir(parents=True)
+    wrap = CENSUS / "dump" / f"{program}.sh"
+    wrap.write_text(DUMP_WRAP.format(geng=geng, root=root))
+    wrap.chmod(0o755)
+    return str(wrap)
+
+
+def build(geng: str, only: set[str], dump: bool = False) -> None:
     CENSUS.mkdir(exist_ok=True)
+    real = geng
+    bin_for = (lambda program: dumping(real, program)) if dump else (lambda program: real)
     want = lambda name: not only or name in only
     mem = load("memrun", REPO / "bench" / "memory" / "run.py")
     js = mem.run.TARGETS["geng-hs"]
@@ -113,13 +152,13 @@ def build(geng: str, only: set[str]) -> None:
         out.unlink(missing_ok=True)
         p = mem.BY_NAME[name]
         where = p.project("node", js)
-        mem.sh(js.gren() + ["make", p.module, "--output=program"], where, {**js.env(), "GENG_BIN": geng, "GENG_OWN_CENSUS": str(out)})
+        mem.sh(js.gren() + ["make", p.module, "--output=program"], where, {**js.env(), "GENG_BIN": bin_for(name), "GENG_OWN_CENSUS": str(out)})
         print(f"{name}: {count(out)}", flush=True)
     if want("visiterm"):
         out = CENSUS / "visiterm.tsv"
         out.unlink(missing_ok=True)
         c = REPO / "vendor" / "gren-lang" / "compiler"
-        subprocess.run(["node", str(c / "app"), "make", "Hot", f"--output={CENSUS / 'visiterm-probe'}"], cwd=VISITERM, env=native_env(geng, out), check=True)
+        subprocess.run(["node", str(c / "app"), "make", "Hot", f"--output={CENSUS / 'visiterm-probe'}"], cwd=VISITERM, env=native_env(bin_for("visiterm"), out), check=True)
         print(f"visiterm: {count(out)}", flush=True)
     suites = load("suites", REPO / "harness" / "suites.py")
     plain = suites.env
@@ -128,11 +167,41 @@ def build(geng: str, only: set[str]) -> None:
             continue
         out = CENSUS / f"suite-{suite.name}.tsv"
         out.unlink(missing_ok=True)
-        suites.env = lambda report=None, out=out: {**plain(report), "GENG_BIN": geng, "GENG_OWN_CENSUS": str(out)}
+        suites.env = lambda report=None, out=out, geng=bin_for(f"suite-{suite.name}"): {**plain(report), "GENG_BIN": geng, "GENG_OWN_CENSUS": str(out)}
         _, ok, lines, secs = suites.run_suite(suite, False)
         print(f"suite {suite.name}: {'ok' if ok else 'FAILED'} in {secs:.0f} s, {count(out)}", flush=True)
         if not ok:
             print("\n".join(lines[:10]))
+
+
+def compare(rules: str) -> None:
+    """Each program's census lines against the checker's over the Core its
+    builds dumped, each as a set: the counts, and every line one has and the
+    other does not."""
+    app = REPO / "packages" / "own" / "report" / "app"
+    env = {**os.environ, "PATH": f"{REPO / '.devbox/nix/profile/default/bin'}:{os.environ['PATH']}"}
+    total = collections.Counter()
+    for f in sorted(CENSUS.glob("*.tsv")):
+        dumps = CENSUS / "dump" / f.stem
+        if not dumps.is_dir():
+            continue
+        census = set(f.read_text().splitlines())
+        checker = set()
+        for d in sorted(dumps.iterdir()):
+            if any(d.glob("*.corepb")):
+                done = subprocess.run(["systemd-run", "--user", "--scope", "-p", "MemoryMax=8G", "-q", "node", str(app), rules, str(d)], env=env, capture_output=True, text=True)
+                if done.returncode != 0:
+                    print(f"{f.stem}: the checker failed on {d.name}: {done.stderr[-400:]}")
+                    sys.exit(1)
+                checker |= set(done.stdout.splitlines())
+        only_c, only_k = sorted(census - checker), sorted(checker - census)
+        total.update(census=len(census), checker=len(checker), only_census=len(only_c), only_checker=len(only_k))
+        print(f"{f.stem}: census {len(census)}, checker {len(checker)}, only the census {len(only_c)}, only the checker {len(only_k)}", flush=True)
+        for line in only_c[:20]:
+            print("  census  " + line)
+        for line in only_k[:20]:
+            print("  checker " + line)
+    print(f"all: census {total['census']}, checker {total['checker']}, only the census {total['only_census']}, only the checker {total['only_checker']}")
 
 
 def group(module: str) -> str:
@@ -216,11 +285,16 @@ def main() -> None:
     k.add_argument("geng")
     k.add_argument("--borrow", action="store_true", help="D925's borrow rule (GENG_OWN_BORROW=1), against known/expected-borrow.tsv")
     k.add_argument("--open", action="store_true", help="§OW8's open rules (GENG_OWN_OPEN=1), against known/expected-open.tsv")
+    k.add_argument("--checker", action="store_true", help="GENG is the fork's own geng, and the lines are packages/own's, from GENG_OWN_REPORT (m4-own.md §OW22)")
     b = sub.add_parser("build")
     b.add_argument("geng")
     b.add_argument("--borrow", action="store_true", help="D925's borrow rule, into census-borrow/")
     b.add_argument("--open", action="store_true", help="§OW8's open rules, into census-open/")
     b.add_argument("--only", default="")
+    b.add_argument("--dump", action="store_true", help="every build also writes its Core, for compare")
+    c = sub.add_parser("compare")
+    c.add_argument("--borrow", action="store_true")
+    c.add_argument("--open", action="store_true")
     r = sub.add_parser("report")
     r.add_argument("-v", action="store_true")
     r.add_argument("--kind")
@@ -228,17 +302,19 @@ def main() -> None:
     r.add_argument("--open", action="store_true", help="read census-open/")
     a = ap.parse_args()
     global CENSUS
-    if a.cmd in ("build", "report") and a.open:
+    if a.cmd in ("build", "report", "compare") and a.open:
         CENSUS = HERE / "census-open"
         os.environ["GENG_OWN_BORROW"] = "1"
         os.environ["GENG_OWN_OPEN"] = "1"
-    elif a.cmd in ("build", "report") and a.borrow:
+    elif a.cmd in ("build", "report", "compare") and a.borrow:
         CENSUS = HERE / "census-borrow"
         os.environ["GENG_OWN_BORROW"] = "1"
     if a.cmd == "known":
-        known(a.geng, a.borrow, a.open)
+        known(a.geng, a.borrow, a.open, a.checker)
     elif a.cmd == "build":
-        build(a.geng, set(filter(None, a.only.split(","))))
+        build(a.geng, set(filter(None, a.only.split(","))), a.dump)
+    elif a.cmd == "compare":
+        compare("open" if a.open else "borrow" if a.borrow else "plain")
     else:
         report(a.v, a.kind)
 

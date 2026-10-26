@@ -1,0 +1,86 @@
+module Main exposing (main)
+
+{-| The ownership checker over a directory of Core (`m4-own.md` §OW22).
+
+    node app RULES DIR
+
+`DIR` holds a `.corepb` per module, as `GENG_DUMP_WIRE` or a refinement stage
+leaves it; `RULES` is `rules` (the rules decided) or one of the census's rule
+sets, `plain`, `borrow` or `open`. Every line of the report goes to standard
+output, the modules in the order the checker takes them. It is how the checker
+is held to the census over the same Core, outside a build.
+
+-}
+
+import Bytes exposing (Bytes)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Geng.Core as Core
+import Geng.Core.Wire as Wire
+import Geng.Own.Check as Check
+import Node
+import Stream.Log
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Node.getEnvironment |> Task.andThen start
+
+
+start : Node.Environment -> Task Never {}
+start env =
+    Task.await FileSystem.initialize <| \fs ->
+        let
+            problem message =
+                Stream.Log.line env.stderr message
+                    |> Task.onError (\_ -> Task.succeed {})
+                    |> Task.andThen (\_ -> Node.exitWithCode 1)
+
+            options name =
+                if name == "rules" then
+                    Just Check.rules
+
+                else
+                    Check.census name
+        in
+        when { rules = Array.get 2 env.args |> Maybe.andThen options, dir = Array.get 3 env.args } is
+            { rules = Just rules, dir = Just dir } ->
+                readModules fs (Path.fromPosixString dir)
+                    |> Task.andThen
+                        (\modules ->
+                            Stream.Log.string env.stdout (String.join "" (Array.map (\l -> l ++ "\n") (Check.check rules modules)))
+                                |> Task.mapError (\_ -> "cannot write")
+                        )
+                    |> Task.onError problem
+
+            _ ->
+                problem "usage: app (rules|plain|borrow|open) DIR"
+
+
+readModules : FileSystem.Permission -> Path -> Task String (Array Core.Module)
+readModules fs directory =
+    FileSystem.listDirectory fs directory
+        |> Task.mapError FileSystem.errorToString
+        |> Task.andThen
+            (\entries ->
+                entries
+                    |> Array.map (\entry -> Path.filenameWithExtension entry.path)
+                    |> Array.keepIf (\name -> String.endsWith ".corepb" name && name /= "program.corepb")
+                    |> Array.sort
+                    |> Array.map
+                        (\name ->
+                            FileSystem.readFile fs (Path.append (Path.fromPosixString name) directory)
+                                |> Task.mapError FileSystem.errorToString
+                                |> Task.andThen
+                                    (\data ->
+                                        when Wire.read data is
+                                            Ok m ->
+                                                Task.succeed m
+
+                                            Err e ->
+                                                Task.fail (name ++ ": " ++ Wire.errorToString e)
+                                    )
+                        )
+                    |> Task.sequence
+            )

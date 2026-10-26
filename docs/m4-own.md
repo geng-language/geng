@@ -1816,3 +1816,170 @@ it.
 over `packages/core-wire`, a module at a time with its facts, through the
 held run and refusing nothing, held to `known/`'s expected files and the
 census's counts. It says which of `core`'s signatures need `moved` (D945).
+
+## OW22 · The checker as a report (2026-10-25)
+
+§OW16.6's third piece. `packages/own`'s `Geng.Own.Check` is the census
+(`census.patch`'s `Core.Pass.OwnCensus`) written in Geng over
+`packages/core-wire`'s Core, a module at a time with its facts (§OW16.3's C,
+D938), run in a build's held run when asked and refusing nothing. Over the
+same Core it writes the census's lines exactly, in all three of the census's
+rule sets, on `known/` and on every program `census.py` builds. Under the rules
+decided it also says which parameters each function takes, which is D945's
+answer.
+
+### OW22.1 · What was built
+
+| where | what |
+|---|---|
+| `packages/own`, `Geng/Own/Check.geng` | the census's walk, function by function (`ex`, `occur`, `close`, `lambdaWith`, `app`, `prim`, `borrowSrc`, `escWalk`, `definition`), the facts of a module to their fixed point with its imports' given (`checkModule`), and a program's modules in order (`check`) |
+| `packages/own/report` | `node app RULES DIR`: the checker over a directory of `.corepb` |
+| fork, `Generate.hs` | `cutAt`: `GENG_OWN_REPORT` with a stage cuts every build, stages every module and holds |
+| fork, `Terminal/Own.geng` | the report, appended to `GENG_OWN_REPORT`'s file in `GENG_OWN_RULES`'s rules, before the refinement check in `Terminal.Refine.build` |
+| `bench/own/census.py` | `build --dump`: every build the census makes writes its Core under `dump/<program>/`, a directory a build; `compare`: the checker over each dump, held to the census's lines; `known --checker`: `known/` built by the fork with its report asked for |
+
+Four decisions were taken in the building.
+
+- **D948 · The report runs only when a build asks for it**, with
+  `GENG_OWN_REPORT` naming a file, and not on every build as §OW16.6 put it.
+  It reads every module, so a build that asks stages every module and
+  decodes it, which is §OW16.3's B, 1.34 s on the CLI before the walk; the
+  cache that makes C's cost (piece 4) is what lets every build pay for it.
+  A build not asked is cut where it was and pays nothing. The lines are
+  appended, since a suite builds more than once.
+- **D949 · The checker carries the census's three rule sets**
+  (`Check.census "plain" | "borrow" | "open"`, `GENG_OWN_RULES`), so that it is
+  held to the census line for line until the census goes (§OW16.6), and
+  **`Check.rules` is the rules decided**: D928's borrow rule, D933's plain
+  field read after its record is moved (no `$plain` leaf, so no
+  `plain-after`), D935's `G` lines, and the `M` lines below. D936, a
+  callback given a borrow or the value as the function treats it, is not in
+  it yet; the census has nothing to hold it to, and it changes which `G`
+  lines there are (§OW14.2's 17 callbacks).
+- **D950 · A program's modules are checked each after every module whose
+  definitions it names**, read off `EGlobal`s, each module's facts to their
+  fixed point with the earlier ones' given; and **every module's data types
+  and top-level types are read first**, since they are declarations and not
+  facts, and a type's affinity walks the declarations of every type it holds,
+  which an import's import may declare. The census took the whole program to
+  one fixed point; the facts are monotone, so the least fixed point is the
+  same, and the comparison below found no line that differs. The cache's key
+  (piece 4) is then a module's Core, its imports' facts, and the declarations
+  its types reach.
+- **D951 · An `M` line holds each top-level function's parameter to its
+  signature's mark** (D920): for a parameter whose type is affine, or that is
+  marked `moved`, its index and name, the mark, whether the body `takes` it
+  (used once or more) or `looks` at it, and whether the two agree. It is
+  written under `rules` only.
+
+**What the port needed beyond the census.** The census reads `core`'s two
+transients by name; the checker reads `DataDecl.affine` (D921), which
+`core`'s two are (D945), and the lines are the same. A `Dict` key is a record
+whose fields are named so that their derived order, alphabetical (classes.md
+§2.2), is the census's `Map` order, name and then span, since which of two
+findings is reported first follows it. And one change for speed: the census
+walks a type's declarations to ask whether it holds an affine type, every
+time, and a binder of the compiler's AST types walks the whole AST, which was
+70% of the first port's time on the self-compile. `reaching` takes the data
+types that can reach an affine one at all, whatever their arguments, once per
+batch of declarations, and `holds` is false at once for a type that names
+none of them (and, where type variables count, has none). That is exact: an
+affine type `holds` finds is one a declaration reaches or an argument
+brings. The self-compile's 89 modules went from 9.0 s to 1.67 s, the lines
+the same.
+
+### OW22.2 · Held to the census
+
+`census.patch` built against the fork as it is (`480553e1`), and its known
+answers hold: plain 16 lines, `--borrow` 12, `--open` 15, as expected. Then
+each program's lines, census against checker, as sets over the same builds:
+
+| rule set | programs | census | checker | only the census | only the checker |
+|---|---|---|---|---|---|
+| `known/`, plain | 1 | 823 | 823 | 0 | 0 |
+| `known/`, `borrow` | 1 | 1,076 | 1,076 | 0 | 0 |
+| `known/`, `open` | 1 | 1,498 | 1,498 | 0 | 0 |
+| everything, plain | 39 | 44,830 | 44,830 | 0 | 0 |
+| everything, `borrow` | 39 | 57,869 | 57,869 | 0 | 0 |
+| everything, `open` | 39 | 80,756 | 80,756 | 0 | 0 |
+
+"Everything" is `self`, `fmt`, visiterm's probe and the 36 suites `census.py`
+builds, each over the Core its builds dumped. No line differs, so the
+census's counts are the checker's.
+
+### OW22.3 · What the report says, under the rules decided
+
+Each line once, over the same 39 programs: 127 `V`, 203 `W`, 3,667 `S`,
+23 `R`, 1,083 `G`, 520 `E` and 159 `M`. The violations are the census's,
+less the `plain-after` lines D933 accepts: in visiterm (74), the `core`
+suite's own tests (11 in each of its node and native builds),
+`gren-format-lib` (17), `core` (12: ten `top-level`, two `borrow-escapes`) and
+`test` (2).
+
+**D945's answer: 66 parameters of 62 of `core`'s functions are taken and
+not marked.** No function of `core` is marked yet (D945), so every affine
+parameter the body takes is a `differs`, and the 11 it only looks at agree.
+By module:
+
+| module | functions | parameters taken |
+|---|---|---|
+| `Array` | 17 | `acc` of the twelve `…Help` loops and `pushAll`; `dst` of `mergeRuns`, `mergePass`, `sortPasses` and `src` of the last; `t` of `transientSetArray` and `transientToArray` |
+| `Array.Builder` | 12 | `builder` of `append`, `pushLast`, `set`, `setMany`, `fill`, `copyWithin`, `swap`, `update`, `moveWithin`; `acc` of `copyRange`; `t` of `primSetArray`; `toArray`'s argument |
+| `Array.Transient` | 5 | `t` of `push`, `set`, `fill`, `copyWithin`, `generate` |
+| `Bytes`, `Bytes.Encode`, `Bytes.Transient` | 19 | the transient threaded through each encoder and decoder loop, `t` of the primitives' wrappers, `setU8`'s |
+| `Json.Decode`, `Json.Value`, `Result`, `String`, `String.Parser.Advanced` | 9 | the accumulators `arrayHelp`, `pairsHelp`, `toArray`, `run` (`stack`, `elements`, `pairs`), `sequenceHelp`, `sequenceMapHelp`, `closeWord`, `indicesHelp`, `splitHelp`, `manyHelp` build |
+
+Of the eleven that look, `Builder.get`, `length`, `slice`, `copy` and
+`actualIndex`, `copyRange`'s `b`, `mergeRuns`' and `mergePass`'s `src`, and
+the transients' `get` and `length`, none needs a mark. `Builder.toArray` is a
+`@prim` whose annotation names no argument (`Builder a -> Array a`), as do
+`Array.Transient.length` and `Bytes.Transient.length`, so marking `toArray`
+means naming its argument first.
+
+Outside `core`: 32 in `gren-format-lib`, 36 in visiterm's probe, 3 each in
+`os` and `protobuf`, one each in `core-wire` and `url`, and one in the `core`
+suite's tests (in both builds), all `takes` and unmarked; and visiterm's 4
+that look.
+
+**F4's `once`, against the report.** A closure that captures a builder and is
+handed to a parameter that may call it more than once is `closure-many`, and
+there are six in everything: five through `Array.foldl`, whose function does
+run more than once, and one through `Task.andThen`, in visiterm's `main`,
+three places in one call. `once` would accept the last and nothing else, and
+`Builder.update`'s function is below the rule (D939) and not refused. So the
+report gives `once` one call to be designed against (§OW22.5).
+
+### OW22.4 · What it costs
+
+`node app` over a dump, warm, on this host: `known/`'s 61 modules, `core`'s
+all among them, 0.77 s; the self-compile's 89 modules and 3.2 MB of Core,
+1.66–1.69 s, of which decoding is about 0.5 s and the walk the rest, at
+180 MB. Through the CLI, `known/`'s native build takes 3.47–3.50 s, and
+4.18–4.21 s with `GENG_OWN_REPORT` set, three runs each. The census, in Haskell over the CLI's 210 modules, added 15 s to a
+build (§OW16.3). Every program in the census's set, through `compare`, took
+about 90 s for all three rule sets' dumps.
+
+**The gates.** All fifteen pass on the first run, `fmt-fuzz` not run since no
+syntax changed: a build not asked for the report is cut where it was, so
+nothing a gate builds moves; `fmt`'s check 6 holds `packages/own`'s two
+modules formatted. `census.py known --checker` holds the fork's own build,
+its report asked for, to `known/`'s three expected files, and its `open`
+report is the census's line for line.
+
+### OW22.5 · For Gilbert
+
+**F4's `once`: design it now, or when a program needs it?** *Leaning: when
+one does, with the refusal (piece 5).* §OW16.6 had it designed in this piece
+against what the report needs, and the report needs it at one call,
+visiterm's `Task.andThen` in `main`, which the refusal's rewrite of visiterm
+(§OW10's list) reaches anyway. Designed, it is an inferred fact as D929's
+escapes are: a function parameter called at most once on every path and
+never stored or handed on, read off the body, with the task primitives'
+callbacks (`task_and_then`, `task_on_error`, `task_map`) declared once; a
+closure handed to such a parameter is a use of what it captures, not a
+`closure-many`. Nothing the report shows now would test it.
+
+**Next**: the marks in `core` that the report asks for (D945, D951), the 66
+parameters above, `Builder.toArray`'s argument named to take one; then D936
+in the checker, since it changes the `G` facts the cache will hold; then the
+cache (piece 4).

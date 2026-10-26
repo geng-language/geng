@@ -9325,6 +9325,12 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       parsers, Core (`Named.moved`, `DataDecl.affine`), the wire and
       docs.json, checked by nothing; D942–D946, `core`'s two transients
       `@affine`. Next: the checker as a report.*
+      *The checker as a report the same day (§OW22, D948–D951):
+      `packages/own`, the census in Geng a module at a time, writes the
+      census's lines exactly over the same Core in all three rule sets, on
+      `known/` and on all 39 programs `census.py` builds; a build asks for it
+      with `GENG_OWN_REPORT`. Under the rules decided it finds 66 of `core`'s
+      parameters taken and unmarked. Next: those marks, D936, the cache.*
 - [x] **`scaling`'s BEAM instruction counts do not repeat on
       `array-builder-hint`'s `string` series** (`m4-own.md` §OW21): run
       alone, twice or three times over the same build, `ELEM=string`'s
@@ -9350,6 +9356,15 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `setLine`, refines a moved builder by `Builder.length`, and only
       `core` may read `Array.Transient.length`. `accept/ownership-marks`
       writes `where True` in its place.
+- [ ] **F4's `once`, when a program needs it** (`m4-own.md` §OW22.5):
+      the report finds one call that `once` would accept, visiterm's
+      `Task.andThen` in `main`; the other five `closure-many` are
+      `Array.foldl`. Designed, it is an inferred fact as D929's escapes are,
+      the task primitives' callbacks declared. Asked of Gilbert whether to
+      build it with the refusal.
+- [ ] **The report runs only when asked** (`m4-own.md` D948): a build with
+      `GENG_OWN_REPORT` stages and decodes every module; every build pays for
+      it once piece 4's cache keeps each module's facts.
 - [ ] **`moved` on an `@extern`'s argument** (`m4-own.md` §OW21, D943): an
       extern's annotation takes no names, so a pure extern over a buffer
       written in place (§OW6.6's Q7) has no way to say it takes one. Decide

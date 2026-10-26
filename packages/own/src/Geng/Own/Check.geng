@@ -1,0 +1,3003 @@
+module Geng.Own.Check exposing
+    ( Facts
+    , Options
+    , census
+    , check
+    , checkModule
+    , emptyFacts
+    , rules
+    , withDeclarations
+    )
+
+{-| The ownership checker, as a report (geng-lang `m4-own.md` §OW16.6 piece 3,
+D938): §OW4.1's rule as D920–D937 amend it, over Core as lowered, a module at
+a time, refusing nothing and writing the census's lines.
+
+**Affine** (D921): a value whose type is declared `@affine`, or holds one in a
+record field, a constructor's field with its parameters given, or a built-in
+container's argument. Such a value may be used once: consumed (written
+through, stored, answered, handed to a parameter that consumes it) at most
+once on each path, and read (borrowed) only before that. A record's affine
+fields are places of their own, so one field may be consumed and another read.
+
+**Facts**: every parameter of every top-level function is borrowed, used once,
+or used more than once; with the borrow rule (D928), whether each function
+parameter escapes (D929) and whether a function answers a borrow of a
+parameter (D930); and which type parameters a polymorphic function may keep a
+value of twice (D935). A module's facts are taken to their fixed point with its
+imports' facts given, so a program's modules are checked in an order where each
+comes after every module it names.
+
+**The lines**, one a fact or a finding, tab-separated, as the census
+(`bench/own/census.patch`, `Core.Pass.OwnCensus`) wrote them:
+
+  - `V`: a violation, by module, definition, binder, field path, kind, where
+    and a note;
+  - `W`: a write to a transient, through a builder function or a transient
+    primitive, `proved` or `shared` by whether the handle's binder had a
+    violation;
+  - `S`: a function's parameters, when one is not only borrowed;
+  - `R`: a function's borrowed result, by parameter and field path;
+  - `G`: a polymorphic definition's type parameters it may keep twice, and all
+    of them (with `generic`);
+  - `E`: whether each function parameter escapes (with `borrow`);
+  - `M`: each top-level function's parameter whose type is affine, or that is
+    marked `moved` (with `marks`): its index and name, whether its signature
+    marks it `moved`, whether the function takes it (`takes`, used once or more)
+    or only looks at it (`looks`), and whether the two `agree` (D920: a moved
+    parameter is taken, one unmarked is only looked at, and only an affine one
+    is moved). This is the report D945 waits on.
+
+The census is the port's oracle until this checker replaces it (§OW16.6): its
+three rule sets are [`census`](#census)'s, and the rules decided are
+[`rules`](#rules).
+
+@docs Options, rules, census
+@docs Facts, emptyFacts, withDeclarations, checkModule, check
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Type(..))
+import Geng.Core.Prim as Prim
+import Set exposing (Set)
+import UInt32
+
+
+-- OPTIONS
+
+
+{-| Which rules are on.
+
+  - `borrow` is D928's borrow rule: escape summaries for function parameters,
+    closures that only read what they capture, elements read out of a
+    container that still holds them, and borrowed results.
+  - `plain` gives each affine record a leaf for its fields that are not
+    affine, so a read of one after its record was moved is a `plain-after`,
+    the rule D933 decided against; the census measured it (§OW14.1).
+  - `generic` writes the `G` lines (D935).
+  - `marks` writes the `M` lines (D920, D945).
+
+-}
+type alias Options =
+    { borrow : Bool
+    , plain : Bool
+    , generic : Bool
+    , marks : Bool
+    }
+
+
+{-| The rules decided (D928, D933, D935): the borrow rule, a plain field
+readable after its record was moved, and the `G` lines.
+-}
+rules : Options
+rules =
+    { borrow = True, plain = False, generic = True, marks = True }
+
+
+{-| The census's rule sets, by its environment variables: `plain` is none of
+them, `borrow` is `GENG_OWN_BORROW=1`, and `open` is `GENG_OWN_OPEN=1`, the
+borrow rule and both of §OW8's open rules.
+-}
+census : String -> Maybe Options
+census name =
+    when name is
+        "plain" ->
+            Just { borrow = False, plain = False, generic = False, marks = False }
+
+        "borrow" ->
+            Just { borrow = True, plain = False, generic = False, marks = False }
+
+        "open" ->
+            Just { borrow = True, plain = True, generic = True, marks = False }
+
+        _ ->
+            Nothing
+
+
+-- FACTS
+
+
+{-| What the modules checked so far say, which a module's check reads: every
+declared data type and top-level type (to tell what is affine, and to match a
+generic use's type against its declaration), and each function's facts.
+-}
+type alias Facts =
+    { data : Dict String Core.DataDecl
+    , reach : Set String
+    , types : Dict String Core.Type
+    , summaries : Dict String (Array Param)
+    , generic : Dict String (Array String)
+    , escapes : Dict String (Array Bool)
+    , rsums : Dict String (Array Borrowed)
+    }
+
+
+{-| No modules yet. -}
+emptyFacts : Facts
+emptyFacts =
+    { data = Dict.empty
+    , reach = Set.empty
+    , types = Dict.empty
+    , summaries = Dict.empty
+    , generic = Dict.empty
+    , escapes = Dict.empty
+    , rsums = Dict.empty
+    }
+
+
+{-| The modules' data types and top-level types, which are declarations and
+not facts: a type's affinity reads the declarations of every type it holds,
+which an import's import may declare.
+-}
+withDeclarations : Array Core.Module -> Facts -> Facts
+withDeclarations modules facts =
+    let
+        added =
+            Array.foldl
+                (\m acc ->
+                    { acc
+                        | data = Array.foldl (\d ds -> Dict.set (qkey d.name) d ds) acc.data m.dataDecls
+                        , types = Array.foldl (\b ts -> Dict.set (qkey { home = m.name, name = b.binder.name }) b.binder.type_ ts) acc.types m.defs
+                    }
+                )
+                facts
+                modules
+
+        new =
+            Array.mapAndFlatten .dataDecls modules
+    in
+    { added | reach = reaching new added.reach }
+
+
+{-| The data types that can hold an affine one, whatever their arguments: an
+affine one, and one with a field, outside a function's arrow, that names one.
+The new declarations are taken to their fixed point with the ones known given;
+a declaration names only its own module's and its imports'.
+-}
+reaching : Array Core.DataDecl -> Set String -> Set String
+reaching decls known =
+    let
+        step current =
+            Array.foldl
+                (\d acc ->
+                    if d.affine || Array.any (\ctor -> Array.any (namesAny current) ctor.fields) d.ctors then
+                        Set.set (qkey d.name) acc
+
+                    else
+                        acc
+                )
+                current
+                decls
+
+        next =
+            step known
+    in
+    if Set.count next == Set.count known then
+        known
+
+    else
+        reaching decls next
+
+
+{-| Whether a type names one of the data types, outside a function's arrow. -}
+namesAny : Set String -> Core.Type -> Bool
+namesAny names t =
+    when t is
+        TCon { name, args } ->
+            Set.member (qkey name) names || Array.any (namesAny names) args
+
+        TRecord { fields } ->
+            Array.any (\f -> namesAny names f.type_) fields
+
+        TFun _ ->
+            False
+
+        TVar _ ->
+            False
+
+        TForall { body } ->
+            namesAny names body
+
+
+{-| Whether a type may hold an affine value (or, with `vars`, a type
+variable): `holds` can be true only where this is, since every affine type it
+reaches is a data type `reaching` keeps or one an argument brings.
+-}
+mayHold : Bool -> Set String -> Core.Type -> Bool
+mayHold vars reach t =
+    when t is
+        TCon { name, args } ->
+            Set.member (qkey name) reach || Array.any (mayHold vars reach) args
+
+        TRecord { fields } ->
+            Array.any (\f -> mayHold vars reach f.type_) fields
+
+        TFun _ ->
+            False
+
+        TVar _ ->
+            vars
+
+        TForall { body } ->
+            mayHold vars reach body
+
+
+{-| A parameter's fact (§OW4.1): only looked at, used once, or used more than
+once, with the first reason it is.
+-}
+type Param
+    = PBorrow
+    | POnce
+    | PMany String
+
+
+{-| A borrowed result's source: which parameter, and the field path into it. -}
+type alias Borrowed =
+    { index : Int
+    , path : Array String
+    }
+
+
+-- PLACES AND USES
+
+
+{-| A binder, told apart from another of the same name by where it is. The
+fields are named so that their derived order is the census's, name first and
+then the span's file, start and end, which decides which of two findings is
+reported first.
+-}
+type alias Root =
+    { a : String
+    , b : Array UInt32
+    }
+
+
+type alias Place =
+    { a : Root
+    , b : Array String
+    }
+
+
+type alias U =
+    { cons : Int
+    , consAt : Array Core.Span
+    , captures : Int
+    , reads : Array Core.Span
+    , bad : Array Bad
+    }
+
+
+type alias Bad =
+    { kind : String
+    , at : Array Core.Span
+    , note : String
+    }
+
+
+type alias Uses =
+    Dict Place U
+
+
+zeroU : U
+zeroU =
+    { cons = 0, consAt = [], captures = 0, reads = [], bad = [] }
+
+
+consumedAt : Core.Span -> U
+consumedAt sp =
+    { zeroU | cons = 1, consAt = [ sp ] }
+
+
+readAt : Core.Span -> U
+readAt sp =
+    { zeroU | reads = [ sp ] }
+
+
+badAt : String -> Core.Span -> String -> Bad
+badAt kind sp note =
+    { kind = kind, at = [ sp ], note = note }
+
+
+spanKey : Core.Span -> Array UInt32
+spanKey sp =
+    [ sp.file, sp.startRow, sp.startCol, sp.endRow, sp.endCol ]
+
+
+rootOf : Core.Binder -> Root
+rootOf b =
+    { a = b.name, b = spanKey b.span }
+
+
+seqU : U -> U -> U
+seqU x y =
+    { cons = min 3 (x.cons + y.cons)
+    , consAt = Array.takeFirst 4 (x.consAt ++ y.consAt)
+    , captures = min 3 (x.captures + y.captures)
+    , reads = Array.takeFirst 4 (x.reads ++ y.reads)
+    , bad =
+        x.bad
+            ++ y.bad
+            ++ (if x.cons > 0 && not (Array.isEmpty y.reads) then
+                    [ { kind = "read-after", at = Array.takeFirst 1 x.consAt ++ Array.takeFirst 1 y.reads, note = "" } ]
+
+                else
+                    []
+               )
+    }
+
+
+altU : U -> U -> U
+altU x y =
+    { cons = max x.cons y.cons
+    , consAt = Array.takeFirst 4 (x.consAt ++ y.consAt)
+    , captures = max x.captures y.captures
+    , reads = Array.takeFirst 4 (x.reads ++ y.reads)
+    , bad = x.bad ++ y.bad
+    }
+
+
+unionWith : (v -> v -> v) -> Dict Place v -> Dict Place v -> Dict Place v
+unionWith f left right =
+    if Dict.isEmpty left then
+        right
+
+    else if Dict.isEmpty right then
+        left
+
+    else
+        Dict.foldl
+            (\k y acc ->
+                Dict.update k
+                    (\found ->
+                        when found is
+                            Just x ->
+                                Just (f x y)
+
+                            Nothing ->
+                                Just y
+                    )
+                    acc
+            )
+            left
+            right
+
+
+seqM : Uses -> Uses -> Uses
+seqM =
+    unionWith seqU
+
+
+altM : Uses -> Uses -> Uses
+altM =
+    unionWith altU
+
+
+-- THE CONTEXT
+
+
+{-| How an expression's value is used where it stands. `Many` is handed to a
+parameter that may use it more than once; `Return` is a definition's result
+under the borrow rule, which a borrow may be only as the function's borrowed
+result.
+-}
+type Mode
+    = Consume
+    | Borrow
+    | Many String
+    | Return
+
+
+type alias Scoped =
+    { root : Root
+    , leaves : Array (Array String)
+    , closure : Bool
+    }
+
+
+type alias Local =
+    { name : String
+    , path : Array String
+    }
+
+
+type alias Env =
+    { options : Options
+    , summaries : Dict String (Array Param)
+    , known : Known
+    , scope : Dict String Scoped
+    , gleaves : Dict String (Array (Array String))
+    , generic : Dict String (Array String)
+    , types : Dict String Core.Type
+    , home : Core.Module
+    , escapes : Dict String (Array Bool)
+    , borrows : Dict String (Array Local)
+    , rsums : Dict String (Array Borrowed)
+    }
+
+
+type alias Violation =
+    { root : Root
+    , path : Array String
+    , bad : Bad
+    }
+
+
+type alias Write =
+    { root : Root
+    , span : Core.Span
+    , what : String
+    }
+
+
+{-| What the walk gathers besides the uses: violations of closed binders,
+write sites, and the type variables of which a value is used more than once.
+-}
+type alias Out =
+    { violations : Array Violation
+    , writes : Array Write
+    , dups : Array String
+    }
+
+
+noOut : Out
+noOut =
+    { violations = [], writes = [], dups = [] }
+
+
+andOut : Out -> Out -> Out
+andOut x y =
+    { violations = x.violations ++ y.violations
+    , writes = x.writes ++ y.writes
+    , dups = x.dups ++ y.dups
+    }
+
+
+type alias Walked =
+    { uses : Uses
+    , out : Out
+    }
+
+
+nothing : Walked
+nothing =
+    { uses = Dict.empty, out = noOut }
+
+
+usesOnly : Uses -> Walked
+usesOnly uses =
+    { uses = uses, out = noOut }
+
+
+seqW : Walked -> Walked -> Walked
+seqW x y =
+    { uses = seqM x.uses y.uses, out = andOut x.out y.out }
+
+
+seqMany : Array Walked -> Walked
+seqMany =
+    Array.foldl (\w acc -> seqW acc w) nothing
+
+
+-- NAMES
+
+
+qkey : Core.QualName -> String
+qkey q =
+    q.home.package ++ "\t" ++ q.home.module_ ++ "\t" ++ q.name
+
+
+qual : Core.QualName -> String
+qual q =
+    q.home.module_ ++ "." ++ q.name
+
+
+-- AFFINE TYPES
+
+
+type alias Known =
+    { data : Dict String Core.DataDecl
+    , reach : Set String
+    }
+
+
+isAffine : Known -> Core.Type -> Bool
+isAffine =
+    holds False
+
+
+{-| Whether a type holds an affine type, or with `vars` a type variable too.
+A function holds nothing: a closure's captures are its own question.
+-}
+holds : Bool -> Known -> Core.Type -> Bool
+holds vars known t =
+    mayHold vars known.reach t && holdsSeen vars known.data Set.empty t
+
+
+holdsSeen : Bool -> Dict String Core.DataDecl -> Set String -> Core.Type -> Bool
+holdsSeen vars ds seen t =
+    when t is
+        TCon { name, args } ->
+            let
+                key =
+                    qkey name
+            in
+            when Dict.get key ds is
+                Just d ->
+                    if d.affine then
+                        True
+
+                    else if Set.member key seen then
+                        False
+
+                    else
+                        let
+                            sub =
+                                zipDict d.params args
+                        in
+                        Array.any
+                            (\ctor -> Array.any (\field -> holdsSeen vars ds (Set.set key seen) (subst sub field)) ctor.fields)
+                            d.ctors
+
+                Nothing ->
+                    Array.any (holdsSeen vars ds seen) args
+
+        TRecord { fields } ->
+            Array.any (\f -> holdsSeen vars ds seen f.type_) fields
+
+        TFun _ ->
+            False
+
+        TVar _ ->
+            vars
+
+        TForall { body } ->
+            holdsSeen vars ds seen body
+
+
+zipDict : Array String -> Array Core.Type -> Dict String Core.Type
+zipDict names types =
+    Array.indexedFoldl
+        (\i n acc ->
+            when Array.get i types is
+                Just t ->
+                    Dict.set n t acc
+
+                Nothing ->
+                    acc
+        )
+        Dict.empty
+        names
+
+
+{-| The field paths under a type that hold a type variable. -}
+varLeaves : Known -> Core.Type -> Array (Array String)
+varLeaves ds t =
+    when t is
+        TRecord { fields } ->
+            Array.mapAndFlatten (\f -> Array.map (Array.pushFirst f.field) (varLeaves ds f.type_)) fields
+
+        _ ->
+            if holds True ds t then
+                [ [] ]
+
+            else
+                []
+
+
+subst : Dict String Core.Type -> Core.Type -> Core.Type
+subst sub t =
+    when t is
+        TVar n ->
+            Dict.get n sub |> Maybe.withDefault t
+
+        TCon { name, args } ->
+            TCon { name = name, args = Array.map (subst sub) args }
+
+        TFun { args, result } ->
+            TFun { args = Array.map (subst sub) args, result = subst sub result }
+
+        TRecord { fields, row } ->
+            TRecord { fields = Array.map (\f -> { f | type_ = subst sub f.type_ }) fields, row = row }
+
+        TForall { vars, constraints, body } ->
+            TForall { vars = vars, constraints = constraints, body = subst (Array.foldl Dict.remove sub vars) body }
+
+
+plainField : String
+plainField =
+    "$plain"
+
+
+isPlainLeaf : Array String -> Bool
+isPlainLeaf path =
+    Array.last path == Just plainField
+
+
+{-| A plain leaf's uses: a read after it was consumed is `plain-after`, and
+nothing else is reported on it, since the affine leaves beside it report their
+own.
+-}
+plainVerdict : Array Bad -> Array Bad
+plainVerdict bads =
+    bads
+        |> Array.keepIf (\b -> b.kind == "read-after")
+        |> Array.map (\b -> { b | kind = "plain-after" })
+
+
+plainify : Array String -> Array Bad -> Array Bad
+plainify path bads =
+    if isPlainLeaf path then
+        plainVerdict bads
+
+    else
+        bads
+
+
+{-| The field paths under a type that are affine: `[[]]` for an affine value
+that is not a record, none for one that is not affine.
+-}
+leaves : Options -> Known -> Core.Type -> Array (Array String)
+leaves options ds t =
+    when t is
+        TRecord { fields } ->
+            let
+                inner =
+                    Array.mapAndFlatten (\f -> Array.map (Array.pushFirst f.field) (leaves options ds f.type_)) fields
+            in
+            if options.plain && not (Array.isEmpty inner) && Array.any (\f -> not (isAffine ds f.type_)) fields then
+                Array.pushFirst [ plainField ] inner
+
+            else
+                inner
+
+        _ ->
+            if isAffine ds t then
+                [ [] ]
+
+            else
+                []
+
+
+-- THE WALK
+
+
+type alias Lambda =
+    { binders : Array Core.Binder
+    , body : Expr
+    }
+
+
+{-| A function's parameters and body, under its type and witness lambdas. -}
+params : Expr -> Maybe Lambda
+params e =
+    when e.node is
+        ETyLam { body } ->
+            params body
+
+        EWitLam { body } ->
+            params body
+
+        ELam lam ->
+            Just lam
+
+        _ ->
+            Nothing
+
+
+{-| The global a call is to, under type and witness applications. -}
+callee : Expr -> Maybe Core.QualName
+callee e =
+    when e.node is
+        EGlobal g ->
+            Just g
+
+        ETyApp { fn } ->
+            callee fn
+
+        EWitApp { fn } ->
+            callee fn
+
+        _ ->
+            Nothing
+
+
+{-| A local name and the fields read from it. -}
+placeOf : Expr -> Maybe Local
+placeOf e =
+    when e.node is
+        EVar n ->
+            Just { name = n, path = [] }
+
+        EAccess { base, field } ->
+            placeOf base |> Maybe.map (\p -> { p | path = Array.pushLast field p.path })
+
+        _ ->
+            Nothing
+
+
+isPrefixOf : Array String -> Array String -> Bool
+isPrefixOf prefix whole =
+    Array.length prefix <= Array.length whole && Array.takeFirst (Array.length prefix) whole == prefix
+
+
+{-| The leaves a use of `path` of a binder touches: the leaves under it, and
+the leaf it is under. A binder that is not affine is tracked whole, so that a
+parameter's summary sees every use of it.
+-}
+touched : Array (Array String) -> Array String -> Array (Array String)
+touched ls path =
+    if Array.isEmpty ls then
+        [ [] ]
+
+    else
+        let
+            real =
+                Array.keepIf (\l -> not (isPlainLeaf l) && (isPrefixOf path l || (isPrefixOf l path && l /= path))) ls
+
+            whole =
+                Array.keepIf (\l -> isPlainLeaf l && isPrefixOf path l && not (Array.isEmpty real)) ls
+        in
+        real ++ whole
+
+
+{-| The plain leaf a path that touches no affine leaf reads: that of the
+innermost affine record it is a field of (the last of the longest, as the
+census's `maximumBy`).
+-}
+plainRead : Array (Array String) -> Array String -> Array (Array String)
+plainRead ls path =
+    let
+        candidates =
+            Array.keepIf (\l -> isPlainLeaf l && isPrefixOf (Array.dropLast 1 l) path && Array.dropLast 1 l /= path) ls
+    in
+    when Array.first candidates is
+        Nothing ->
+            []
+
+        Just start ->
+            [ Array.foldl
+                (\l best ->
+                    if Array.length best > Array.length l then
+                        best
+
+                    else
+                        l
+                )
+                start
+                candidates
+            ]
+
+
+excepted : Array (Array String) -> Array String -> Bool
+excepted except l =
+    Array.any (\e -> isPrefixOf e l) except
+
+
+fromPairs : Array { place : Place, u : U } -> Uses
+fromPairs pairs =
+    Array.foldl (\p acc -> Dict.set p.place p.u acc) Dict.empty pairs
+
+
+{-| An occurrence of a place in a mode, less the leaves under `except`. -}
+occur : Env -> Mode -> Core.Span -> Local -> Array (Array String) -> Uses
+occur env mode sp local except =
+    when Dict.get local.name env.scope is
+        Nothing ->
+            Dict.empty
+
+        Just s ->
+            let
+                ls =
+                    if Array.isEmpty s.leaves then
+                        Dict.get local.name env.gleaves |> Maybe.withDefault []
+
+                    else
+                        s.leaves
+
+                real =
+                    touched ls local.path
+
+                plain =
+                    if env.options.plain && not (Array.isEmpty s.leaves) && Array.all isPlainLeaf real then
+                        plainRead s.leaves local.path
+                            |> Array.keepIf (\l -> not (excepted except l))
+                            |> Array.map (\l -> { place = { a = s.root, b = l }, u = readAt sp })
+
+                    else
+                        []
+
+                u =
+                    when mode is
+                        Consume ->
+                            consumedAt sp
+
+                        Return ->
+                            consumedAt sp
+
+                        Borrow ->
+                            if s.closure then
+                                consumedAt sp
+
+                            else
+                                readAt sp
+
+                        Many why ->
+                            if s.closure then
+                                { zeroU | cons = 1, consAt = [ sp ], bad = [ badAt "closure-many" sp why ] }
+
+                            else if not (Array.isEmpty s.leaves) then
+                                { zeroU | cons = 1, consAt = [ sp ], bad = [ badAt "to-many" sp why ] }
+
+                            else
+                                { zeroU | cons = 2, consAt = [ sp, sp ] }
+
+                main =
+                    real
+                        |> Array.keepIf (\l -> not (excepted except l))
+                        |> Array.map (\l -> { place = { a = s.root, b = l }, u = u })
+            in
+            Dict.union (fromPairs plain) (fromPairs main)
+
+
+{-| An expression in a mode: what it does to the places in scope, and what
+the binders it closes found.
+-}
+ex : Env -> Mode -> Expr -> Walked
+ex env mode e =
+    if env.options.borrow && leafForm e then
+        when borrowSrc env e is
+            Just ps ->
+                seqW (ex0 env mode e) (usesOnly (borrowReads env e.span ps (mode /= Borrow && mode /= Return)))
+
+            Nothing ->
+                ex0 env mode e
+
+    else
+        ex0 env mode e
+
+
+{-| The forms at which a borrowed value is used: a name, a field, a call. -}
+leafForm : Expr -> Bool
+leafForm e =
+    when e.node is
+        EVar _ ->
+            True
+
+        EAccess _ ->
+            True
+
+        EApp _ ->
+            True
+
+        EPrim _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| A use of a borrow: a read of each place it borrows, refused when the
+borrow is stored, answered or consumed.
+-}
+borrowReads : Env -> Core.Span -> Array Local -> Bool -> Uses
+borrowReads env sp ps escaping =
+    Array.foldl
+        (\p acc ->
+            let
+                read =
+                    occur env Borrow sp p []
+
+                marked =
+                    if escaping then
+                        Dict.map (\_ u -> { u | bad = Array.pushFirst (badAt "borrow-escapes" sp "") u.bad }) read
+
+                    else
+                        read
+            in
+            seqM acc marked
+        )
+        Dict.empty
+        ps
+
+
+ex0 : Env -> Mode -> Expr -> Walked
+ex0 env mode e =
+    let
+        sp =
+            e.span
+    in
+    when e.node is
+        EVar n ->
+            usesOnly (occur env mode sp { name = n, path = [] } [])
+
+        EAccess { base } ->
+            when placeOf e is
+                Just p ->
+                    usesOnly (occur env mode sp p [])
+
+                Nothing ->
+                    ex env
+                        (if mode == Borrow then
+                            Borrow
+
+                         else
+                            Consume
+                        )
+                        base
+
+        EGlobal g ->
+            seqW
+                (if mode /= Borrow && isAffine env.known e.type_ then
+                    usesOnly (Dict.singleton { a = { a = g.name, b = spanKey sp }, b = [] } { zeroU | bad = [ badAt "top-level" sp (qual g) ] })
+
+                 else
+                    nothing
+                )
+                (instantiate env sp g e.type_)
+
+        ELit _ ->
+            nothing
+
+        ECrash crash ->
+            when crash is
+                Core.Todo { message } ->
+                    ex env Borrow message
+
+                _ ->
+                    nothing
+
+        ETyLam { body } ->
+            ex env mode body
+
+        ETyApp { fn } ->
+            ex env mode fn
+
+        EWitLam { body } ->
+            ex env mode body
+
+        EWitApp { fn, args } ->
+            seqW (seqMany [ ex env mode fn ]) (seqMany (Array.map (ex env Borrow) args))
+
+        ELam { binders, body } ->
+            lambdaWith False env mode sp binders body
+
+        EApp { fn, args } ->
+            app env sp e fn args
+
+        ELet { binds, body } ->
+            letIn env mode binds body
+
+        ELetRec { binds, body } ->
+            let
+                scope =
+                    Array.foldl
+                        (\one acc -> Dict.set one.binder.name { root = rootOf one.binder, leaves = [], closure = False } acc)
+                        Dict.empty
+                        binds
+
+                inner =
+                    { env | scope = Dict.union scope env.scope }
+
+                defs =
+                    seqMany (Array.map (\one -> ex inner (Many "a local recursive function") one.value) binds)
+            in
+            close inner (Array.map .binder binds) (seqW defs (ex inner mode body))
+
+        EJoin { binds, body } ->
+            seqW (seqMany (Array.map (\one -> ex env Consume one.value) binds)) (ex env mode body)
+
+        EJump { args } ->
+            seqMany (Array.map (ex env Consume) args)
+
+        ECase { scrutinee, alts, fallback } ->
+            let
+                binds =
+                    Array.any (\a -> patternBindsAffine env a.pattern) alts
+
+                src =
+                    if env.options.borrow then
+                        borrowSrc env scrutinee
+
+                    else
+                        Nothing
+
+                s =
+                    when src is
+                        Just _ ->
+                            ex env Borrow scrutinee
+
+                        Nothing ->
+                            ex env
+                                (if binds then
+                                    Consume
+
+                                 else
+                                    Borrow
+                                )
+                                scrutinee
+
+                arms =
+                    Array.map (alt env mode src) alts
+                        ++ (when fallback is
+                                Just fb ->
+                                    [ ex env mode fb ]
+
+                                Nothing ->
+                                    []
+                           )
+
+                merged =
+                    when Array.popFirst arms is
+                        Nothing ->
+                            nothing
+
+                        Just { first, rest } ->
+                            Array.foldl (\w acc -> { uses = altM acc.uses w.uses, out = andOut acc.out w.out }) first rest
+            in
+            seqW s merged
+
+        ECtor { args } ->
+            seqMany (Array.map (ex env (built mode)) args)
+
+        ERecord { fields } ->
+            seqMany (Array.map (\f -> ex env (built mode) f.value) fields)
+
+        EUpdate { base, fields } ->
+            let
+                b =
+                    when placeOf base is
+                        Just p ->
+                            usesOnly (occur env Consume sp p (Array.map (\f -> Array.pushLast f.field p.path) fields))
+
+                        Nothing ->
+                            ex env Consume base
+            in
+            seqW (seqMany (Array.map (\f -> ex env Consume f.value) fields)) b
+
+        EArray { items } ->
+            seqMany (Array.map (ex env Consume) items)
+
+        EPrim { op, args } ->
+            prim env sp e op args
+
+
+built : Mode -> Mode
+built mode =
+    if mode == Return then
+        Return
+
+    else
+        Consume
+
+
+{-| A polymorphic global at a use: its type matched against the use's gives
+each type variable's type there. A variable it may duplicate, given an affine
+type, is refused; given the enclosing function's own type variables, makes
+them duplicated in turn.
+-}
+instantiate : Env -> Core.Span -> Core.QualName -> Core.Type -> Walked
+instantiate env sp g used =
+    let
+        key =
+            qkey g
+    in
+    when Dict.get key env.generic is
+        Just dup ->
+            if Array.isEmpty dup then
+                nothing
+
+            else
+                when Dict.get key env.types is
+                    Just declared ->
+                        let
+                            sub =
+                                match declared used
+
+                            hits =
+                                Array.mapAndKeepJust (\v -> Dict.get v sub) dup
+
+                            bad =
+                                Array.keepIf (isAffine env.known) hits
+                        in
+                        { uses =
+                            if Array.isEmpty bad then
+                                Dict.empty
+
+                            else
+                                Dict.singleton { a = { a = g.name, b = spanKey sp }, b = [] } { zeroU | bad = [ badAt "generic-many" sp (qual g) ] }
+                        , out = { noOut | dups = Array.mapAndFlatten ftv hits }
+                        }
+
+                    Nothing ->
+                        nothing
+
+        Nothing ->
+            nothing
+
+
+{-| The type each type variable of the first type has in the second; where
+two places give one, the first. -}
+match : Core.Type -> Core.Type -> Dict String Core.Type
+match a b =
+    when a is
+        TVar n ->
+            Dict.singleton n b
+
+        TCon x ->
+            when b is
+                TCon y ->
+                    unions (zipWithArray match x.args y.args)
+
+                _ ->
+                    Dict.empty
+
+        TFun x ->
+            when b is
+                TFun y ->
+                    unions (Array.pushFirst (match x.result y.result) (zipWithArray match x.args y.args))
+
+                _ ->
+                    Dict.empty
+
+        TRecord x ->
+            when b is
+                TRecord y ->
+                    unions
+                        (Array.mapAndKeepJust
+                            (\f ->
+                                Array.findFirst (\g -> g.field == f.field) y.fields
+                                    |> Maybe.map (\found -> match f.type_ found.value.type_)
+                            )
+                            x.fields
+                        )
+
+                _ ->
+                    Dict.empty
+
+        TForall { body } ->
+            match body b
+
+
+unions : Array (Dict String Core.Type) -> Dict String Core.Type
+unions =
+    Array.foldl (\d acc -> Dict.union acc d) Dict.empty
+
+
+zipWithArray : (a -> b -> c) -> Array a -> Array b -> Array c
+zipWithArray f xs ys =
+    Array.indexedFoldl
+        (\i x acc ->
+            when Array.get i ys is
+                Just y ->
+                    Array.pushLast (f x y) acc
+
+                Nothing ->
+                    acc
+        )
+        []
+        xs
+
+
+{-| The type variables a value of the type holds, not counting those only
+under a function's arrow: sharing a function shares no value of its argument
+or result types.
+-}
+dataVars : Core.Type -> Array String
+dataVars t =
+    when t is
+        TVar n ->
+            [ n ]
+
+        TCon { args } ->
+            Array.mapAndFlatten dataVars args
+
+        TFun _ ->
+            []
+
+        TRecord { fields, row } ->
+            Array.mapAndFlatten (\f -> dataVars f.type_) fields ++ maybeToArray row
+
+        TForall { vars, body } ->
+            Array.keepIf (\v -> not (Array.member v vars)) (dataVars body)
+
+
+ftv : Core.Type -> Array String
+ftv t =
+    when t is
+        TVar n ->
+            [ n ]
+
+        TCon { args } ->
+            Array.mapAndFlatten ftv args
+
+        TFun { args, result } ->
+            Array.mapAndFlatten ftv args ++ ftv result
+
+        TRecord { fields, row } ->
+            Array.mapAndFlatten (\f -> ftv f.type_) fields ++ maybeToArray row
+
+        TForall { vars, body } ->
+            Array.keepIf (\v -> not (Array.member v vars)) (ftv body)
+
+
+maybeToArray : Maybe a -> Array a
+maybeToArray m =
+    when m is
+        Just x ->
+            [ x ]
+
+        Nothing ->
+            []
+
+
+nub : Eq a => Array a -> Array a
+nub =
+    Array.foldl
+        (\x acc ->
+            if Array.member x acc then
+                acc
+
+            else
+                Array.pushLast x acc
+        )
+        []
+
+
+patternBindsAffine : Env -> Pattern -> Bool
+patternBindsAffine env p =
+    Array.any (\b -> holds env.options.borrow env.known b.type_) (patternBinders p)
+
+
+patternBinders : Pattern -> Array Core.Binder
+patternBinders p =
+    when p is
+        PVar b ->
+            [ b ]
+
+        PWild ->
+            []
+
+        PLit _ ->
+            []
+
+        PCtor { args } ->
+            Array.mapAndFlatten patternBinders args
+
+        PRecord { fields } ->
+            Array.mapAndFlatten (\f -> patternBinders f.pattern) fields
+
+        PArray { items, tail } ->
+            Array.mapAndFlatten patternBinders items ++ maybeToArray tail
+
+        PAs { binder, pattern } ->
+            Array.pushFirst binder (patternBinders pattern)
+
+
+{-| A binder brought into scope. -}
+bind : Env -> Core.Binder -> Bool -> Env
+bind env b closure =
+    { env
+        | scope = Dict.set b.name { root = rootOf b, leaves = leaves env.options env.known b.type_, closure = closure } env.scope
+        , gleaves = Dict.set b.name (varLeaves env.known b.type_) env.gleaves
+        , borrows = Dict.remove b.name env.borrows
+    }
+
+
+bindPlain : Core.Binder -> Env -> Env
+bindPlain b env =
+    bind env b False
+
+
+{-| A binder bound to a borrow of `ps`: not tracked itself, each use of it a
+use of what it borrows.
+-}
+bindBorrow : Env -> Core.Binder -> Array Local -> Env
+bindBorrow env b ps =
+    let
+        bound =
+            bind env b False
+    in
+    { bound
+        | scope = Dict.set b.name { root = rootOf b, leaves = [], closure = False } bound.scope
+        , borrows = Dict.set b.name ps bound.borrows
+    }
+
+
+{-| The scope's entry for a root. A local's root carries its name, under
+which the scope keeps it, so this is the only entry that can be the root's.
+-}
+scoped : Env -> Root -> Maybe Scoped
+scoped env r =
+    when Dict.get r.a env.scope is
+        Just s ->
+            if s.root == r then
+                Just s
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| The uses of the binders a scope closes, taken out of the uses and
+checked: the uses without them, and what they found.
+-}
+close : Env -> Array Core.Binder -> Walked -> Walked
+close env bs walked =
+    let
+        roots =
+            Array.map rootOf bs
+
+        { trues, falses } =
+            Dict.partition (\k _ -> Array.member k.a roots) walked.uses
+
+        tracked r =
+            when scoped env r is
+                Just s ->
+                    s.closure || not (Array.isEmpty s.leaves)
+
+                Nothing ->
+                    False
+
+        reported =
+            Dict.foldl
+                (\k u acc ->
+                    if tracked k.a then
+                        acc ++ Array.map (\bad -> { root = k.a, path = k.b, bad = bad }) (plainify k.b (verdict u))
+
+                    else
+                        acc
+                )
+                []
+                trues
+
+        dups =
+            Array.mapAndFlatten
+                (\b ->
+                    let
+                        r =
+                            rootOf b
+
+                        us =
+                            Dict.foldl
+                                (\k u acc ->
+                                    if k.a == r && not (isPlainLeaf k.b) then
+                                        Array.pushLast u acc
+
+                                    else
+                                        acc
+                                )
+                                []
+                                trues
+                    in
+                    if Array.any (\bad -> not (Array.member bad.kind exempt)) (Array.mapAndFlatten verdict us) then
+                        dataVars b.type_
+
+                    else
+                        []
+                )
+                bs
+    in
+    { uses = falses, out = andOut walked.out { violations = reported, writes = [], dups = dups } }
+
+
+{-| The kinds that make no parameter used more than once. -}
+exempt : Array String
+exempt =
+    [ "element", "top-level", "borrow-escapes" ]
+
+
+{-| What a binder's uses say is wrong. -}
+verdict : U -> Array Bad
+verdict u =
+    if u.cons >= 2 then
+        Array.pushLast
+            { kind =
+                if u.captures >= 2 then
+                    "captured-twice"
+
+                else if u.captures == 1 then
+                    "captured-and-used"
+
+                else
+                    "twice"
+            , at = u.consAt
+            , note = ""
+            }
+            u.bad
+
+    else
+        u.bad
+
+
+alt : Env -> Mode -> Maybe (Array Local) -> Core.Alt -> Walked
+alt env mode src a =
+    let
+        bs =
+            patternBinders a.pattern
+
+        inner =
+            altEnv env src bs
+    in
+    close inner bs (ex inner mode a.body)
+
+
+{-| A case arm's binders: those of an affine type borrow, when the scrutinee
+is a borrow.
+-}
+altEnv : Env -> Maybe (Array Local) -> Array Core.Binder -> Env
+altEnv env src bs =
+    Array.foldl
+        (\b en ->
+            when src is
+                Just ps ->
+                    if holds True env.known b.type_ then
+                        bindBorrow en b ps
+
+                    else
+                        bind en b False
+
+                Nothing ->
+                    bind en b False
+        )
+        env
+        bs
+
+
+letIn : Env -> Mode -> Array Core.Bind -> Expr -> Walked
+letIn env mode binds body =
+    let
+        step b acc =
+            when
+                (if env.options.borrow then
+                    borrowSrc acc.env b.value
+
+                 else
+                    Nothing
+                )
+            is
+                Just ps ->
+                    { env = bindBorrow acc.env b.binder ps
+                    , walked = seqW acc.walked (ex acc.env Borrow b.value)
+                    , bound = Array.pushFirst b.binder acc.bound
+                    }
+
+                Nothing ->
+                    let
+                        r =
+                            ex acc.env Consume b.value
+                    in
+                    { env = bind acc.env b.binder (capturesAffine acc.env b.value)
+                    , walked = seqW acc.walked r
+                    , bound = Array.pushFirst b.binder acc.bound
+                    }
+
+        done =
+            Array.foldl step { env = env, walked = nothing, bound = [] } binds
+    in
+    close done.env done.bound (seqW done.walked (ex done.env mode body))
+
+
+{-| Whether a value is a lambda that captures an affine value. -}
+capturesAffine : Env -> Expr -> Bool
+capturesAffine env v =
+    when v.node is
+        ELam { binders, body } ->
+            let
+                inner =
+                    Array.foldl bindPlain env binders
+
+                walked =
+                    ex inner Borrow body
+
+                own =
+                    Array.map rootOf binders
+            in
+            Dict.foldl
+                (\k _ found ->
+                    found
+                        || (not (Array.member k.a own)
+                                && (when scoped env k.a is
+                                        Just s ->
+                                            not (Array.isEmpty s.leaves) || s.closure
+
+                                        Nothing ->
+                                            False
+                                   )
+                           )
+                )
+                False
+                walked.uses
+
+        ETyLam { body } ->
+            capturesAffine env body
+
+        _ ->
+            False
+
+
+{-| A lambda: its body walked with its parameters in scope, each checked;
+what it uses of the places around it is a capture, made when the lambda is,
+and refused when the lambda may be called more than once. With `borrowing`,
+a lambda handed to a parameter that does not escape: what it only reads of
+the places around it is read where it is made.
+-}
+lambdaWith : Bool -> Env -> Mode -> Core.Span -> Array Core.Binder -> Expr -> Walked
+lambdaWith borrowing env mode sp binders body =
+    let
+        inner =
+            Array.foldl bindPlain env binders
+
+        closed =
+            close inner binders (ex inner Consume body)
+
+        many =
+            when mode is
+                Many why ->
+                    [ badAt "closure-many" sp why ]
+
+                _ ->
+                    []
+
+        captured =
+            Dict.foldl
+                (\k u acc ->
+                    let
+                        used =
+                            u.cons > 0 || not (Array.isEmpty u.reads) || not (Array.isEmpty u.bad)
+
+                        mapped =
+                            when scoped env k.a is
+                                Nothing ->
+                                    u
+
+                                Just s ->
+                                    if not used then
+                                        zeroU
+
+                                    else if borrowing && u.cons == 0 && Array.isEmpty u.bad then
+                                        readAt sp
+
+                                    else if not (Array.isEmpty s.leaves) || s.closure then
+                                        { cons = 1, consAt = [ sp ], captures = 1, reads = [], bad = u.bad ++ many }
+
+                                    else
+                                        { cons = 1, consAt = [ sp ], captures = 1, reads = [], bad = [ badAt "captured" sp "" ] }
+                    in
+                    if mapped.cons > 0 || not (Array.isEmpty mapped.bad) || not (Array.isEmpty mapped.reads) then
+                        Dict.set k mapped acc
+
+                    else
+                        acc
+                )
+                Dict.empty
+                closed.uses
+    in
+    { uses = captured, out = closed.out }
+
+
+{-| A call: each argument in the mode the callee's parameter says, a place
+handed to a parameter that consumes it consumed after every argument is
+evaluated, as the call itself is. Calling a local function is a use of it.
+-}
+app : Env -> Core.Span -> Expr -> Expr -> Array Expr -> Walked
+app env sp whole f args =
+    let
+        name =
+            callee f
+
+        summary =
+            name |> Maybe.andThen (\g -> Dict.get (qkey g) env.summaries)
+
+        modeAt i =
+            when summary |> Maybe.andThen (Array.get i) is
+                Just p ->
+                    paramMode p
+
+                Nothing ->
+                    Consume
+
+        label =
+            name |> Maybe.map qual |> Maybe.withDefault ""
+
+        inMode m =
+            when m is
+                Many why ->
+                    Many (label ++ ": " ++ why)
+
+                _ ->
+                    m
+
+        fnUse =
+            when name is
+                Just _ ->
+                    ex env Borrow f
+
+                Nothing ->
+                    ex env Consume f
+
+        resultAffine =
+            isAffine env.known whole.type_
+
+        escapes i =
+            when name |> Maybe.andThen (\g -> Dict.get (qkey g) env.escapes) is
+                Just fs ->
+                    Array.get i fs |> Maybe.withDefault True
+
+                Nothing ->
+                    True
+
+        argEx i m a =
+            if env.options.borrow && not (escapes i) then
+                when lamOf a is
+                    Just lam ->
+                        lambdaWith True env (inMode m) a.span lam.binders lam.body
+
+                    Nothing ->
+                        ex env (inMode m) a
+
+            else
+                ex env (inMode m) a
+
+        indexed =
+            Array.indexedMap (\i a -> { i = i, m = modeAt i, a = a }) args
+
+        evaluated =
+            indexed
+                |> Array.keepIf (\x -> x.m == Borrow || placeOf x.a == Nothing)
+                |> Array.map (\x -> argEx x.i x.m x.a)
+
+        deferred =
+            Array.mapAndKeepJust
+                (\x ->
+                    if x.m /= Borrow then
+                        placeOf x.a |> Maybe.map (\p -> usesOnly (seqM (occur env (inMode x.m) x.a.span p []) (handedOn env x.a)))
+
+                    else
+                        Nothing
+                )
+                indexed
+
+        elements =
+            if not env.options.borrow && resultAffine then
+                Array.mapAndKeepJust
+                    (\x ->
+                        if x.m == Borrow && x.a.type_ /= whole.type_ then
+                            placeOf x.a
+                                |> Maybe.andThen
+                                    (\p ->
+                                        if isAffinePlace env p then
+                                            Just (usesOnly (markElement x.a.span label (occur env Borrow x.a.span p [])))
+
+                                        else
+                                            Nothing
+                                    )
+
+                        else
+                            Nothing
+                    )
+                    indexed
+
+            else
+                []
+
+        writes =
+            when name is
+                Just g ->
+                    if isWriter g then
+                        when Array.last args |> Maybe.andThen placeOf |> Maybe.andThen (\p -> Dict.get p.name env.scope) is
+                            Just s ->
+                                [ { uses = Dict.empty, out = { noOut | writes = [ { root = s.root, span = sp, what = label } ] } } ]
+
+                            Nothing ->
+                                []
+
+                    else
+                        []
+
+                Nothing ->
+                    []
+    in
+    seqMany (Array.pushFirst fnUse (evaluated ++ deferred ++ elements ++ writes))
+
+
+markElement : Core.Span -> String -> Uses -> Uses
+markElement sp note =
+    Dict.map (\_ u -> { u | bad = Array.pushFirst (badAt "element" sp note) u.bad })
+
+
+handedOn : Env -> Expr -> Uses
+handedOn env a =
+    if env.options.borrow then
+        when borrowSrc env a is
+            Just ps ->
+                borrowReads env a.span ps True
+
+            Nothing ->
+                Dict.empty
+
+    else
+        Dict.empty
+
+
+isAffinePlace : Env -> Local -> Bool
+isAffinePlace env p =
+    when Dict.get p.name env.scope is
+        Just s ->
+            s.closure || Array.any (\l -> isPrefixOf p.path l || isPrefixOf l p.path) s.leaves
+
+        Nothing ->
+            False
+
+
+paramMode : Param -> Mode
+paramMode p =
+    when p is
+        PBorrow ->
+            Borrow
+
+        POnce ->
+            Consume
+
+        PMany why ->
+            Many why
+
+
+lamOf : Expr -> Maybe Lambda
+lamOf a =
+    when a.node is
+        ELam lam ->
+            Just lam
+
+        ETyLam { body } ->
+            lamOf body
+
+        _ ->
+            Nothing
+
+
+primName : UInt32 -> String
+primName op =
+    Prim.name op |> Maybe.withDefault ""
+
+
+{-| The places a value borrows, if it is a borrow: an element read by a
+primitive out of a transient that still holds it, a call of a function that
+answers a borrow of an argument, a local bound to one, or a constructor,
+record, case or let that answers one.
+-}
+borrowSrc : Env -> Expr -> Maybe (Array Local)
+borrowSrc env e =
+    let
+        found =
+            borrowSrcAll env e
+    in
+    if Array.isEmpty found then
+        Nothing
+
+    else
+        Just (nub found)
+
+
+borrowSrcAll : Env -> Expr -> Array Local
+borrowSrcAll env e =
+    let
+        orNone =
+            Maybe.withDefault []
+
+        local =
+            when placeOf e is
+                Just p ->
+                    when Dict.get p.name env.borrows is
+                        Just ps ->
+                            Array.map (\q -> { q | path = q.path ++ p.path }) ps
+
+                        Nothing ->
+                            []
+
+                Nothing ->
+                    []
+
+        argPlaces a path =
+            let
+                fallback =
+                    borrowSrc env a |> Maybe.map (Array.map (\q -> { q | path = q.path ++ path })) |> orNone
+            in
+            when placeOf a is
+                Just p ->
+                    when Dict.get p.name env.borrows is
+                        Just ps ->
+                            Array.map (\q -> { q | path = q.path ++ p.path ++ path }) ps
+
+                        Nothing ->
+                            if Dict.member p.name env.scope then
+                                [ { name = p.name, path = p.path ++ path } ]
+
+                            else
+                                fallback
+
+                Nothing ->
+                    fallback
+    in
+    when e.node is
+        EVar _ ->
+            local
+
+        EAccess _ ->
+            local
+
+        ETyApp { fn } ->
+            borrowSrc env fn |> orNone
+
+        EApp { fn, args } ->
+            when callee fn |> Maybe.andThen (\g -> Dict.get (qkey g) env.rsums) is
+                Just rs ->
+                    if holds True env.known e.type_ then
+                        Array.mapAndFlatten
+                            (\r ->
+                                when Array.get r.index args is
+                                    Just a ->
+                                        argPlaces a r.path
+
+                                    Nothing ->
+                                        []
+                            )
+                            rs
+
+                    else
+                        []
+
+                Nothing ->
+                    []
+
+        EPrim { op, args } ->
+            let
+                n =
+                    primName op
+            in
+            if (n == "tr_get" || n == "arr_get") && holds True env.known e.type_ then
+                args
+                    |> Array.takeFirst
+                        (if n == "arr_get" then
+                            2
+
+                         else
+                            1
+                        )
+                    |> Array.keepIf (\a -> holds True env.known a.type_)
+                    |> Array.mapAndFlatten (\a -> argPlaces a [])
+
+            else
+                []
+
+        ECtor { args } ->
+            Array.mapAndFlatten (\a -> borrowSrc env a |> orNone) args
+
+        ERecord { fields } ->
+            Array.mapAndFlatten (\f -> borrowSrc env f.value |> orNone) fields
+
+        ECase { scrutinee, alts, fallback } ->
+            let
+                src =
+                    borrowSrc env scrutinee
+            in
+            Array.mapAndFlatten (\a -> borrowSrc (altEnv env src (patternBinders a.pattern)) a.body |> orNone) alts
+                ++ (when fallback is
+                        Just fb ->
+                            borrowSrc env fb |> orNone
+
+                        Nothing ->
+                            []
+                   )
+
+        ELet { binds, body } ->
+            let
+                step b en =
+                    when borrowSrc en b.value is
+                        Just ps ->
+                            bindBorrow en b.binder ps
+
+                        Nothing ->
+                            bind en b.binder False
+            in
+            borrowSrc (Array.foldl step env binds) body |> orNone
+
+        _ ->
+            []
+
+
+{-| The names that occur where a function value escapes: stored, answered,
+captured by a lambda that escapes, or handed to a parameter that does. A call
+of a name is not an escape, nor is handing it to a parameter that does not
+escape. Every primitive is taken to keep what it is given.
+-}
+escWalk : Dict String (Array Bool) -> Bool -> Expr -> Set String
+escWalk esc ctx e =
+    when e.node is
+        EVar n ->
+            if ctx then
+                Set.singleton n
+
+            else
+                Set.empty
+
+        EAccess { base } ->
+            escWalk esc ctx base
+
+        EGlobal _ ->
+            Set.empty
+
+        ELit _ ->
+            Set.empty
+
+        ECrash crash ->
+            when crash is
+                Core.Todo { message } ->
+                    escWalk esc True message
+
+                _ ->
+                    Set.empty
+
+        ETyLam { body } ->
+            escWalk esc ctx body
+
+        ETyApp { fn } ->
+            escWalk esc ctx fn
+
+        EWitLam { body } ->
+            escWalk esc ctx body
+
+        EWitApp { fn, args } ->
+            unionsOf (Array.pushFirst (escWalk esc ctx fn) (Array.map (escWalk esc True) args))
+
+        ELam { binders, body } ->
+            Set.diff
+                (if ctx then
+                    mentions body
+
+                 else
+                    escWalk esc True body
+                )
+                (Set.fromArray (Array.map .name binders))
+
+        EApp { fn, args } ->
+            let
+                flags =
+                    when callee fn |> Maybe.andThen (\g -> Dict.get (qkey g) esc) is
+                        Just fs ->
+                            fs
+
+                        Nothing ->
+                            []
+
+                headUse =
+                    when fn.node is
+                        EVar _ ->
+                            Set.empty
+
+                        _ ->
+                            escWalk esc False fn
+            in
+            unionsOf (Array.pushFirst headUse (Array.indexedMap (\i a -> escWalk esc (Array.get i flags |> Maybe.withDefault True) a) args))
+
+        ELet { binds, body } ->
+            unionsOf (Array.pushFirst (escWalk esc ctx body) (Array.map (\b -> escWalk esc True b.value) binds))
+
+        ELetRec { binds, body } ->
+            unionsOf (Array.pushFirst (escWalk esc ctx body) (Array.map (\b -> escWalk esc True b.value) binds))
+
+        EJoin { binds, body } ->
+            unionsOf (Array.pushFirst (escWalk esc ctx body) (Array.map (\b -> escWalk esc ctx b.value) binds))
+
+        EJump { args } ->
+            unionsOf (Array.map (escWalk esc True) args)
+
+        ECase { scrutinee, alts, fallback } ->
+            unionsOf
+                (Array.pushFirst (escWalk esc False scrutinee) (Array.map (\a -> escWalk esc ctx a.body) alts)
+                    ++ (maybeToArray fallback |> Array.map (escWalk esc ctx))
+                )
+
+        ECtor { args } ->
+            unionsOf (Array.map (escWalk esc True) args)
+
+        ERecord { fields } ->
+            unionsOf (Array.map (\f -> escWalk esc True f.value) fields)
+
+        EUpdate { base, fields } ->
+            unionsOf (Array.pushFirst (escWalk esc True base) (Array.map (\f -> escWalk esc True f.value) fields))
+
+        EArray { items } ->
+            unionsOf (Array.map (escWalk esc True) items)
+
+        EPrim { args } ->
+            unionsOf (Array.map (escWalk esc True) args)
+
+
+{-| Every name an expression mentions, called or not. -}
+mentions : Expr -> Set String
+mentions e =
+    when e.node is
+        EVar n ->
+            Set.singleton n
+
+        EAccess { base } ->
+            mentions base
+
+        ECrash crash ->
+            when crash is
+                Core.Todo { message } ->
+                    mentions message
+
+                _ ->
+                    Set.empty
+
+        ETyLam { body } ->
+            mentions body
+
+        ETyApp { fn } ->
+            mentions fn
+
+        EWitLam { body } ->
+            mentions body
+
+        EWitApp { fn, args } ->
+            unionsOf (Array.pushFirst (mentions fn) (Array.map mentions args))
+
+        ELam { body } ->
+            mentions body
+
+        EApp { fn, args } ->
+            unionsOf (Array.pushFirst (mentions fn) (Array.map mentions args))
+
+        ELet { binds, body } ->
+            unionsOf (Array.pushFirst (mentions body) (Array.map (\b -> mentions b.value) binds))
+
+        ELetRec { binds, body } ->
+            unionsOf (Array.pushFirst (mentions body) (Array.map (\b -> mentions b.value) binds))
+
+        EJoin { binds, body } ->
+            unionsOf (Array.pushFirst (mentions body) (Array.map (\b -> mentions b.value) binds))
+
+        EJump { args } ->
+            unionsOf (Array.map mentions args)
+
+        ECase { scrutinee, alts, fallback } ->
+            unionsOf (Array.pushFirst (mentions scrutinee) (Array.map (\a -> mentions a.body) alts) ++ (maybeToArray fallback |> Array.map mentions))
+
+        ECtor { args } ->
+            unionsOf (Array.map mentions args)
+
+        ERecord { fields } ->
+            unionsOf (Array.map (\f -> mentions f.value) fields)
+
+        EUpdate { base, fields } ->
+            unionsOf (Array.pushFirst (mentions base) (Array.map (\f -> mentions f.value) fields))
+
+        EArray { items } ->
+            unionsOf (Array.map mentions items)
+
+        EPrim { args } ->
+            unionsOf (Array.map mentions args)
+
+        _ ->
+            Set.empty
+
+
+unionsOf : Array (Set String) -> Set String
+unionsOf =
+    Array.foldl Set.union Set.empty
+
+
+{-| The functions whose call writes a builder. -}
+isWriter : Core.QualName -> Bool
+isWriter g =
+    g.home.package == "core"
+        && g.home.module_ == "Array.Builder"
+        && Array.member g.name [ "pushLast", "append", "set", "setMany", "fill", "copyWithin", "update", "swap", "moveWithin" ]
+
+
+{-| A primitive's arguments' modes: the transients' writes consume their first
+argument and their reads borrow it; an array's set, slice and append store or
+share what they are given; everything else borrows. A list shorter than the
+arguments leaves the rest unwalked, as the census's `zip` did.
+-}
+primModes : String -> Int -> Array Mode
+primModes n count =
+    let
+        all m =
+            Array.repeat count m
+
+        firstThen m rest =
+            Array.pushFirst m (Array.repeat (count - 1) rest) |> Array.takeFirst count
+    in
+    if String.startsWith "tr_" n then
+        when n is
+            "tr_get" ->
+                Array.takeFirst count [ Borrow, Borrow ]
+
+            "tr_length" ->
+                Array.takeFirst count [ Borrow ]
+
+            "tr_new" ->
+                Array.takeFirst count [ Borrow ]
+
+            "tr_from_array" ->
+                Array.takeFirst count [ Consume ]
+
+            _ ->
+                all Consume
+
+    else if String.startsWith "bytes_" n || String.startsWith "bt_" n then
+        when n is
+            "bt_set_u8" ->
+                firstThen Consume Borrow
+
+            "bt_set_bytes" ->
+                firstThen Consume Borrow
+
+            "bt_to_bytes" ->
+                Array.takeFirst count [ Consume ]
+
+            _ ->
+                all Borrow
+
+    else if String.startsWith "arr_" n then
+        when n is
+            "arr_length" ->
+                Array.takeFirst count [ Borrow ]
+
+            "arr_get" ->
+                Array.takeFirst count [ Borrow, Borrow ]
+
+            _ ->
+                all Consume
+
+    else
+        all Borrow
+
+
+isPrimWrite : String -> Bool
+isPrimWrite n =
+    Array.member n [ "tr_push", "tr_set", "tr_fill", "tr_set_array", "tr_copy_within", "tr_generate", "bt_set_u8", "bt_set_bytes" ]
+
+
+{-| A primitive: each argument in its mode; a function handed to a primitive
+may be called many times.
+-}
+prim : Env -> Core.Span -> Expr -> UInt32 -> Array Expr -> Walked
+prim env sp whole op args =
+    let
+        n =
+            primName op
+
+        isFun a =
+            when a.type_ is
+                TFun _ ->
+                    True
+
+                _ ->
+                    False
+
+        paired =
+            primModes n (Array.length args)
+                |> Array.indexedMap
+                    (\i m ->
+                        let
+                            a =
+                                Array.get i args |> Maybe.withDefault whole
+                        in
+                        { m =
+                            if isFun a then
+                                Many "a primitive"
+
+                            else
+                                m
+                        , a = a
+                        }
+                    )
+
+        resultAffine =
+            isAffine env.known whole.type_
+
+        evaluated =
+            paired
+                |> Array.keepIf (\x -> x.m == Borrow || placeOf x.a == Nothing)
+                |> Array.map (\x -> ex env x.m x.a)
+
+        deferred =
+            Array.mapAndKeepJust
+                (\x ->
+                    if x.m /= Borrow then
+                        placeOf x.a |> Maybe.map (\p -> usesOnly (seqM (occur env x.m x.a.span p []) (handedOn env x.a)))
+
+                    else
+                        Nothing
+                )
+                paired
+
+        elements =
+            if not env.options.borrow && resultAffine then
+                Array.mapAndKeepJust
+                    (\x ->
+                        if x.m == Borrow then
+                            placeOf x.a
+                                |> Maybe.andThen
+                                    (\p ->
+                                        if isAffinePlace env p then
+                                            Just (usesOnly (markElement x.a.span "a primitive's read" (occur env Borrow x.a.span p [])))
+
+                                        else
+                                            Nothing
+                                    )
+
+                        else
+                            Nothing
+                    )
+                    paired
+
+            else
+                []
+
+        writes =
+            if isPrimWrite n then
+                when Array.first args |> Maybe.andThen placeOf |> Maybe.andThen (\p -> Dict.get p.name env.scope) is
+                    Just s ->
+                        [ { uses = Dict.empty, out = { noOut | writes = [ { root = s.root, span = sp, what = "prim" } ] } } ]
+
+                    Nothing ->
+                        []
+
+            else
+                []
+    in
+    seqMany (evaluated ++ deferred ++ elements ++ writes)
+
+
+-- SUMMARIES
+
+
+type alias Defined =
+    { summary : Array Param
+    , rsum : Array Borrowed
+    , out : Out
+    }
+
+
+{-| A definition walked with its parameters in scope: their summaries, and
+what its body found.
+-}
+definition : Env -> Expr -> Defined
+definition env v =
+    when params v is
+        Nothing ->
+            let
+                walked =
+                    ex env Consume v
+            in
+            { summary = []
+            , rsum = []
+            , out = andOut walked.out { noOut | violations = loose walked.uses }
+            }
+
+        Just lam ->
+            let
+                inner =
+                    Array.foldl bindPlain env lam.binders
+
+                walked =
+                    ex inner
+                        (if env.options.borrow then
+                            Return
+
+                         else
+                            Consume
+                        )
+                        lam.body
+
+                src =
+                    if env.options.borrow then
+                        borrowSrc inner lam.body |> Maybe.withDefault []
+
+                    else
+                        []
+
+                index n =
+                    Array.findFirst (\b -> b.name == n) lam.binders |> Maybe.map .index
+
+                rsum =
+                    Array.mapAndKeepJust (\p -> index p.name |> Maybe.map (\i -> { index = i, path = p.path })) src
+
+                bsp =
+                    lam.body.span
+
+                strays =
+                    src
+                        |> Array.keepIf (\p -> index p.name == Nothing)
+                        |> Array.map (\p -> { root = { a = p.name, b = spanKey bsp }, path = p.path, bad = badAt "borrow-escapes" bsp "answers a borrow of a local" })
+
+                summary =
+                    Array.map
+                        (\b ->
+                            let
+                                r =
+                                    rootOf b
+                            in
+                            Dict.foldl
+                                (\k u acc ->
+                                    if k.a == r && not (isPlainLeaf k.b) then
+                                        Array.pushLast u acc
+
+                                    else
+                                        acc
+                                )
+                                []
+                                walked.uses
+                                |> summarize
+                        )
+                        lam.binders
+
+                closed =
+                    close inner lam.binders { uses = walked.uses, out = noOut }
+            in
+            { summary = summary
+            , rsum = rsum
+            , out =
+                walked.out
+                    |> andOut closed.out
+                    |> (\o -> andOut o { noOut | violations = loose closed.uses })
+                    |> (\o -> andOut o { noOut | violations = strays })
+            }
+
+
+{-| The findings left on places no binder in the definition closes: a
+top-level value used, or a generic call. -}
+loose : Uses -> Array Violation
+loose uses =
+    Dict.foldl
+        (\k u acc -> acc ++ Array.map (\bad -> { root = k.a, path = k.b, bad = bad }) (plainify k.b u.bad))
+        []
+        uses
+
+
+summarize : Array U -> Param
+summarize us =
+    when Array.first (Array.keepIf (\b -> not (Array.member b.kind exempt)) (Array.mapAndFlatten verdict us)) is
+        Just b ->
+            PMany b.kind
+
+        Nothing ->
+            if Array.any (\u -> u.cons > 0) us then
+                POnce
+
+            else
+                PBorrow
+
+
+{-| A definition, with `core`'s writes that move an element out of a builder
+while it holds it taken, under the borrow rule, as written below it, as a
+primitive is (D928, D939): each takes its arguments at most once, answers no
+borrow, and is refused nothing. Their tests hold them.
+-}
+defn : Env -> Core.Bind -> Defined
+defn env b =
+    let
+        found =
+            definition env b.value
+
+        home =
+            env.home.name
+
+        trusted =
+            home.package == "core"
+                && home.module_ == "Array.Builder"
+                && Array.member b.binder.name [ "update", "swap", "moveWithin" ]
+    in
+    if trusted && env.options.borrow then
+        { summary =
+            Array.map
+                (\p ->
+                    when p is
+                        PMany _ ->
+                            POnce
+
+                        _ ->
+                            p
+                )
+                found.summary
+        , rsum = []
+        , out = { violations = [], writes = found.out.writes, dups = [] }
+        }
+
+    else
+        found
+
+
+-- A MODULE
+
+
+type alias State =
+    { summaries : Dict String (Array Param)
+    , generic : Dict String (Array String)
+    , rsums : Dict String (Array Borrowed)
+    }
+
+
+{-| One module: its facts to their fixed point with `facts` (its imports')
+given, the facts with the module's added, and its lines. `facts` must hold the
+declarations of every module the module's types reach ([`withDeclarations`](#withDeclarations)).
+-}
+checkModule : Options -> Facts -> Core.Module -> { facts : Facts, lines : Array String }
+checkModule options facts0 m =
+    let
+        facts =
+            withDeclarations [ m ] facts0
+
+        defs =
+            m.defs
+
+        keyOf b =
+            qkey { home = m.name, name = b.binder.name }
+
+        escapes =
+            if options.borrow then
+                escapeSummaries facts.escapes m
+
+            else
+                facts.escapes
+
+        envFor st =
+            { options = options
+            , summaries = Dict.union st.summaries facts.summaries
+            , known = { data = facts.data, reach = facts.reach }
+            , scope = Dict.empty
+            , gleaves = Dict.empty
+            , generic = Dict.union st.generic facts.generic
+            , types = facts.types
+            , home = m
+            , escapes = escapes
+            , borrows = Dict.empty
+            , rsums = Dict.union st.rsums facts.rsums
+            }
+
+        step st =
+            let
+                stepEnv =
+                    envFor st
+            in
+            Array.foldl
+                (\b acc ->
+                    let
+                        d =
+                            defn stepEnv b
+
+                        key =
+                            keyOf b
+                    in
+                    { summaries = Dict.set key d.summary acc.summaries
+                    , generic = Dict.set key (nub (Array.keepIf (\n -> Array.member n d.out.dups) (ftv b.binder.type_))) acc.generic
+                    , rsums =
+                        if Array.isEmpty d.rsum then
+                            acc.rsums
+
+                        else
+                            Dict.set key d.rsum acc.rsums
+                    }
+                )
+                { summaries = Dict.empty, generic = Dict.empty, rsums = Dict.empty }
+                defs
+
+        bottom =
+            { summaries =
+                Array.foldl
+                    (\b acc ->
+                        when params b.value is
+                            Just lam ->
+                                Dict.set (keyOf b) (Array.map (\_ -> PBorrow) lam.binders) acc
+
+                            Nothing ->
+                                acc
+                    )
+                    Dict.empty
+                    defs
+            , generic = Array.foldl (\b acc -> Dict.set (keyOf b) [] acc) Dict.empty defs
+            , rsums = Dict.empty
+            }
+
+        fixed =
+            toFixedPoint step bottom
+
+        env =
+            envFor fixed
+
+        lines =
+            Array.mapAndFlatten (definitionLines options m env fixed escapes) defs
+    in
+    { facts =
+        { facts
+            | summaries = Dict.union fixed.summaries facts.summaries
+            , generic = Dict.union fixed.generic facts.generic
+            , rsums = Dict.union fixed.rsums facts.rsums
+            , escapes = escapes
+        }
+    , lines = lines
+    }
+
+
+{-| A step to its fixed point, or its 41st step, as the census stopped. -}
+toFixedPoint : Eq a => (a -> a) -> a -> a
+toFixedPoint step start =
+    let
+        go n current =
+            let
+                next =
+                    step current
+            in
+            if next == current || n >= 40 then
+                next
+
+            else
+                go (n + 1) next
+    in
+    go 0 start
+
+
+{-| Whether each parameter of each of a module's functions escapes, to a fixed
+point from "none does", with its imports' given.
+-}
+escapeSummaries : Dict String (Array Bool) -> Core.Module -> Dict String (Array Bool)
+escapeSummaries imported m =
+    let
+        functions =
+            Array.mapAndKeepJust
+                (\b -> params b.value |> Maybe.map (\lam -> { key = qkey { home = m.name, name = b.binder.name }, lam = lam }))
+                m.defs
+
+        bottom =
+            Array.foldl (\f acc -> Dict.set f.key (Array.map (\_ -> False) f.lam.binders) acc) Dict.empty functions
+
+        step own =
+            let
+                esc =
+                    Dict.union own imported
+            in
+            Array.foldl
+                (\f acc ->
+                    let
+                        used =
+                            escWalk esc True f.lam.body
+                    in
+                    Dict.set f.key (Array.map (\p -> Set.member p.name used) f.lam.binders) acc
+                )
+                Dict.empty
+                functions
+    in
+    Dict.union (toFixedPoint step bottom) imported
+
+
+definitionLines : Options -> Core.Module -> Env -> State -> Dict String (Array Bool) -> Core.Bind -> Array String
+definitionLines options m env fixed escapes b =
+    let
+        d =
+            defn env b
+
+        key =
+            qkey { home = m.name, name = b.binder.name }
+
+        modName =
+            m.name.package ++ ":" ++ m.name.module_
+
+        head kind =
+            kind ++ "\t" ++ modName ++ "\t" ++ b.binder.name ++ "\t"
+
+        violated =
+            Array.map .root d.out.violations
+
+        vLines =
+            dedupe d.out.violations
+                |> Array.map
+                    (\v ->
+                        head "V"
+                            ++ v.root.a
+                            ++ "\t"
+                            ++ String.join "." v.path
+                            ++ "\t"
+                            ++ v.bad.kind
+                            ++ "\t"
+                            ++ String.join " " (Array.map (whereIn m) v.bad.at)
+                            ++ "\t"
+                            ++ v.bad.note
+                    )
+
+        wLines =
+            d.out.writes
+                |> Array.map
+                    (\w ->
+                        head "W"
+                            ++ w.root.a
+                            ++ "\t"
+                            ++ w.what
+                            ++ "\t"
+                            ++ whereIn m w.span
+                            ++ "\t"
+                            ++ (if Array.member w.root violated then
+                                    "shared"
+
+                                else
+                                    "proved"
+                               )
+                    )
+
+        sLines =
+            when Dict.get key fixed.summaries is
+                Just s ->
+                    if Array.any (\p -> p /= PBorrow) s then
+                        [ head "S" ++ String.join " " (Array.map showParam s) ]
+
+                    else
+                        []
+
+                Nothing ->
+                    []
+
+        rLines =
+            when Dict.get key fixed.rsums is
+                Just r ->
+                    [ head "R" ++ String.join " " (Array.map (\x -> String.fromInt x.index ++ String.join "" (Array.map (\f -> "." ++ f) x.path)) r) ]
+
+                Nothing ->
+                    []
+
+        gLines =
+            let
+                vs =
+                    nub (ftv b.binder.type_)
+            in
+            if options.generic && not (Array.isEmpty vs) then
+                [ head "G" ++ String.join " " (Dict.get key fixed.generic |> Maybe.withDefault []) ++ "\t" ++ String.join " " vs ]
+
+            else
+                []
+
+        eLines =
+            if options.borrow then
+                when params b.value is
+                    Just lam ->
+                        when Dict.get key escapes is
+                            Just es ->
+                                Array.indexedFoldl
+                                    (\i p acc ->
+                                        when Array.get i es is
+                                            Just e ->
+                                                if isFunType p.type_ then
+                                                    Array.pushLast
+                                                        (head "E"
+                                                            ++ String.fromInt i
+                                                            ++ "\t"
+                                                            ++ (if e then
+                                                                    "escapes"
+
+                                                                else
+                                                                    "stays"
+                                                               )
+                                                        )
+                                                        acc
+
+                                                else
+                                                    acc
+
+                                            Nothing ->
+                                                acc
+                                    )
+                                    []
+                                    lam.binders
+
+                            Nothing ->
+                                []
+
+                    Nothing ->
+                        []
+
+            else
+                []
+
+        mLines =
+            if options.marks then
+                markLines m env (Dict.get key fixed.summaries |> Maybe.withDefault []) b |> Array.map (\rest -> head "M" ++ rest)
+
+            else
+                []
+    in
+    vLines ++ wLines ++ sLines ++ rLines ++ gLines ++ eLines ++ mLines
+
+
+{-| A function's parameters held to its signature's `moved` marks (D920): the
+`M` lines after their first three columns. -}
+markLines : Core.Module -> Env -> Array Param -> Core.Bind -> Array String
+markLines m env summary b =
+    let
+        named =
+            m.signatures
+                |> Array.findFirst (\sig -> sig.binder.name == b.binder.name && sig.binder.span == b.binder.span)
+                |> Maybe.map (\found -> found.value.named)
+                |> Maybe.withDefault []
+
+        moved =
+            named |> Array.keepIf .moved |> Array.map .path
+
+        nameOf i p =
+            Array.findFirst (\n -> n.path == [ Core.StepArg i ]) named
+                |> Maybe.map (\found -> found.value.binder.name)
+                |> Maybe.withDefault p.name
+    in
+    when params b.value is
+        Just lam ->
+            Array.indexedFoldl
+                (\i p acc ->
+                    let
+                        affine =
+                            not (Array.isEmpty (leaves env.options env.known p.type_))
+
+                        marked =
+                            Array.member [ Core.StepArg i ] moved
+
+                        takes =
+                            when Array.get i summary is
+                                Just PBorrow ->
+                                    False
+
+                                Nothing ->
+                                    False
+
+                                _ ->
+                                    True
+
+                        agrees =
+                            if marked then
+                                affine && takes
+
+                            else
+                                not (affine && takes)
+                    in
+                    if affine || marked then
+                        Array.pushLast
+                            (String.join "\t"
+                                [ String.fromInt i
+                                , nameOf i p
+                                , if marked then
+                                    "moved"
+
+                                  else
+                                    "-"
+                                , if not affine then
+                                    "plain"
+
+                                  else if takes then
+                                    "takes"
+
+                                  else
+                                    "looks"
+                                , if agrees then
+                                    "agrees"
+
+                                  else
+                                    "differs"
+                                ]
+                            )
+                            acc
+
+                    else
+                        acc
+                )
+                []
+                lam.binders
+
+        Nothing ->
+            []
+
+
+showParam : Param -> String
+showParam p =
+    when p is
+        PBorrow ->
+            "PBorrow"
+
+        POnce ->
+            "POnce"
+
+        PMany why ->
+            "PMany \"" ++ why ++ "\""
+
+
+isFunType : Core.Type -> Bool
+isFunType t =
+    when t is
+        TFun _ ->
+            True
+
+        TForall { body } ->
+            isFunType body
+
+        _ ->
+            False
+
+
+dedupe : Array Violation -> Array Violation
+dedupe =
+    Array.foldl
+        (\v acc ->
+            if Array.any (\w -> w.root == v.root && w.path == v.path && w.bad.kind == v.bad.kind) acc then
+                acc
+
+            else
+                Array.pushLast v acc
+        )
+        []
+
+
+whereIn : Core.Module -> Core.Span -> String
+whereIn m sp =
+    let
+        file =
+            Array.findFirst (\f -> f.id == sp.file) m.files
+                |> Maybe.map (\f -> f.value.name.module_)
+                |> Maybe.withDefault "?"
+    in
+    file ++ ":" ++ String.fromInt (UInt32.toInt sp.startRow) ++ ":" ++ String.fromInt (UInt32.toInt sp.startCol)
+
+
+-- A PROGRAM
+
+
+{-| Every module of a program, each after the modules it names, and the lines
+of all of them in that order.
+-}
+check : Options -> Array Core.Module -> Array String
+check options modules =
+    let
+        declared =
+            withDeclarations modules emptyFacts
+    in
+    inOrder modules
+        |> Array.foldl
+            (\m acc ->
+                let
+                    done =
+                        checkModule options acc.facts m
+                in
+                { facts = done.facts, lines = acc.lines ++ done.lines }
+            )
+            { facts = declared, lines = [] }
+        |> .lines
+
+
+moduleKey : Core.ModuleName -> String
+moduleKey n =
+    n.package ++ "\t" ++ n.module_
+
+
+{-| The modules in an order where each comes after every module whose
+definitions it names. Imports have no cycles, so neither does this.
+-}
+inOrder : Array Core.Module -> Array Core.Module
+inOrder modules =
+    let
+        byKey =
+            Array.foldl (\m acc -> Dict.set (moduleKey m.name) m acc) Dict.empty modules
+
+        visit key acc =
+            if Set.member key acc.seen then
+                acc
+
+            else
+                when Dict.get key byKey is
+                    Just m ->
+                        let
+                            deps =
+                                Array.foldl (\b s -> Set.union (homes b.value) s) Set.empty m.defs
+                                    |> Set.remove key
+
+                            after =
+                                Set.foldl visit { acc | seen = Set.set key acc.seen } deps
+                        in
+                        { after | order = Array.pushLast m after.order }
+
+                    Nothing ->
+                        { acc | seen = Set.set key acc.seen }
+    in
+    (Array.foldl (\m acc -> visit (moduleKey m.name) acc) { seen = Set.empty, order = [] } modules).order
+
+
+{-| The modules whose top-level definitions an expression names. -}
+homes : Expr -> Set String
+homes e =
+    when e.node is
+        EGlobal g ->
+            Set.singleton (moduleKey g.home)
+
+        EVar _ ->
+            Set.empty
+
+        ELit _ ->
+            Set.empty
+
+        EAccess { base } ->
+            homes base
+
+        ECrash crash ->
+            when crash is
+                Core.Todo { message } ->
+                    homes message
+
+                _ ->
+                    Set.empty
+
+        ETyLam { body } ->
+            homes body
+
+        ETyApp { fn } ->
+            homes fn
+
+        EWitLam { body } ->
+            homes body
+
+        EWitApp { fn, args } ->
+            unionsOf (Array.pushFirst (homes fn) (Array.map homes args))
+
+        ELam { body } ->
+            homes body
+
+        EApp { fn, args } ->
+            unionsOf (Array.pushFirst (homes fn) (Array.map homes args))
+
+        ELet { binds, body } ->
+            unionsOf (Array.pushFirst (homes body) (Array.map (\b -> homes b.value) binds))
+
+        ELetRec { binds, body } ->
+            unionsOf (Array.pushFirst (homes body) (Array.map (\b -> homes b.value) binds))
+
+        EJoin { binds, body } ->
+            unionsOf (Array.pushFirst (homes body) (Array.map (\b -> homes b.value) binds))
+
+        EJump { args } ->
+            unionsOf (Array.map homes args)
+
+        ECase { scrutinee, alts, fallback } ->
+            unionsOf (Array.pushFirst (homes scrutinee) (Array.map (\a -> homes a.body) alts) ++ (maybeToArray fallback |> Array.map homes))
+
+        ECtor { args } ->
+            unionsOf (Array.map homes args)
+
+        ERecord { fields } ->
+            unionsOf (Array.map (\f -> homes f.value) fields)
+
+        EUpdate { base, fields } ->
+            unionsOf (Array.pushFirst (homes base) (Array.map (\f -> homes f.value) fields))
+
+        EArray { items } ->
+            unionsOf (Array.map homes items)
+
+        EPrim { args } ->
+            unionsOf (Array.map homes args)
