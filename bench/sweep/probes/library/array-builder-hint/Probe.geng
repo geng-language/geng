@@ -40,12 +40,12 @@ build hint size fn val =
             pushes size fn (Builder.empty 0)
 
 
-pushes : Int -> (Int -> a) -> Builder.Builder a -> Array a
+pushes : Int -> (Int -> a) -> (moved builder : Builder.Builder a) -> Array a
 pushes size fn builder =
     pushesHelp 0 size fn builder
 
 
-pushesHelp : Int -> Int -> (Int -> a) -> Builder.Builder a -> Array a
+pushesHelp : Int -> Int -> (Int -> a) -> (moved builder : Builder.Builder a) -> Array a
 pushesHelp i size fn builder =
     if i < size then
         pushesHelp (i + 1) size fn (Builder.pushLast (fn i) builder)

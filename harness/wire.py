@@ -853,6 +853,15 @@ def signature(*nameds: bytes) -> bytes:
     return bytes([0x92, 0x01, len(body)]) + body
 
 
+# D964: the same binder starting on row 1 (`span_start_row`, tag 4, zigzag 2).
+SIG_BINDER_ROW_1 = SIG_BINDER + bytes([0x20, 0x02])
+
+
+def typed(binder: bytes) -> bytes:
+    """One `Module.typed` (tag 19) entry: a definition written with a signature."""
+    return bytes([0x9A, 0x01, len(binder)]) + binder
+
+
 def module_with_signatures(*sigs: bytes) -> bytes:
     """A module whose tables hold "now" and one `TVar` type, with `sigs`."""
     return HEADER + strings(b"now") + type_var(1) + MODULE_NAME_EMPTY + b"".join(sigs)
@@ -916,6 +925,7 @@ def valid_files() -> list[tuple[str, bytes]]:
         # unrefined.
         ("valid-signature", module_with_signatures(signature(named(PATH_ARG_0, PREDICATE_NOW, SOURCE_NOW)))),
         ("valid-signature-bare", module_with_signatures(signature(named(PATH_ARG_0)))),
+        ("valid-typed", module_with_signatures(typed(SIG_BINDER), typed(SIG_BINDER_ROW_1))),
     ]
 
 # Module.name whose `package` (tag 4) is string index 1, which needs a table to
@@ -1039,14 +1049,15 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         BOTH,
     ),
     (
-        # Field 19, whose tag takes two bytes. It was field 15 until D196 gave
+        # Field 20, whose tag takes two bytes. It was field 15 until D196 gave
         # that tag to `Module.externs` (m1b-extern.md §H12), 16 until D545
         # gave that one to `Module.inline`, 17 until D630 gave that one to
-        # `Module.aliases` (m3-embed.md §EM18), and 18 until D824 gave that one
-        # to `Module.signatures` (m4-refine.md §RF18).
+        # `Module.aliases` (m3-embed.md §EM18), 18 until D824 gave that one
+        # to `Module.signatures` (m4-refine.md §RF18), and 19 until D964 gave
+        # that one to `Module.typed` (m4-own.md §OW28).
         "unknown-field",
-        HEADER + MODULE_NAME_EMPTY + bytes([0x9A, 0x01, 0x00]),
-        "unknown field 19",
+        HEADER + MODULE_NAME_EMPTY + bytes([0xA2, 0x01, 0x00]),
+        "unknown field 20",
         BOTH,
     ),
     (
@@ -1412,6 +1423,13 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         HASKELL_ONLY,
     ),
     (
+        # D964: two definitions written with a signature, out of order.
+        "typed-out-of-order",
+        module_with_signatures(typed(SIG_BINDER_ROW_1), typed(SIG_BINDER)),
+        "typed is not sorted by where each binder starts, or has two that start together",
+        HASKELL_ONLY,
+    ),
+    (
         # D824: a name with no step in its path.
         "named-without-path",
         module_with_signatures(signature(named())),
@@ -1500,7 +1518,7 @@ GENG_SAYS = {
     "kind-says-program": "round-trip | { offset = 10, rule = UnknownField { number = 4, wireType = 2 } } | byte 10: UnknownField { number = 4, wireType = 2 }",
     "future-version": "header | header: SchemaVersion (8 : UInt64)",
     "non-minimal-varint": "header | header: VersionNotMinimal",
-    "unknown-field": "round-trip | { offset = 12, rule = UnknownField { number = 19, wireType = 2 } } | byte 12: UnknownField { number = 19, wireType = 2 }",
+    "unknown-field": "round-trip | { offset = 12, rule = UnknownField { number = 20, wireType = 2 } } | byte 12: UnknownField { number = 20, wireType = 2 }",
     "out-of-order": "re-encoding differs | { offset = 16, rule = NotCanonical (FieldOutOfOrder { after = 14, number = 10 }) } | byte 16: NotCanonical (FieldOutOfOrder { after = 14, number = 10 })",
     "repeated-singular": "re-encoding differs | { offset = 12, rule = NotCanonical (FieldRepeated 4) } | byte 12: NotCanonical (FieldRepeated 4)",
     "present-with-default": "re-encoding differs | { offset = 12, rule = NotCanonical (DefaultWritten 4) } | byte 12: NotCanonical (DefaultWritten 4)",
@@ -1548,6 +1566,8 @@ GENG_SAYS = {
     "valid-inline": ACCEPTED,
     "valid-signature": ACCEPTED,
     "valid-signature-bare": ACCEPTED,
+    "valid-typed": ACCEPTED,
+    "typed-out-of-order": f"{CANONICAL} | typed[1]: NotAscending",
     "signature-names-nothing": f"{CANONICAL} | signatures[0]: SignatureNamesNothing",
     "signatures-together": f"{CANONICAL} | signatures[1]: NotAscending",
     "named-without-path": f"{CANONICAL} | signatures[0].named[0].path: NamedWithoutPath",

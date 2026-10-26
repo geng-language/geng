@@ -362,6 +362,51 @@ fromGroup source g =
                     , [ Prose "A value written in place can be used once, so code that may keep a value twice cannot be given one. `geng docs` says which of a function's type parameters it may keep twice." ]
                     ]
 
+            "not-moved" ->
+                Array.flatten
+                    [ [ Prose
+                            ((if String.startsWith "$" v.root then
+                                -- a pattern, which has no name of its own
+                                String.replace ("`" ++ v.root ++ "`") "This argument" (identity names v.what)
+
+                              else
+                                identity names v.what
+                             )
+                                ++ " This function's signature does not mark it `moved`, so the function may only look at it:"
+                            )
+                      ]
+                    , firstPlace
+                    , [ Prose "and it takes it here:" ]
+                    , laterPlaces
+                    , [ Prose "A caller may use a value again after handing it to a parameter that only looks, so a function that writes, stores or answers it must say so."
+                      , Prose
+                            (if String.startsWith "$" v.root then
+                                "Hint: name it in the signature and write `moved` before the name, `(moved name : …)`, or only look at it."
+
+                             else
+                                "Hint: write `moved` before its name in the signature, `(moved " ++ v.root ++ " : …)`, or only look at it."
+                            )
+                      ]
+                    ]
+
+            "moved-looks" ->
+                Array.flatten
+                    [ [ Prose ("The signature marks `" ++ v.root ++ "` `moved`, but the function only looks at it:") ]
+                    , places
+                    , [ Prose "A caller cannot use a value again after handing it to a `moved` parameter, so the mark costs every caller for nothing."
+                      , Prose "Hint: take `moved` out of the signature."
+                      ]
+                    ]
+
+            "moved-plain" ->
+                Array.flatten
+                    [ [ Prose ("The signature marks `" ++ v.root ++ "` `moved`, but its type is not written in place:") ]
+                    , places
+                    , [ Prose "Sharing such a value changes nothing for the caller, so the mark would say nothing. Only a parameter of an affine type, a `Builder`, a type declared `@affine` or a record that holds one, may be `moved`. A type parameter is not one: what generic code may do with a value written in place is worked out from its body."
+                      , Prose "Hint: take `moved` out of the signature."
+                      ]
+                    ]
+
             _ ->
                 Array.flatten
                     [ [ Prose (identity names v.what ++ " This use of it is refused (" ++ v.kind ++ "):") ]

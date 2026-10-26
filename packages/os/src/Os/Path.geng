@@ -416,7 +416,7 @@ dotDot =
 {-| The components from `index` on: the runs between separators, less the
 empty ones and `.`, gathered in a builder so that each is added in place.
 -}
-split : Bytes -> Int -> Int -> Array.Builder.Builder Bytes -> Array Bytes
+split : Bytes -> Int -> Int -> (moved found : Array.Builder.Builder Bytes) -> Array Bytes
 split bytes start index found =
     when Bytes.get index bytes is
         Just byte ->
@@ -430,7 +430,7 @@ split bytes start index found =
             Array.Builder.toArray (keep bytes start index found)
 
 
-keep : Bytes -> Int -> Int -> Array.Builder.Builder Bytes -> Array.Builder.Builder Bytes
+keep : Bytes -> Int -> Int -> (moved found : Array.Builder.Builder Bytes) -> Array.Builder.Builder Bytes
 keep bytes start end found =
     if start == end || (end - start == 1 && Bytes.get start bytes == Just dot) then
         found

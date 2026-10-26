@@ -9421,13 +9421,32 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *Done 2026-10-26 (§OW27.6): `harness/own.py` builds each of
       `corpus/own/`'s cases twice with a fresh `GENG_HOME` and holds the warm
       report and errors to the cold ones byte for byte.*
-- [ ] **D920's marks are not held** (`m4-own.md` §OW27.7): a signature
+- [x] **D920's marks are not held** (`m4-own.md` §OW27.7): a signature
       that takes an affine parameter it does not mark `moved` is refused by
       D920, and is not yet: 71 `M` lines outside `core` differ (visiterm 34,
       `gren-format-lib` 32, `os` 3, `protobuf` 3, `core-wire` 1, `url` 1, a
       test 1). Holding them needs Core to say which definitions have a
       written signature; Core carries one only with a named argument, and an
       empty one would change what the refinement checker infers. Next.
+      *Done 2026-10-26 (§OW28, D964, D965): `Module.typed`, wire field 19,
+      lists every definition written with a signature, and the checker holds
+      each to its marks at the definition (`not-moved`, `moved-looks`,
+      `moved-plain`). 90 parameters were marked, every one an accumulator
+      or state threaded through and answered; `corpus/own/marks` holds the
+      kinds.*
+- [ ] **A pattern takes what it matches** (`m4-own.md` §OW28.3): a `when`
+      that binds an affine value takes its scrutinee, and a constructor or
+      record pattern in an argument takes the argument, so a function that
+      reads an `@affine` type through its constructor must be marked
+      `moved` (`accept/ownership-marks`' `render`), and its error shows the
+      take at the function's name. Gilbert, 2026-10-26: not as borrows
+      (D966), which would refuse a value rebuilt from its binder. **Next, a
+      survey:** a binder as a path into what it matched, as a record's field
+      is under D933; prototype it and count the `M`, `G` and `V` lines that
+      move over the census's 39 programs before deciding.
+- [ ] **visiterm's `core-ops` probe is refused** (`m4-own.md` §OW28.3): a
+      borrow escapes `builderBoth` (since §OW27) and two parameters want
+      `moved`. No gate builds it; rewrite it when it is next measured.
 - [ ] **A local's generic field takes the record** (`m4-own.md` §OW27.7,
       D961): `\r -> r.count == 0` makes `count` a `number`, handed to `==`
       through an instance the checker cannot see, so the local takes `r`;
@@ -9731,7 +9750,12 @@ platforms as they are by then.
         promotion is most of `SplitCount`'s time (`m3-closeout.md`
         §CL18.2). Single ASCII characters are shared (D779). A smaller layout is a
         change through the runtime, its views and buffers and the embedding
-        ABI, taken up when something needs it.
+        ABI, taken up when something needs it. Gilbert, 2026-10-26: to be
+        studied before the public release, not left to a later one. The
+        struct is 32 bytes (`length`, the count in `pad`, `data`, `buffer`,
+        `block`), with an 8-byte header in the nursery and Boehm's 16-byte
+        rounding after promotion; V8 is smaller by having a kind per shape
+        (flat, sliced, cons), which a layout here would copy.
       *Native's are written, 2026-10-20: `docs/user/native.md` gathers the
       native entries above and §CL3.5's (a C compiler, Linux on x86-64, an
       executable tied to the machine that built it, a library's old glibc,

@@ -116,6 +116,20 @@ alone; the refinement checker is asked nothing of one (§OW21). No pass reads
 them, and a backend drops them with the module, which is the erasure D797
 asks for.
 
+```
+typed : [Binder]                                                  -- D964
+```
+
+And the binder of every definition written with a type signature, top-level
+and `let` alike, whether or not the signature names anything, exactly as its
+`Bind` has it, sorted by where it starts (`Module.typed`, wire field 19,
+`m4-own.md` D964, §OW28). `signatures` cannot say which definitions have a
+signature: it holds only those that name something, and an entry naming
+nothing would be a contract the refinement checker stops inferring for. The
+ownership checker holds a definition listed here to its `moved` marks, and
+infers the facts of the rest. No pass reads it, and the refinement stage's
+Core leaves it empty.
+
 An `InstanceDecl`'s methods are **references, not bodies** — each `Expr` is an
 `EGlobal` naming a binding in `defs` (`m1b-classes.md` D123). The grammar is
 unchanged and so is the wire format; what changed is that a resolved call has

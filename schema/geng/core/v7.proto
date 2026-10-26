@@ -421,6 +421,15 @@ message Module {
   // tag, as `aliases` was, so the version stays 7, where §RF3 had guessed a
   // version 8 before this header's rule was read.
   repeated Signature signatures = 18;
+  // The binder of every definition written with a type signature, top-level
+  // and `let` alike, whether or not the signature names anything, exactly as
+  // its `Bind` writes it, sorted by where it starts, row then column, no two
+  // starting together (`m4-own.md` D920, §OW28): the ownership checker holds
+  // such a definition's affine parameters to the signature's `moved` marks
+  // and infers the rest. Each span is absolute, as a `Signature`'s binder's
+  // is. No pass reads them. A pure addition at an unused tag, as
+  // `signatures` was, so the version stays 7.
+  repeated Binder typed = 19;
 }
 
 // `type alias Point = { x : Int, y : Float }`: its name, its parameters, and

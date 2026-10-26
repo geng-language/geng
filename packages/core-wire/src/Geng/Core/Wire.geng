@@ -479,7 +479,7 @@ each name check ctx items =
     eachFrom name check ctx items 0 (Builder.empty (Array.length items))
 
 
-eachFrom : String -> (Ctx -> a -> Result Failure b) -> Ctx -> Array a -> Int -> Builder b -> Result Failure (Array b)
+eachFrom : String -> (Ctx -> a -> Result Failure b) -> Ctx -> Array a -> Int -> (moved built : Builder b) -> Result Failure (Array b)
 eachFrom name check ctx items i built =
     when Array.get i items is
         Just item ->
@@ -728,7 +728,12 @@ moduleBody ctx (V7.Module m) =
                                                                                                                                                         |> Result.andThen
                                                                                                                                                             (\signatures ->
                                                                                                                                                                 ascending "signatures" ctx (compareArrays compare) (Array.map (\sig -> spanStart sig.binder.span) signatures)
-                                                                                                                                                                    |> Result.map (\_ -> { inline = inline, aliases = aliases, signatures = signatures })
+                                                                                                                                                                    |> Result.andThen (\_ -> each "typed" binder ctx m.typed)
+                                                                                                                                                                    |> Result.andThen
+                                                                                                                                                                        (\typed ->
+                                                                                                                                                                            ascending "typed" ctx (compareArrays compare) (Array.map (\b -> spanStart b.span) typed)
+                                                                                                                                                                                |> Result.map (\_ -> { inline = inline, aliases = aliases, signatures = signatures, typed = typed })
+                                                                                                                                                                        )
                                                                                                                                                             )
                                                                                                                                                 )
                                                                                                                                     )
@@ -747,6 +752,7 @@ moduleBody ctx (V7.Module m) =
                                                                                                                                         , inline = kept.inline
                                                                                                                                         , aliases = kept.aliases
                                                                                                                                         , signatures = kept.signatures
+                                                                                                                                        , typed = kept.typed
                                                                                                                                         }
                                                                                                                                     )
                                                                                                                         )
@@ -2009,6 +2015,7 @@ seeModule m seen =
         |> (\s -> Array.foldl seeName s m.inline)
         |> (\s -> Array.foldl (\a acc -> seeType a.type_ (Array.foldl seeString (seeName a.name acc) a.params)) s m.aliases)
         |> (\s -> Array.foldl seeSignature s m.signatures)
+        |> (\s -> Array.foldl seeBinder s m.typed)
         |> (\s -> Array.foldl seeExtern s m.externs)
 
 
@@ -2461,6 +2468,7 @@ toWire m =
                                                                                                                                 |> Result.andThen (\externs -> allOk (nameIx t) m.inline |> Result.map (\inline -> { externs = externs, inline = inline }))
                                                                                                                                 |> Result.andThen (\partial -> allOk (emitAlias t) m.aliases |> Result.map (\aliases -> { externs = partial.externs, inline = partial.inline, aliases = aliases }))
                                                                                                                                 |> Result.andThen (\partial -> allOk (emitSignature t) m.signatures |> Result.map (\signatures -> { externs = partial.externs, inline = partial.inline, aliases = partial.aliases, signatures = signatures }))
+                                                                                                                                |> Result.andThen (\partial -> allOk (emitBinder t zeroBases) m.typed |> Result.map (\typed -> { externs = partial.externs, inline = partial.inline, aliases = partial.aliases, signatures = partial.signatures, typed = typed }))
                                                                                                                                 |> Result.map
                                                                                                                                     (\emitted ->
                                                                                                                                         V7.Module
@@ -2480,6 +2488,7 @@ toWire m =
                                                                                                                                             , inline = emitted.inline
                                                                                                                                             , aliases = emitted.aliases
                                                                                                                                             , signatures = emitted.signatures
+                                                                                                                                            , typed = emitted.typed
                                                                                                                                             , unknown_fields = []
                                                                                                                                             }
                                                                                                                                     )

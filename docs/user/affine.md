@@ -37,9 +37,9 @@ The short version:
    path through the code. Before that it may be **looked at** (its length,
    an element) as often as you like.
 3. A function's affine parameter only looks, unless it is marked `moved`
-   (D920). The compiler is to hold the body to what the signature says; it
-   does not yet, and reads what each function does off its body
-   ([`m4-own.md` §OW27.7]).
+   (D920). The compiler holds the body of a function written with a
+   signature to what the signature says (D965); one without a signature has
+   what it does read off its body.
 4. Everything else is shared freely, as it always was: `Array`, `Dict`,
    `String`, records of them (D922). Geng still writes those in place when it
    can prove no one else holds them, but that is a speed, never a rule.
@@ -158,6 +158,15 @@ nothing for the caller, so the mark would say nothing. There is no word for
 "only looks", and nothing is written at the call: the error says where a
 value was moved, the first time it matters. Note that this is the other way
 round from Rust, where an unmarked argument is moved and a borrow is `&`.
+
+The marks are a signature's, so a function written without one is held to
+nothing: what it does with each parameter is worked out from its body, as a
+lambda's is. A function with a signature is held to it (D965): an affine
+parameter it takes and does not mark, one it marks and only looks at, and
+`moved` on a type that is not affine are each an error at the function, not at
+its callers. A type parameter is not affine, so `moved` on one is an error
+too; what generic code may do with a builder it is given is worked out from
+its body (D935).
 
 **A type that holds a builder.** A record holding one is affine with no
 declaration, field by field: one affine field may be written and another
@@ -441,7 +450,7 @@ refused on the BEAM too.
 | piece | what | state |
 |---|---|---|
 | the survey | what ownership in the types would buy, measured over the code Geng builds | done ([`m4-own.md` §OW1–§OW7]) |
-| the words | `moved` (D920), `@affine` (D921) | built: read by both parsers, in Core and `geng docs` (D942–D946, [`m4-own.md` §OW21]), and not yet held to the body (§OW27.7); `core`'s functions marked where they take a builder or a transient (D953, [`m4-own.md` §OW23]) |
+| the words | `moved` (D920), `@affine` (D921) | built: read by both parsers, in Core and `geng docs` (D942–D946, [`m4-own.md` §OW21]), and held to the body of every definition written with a signature (D964, D965, [`m4-own.md` §OW28]); `core`'s functions marked where they take a builder or a transient (D953, [`m4-own.md` §OW23]) |
 | the framing | affine builders, everything else shared (D922); an ownership kind (D924) | decided |
 | the parser | no builder where backtracking shares state (D923, D927) | built |
 | borrowing | borrowed elements and closures, escape and borrowed results inferred and not written | decided (D928–D930, [`m4-own.md` §OW11, §OW12]), checked ([`m4-own.md` §OW22, §OW27]) |
@@ -449,7 +458,7 @@ refused on the BEAM too.
 | sorting builders | `Array.sortWith` refused at an affine element type | decided (D932) |
 | open rules | a plain field readable after a move (D933); fields evaluated as written (D934), a `let`'s bindings too (D941); duplication inferred and not written (D935); a callback given a borrow when the function keeps the value (D936); splitters refused at affine elements (D937) | decided ([`m4-own.md` §OW14, §OW15]); the evaluation order built (D934, D941, §OW20), the rest with the checker |
 | `once` callbacks | a callback a function runs at most once may capture a builder (`Task.andThen`) | built (D952, D960, [`m4-own.md` §OW27]): the task primitives' callbacks run once, and a task or record holding a builder's closure is used once |
-| the checker | the rules over Core, the errors, the semver comparison | designed (D938–D940, [`m4-own.md` §OW16]); built as a report (D948–D951, [`m4-own.md` §OW22]), each module's check kept so that a build checks only what changed (D957, D958, [`m4-own.md` §OW26]); refusing on every build, with its errors (D959–D963, [`m4-own.md` §OW27]). Not yet: a signature held to its `moved` marks (D920), and the semver comparison |
+| the checker | the rules over Core, the errors, the semver comparison | designed (D938–D940, [`m4-own.md` §OW16]); built as a report (D948–D951, [`m4-own.md` §OW22]), each module's check kept so that a build checks only what changed (D957, D958, [`m4-own.md` §OW26]); refusing on every build, with its errors (D959–D963, [`m4-own.md` §OW27]), a signature held to its `moved` marks (D964, D965, [`m4-own.md` §OW28]). Not yet: the semver comparison |
 
 The census that measures the rules today is a report over the code Geng
 builds, not a check: `bench/own/census.py` in the repository.
@@ -472,6 +481,7 @@ builds, not a check: `bench/own/census.py` in the repository.
 [`m4-own.md` §OW24]: ../m4-own.md#ow24--d936-built-a-callback-lent-what-the-function-uses-again-2026-10-26
 [`m4-own.md` §OW26]: ../m4-own.md#ow26--the-cache-2026-10-26
 [`m4-own.md` §OW27]: ../m4-own.md#ow27--the-refusal-2026-10-26
+[`m4-own.md` §OW28]: ../m4-own.md#ow28--the-marks-held-2026-10-26
 [`m4-own.md` §OW27.7]: ../m4-own.md#ow277--what-it-leaves
 [`m4-own.md` §OW22, §OW27]: ../m4-own.md#ow27--the-refusal-2026-10-26
 [`m4-unique.md` §UQ3]: ../m4-unique.md

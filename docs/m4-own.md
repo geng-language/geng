@@ -1,6 +1,7 @@
 # M4 · Ownership in Geng's types: a survey (D918)
 
-Status: **started 2026-10-25.** Nothing is built. §OW1 sets out what is
+Status: **started 2026-10-25.** The checker refuses on every build
+(§OW27) and holds a signature's marks (§OW28). §OW1 sets out what is
 asked; §OW2 the design question the survey turns on; §OW3 the plan of
 measurements; §OW4 is the first, a census of an affine rule over the code
 there is (`bench/own/`); §OW5 the higher-order facts, locality set aside, and
@@ -16,7 +17,9 @@ with five questions for Gilbert, explained in `m4-own-questions.md`;
 and §OW17 his answers (D938–D940); §OW18 a `let`'s order, found
 starting D934, with one question, explained in `m4-own-let-order.md`, and
 §OW19 his answer (D941); §OW20 D934 and D941 built; §OW21 the marks built
-(D942–D946).
+(D942–D946); §OW22–§OW26 the checker as a report, its lends and its cache
+(D948–D958); §OW27 the refusal (D959–D963); §OW28 the marks held, and a pattern's
+binders not borrows (D964–D966).
 The user's guide, written ahead of the checker, is `user/affine.md`. Sections are added as each is measured, and stay as
 written when work lands below them.
 
@@ -2586,3 +2589,127 @@ run: no syntax changed.
 
 **Next**: D920's marks held, which needs Core to say which definitions have
 a written signature; then the census goes.
+
+## OW28 · The marks held (2026-10-26)
+
+§OW27.7's first item: a signature's `moved` marks are held to the body.
+
+### OW28.1 · What was built
+
+- **D964 · Core says which definitions are written with a signature.**
+  `Module.typed`, wire field 19, is the binder of every definition, top-level
+  or in a `let`, that has a type signature, whether or not it names
+  anything, exactly as its `Bind` has it and sorted by where it starts
+  (`core.md`). `Module.signatures` could not say it: it holds a signature
+  only when it names something, and the refinement checker reads an entry
+  there as a contract and stops inferring for that definition, so an empty
+  entry for every other one would change what it proves. The refinement
+  stage's Core leaves `typed` empty, since that checker does not read it. The
+  Core dump prints it as a `typed` section of names, without where each
+  starts, since `fmt.py` holds a formatted program's dump to the golden and
+  formatting moves a definition. A
+  pure addition at an unused tag, as `signatures` was, so the version stays
+  7; `wire.py`'s unknown field moves to 20.
+- **D965 · A definition written with a signature is held to its marks, at
+  the definition.** Under the rules decided, three kinds of `V` line, each
+  an `OWNERSHIP` error:
+  - `not-moved`: an affine parameter the body takes once and the signature
+    does not mark; the error shows the parameter and then where the body
+    takes it, and its hint is the mark. A parameter the body uses twice is
+    refused for that (`twice` and its kin) and not again for the mark, so a
+    function has one error for it, not two.
+  - `moved-looks`: a parameter marked `moved` that the body only looks at.
+    A caller cannot use what it handed a `moved` parameter, so the mark
+    costs every caller for nothing.
+  - `moved-plain`: `moved` on a type that is not affine. A type parameter
+    is not affine: what generic code may do with a builder it is given is
+    D935's inferred `G` fact, so `(moved x : a)` is refused, and an unmarked
+    `a -> a` that answers its argument is accepted.
+
+  A definition with no signature, top-level or local, has its facts
+  inferred and is held to nothing, which D920 said. A local's facts were
+  already worked out where the `let` binds it (D961), and its marks are held
+  there. These lines say nothing about sharing, so a write in a definition
+  refused only for a mark is still `proved` in its `W` line. A parameter
+  that is a pattern has no name; its error calls it "this argument" and
+  its hint is to name it in the signature, `(moved name : …)`, since a
+  signature's name is its own and the definition may still destructure.
+
+**A bootstrap.** The compiler's CLI is built by the CLI before it, which
+checks the build and reads its Core. A CLI that does not know field 19
+refuses the Core of a binary that writes it, `UnknownField { number = 19 }`,
+with `GENG_UNCHECKED_OWNERSHIP` too, since that switch builds a refused
+program and the read comes first. So the change went in two steps: the
+binary as it was builds the new CLI, whose codec knows the field; then the
+new binary, which writes it. Any later Core field the checker reads takes
+the same two steps.
+
+### OW28.2 · What it refused
+
+Every refusal was `not-moved`: a builder, a record holding one or a state
+holding one, threaded through a recursion or a fold and answered. Each was
+marked; none was a body to change, none was `moved-looks` or `moved-plain`.
+
+| where | parameters | which |
+|---|---|---|
+| `gren-format-lib` | 32 | `MakeLogical`'s 15 `process…` functions' `root` and `addRootChild`'s builder; `SortSymbols`' five accumulators; `Comments`' four `state`s; `InsertExpressions`' four; `Compare`'s two; `Box.flattenInto` |
+| visiterm's probe | 34 | 20 functions' `Term`, 11 functions' `Screen`, three rows; the probe-hot binary is byte for byte the same |
+| `protobuf` | 3 | `Decode.packed`, `repeatedRun`, `Wire.group` |
+| `os` | 3 | `Os.Internal.octetsFrom`, `Os.Path.keep` and `split` |
+| `core-wire`, `url`, `beam-backend` | 1 each | `eachFrom`, `decodeFrom`, `binaryChar` |
+| `core`'s tests | 1 | `Test.ArrayBuilder.runWrite`'s destructured state, named to be marked |
+| accept cases | 8 | `builder-runs` 3, `builder-stale` 3, `array-builder-huge-hint` 1, `ownership-marks`' `render` (§OW28.3) |
+| `corpus/own` | 6 | `d903-runs` and `d903-stale`, marked so that their errors stay D903's |
+
+§OW27.7's count was of the census's programs, which do not build
+`beam-backend`; the CLI's build does. `corpus/own/marks`
+holds each kind, a local with a signature and one without, a definition
+with none, a record read for a plain field, a type parameter, a value used
+twice with one error, and a pattern's argument: eight errors.
+
+### OW28.3 · What it leaves
+
+- **A pattern takes what it matches.** A `when` that binds an affine value
+  takes its scrutinee (§OW24's `Maybe.keepIf`), and so does a constructor
+  or record pattern in an argument, at the definition. Under D965 that
+  limit reaches a signature: a function that reads an `@affine` type
+  through its constructor must say `moved` though it only reads
+  (`accept/ownership-marks`' `render`), and the error shows the take at the
+  function's name, where the pattern is lowered. Reading a pattern's
+  binders as borrows of the scrutinee until one is taken would answer
+  both; it is a rule of its own, asked of Gilbert in the register.
+  **D966 · A pattern's binders are not borrows** (Gilbert, the same day): a
+  borrow may not be stored or answered (D930), so `titled t (Lines r) =
+  Lines { r | title = t }`, which rebuilds the value from its binder, would
+  be refused as a borrow that escapes. What is proposed instead, to be
+  surveyed before it is decided: a binder is a **path** into the scrutinee,
+  as `s.lines` is into a record under D933, a constructor's field a step of
+  it, so reading `r.title` reads that path of `s`, taking `r.body` takes
+  that path, and rebuilding from `r` takes `s`. `render` would then only
+  look, and `Maybe.keepIf` take its argument once.
+- **A definition written point-free**, `f : Builder a -> Builder a` and
+  `f = Builder.pushLast 1`, has no parameters in its Core, so nothing is
+  held, and nothing is wrong: its marks are not checked.
+- **An instance's method** is written without a signature of its own, and
+  the class's is not held to it.
+- **visiterm's `core-ops` probe** is refused, for a borrow that escapes
+  `builderBoth` (since §OW27) and two marks; no gate builds it.
+
+**The gates.** All sixteen a non-syntax change needs pass. The first run
+failed four, each this change's: `fmt`, since the `typed` section first
+printed where each definition starts and formatting moves a definition;
+`wire`, whose unknown field's expected text still said 19; `run`, since
+stock Gren cannot read `moved` in `array-builder-huge-hint`, which now
+requires `ownership-marks` as `ownership-marks` does; and `scaling`, whose
+`array-builder-hint` probe threads a builder through two functions that
+did not mark it. Those four and `core-golden` then passed in 2,278 s: `run`
+3,852 case-runs with its 58 known divergences, `scaling` 989 series with no
+failure, `core-golden` 208 items, every dump gaining its `typed` section and
+the eight marked cases their marks. The other eleven passed on the first
+run: `own` 12 of 12, `suites` 41 of 41, `optimize` 675 case-runs with its 4
+known divergences, and `cache`, `embed`, `beam`, `native`, `proto`,
+`resolve`, `refine` and `oracle` as they were. Core over the wire grows by
+48,201 bytes of 3,039,847, 1.6% (`SIZES.txt`). The fork's 434 unit tests
+pass. `fmt-fuzz` is not run: no syntax changed.
+
+**Next**: the census goes (§OW27.7), now that the checker's marks are held.

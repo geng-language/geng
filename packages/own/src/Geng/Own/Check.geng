@@ -17,7 +17,9 @@ module Geng.Own.Check exposing
 {-| The ownership checker (geng-lang `m4-own.md` §OW16.6, D938): §OW4.1's rule
 as D920–D937 and D959–D961 amend it, over Core as lowered, a module at a time,
 writing the census's lines. Every build is refused for the `V` lines of the
-rules decided (§OW27, D963), which `Geng.Own.Error` makes errors of.
+rules decided (§OW27, D963), which `Geng.Own.Error` makes errors of; among
+them, a definition written with a signature that disagrees with its `moved`
+marks (§OW28, D965).
 
 **Affine** (D921): a value whose type is declared `@affine`, or holds one in a
 record field, a constructor's field with its parameters given, or a built-in
@@ -1883,9 +1885,12 @@ letIn env mode binds body =
 
                         bound =
                             bind acc.env b.binder (capturesAffine acc.env b.value || holdsTaken acc.env r b.binder.type_)
+
+                        local =
+                            localFacts acc.env b bound
                     in
-                    { env = localFacts acc.env b bound
-                    , walked = seqW acc.walked r
+                    { env = local.env
+                    , walked = seqW acc.walked { r | out = andOut r.out { noOut | violations = local.marks } }
                     , bound = Array.pushFirst b.binder acc.bound
                     }
 
@@ -1897,8 +1902,10 @@ letIn env mode binds body =
 
 {-| A function a `let` binds, with its parameters' facts (D961), unless it
 answers a borrow of one, which a local's call does not track: a call of it
-then takes every argument, as a call of a local did before. -}
-localFacts : Env -> Core.Bind -> Env -> Env
+then takes every argument, as a call of a local did before. A local written
+with a signature is held to its `moved` marks (D920), whose violations are
+`marks`. -}
+localFacts : Env -> Core.Bind -> Env -> { env : Env, marks : Array Violation }
 localFacts env b bound =
     if env.options.locals && params b.value /= Nothing then
         let
@@ -1911,14 +1918,17 @@ localFacts env b bound =
             d =
                 definition { env | options = { options | locals = False } } b.value
         in
-        if Array.isEmpty d.rsum then
-            { bound | locals = Dict.set b.binder.name d.summary bound.locals }
+        { env =
+            if Array.isEmpty d.rsum then
+                { bound | locals = Dict.set b.binder.name d.summary bound.locals }
 
-        else
-            bound
+            else
+                bound
+        , marks = heldToMarks env b.binder b.value d
+        }
 
     else
-        bound
+        { env = bound, marks = [] }
 
 
 {-| Whether a value bound may hold a function that holds what the value took
@@ -2913,6 +2923,7 @@ prim env sp whole op args =
 
 type alias Defined =
     { summary : Array Param
+    , takenAt : Array (Array Core.Span)
     , rsum : Array Borrowed
     , out : Out
     }
@@ -2930,6 +2941,7 @@ definition env v =
                     ex env Consume v
             in
             { summary = []
+            , takenAt = []
             , rsum = []
             , out = andOut walked.out { noOut | violations = loose walked.uses }
             }
@@ -3019,7 +3031,7 @@ definition env v =
                     else
                         []
 
-                summary =
+                paramUses =
                     Array.map
                         (\b ->
                             let
@@ -3036,14 +3048,17 @@ definition env v =
                                 )
                                 []
                                 walked.uses
-                                |> summarize
                         )
                         lam.binders
+
+                summary =
+                    Array.map summarize paramUses
 
                 closed =
                     close inner lam.binders { uses = walked.uses, out = noOut }
             in
             { summary = summary
+            , takenAt = Array.map (Array.mapAndFlatten .consAt) paramUses
             , rsum = rsum
             , out =
                 walked.out
@@ -3109,12 +3124,90 @@ defn env b =
                             p
                 )
                 found.summary
+        , takenAt = found.takenAt
         , rsum = []
         , out = { noOut | writes = found.out.writes }
         }
 
     else
-        found
+        { found | out = andOut found.out { noOut | violations = heldToMarks env b.binder b.value found } }
+
+
+{-| The kinds of violation a written signature's `moved` marks find (D920),
+which say nothing of whether a value is shared. -}
+markKinds : Array String
+markKinds =
+    [ "not-moved", "moved-looks", "moved-plain" ]
+
+
+{-| A definition written with a signature, top-level or in a `let`, held to
+its `moved` marks (D920, `m4-own.md` §OW28): an affine parameter the body takes
+must be marked, one marked must be taken, and a parameter whose type is not
+affine may not be marked. A parameter the body uses more than once is refused
+for that, and not again for its mark. A definition with no signature has its
+facts inferred and nothing to hold them to. A `not-moved` names the parameter and then where
+the body takes it; the other two name the marked name in the signature.
+-}
+heldToMarks : Env -> Core.Binder -> Expr -> Defined -> Array Violation
+heldToMarks env b v d =
+    if env.options.marks && Array.any (\t -> t.name == b.name && t.span == b.span) env.home.typed then
+        let
+            named =
+                env.home.signatures
+                    |> Array.findFirst (\sig -> sig.binder.name == b.name && sig.binder.span == b.span)
+                    |> Maybe.map (\found -> found.value.named)
+                    |> Maybe.withDefault []
+        in
+        when params v is
+            Just lam ->
+                Array.indexedFoldl
+                    (\i p acc ->
+                        let
+                            affine =
+                                not (Array.isEmpty (leaves env.options env.known p.type_))
+
+                            mark =
+                                Array.findFirst (\n -> n.moved && n.path == [ Core.StepArg i ]) named
+                                    |> Maybe.map .value
+
+                            fact =
+                                Array.get i d.summary |> Maybe.withDefault PBorrow
+
+                            found kind at =
+                                Array.pushLast
+                                    { root = rootOf p
+                                    , path = []
+                                    , bad = { kind = kind, at = at, note = "" }
+                                    , what = describe env [] p.type_
+                                    }
+                                    acc
+                        in
+                        when mark is
+                            Just n ->
+                                if not affine then
+                                    found "moved-plain" [ n.binder.span ]
+
+                                else if fact == PBorrow then
+                                    found "moved-looks" [ n.binder.span ]
+
+                                else
+                                    acc
+
+                            Nothing ->
+                                if affine && fact == POnce then
+                                    found "not-moved" (Array.pushFirst p.span (Array.get i d.takenAt |> Maybe.withDefault []))
+
+                                else
+                                    acc
+                    )
+                    []
+                    lam.binders
+
+            Nothing ->
+                []
+
+    else
+        []
 
 
 -- A MODULE
@@ -3317,7 +3410,9 @@ definitionLines options m env fixed escapes b =
             kind ++ "\t" ++ modName ++ "\t" ++ b.binder.name ++ "\t"
 
         violated =
-            Array.map .root d.out.violations
+            d.out.violations
+                |> Array.keepIf (\v -> not (Array.member v.bad.kind markKinds))
+                |> Array.map .root
 
         vLines =
             dedupe d.out.violations
@@ -3735,6 +3830,7 @@ declarationsOf m =
         , inline = []
         , aliases = []
         , signatures = []
+        , typed = []
     }
 
 

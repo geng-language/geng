@@ -1,0 +1,143 @@
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`b` is a Builder, which is written in place, so it can be used once. This
+function's signature does not mark it `moved`, so the function may only look at
+it:
+
+40| addTwo b =
+           ^
+
+and it takes it here:
+
+41|     Builder.pushLast "two" b
+                               ^
+
+A caller may use a value again after handing it to a parameter that only looks,
+so a function that writes, stores or answers it must say so.
+
+Hint: write `moved` before its name in the signature, `(moved b : …)`, or only
+look at it.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+The signature marks `n` `moved`, but its type is not written in place:
+
+57| double : (moved n : Int) -> Int
+                    ^
+
+Sharing such a value changes nothing for the caller, so the mark would say
+nothing. Only a parameter of an affine type, a `Builder`, a type declared
+`@affine` or a record that holds one, may be `moved`. A type parameter is not
+one: what generic code may do with a value written in place is worked out from
+its body.
+
+Hint: take `moved` out of the signature.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`r` is a record that holds a Builder, which is written in place, so it can be
+used once. This function's signature does not mark it `moved`, so the function
+may only look at it:
+
+46| finish r =
+           ^
+
+and it takes it here:
+
+47|     Builder.toArray r.lines
+                        ^^^^^^^
+
+A caller may use a value again after handing it to a parameter that only looks,
+so a function that writes, stores or answers it must say so.
+
+Hint: write `moved` before its name in the signature, `(moved r : …)`, or only
+look at it.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+The signature marks `x` `moved`, but its type is not written in place:
+
+76| keep : (moved x : a) -> a
+                  ^
+
+Sharing such a value changes nothing for the caller, so the mark would say
+nothing. Only a parameter of an affine type, a `Builder`, a type declared
+`@affine` or a record that holds one, may be `moved`. A type parameter is not
+one: what generic code may do with a value written in place is worked out from
+its body.
+
+Hint: take `moved` out of the signature.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+This argument is a record that holds a Builder, which is written in place, so it
+can be used once. This function's signature does not mark it `moved`, so the
+function may only look at it:
+
+83| lastLine { title, lines } =
+             ^^^^^^^^^^^^^^^^
+
+and it takes it here:
+
+83| lastLine { title, lines } =
+    ^^^^^^^^
+
+A caller may use a value again after handing it to a parameter that only looks,
+so a function that writes, stores or answers it must say so.
+
+Hint: name it in the signature and write `moved` before the name, `(moved name :
+…)`, or only look at it.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`x` is a Builder, which is written in place, so it can be used once. This
+function's signature does not mark it `moved`, so the function may only look at
+it:
+
+98|         refused x =
+                    ^
+
+and it takes it here:
+
+99|             Builder.pushLast "refused" x
+                                           ^
+
+A caller may use a value again after handing it to a parameter that only looks,
+so a function that writes, stores or answers it must say so.
+
+Hint: write `moved` before its name in the signature, `(moved x : …)`, or only
+look at it.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+The signature marks `b` `moved`, but the function only looks at it:
+
+51| peek : (moved b : Builder String) -> Int
+                  ^
+
+A caller cannot use a value again after handing it to a `moved` parameter, so the
+mark costs every caller for nothing.
+
+Hint: take `moved` out of the signature.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`b` is a Builder, which is written in place, so it can be used once. Here it is
+used twice:
+
+65|     { a = Builder.pushLast "a" b, b = Builder.pushLast "b" b }
+                                   ^                           ^
+
+Each of these writes it, stores it, answers it, or hands it to a function that
+does.
+
+Hint: use what the first of them answered. Where two are wanted, copy it first:
+`Builder.copy` makes a second builder with a buffer of its own.
+

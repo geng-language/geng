@@ -1,7 +1,7 @@
 module Case exposing (results)
 
-{-| The ownership marks are written and nothing checks them yet (D920, D921,
-D942–D944, `m4-own.md` §OW21): `moved` before an argument's name, with a
+{-| The ownership marks (D920, D921, D942–D944, `m4-own.md` §OW21), held to
+each body since §OW28 (D965): `moved` before an argument's name, with a
 predicate or without one, in a top-level signature and a `let`'s, and
 `@affine` on a custom type that holds a builder. They are carried into Core
 and erased from what runs, so the program prints the same on every target.
@@ -35,7 +35,10 @@ titled title (Lines r) =
     Lines { r | title = title }
 
 
-render : Lines -> String
+{-| `moved`, though it only reads: a `when` that binds an affine value takes
+its scrutinee, and so does a constructor pattern in an argument (`m4-own.md`
+§OW28.3). -}
+render : (moved lines : Lines) -> String
 render (Lines r) =
     r.title ++ ": " ++ String.join ", " (Builder.toArray (Builder.copy r.body))
 

@@ -1,0 +1,113 @@
+module Main exposing (main)
+
+{-| A definition written with a signature is held to its `moved` marks
+(D920): an affine parameter the body takes must be marked, one marked must be
+taken, and a parameter whose type is not affine may not be marked. One with no
+signature, top-level or local, has its facts inferred and is held to nothing.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+type alias Report =
+    { title : String
+    , lines : Builder String
+    }
+
+
+{-| Accepted: marked, and taken. -}
+addLine : String -> (moved b : Builder String) -> Builder String
+addLine line b =
+    Builder.pushLast line b
+
+
+{-| Accepted: unmarked, and only looked at. -}
+lineCount : Builder String -> Int
+lineCount b =
+    Builder.length b
+
+
+{-| Accepted: a record holding a builder, of which only a plain field is read. -}
+titleOf : Report -> String
+titleOf r =
+    r.title
+
+
+{-| Refused: taken, and not marked. -}
+addTwo : Builder String -> Builder String
+addTwo b =
+    Builder.pushLast "two" b
+
+
+{-| Refused: the record's builder is taken, and the record is not marked. -}
+finish : Report -> Array String
+finish r =
+    Builder.toArray r.lines
+
+
+{-| Refused: marked, and only looked at. -}
+peek : (moved b : Builder String) -> Int
+peek b =
+    Builder.length b
+
+
+{-| Refused: marked, at a type that is not written in place. -}
+double : (moved n : Int) -> Int
+double n =
+    n * 2
+
+
+{-| Refused for the use twice, and not again for the mark. -}
+pushTwice : Builder String -> { a : Builder String, b : Builder String }
+pushTwice b =
+    { a = Builder.pushLast "a" b, b = Builder.pushLast "b" b }
+
+
+{-| Accepted: a type parameter is not affine, so generic code that answers its
+argument only looks at it (D935 says what generic code may keep twice). -}
+same : a -> a
+same x =
+    x
+
+
+{-| Refused: a type parameter is not written in place. -}
+keep : (moved x : a) -> a
+keep x =
+    x
+
+
+{-| Refused: a pattern's argument is named in the error by its place. -}
+lastLine : Report -> String
+lastLine { title, lines } =
+    title ++ String.join "" (Builder.toArray lines)
+
+
+{-| Accepted: no signature, so nothing to hold the body to. -}
+addThree b =
+    Builder.pushLast "three" b
+
+
+{-| A local with a signature is held as a top-level one is; one without is
+not. -}
+locals : (moved b : Builder String) -> Builder String
+locals b =
+    let
+        refused : Builder String -> Builder String
+        refused x =
+            Builder.pushLast "refused" x
+
+        accepted x =
+            Builder.pushLast "accepted" x
+    in
+    accepted (refused b)
+
+
+main : Task Never {}
+main =
+    let
+        built =
+            locals (addThree (addTwo (addLine "one" (Builder.empty 4))))
+    in
+    Console.write (String.fromInt (lineCount built) ++ titleOf { title = "t", lines = Builder.empty 0 })
