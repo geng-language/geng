@@ -412,7 +412,7 @@ refused on the BEAM too.
 | sorting builders | `Array.sortWith` refused at an affine element type | decided (D932) |
 | open rules | a plain field readable after a move (D933); fields evaluated as written (D934), a `let`'s bindings too (D941); duplication inferred and not written (D935); a callback given a borrow when the function keeps the value (D936); splitters refused at affine elements (D937) | decided ([`m4-own.md` §OW14, §OW15]); the evaluation order built (D934, D941, §OW20), the rest with the checker |
 | `once` callbacks | a callback a function runs at most once may capture a builder (`Task.andThen`) | part of D924; designed with the refusal (D952, [`m4-own.md` §OW23]) |
-| the checker | the rules over Core, the errors, the semver comparison | designed (D938–D940, [`m4-own.md` §OW16]); built as a report a build asks for, refusing nothing (D948–D951, [`m4-own.md` §OW22]) |
+| the checker | the rules over Core, the errors, the semver comparison | designed (D938–D940, [`m4-own.md` §OW16]); built as a report a build asks for, refusing nothing (D948–D951, [`m4-own.md` §OW22]), each module's check kept so that a build checks only what changed (D957, D958, [`m4-own.md` §OW26]) |
 
 The census that measures the rules today is a report over the code Geng
 builds, not a check: `bench/own/census.py` in the repository.
@@ -433,6 +433,7 @@ builds, not a check: `bench/own/census.py` in the repository.
 [`m4-own.md` §OW22]: ../m4-own.md#ow22--the-checker-as-a-report-2026-10-25
 [`m4-own.md` §OW23]: ../m4-own.md#ow23--gilberts-answer-to-ow225-and-cores-marks-2026-10-26
 [`m4-own.md` §OW24]: ../m4-own.md#ow24--d936-built-a-callback-lent-what-the-function-uses-again-2026-10-26
+[`m4-own.md` §OW26]: ../m4-own.md#ow26--the-cache-2026-10-26
 [`m4-unique.md` §UQ3]: ../m4-unique.md
 [`m4-visiterm.md` D903]: ../m4-visiterm.md
 [`m4-visiterm.md` §VA10]: ../m4-visiterm.md

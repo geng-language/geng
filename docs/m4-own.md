@@ -2165,3 +2165,123 @@ its Core, its imports' facts and the checker's version.
   rewritten with the refusal (piece 5).
 
 **Next**: the cache (piece 4).
+
+## OW26 · The cache (2026-10-26)
+
+§OW16.6's fourth piece: each module's check kept as a record, so that a
+build checks only the modules without one. The report still runs only when
+a build asks for it (D948); what every build would pay once the refusal
+runs on every build is measured below.
+
+### OW26.1 · Where a report's time went
+
+On the compiler's own CLI (`node app make Main` in the fork, 212 modules,
+7.1 MB of Core, of which the CLI's own 28 modules are 0.93 MB), warm, three
+runs each: 2.45–2.52 s without the report and 7.18–7.28 s with it. Split:
+
+| | cost |
+|---|---|
+| the binary encoding and writing every module's Core | about 1.2 s (3.67–3.74 s with `GENG_DUMP_WIRE`), almost all of it the encoding |
+| the CLI decoding it | 1.23–1.26 s |
+| the walk | about 2.8 s (4.05–4.08 s decoding and walking) |
+
+So a cache of facts alone saves the walk and leaves 2.4 s of encoding and
+decoding on every build: the records have to let a build not read the
+modules they hold at all, which only the binary can arrange, since it is
+what writes the stage, and Core carries no list of a module's imports for the
+CLI to key a record by before decoding it.
+
+### OW26.2 · What was built
+
+- **D957 · The binary keys each module's record and stages only the
+  modules without one.** With the report asked for and `GENG_OWN_CHECKER`
+  naming the CLI's script, `Generate.ownStage` writes `ownership/manifest`
+  in the stage, a line for each module with its record's key and whether the
+  record is there, and the Core of each module without one beside it. The
+  records are under `$GENG_HOME/<artifact key>/ownership/<checker>/`, so a
+  build of the fork, as for the dependencies' artifacts (D101), has its own,
+  and a gate with a `GENG_HOME` of its own has its own; `<checker>` is the
+  fingerprint of the CLI's script and of `GENG_OWN_RULES`, so a change to the
+  checker, or another rule set, reads none of the old ones. The CLI
+  (`Terminal.Own`) reads the records the manifest names, decodes what was
+  staged, runs `Check.checkAll` with the records given, appends every
+  module's lines in the same order whichever were records, and writes a
+  record for each module it checked: its declarations' Core (its data types
+  and its definitions' types, each value dropped), then its facts and lines
+  as text, each written beside its name and moved there. The refinement
+  checker's stage is what it was without the report (`checkerReads`),
+  since the report no longer reads it.
+- **D958 · A dependency's key is the checker, the dependency set's
+  fingerprint and the module's name; a project module's adds the
+  fingerprint of every project module's encoded Core.** The dependency set's
+  fingerprint is the artifacts' own (D101): every package's version and every
+  byte of its sources, through its dependencies', so a dependency is checked
+  once on a machine for a dependency set, as D938 has it. A project module's
+  key is coarser than D938's: an edit to any project module checks every
+  project module again, not only those whose imports' facts moved. The
+  finer key needs each module's imports and a fingerprint of its current
+  source, and the `Details` a build hands `Generate` holds the last build's
+  (`Build.hs` writes this build's only into the header it saves); the
+  encoded Core is current by construction. What the coarser key costs is
+  below, and it is the project's modules only.
+
+`Check.checkAll` takes records and modules, checks each module after every
+module it names with the records' facts given, and answers a record for
+each; `Check.check`, which the census is held to, is it with no records, and
+the census's three rule sets still match line for line over all 39
+programs. Held before the build was wired: over every one of the 46 builds
+the 39 programs dumped, every record written to text and back and its
+declarations through `Wire.write` and `Wire.read`, and the program checked
+again with the dependencies' records given and the project's modules fresh,
+and with every module a record: the same lines, in the same order, and the
+same records, in all 46.
+
+### OW26.3 · Measured
+
+The CLI's build, the same three runs:
+
+| | time | against no report |
+|---|---|---|
+| no report | 2.45–2.52 s | |
+| the report, no cache (§OW26.1) | 7.18–7.28 s | +4.75 s |
+| cold: no records, all 212 written (3.3 MB, 424 files) | 7.74 s | +5.3 s |
+| warm | 2.86–2.90 s | +0.4 s |
+| after an edit to one project module | 3.61–3.63 s | +1.1 s (2.50–2.57 s without the report) |
+
+The warm report is byte for byte the cold one; over the same sources the
+set of lines is the uncached report's, less nothing and plus `Terminal.Own`'s
+own new definitions. A function written to use a builder twice in one of
+the CLI's modules is reported on the next warm build, and once it is taken
+out the report is byte for byte the cold one again. `known/` holds its four
+expected files twice running, the second from records, and `url` built as
+the project (`packageCut`'s path) reports the same cold and warm.
+
+What is left on a warm build is the binary encoding the project's modules
+for their key (0.93 MB here) and the CLI reading 212 records; after an
+edit, the project's 28 modules decoded and walked again, which D958's
+coarser key costs and a finer one would mostly save.
+
+**The gates.** All fifteen pass on the first run, `fmt-fuzz` not run since
+no syntax changed: no gate asks for the report, and a build not asked is
+cut and staged as before.
+
+### OW26.4 · What it leaves
+
+- **Every build could now pay for the report**, at +0.4 s warm and +1.1 s
+  after an edit on the CLI, and once on a machine +5.3 s for a dependency
+  set. Whether it does is the refusal's (piece 5), which is when a build has
+  a reason to; D948 stands until then.
+- **D958's key is coarse.** If the refusal's numbers make 1.1 s after an
+  edit matter, the finer key is each project module's encoded Core and the
+  keys of the modules it imports, which needs the build's own imports in
+  `Generate`.
+- **No gate holds a warm report to a cold one** yet; the refusal's gate
+  will, building each case both ways with a `GENG_HOME` of its own.
+- **Records are never removed**, as the dependencies' artifacts are not:
+  3.3 MB for the CLI's dependency set and one version of its project
+  modules, and a set of the project's records more for every version of
+  them a build has seen. A record is only read through its key, so a stale
+  one is never wrong, only kept.
+
+**Next**: the refusal (piece 5), with `once` (D952), visiterm's and
+`gren-format-lib`'s rewrites, and the cache's numbers above.

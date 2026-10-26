@@ -9339,6 +9339,9 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       its argument checked to only look; 41 `G` lines lose every variable
       they kept, six gain one. Asked of Gilbert: `Array.map` over builders
       (§OW24.3). Next: the cache.*
+      *The cache built the same day (§OW26, D957, D958): the binary keys
+      each module's record and stages only what has none; the CLI's report
+      goes from +4.75 s to +0.4 s warm. Next: the refusal.*
 - [x] **`scaling`'s BEAM instruction counts do not repeat on
       `array-builder-hint`'s `string` series** (`m4-own.md` §OW21): run
       alone, twice or three times over the same build, `ELEM=string`'s
@@ -9382,6 +9385,25 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
 - [ ] **The report runs only when asked** (`m4-own.md` D948): a build with
       `GENG_OWN_REPORT` stages and decodes every module; every build pays for
       it once piece 4's cache keeps each module's facts.
+      *The cache built 2026-10-26 (§OW26, D957, D958): on the CLI the report
+      costs +0.4 s warm, +1.1 s after an edit and +5.3 s once for a
+      dependency set. Whether every build runs it is the refusal's.*
+- [ ] **The ownership records' key for project modules is coarse**
+      (`m4-own.md` D958): an edit to one project module checks all of them
+      again (+1.1 s on the CLI). The finer key needs the build's own imports
+      in `Generate`, since `Details` holds the last build's.
+      Gilbert (2026-10-26) wants it looked at in detail: what `Build` knows
+      of this build's imports and fingerprints that `Generate` is not handed,
+      and what a key of a module's Core and its imports' facts (D938's
+      early cutoff) would save after an edit.
+- [ ] **Ownership records are never removed** (`m4-own.md` §OW26.4), as
+      the dependencies' artifacts are not.
+- [ ] **No gate holds the ownership records to a cold check**
+      (`m4-own.md` §OW26.2): the equivalence was measured over the 39
+      programs' dumps and the CLI's builds, not gated. The refusal's gate
+      (piece 5, `corpus/own/`) builds each case cold and warm with a
+      `GENG_HOME` of its own and demands the same report, as `cache.py` does
+      for the artifacts.
 - [ ] **`moved` on an `@extern`'s argument** (`m4-own.md` §OW21, D943): an
       extern's annotation takes no names, so a pure extern over a buffer
       written in place (§OW6.6's Q7) has no way to say it takes one. Decide

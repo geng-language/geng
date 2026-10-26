@@ -1,10 +1,15 @@
 module Geng.Own.Check exposing
     ( Facts
+    , Fragment
     , Options
+    , Record
     , census
     , check
+    , checkAll
     , checkModule
     , emptyFacts
+    , recordFromText
+    , recordToText
     , rules
     , withDeclarations
     )
@@ -57,6 +62,7 @@ three rule sets are [`census`](#census)'s, and the rules decided are
 
 @docs Options, rules, census
 @docs Facts, emptyFacts, withDeclarations, checkModule, check
+@docs Record, Fragment, checkAll, recordToText, recordFromText
 
 -}
 
@@ -2705,7 +2711,7 @@ type alias State =
 given, the facts with the module's added, and its lines. `facts` must hold the
 declarations of every module the module's types reach ([`withDeclarations`](#withDeclarations)).
 -}
-checkModule : Options -> Facts -> Core.Module -> { facts : Facts, lines : Array String }
+checkModule : Options -> Facts -> Core.Module -> { facts : Facts, own : Fragment, lines : Array String }
 checkModule options facts0 m =
     let
         facts =
@@ -2810,6 +2816,13 @@ checkModule options facts0 m =
             , rsums = Dict.union fixed.rsums facts.rsums
             , lends = Dict.union fixed.lends facts.lends
             , escapes = escapes
+        }
+    , own =
+        { summaries = fixed.summaries
+        , generic = fixed.generic
+        , escapes = Dict.keepIf (\k _ -> String.startsWith (moduleKey m.name ++ "\t") k) escapes
+        , rsums = fixed.rsums
+        , lends = fixed.lends
         }
     , lines = lines
     }
@@ -3157,21 +3170,7 @@ of all of them in that order.
 -}
 check : Options -> Array Core.Module -> Array String
 check options modules =
-    let
-        declared =
-            withDeclarations modules emptyFacts
-    in
-    inOrder modules
-        |> Array.foldl
-            (\m acc ->
-                let
-                    done =
-                        checkModule options acc.facts m
-                in
-                { facts = done.facts, lines = acc.lines ++ done.lines }
-            )
-            { facts = declared, lines = [] }
-        |> .lines
+    (checkAll options [] modules).lines
 
 
 moduleKey : Core.ModuleName -> String
@@ -3179,14 +3178,141 @@ moduleKey n =
     n.package ++ "\t" ++ n.module_
 
 
-{-| The modules in an order where each comes after every module whose
-definitions it names. Imports have no cycles, so neither does this.
+{-| What one module's check found that a later check of another module reads
+(D938): its own definitions' facts.
 -}
-inOrder : Array Core.Module -> Array Core.Module
-inOrder modules =
+type alias Fragment =
+    { summaries : Dict String (Array Param)
+    , generic : Dict String (Array String)
+    , escapes : Dict String (Array Bool)
+    , rsums : Dict String (Array Borrowed)
+    , lends : Dict String (Array Lend)
+    }
+
+
+{-| A module's check, kept so that a later build need not check it again
+(m4-own.md §OW26): the modules it names, its declarations (its data types and
+its definitions' types, each definition's value dropped), its facts and its
+lines. Which Core and which checker it holds for is its key's business, which
+the build chooses.
+-}
+type alias Record =
+    { name : Core.ModuleName
+    , homes : Array String
+    , declarations : Core.Module
+    , facts : Fragment
+    , lines : Array String
+    }
+
+
+{-| The modules of a program, some of them as records of an earlier check:
+each module is checked after every module it names, with the records' facts
+given, and each comes back as a record of its own. The lines are every
+module's, a record's as it kept them, in the order the modules are taken,
+which is the same whichever are records.
+-}
+checkAll : Options -> Array Record -> Array Core.Module -> { lines : Array String, records : Array Record }
+checkAll options records modules =
+    let
+        declared =
+            withDeclarations (Array.map .declarations records ++ modules) emptyFacts
+
+        given =
+            Array.foldl (\r f -> withFragment r.facts f) declared records
+
+        nodes =
+            Array.map (\r -> { key = moduleKey r.name, homes = r.homes }) records
+                ++ Array.map (\m -> { key = moduleKey m.name, homes = moduleHomes m }) modules
+
+        byKey =
+            Array.foldl (\m acc -> Dict.set (moduleKey m.name) (Fresh m) acc)
+                (Array.foldl (\r acc -> Dict.set (moduleKey r.name) (Kept r) acc) Dict.empty records)
+                modules
+    in
+    inOrder nodes
+        |> Array.foldl
+            (\key acc ->
+                when Dict.get key byKey is
+                    Just (Kept r) ->
+                        { acc | lines = acc.lines ++ r.lines, records = Array.pushLast r acc.records }
+
+                    Just (Fresh m) ->
+                        let
+                            done =
+                                checkModule options acc.facts m
+                        in
+                        { facts = done.facts
+                        , lines = acc.lines ++ done.lines
+                        , records =
+                            Array.pushLast
+                                { name = m.name
+                                , homes = moduleHomes m
+                                , declarations = declarationsOf m
+                                , facts = done.own
+                                , lines = done.lines
+                                }
+                                acc.records
+                        }
+
+                    Nothing ->
+                        acc
+            )
+            { facts = given, lines = [], records = [] }
+        |> (\done -> { lines = done.lines, records = done.records })
+
+
+type Entry
+    = Kept Record
+    | Fresh Core.Module
+
+
+withFragment : Fragment -> Facts -> Facts
+withFragment f facts =
+    { facts
+        | summaries = Dict.union f.summaries facts.summaries
+        , generic = Dict.union f.generic facts.generic
+        , escapes = Dict.union f.escapes facts.escapes
+        , rsums = Dict.union f.rsums facts.rsums
+        , lends = Dict.union f.lends facts.lends
+    }
+
+
+{-| The modules whose definitions a module names, itself left out. -}
+moduleHomes : Core.Module -> Array String
+moduleHomes m =
+    Array.foldl (\b s -> Set.union (homes b.value) s) Set.empty m.defs
+        |> Set.remove (moduleKey m.name)
+        |> Set.toArray
+
+
+{-| What of a module a later check reads without checking it: its data types
+and its definitions' types, each value a literal of the definition's type.
+-}
+declarationsOf : Core.Module -> Core.Module
+declarationsOf m =
+    { m
+        | classes = []
+        , instances = []
+        , defs = Array.map (\b -> { b | value = { node = ELit (Core.LInt 0), type_ = b.binder.type_, span = b.binder.span } }) m.defs
+        , defsRec = []
+        , exports = []
+        , main = Nothing
+        , externs = []
+        , inline = []
+        , aliases = []
+        , signatures = []
+    }
+
+
+{-| The modules by key in an order where each comes after every module it
+names, starting from the least key. Imports have no cycles, so neither does
+this.
+-}
+inOrder : Array { key : String, homes : Array String } -> Array String
+inOrder nodes =
     let
         byKey =
-            Array.foldl (\m acc -> Dict.set (moduleKey m.name) m acc) Dict.empty modules
+            Array.foldl (\n acc -> Dict.set n.key n acc) Dict.empty nodes
 
         visit key acc =
             if Set.member key acc.seen then
@@ -3194,21 +3320,205 @@ inOrder modules =
 
             else
                 when Dict.get key byKey is
-                    Just m ->
+                    Just n ->
                         let
-                            deps =
-                                Array.foldl (\b s -> Set.union (homes b.value) s) Set.empty m.defs
-                                    |> Set.remove key
-
                             after =
-                                Set.foldl visit { acc | seen = Set.set key acc.seen } deps
+                                Array.foldl visit { acc | seen = Set.set key acc.seen } (Array.sort n.homes)
                         in
-                        { after | order = Array.pushLast m after.order }
+                        { after | order = Array.pushLast key after.order }
 
                     Nothing ->
                         { acc | seen = Set.set key acc.seen }
     in
-    (Array.foldl (\m acc -> visit (moduleKey m.name) acc) { seen = Set.empty, order = [] } modules).order
+    (Array.foldl visit { seen = Set.empty, order = [] } (Array.sort (Dict.keys byKey))).order
+
+
+-- RECORDS AS TEXT
+
+
+{-| A record's facts, homes and lines as text, one fact a line, each field
+escaped. Its declarations are Core, which `Geng.Core.Wire.write` writes.
+-}
+recordToText : Record -> String
+recordToText r =
+    let
+        line fields =
+            String.join "\t" (Array.map escape fields) ++ "\n"
+
+        each tag dict show =
+            Dict.foldl (\k v acc -> acc ++ line (Array.pushFirst tag (Array.pushFirst k (show v)))) "" dict
+    in
+    line [ "geng-own-record", "1", r.name.package, r.name.module_ ]
+        ++ String.join "" (Array.map (\h -> line [ "H", h ]) r.homes)
+        ++ each "S" r.facts.summaries (Array.map paramText)
+        ++ each "G" r.facts.generic identity
+        ++ each "E"
+            r.facts.escapes
+            (Array.map
+                (\b ->
+                    if b then
+                        "1"
+
+                    else
+                        "0"
+                )
+            )
+        ++ each "R" r.facts.rsums (Array.map (\x -> String.join "." (Array.pushFirst (String.fromInt x.index) x.path)))
+        ++ each "L" r.facts.lends (Array.map (\l -> String.fromInt l.param ++ "." ++ String.fromInt l.arg))
+        ++ String.join "" (Array.map (\l -> line [ "V", l ]) r.lines)
+
+
+paramText : Param -> String
+paramText p =
+    when p is
+        PBorrow ->
+            "B"
+
+        POnce ->
+            "O"
+
+        PMany why ->
+            "M" ++ why
+
+
+{-| A record read back from [`recordToText`](#recordToText)'s text and its
+declarations. -}
+recordFromText : String -> Core.Module -> Result String Record
+recordFromText text declarations =
+    let
+        rows =
+            String.split "\n" text
+                |> Array.keepIf (\l -> l /= "")
+                |> Array.map (\l -> Array.map unescape (String.split "\t" l))
+
+        empty =
+            { name = declarations.name
+            , homes = []
+            , declarations = declarations
+            , facts = { summaries = Dict.empty, generic = Dict.empty, escapes = Dict.empty, rsums = Dict.empty, lends = Dict.empty }
+            , lines = []
+            }
+
+        ints field =
+            String.split "." field |> Array.mapAndKeepJust String.toInt
+
+        row fields acc =
+            acc
+                |> Result.andThen
+                    (\r ->
+                        let
+                            f =
+                                r.facts
+
+                            rest =
+                                Array.dropFirst 2 fields
+                        in
+                        when { tag = Array.get 0 fields, key = Array.get 1 fields } is
+                            { tag = Just "geng-own-record" } ->
+                                if Array.get 1 fields == Just "1" then
+                                    Ok r
+
+                                else
+                                    Err "a record of another version"
+
+                            { tag = Just "H", key = Just h } ->
+                                Ok { r | homes = Array.pushLast h r.homes }
+
+                            { tag = Just "V", key = Just l } ->
+                                Ok { r | lines = Array.pushLast l r.lines }
+
+                            { tag = Just "S", key = Just k } ->
+                                Ok { r | facts = { f | summaries = Dict.set k (Array.map paramFromText rest) f.summaries } }
+
+                            { tag = Just "G", key = Just k } ->
+                                Ok { r | facts = { f | generic = Dict.set k rest f.generic } }
+
+                            { tag = Just "E", key = Just k } ->
+                                Ok { r | facts = { f | escapes = Dict.set k (Array.map (\x -> x == "1") rest) f.escapes } }
+
+                            { tag = Just "R", key = Just k } ->
+                                Ok
+                                    { r
+                                        | facts =
+                                            { f
+                                                | rsums =
+                                                    Dict.set k
+                                                        (Array.mapAndKeepJust
+                                                            (\x ->
+                                                                let
+                                                                    parts =
+                                                                        String.split "." x
+                                                                in
+                                                                Array.first parts
+                                                                    |> Maybe.andThen String.toInt
+                                                                    |> Maybe.map (\i -> { index = i, path = Array.dropFirst 1 parts })
+                                                            )
+                                                            rest
+                                                        )
+                                                        f.rsums
+                                            }
+                                    }
+
+                            { tag = Just "L", key = Just k } ->
+                                Ok
+                                    { r
+                                        | facts =
+                                            { f
+                                                | lends =
+                                                    Dict.set k
+                                                        (Array.mapAndKeepJust
+                                                            (\x ->
+                                                                when ints x is
+                                                                    [ param, arg ] ->
+                                                                        Just { param = param, arg = arg }
+
+                                                                    _ ->
+                                                                        Nothing
+                                                            )
+                                                            rest
+                                                        )
+                                                        f.lends
+                                            }
+                                    }
+
+                            _ ->
+                                Err ("a line the record cannot hold: " ++ String.join " " fields)
+                    )
+    in
+    when Array.first rows is
+        Just first ->
+            if Array.first first == Just "geng-own-record" then
+                Array.foldl row (Ok empty) rows
+
+            else
+                Err "not a record"
+
+        Nothing ->
+            Err "an empty record"
+
+
+paramFromText : String -> Param
+paramFromText t =
+    if t == "B" then
+        PBorrow
+
+    else if t == "O" then
+        POnce
+
+    else
+        PMany (String.dropFirst 1 t)
+
+
+escape : String -> String
+escape =
+    String.replace "\\" "\\\\" >> String.replace "\t" "\\t" >> String.replace "\n" "\\n"
+
+
+unescape : String -> String
+unescape t =
+    String.split "\\\\" t
+        |> Array.map (String.replace "\\t" "\t" >> String.replace "\\n" "\n")
+        |> String.join "\\"
 
 
 {-| The modules whose top-level definitions an expression names. -}
