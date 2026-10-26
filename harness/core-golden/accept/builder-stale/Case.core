@@ -20,26 +20,38 @@ cell =
         "Nothing"
 
 
-fifty : Array.Transient.Transient Basics.Int
+fifty : ({  } -> Array.Transient.Transient Basics.Int)
 fifty =
-  app
-    Array.Builder.fromArray
-    app
-      Array.range
-      0i32
-      49i32
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
+        app
+          Array.Builder.fromArray
+          app
+            Array.range
+            0i32
+            49i32
 
-floats : Array.Transient.Transient Basics.Float
+
+floats : ({  } -> Array.Transient.Transient Basics.Float)
 floats =
-  app
-    Array.Builder.pushLast
-    0.25f64
-    app
-      Array.Builder.pushLast
-      0.5f64
-      app
-        Array.Builder.empty
-        2i32
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
+        app
+          Array.Builder.pushLast
+          0.25f64
+          app
+            Array.Builder.pushLast
+            0.5f64
+            app
+              Array.Builder.empty
+              2i32
+
 
 ints : (Array.Array Basics.Int -> String.String)
 ints =
@@ -80,20 +92,26 @@ after =
               Array.Builder.toArray
               newer
 
-pushed : Array.Transient.Transient Basics.Int
+pushed : ({  } -> Array.Transient.Transient Basics.Int)
 pushed =
-  app
-    Array.Builder.pushLast
-    3i32
-    app
-      Array.Builder.pushLast
-      2i32
-      app
-        Array.Builder.pushLast
-        1i32
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
         app
-          Array.Builder.empty
-          4i32
+          Array.Builder.pushLast
+          3i32
+          app
+            Array.Builder.pushLast
+            2i32
+            app
+              Array.Builder.pushLast
+              1i32
+              app
+                Array.Builder.empty
+                4i32
+
 
 setMany : (Basics.Int, Basics.Int, Array.Transient.Transient Basics.Int -> Array.Transient.Transient Basics.Int)
 setMany =
@@ -134,20 +152,26 @@ setMany =
             b
 
 
-strings : Array.Transient.Transient String.String
+strings : ({  } -> Array.Transient.Transient String.String)
 strings =
-  app
-    Array.Builder.pushLast
-    "c"
-    app
-      Array.Builder.pushLast
-      "b"
-      app
-        Array.Builder.pushLast
-        "a"
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
         app
-          Array.Builder.empty
-          3i32
+          Array.Builder.pushLast
+          "c"
+          app
+            Array.Builder.pushLast
+            "b"
+            app
+              Array.Builder.pushLast
+              "a"
+              app
+                Array.Builder.empty
+                3i32
+
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -157,209 +181,166 @@ results =
         "set, then the builder it was set on read"
       .value =
         app
-          Case.after
+          \p ->
+            app
+              Case.after
+              app
+                Array.Builder.set
+                0i32
+                9i32
+                app
+                  Array.Builder.copy
+                  p
+              p
           app
-            Array.Builder.set
-            0i32
-            9i32
             Case.pushed
-          Case.pushed
+            record
     record
       .name =
         "set, then the builder it was set on read by get"
       .value =
         app
-          \newer, older ->
+          \p ->
             app
-              String.$i$Appendable$String$append
-              app
-                Case.cell
+              \newer, older ->
                 app
-                  Array.Builder.get
-                  0i32
-                  older
-              app
-                String.$i$Appendable$String$append
-                " "
-                app
-                  Case.cell
+                  String.$i$Appendable$String$append
                   app
-                    Array.Builder.get
-                    0i32
-                    newer
+                    Case.cell
+                    app
+                      Array.Builder.get
+                      0i32
+                      older
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      Case.cell
+                      app
+                        Array.Builder.get
+                        0i32
+                        newer
+              app
+                Array.Builder.set
+                0i32
+                9i32
+                app
+                  Array.Builder.copy
+                  p
+              p
           app
-            Array.Builder.set
-            0i32
-            9i32
             Case.pushed
-          Case.pushed
+            record
     record
       .name =
         "toArray, then a set on the same builder"
       .value =
         app
-          \frozen, newer ->
+          \p ->
             app
-              String.$i$Appendable$String$append
-              "frozen "
-              app
-                String.$i$Appendable$String$append
-                app
-                  Case.ints
-                  frozen
+              \frozen, newer ->
                 app
                   String.$i$Appendable$String$append
-                  ", newer "
+                  "frozen "
                   app
-                    Case.ints
+                    String.$i$Appendable$String$append
                     app
-                      Array.Builder.toArray
-                      newer
+                      Case.ints
+                      frozen
+                    app
+                      String.$i$Appendable$String$append
+                      ", newer "
+                      app
+                        Case.ints
+                        app
+                          Array.Builder.toArray
+                          newer
+              app
+                Array.Builder.toArray
+                app
+                  Array.Builder.copy
+                  p
+              app
+                Array.Builder.set
+                1i32
+                7i32
+                p
           app
-            Array.Builder.toArray
             Case.pushed
-          app
-            Array.Builder.set
-            1i32
-            7i32
-            Case.pushed
+            record
     record
       .name =
         "a set, then toArray of the builder it was set on"
       .value =
         app
-          \newer, frozen ->
+          \p ->
             app
-              String.$i$Appendable$String$append
-              "frozen "
-              app
-                String.$i$Appendable$String$append
-                app
-                  Case.ints
-                  frozen
+              \newer, frozen ->
                 app
                   String.$i$Appendable$String$append
-                  ", newer "
+                  "frozen "
                   app
-                    Case.ints
+                    String.$i$Appendable$String$append
                     app
-                      Array.Builder.toArray
-                      newer
+                      Case.ints
+                      frozen
+                    app
+                      String.$i$Appendable$String$append
+                      ", newer "
+                      app
+                        Case.ints
+                        app
+                          Array.Builder.toArray
+                          newer
+              app
+                Array.Builder.set
+                1i32
+                7i32
+                app
+                  Array.Builder.copy
+                  p
+              app
+                Array.Builder.toArray
+                p
           app
-            Array.Builder.set
-            1i32
-            7i32
             Case.pushed
-          app
-            Array.Builder.toArray
-            Case.pushed
+            record
     record
       .name =
         "a push, then a push onto the builder it was pushed on"
       .value =
         app
-          \first, second ->
+          \p ->
             app
-              String.$i$Appendable$String$append
-              app
-                Case.ints
+              \first, second ->
                 app
-                  Array.Builder.toArray
-                  first
-              app
-                String.$i$Appendable$String$append
-                " "
-                app
-                  Case.ints
+                  String.$i$Appendable$String$append
                   app
-                    Array.Builder.toArray
-                    second
-          app
-            Array.Builder.pushLast
-            4i32
-            Case.pushed
-          app
-            Array.Builder.pushLast
-            5i32
-            Case.pushed
-    record
-      .name =
-        "a builder inside a builder, the inner one set and read through the outer's older value"
-      .value =
-        let
-          outer =
-            app
-              Array.Builder.pushLast
-              Case.pushed
-              app
-                Array.Builder.empty
-                1i32
-        in
-          app
-            \newer, older ->
-              case
-                let
-                  $fo$1 =
+                    Case.ints
                     app
-                      Array.Builder.get
-                      0i32
-                      older
-                in
-                  let
-                    $fn$1 =
-                      app
-                        Array.Builder.get
-                        0i32
-                        newer
-                  in
-                    record
-                      .n =
-                        $fn$1
-                      .o =
-                        $fo$1
-              of
-                { n = (Maybe.Just#0 n), o = (Maybe.Just#0 o) } ->
+                      Array.Builder.toArray
+                      first
                   app
                     String.$i$Appendable$String$append
-                    "older "
+                    " "
                     app
-                      String.$i$Appendable$String$append
+                      Case.ints
                       app
-                        Case.ints
-                        app
-                          Array.Builder.toArray
-                          o
-                      app
-                        String.$i$Appendable$String$append
-                        ", newer "
-                        app
-                          Case.ints
-                          app
-                            Array.Builder.toArray
-                            n
-                _ ->
-                  "missing"
-
-            case
+                        Array.Builder.toArray
+                        second
               app
-                Array.Builder.get
-                0i32
-                outer
-            of
-              (Maybe.Just#0 inner) ->
+                Array.Builder.pushLast
+                4i32
                 app
-                  Array.Builder.set
-                  0i32
-                  app
-                    Array.Builder.set
-                    2i32
-                    8i32
-                    inner
-                  outer
-              Maybe.Nothing#1 ->
-                outer
-
-            outer
+                  Array.Builder.copy
+                  p
+              app
+                Array.Builder.pushLast
+                5i32
+                p
+          app
+            Case.pushed
+            record
     record
       .name =
         "an older builder read after forty writes onto the newer, then read again"
@@ -369,7 +350,9 @@ results =
             app
               Array.Builder.pushLast
               50i32
-              Case.fifty
+              app
+                Case.fifty
+                record
         in
           app
             \newer, o ->
@@ -414,12 +397,10 @@ results =
                             app
                               Case.ints
                               app
-                                Array.slice
+                                Array.Builder.slice
                                 0i32
                                 8i32
-                                app
-                                  Array.Builder.toArray
-                                  o
+                                o
                             app
                               String.$i$Appendable$String$append
                               " "
@@ -433,7 +414,9 @@ results =
               Case.setMany
               0i32
               40i32
-              older
+              app
+                Array.Builder.copy
+                older
             older
     record
       .name =
@@ -454,8 +437,30 @@ results =
                     Array.Builder.empty
                     4i32
         in
-          app
-            \b2, b3 ->
+          let
+            b2 =
+              app
+                Array.Builder.set
+                0i32
+                8i32
+                app
+                  Array.Builder.set
+                  0i32
+                  9i32
+                  app
+                    Array.Builder.copy
+                    b0
+          in
+            let
+              b3 =
+                app
+                  Array.Builder.set
+                  1i32
+                  7i32
+                  app
+                    Array.Builder.copy
+                    b0
+            in
               app
                 String.$i$Appendable$String$append
                 app
@@ -481,20 +486,6 @@ results =
                         app
                           Array.Builder.toArray
                           b0
-            app
-              Array.Builder.set
-              0i32
-              8i32
-              app
-                Array.Builder.set
-                0i32
-                9i32
-                b0
-            app
-              Array.Builder.set
-              1i32
-              7i32
-              b0
     record
       .name =
         "a push onto an older builder, after a write on the newer"
@@ -535,7 +526,9 @@ results =
               Array.Builder.set
               2i32
               9i32
-              b0
+              app
+                Array.Builder.copy
+                b0
             app
               Array.Builder.pushLast
               4i32
@@ -545,74 +538,88 @@ results =
         "strings, the older read after the newer is written"
       .value =
         app
-          \newer, older ->
+          \s ->
             app
-              String.$i$Appendable$String$append
-              app
-                String.join
-                ""
+              \newer, older ->
                 app
-                  Array.Builder.toArray
-                  older
-              app
-                String.$i$Appendable$String$append
-                " "
-                app
-                  String.join
-                  ""
+                  String.$i$Appendable$String$append
                   app
-                    Array.Builder.toArray
-                    newer
-          app
-            Array.Builder.set
-            1i32
-            app
-              String.repeat
-              3i32
-              "x"
-            app
-              Array.Builder.set
-              0i32
+                    String.join
+                    ""
+                    app
+                      Array.Builder.toArray
+                      older
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.join
+                      ""
+                      app
+                        Array.Builder.toArray
+                        newer
               app
-                String.fromInt
-                12345i32
-              Case.strings
-          Case.strings
+                Array.Builder.set
+                1i32
+                app
+                  String.repeat
+                  3i32
+                  "x"
+                app
+                  Array.Builder.set
+                  0i32
+                  app
+                    String.fromInt
+                    12345i32
+                  app
+                    Array.Builder.copy
+                    s
+              s
+          app
+            Case.strings
+            record
     record
       .name =
         "floats, the older read after the newer is written"
       .value =
         app
-          \newer, older ->
+          \f ->
             app
-              String.$i$Appendable$String$append
-              app
-                String.join
-                ","
+              \newer, older ->
                 app
-                  Array.map
-                  String.fromFloat
+                  String.$i$Appendable$String$append
                   app
-                    Array.Builder.toArray
-                    older
-              app
-                String.$i$Appendable$String$append
-                " "
-                app
-                  String.join
-                  ","
-                  app
-                    Array.map
-                    String.fromFloat
+                    String.join
+                    ","
                     app
-                      Array.Builder.toArray
-                      newer
+                      Array.map
+                      String.fromFloat
+                      app
+                        Array.Builder.toArray
+                        older
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.join
+                      ","
+                      app
+                        Array.map
+                        String.fromFloat
+                        app
+                          Array.Builder.toArray
+                          newer
+              app
+                Array.Builder.set
+                1i32
+                1.5f64
+                app
+                  Array.Builder.copy
+                  f
+              f
           app
-            Array.Builder.set
-            1i32
-            1.5f64
             Case.floats
-          Case.floats
+            record
     record
       .name =
         "a builder that outgrew its room, the older read after"
@@ -659,7 +666,9 @@ results =
                     app
                       Array.Builder.pushLast
                       2i32
-                      small
+                      app
+                        Array.Builder.copy
+                        small
             small
     record
       .name =
@@ -682,36 +691,42 @@ results =
         in
           app
             \newer, older ->
-              app
-                String.$i$Appendable$String$append
-                app
-                  Case.ints
+              let
+                second =
                   app
-                    Array.Builder.toArray
-                    older
+                    Case.cell
+                    app
+                      Array.Builder.get
+                      1i32
+                      older
+              in
                 app
                   String.$i$Appendable$String$append
-                  " "
+                  app
+                    Case.ints
+                    app
+                      Array.Builder.toArray
+                      older
                   app
                     String.$i$Appendable$String$append
-                    app
-                      Case.ints
-                      app
-                        Array.Builder.toArray
-                        newer
+                    " "
                     app
                       String.$i$Appendable$String$append
-                      " "
                       app
-                        Case.cell
+                        Case.ints
                         app
-                          Array.Builder.get
-                          1i32
-                          older
+                          Array.Builder.toArray
+                          newer
+                      app
+                        String.$i$Appendable$String$append
+                        " "
+                        second
             app
               Case.setMany
               0i32
               20i32
-              b0
+              app
+                Array.Builder.copy
+                b0
             b0
 

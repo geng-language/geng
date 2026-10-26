@@ -1,12 +1,13 @@
 # Affine types
 
-*Draft, 2026-10-25, written before the feature is built, so that the design
-can be read the way a user would meet it, and brought up to date as it is
-built, as [refinements.md](refinements.md) was. For people writing Geng.
-Nothing on this page is checked yet: `geng make` builds every program below
-today, with a builder that stays correct however it is shared and is fast
-only when it is not. What is decided is marked with its decision; what is
-proposed and waiting for a decision says so. The errors are drafts.*
+*Begun 2026-10-25 before the feature was built, so that the design could be
+read the way a user would meet it, and brought up to date as it is built, as
+[refinements.md](refinements.md) was. For people writing Geng. Since
+2026-10-26 `geng make` checks every build and refuses what this page says is
+refused, on every target ([`m4-own.md` §OW27]). The builder underneath is
+still the one that stays correct however it is shared; writing it in place
+with no record is the next step. What is decided is marked with its decision;
+what is proposed and waiting for a decision says so.*
 
 A value of an **affine** type can be used once. Geng's affine types are the
 ones it writes in place: `Array.Builder`, and any type that holds one. A
@@ -36,7 +37,9 @@ The short version:
    path through the code. Before that it may be **looked at** (its length,
    an element) as often as you like.
 3. A function's affine parameter only looks, unless it is marked `moved`
-   (D920). The compiler holds the body to what the signature says.
+   (D920). The compiler is to hold the body to what the signature says; it
+   does not yet, and reads what each function does off its body
+   ([`m4-own.md` §OW27.7]).
 4. Everything else is shared freely, as it always was: `Array`, `Dict`,
    `String`, records of them (D922). Geng still writes those in place when it
    can prove no one else holds them, but that is a speed, never a rule.
@@ -206,6 +209,14 @@ type Document
 fields already, so `@affine` on one is an error (D944). A type takes one
 attribute, so an `@affine` type cannot also `@derive(…)` today.
 
+**A helper in a `let`.** A function a `let` binds is held to the same facts
+as a top-level one (D961): a local that only looks at a record holding a
+builder does not take it. One limit: a local without a signature is generic,
+and `\r -> r.count == 0` makes `count` a `number`, which `==` is handed
+through an instance the checker cannot see, so the local is taken to take the
+whole record. A signature, `isEmpty : { r | count : Int } -> Bool`, says
+what it is.
+
 **A builder of builders.** Take a row out to write it with `Builder.update`,
 which hands the row to your function and puts back what it answers; do not
 `get` a row and `set` it:
@@ -238,7 +249,8 @@ Each of these is a shape the census found in real code
 
 ## Borrowing
 
-*Decided (D928–D930, [`m4-own.md` §OW11, §OW12]), not built.*
+*Decided (D928–D930, [`m4-own.md` §OW11, §OW12]) and checked
+([`m4-own.md` §OW22, §OW27]).*
 
 Two things that look like a second use are only looks: reading a builder
 inside a closure that a fold runs many times, and reading an element of a
@@ -266,9 +278,23 @@ often as you like. It may not be written, stored or answered beyond the
 function it came from, and the builder it came from may not be written while
 the borrow is still used. `rowAt` answers a borrow of `s`, so its caller
 holds the same promise. The closure in `checksum` only reads `s`, and
-`Array.foldl` runs it and does not keep it, so it may run once a row. The
-same closure handed to `Task.andThen`, which keeps it in the task, is
-refused.
+`Array.foldl` runs it and does not keep it, so it may run once a row.
+
+**A task's next step runs once** (D952, D960). A function handed to
+`Task.andThen`, `Task.onError` or `Task.map` may take a builder it captures,
+since the task runs it at most once:
+
+```gren
+-- accepted: the step takes `b`, once
+Task.succeed 1
+    |> Task.andThen (\n -> Task.succeed (Builder.length (Builder.pushLast n b)))
+```
+
+The task holds the step, though, and a task can be run twice, so a task
+built from one is used once too: `Task.map2 (+) step step` is refused, and so
+is a record of functions holding a builder called twice. A function you
+write that calls its callback at most once, and does not store it, is read
+off its body the same way.
 
 **Nothing about this is written** (D929, D930). Whether a function keeps the
 function you give it, and whether it answers a borrow of an argument, are
@@ -339,38 +365,49 @@ share its rows, and both are refused there, as `Array.sortWith` is (D932,
 
 ## Errors
 
-*Drafts ([`m4-own.md` §OW6.3, §OW8]), in the form the refinement errors
-take.*
+*Built (D962, [`m4-own.md` §OW27]), in the form the refinement errors take.
+`corpus/own/` in the repository holds one case for each kind, with the errors
+it is refused with.*
 
 ```
--- OWNERSHIP ------------------------------------------------ src/Render.geng
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
 
-`acc` is a Builder, which is written in place, so it can be used once. Here
-it is used twice:
+`acc` is a Builder, which is written in place, so it can be used once. Here a
+function captures it, and it is used again:
 
-14|         |> Maybe.map (\x -> Builder.pushLast x acc)
-                                                    ^^^
-15|         |> Maybe.withDefault (Builder.pushLast 0 acc)
-                                                      ^^^
-The first is captured by this function, and the second is computed before
-`Maybe.withDefault` is called, whichever is used.
+20|         |> Maybe.map (\x -> Builder.pushLast x acc)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Hint: a `when` on the Maybe uses `acc` once in each branch.
+21|         |> Maybe.withDefault (Builder.pushLast 0 acc)
+                                                     ^^^
+
+A function takes what it captures when it is made, whether or not it is ever
+called.
+
+Hint: hand it to the function as an argument where the function is called.
 ```
 
 ```
--- OWNERSHIP ------------------------------------------------ src/Report.geng
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
 
-`report.lines` was moved here:
+`b` is a Builder, which is written in place, so it can be used once. It is used
+here:
 
-46|             render report
-                       ^^^^^^
-and is used again here:
+16|             Builder.pushLast 1 b
+                                   ^
 
-48|     Builder.length report.lines
-                       ^^^^^^^^^^^^
-Use `written.lines`, which is the builder `render` answered.
+and read again after that, here:
+
+18|     Builder.length written + Builder.length b
+                                                ^
+
+It may be looked at only before it is used. Read it first, or read what the use
+answered.
 ```
+
+A value of a record that holds several builders, used twice, is one error
+naming each. A function that uses its builder twice is refused where it does,
+and not again at each of its callers.
 
 ## In a package
 
@@ -404,15 +441,15 @@ refused on the BEAM too.
 | piece | what | state |
 |---|---|---|
 | the survey | what ownership in the types would buy, measured over the code Geng builds | done ([`m4-own.md` §OW1–§OW7]) |
-| the words | `moved` (D920), `@affine` (D921) | built: read by both parsers, in Core and `geng docs`, checked by nothing yet (D942–D946, [`m4-own.md` §OW21]); `core`'s functions marked where they take a builder or a transient (D953, [`m4-own.md` §OW23]) |
+| the words | `moved` (D920), `@affine` (D921) | built: read by both parsers, in Core and `geng docs` (D942–D946, [`m4-own.md` §OW21]), and not yet held to the body (§OW27.7); `core`'s functions marked where they take a builder or a transient (D953, [`m4-own.md` §OW23]) |
 | the framing | affine builders, everything else shared (D922); an ownership kind (D924) | decided |
 | the parser | no builder where backtracking shares state (D923, D927) | built |
-| borrowing | borrowed elements and closures, escape and borrowed results inferred and not written | decided (D928–D930, [`m4-own.md` §OW11, §OW12]), not built |
+| borrowing | borrowed elements and closures, escape and borrowed results inferred and not written | decided (D928–D930, [`m4-own.md` §OW11, §OW12]), checked ([`m4-own.md` §OW22, §OW27]) |
 | copying reads | `Builder.slice`, `Builder.copy` | built in `core` (D931, [`m4-own.md` §OW13]) |
 | sorting builders | `Array.sortWith` refused at an affine element type | decided (D932) |
 | open rules | a plain field readable after a move (D933); fields evaluated as written (D934), a `let`'s bindings too (D941); duplication inferred and not written (D935); a callback given a borrow when the function keeps the value (D936); splitters refused at affine elements (D937) | decided ([`m4-own.md` §OW14, §OW15]); the evaluation order built (D934, D941, §OW20), the rest with the checker |
-| `once` callbacks | a callback a function runs at most once may capture a builder (`Task.andThen`) | part of D924; designed with the refusal (D952, [`m4-own.md` §OW23]) |
-| the checker | the rules over Core, the errors, the semver comparison | designed (D938–D940, [`m4-own.md` §OW16]); built as a report a build asks for, refusing nothing (D948–D951, [`m4-own.md` §OW22]), each module's check kept so that a build checks only what changed (D957, D958, [`m4-own.md` §OW26]) |
+| `once` callbacks | a callback a function runs at most once may capture a builder (`Task.andThen`) | built (D952, D960, [`m4-own.md` §OW27]): the task primitives' callbacks run once, and a task or record holding a builder's closure is used once |
+| the checker | the rules over Core, the errors, the semver comparison | designed (D938–D940, [`m4-own.md` §OW16]); built as a report (D948–D951, [`m4-own.md` §OW22]), each module's check kept so that a build checks only what changed (D957, D958, [`m4-own.md` §OW26]); refusing on every build, with its errors (D959–D963, [`m4-own.md` §OW27]). Not yet: a signature held to its `moved` marks (D920), and the semver comparison |
 
 The census that measures the rules today is a report over the code Geng
 builds, not a check: `bench/own/census.py` in the repository.
@@ -434,6 +471,9 @@ builds, not a check: `bench/own/census.py` in the repository.
 [`m4-own.md` §OW23]: ../m4-own.md#ow23--gilberts-answer-to-ow225-and-cores-marks-2026-10-26
 [`m4-own.md` §OW24]: ../m4-own.md#ow24--d936-built-a-callback-lent-what-the-function-uses-again-2026-10-26
 [`m4-own.md` §OW26]: ../m4-own.md#ow26--the-cache-2026-10-26
+[`m4-own.md` §OW27]: ../m4-own.md#ow27--the-refusal-2026-10-26
+[`m4-own.md` §OW27.7]: ../m4-own.md#ow277--what-it-leaves
+[`m4-own.md` §OW22, §OW27]: ../m4-own.md#ow27--the-refusal-2026-10-26
 [`m4-unique.md` §UQ3]: ../m4-unique.md
 [`m4-visiterm.md` D903]: ../m4-visiterm.md
 [`m4-visiterm.md` §VA10]: ../m4-visiterm.md

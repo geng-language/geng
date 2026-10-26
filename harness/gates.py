@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every gate at once, each into a log of its own.
 
-    ./harness/gates.py                    # all sixteen, at the same time
+    ./harness/gates.py                    # all seventeen, at the same time
     ./harness/gates.py --build            # `devbox run build` in the fork first
     ./harness/gates.py -g core-golden -g fmt
     ./harness/gates.py -j 4               # each gate's own worker count (default 3)
@@ -77,6 +77,9 @@ GATES = {
     "refine": ["refine.py"],
     # Every question the checker puts to its solver, put to Z3 (m4-refine.md §RF25, D803).
     "oracle": ["oracle.py"],
+    # The ownership checker's refusals over corpus/own/, each case built cold
+    # and warm (m4-own.md §OW27).
+    "own": ["own.py"],
     "suites": ["suites.py"],
     "beam": ["beam.py"],
     "embed": ["embed.py"],

@@ -1,0 +1,383 @@
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+This keeps a borrow of `newer`: a value read out of it while it still holds that
+value.
+
+108| ...            when { o = Builder.get 0 older, n = Builder.get 0 newer }...
+                                                        ^^^^^^^^^^^^^^^^^^^
+
+A borrow may be looked at, and not stored, answered or written, since what it was
+read out of still holds it.
+
+Hint: copy it out (`Builder.slice`, `Builder.copy`), or take it out of what holds
+it (`Builder.swap`, `Builder.update`).
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+This keeps a borrow of `older`: a value read out of it while it still holds that
+value.
+
+108| ...            when { o = Builder.get 0 older, n = Builder.get 0 newer }...
+                               ^^^^^^^^^^^^^^^^^^^
+
+A borrow may be looked at, and not stored, answered or written, since what it was
+read out of still holds it.
+
+Hint: copy it out (`Builder.slice`, `Builder.copy`), or take it out of what holds
+it (`Builder.swap`, `Builder.update`).
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+This keeps a borrow of `outer`: a value read out of it while it still holds that
+value.
+
+117|                         Builder.set 0 (Builder.set 2 8 inner) outer
+                                                            ^^^^^
+
+A borrow may be looked at, and not stored, answered or written, since what it was
+read out of still holds it.
+
+Hint: copy it out (`Builder.slice`, `Builder.copy`), or take it out of what holds
+it (`Builder.swap`, `Builder.update`).
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`outer` is a Builder, which is written in place, so it can be used once. Here it
+is used twice:
+
+117|                         Builder.set 0 (Builder.set 2 8 inner) outer
+                                                                   ^^^^^
+
+120|                         outer
+                             ^^^^^
+
+122|                 outer
+                     ^^^^^
+
+Each of these writes it, stores it, answers it, or hands it to a function that
+does.
+
+Hint: use what the first of them answered. Where two are wanted, copy it first:
+`Builder.copy` makes a second builder with a buffer of its own.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`o` is a Builder, which is written in place, so it can be used once. It is used
+here:
+
+137|                     ++ ints (Array.slice 0 8 (Builder.toArray o))
+                                                                   ^
+
+and read again after that, here:
+
+139|                     ++ cell (Builder.get 50 o)
+                                                 ^
+
+It may be looked at only before it is used. Read it first, or read what the use
+answered.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`older` is a Builder, which is written in place, so it can be used once. Here it
+is used twice:
+
+141|                 (setMany 0 40 older)
+                                   ^^^^^
+
+142|                 older
+                     ^^^^^
+
+Each of these writes it, stores it, answers it, or hands it to a function that
+does.
+
+Hint: use what the first of them answered. Where two are wanted, copy it first:
+`Builder.copy` makes a second builder with a buffer of its own.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`b0` is a Builder, which is written in place, so it can be used once. Here a
+function captures it, and it is used again:
+
+150|             (\b2 b3 -> ints (Builder.toArray b2) ++ " " ++ ints (Builder...
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+151|                 (Builder.set 0 8 (Builder.set 0 9 b0))
+                                                       ^^
+
+152|                 (Builder.set 1 7 b0)
+                                      ^^
+
+A function takes what it captures when it is made, whether or not it is ever
+called.
+
+Hint: hand it to the function as an argument where the function is called.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`b0` is a Builder, which is written in place, so it can be used once. Here it is
+used twice:
+
+161|                 (Builder.set 2 9 b0)
+                                      ^^
+
+162|                 (Builder.pushLast 4 b0)
+                                         ^^
+
+Each of these writes it, stores it, answers it, or hands it to a function that
+does.
+
+Hint: use what the first of them answered. Where two are wanted, copy it first:
+`Builder.copy` makes a second builder with a buffer of its own.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`small` is a Builder, which is written in place, so it can be used once. Here it
+is used twice:
+
+187| ...5 (Builder.pushLast 4 (Builder.pushLast 3 (Builder.pushLast 2 small))...
+                                                                      ^^^^^
+
+188|                 small
+                     ^^^^^
+
+Each of these writes it, stores it, answers it, or hands it to a function that
+does.
+
+Hint: use what the first of them answered. Where two are wanted, copy it first:
+`Builder.copy` makes a second builder with a buffer of its own.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`older` is a Builder, which is written in place, so it can be used once. It is
+used here:
+
+196| ...Builder.toArray older) ++ " " ++ ints (Builder.toArray newer) ++ " " ...
+                        ^^^^^
+
+and read again after that, here:
+
+196| ... " ++ ints (Builder.toArray newer) ++ " " ++ cell (Builder.get 1 olde...
+                                                                         ^^^^^
+
+It may be looked at only before it is used. Read it first, or read what the use
+answered.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`b0` is a Builder, which is written in place, so it can be used once. Here it is
+used twice:
+
+197|                 (setMany 0 20 b0)
+                                   ^^
+
+198|                 b0
+                     ^^
+
+Each of these writes it, stores it, answers it, or hands it to a function that
+does.
+
+Hint: use what the first of them answered. Where two are wanted, copy it first:
+`Builder.copy` makes a second builder with a buffer of its own.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`Case.fifty` is made once, at the top level, so every use of it is the same one.
+It is written in place, so it can be used once, and here it is used:
+
+128|                     Builder.pushLast 50 fifty
+                                             ^^^^^
+
+Hint: make one at each use: a function `fifty : {} -> …` that answers a new one,
+called as `fifty {}`.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`Case.floats` is made once, at the top level, so every use of it is the same one.
+It is written in place, so it can be used once, and here it is used:
+
+177|                 (Builder.set 1 1.5 floats)
+                                        ^^^^^^
+
+Hint: make one at each use: a function `floats : {} -> …` that answers a new one,
+called as `floats {}`.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`Case.floats` is made once, at the top level, so every use of it is the same one.
+It is written in place, so it can be used once, and here it is used:
+
+178|                 floats
+                     ^^^^^^
+
+Hint: make one at each use: a function `floats : {} -> …` that answers a new one,
+called as `floats {}`.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`Case.pushed` is made once, at the top level, so every use of it is the same one.
+It is written in place, so it can be used once, and here it is used:
+
+75|       , value = after (Builder.set 0 9 pushed) pushed
+                                           ^^^^^^
+
+Hint: make one at each use: a function `pushed : {} -> …` that answers a new one,
+called as `pushed {}`.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`Case.pushed` is made once, at the top level, so every use of it is the same one.
+It is written in place, so it can be used once, and here it is used:
+
+75|       , value = after (Builder.set 0 9 pushed) pushed
+                                                   ^^^^^^
+
+Hint: make one at each use: a function `pushed : {} -> …` that answers a new one,
+called as `pushed {}`.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`Case.pushed` is made once, at the top level, so every use of it is the same one.
+It is written in place, so it can be used once, and here it is used:
+
+80|                 (Builder.set 0 9 pushed)
+                                     ^^^^^^
+
+Hint: make one at each use: a function `pushed : {} -> …` that answers a new one,
+called as `pushed {}`.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`Case.pushed` is made once, at the top level, so every use of it is the same one.
+It is written in place, so it can be used once, and here it is used:
+
+81|                 pushed
+                    ^^^^^^
+
+Hint: make one at each use: a function `pushed : {} -> …` that answers a new one,
+called as `pushed {}`.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`Case.pushed` is made once, at the top level, so every use of it is the same one.
+It is written in place, so it can be used once, and here it is used:
+
+86|                 (Builder.toArray pushed)
+                                     ^^^^^^
+
+Hint: make one at each use: a function `pushed : {} -> …` that answers a new one,
+called as `pushed {}`.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`Case.pushed` is made once, at the top level, so every use of it is the same one.
+It is written in place, so it can be used once, and here it is used:
+
+87|                 (Builder.set 1 7 pushed)
+                                     ^^^^^^
+
+Hint: make one at each use: a function `pushed : {} -> …` that answers a new one,
+called as `pushed {}`.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`Case.pushed` is made once, at the top level, so every use of it is the same one.
+It is written in place, so it can be used once, and here it is used:
+
+92|                 (Builder.set 1 7 pushed)
+                                     ^^^^^^
+
+Hint: make one at each use: a function `pushed : {} -> …` that answers a new one,
+called as `pushed {}`.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`Case.pushed` is made once, at the top level, so every use of it is the same one.
+It is written in place, so it can be used once, and here it is used:
+
+93|                 (Builder.toArray pushed)
+                                     ^^^^^^
+
+Hint: make one at each use: a function `pushed : {} -> …` that answers a new one,
+called as `pushed {}`.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`Case.pushed` is made once, at the top level, so every use of it is the same one.
+It is written in place, so it can be used once, and here it is used:
+
+98|                 (Builder.pushLast 4 pushed)
+                                        ^^^^^^
+
+Hint: make one at each use: a function `pushed : {} -> …` that answers a new one,
+called as `pushed {}`.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`Case.pushed` is made once, at the top level, so every use of it is the same one.
+It is written in place, so it can be used once, and here it is used:
+
+99|                 (Builder.pushLast 5 pushed)
+                                        ^^^^^^
+
+Hint: make one at each use: a function `pushed : {} -> …` that answers a new one,
+called as `pushed {}`.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`Case.pushed` is made once, at the top level, so every use of it is the same one.
+It is written in place, so it can be used once, and here it is used:
+
+105|                     Builder.pushLast pushed (Builder.empty 1)
+                                          ^^^^^^
+
+Hint: make one at each use: a function `pushed : {} -> …` that answers a new one,
+called as `pushed {}`.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`Case.strings` is made once, at the top level, so every use of it is the same
+one. It is written in place, so it can be used once, and here it is used:
+
+167| ... 1 (String.repeat 3 "x") (Builder.set 0 (String.fromInt 12345) string...
+                                                                       ^^^^^^^
+
+Hint: make one at each use: a function `strings : {} -> …` that answers a new
+one, called as `strings {}`.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Case.geng
+
+`Case.strings` is made once, at the top level, so every use of it is the same
+one. It is written in place, so it can be used once, and here it is used:
+
+168|                 strings
+                     ^^^^^^^
+
+Hint: make one at each use: a function `strings : {} -> …` that answers a new
+one, called as `strings {}`.
+

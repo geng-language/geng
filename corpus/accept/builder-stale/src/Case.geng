@@ -1,17 +1,18 @@
 module Case exposing (results)
 
-{-| A `Builder` is a value: reading one after another builder was made from it
-answers what it held, as reading an `Array` does, and an `Array` that
-`toArray` handed out never changes.
+{-| A builder copied with `Builder.copy` is a value of its own: reading the
+builder it was copied from after the copy is written answers what it held, as
+reading an `Array` does, and an `Array` that `toArray` handed out never
+changes. Each row makes the older value, then the newer one from a copy of
+it, and reads the older after the newer exists: the arguments of `after` are
+evaluated before its body.
 
-Natively a write to the builder the call before answered is in place, and the
-handle it was given is marked as passed on, so that a later *write* to that
-handle copies; but the handle still points at the buffer, so a later *read*
-of it saw the newer write, and so did an array handed out by `toArray` before
-it (visiterm's phase 1 survey, which wanted a builder as a terminal's screen).
-Each row makes the older value, then the newer one from it, and reads the
-older after the newer exists: the arguments of `after` are evaluated before
-its body.
+These rows read D903's older builders, made from them with no copy, until the
+ownership checker refused that (`m4-own.md` §OW27); the answers are the same,
+and `corpus/own/d903-stale` holds the rows as they were, refused. The row of
+a builder inside a builder, the inner one set and read through the outer's
+older value, is there only: copying a builder of builders is refused too
+(D931).
 -}
 
 import Array.Builder as Builder exposing (Builder)
@@ -32,8 +33,8 @@ cell m =
             "Nothing"
 
 
-pushed : Builder Int
-pushed =
+pushed : {} -> Builder Int
+pushed {} =
     Builder.pushLast 3 (Builder.pushLast 2 (Builder.pushLast 1 (Builder.empty 4)))
 
 
@@ -48,18 +49,18 @@ setMany i n b =
         setMany (i + 1) n (Builder.set (modBy (Builder.length b) (i * 7)) (100 + i) b)
 
 
-fifty : Builder Int
-fifty =
+fifty : {} -> Builder Int
+fifty {} =
     Builder.fromArray (Array.range 0 49)
 
 
-strings : Builder String
-strings =
+strings : {} -> Builder String
+strings {} =
     Builder.pushLast "c" (Builder.pushLast "b" (Builder.pushLast "a" (Builder.empty 3)))
 
 
-floats : Builder Float
-floats =
+floats : {} -> Builder Float
+floats {} =
     Builder.pushLast 0.25 (Builder.pushLast 0.5 (Builder.empty 2))
 
 
@@ -72,60 +73,49 @@ after newer older =
 results : Array { name : String, value : String }
 results =
     [ { name = "set, then the builder it was set on read"
-      , value = after (Builder.set 0 9 pushed) pushed
+      , value = (\p -> after (Builder.set 0 9 (Builder.copy p)) p) (pushed {})
       }
     , { name = "set, then the builder it was set on read by get"
       , value =
-            (\newer older -> cell (Builder.get 0 older) ++ " " ++ cell (Builder.get 0 newer))
-                (Builder.set 0 9 pushed)
-                pushed
+            (\p ->
+                (\newer older -> cell (Builder.get 0 older) ++ " " ++ cell (Builder.get 0 newer))
+                    (Builder.set 0 9 (Builder.copy p))
+                    p
+            )
+                (pushed {})
       }
     , { name = "toArray, then a set on the same builder"
       , value =
-            (\frozen newer -> "frozen " ++ ints frozen ++ ", newer " ++ ints (Builder.toArray newer))
-                (Builder.toArray pushed)
-                (Builder.set 1 7 pushed)
+            (\p ->
+                (\frozen newer -> "frozen " ++ ints frozen ++ ", newer " ++ ints (Builder.toArray newer))
+                    (Builder.toArray (Builder.copy p))
+                    (Builder.set 1 7 p)
+            )
+                (pushed {})
       }
     , { name = "a set, then toArray of the builder it was set on"
       , value =
-            (\newer frozen -> "frozen " ++ ints frozen ++ ", newer " ++ ints (Builder.toArray newer))
-                (Builder.set 1 7 pushed)
-                (Builder.toArray pushed)
+            (\p ->
+                (\newer frozen -> "frozen " ++ ints frozen ++ ", newer " ++ ints (Builder.toArray newer))
+                    (Builder.set 1 7 (Builder.copy p))
+                    (Builder.toArray p)
+            )
+                (pushed {})
       }
     , { name = "a push, then a push onto the builder it was pushed on"
       , value =
-            (\first second -> ints (Builder.toArray first) ++ " " ++ ints (Builder.toArray second))
-                (Builder.pushLast 4 pushed)
-                (Builder.pushLast 5 pushed)
-      }
-    , { name = "a builder inside a builder, the inner one set and read through the outer's older value"
-      , value =
-            let
-                outer =
-                    Builder.pushLast pushed (Builder.empty 1)
-            in
-            (\newer older ->
-                when { o = Builder.get 0 older, n = Builder.get 0 newer } is
-                    { o = Just o, n = Just n } ->
-                        "older " ++ ints (Builder.toArray o) ++ ", newer " ++ ints (Builder.toArray n)
-
-                    _ ->
-                        "missing"
+            (\p ->
+                (\first second -> ints (Builder.toArray first) ++ " " ++ ints (Builder.toArray second))
+                    (Builder.pushLast 4 (Builder.copy p))
+                    (Builder.pushLast 5 p)
             )
-                (when Builder.get 0 outer is
-                    Just inner ->
-                        Builder.set 0 (Builder.set 2 8 inner) outer
-
-                    Nothing ->
-                        outer
-                )
-                outer
+                (pushed {})
       }
     , { name = "an older builder read after forty writes onto the newer, then read again"
       , value =
             let
                 older =
-                    Builder.pushLast 50 fifty
+                    Builder.pushLast 50 (fifty {})
             in
             (\newer o ->
                 ints (Array.slice 0 8 (Builder.toArray newer))
@@ -134,11 +124,11 @@ results =
                     ++ " "
                     ++ cell (Builder.get 7 o)
                     ++ " "
-                    ++ ints (Array.slice 0 8 (Builder.toArray o))
+                    ++ ints (Builder.slice 0 8 o)
                     ++ " "
                     ++ cell (Builder.get 50 o)
             )
-                (setMany 0 40 older)
+                (setMany 0 40 (Builder.copy older))
                 older
       }
     , { name = "a write through an older builder, after two writes at one index on the newer"
@@ -147,9 +137,14 @@ results =
                 b0 =
                     Builder.pushLast 3 (Builder.pushLast 2 (Builder.pushLast 1 (Builder.empty 4)))
             in
-            (\b2 b3 -> ints (Builder.toArray b2) ++ " " ++ ints (Builder.toArray b3) ++ " " ++ ints (Builder.toArray b0))
-                (Builder.set 0 8 (Builder.set 0 9 b0))
-                (Builder.set 1 7 b0)
+            let
+                b2 =
+                    Builder.set 0 8 (Builder.set 0 9 (Builder.copy b0))
+
+                b3 =
+                    Builder.set 1 7 (Builder.copy b0)
+            in
+            ints (Builder.toArray b2) ++ " " ++ ints (Builder.toArray b3) ++ " " ++ ints (Builder.toArray b0)
       }
     , { name = "a push onto an older builder, after a write on the newer"
       , value =
@@ -158,24 +153,30 @@ results =
                     Builder.pushLast 3 (Builder.pushLast 2 (Builder.pushLast 1 (Builder.empty 8)))
             in
             (\b1 b2 -> ints (Builder.toArray b1) ++ " " ++ ints (Builder.toArray b2))
-                (Builder.set 2 9 b0)
+                (Builder.set 2 9 (Builder.copy b0))
                 (Builder.pushLast 4 b0)
       }
     , { name = "strings, the older read after the newer is written"
       , value =
-            (\newer older -> String.join "" (Builder.toArray older) ++ " " ++ String.join "" (Builder.toArray newer))
-                (Builder.set 1 (String.repeat 3 "x") (Builder.set 0 (String.fromInt 12345) strings))
-                strings
+            (\s ->
+                (\newer older -> String.join "" (Builder.toArray older) ++ " " ++ String.join "" (Builder.toArray newer))
+                    (Builder.set 1 (String.repeat 3 "x") (Builder.set 0 (String.fromInt 12345) (Builder.copy s)))
+                    s
+            )
+                (strings {})
       }
     , { name = "floats, the older read after the newer is written"
       , value =
-            (\newer older ->
-                String.join "," (Array.map String.fromFloat (Builder.toArray older))
-                    ++ " "
-                    ++ String.join "," (Array.map String.fromFloat (Builder.toArray newer))
+            (\f ->
+                (\newer older ->
+                    String.join "," (Array.map String.fromFloat (Builder.toArray older))
+                        ++ " "
+                        ++ String.join "," (Array.map String.fromFloat (Builder.toArray newer))
+                )
+                    (Builder.set 1 1.5 (Builder.copy f))
+                    f
             )
-                (Builder.set 1 1.5 floats)
-                floats
+                (floats {})
       }
     , { name = "a builder that outgrew its room, the older read after"
       , value =
@@ -184,7 +185,7 @@ results =
                     Builder.pushLast 1 (Builder.empty 1)
             in
             (\newer older -> ints (Builder.toArray older) ++ " " ++ ints (Builder.toArray newer))
-                (Builder.set 0 9 (Builder.pushLast 5 (Builder.pushLast 4 (Builder.pushLast 3 (Builder.pushLast 2 small)))))
+                (Builder.set 0 9 (Builder.pushLast 5 (Builder.pushLast 4 (Builder.pushLast 3 (Builder.pushLast 2 (Builder.copy small))))))
                 small
       }
     , { name = "twenty writes onto a three-item builder, the older read after"
@@ -193,8 +194,14 @@ results =
                 b0 =
                     Builder.pushLast 3 (Builder.pushLast 2 (Builder.pushLast 1 (Builder.empty 3)))
             in
-            (\newer older -> ints (Builder.toArray older) ++ " " ++ ints (Builder.toArray newer) ++ " " ++ cell (Builder.get 1 older))
-                (setMany 0 20 b0)
+            (\newer older ->
+                let
+                    second =
+                        cell (Builder.get 1 older)
+                in
+                ints (Builder.toArray older) ++ " " ++ ints (Builder.toArray newer) ++ " " ++ second
+            )
+                (setMany 0 20 (Builder.copy b0))
                 b0
       }
     ]

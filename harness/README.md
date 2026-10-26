@@ -328,6 +328,31 @@ first release, and `geng make Main` in the application must print
 ./harness/refine.py --show-errors results
 ```
 
+## The ownership checker: `own.py`
+
+`./harness/own.py` holds the ownership checker's errors, and the facts they are
+drawn from, to `corpus/own/` (`docs/m4-own.md` §OW27). Each case is an
+application's `src/`, `Main` its root, copied into the work directory and
+built on node by `geng make`, which checks ownership on every build (D963).
+`GENG_OWN_ERRORS` has the CLI write the errors as a refusal prints them without
+colour, and `GENG_OWN_REPORT` the checker's lines; the errors must equal the
+case's authored `errors.txt`, empty for a case the checker accepts, and the
+lines of the case's own modules its `lines.txt`. A case with errors must be
+refused, with the errors on its output, and one without must build.
+
+Every case is built twice with a `GENG_HOME` the gate makes afresh, and the
+second build, which reads each module's check from its record (§OW26), must
+write the same report, every module's lines, and the same errors as the first,
+byte for byte: a warm report held to a cold one. `-f` picks cases, `-v` prints
+diffs, and `--show CASE` and `--show-lines CASE` print a case's errors and lines
+as they are now, which is how each file is checked by hand before it is written.
+
+```
+./harness/own.py
+./harness/own.py -f once -v
+./harness/own.py --show once
+```
+
 ## The checker's solver against Z3: `oracle.py`
 
 `./harness/oracle.py` holds the checker's decision procedure, written in Geng
@@ -680,7 +705,7 @@ Run it by itself: `suites.py`'s timing tests are among what it runs.
 
 `./harness/gates.py` runs `suites` alone first, since some of the packages'
 suites measure wall-clock time (`docs/m1b-test.md` §TS10.6), and then all the
-others at once (fifteen since `oracle.py` joined on 2026-10-21 (`docs/m4-refine.md` §RF25), fourteen since `refine.py` joined the same day (§RF21), thirteen since `optimize`, `run.py --optimize`, joined on 2026-10-17 (D659), twelve since `scaling.py` did on 2026-10-15, eleven since `embed.py` joined on 2026-10-08, ten since D410 deleted `repl.py` on 2026-09-21, eleven since
+others at once (sixteen since `own.py` joined on 2026-10-26 (`docs/m4-own.md` §OW27), fifteen since `oracle.py` joined on 2026-10-21 (`docs/m4-refine.md` §RF25), fourteen since `refine.py` joined the same day (§RF21), thirteen since `optimize`, `run.py --optimize`, joined on 2026-10-17 (D659), twelve since `scaling.py` did on 2026-10-15, eleven since `embed.py` joined on 2026-10-08, ten since D410 deleted `repl.py` on 2026-09-21, eleven since
 `beam.py` joined on 2026-09-20, ten since
 `suites.py` joined on
 2026-09-17, nine since `resolve.py` did the same day; the table below was measured with seven) and writes each one's output to

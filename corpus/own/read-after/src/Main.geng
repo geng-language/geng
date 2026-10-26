@@ -1,0 +1,36 @@
+module Main exposing (main)
+
+{-| A builder read after it was written, and a `let` that runs whichever
+branch is taken.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+lengthAfter : Builder Int -> Int
+lengthAfter b =
+    let
+        written =
+            Builder.pushLast 1 b
+    in
+    Builder.length written + Builder.length b
+
+
+letBeforeIf : Bool -> Builder Int -> Builder Int
+letBeforeIf top b =
+    let
+        pushed =
+            Builder.pushLast 1 b
+    in
+    if top then
+        pushed
+
+    else
+        Builder.pushLast 2 b
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (lengthAfter (Builder.empty 0) + Builder.length (letBeforeIf True (Builder.empty 0))))

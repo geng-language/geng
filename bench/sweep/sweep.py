@@ -540,13 +540,18 @@ def build_fmt(probe: Probe, target: str) -> list[str]:
         shutil.copytree(FMT / "src", where / "src")
         shutil.copyfile(FMT / driver / "Main.geng", where / "src" / "Main.geng")
         t.write_manifest(where, packages)
+        # The formatter's packages at an old commit are the probe's subject,
+        # code from before the ownership checker refused what it does
+        # (m4-own.md §OW27): `fmt-wide`'s parser keeps a builder in its
+        # payload, which D923 took out. They are built unchecked.
+        unchecked = {"GENG_UNCHECKED_OWNERSHIP": "1"} if probe.packages else {}
         if target == "native":
             patch = probe.runtime_patch
-            sh(t.gren() + ["make", "Main", "--output=program", *(["--debug-info"] if patch else [])], where, native_env(where / "cc.log"))
+            sh(t.gren() + ["make", "Main", "--output=program", *(["--debug-info"] if patch else [])], where, {**native_env(where / "cc.log"), **unchecked})
             if patch:
                 repatch_runtime(where, HERE / patch)
         else:
-            sh(t.gren() + ["make", "Main", "--output=program"], where, t.env())
+            sh(t.gren() + ["make", "Main", "--output=program"], where, {**t.env(), **unchecked})
         stamp.write_text(key)
     if target == "native":
         return [str(where / "program")]

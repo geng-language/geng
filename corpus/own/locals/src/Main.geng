@@ -1,0 +1,70 @@
+module Main exposing (main)
+
+{-| A function a `let` binds has its parameters' facts, as a top-level one
+has (D961): a local that only looks at a record holding a builder does not
+take it, and one that takes it does.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+type alias Row =
+    { items : Builder Int, count : Int }
+
+
+{-| Accepted: `isEmpty` and `width` only look. -}
+flush : (moved row : Row) -> Array Int
+flush row =
+    let
+        isEmpty : { r | count : Int } -> Bool
+        isEmpty r =
+            r.count == 0
+
+        width : { r | items : Builder Int } -> Int
+        width r =
+            Builder.length r.items
+    in
+    if isEmpty row || width row > 80 then
+        []
+
+    else
+        Builder.toArray row.items
+
+
+{-| Refused: `push` takes the row, and it is used again. -}
+pushedTwice : (moved row : Row) -> Int
+pushedTwice row =
+    let
+        push r =
+            Builder.pushLast 1 r.items
+    in
+    Builder.length (push row) + Builder.length row.items
+
+
+{-| Refused, and a limit of the checker (`m4-own.md` §OW27): without its
+signature, `r.count == 0` makes `count` a `number`, which `==` is handed through
+a method the checker cannot see, so the local is taken to take the record. -}
+genericField : (moved row : Row) -> Array Int
+genericField row =
+    let
+        isEmpty r =
+            r.count == 0
+    in
+    if isEmpty row then
+        []
+
+    else
+        Builder.toArray row.items
+
+
+main : Task Never {}
+main =
+    Console.write
+        (String.fromInt
+            (Array.length (flush { items = Builder.empty 0, count = 0 })
+                + pushedTwice { items = Builder.empty 0, count = 0 }
+                + Array.length (genericField { items = Builder.empty 0, count = 0 })
+            )
+        )

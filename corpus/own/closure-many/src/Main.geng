@@ -1,0 +1,19 @@
+module Main exposing (main)
+
+{-| A function that captures a builder, handed to a fold that calls it once
+for each element.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+eachWrites : Builder Int -> Array Int -> Int
+eachWrites b xs =
+    Array.foldl (\x n -> n + Builder.length (Builder.pushLast x b)) 0 xs
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (eachWrites (Builder.empty 0) [ 1, 2 ]))

@@ -9342,6 +9342,14 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *The cache built the same day (§OW26, D957, D958): the binary keys
       each module's record and stages only what has none; the CLI's report
       goes from +4.75 s to +0.4 s warm. Next: the refusal.*
+      *The refusal built the same day (§OW27, D959–D963): every build is
+      checked on the backends' worker and refused with `OWNERSHIP` errors;
+      the checker corrected where the survey found it wrong (a borrow kept
+      at a type variable, `once` and what holds a closure, a local's facts);
+      `core`, its tests, `gren-format-lib` and visiterm rewritten, nothing
+      the gates build refused; `harness/own.py` over `corpus/own/`, warm
+      held to cold. +0.45 s on the CLI's warm build. Next: D920's marks
+      held, then the census goes.*
 - [x] **`scaling`'s BEAM instruction counts do not repeat on
       `array-builder-hint`'s `string` series** (`m4-own.md` §OW21): run
       alone, twice or three times over the same build, `ELEM=string`'s
@@ -9375,19 +9383,25 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       splitters before the public release.
       *Answered 2026-10-26 (§OW25, D956): left lent for now; weigh it with
       D937's list before the public release (M7).*
-- [ ] **F4's `once`, when a program needs it** (`m4-own.md` §OW22.5):
+- [x] **F4's `once`, when a program needs it** (`m4-own.md` §OW22.5):
       the report finds one call that `once` would accept, visiterm's
       `Task.andThen` in `main`; the other five `closure-many` are
       `Array.foldl`. Designed, it is an inferred fact as D929's escapes are,
       the task primitives' callbacks declared. Asked of Gilbert whether to
       build it with the refusal.
       *Answered 2026-10-26 (§OW23, D952): with the refusal, piece 5.*
-- [ ] **The report runs only when asked** (`m4-own.md` D948): a build with
+      *Done 2026-10-26 (§OW27, D960): the task primitives' callbacks run
+      once, and a task or a record holding a closure that took a builder is
+      tracked as the closure is, so running the task twice is refused.*
+- [x] **The report runs only when asked** (`m4-own.md` D948): a build with
       `GENG_OWN_REPORT` stages and decodes every module; every build pays for
       it once piece 4's cache keeps each module's facts.
       *The cache built 2026-10-26 (§OW26, D957, D958): on the CLI the report
       costs +0.4 s warm, +1.1 s after an edit and +5.3 s once for a
       dependency set. Whether every build runs it is the refusal's.*
+      *Done 2026-10-26 (§OW27, D963): every build runs the check, which is
+      the refusal; +0.45 s on the CLI's warm build, +0.16 s on a small
+      program's.*
 - [ ] **The ownership records' key for project modules is coarse**
       (`m4-own.md` D958): an edit to one project module checks all of them
       again (+1.1 s on the CLI). The finer key needs the build's own imports
@@ -9398,12 +9412,43 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       early cutoff) would save after an edit.
 - [ ] **Ownership records are never removed** (`m4-own.md` §OW26.4), as
       the dependencies' artifacts are not.
-- [ ] **No gate holds the ownership records to a cold check**
+- [x] **No gate holds the ownership records to a cold check**
       (`m4-own.md` §OW26.2): the equivalence was measured over the 39
       programs' dumps and the CLI's builds, not gated. The refusal's gate
       (piece 5, `corpus/own/`) builds each case cold and warm with a
       `GENG_HOME` of its own and demands the same report, as `cache.py` does
       for the artifacts.
+      *Done 2026-10-26 (§OW27.6): `harness/own.py` builds each of
+      `corpus/own/`'s cases twice with a fresh `GENG_HOME` and holds the warm
+      report and errors to the cold ones byte for byte.*
+- [ ] **D920's marks are not held** (`m4-own.md` §OW27.7): a signature
+      that takes an affine parameter it does not mark `moved` is refused by
+      D920, and is not yet: 71 `M` lines outside `core` differ (visiterm 34,
+      `gren-format-lib` 32, `os` 3, `protobuf` 3, `core-wire` 1, `url` 1, a
+      test 1). Holding them needs Core to say which definitions have a
+      written signature; Core carries one only with a named argument, and an
+      empty one would change what the refinement checker infers. Next.
+- [ ] **A local's generic field takes the record** (`m4-own.md` §OW27.7,
+      D961): `\r -> r.count == 0` makes `count` a `number`, handed to `==`
+      through an instance the checker cannot see, so the local takes `r`;
+      `gren-format-lib`'s `rowIsEmpty` has a signature and its `step` counts
+      rows first for it. A parameter's facts by field, the leaves of its
+      type, would let a call take only `r.count`.
+- [ ] **A local closure takes its captures where it is made**
+      (`m4-own.md` §OW27.7): one only called, never stored or handed on,
+      could take them at each call; `gren-format-lib`'s `ownLine` is handed
+      its fields instead.
+- [ ] **`geng package validate` is not checked for ownership**
+      (`m4-own.md` §OW27.7): it runs the binary through D855's comparison,
+      which has no ownership stage; `geng make` in the package is checked.
+- [ ] **The binary alone is not checked** (`m4-own.md` §OW27.7): a run of
+      `geng` without the CLI holding it builds unchecked, as before. Decide
+      with the runtime change (piece 7), when an unchecked build is no longer
+      correct whatever it does.
+- [ ] **visiterm's region scrolls pay a write more until the runtime
+      changes** (`m4-own.md` §OW27.3): +4% on `vte-scrolling`, +5–8% on the
+      top-region scrolls, the `swap` that takes the leaving row out before
+      its slot is written, which D903 records. Measure again with piece 7.
 - [ ] **`moved` on an `@extern`'s argument** (`m4-own.md` §OW21, D943): an
       extern's annotation takes no names, so a pure extern over a buffer
       written in place (§OW6.6's Q7) has no way to say it takes one. Decide

@@ -1,0 +1,40 @@
+module Main exposing (main)
+
+{-| A function that uses its builder twice is refused, and its callers are
+not refused again for it; generic code that keeps its argument twice cannot be
+given a builder.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+usesTwice : (moved b : Builder Int) -> Int
+usesTwice b =
+    Builder.length (Builder.pushLast 1 b) + Builder.length (Builder.pushLast 2 b)
+
+
+caller : (moved b : Builder Int) -> Int
+caller b =
+    usesTwice b
+
+
+callersCaller : (moved b : Builder Int) -> Int
+callersCaller b =
+    caller b
+
+
+pair : a -> { x : a, y : a }
+pair v =
+    { x = v, y = v }
+
+
+pairBuilder : Builder Int -> Int
+pairBuilder b =
+    Builder.length (pair b).x
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (callersCaller (Builder.empty 0) + pairBuilder (Builder.empty 0)))

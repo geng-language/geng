@@ -14,9 +14,10 @@ module Geng.Own.Check exposing
     , withDeclarations
     )
 
-{-| The ownership checker, as a report (geng-lang `m4-own.md` §OW16.6 piece 3,
-D938): §OW4.1's rule as D920–D937 amend it, over Core as lowered, a module at
-a time, refusing nothing and writing the census's lines.
+{-| The ownership checker (geng-lang `m4-own.md` §OW16.6, D938): §OW4.1's rule
+as D920–D937 and D959–D961 amend it, over Core as lowered, a module at a time,
+writing the census's lines. Every build is refused for the `V` lines of the
+rules decided (§OW27, D963), which `Geng.Own.Error` makes errors of.
 
 **Affine** (D921): a value whose type is declared `@affine`, or holds one in a
 record field, a constructor's field with its parameters given, or a built-in
@@ -89,6 +90,26 @@ import UInt32
   - `lend` is D936: a callback is lent a value the function uses again, and
     given one it does not, and a lambda lent its argument may only look at it;
     it writes the `L` lines.
+  - `varEscape`: a borrow stored, answered or handed on at a type that is
+    not affine and holds a type variable keeps a value of the variable twice
+    (D935), which is a `G` fact and not a violation: `Array.Builder.copy`
+    copying elements out of a builder is refused at an affine element type
+    (D931), and at its callers, and not in its own body (D959).
+  - `once` is F4 (D952, D960): the task primitives run their callback at
+    most once, so a callback handed to `Task.andThen`, `onError` or `map`
+    may take what it captures; and a value that may hold a function, built
+    from something it took, is tracked as a closure is, so that a task, a
+    record of functions or a closure a function answered, holding a builder,
+    is used once too.
+  - `locals`: a function a `let` binds has its parameters' facts, as a
+    top-level one has (D961), so that a call of it that only looks at an
+    argument does not take it; one that answers a borrow of an argument keeps
+    taking what it is handed, since a local has no borrowed result.
+  - `rows`: a record's row variable is a leaf of its own (D961), so that a
+    read of a plain field a row-polymorphic record names is not a use of the
+    fields it does not.
+  - `spans`: each `V` line ends with every place's span in full and what the
+    value is (D962), which the errors are drawn from.
 
 -}
 type alias Options =
@@ -97,6 +118,11 @@ type alias Options =
     , generic : Bool
     , marks : Bool
     , lend : Bool
+    , varEscape : Bool
+    , once : Bool
+    , locals : Bool
+    , rows : Bool
+    , spans : Bool
     }
 
 
@@ -106,7 +132,7 @@ the function uses again.
 -}
 rules : Options
 rules =
-    { borrow = True, plain = False, generic = True, marks = True, lend = True }
+    { borrow = True, plain = False, generic = True, marks = True, lend = True, varEscape = True, once = True, locals = True, rows = True, spans = True }
 
 
 {-| The census's rule sets, by its environment variables: `plain` is none of
@@ -117,13 +143,13 @@ census : String -> Maybe Options
 census name =
     when name is
         "plain" ->
-            Just { borrow = False, plain = False, generic = False, marks = False, lend = False }
+            Just { borrow = False, plain = False, generic = False, marks = False, lend = False, varEscape = False, once = False, locals = False, rows = False, spans = False }
 
         "borrow" ->
-            Just { borrow = True, plain = False, generic = False, marks = False, lend = False }
+            Just { borrow = True, plain = False, generic = False, marks = False, lend = False, varEscape = False, once = False, locals = False, rows = False, spans = False }
 
         "open" ->
-            Just { borrow = True, plain = True, generic = True, marks = False, lend = False }
+            Just { borrow = True, plain = True, generic = True, marks = False, lend = False, varEscape = False, once = False, locals = False, rows = False, spans = False }
 
         _ ->
             Nothing
@@ -469,6 +495,7 @@ type alias Env =
     , callbacks : Dict String Int
     , lent : Set String
     , borrowAt : Set (Array UInt32)
+    , locals : Dict String (Array Param)
     }
 
 
@@ -476,6 +503,7 @@ type alias Violation =
     { root : Root
     , path : Array String
     , bad : Bad
+    , what : String
     }
 
 
@@ -630,12 +658,21 @@ zipDict names types =
         names
 
 
-{-| The field paths under a type that hold a type variable. -}
-varLeaves : Known -> Core.Type -> Array (Array String)
-varLeaves ds t =
+{-| The field paths under a type that hold a type variable; with `rows`, a
+record's row variable is a leaf of its own, `$row`, the fields the record may
+have beyond those it names (D961), so that a read of a named plain field of a
+row-polymorphic record is not a use of the rest. -}
+varLeaves : Bool -> Known -> Core.Type -> Array (Array String)
+varLeaves rows ds t =
     when t is
-        TRecord { fields } ->
-            Array.mapAndFlatten (\f -> Array.map (Array.pushFirst f.field) (varLeaves ds f.type_)) fields
+        TRecord { fields, row } ->
+            Array.mapAndFlatten (\f -> Array.map (Array.pushFirst f.field) (varLeaves rows ds f.type_)) fields
+                ++ (if rows && row /= Nothing then
+                        [ [ rowLeaf ] ]
+
+                    else
+                        []
+                   )
 
         _ ->
             if holds True ds t then
@@ -667,6 +704,11 @@ subst sub t =
 plainField : String
 plainField =
     "$plain"
+
+
+rowLeaf : String
+rowLeaf =
+    "$row"
 
 
 isPlainLeaf : Array String -> Bool
@@ -740,6 +782,23 @@ params e =
 
         ELam lam ->
             Just lam
+
+        _ ->
+            Nothing
+
+
+{-| A local function called, under its type and witness applications. -}
+localCallee : Expr -> Maybe String
+localCallee e =
+    when e.node is
+        EVar n ->
+            Just n
+
+        ETyApp { fn } ->
+            localCallee fn
+
+        EWitApp { fn } ->
+            localCallee fn
 
         _ ->
             Nothing
@@ -912,10 +971,107 @@ the binders it closes found.
 -}
 ex : Env -> Mode -> Expr -> Walked
 ex env mode e =
+    let
+        walked =
+            exAt env mode e
+    in
+    when mode is
+        Many why ->
+            if env.options.once && not (leafForm e) && lamOf e == Nothing && mayHoldFn env.known e.type_ then
+                { walked | uses = Dict.map (\k u -> manyHeld env e.span why k u) walked.uses }
+
+            else
+                walked
+
+        _ ->
+            walked
+
+
+{-| A value handed to a parameter that may use it more than once, which may
+hold a function and took something tracked to be made (D960): a task or a
+record of functions holding a builder, run or called more than once. -}
+manyHeld : Env -> Core.Span -> String -> Place -> U -> U
+manyHeld env sp why k u =
+    if u.cons > 0 && trackedRoot env k.a then
+        { u | bad = Array.pushLast (badAt "closure-many" sp why) u.bad }
+
+    else
+        u
+
+
+trackedRoot : Env -> Root -> Bool
+trackedRoot env r =
+    when scoped env r is
+        Just s ->
+            s.closure || not (Array.isEmpty s.leaves)
+
+        Nothing ->
+            False
+
+
+{-| Whether a value of a type may hold a function, and so a closure's captures
+(D960): a function, a type variable, a task (`Task.Internal.Task`, whose
+runtime value holds the callbacks it was built from), and a record, custom
+type or container that holds one.
+-}
+mayHoldFn : Known -> Core.Type -> Bool
+mayHoldFn known t =
+    fnSeen known.data Set.empty t
+
+
+fnSeen : Dict String Core.DataDecl -> Set String -> Core.Type -> Bool
+fnSeen ds seen t =
+    when t is
+        TFun _ ->
+            True
+
+        TVar _ ->
+            True
+
+        TRecord { fields } ->
+            Array.any (\f -> fnSeen ds seen f.type_) fields
+
+        TForall { body } ->
+            fnSeen ds seen body
+
+        TCon { name, args } ->
+            let
+                key =
+                    qkey name
+            in
+            if name.home.package == "core" && name.home.module_ == "Task.Internal" && name.name == "Task" then
+                True
+
+            else
+                when Dict.get key ds is
+                    Just d ->
+                        if Set.member key seen then
+                            False
+
+                        else
+                            let
+                                sub =
+                                    zipDict d.params args
+                            in
+                            Array.any (\ctor -> Array.any (\field -> fnSeen ds (Set.set key seen) (subst sub field)) ctor.fields) d.ctors
+
+                    Nothing ->
+                        Array.any (fnSeen ds seen) args
+
+
+{-| Whether a value walked took something tracked: an affine place or a
+closure's. -}
+tookTracked : Env -> Uses -> Bool
+tookTracked env uses =
+    Dict.foldl (\k u found -> found || (u.cons > 0 && trackedRoot env k.a)) False uses
+
+
+exAt : Env -> Mode -> Expr -> Walked
+exAt env mode e =
     if env.options.borrow && leafForm e then
         when borrowSrc env e is
             Just ps ->
-                seqW (ex0 env mode e) (usesOnly (borrowReads env e.span ps (mode /= Borrow && mode /= Return)))
+                seqW (ex0 env mode e) (borrowUse env e ps (mode /= Borrow && mode /= Return))
 
             Nothing ->
                 ex0 env mode e
@@ -942,6 +1098,19 @@ leafForm e =
 
         _ ->
             False
+
+
+{-| A borrow used where it stands, escaping or not: with `varEscape`, one
+that escapes at a type that is not affine keeps a value of each type variable
+the type holds twice (D935) and is otherwise a read.
+-}
+borrowUse : Env -> Expr -> Array Local -> Bool -> Walked
+borrowUse env e ps escaping =
+    if escaping && env.options.varEscape && not (isAffine env.known e.type_) then
+        { uses = borrowReads env e.span ps False, out = { noOut | dups = dataVars e.type_ } }
+
+    else
+        usesOnly (borrowReads env e.span ps escaping)
 
 
 {-| A use of a borrow: a read of each place it borrows, refused when the
@@ -1346,10 +1515,11 @@ bind : Env -> Core.Binder -> Bool -> Env
 bind env b closure =
     { env
         | scope = Dict.set b.name { root = rootOf b, leaves = leaves env.options env.known b.type_, closure = closure } env.scope
-        , gleaves = Dict.set b.name (varLeaves env.known b.type_) env.gleaves
+        , gleaves = Dict.set b.name (varLeaves env.options.rows env.known b.type_) env.gleaves
         , borrows = Dict.remove b.name env.borrows
         , callbacks = Dict.remove b.name env.callbacks
         , lent = Set.remove b.name env.lent
+        , locals = Dict.remove b.name env.locals
     }
 
 
@@ -1414,7 +1584,23 @@ close env bs walked =
             Dict.foldl
                 (\k u acc ->
                     if tracked k.a then
-                        acc ++ Array.map (\bad -> { root = k.a, path = k.b, bad = bad }) (plainify k.b (verdict u))
+                        let
+                            closure =
+                                scoped env k.a |> Maybe.map .closure |> Maybe.withDefault False
+
+                            what =
+                                Array.findFirst (\b -> rootOf b == k.a) bs
+                                    |> Maybe.map
+                                        (\found ->
+                                            if closure then
+                                                describeClosure found.value.type_
+
+                                            else
+                                                describe env k.b found.value.type_
+                                        )
+                                    |> Maybe.withDefault ""
+                        in
+                        acc ++ Array.map (\bad -> { root = k.a, path = k.b, bad = bad, what = what }) (plainify k.b (verdict u))
 
                     else
                         acc
@@ -1462,6 +1648,151 @@ close env bs walked =
                 trues
     in
     { uses = falses, out = andOut walked.out { noOut | violations = reported, dups = dups, relend = relend } }
+
+
+{-| What a place of a binder is, for an error (D962): "a Builder", "a
+Screen, which holds a Builder", "a record that holds a Builder", or, for a
+function that captured one, what it holds. -}
+describe : Env -> Array String -> Core.Type -> String
+describe env path t =
+    let
+        at =
+            typeAt path t
+
+        held =
+            affineName env.known.data Set.empty at
+    in
+    when at is
+        TCon { name } ->
+            when Dict.get (qkey name) env.known.data is
+                Just d ->
+                    if d.affine then
+                        article (shownName name)
+
+                    else
+                        held |> Maybe.map (\h -> article (shownName name) ++ ", which holds " ++ article h) |> Maybe.withDefault ""
+
+                Nothing ->
+                    held |> Maybe.map (\h -> article (shownName name) ++ " that holds " ++ article h) |> Maybe.withDefault ""
+
+        TRecord _ ->
+            held |> Maybe.map (\h -> "a record that holds " ++ article h) |> Maybe.withDefault ""
+
+        TFun _ ->
+            describeClosure at
+
+        _ ->
+            ""
+
+
+{-| A type's name as a program outside `core` writes it: `Array.Builder`'s
+`Builder` is an alias of `core`'s array transient, which Core writes in its
+place. -}
+shownName : Core.QualName -> String
+shownName name =
+    if name.home.package == "core" && name.home.module_ == "Array.Transient" && name.name == "Transient" then
+        "Builder"
+
+    else
+        name.name
+
+
+{-| What a value tracked as a closure's is (D960): a function that captured a
+value written in place, or a task or record holding one. -}
+describeClosure : Core.Type -> String
+describeClosure t =
+    when t is
+        TFun _ ->
+            "a function that captured a value written in place"
+
+        TRecord _ ->
+            "a record holding a function that captured a value written in place"
+
+        TCon { name } ->
+            article (shownName name) ++ " holding a function that captured a value written in place"
+
+        _ ->
+            "a value holding a function that captured a value written in place"
+
+
+article : String -> String
+article name =
+    if Array.any (\v -> String.startsWith v name) [ "A", "E", "I", "O", "U" ] then
+        "an " ++ name
+
+    else
+        "a " ++ name
+
+
+typeAt : Array String -> Core.Type -> Core.Type
+typeAt path t =
+    when Array.popFirst path is
+        Nothing ->
+            t
+
+        Just { first, rest } ->
+            when t is
+                TRecord { fields } ->
+                    when Array.findFirst (\f -> f.field == first) fields is
+                        Just found ->
+                            typeAt rest found.value.type_
+
+                        Nothing ->
+                            t
+
+                _ ->
+                    t
+
+
+{-| The first affine data type a type holds, by name. -}
+affineName : Dict String Core.DataDecl -> Set String -> Core.Type -> Maybe String
+affineName ds seen t =
+    let
+        first xs =
+            Array.foldl
+                (\x found ->
+                    when found is
+                        Just _ ->
+                            found
+
+                        Nothing ->
+                            x {}
+                )
+                Nothing
+                xs
+    in
+    when t is
+        TCon { name, args } ->
+            let
+                key =
+                    qkey name
+            in
+            when Dict.get key ds is
+                Just d ->
+                    if d.affine then
+                        Just (shownName name)
+
+                    else if Set.member key seen then
+                        Nothing
+
+                    else
+                        let
+                            sub =
+                                zipDict d.params args
+                        in
+                        first (Array.mapAndFlatten (\ctor -> Array.map (\field -> \{} -> affineName ds (Set.set key seen) (subst sub field)) ctor.fields) d.ctors)
+
+                Nothing ->
+                    first (Array.map (\a -> \{} -> affineName ds seen a) args)
+
+        TRecord { fields } ->
+            first (Array.map (\f -> \{} -> affineName ds seen f.type_) fields)
+
+        TForall { body } ->
+            affineName ds seen body
+
+        _ ->
+            Nothing
 
 
 {-| The kinds that make no parameter used more than once. -}
@@ -1549,8 +1880,11 @@ letIn env mode binds body =
                     let
                         r =
                             ex acc.env Consume b.value
+
+                        bound =
+                            bind acc.env b.binder (capturesAffine acc.env b.value || holdsTaken acc.env r b.binder.type_)
                     in
-                    { env = bind acc.env b.binder (capturesAffine acc.env b.value)
+                    { env = localFacts acc.env b bound
                     , walked = seqW acc.walked r
                     , bound = Array.pushFirst b.binder acc.bound
                     }
@@ -1559,6 +1893,39 @@ letIn env mode binds body =
             Array.foldl step { env = env, walked = nothing, bound = [] } binds
     in
     close done.env done.bound (seqW done.walked (ex done.env mode body))
+
+
+{-| A function a `let` binds, with its parameters' facts (D961), unless it
+answers a borrow of one, which a local's call does not track: a call of it
+then takes every argument, as a call of a local did before. -}
+localFacts : Env -> Core.Bind -> Env -> Env
+localFacts env b bound =
+    if env.options.locals && params b.value /= Nothing then
+        let
+            -- The locals inside it are walked without facts of their own, so
+            -- that a local nested d deep is walked d + 1 times, not 2^d; the
+            -- facts of the locals around it are still read.
+            options =
+                env.options
+
+            d =
+                definition { env | options = { options | locals = False } } b.value
+        in
+        if Array.isEmpty d.rsum then
+            { bound | locals = Dict.set b.binder.name d.summary bound.locals }
+
+        else
+            bound
+
+    else
+        bound
+
+
+{-| Whether a value bound may hold a function that holds what the value took
+to be made (D960), so that its binder is tracked as a closure's is. -}
+holdsTaken : Env -> Walked -> Core.Type -> Bool
+holdsTaken env walked t =
+    env.options.once && tookTracked env walked.uses && not (isAffine env.known t) && mayHoldFn env.known t
 
 
 {-| Whether a value is a lambda that captures an affine value. -}
@@ -1667,6 +2034,11 @@ lambdaWith borrowing lentArgs who env mode sp binders body =
                                     else if not (Array.isEmpty s.leaves) || s.closure then
                                         { zeroU | cons = 1, consAt = [ sp ], captures = 1, bad = u.bad ++ many }
 
+                                    else if env.options.once && borrowing && Array.isEmpty many then
+                                        -- handed to a parameter that neither keeps
+                                        -- it nor calls it twice (D960): a use
+                                        { zeroU | cons = 1, consAt = [ sp ], captures = 1, bad = u.bad }
+
                                     else
                                         { zeroU | cons = 1, consAt = [ sp ], captures = 1, bad = [ badAt "captured" sp "" ] }
                     in
@@ -1693,7 +2065,12 @@ app env sp whole f args =
             callee f
 
         summary =
-            name |> Maybe.andThen (\g -> Dict.get (qkey g) env.summaries)
+            when name is
+                Just g ->
+                    Dict.get (qkey g) env.summaries
+
+                Nothing ->
+                    localCallee f |> Maybe.andThen (\n -> Dict.get n env.locals)
 
         modeAt i a =
             when summary |> Maybe.andThen (Array.get i) is
@@ -1708,7 +2085,12 @@ app env sp whole f args =
                         Consume
 
         label =
-            name |> Maybe.map qual |> Maybe.withDefault ""
+            when name is
+                Just g ->
+                    qual g
+
+                Nothing ->
+                    localCallee f |> Maybe.withDefault ""
 
         calledParam =
             if env.options.lend then
@@ -1838,7 +2220,7 @@ app env sp whole f args =
             Array.mapAndKeepJust
                 (\x ->
                     if x.m /= Borrow then
-                        placeOf x.a |> Maybe.map (\p -> usesOnly (seqM (occur env (inMode x.m) x.a.span p []) (handedOn env x.a)))
+                        placeOf x.a |> Maybe.map (\p -> seqW (usesOnly (occur env (inMode x.m) x.a.span p [])) (handedOn env x.a))
 
                     else
                         Nothing
@@ -1924,7 +2306,7 @@ handedLent env who a lentArgs =
                                         False
                         in
                         if Array.any takesAt lentArgs then
-                            usesOnly (Dict.singleton { a = { a = g.name, b = spanKey a.span }, b = [] } { zeroU | bad = [ badAt "callback-keeps" a.span who ] })
+                            usesOnly (Dict.singleton { a = { a = g.name, b = spanKey a.span }, b = [] } { zeroU | bad = [ badAt "callback-keeps" a.span (who ++ "; " ++ qual g) ] })
 
                         else
                             nothing
@@ -1956,18 +2338,18 @@ markElement sp note =
     Dict.map (\_ u -> { u | bad = Array.pushFirst (badAt "element" sp note) u.bad })
 
 
-handedOn : Env -> Expr -> Uses
+handedOn : Env -> Expr -> Walked
 handedOn env a =
     if env.options.borrow then
         when borrowSrc env a is
             Just ps ->
-                borrowReads env a.span ps True
+                borrowUse env a ps True
 
             Nothing ->
-                Dict.empty
+                nothing
 
     else
-        Dict.empty
+        nothing
 
 
 isAffinePlace : Env -> Local -> Bool
@@ -2156,23 +2538,26 @@ borrowSrcAll env e =
             []
 
 
-{-| The names that occur where a function value escapes: stored, answered,
+{-| Which of `names` occur where a function value escapes: stored, answered,
 captured by a lambda that escapes, or handed to a parameter that does. A call
 of a name is not an escape, nor is handing it to a parameter that does not
-escape. Every primitive is taken to keep what it is given.
+escape. Every primitive is taken to keep what it is given. Only the names
+asked about are collected, the function's parameters: collecting every local
+unioned a set as large as a chain of `let`s at each of its levels, 16,000
+deep in the scaling gate's `let` probe (`m4-own.md` §OW27).
 -}
-escWalk : Dict String (Array Bool) -> Bool -> Expr -> Set String
-escWalk esc ctx e =
+escWalk : Set String -> Dict String (Array Bool) -> Bool -> Expr -> Set String
+escWalk names esc ctx e =
     when e.node is
         EVar n ->
-            if ctx then
+            if ctx && Set.member n names then
                 Set.singleton n
 
             else
                 Set.empty
 
         EAccess { base } ->
-            escWalk esc ctx base
+            escWalk names esc ctx base
 
         EGlobal _ ->
             Set.empty
@@ -2183,30 +2568,30 @@ escWalk esc ctx e =
         ECrash crash ->
             when crash is
                 Core.Todo { message } ->
-                    escWalk esc True message
+                    escWalk names esc True message
 
                 _ ->
                     Set.empty
 
         ETyLam { body } ->
-            escWalk esc ctx body
+            escWalk names esc ctx body
 
         ETyApp { fn } ->
-            escWalk esc ctx fn
+            escWalk names esc ctx fn
 
         EWitLam { body } ->
-            escWalk esc ctx body
+            escWalk names esc ctx body
 
         EWitApp { fn, args } ->
-            unionsOf (Array.pushFirst (escWalk esc ctx fn) (Array.map (escWalk esc True) args))
+            unionsOf (Array.pushFirst (escWalk names esc ctx fn) (Array.map (escWalk names esc True) args))
 
         ELam { binders, body } ->
             Set.diff
                 (if ctx then
-                    mentions body
+                    mentions names body
 
                  else
-                    escWalk esc True body
+                    escWalk names esc True body
                 )
                 (Set.fromArray (Array.map .name binders))
 
@@ -2226,109 +2611,113 @@ escWalk esc ctx e =
                             Set.empty
 
                         _ ->
-                            escWalk esc False fn
+                            escWalk names esc False fn
             in
-            unionsOf (Array.pushFirst headUse (Array.indexedMap (\i a -> escWalk esc (Array.get i flags |> Maybe.withDefault True) a) args))
+            unionsOf (Array.pushFirst headUse (Array.indexedMap (\i a -> escWalk names esc (Array.get i flags |> Maybe.withDefault True) a) args))
 
         ELet { binds, body } ->
-            unionsOf (Array.pushFirst (escWalk esc ctx body) (Array.map (\b -> escWalk esc True b.value) binds))
+            unionsOf (Array.pushFirst (escWalk names esc ctx body) (Array.map (\b -> escWalk names esc True b.value) binds))
 
         ELetRec { binds, body } ->
-            unionsOf (Array.pushFirst (escWalk esc ctx body) (Array.map (\b -> escWalk esc True b.value) binds))
+            unionsOf (Array.pushFirst (escWalk names esc ctx body) (Array.map (\b -> escWalk names esc True b.value) binds))
 
         EJoin { binds, body } ->
-            unionsOf (Array.pushFirst (escWalk esc ctx body) (Array.map (\b -> escWalk esc ctx b.value) binds))
+            unionsOf (Array.pushFirst (escWalk names esc ctx body) (Array.map (\b -> escWalk names esc ctx b.value) binds))
 
         EJump { args } ->
-            unionsOf (Array.map (escWalk esc True) args)
+            unionsOf (Array.map (escWalk names esc True) args)
 
         ECase { scrutinee, alts, fallback } ->
             unionsOf
-                (Array.pushFirst (escWalk esc False scrutinee) (Array.map (\a -> escWalk esc ctx a.body) alts)
-                    ++ (maybeToArray fallback |> Array.map (escWalk esc ctx))
+                (Array.pushFirst (escWalk names esc False scrutinee) (Array.map (\a -> escWalk names esc ctx a.body) alts)
+                    ++ (maybeToArray fallback |> Array.map (escWalk names esc ctx))
                 )
 
         ECtor { args } ->
-            unionsOf (Array.map (escWalk esc True) args)
+            unionsOf (Array.map (escWalk names esc True) args)
 
         ERecord { fields } ->
-            unionsOf (Array.map (\f -> escWalk esc True f.value) fields)
+            unionsOf (Array.map (\f -> escWalk names esc True f.value) fields)
 
         EUpdate { base, fields } ->
-            unionsOf (Array.pushFirst (escWalk esc True base) (Array.map (\f -> escWalk esc True f.value) fields))
+            unionsOf (Array.pushFirst (escWalk names esc True base) (Array.map (\f -> escWalk names esc True f.value) fields))
 
         EArray { items } ->
-            unionsOf (Array.map (escWalk esc True) items)
+            unionsOf (Array.map (escWalk names esc True) items)
 
         EPrim { args } ->
-            unionsOf (Array.map (escWalk esc True) args)
+            unionsOf (Array.map (escWalk names esc True) args)
 
 
-{-| Every name an expression mentions, called or not. -}
-mentions : Expr -> Set String
-mentions e =
+{-| Which of `names` an expression mentions, called or not. -}
+mentions : Set String -> Expr -> Set String
+mentions names e =
     when e.node is
         EVar n ->
-            Set.singleton n
+            if Set.member n names then
+                Set.singleton n
+
+            else
+                Set.empty
 
         EAccess { base } ->
-            mentions base
+            mentions names base
 
         ECrash crash ->
             when crash is
                 Core.Todo { message } ->
-                    mentions message
+                    mentions names message
 
                 _ ->
                     Set.empty
 
         ETyLam { body } ->
-            mentions body
+            mentions names body
 
         ETyApp { fn } ->
-            mentions fn
+            mentions names fn
 
         EWitLam { body } ->
-            mentions body
+            mentions names body
 
         EWitApp { fn, args } ->
-            unionsOf (Array.pushFirst (mentions fn) (Array.map mentions args))
+            unionsOf (Array.pushFirst (mentions names fn) (Array.map (mentions names) args))
 
         ELam { body } ->
-            mentions body
+            mentions names body
 
         EApp { fn, args } ->
-            unionsOf (Array.pushFirst (mentions fn) (Array.map mentions args))
+            unionsOf (Array.pushFirst (mentions names fn) (Array.map (mentions names) args))
 
         ELet { binds, body } ->
-            unionsOf (Array.pushFirst (mentions body) (Array.map (\b -> mentions b.value) binds))
+            unionsOf (Array.pushFirst (mentions names body) (Array.map (\b -> mentions names b.value) binds))
 
         ELetRec { binds, body } ->
-            unionsOf (Array.pushFirst (mentions body) (Array.map (\b -> mentions b.value) binds))
+            unionsOf (Array.pushFirst (mentions names body) (Array.map (\b -> mentions names b.value) binds))
 
         EJoin { binds, body } ->
-            unionsOf (Array.pushFirst (mentions body) (Array.map (\b -> mentions b.value) binds))
+            unionsOf (Array.pushFirst (mentions names body) (Array.map (\b -> mentions names b.value) binds))
 
         EJump { args } ->
-            unionsOf (Array.map mentions args)
+            unionsOf (Array.map (mentions names) args)
 
         ECase { scrutinee, alts, fallback } ->
-            unionsOf (Array.pushFirst (mentions scrutinee) (Array.map (\a -> mentions a.body) alts) ++ (maybeToArray fallback |> Array.map mentions))
+            unionsOf (Array.pushFirst (mentions names scrutinee) (Array.map (\a -> mentions names a.body) alts) ++ (maybeToArray fallback |> Array.map (mentions names)))
 
         ECtor { args } ->
-            unionsOf (Array.map mentions args)
+            unionsOf (Array.map (mentions names) args)
 
         ERecord { fields } ->
-            unionsOf (Array.map (\f -> mentions f.value) fields)
+            unionsOf (Array.map (\f -> mentions names f.value) fields)
 
         EUpdate { base, fields } ->
-            unionsOf (Array.pushFirst (mentions base) (Array.map (\f -> mentions f.value) fields))
+            unionsOf (Array.pushFirst (mentions names base) (Array.map (\f -> mentions names f.value) fields))
 
         EArray { items } ->
-            unionsOf (Array.map mentions items)
+            unionsOf (Array.map (mentions names) items)
 
         EPrim { args } ->
-            unionsOf (Array.map mentions args)
+            unionsOf (Array.map (mentions names) args)
 
         _ ->
             Set.empty
@@ -2412,8 +2801,19 @@ isPrimWrite n =
     Array.member n [ "tr_push", "tr_set", "tr_fill", "tr_set_array", "tr_copy_within", "tr_generate", "bt_set_u8", "bt_set_bytes" ]
 
 
+{-| The primitives that run the callback they are handed, their first
+argument, at most once (D952, D960): a task's next step, its error handler and
+its map. The task they answer holds the callback, so it is tracked as the
+callback's captures are (`holdsTaken`), and running it twice is using it
+twice.
+-}
+oncePrims : Array String
+oncePrims =
+    [ "task_and_then", "task_on_error", "task_map" ]
+
+
 {-| A primitive: each argument in its mode; a function handed to a primitive
-may be called many times.
+may be called many times, but for `oncePrims`'.
 -}
 prim : Env -> Core.Span -> Expr -> UInt32 -> Array Expr -> Walked
 prim env sp whole op args =
@@ -2439,7 +2839,11 @@ prim env sp whole op args =
                         in
                         { m =
                             if isFun a then
-                                Many "a primitive"
+                                if env.options.once && i == 0 && Array.member n oncePrims then
+                                    Consume
+
+                                else
+                                    Many "a primitive"
 
                             else
                                 m
@@ -2459,7 +2863,7 @@ prim env sp whole op args =
             Array.mapAndKeepJust
                 (\x ->
                     if x.m /= Borrow then
-                        placeOf x.a |> Maybe.map (\p -> usesOnly (seqM (occur env x.m x.a.span p []) (handedOn env x.a)))
+                        placeOf x.a |> Maybe.map (\p -> seqW (usesOnly (occur env x.m x.a.span p [])) (handedOn env x.a))
 
                     else
                         Nothing
@@ -2593,10 +2997,27 @@ definition env v =
                 bsp =
                     lam.body.span
 
-                strays =
+                localBorrows =
                     src
                         |> Array.keepIf (\p -> index p.name == Nothing)
-                        |> Array.map (\p -> { root = { a = p.name, b = spanKey bsp }, path = p.path, bad = badAt "borrow-escapes" bsp "answers a borrow of a local" })
+
+                answeredVars =
+                    env.options.varEscape && not (isAffine env.known lam.body.type_)
+
+                strays =
+                    if answeredVars then
+                        []
+
+                    else
+                        localBorrows
+                            |> Array.map (\p -> { root = { a = p.name, b = spanKey bsp }, path = p.path, bad = badAt "borrow-escapes" bsp "answers a borrow of a local", what = "" })
+
+                strayDups =
+                    if answeredVars && not (Array.isEmpty localBorrows) then
+                        dataVars lam.body.type_
+
+                    else
+                        []
 
                 summary =
                     Array.map
@@ -2628,7 +3049,7 @@ definition env v =
                 walked.out
                     |> andOut closed.out
                     |> (\o -> andOut o { noOut | violations = loose closed.uses })
-                    |> (\o -> andOut o { noOut | violations = strays })
+                    |> (\o -> andOut o { noOut | violations = strays, dups = strayDups })
             }
 
 
@@ -2637,7 +3058,7 @@ top-level value used, or a generic call. -}
 loose : Uses -> Array Violation
 loose uses =
     Dict.foldl
-        (\k u acc -> acc ++ Array.map (\bad -> { root = k.a, path = k.b, bad = bad }) (plainify k.b u.bad))
+        (\k u acc -> acc ++ Array.map (\bad -> { root = k.a, path = k.b, bad = bad, what = "" }) (plainify k.b u.bad))
         []
         uses
 
@@ -2746,6 +3167,7 @@ checkModule options facts0 m =
             , callbacks = Dict.empty
             , lent = Set.empty
             , borrowAt = Set.empty
+            , locals = Dict.empty
             }
 
         step st =
@@ -2869,7 +3291,7 @@ escapeSummaries imported m =
                 (\f acc ->
                     let
                         used =
-                            escWalk esc True f.lam.body
+                            escWalk (Set.fromArray (Array.map .name f.lam.binders)) esc True f.lam.body
                     in
                     Dict.set f.key (Array.map (\p -> Set.member p.name used) f.lam.binders) acc
                 )
@@ -2911,6 +3333,12 @@ definitionLines options m env fixed escapes b =
                             ++ String.join " " (Array.map (whereIn m) v.bad.at)
                             ++ "\t"
                             ++ v.bad.note
+                            ++ (if options.spans then
+                                    "\t" ++ String.join " " (Array.map (spanIn m) v.bad.at) ++ "\t" ++ v.what
+
+                                else
+                                    ""
+                               )
                     )
 
         wLines =
@@ -3151,6 +3579,12 @@ dedupe =
         []
 
 
+{-| A span in full, its module and both ends: `Module:row:col:row:col`. -}
+spanIn : Core.Module -> Core.Span -> String
+spanIn m sp =
+    whereIn m sp ++ ":" ++ String.fromInt (UInt32.toInt sp.endRow) ++ ":" ++ String.fromInt (UInt32.toInt sp.endCol)
+
+
 whereIn : Core.Module -> Core.Span -> String
 whereIn m sp =
     let
@@ -3280,7 +3714,7 @@ withFragment f facts =
 {-| The modules whose definitions a module names, itself left out. -}
 moduleHomes : Core.Module -> Array String
 moduleHomes m =
-    Array.foldl (\b s -> Set.union (homes b.value) s) Set.empty m.defs
+    Array.foldl (\b s -> homesInto b.value s) Set.empty m.defs
         |> Set.remove (moduleKey m.name)
         |> Set.toArray
 
@@ -3524,71 +3958,83 @@ unescape t =
 {-| The modules whose top-level definitions an expression names. -}
 homes : Expr -> Set String
 homes e =
+    homesInto e Set.empty
+
+
+{-| `homes`, added to a set as the walk goes: a union of the sets of each
+subexpression, as it was, was quadratic in a sum of N globals and cubic over
+the scaling gate's mesh of N modules (`m4-own.md` §OW27). -}
+homesInto : Expr -> Set String -> Set String
+homesInto e acc =
+    let
+        all es a =
+            Array.foldl homesInto a es
+    in
     when e.node is
         EGlobal g ->
-            Set.singleton (moduleKey g.home)
+            Set.set (moduleKey g.home) acc
 
         EVar _ ->
-            Set.empty
+            acc
 
         ELit _ ->
-            Set.empty
+            acc
 
         EAccess { base } ->
-            homes base
+            homesInto base acc
 
         ECrash crash ->
             when crash is
                 Core.Todo { message } ->
-                    homes message
+                    homesInto message acc
 
                 _ ->
-                    Set.empty
+                    acc
 
         ETyLam { body } ->
-            homes body
+            homesInto body acc
 
         ETyApp { fn } ->
-            homes fn
+            homesInto fn acc
 
         EWitLam { body } ->
-            homes body
+            homesInto body acc
 
         EWitApp { fn, args } ->
-            unionsOf (Array.pushFirst (homes fn) (Array.map homes args))
+            all args (homesInto fn acc)
 
         ELam { body } ->
-            homes body
+            homesInto body acc
 
         EApp { fn, args } ->
-            unionsOf (Array.pushFirst (homes fn) (Array.map homes args))
+            all args (homesInto fn acc)
 
         ELet { binds, body } ->
-            unionsOf (Array.pushFirst (homes body) (Array.map (\b -> homes b.value) binds))
+            all (Array.map .value binds) (homesInto body acc)
 
         ELetRec { binds, body } ->
-            unionsOf (Array.pushFirst (homes body) (Array.map (\b -> homes b.value) binds))
+            all (Array.map .value binds) (homesInto body acc)
 
         EJoin { binds, body } ->
-            unionsOf (Array.pushFirst (homes body) (Array.map (\b -> homes b.value) binds))
+            all (Array.map .value binds) (homesInto body acc)
 
         EJump { args } ->
-            unionsOf (Array.map homes args)
+            all args acc
 
         ECase { scrutinee, alts, fallback } ->
-            unionsOf (Array.pushFirst (homes scrutinee) (Array.map (\a -> homes a.body) alts) ++ (maybeToArray fallback |> Array.map homes))
+            all (Array.map .body alts ++ maybeToArray fallback) (homesInto scrutinee acc)
 
         ECtor { args } ->
-            unionsOf (Array.map homes args)
+            all args acc
 
         ERecord { fields } ->
-            unionsOf (Array.map (\f -> homes f.value) fields)
+            all (Array.map .value fields) acc
 
         EUpdate { base, fields } ->
-            unionsOf (Array.pushFirst (homes base) (Array.map (\f -> homes f.value) fields))
+            all (Array.map .value fields) (homesInto base acc)
 
         EArray { items } ->
-            unionsOf (Array.map homes items)
+            all items acc
 
         EPrim { args } ->
-            unionsOf (Array.map homes args)
+            all args acc

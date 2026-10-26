@@ -104,7 +104,10 @@ generator to `corpus/proto/`, and `./harness/resolve.py` holds the resolver and
 holds the refinement checker's report of every goal, and the errors it
 refuses with, to `corpus/refine/`,
 `./harness/oracle.py` puts every question the checker asks its solver to Z3 and
-demands the same answer (`m4-refine.md` §RF25, D803), and
+demands the same answer (`m4-refine.md` §RF25, D803), `./harness/own.py` holds
+the ownership checker's errors and facts to `corpus/own/`, each case built cold
+and warm and the warm report held to the cold one byte for byte (`m4-own.md`
+§OW27), and
 `./harness/suites.py` builds the ported packages' own test suites, `core`'s among
 them, and holds each to its count and to the bindings the specializer gives
 up on in it (D356), and six of them to the same count on the BEAM (D459) and natively (D759), `./harness/beam.py` compiles the BEAM runtime and holds
@@ -123,7 +126,7 @@ against a recorded list of the flags it must raise (`m3-scaling.md` §SG10, D726
 §CL11), and `./harness/fmt-fuzz.py` runs the formatter's fuzzers
 over Geng's syntax with the `gren-format` CLI built by the fork (§F18). `./harness/gates.py`
 runs all of them at once, each into
-`.harness-work/gates/<gate>.log`, all sixteen (the fifteen a non-syntax change
+`.harness-work/gates/<gate>.log`, all seventeen (the sixteen a non-syntax change
 needs, and `fmt-fuzz`, 35 minutes on top), `suites` alone first because
 some suites measure wall-clock time and the others together after it, instead
 of run one after another

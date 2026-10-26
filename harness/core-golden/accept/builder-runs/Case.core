@@ -134,21 +134,27 @@ pushed =
           n
           1i32
 
-strings : Array.Transient.Transient String.String
+strings : ({  } -> Array.Transient.Transient String.String)
 strings =
-  app
-    Array.foldl
-    Array.Builder.pushLast
-    app
-      Array.Builder.empty
-      6i32
-    array
-      "a"
-      "b"
-      "c"
-      "d"
-      "e"
-      "f"
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
+        app
+          Array.foldl
+          Array.Builder.pushLast
+          app
+            Array.Builder.empty
+            6i32
+          array
+            "a"
+            "b"
+            "c"
+            "d"
+            "e"
+            "f"
+
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -185,7 +191,9 @@ results =
                 array
                   7i32
                   8i32
-                b
+                app
+                  Array.Builder.copy
+                  b
               b
           app
             Case.pushed
@@ -205,7 +213,9 @@ results =
                   7i32
                   8i32
                   9i32
-                b
+                app
+                  Array.Builder.copy
+                  b
               b
           app
             Case.pushed
@@ -225,7 +235,9 @@ results =
                   7i32
                   8i32
                   9i32
-                b
+                app
+                  Array.Builder.copy
+                  b
               b
           app
             Case.pushed
@@ -244,7 +256,9 @@ results =
                 array
                   7i32
                   8i32
-                b
+                app
+                  Array.Builder.copy
+                  b
               b
           app
             Case.pushed
@@ -263,7 +277,9 @@ results =
                 array
                   7i32
                   8i32
-                b
+                app
+                  Array.Builder.copy
+                  b
               b
           app
             Case.pushed
@@ -280,7 +296,9 @@ results =
                 Array.Builder.setMany
                 1i32
                 array
-                b
+                app
+                  Array.Builder.copy
+                  b
               b
           app
             Case.pushed
@@ -353,7 +371,9 @@ results =
                 1i32
                 4i32
                 0i32
-                b
+                app
+                  Array.Builder.copy
+                  b
               b
           app
             Case.pushed
@@ -375,7 +395,9 @@ results =
                     -3i32
                     -1i32
                     0i32
-                    b
+                    app
+                      Array.Builder.copy
+                      b
               app
                 String.$i$Appendable$String$append
                 " "
@@ -390,7 +412,9 @@ results =
                         -50i32
                         50i32
                         0i32
-                        b
+                        app
+                          Array.Builder.copy
+                          b
                   app
                     String.$i$Appendable$String$append
                     " "
@@ -419,7 +443,9 @@ results =
                     3i32
                     3i32
                     0i32
-                    b
+                    app
+                      Array.Builder.copy
+                      b
               app
                 String.$i$Appendable$String$append
                 " "
@@ -449,7 +475,9 @@ results =
                 2i32
                 3i32
                 0i32
-                b
+                app
+                  Array.Builder.copy
+                  b
               b
           app
             Case.pushed
@@ -467,7 +495,9 @@ results =
                 1i32
                 0i32
                 4i32
-                b
+                app
+                  Array.Builder.copy
+                  b
               b
           app
             Case.pushed
@@ -485,7 +515,9 @@ results =
                 0i32
                 2i32
                 6i32
-                b
+                app
+                  Array.Builder.copy
+                  b
               b
           app
             Case.pushed
@@ -503,7 +535,9 @@ results =
                 4i32
                 0i32
                 6i32
-                b
+                app
+                  Array.Builder.copy
+                  b
               b
           app
             Case.pushed
@@ -521,7 +555,9 @@ results =
                 -2i32
                 -4i32
                 -3i32
-                b
+                app
+                  Array.Builder.copy
+                  b
               b
           app
             Case.pushed
@@ -543,7 +579,9 @@ results =
                     2i32
                     2i32
                     5i32
-                    b
+                    app
+                      Array.Builder.copy
+                      b
               app
                 String.$i$Appendable$String$append
                 " "
@@ -587,7 +625,9 @@ results =
                         1i32
                         5i32
                         0i32
-                        b
+                        app
+                          Array.Builder.copy
+                          b
                   app
                     String.$i$Appendable$String$append
                     " "
@@ -603,40 +643,46 @@ results =
       .value =
         app
           \b0 ->
-            app
-              \b1 ->
+            let
+              b1 =
                 app
-                  \b2 ->
-                    app
-                      String.$i$Appendable$String$append
-                      app
-                        Case.gets
-                        b0
-                      app
-                        String.$i$Appendable$String$append
-                        " "
-                        app
-                          String.$i$Appendable$String$append
-                          app
-                            Case.gets
-                            b1
-                          app
-                            String.$i$Appendable$String$append
-                            " "
-                            app
-                              Case.gets
-                              b2
+                  Array.Builder.set
+                  2i32
+                  9i32
+                  app
+                    Array.Builder.copy
+                    b0
+            in
+              let
+                b2 =
                   app
                     Array.Builder.fill
                     0i32
                     6i32
                     7i32
-                    b1
-              app
-                Array.Builder.set
-                2i32
-                9i32
-                b0
+                    app
+                      Array.Builder.copy
+                      b1
+              in
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Case.gets
+                    b0
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        Case.gets
+                        b1
+                      app
+                        String.$i$Appendable$String$append
+                        " "
+                        app
+                          Case.gets
+                          b2
           app
             Case.pushed
             6i32
@@ -656,7 +702,9 @@ results =
                     Case.fills
                     0i32
                     40i32
-                    b
+                    app
+                      Array.Builder.copy
+                      b
               app
                 String.$i$Appendable$String$append
                 " "
@@ -680,33 +728,36 @@ results =
       .value =
         app
           \b ->
-            app
-              \n ->
+            let
+              n =
+                app
+                  Array.Builder.fill
+                  0i32
+                  3i32
+                  1i32
+                  app
+                    Array.Builder.copy
+                    b
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  Case.ints
+                  app
+                    Array.Builder.toArray
+                    app
+                      Array.Builder.set
+                      0i32
+                      5i32
+                      b
                 app
                   String.$i$Appendable$String$append
+                  " "
                   app
                     Case.ints
                     app
                       Array.Builder.toArray
-                      app
-                        Array.Builder.set
-                        0i32
-                        5i32
-                        b
-                  app
-                    String.$i$Appendable$String$append
-                    " "
-                    app
-                      Case.ints
-                      app
-                        Array.Builder.toArray
-                        n
-              app
-                Array.Builder.fill
-                0i32
-                3i32
-                1i32
-                b
+                      n
           app
             Case.pushed
             4i32
@@ -716,32 +767,35 @@ results =
       .value =
         app
           \b ->
-            app
-              \n ->
+            let
+              n =
+                app
+                  Array.Builder.copyWithin
+                  0i32
+                  1i32
+                  4i32
+                  app
+                    Array.Builder.copy
+                    b
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  Case.ints
+                  app
+                    Array.Builder.toArray
+                    app
+                      Array.Builder.pushLast
+                      5i32
+                      b
                 app
                   String.$i$Appendable$String$append
+                  " "
                   app
                     Case.ints
                     app
                       Array.Builder.toArray
-                      app
-                        Array.Builder.pushLast
-                        5i32
-                        b
-                  app
-                    String.$i$Appendable$String$append
-                    " "
-                    app
-                      Case.ints
-                      app
-                        Array.Builder.toArray
-                        n
-              app
-                Array.Builder.copyWithin
-                0i32
-                1i32
-                4i32
-                b
+                      n
           app
             Case.pushed
             4i32
@@ -768,7 +822,9 @@ results =
                         1i32
                         4i32
                         "x"
-                        b
+                        app
+                          Array.Builder.copy
+                          b
                 " "
                 app
                   String.join
@@ -783,7 +839,9 @@ results =
                         0i32
                         3i32
                         6i32
-                        b
+                        app
+                          Array.Builder.copy
+                          b
                 " "
                 app
                   String.join
@@ -800,7 +858,9 @@ results =
                           "y"
                           "z"
                           "w"
-                        b
+                        app
+                          Array.Builder.copy
+                          b
                 " "
                 app
                   String.join
@@ -811,7 +871,9 @@ results =
                     app
                       Array.Builder.toArray
                       b
-          Case.strings
+          app
+            Case.strings
+            record
     record
       .name =
         "floats, filled and read through the older"
@@ -833,7 +895,9 @@ results =
                       0i32
                       2i32
                       1.5f64
-                      b
+                      app
+                        Array.Builder.copy
+                        b
               app
                 String.$i$Appendable$String$append
                 " "
@@ -871,85 +935,13 @@ results =
                   Array.range
                   10i32
                   30i32
-                b
+                app
+                  Array.Builder.copy
+                  b
               b
           app
             Case.pushed
             3i32
-    record
-      .name =
-        "a builder of row builders, a row filled through the outer's older value"
-      .value =
-        app
-          \screen ->
-            app
-              \newer ->
-                app
-                  String.$i$Appendable$String$append
-                  app
-                    String.join
-                    " "
-                    app
-                      Array.map
-                      \r ->
-                        app
-                          Case.ints
-                          app
-                            Array.Builder.toArray
-                            r
-                      app
-                        Array.Builder.toArray
-                        screen
-                  app
-                    String.$i$Appendable$String$append
-                    " | "
-                    app
-                      String.join
-                      " "
-                      app
-                        Array.map
-                        \r ->
-                          app
-                            Case.ints
-                            app
-                              Array.Builder.toArray
-                              r
-                        app
-                          Array.Builder.toArray
-                          newer
-              app
-                Array.Builder.copyWithin
-                0i32
-                1i32
-                3i32
-                app
-                  Array.Builder.set
-                  2i32
-                  app
-                    Array.Builder.fill
-                    0i32
-                    2i32
-                    9i32
-                    app
-                      Case.pushed
-                      2i32
-                  screen
-          app
-            Array.foldl
-            Array.Builder.pushLast
-            app
-              Array.Builder.empty
-              3i32
-            array
-              app
-                Case.pushed
-                2i32
-              app
-                Case.pushed
-                2i32
-              app
-                Case.pushed
-                2i32
     record
       .name =
         "append, the older read after"
@@ -963,7 +955,9 @@ results =
                 array
                   7i32
                   8i32
-                b
+                app
+                  Array.Builder.copy
+                  b
               b
           app
             Case.pushed

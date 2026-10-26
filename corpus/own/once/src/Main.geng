@@ -1,0 +1,45 @@
+module Main exposing (main)
+
+{-| A task's next step runs at most once, so it may take a builder it
+captures (D952, D960). The task holds the step, so running the task twice is
+using the builder twice; and a record of functions holding a builder is used
+once too.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+{-| Accepted: the step takes the builder, once. -}
+afterward : (moved b : Builder Int) -> Task Never Int
+afterward b =
+    Task.succeed 1
+        |> Task.andThen (\n -> Task.succeed (Builder.length (Builder.pushLast n b)))
+
+
+{-| Refused: the task that holds the step is run twice. -}
+runTwice : (moved b : Builder Int) -> Task Never Int
+runTwice b =
+    let
+        step =
+            Task.succeed 1
+                |> Task.andThen (\n -> Task.succeed (Builder.length (Builder.pushLast n b)))
+    in
+    Task.map2 (+) step step
+
+
+{-| Refused: a record holding a function that holds the builder, called twice. -}
+calledTwice : (moved b : Builder Int) -> Int
+calledTwice b =
+    let
+        r =
+            { run = \x -> Builder.pushLast x b }
+    in
+    Builder.length (r.run 1) + Builder.length (r.run 2)
+
+
+main : Task Never {}
+main =
+    Task.map3 (\x y z -> x + y + z) (afterward (Builder.empty 0)) (runTwice (Builder.empty 0)) (Task.succeed (calledTwice (Builder.empty 0)))
+        |> Task.andThen (\n -> Console.write (String.fromInt n))

@@ -1,0 +1,37 @@
+module Main exposing (main)
+
+{-| A builder used twice on one path: two builders written from one, a
+default computed whichever is used, and two functions capturing one builder.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+twoFromOne : Builder Int -> { a : Array Int, c : Array Int }
+twoFromOne b =
+    { a = Builder.toArray (Builder.pushLast 1 b), c = Builder.toArray (Builder.pushLast 2 b) }
+
+
+viaWithDefault : Maybe Int -> Builder Int -> Builder Int
+viaWithDefault m acc =
+    m
+        |> Maybe.map (\x -> Builder.pushLast x acc)
+        |> Maybe.withDefault (Builder.pushLast 0 acc)
+
+
+twoClosures : Builder Int -> Array (Int -> Builder Int)
+twoClosures acc =
+    [ \x -> Builder.pushLast x acc, \_ -> Builder.pushLast 0 acc ]
+
+
+main : Task Never {}
+main =
+    Console.write
+        (String.fromInt
+            (Array.length (twoFromOne (Builder.empty 0)).a
+                + Builder.length (viaWithDefault Nothing (Builder.empty 0))
+                + Array.length (twoClosures (Builder.empty 0))
+            )
+        )

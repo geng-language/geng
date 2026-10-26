@@ -52,32 +52,34 @@ cell =
         "Nothing"
 
 
-fifty : Array.Transient.Transient Basics.Int
+fifty : ({  } -> Array.Transient.Transient Basics.Int)
 fifty =
-  let
-    $n0 =
-      app
-        Array.range
-        0i32
-        49i32
-  in
-    prim tr_from_array
-      $n0
+  \$0 ->
+    let
+      $n0 =
+        app
+          Array.range
+          0i32
+          49i32
+    in
+      prim tr_from_array
+        $n0
 
-floats : Array.Transient.Transient Basics.Float
+floats : ({  } -> Array.Transient.Transient Basics.Float)
 floats =
-  let
-    $n1 =
-      prim tr_new
-        2i32
-    $n2 =
+  \$0 ->
+    let
+      $n1 =
+        prim tr_new
+          2i32
+      $n2 =
+        prim tr_push
+          $n1
+          0.5f64
+    in
       prim tr_push
-        $n1
-        0.5f64
-  in
-    prim tr_push
-      $n2
-      0.25f64
+        $n2
+        0.25f64
 
 ints : (Array.Array Basics.Int -> String.String)
 ints =
@@ -145,24 +147,25 @@ after =
         "older "
         $n3
 
-pushed : Array.Transient.Transient Basics.Int
+pushed : ({  } -> Array.Transient.Transient Basics.Int)
 pushed =
-  let
-    $n1 =
-      prim tr_new
-        4i32
-    $n2 =
+  \$0 ->
+    let
+      $n1 =
+        prim tr_new
+          4i32
+      $n2 =
+        prim tr_push
+          $n1
+          1i32
+      $n3 =
+        prim tr_push
+          $n2
+          2i32
+    in
       prim tr_push
-        $n1
-        1i32
-    $n3 =
-      prim tr_push
-        $n2
-        2i32
-  in
-    prim tr_push
-      $n3
-      3i32
+        $n3
+        3i32
 
 setMany : (Basics.Int, Basics.Int, Array.Transient.Transient Basics.Int -> Array.Transient.Transient Basics.Int)
 setMany =
@@ -247,25 +250,6 @@ setMany =
         n
         b
 
-strings : Array.Transient.Transient String.String
-strings =
-  let
-    $n1 =
-      prim tr_new
-        3i32
-    $n2 =
-      prim tr_push
-        $n1
-        "a"
-    $n3 =
-      prim tr_push
-        $n2
-        "b"
-  in
-    prim tr_push
-      $n3
-      "c"
-
 results : Array.Array { name : String.String, value : String.String }
 results =
   array
@@ -274,75 +258,131 @@ results =
         "set, then the builder it was set on read"
       .value =
         let
-          $n0 =
-            app
-              Array.Builder.set
-              0i32
-              9i32
-              Case.pushed
+          $n6 =
+            record
+          $n10 =
+            let
+              $n7 =
+                prim tr_new
+                  4i32
+              $n8 =
+                prim tr_push
+                  $n7
+                  1i32
+              $n9 =
+                prim tr_push
+                  $n8
+                  2i32
+            in
+              prim tr_push
+                $n9
+                3i32
         in
           let
-            $n1 =
-              Case.pushed
+            $n12 =
+              app
+                Array.Builder.set
+                0i32
+                9i32
+                let
+                  $n11 =
+                    prim tr_length
+                      $n10
+                in
+                  app
+                    Array.Builder.copyRange
+                    $n10
+                    0i32
+                    $n11
+                    prim tr_new
+                      $n11
           in
             let
-              $n2 =
+              $n13 =
                 app
                   Case.ints
                   prim tr_to_array
-                    $n1
-              $n3 =
+                    $n10
+              $n14 =
                 app
                   Case.ints
                   prim tr_to_array
-                    $n0
-              $n4 =
+                    $n12
+              $n15 =
                 prim str_append
                   ", newer "
-                  $n3
-              $n5 =
+                  $n14
+              $n16 =
                 prim str_append
-                  $n2
-                  $n4
+                  $n13
+                  $n15
             in
               prim str_append
                 "older "
-                $n5
+                $n16
     record
       .name =
         "set, then the builder it was set on read by get"
       .value =
         let
-          $n15 =
-            app
-              Array.Builder.set
-              0i32
-              9i32
-              Case.pushed
+          $n37 =
+            record
+          $n41 =
+            let
+              $n38 =
+                prim tr_new
+                  4i32
+              $n39 =
+                prim tr_push
+                  $n38
+                  1i32
+              $n40 =
+                prim tr_push
+                  $n39
+                  2i32
+            in
+              prim tr_push
+                $n40
+                3i32
         in
           let
-            $n16 =
-              Case.pushed
+            $n43 =
+              app
+                Array.Builder.set
+                0i32
+                9i32
+                let
+                  $n42 =
+                    prim tr_length
+                      $n41
+                in
+                  app
+                    Array.Builder.copyRange
+                    $n41
+                    0i32
+                    $n42
+                    prim tr_new
+                      $n42
           in
             let
-              $n17 =
+              $n44 =
                 app
                   Array.Builder.get
                   0i32
-                  $n16
-              $n20 =
+                  $n41
+              $n47 =
                 case
-                  $n17
+                  $n44
                 of
                   (Maybe.Just#0 _) ->
                     case
-                      $n17
+                      $n44
                     of
-                      (Maybe.Just#0 $n18) ->
+                      (Maybe.Just#0 $n45) ->
                         let
                           $m0 =
                             prim i32_lt
-                              $n18
+                              $n45
                               0i32
                         in
                           case
@@ -350,19 +390,19 @@ results =
                           of
                             Basics.True#0 ->
                               let
-                                $n19 =
+                                $n46 =
                                   app
                                     String.intDigits
-                                    $n18
+                                    $n45
                               in
                                 prim str_append
                                   "-"
-                                  $n19
+                                  $n46
                             Basics.False#1 ->
                               app
                                 String.intDigits
                                 prim i32_neg
-                                  $n18
+                                  $n45
 
 
                   Maybe.Nothing#1 ->
@@ -370,24 +410,24 @@ results =
 
             in
               let
-                $n21 =
+                $n48 =
                   app
                     Array.Builder.get
                     0i32
-                    $n15
-                $n24 =
+                    $n43
+                $n51 =
                   case
-                    $n21
+                    $n48
                   of
                     (Maybe.Just#0 _) ->
                       case
-                        $n21
+                        $n48
                       of
-                        (Maybe.Just#0 $n22) ->
+                        (Maybe.Just#0 $n49) ->
                           let
                             $m1 =
                               prim i32_lt
-                                $n22
+                                $n49
                                 0i32
                           in
                             case
@@ -395,296 +435,286 @@ results =
                             of
                               Basics.True#0 ->
                                 let
-                                  $n23 =
+                                  $n50 =
                                     app
                                       String.intDigits
-                                      $n22
+                                      $n49
                                 in
                                   prim str_append
                                     "-"
-                                    $n23
+                                    $n50
                               Basics.False#1 ->
                                 app
                                   String.intDigits
                                   prim i32_neg
-                                    $n22
+                                    $n49
 
 
                     Maybe.Nothing#1 ->
                       "Nothing"
 
-                $n25 =
+                $n52 =
                   prim str_append
                     " "
-                    $n24
+                    $n51
               in
                 prim str_append
-                  $n20
-                  $n25
+                  $n47
+                  $n52
     record
       .name =
         "toArray, then a set on the same builder"
       .value =
         let
-          $n30 =
-            Case.pushed
-          $n31 =
-            prim tr_to_array
-              $n30
+          $n65 =
+            record
+          $n69 =
+            let
+              $n66 =
+                prim tr_new
+                  4i32
+              $n67 =
+                prim tr_push
+                  $n66
+                  1i32
+              $n68 =
+                prim tr_push
+                  $n67
+                  2i32
+            in
+              prim tr_push
+                $n68
+                3i32
         in
           let
-            $n32 =
+            $n70 =
+              prim tr_length
+                $n69
+            $n71 =
               app
-                Array.Builder.set
-                1i32
-                7i32
-                Case.pushed
+                Array.Builder.copyRange
+                $n69
+                0i32
+                $n70
+                prim tr_new
+                  $n70
+            $n72 =
+              prim tr_to_array
+                $n71
           in
             let
-              $n33 =
+              $n73 =
                 app
-                  Case.ints
-                  $n31
-              $n34 =
-                app
-                  Case.ints
-                  prim tr_to_array
-                    $n32
-              $n35 =
-                prim str_append
-                  ", newer "
-                  $n34
-              $n36 =
-                prim str_append
-                  $n33
-                  $n35
+                  Array.Builder.set
+                  1i32
+                  7i32
+                  $n69
             in
-              prim str_append
-                "frozen "
-                $n36
+              let
+                $n74 =
+                  app
+                    Case.ints
+                    $n72
+                $n75 =
+                  app
+                    Case.ints
+                    prim tr_to_array
+                      $n73
+                $n76 =
+                  prim str_append
+                    ", newer "
+                    $n75
+                $n77 =
+                  prim str_append
+                    $n74
+                    $n76
+              in
+                prim str_append
+                  "frozen "
+                  $n77
     record
       .name =
         "a set, then toArray of the builder it was set on"
       .value =
         let
-          $n42 =
-            app
-              Array.Builder.set
-              1i32
-              7i32
-              Case.pushed
+          $n89 =
+            record
+          $n93 =
+            let
+              $n90 =
+                prim tr_new
+                  4i32
+              $n91 =
+                prim tr_push
+                  $n90
+                  1i32
+              $n92 =
+                prim tr_push
+                  $n91
+                  2i32
+            in
+              prim tr_push
+                $n92
+                3i32
         in
           let
-            $n41 =
-              Case.pushed
-            $n43 =
-              prim tr_to_array
-                $n41
+            $n95 =
+              app
+                Array.Builder.set
+                1i32
+                7i32
+                let
+                  $n94 =
+                    prim tr_length
+                      $n93
+                in
+                  app
+                    Array.Builder.copyRange
+                    $n93
+                    0i32
+                    $n94
+                    prim tr_new
+                      $n94
           in
             let
-              $n44 =
-                app
-                  Case.ints
-                  $n43
-              $n45 =
-                app
-                  Case.ints
-                  prim tr_to_array
-                    $n42
-              $n46 =
-                prim str_append
-                  ", newer "
-                  $n45
-              $n47 =
-                prim str_append
-                  $n44
-                  $n46
+              $n96 =
+                prim tr_to_array
+                  $n93
             in
-              prim str_append
-                "frozen "
-                $n47
+              let
+                $n97 =
+                  app
+                    Case.ints
+                    $n96
+                $n98 =
+                  app
+                    Case.ints
+                    prim tr_to_array
+                      $n95
+                $n99 =
+                  prim str_append
+                    ", newer "
+                    $n98
+                $n100 =
+                  prim str_append
+                    $n97
+                    $n99
+              in
+                prim str_append
+                  "frozen "
+                  $n100
     record
       .name =
         "a push, then a push onto the builder it was pushed on"
       .value =
         let
-          $n51 =
-            Case.pushed
-          $n53 =
-            prim tr_push
-              $n51
-              4i32
+          $n111 =
+            record
+          $n115 =
+            let
+              $n112 =
+                prim tr_new
+                  4i32
+              $n113 =
+                prim tr_push
+                  $n112
+                  1i32
+              $n114 =
+                prim tr_push
+                  $n113
+                  2i32
+            in
+              prim tr_push
+                $n114
+                3i32
         in
           let
-            $n52 =
-              Case.pushed
-            $n54 =
+            $n116 =
+              prim tr_length
+                $n115
+            $n117 =
+              app
+                Array.Builder.copyRange
+                $n115
+                0i32
+                $n116
+                prim tr_new
+                  $n116
+            $n118 =
               prim tr_push
-                $n52
-                5i32
+                $n117
+                4i32
           in
             let
-              $n55 =
-                app
-                  Case.ints
-                  prim tr_to_array
-                    $n53
+              $n119 =
+                prim tr_push
+                  $n115
+                  5i32
             in
               let
-                $n56 =
+                $n120 =
                   app
                     Case.ints
                     prim tr_to_array
-                      $n54
-                $n57 =
-                  prim str_append
-                    " "
-                    $n56
-              in
-                prim str_append
-                  $n55
-                  $n57
-    record
-      .name =
-        "a builder inside a builder, the inner one set and read through the outer's older value"
-      .value =
-        let
-          $n59 =
-            Case.pushed
-          $n60 =
-            prim tr_new
-              1i32
-          outer =
-            prim tr_push
-              $n60
-              $n59
-        in
-          let
-            $n65 =
-              let
-                $m2 =
-                  app
-                    Array.Builder.get
-                    0i32
-                    outer
-              in
-                case
-                  $m2
-                of
-                  (Maybe.Just#0 _) ->
-                    case
-                      $m2
-                    of
-                      (Maybe.Just#0 inner) ->
-                        app
-                          Array.Builder.set
-                          0i32
-                          app
-                            Array.Builder.set
-                            2i32
-                            8i32
-                            inner
-                          outer
-
-                  Maybe.Nothing#1 ->
-                    outer
-
-          in
-            let
-              $n66 =
-                app
-                  Array.Builder.get
-                  0i32
-                  outer
-            in
-              let
-                $n67 =
-                  app
-                    Array.Builder.get
-                    0i32
-                    $n65
+                      $n118
               in
                 let
-                  $m3 =
-                    record
-                      .n =
-                        $n67
-                      .o =
-                        $n66
+                  $n121 =
+                    app
+                      Case.ints
+                      prim tr_to_array
+                        $n119
+                  $n122 =
+                    prim str_append
+                      " "
+                      $n121
                 in
-                  join
-                    $j4 =
-                      "missing"
-                  in
-                    case
-                      $m3
-                    of
-                      { n = $m5, o = $m6 } ->
-                        case
-                          $m5
-                        of
-                          (Maybe.Just#0 _) ->
-                            case
-                              $m6
-                            of
-                              (Maybe.Just#0 _) ->
-                                case
-                                  $m3
-                                of
-                                  { n = (Maybe.Just#0 $n68), o = (Maybe.Just#0 $n69) } ->
-                                    let
-                                      $n70 =
-                                        app
-                                          Case.ints
-                                          prim tr_to_array
-                                            $n69
-                                      $n71 =
-                                        app
-                                          Case.ints
-                                          prim tr_to_array
-                                            $n68
-                                      $n72 =
-                                        prim str_append
-                                          ", newer "
-                                          $n71
-                                      $n73 =
-                                        prim str_append
-                                          $n70
-                                          $n72
-                                    in
-                                      prim str_append
-                                        "older "
-                                        $n73
-
-                              _ ->
-                                jump $j4
-
-                          _ ->
-                            jump $j4
-
-
+                  prim str_append
+                    $n120
+                    $n122
     record
       .name =
         "an older builder read after forty writes onto the newer, then read again"
       .value =
         let
-          $n74 =
-            Case.fifty
+          $n123 =
+            record
+          $n125 =
+            let
+              $n124 =
+                app
+                  Array.range
+                  0i32
+                  49i32
+            in
+              prim tr_from_array
+                $n124
           older =
             prim tr_push
-              $n74
+              $n125
               50i32
         in
           let
-            $n96 =
+            $n148 =
               app
                 Case.setMany
                 0i32
                 40i32
-                older
+                let
+                  $n147 =
+                    prim tr_length
+                      older
+                in
+                  app
+                    Array.Builder.copyRange
+                    older
+                    0i32
+                    $n147
+                    prim tr_new
+                      $n147
           in
             let
-              $n97 =
+              $n149 =
                 app
                   Case.ints
                   app
@@ -692,202 +722,201 @@ results =
                     0i32
                     8i32
                     prim tr_to_array
-                      $n96
+                      $n148
             in
               let
-                $n98 =
+                $n150 =
                   app
                     Array.Builder.get
                     46i32
                     older
-                $n101 =
+                $n153 =
                   case
-                    $n98
+                    $n150
                   of
                     (Maybe.Just#0 _) ->
                       case
-                        $n98
+                        $n150
                       of
-                        (Maybe.Just#0 $n99) ->
+                        (Maybe.Just#0 $n151) ->
                           let
-                            $m7 =
+                            $m2 =
                               prim i32_lt
-                                $n99
+                                $n151
                                 0i32
                           in
                             case
-                              $m7
+                              $m2
                             of
                               Basics.True#0 ->
                                 let
-                                  $n100 =
+                                  $n152 =
                                     app
                                       String.intDigits
-                                      $n99
+                                      $n151
                                 in
                                   prim str_append
                                     "-"
-                                    $n100
+                                    $n152
                               Basics.False#1 ->
                                 app
                                   String.intDigits
                                   prim i32_neg
-                                    $n99
+                                    $n151
 
 
                     Maybe.Nothing#1 ->
                       "Nothing"
 
-                $n102 =
+                $n154 =
                   app
                     Array.Builder.get
                     7i32
                     older
-                $n105 =
+                $n157 =
                   case
-                    $n102
+                    $n154
                   of
                     (Maybe.Just#0 _) ->
                       case
-                        $n102
+                        $n154
                       of
-                        (Maybe.Just#0 $n103) ->
+                        (Maybe.Just#0 $n155) ->
                           let
-                            $m8 =
+                            $m3 =
                               prim i32_lt
-                                $n103
+                                $n155
                                 0i32
                           in
                             case
-                              $m8
+                              $m3
                             of
                               Basics.True#0 ->
                                 let
-                                  $n104 =
+                                  $n156 =
                                     app
                                       String.intDigits
-                                      $n103
+                                      $n155
                                 in
                                   prim str_append
                                     "-"
-                                    $n104
+                                    $n156
                               Basics.False#1 ->
                                 app
                                   String.intDigits
                                   prim i32_neg
-                                    $n103
+                                    $n155
 
 
                     Maybe.Nothing#1 ->
                       "Nothing"
 
-                $n106 =
+                $n158 =
                   app
                     Case.ints
                     app
-                      Array.slice
+                      Array.Builder.slice
                       0i32
                       8i32
-                      prim tr_to_array
-                        older
-                $n107 =
+                      older
+                $n159 =
                   app
                     Array.Builder.get
                     50i32
                     older
-                $n110 =
+                $n162 =
                   case
-                    $n107
+                    $n159
                   of
                     (Maybe.Just#0 _) ->
                       case
-                        $n107
+                        $n159
                       of
-                        (Maybe.Just#0 $n108) ->
+                        (Maybe.Just#0 $n160) ->
                           let
-                            $m9 =
+                            $m4 =
                               prim i32_lt
-                                $n108
+                                $n160
                                 0i32
                           in
                             case
-                              $m9
+                              $m4
                             of
                               Basics.True#0 ->
                                 let
-                                  $n109 =
+                                  $n161 =
                                     app
                                       String.intDigits
-                                      $n108
+                                      $n160
                                 in
                                   prim str_append
                                     "-"
-                                    $n109
+                                    $n161
                               Basics.False#1 ->
                                 app
                                   String.intDigits
                                   prim i32_neg
-                                    $n108
+                                    $n160
 
 
                     Maybe.Nothing#1 ->
                       "Nothing"
 
-                $n111 =
+                $n163 =
                   prim str_append
                     " "
-                    $n110
-                $n112 =
+                    $n162
+                $n164 =
                   prim str_append
-                    $n106
-                    $n111
-                $n113 =
-                  prim str_append
-                    " "
-                    $n112
-                $n114 =
-                  prim str_append
-                    $n105
-                    $n113
-                $n115 =
+                    $n158
+                    $n163
+                $n165 =
                   prim str_append
                     " "
-                    $n114
-                $n116 =
+                    $n164
+                $n166 =
                   prim str_append
-                    $n101
-                    $n115
-                $n117 =
+                    $n157
+                    $n165
+                $n167 =
                   prim str_append
                     " "
-                    $n116
+                    $n166
+                $n168 =
+                  prim str_append
+                    $n153
+                    $n167
+                $n169 =
+                  prim str_append
+                    " "
+                    $n168
               in
                 prim str_append
-                  $n97
-                  $n117
+                  $n149
+                  $n169
     record
       .name =
         "a write through an older builder, after two writes at one index on the newer"
       .value =
         let
-          $n119 =
+          $n171 =
             prim tr_new
               4i32
-          $n120 =
+          $n172 =
             prim tr_push
-              $n119
+              $n171
               1i32
-          $n121 =
+          $n173 =
             prim tr_push
-              $n120
+              $n172
               2i32
           b0 =
             prim tr_push
-              $n121
+              $n173
               3i32
         in
           let
-            $n128 =
+            b2 =
               app
                 Array.Builder.set
                 0i32
@@ -896,401 +925,530 @@ results =
                   Array.Builder.set
                   0i32
                   9i32
-                  b0
+                  let
+                    $n174 =
+                      prim tr_length
+                        b0
+                  in
+                    app
+                      Array.Builder.copyRange
+                      b0
+                      0i32
+                      $n174
+                      prim tr_new
+                        $n174
           in
             let
-              $n129 =
+              b3 =
                 app
                   Array.Builder.set
                   1i32
                   7i32
-                  b0
+                  let
+                    $n175 =
+                      prim tr_length
+                        b0
+                  in
+                    app
+                      Array.Builder.copyRange
+                      b0
+                      0i32
+                      $n175
+                      prim tr_new
+                        $n175
             in
               let
-                $n130 =
+                $n180 =
                   app
                     Case.ints
                     prim tr_to_array
-                      $n128
+                      b2
               in
                 let
-                  $n131 =
+                  $n177 =
                     app
                       Case.ints
                       prim tr_to_array
-                        $n129
-                  $n132 =
+                        b3
+                  $n176 =
                     app
                       Case.ints
                       prim tr_to_array
                         b0
-                  $n133 =
+                  $n178 =
                     prim str_append
                       " "
-                      $n132
-                  $n134 =
+                      $n176
+                  $n179 =
                     prim str_append
-                      $n131
-                      $n133
-                  $n135 =
+                      $n177
+                      $n178
+                  $n181 =
                     prim str_append
                       " "
-                      $n134
+                      $n179
                 in
                   prim str_append
-                    $n130
-                    $n135
+                    $n180
+                    $n181
     record
       .name =
         "a push onto an older builder, after a write on the newer"
       .value =
         let
-          $n137 =
+          $n183 =
             prim tr_new
               8i32
-          $n138 =
+          $n184 =
             prim tr_push
-              $n137
+              $n183
               1i32
-          $n139 =
+          $n185 =
             prim tr_push
-              $n138
+              $n184
               2i32
           b0 =
             prim tr_push
-              $n139
+              $n185
               3i32
         in
           let
-            $n143 =
+            $n190 =
               app
                 Array.Builder.set
                 2i32
                 9i32
-                b0
+                let
+                  $n189 =
+                    prim tr_length
+                      b0
+                in
+                  app
+                    Array.Builder.copyRange
+                    b0
+                    0i32
+                    $n189
+                    prim tr_new
+                      $n189
           in
             let
-              $n144 =
+              $n191 =
                 prim tr_push
                   b0
                   4i32
             in
               let
-                $n145 =
+                $n192 =
                   app
                     Case.ints
                     prim tr_to_array
-                      $n143
+                      $n190
               in
                 let
-                  $n146 =
+                  $n193 =
                     app
                       Case.ints
                       prim tr_to_array
-                        $n144
-                  $n147 =
+                        $n191
+                  $n194 =
                     prim str_append
                       " "
-                      $n146
+                      $n193
                 in
                   prim str_append
-                    $n145
-                    $n147
+                    $n192
+                    $n194
     record
       .name =
         "strings, the older read after the newer is written"
       .value =
         let
-          $n152 =
-            app
-              Array.Builder.set
-              1i32
-              app
-                String.repeatHelp
-                3i32
-                "x"
-                ""
-              app
-                Array.Builder.set
-                0i32
-                app
-                  String.intDigits
-                  -12345i32
-                Case.strings
+          $n204 =
+            record
+          $n208 =
+            let
+              $n205 =
+                prim tr_new
+                  3i32
+              $n206 =
+                prim tr_push
+                  $n205
+                  "a"
+              $n207 =
+                prim tr_push
+                  $n206
+                  "b"
+            in
+              prim tr_push
+                $n207
+                "c"
         in
           let
-            $n153 =
-              Case.strings
+            $n210 =
+              app
+                Array.Builder.set
+                1i32
+                app
+                  String.repeatHelp
+                  3i32
+                  "x"
+                  ""
+                app
+                  Array.Builder.set
+                  0i32
+                  app
+                    String.intDigits
+                    -12345i32
+                  let
+                    $n209 =
+                      prim tr_length
+                        $n208
+                  in
+                    app
+                      Array.Builder.copyRange
+                      $n208
+                      0i32
+                      $n209
+                      prim tr_new
+                        $n209
           in
             let
-              $n154 =
+              $n211 =
                 app
                   String.join
                   ""
                   prim tr_to_array
-                    $n153
+                    $n208
             in
               let
-                $n155 =
+                $n212 =
                   app
                     String.join
                     ""
                     prim tr_to_array
-                      $n152
-                $n156 =
+                      $n210
+                $n213 =
                   prim str_append
                     " "
-                    $n155
+                    $n212
               in
                 prim str_append
-                  $n154
-                  $n156
+                  $n211
+                  $n213
     record
       .name =
         "floats, the older read after the newer is written"
       .value =
         let
-          $n168 =
-            app
-              Array.Builder.set
-              1i32
-              1.5f64
-              Case.floats
+          $n238 =
+            record
+          f =
+            let
+              $n239 =
+                prim tr_new
+                  2i32
+              $n240 =
+                prim tr_push
+                  $n239
+                  0.5f64
+            in
+              prim tr_push
+                $n240
+                0.25f64
         in
           let
-            $n169 =
-              Case.floats
+            $n226 =
+              app
+                Array.Builder.set
+                1i32
+                1.5f64
+                let
+                  $n225 =
+                    prim tr_length
+                      f
+                in
+                  app
+                    Array.Builder.copyRange
+                    f
+                    0i32
+                    $n225
+                    prim tr_new
+                      $n225
           in
             let
-              $n174 =
+              $n231 =
                 app
                   String.join
                   ","
                   let
-                    $n170 =
+                    $n227 =
                       String.fromFloat
                   in
                     let
-                      $n171 =
+                      $n228 =
                         prim tr_to_array
-                          $n169
+                          f
                     in
                       let
-                        $n172 =
+                        $n229 =
                           prim arr_length
-                            $n171
+                            $n228
                       in
                         let
-                          $n173 =
+                          $n230 =
                             app
                               Array.mapHelp
-                              $n170
-                              $n171
+                              $n227
+                              $n228
                               0i32
-                              $n172
+                              $n229
                               prim tr_new
-                                $n172
+                                $n229
                         in
                           prim tr_to_array
-                            $n173
+                            $n230
             in
               let
-                $n179 =
+                $n236 =
                   app
                     String.join
                     ","
                     let
-                      $n175 =
+                      $n232 =
                         String.fromFloat
                     in
                       let
-                        $n176 =
+                        $n233 =
                           prim tr_to_array
-                            $n168
+                            $n226
                       in
                         let
-                          $n177 =
+                          $n234 =
                             prim arr_length
-                              $n176
+                              $n233
                         in
                           let
-                            $n178 =
+                            $n235 =
                               app
                                 Array.mapHelp
-                                $n175
-                                $n176
+                                $n232
+                                $n233
                                 0i32
-                                $n177
+                                $n234
                                 prim tr_new
-                                  $n177
+                                  $n234
                           in
                             prim tr_to_array
-                              $n178
-                $n180 =
+                              $n235
+                $n237 =
                   prim str_append
                     " "
-                    $n179
+                    $n236
               in
                 prim str_append
-                  $n174
-                  $n180
+                  $n231
+                  $n237
     record
       .name =
         "a builder that outgrew its room, the older read after"
       .value =
         let
-          $n182 =
+          $n242 =
             prim tr_new
               1i32
           small =
             prim tr_push
-              $n182
+              $n242
               1i32
         in
           let
-            $n189 =
+            $n251 =
               app
                 Array.Builder.set
                 0i32
                 9i32
                 let
-                  $n186 =
-                    prim tr_push
+                  $n246 =
+                    prim tr_length
                       small
+                  $n247 =
+                    app
+                      Array.Builder.copyRange
+                      small
+                      0i32
+                      $n246
+                      prim tr_new
+                        $n246
+                  $n248 =
+                    prim tr_push
+                      $n247
                       2i32
-                  $n187 =
+                  $n249 =
                     prim tr_push
-                      $n186
+                      $n248
                       3i32
-                  $n188 =
+                  $n250 =
                     prim tr_push
-                      $n187
+                      $n249
                       4i32
                 in
                   prim tr_push
-                    $n188
+                    $n250
                     5i32
           in
             let
-              $n190 =
+              $n252 =
                 app
                   Case.ints
                   prim tr_to_array
                     small
             in
               let
-                $n191 =
+                $n253 =
                   app
                     Case.ints
                     prim tr_to_array
-                      $n189
-                $n192 =
+                      $n251
+                $n254 =
                   prim str_append
                     " "
-                    $n191
+                    $n253
               in
                 prim str_append
-                  $n190
-                  $n192
+                  $n252
+                  $n254
     record
       .name =
         "twenty writes onto a three-item builder, the older read after"
       .value =
         let
-          $n194 =
+          $n256 =
             prim tr_new
               3i32
-          $n195 =
+          $n257 =
             prim tr_push
-              $n194
+              $n256
               1i32
-          $n196 =
+          $n258 =
             prim tr_push
-              $n195
+              $n257
               2i32
           b0 =
             prim tr_push
-              $n196
+              $n258
               3i32
         in
           let
-            $n206 =
+            $n268 =
               app
                 Case.setMany
                 0i32
                 20i32
-                b0
+                let
+                  $n267 =
+                    prim tr_length
+                      b0
+                in
+                  app
+                    Array.Builder.copyRange
+                    b0
+                    0i32
+                    $n267
+                    prim tr_new
+                      $n267
           in
             let
-              $n207 =
+              $n269 =
                 app
-                  Case.ints
-                  prim tr_to_array
-                    b0
+                  Array.Builder.get
+                  1i32
+                  b0
+              $n272 =
+                case
+                  $n269
+                of
+                  (Maybe.Just#0 _) ->
+                    case
+                      $n269
+                    of
+                      (Maybe.Just#0 $n270) ->
+                        let
+                          $m5 =
+                            prim i32_lt
+                              $n270
+                              0i32
+                        in
+                          case
+                            $m5
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n271 =
+                                  app
+                                    String.intDigits
+                                    $n270
+                              in
+                                prim str_append
+                                  "-"
+                                  $n271
+                            Basics.False#1 ->
+                              app
+                                String.intDigits
+                                prim i32_neg
+                                  $n270
+
+
+                  Maybe.Nothing#1 ->
+                    "Nothing"
+
             in
               let
-                $n208 =
+                $n273 =
                   app
                     Case.ints
                     prim tr_to_array
-                      $n206
-                $n209 =
-                  app
-                    Array.Builder.get
-                    1i32
-                    b0
-                $n212 =
-                  case
-                    $n209
-                  of
-                    (Maybe.Just#0 _) ->
-                      case
-                        $n209
-                      of
-                        (Maybe.Just#0 $n210) ->
-                          let
-                            $m10 =
-                              prim i32_lt
-                                $n210
-                                0i32
-                          in
-                            case
-                              $m10
-                            of
-                              Basics.True#0 ->
-                                let
-                                  $n211 =
-                                    app
-                                      String.intDigits
-                                      $n210
-                                in
-                                  prim str_append
-                                    "-"
-                                    $n211
-                              Basics.False#1 ->
-                                app
-                                  String.intDigits
-                                  prim i32_neg
-                                    $n210
-
-
-                    Maybe.Nothing#1 ->
-                      "Nothing"
-
-                $n213 =
-                  prim str_append
-                    " "
-                    $n212
-                $n214 =
-                  prim str_append
-                    $n208
-                    $n213
-                $n215 =
-                  prim str_append
-                    " "
-                    $n214
+                      b0
               in
-                prim str_append
-                  $n207
-                  $n215
+                let
+                  $n274 =
+                    app
+                      Case.ints
+                      prim tr_to_array
+                        $n268
+                  $n275 =
+                    prim str_append
+                      " "
+                      $n272
+                  $n276 =
+                    prim str_append
+                      $n274
+                      $n275
+                  $n277 =
+                    prim str_append
+                      " "
+                      $n276
+                in
+                  prim str_append
+                    $n273
+                    $n277
+
+strings : ({  } -> Array.Transient.Transient String.String)
+strings =
+  \$0 ->
+    let
+      $n1 =
+        prim tr_new
+          3i32
+      $n2 =
+        prim tr_push
+          $n1
+          "a"
+      $n3 =
+        prim tr_push
+          $n2
+          "b"
+    in
+      prim tr_push
+        $n3
+        "c"
 

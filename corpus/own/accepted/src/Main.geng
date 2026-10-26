@@ -1,0 +1,100 @@
+module Main exposing (main)
+
+{-| The shapes `docs/user/affine.md` says are accepted, each a builder used
+once on every path: a fold, a look before a write, one use in each branch, a
+function that says `moved`, a record's plain field read after its builder was
+moved (D933), its fields in the order written (D934), a builder of builders
+written through `update` and `swap`, and copies made by `copy` and `slice`.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+squares : Int -> Array Int
+squares n =
+    Array.foldl (\i acc -> Builder.pushLast (i * i) acc) (Builder.empty n) (Array.range 0 (n - 1))
+        |> Builder.toArray
+
+
+appendIfRoom : Int -> (moved out : Builder Int) -> Builder Int
+appendIfRoom line out =
+    if Builder.length out < 80 then
+        Builder.pushLast line out
+
+    else
+        out
+
+
+step : Maybe Int -> (moved acc : Builder Int) -> Builder Int
+step m acc =
+    when m is
+        Just x ->
+            Builder.pushLast x acc
+
+        Nothing ->
+            Builder.pushLast 0 acc
+
+
+type alias Report =
+    { lines : Builder Int, title : String }
+
+
+finish : Array Int -> (moved r : Report) -> { title : String, lines : Array Int }
+finish more r =
+    let
+        lines =
+            Builder.toArray (Array.foldl Builder.pushLast r.lines more)
+    in
+    { title = r.title ++ "!", lines = lines }
+
+
+lookThenMove : (moved b : Builder Int) -> { n : Int, all : Array Int }
+lookThenMove b =
+    { n = Builder.length b, all = Builder.toArray b }
+
+
+type alias Screen =
+    { rows : Builder (Builder Int) }
+
+
+blankCell : Int -> Int -> (moved s : Screen) -> Screen
+blankCell y x s =
+    { s | rows = Builder.update y (Builder.set x 0) s.rows }
+
+
+takeRow : Int -> (moved s : Screen) -> { row : Array Int, screen : Screen }
+takeRow y s =
+    let
+        taken =
+            Builder.swap y (Builder.empty 0) s.rows
+    in
+    { row = Maybe.map Builder.toArray taken.old |> Maybe.withDefault [], screen = { s | rows = taken.builder } }
+
+
+variants : Builder Int -> { a : Array Int, b : Array Int }
+variants b =
+    { a = Builder.toArray (Builder.pushLast 1 (Builder.copy b)), b = Builder.slice 0 1 b }
+
+
+main : Task Never {}
+main =
+    let
+        screen =
+            blankCell 0 0 { rows = Builder.fromArray [ Builder.fromArray [ 1, 2 ] ] }
+
+        taken =
+            takeRow 0 screen
+    in
+    Console.write
+        (String.fromInt
+            (Array.length (squares 3)
+                + Builder.length (appendIfRoom 1 (Builder.empty 0))
+                + Builder.length (step Nothing (Builder.empty 0))
+                + String.count (finish [ 1 ] { lines = Builder.empty 0, title = "t" }).title
+                + (lookThenMove (Builder.empty 0)).n
+                + Array.length taken.row
+                + Array.length (variants (Builder.fromArray [ 1 ])).a
+            )
+        )

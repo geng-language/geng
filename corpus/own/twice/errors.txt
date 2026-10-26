@@ -1,0 +1,45 @@
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`acc` is a Builder, which is written in place, so it can be used once. Here two
+functions capture it:
+
+26|     [ \x -> Builder.pushLast x acc, \_ -> Builder.pushLast 0 acc ]
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A function takes what it captures when it is made, whether or not it is ever
+called, so only one may capture it.
+
+Hint: hand it to each function as an argument where it is called.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`b` is a Builder, which is written in place, so it can be used once. Here it is
+used twice:
+
+14| ...rray (Builder.pushLast 1 b), c = Builder.toArray (Builder.pushLast 2 b...
+                                ^                                           ^
+
+Each of these writes it, stores it, answers it, or hands it to a function that
+does.
+
+Hint: use what the first of them answered. Where two are wanted, copy it first:
+`Builder.copy` makes a second builder with a buffer of its own.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`acc` is a Builder, which is written in place, so it can be used once. Here a
+function captures it, and it is used again:
+
+20|         |> Maybe.map (\x -> Builder.pushLast x acc)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+21|         |> Maybe.withDefault (Builder.pushLast 0 acc)
+                                                     ^^^
+
+A function takes what it captures when it is made, whether or not it is ever
+called.
+
+Hint: hand it to the function as an argument where the function is called.
+

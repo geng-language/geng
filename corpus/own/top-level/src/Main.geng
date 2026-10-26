@@ -1,0 +1,22 @@
+module Main exposing (main)
+
+{-| A builder made once at the top level is one builder for every use. -}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+holeRow : Builder Int
+holeRow =
+    Builder.empty 0
+
+
+withOne : Int -> Builder Int
+withOne n =
+    Builder.pushLast n holeRow
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (Builder.length (withOne 1) + Builder.length (withOne 2)))

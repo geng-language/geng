@@ -1,0 +1,27 @@
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`Main.pair` may keep a value of its type parameter twice, and it is given one
+written in place here:
+
+35|     Builder.length (pair b).x
+                        ^^^^
+
+A value written in place can be used once, so code that may keep a value twice
+cannot be given one. `geng docs` says which of a function's type parameters it
+may keep twice.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`b` is a Builder, which is written in place, so it can be used once. Here it is
+used twice:
+
+15| ...der.length (Builder.pushLast 1 b) + Builder.length (Builder.pushLast 2...
+                                      ^                                       ^
+
+Each of these writes it, stores it, answers it, or hands it to a function that
+does.
+
+Hint: use what the first of them answered. Where two are wanted, copy it first:
+`Builder.copy` makes a second builder with a buffer of its own.
+

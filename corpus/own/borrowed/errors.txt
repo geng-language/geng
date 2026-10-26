@@ -1,0 +1,42 @@
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`Array.findFirst` lends this function each value it hands it, since it uses the
+value again, and the function keeps `row`:
+
+47| ....findFirst (\row -> Builder.length (Builder.pushLast 0 row) > 80) rows...
+                                                              ^^^
+
+A value lent may be looked at, and not stored, answered or written.
+
+Hint: keep the values in a `Builder`, and take each out with `Builder.update` or
+`Builder.swap`; or copy each out with `Builder.slice`.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+This keeps a borrow of `s.rows`: a value read out of it while it still holds that
+value.
+
+35|     Builder.length (Builder.pushLast 1 (rowAt 0 s))
+                                           ^^^^^^^^^^^
+
+A borrow may be looked at, and not stored, answered or written, since what it was
+read out of still holds it.
+
+Hint: copy it out (`Builder.slice`, `Builder.copy`), or take it out of what holds
+it (`Builder.swap`, `Builder.update`).
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`Array.map` lends each value it hands `Array.Builder.toArray`, since it uses the
+value again, and `Array.Builder.toArray` keeps it:
+
+41|     Array.map Builder.toArray rows
+                  ^^^^^^^^^^^^^^^
+
+A value lent may be looked at, and not stored, answered or written.
+
+Hint: keep the values in a `Builder`, and take each out with `Builder.update` or
+`Builder.swap`; or copy each out with `Builder.slice`.
+

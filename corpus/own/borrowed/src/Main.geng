@@ -1,0 +1,80 @@
+module Main exposing (main)
+
+{-| A row read out of a builder of rows is a borrow: it may be looked at, and
+not stored or written; and a function lent each element may only look at it.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+type alias Screen =
+    { rows : Builder (Builder Int) }
+
+
+rowAt : Int -> Screen -> Builder Int
+rowAt y s =
+    when Builder.get y s.rows is
+        Just r ->
+            r
+
+        Nothing ->
+            Builder.empty 0
+
+
+{-| Accepted: a borrow looked at. -}
+rowLength : Screen -> Int
+rowLength s =
+    Builder.length (rowAt 0 s)
+
+
+{-| Refused: the borrow is written. -}
+rowWritten : Screen -> Int
+rowWritten s =
+    Builder.length (Builder.pushLast 1 (rowAt 0 s))
+
+
+{-| Refused: `Array.map` lends each row, and `toArray` takes it. -}
+rowsOut : Array (Builder Int) -> Array (Array Int)
+rowsOut rows =
+    Array.map Builder.toArray rows
+
+
+{-| Refused: `findFirst` lends each row, and the function writes it. -}
+findWritten : Array (Builder Int) -> Bool
+findWritten rows =
+    when Array.findFirst (\row -> Builder.length (Builder.pushLast 0 row) > 80) rows is
+        Just _ ->
+            True
+
+        Nothing ->
+            False
+
+
+{-| Accepted: each row copied out. -}
+rowsCopied : Array (Builder Int) -> Array (Array Int)
+rowsCopied rows =
+    Array.map (\row -> Builder.slice 0 (Builder.length row) row) rows
+
+
+main : Task Never {}
+main =
+    let
+        screen =
+            { rows = Builder.fromArray [ Builder.fromArray [ 1 ] ] }
+    in
+    Console.write
+        (String.fromInt
+            (rowLength screen
+                + rowWritten { rows = Builder.fromArray [ Builder.fromArray [ 1 ] ] }
+                + Array.length (rowsOut [ Builder.fromArray [ 1 ] ])
+                + Array.length (rowsCopied [ Builder.fromArray [ 1 ] ])
+                + (if findWritten [ Builder.fromArray [ 1 ] ] then
+                    1
+
+                   else
+                    0
+                  )
+            )
+        )

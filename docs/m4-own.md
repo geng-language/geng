@@ -2285,3 +2285,304 @@ cut and staged as before.
 
 **Next**: the refusal (piece 5), with `once` (D952), visiterm's and
 `gren-format-lib`'s rewrites, and the cache's numbers above.
+
+## OW27 · The refusal (2026-10-26)
+
+§OW16.6's fifth piece: the checker refuses what it finds, on every build and
+every target, with errors of its own and a gate that pins them. Before it
+could, everything the gates build had to be accepted, so it began as a
+survey of what the rules decided refuse, and the survey found four things
+wrong with the checker as well as code to rewrite.
+
+### OW27.1 · What the rules refused
+
+The report under the rules decided, over the Core of the 39 programs
+`census.py` dumps (§OW22.2) and over every `accept` case built on `geng-hs`
+with `GENG_OWN_REPORT`, each line once:
+
+| where | `V` lines | what |
+|---|---:|---|
+| visiterm's probe | 74 | 4 `top-level` (`holeRow`), 11 `twice` at 4 roots, 3 `closure-many` (`Task.andThen` in `main`), `checksum`'s and `screenUp`'s `toArray` of a borrowed row, and 50 `to-many` that follow from those in the functions called |
+| `core`'s Builder tests | 14 | D903's older builders (12) and `Array.map Builder.toArray` (D956) |
+| `gren-format-lib` | 17 | `assembleFlowImpl`, `renderWhenBranchesBox`, `addOneComment`, the two flatten helpers |
+| `core` | 12 | 10 `top-level`: `Json.Value`'s `noElements` and `noPairs`; 2 `borrow-escapes`: `Builder.copyRange`'s and the merge sort's `mergeRuns` |
+| `test` | 2 | `Queue.front` and `dequeue`, `borrow-escapes` |
+| `accept/builder-stale`, `builder-runs` | 27, 30 | D903's older builders, which they exist to read |
+
+No other accept case is refused. Two, `deep-record` and `deep-else-if-chain`,
+failed outright: the CLI's Core reader answers `StackExhausted` on a record
+1,000 deep on node's own stack, which the backends met in §SW30 and D645
+answered with a worker.
+
+### OW27.2 · What was wrong with the checker
+
+Read against the rules, four of those were the checker's and not the code's.
+
+- **D959 · A borrow kept at a type that is not affine keeps a value of each
+  type variable the type holds twice, a `G` fact, and is not a violation.**
+  `copyRange` pushes `T.get b i` into another builder: at an element type
+  that is affine that is two owners of one element, D931's refusal of
+  `copy` on a builder of builders; at `Int` it is nothing. The checker
+  refused it inside `core`, at the type variable, because the transient is
+  affine; and where the container was not a tracked place, an `Array a`,
+  the same borrow was dropped without a word, so `Array.keepIf` over an
+  `Array (Builder Int)` was accepted, two arrays holding each kept builder.
+  Under D959 both are the same `G` line: 31 lines gain a type variable kept
+  twice and 3 keep one more, among them `copy`, `slice`, `keepIf`,
+  `partition`, `reverse`, `flatten`, the sort's passes, `Result.sequence`
+  and `firstOk` in `core`, `test`'s `Queue`, and the caller of one at an
+  affine element type is refused there (`generic-many`). `core`'s and
+  `test`'s four `borrow-escapes` go. The one call it refuses in what the
+  gates build is `core`'s own D903 test, `Array.reverse versions`, which the
+  rewrite below removes.
+- **D960 · F4's `once`, as D952 shaped it, with what it needs to be
+  sound.** `task_and_then`, `task_on_error` and `task_map` run the callback
+  they are handed at most once, so a callback handed to `Task.andThen`,
+  `onError` or `map` may take what it captures; every other primitive's
+  callback may run many times, as before. Inferred `once` was already there:
+  a function's callback parameter called at most once on every path is
+  `POnce`, and a lambda handed to it takes what it captures once. What
+  `once` adds is the hole it would open. A task is a description that can be
+  run twice, `Task.map2 f t t`, and a record or a closure a function answered
+  can hold a callback as well; none of those types is affine, so the
+  builder inside was lost. Now a value whose type may hold a function (a
+  function, a type variable, `Task.Internal.Task`, or a record, custom type
+  or container holding one), bound by a `let` and made from something
+  tracked that it took, is tracked as a closure is, and one handed straight
+  to a parameter that may use it twice is `closure-many`; and a lambda handed
+  to a parameter that neither keeps it nor may call it twice takes once what
+  it captures at a type variable, where it was `captured`, a use many times.
+  visiterm's three `closure-many` go, and `corpus/own/once` holds the rest:
+  a step taking a builder accepted, the task holding it run twice refused, a
+  record of functions holding it called twice refused.
+- **D961 · A function a `let` binds has its parameters' facts, as a
+  top-level one has, and a row-polymorphic record's row is a place of its
+  own.** A call of a local function took every argument, since a local had
+  no summary, so `hasLast acc` in `renderWhenBranchesBox`, a test of
+  `acc.last`, took `acc` and its builder. A local's facts are walked once
+  more, with the locals inside it walked without facts of their own so that
+  nesting costs a walk a level and not twice as many; one that answers a
+  borrow of an argument keeps taking what it is handed, since a local's
+  call has no borrowed result. A local is usually generic, `\r -> r.count ==
+  0` at `{ a | count : number }`, and its record's row variable `a` was not a
+  place, so reading `count` was a use of all of it: the row is now the leaf
+  `$row`. What is left (§OW27.7): `count` there is a `number`, and `==` is a
+  method of an instance the checker cannot see, so the local still takes the
+  record; with its signature, `{ r | count : Int } -> Bool`, it does not.
+- **`Queue.front` and `dequeue`** answered a borrow of a binder a
+  constructor pattern bound, which no `R` fact can name; under D959 the
+  answer is at a type that is not affine, `Maybe a`, so it is the `G` fact
+  `a` kept twice.
+
+### OW27.3 · The rewrites
+
+With the checker corrected, everything left was the code's.
+
+- **`core`**: `Json.Value`'s `noElements` and `noPairs` are functions of
+  `{}`, a builder made at each use. The Builder tests of D903's older
+  builders are tests of `Builder.copy` (D931), each older builder a copy made
+  first and the chains of versions read by `Builder.slice`; upstream's three
+  "Cannot detect mutation" tests write copies; and the three
+  `Array.map Builder.toArray` read each row with `slice` (D956). The suite is
+  971 still.
+- **`gren-format-lib`**: `tryLeadingGluedAttach` answers the state back in
+  `Err` when no comment glues, where its caller kept a second one; the
+  flatten helpers' local `finish` is handed the builders; `noRow` is
+  `noRow {}`; `ownLine`, `hasLast` and `rowIsEmpty` are handed the fields they
+  read (`rowIsEmpty` with a signature, §OW27.7); and `step` counts the rows
+  of `acc.core` before handing it to `stepUnwrapped`, and writes `measures`
+  before `core` in the record, since fields run in the order written (D934).
+  That last is the checker's limit and not a defect: `totalRows` reads only
+  plain fields, which a step does not write, but it adds `doneHeight`, a
+  `number` in the local, through a method the checker cannot see, so the
+  local is taken to take the record (§OW27.7). The formatter's fixtures and
+  fuzzers are its gates.
+- **visiterm's probe**: `holeRow {}`; a `Term`'s row written by `written`
+  and `printUnicode` with the term rebuilt once, `putBack` folded into each;
+  `eraseDisplay`'s `let` moved into the branches that use it; `dispatch`
+  answers `{ t | saved = Nothing }` where it answered `t` after taking
+  `t.saved`; `copyRows` puts a row back it took when the extent is missing;
+  `screenUp` takes the row leaving the screen out with `swap`, its slot
+  written over on every path, and swaps a blank row in when the whole ring
+  turns; and `checksum` reads each row with `slice`. Every one of the 13
+  inputs' screens is the same, and five runs each, least and most, in ms:
+
+| input | before | after |
+|---|---|---|
+| ls | 154–160 | 155–157 |
+| gitlog | 203–207 | 202–205 |
+| cup | 127–132 | 129–132 |
+| vte-scrolling | 263–265 | 274–278 |
+| vte-scrolling_top_region | 228–231 | 239–243 |
+| vte-scrolling_top_small_region | 390–397 | 423–430 |
+| vte-scrolling_bottom_region | 222–226 | 230–233 |
+| vte-scrolling_bottom_small_region | 266–271 | 270–275 |
+| the other five | level | level |
+
+  The scrolls that keep the leaving row pay one write more, the `swap` that
+  takes it out before its slot is written, which D903 records; the probe
+  handed out the buffer of a row the screen still held, which is what the
+  refusal is for. The runtime change (piece 7) takes the record away. The
+  first rewrite, with `putBack` split from `written` and the row copied by
+  `slice`, cost `ls` 37% and was not kept.
+- **`accept/builder-stale` and `builder-runs`** read D903's older builders,
+  as §OW16.5 said they would stop doing. Each older builder is now the
+  original and each newer one is written on a `Builder.copy` of it, nested
+  lambdas are `let`s (a lambda takes what it captures when it is made, before
+  its argument reads it), and the shared top-level builders are functions of
+  `{}`: the same answers, so they are tests of `copy` beside the runs and
+  sets, on every target. One row of each, a builder inside a builder read
+  through the outer's older value, only D903 answers, since copying a builder
+  of builders is refused (D931); those two rows leave `expected.txt`. The
+  cases as they were are `corpus/own/d903-stale` and `d903-runs`, refused.
+  Building them unchecked on every target instead would have meant teaching
+  six gates that build accept cases a variable of the case's; no checked
+  program can reach an older builder now, and the runtime change takes the
+  machinery away.
+
+### OW27.4 · The errors
+
+- **D962 · An `OWNERSHIP` error a violation, in the refinement errors' form
+  (D811), drawn from the report's `V` line.** Under the rules decided a `V`
+  line ends with each place's span in full and what the value is ("a
+  Builder", "a Screen, which holds a Builder", "a Task holding a function
+  that captured a value written in place"), so a module whose check is a
+  record (§OW26) is refused with the same errors as one checked. Each kind
+  has its words, with an excerpt of the source the CLI sent (D840), a caret
+  under each place, two on one line in one excerpt, and a long line shown
+  around its places with `...`, since the CLI's printer breaks a line at 80
+  columns; a dependency's says whose it is (D861). `Geng.Own.Error` makes
+  them, and `Terminal.Refine` lays them out before the refinement checker's
+  in one refusal. Two rules make the errors fewer than the lines: the places
+  one use refuses together, `t.screen.rows` and `t.saved`, are one error;
+  and a `to-many`, a value handed to a function that uses that argument
+  twice, is left out when that function is refused itself, or is generic
+  code refused at the call (`generic-many`), so that a refusal names where
+  the value is used twice and not every caller above it.
+
+```
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`acc` is a Builder, which is written in place, so it can be used once. Here a
+function captures it, and it is used again:
+
+20|         |> Maybe.map (\x -> Builder.pushLast x acc)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+21|         |> Maybe.withDefault (Builder.pushLast 0 acc)
+                                                     ^^^
+
+A function takes what it captures when it is made, whether or not it is ever
+called.
+
+Hint: hand it to the function as an argument where the function is called.
+```
+
+### OW27.5 · The refusal on every build
+
+- **D963 · Every build is checked, in the held run, on the backends'
+  worker, and what the checker finds refuses it.** The CLI names its script
+  (`GENG_OWN_CHECKER`) on every build it holds, and with it the binary holds
+  at the cut and stages what has no record, as D957 does for a report
+  (`Generate.cutAt`). The check, the stage read, the records and the record
+  writes, runs on a worker thread with D645's stack, as the C and BEAM
+  backends and the formatter do (`Terminal.Own.serve`), which is what
+  `deep-record` needed. `GENG_OWN_REPORT` still names a file for the lines,
+  `GENG_OWN_ERRORS` names one for the errors' text, and
+  `GENG_UNCHECKED_OWNERSHIP` builds a refused program anyway, a development
+  switch as D825's is. A census rule set (`GENG_OWN_RULES`) refuses nothing,
+  since its lines have no spans. D948, the report run only when asked, is
+  spent.
+
+What it costs, warm, three or four runs each:
+
+| build | without the check | with it |
+|---|---|---|
+| the compiler's CLI (212 modules) | 2.51–2.64 s | 3.02–3.07 s |
+| `corpus/own/accepted` (`core` and one module) | 0.35–0.38 s | 0.53 s, 0.51–0.54 s after an edit, 1.27 s with no records |
+
+A machine pays `core`'s check once for a dependency set, about 0.9 s on a
+small program (§OW26.3 measured the CLI's +5.3 s); after that a build pays
+the worker, the records and its own modules.
+
+**What the scaling gate found.** The first gate run with the refusal on
+found three things the survey had not, since the census never built the
+sweep's probes:
+
+- **Two walks were quadratic, and every build now pays them.** The escape
+  summary (D929, `escWalk`) collected every local name in an escaping
+  position and unioned the sets up each nested `let`, so `source/let`'s
+  chain of 16,000 timed out: the check of its one module took 95 s, where
+  4,000 took 5.7 s. It now collects only the function's own parameters,
+  the names the fact is about, and the same build takes 2.2–2.7 s in all.
+  `homes`, the modules a definition names, unioned a set per subexpression
+  up `module-mesh`'s sums of N globals, cubic over N modules: 512 modules
+  checked cold in 14.9 s, 13.0 s of it there; it adds into one set as it
+  walks, and they take 4.7 s cold and 2.0 s warm. Both answer what they
+  answered: the census's three rule sets still match line for line.
+- **A sweep probe read a builder back and kept it.** `core-loops`'
+  `builder-toarray` measures a builder read back after every push (D750);
+  it read it with `toArray` and kept it, and reads it with `Builder.slice`
+  now, the same copy each step, so the gate's expected flags for it stand.
+- **The formatter canary `fmt-wide`** builds `gren-format-lib` at
+  `f5f596f`, from before D591, D594 and D923, on purpose: its parser keeps a
+  builder in its payload, which is refused. `sweep.py` builds the
+  formatter's packages at an old commit with `GENG_UNCHECKED_OWNERSHIP`,
+  since that code is the probe's subject.
+
+### OW27.6 · The gate
+
+`harness/own.py` holds `corpus/own/` (D963): eleven cases, each an
+application with its authored `errors.txt`, the refusal's text, and
+`lines.txt`, the report's lines for its own modules. A case with errors must
+be refused and one without must build. Every case is built twice with a
+`GENG_HOME` the gate makes afresh, and the second build, from records, must
+write the same report, every module's, and the same errors, byte for byte:
+the warm report held to the cold one that §OW26.4 left ungated. The cases
+are a kind each (`twice`, `read-after`, `closure-many`, `to-many`,
+`top-level`, `borrowed`), `once`, `locals`, the two D903 cases, and
+`accepted`, the user guide's accepted shapes, which is refused nothing. The
+gate takes about 10 s, and fails on an edited expectation.
+
+### OW27.7 · What it leaves
+
+- **D920's marks are not held yet.** A function whose signature takes an
+  affine parameter it does not mark `moved` is refused by D920, and the
+  report has 71 such `M` lines outside `core` (visiterm 34, `gren-format-lib`
+  32, `os` 3, `protobuf` 3, `core-wire` 1, `url` 1, a `core` test 1) and a few
+  in corpus cases. Holding them needs to know which definitions have a
+  written signature, which Core does not say: it carries a signature only
+  for one with a named argument, and the refinement checker reads a
+  signature's presence as a contract and stops inferring for it, so an empty
+  one cannot be emitted for the rest. Soundness does not wait on it: callers
+  read the facts the bodies are walked for, and nothing reads a mark (D951).
+- **A generic field of a local.** `\r -> r.count == 0` takes `r` (§OW27.2);
+  a parameter's facts would need to be by field, the leaves of its type,
+  for the call to take only `r.count`, a `number` there and an `Int` at the
+  caller.
+- **A local closure takes what it captures where it is made**, so a local
+  helper that closes over an accumulator and is called in some branches is
+  `captured-and-used` with the others (`gren-format-lib`'s `ownLine`): a
+  local that is only called, never stored or handed on, could take its
+  captures at each call.
+- **`geng package validate`** compares versions through its own run of the
+  binary (D855) and is not checked for ownership; `geng make` in the package
+  is.
+- **The binary alone** builds without the check when no CLI holds it, as
+  every unchecked direct run did before; until piece 7 the runtime is
+  correct either way.
+- **The census** stays the oracle of the checker's three census rule sets
+  until the marks are held, and goes with them.
+
+**The gates.** All sixteen a non-syntax change needs pass, in 2,870 s
+together: `own` 11 of 11, `suites` 41 of 41, `run` 3,852 case-runs with 58
+known divergences, `optimize` 675 with 4, `scaling` 989 series with 87
+expected flags and no failure (`builder-toarray`'s two flags re-worded for
+`Builder.slice`), `core-golden` 208 items with `builder-runs` and
+`builder-stale` moved by their rewrites and eleven other programs' link
+lists one binding shorter, from `Json.Value`'s two functions, and `wire`, `cache`, `embed`, `beam`, `native`, `fmt`,
+`proto`, `resolve`, `refine` and `oracle` as they were. `fmt-fuzz` is not
+run: no syntax changed.
+
+**Next**: D920's marks held, which needs Core to say which definitions have
+a written signature; then the census goes.

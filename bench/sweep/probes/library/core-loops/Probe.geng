@@ -71,14 +71,18 @@ run given size =
                     |> Array.length
 
             "builder-toarray" ->
-                -- A builder read back after every push.
+                -- A builder read back after every push. It was read back
+                -- with `toArray`, which a builder kept after it cannot be
+                -- (m4-own.md §OW27); `slice` copies it out, as `toArray` of a
+                -- kept builder did, and `n` is first since a record's fields
+                -- run in the order they are written (D934).
                 Array.foldl
                     (\i acc ->
                         let
                             next =
                                 Array.Builder.pushLast i acc.builder
                         in
-                        { builder = next, n = acc.n + Array.length (Array.Builder.toArray next) }
+                        { n = acc.n + Array.length (Array.Builder.slice 0 (Array.Builder.length next) next), builder = next }
                     )
                     { builder = Array.Builder.empty 0, n = 0 }
                     steps

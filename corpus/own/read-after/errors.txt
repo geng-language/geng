@@ -1,0 +1,34 @@
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`b` is a Builder, which is written in place, so it can be used once. It is used
+here:
+
+16|             Builder.pushLast 1 b
+                                   ^
+
+and read again after that, here:
+
+18|     Builder.length written + Builder.length b
+                                                ^
+
+It may be looked at only before it is used. Read it first, or read what the use
+answered.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`b` is a Builder, which is written in place, so it can be used once. Here it is
+used twice:
+
+25|             Builder.pushLast 1 b
+                                   ^
+
+31|         Builder.pushLast 2 b
+                               ^
+
+Each of these writes it, stores it, answers it, or hands it to a function that
+does.
+
+Hint: use what the first of them answered. Where two are wanted, copy it first:
+`Builder.copy` makes a second builder with a buffer of its own.
+
