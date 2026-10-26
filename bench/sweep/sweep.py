@@ -63,6 +63,13 @@ REGRESSION = 1.5
 
 TARGETS = {"native": "geng-c", "node": "geng-hs", "beam": "geng-beam", "stock": "stock-gren"}
 DEFAULT_TARGETS = ["native", "node", "beam"]
+# How a BEAM program runs when its instructions are counted rather than timed
+# (`m3-scaling.md` §SG12, D947): one scheduler, and none of them spinning before it
+# sleeps. With a scheduler a hardware thread the spinning is counted too, and
+# the empty program's count moves from 960M to 1,103M instructions with how
+# loaded the host is, where `array-builder-hint`'s smallest point does 37M of
+# work; with these flags it repeats to 0.5% under a full host.
+BEAM_COUNT_ENV = {"ERL_FLAGS": "+S 1 +sbwt none +sbwtdcpu none +sbwtdio none"}
 # `kind = "compile"` (§SW5): what a build is timed as. `front`, `passes` and
 # `js` are the three stages of a JavaScript build, cut at the driver seam;
 # `native` and `beam` are `geng make` as a person runs it, each split into

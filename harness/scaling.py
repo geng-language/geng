@@ -18,7 +18,7 @@ What is counted, by target:
 | target | counts |
 |---|---|
 | `native` | user-space instructions (`perf stat -e instructions:u`), and the bytes the runtime allocated (`GENG_NURSERY_STATS`'s `allocated_bytes`, D727) |
-| `node`, `beam` | user-space instructions |
+| `node`, `beam` | user-space instructions; the BEAM on one scheduler that does not spin before it sleeps (`m3-scaling.md` §SG12, D947) |
 | `front`, `passes` | the Haskell binary's bytes allocated, from `GHCRTS=-t` (D728): the `source` family's front end and Core passes |
 | `native-make`, `native-bin` | a native `geng make` whose C compiler compiles nothing: the whole build's instructions, the backend's lowering among them, and the binary's bytes, its native passes among them (D780) |
 | `fmt-native` | the native formatter driver's instructions and bytes |
@@ -161,17 +161,18 @@ def stub_cc() -> Path:
     return where
 
 
-def count(cmd: list[str], cap: str, *, native: bool = False, ghc: bool = False, cwd: Path | None = None, extra: dict | None = None) -> dict:
+def count(cmd: list[str], cap: str, *, native: bool = False, beam: bool = False, ghc: bool = False, cwd: Path | None = None, extra: dict | None = None) -> dict:
     """One run in a capped scope under `perf stat`: its state, wall seconds,
     user-space instructions, and bytes allocated, natively from the runtime's
-    statistics or, with `ghc`, from the Haskell binary's."""
+    statistics or, with `ghc`, from the Haskell binary's. A `beam` program
+    runs on one scheduler that does not spin (`sweep.BEAM_COUNT_ENV`)."""
     tmp = WORK / "tmp"
     tmp.mkdir(parents=True, exist_ok=True)
     n = next(_counter)
     perf_out, stats, ghc_log = tmp / f"perf.{n}", tmp / f"stats.{n}", tmp / f"ghc.{n}"
     for p in (perf_out, stats, ghc_log):
         p.unlink(missing_ok=True)
-    env = {**os.environ, **(extra or {})}
+    env = {**os.environ, **(sweep.BEAM_COUNT_ENV if beam else {}), **(extra or {})}
     env["PATH"] = f"{sweep.run.devbox_bin()}{os.pathsep}{env.get('PATH', '')}"
     if ghc:
         env["GENG_REAL_BIN"] = env["GENG_BIN"]
@@ -298,7 +299,7 @@ def run_point(s: Series, cmd: list[str] | None, size: int, stages: list[str], dr
     """Every wanted target's count of one series at one size."""
     p = s.probe
     if p.kind == "program":
-        return {s.target: count(cmd + sweep.series_args(s.series) + [str(size)], p.cap, native=s.target == "native")}
+        return {s.target: count(cmd + sweep.series_args(s.series) + [str(size)], p.cap, native=s.target == "native", beam=s.target == "beam")}
     if p.kind == "fmt":
         return {s.target: count(cmd + [str(sweep.fmt_input(p, s.series, size))], p.cap, native=s.target == "fmt-native")}
     # compile: the JS build's front end, then its passes from the front's stage
@@ -491,7 +492,7 @@ def gate(args) -> int:
     bases: dict = {}
 
     def empty_base(t: str) -> dict:
-        rs = [count(empties[t], "4G", native=t == "native") for _ in range(3)]
+        rs = [count(empties[t], "4G", native=t == "native", beam=t == "beam") for _ in range(3)]
         bad = [r for r in rs if r["state"] != "ok"]
         if bad:
             raise RuntimeError(f"the empty probe on {t}: {bad[0]['state']} {bad[0]['err']}")
@@ -609,7 +610,7 @@ def measure(args) -> int:
     pool = concurrent.futures.ThreadPoolExecutor(args.jobs)
     for t in sorted({s.target for s in chosen if s.probe.kind == "program"}):
         cmd = sweep.build_program(None, t) + ["@sweep", "0"]
-        out.write(tsv_row("_empty", "-", t, 0, 0, count(cmd, "4G", native=t == "native")))
+        out.write(tsv_row("_empty", "-", t, 0, 0, count(cmd, "4G", native=t == "native", beam=t == "beam")))
 
     def one_series(s: Series) -> None:
         try:

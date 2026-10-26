@@ -886,3 +886,50 @@ fewer instructions than before. The first step is the one above, minor
 collections starting, so the series now starts at 4,000 (`sizes.tsv`), and
 passes at 6.95 and 2.88 (`m4-visiterm.md` §VA10). `canaries/d592.patch`'s
 last hunk is written again over D903's `minor_scan`.
+
+## SG12 · The BEAM counted on one scheduler (2026-10-25, D947)
+
+From `open-items.md`: run alone over one build, `array-builder-hint`'s
+`ELEM=string` `exact` and `huge` series flagged or not from run to run on the
+BEAM, a first step of `inf` among them, and `core-loops`' `array-remove-front`
+and `inspect-nested` once each (`m4-own.md` §OW21). A count is meant to repeat
+(§SG3.1).
+
+**What moved was the baseline.** In the failing gate the empty program
+counted 1,082.0M instructions and `string` `huge` at its smallest size, 4,000,
+counted 1,018.1M, less than the empty program: no work above the baseline at
+the smallest size, so `ratio` answers `inf`. The gate ran the escript with no
+`ERL_FLAGS`, so the VM started a scheduler for each of the host's 32 hardware
+threads, and a scheduler with nothing to do spins before it sleeps, in user
+space, which `instructions:u` counts. How long it spins depends on what else
+the host is running. Eight runs each, the empty program and the 4,000 point:
+
+| flags | host | empty program | `string` `huge` 4,000 | work |
+|---|---|---|---|---|
+| none (32 schedulers) | idle | 1,079.9–1,103.0M | 1,105.8–1,150.5M | 2.9–70.6M |
+| none (32 schedulers) | 24 busy loops | 959.7–975.1M | 1,006.7–1,046.8M | 31.6–87.1M |
+| `+sbwt none +sbwtdcpu none +sbwtdio none` | idle | 811.6–813.6M | 849.0–853.0M | 35.4–41.4M |
+| the same | 24 busy loops | 811.9–854.2M | 849.6–861.1M | −4.6–49.2M |
+| `+S 1` and the same | idle | 775.6–775.8M | 812.4–812.6M | 36.6–37.0M |
+| `+S 1` and the same | 24 busy loops | 776.0–779.0M | 812.4–824.4M | 33.5–48.4M |
+| `+S 1` and the same | 31 busy loops | 776.3–779.2M | 813.4–815.8M | 34.2–39.5M |
+
+The probe's work at 4,000 is 37M instructions, and the default VM's own count
+moves by 140M with the load. One dirty CPU and one dirty I/O scheduler
+(`+SDcpu 1 +SDio 1`), one async thread (`+A 1`) and `+swt very_low` on top of
+`+S 1` were measured the same way and narrowed nothing.
+
+**D947 · A BEAM program whose instructions are counted runs on one scheduler
+that does not spin**: `ERL_FLAGS="+S 1 +sbwt none +sbwtdcpu none +sbwtdio
+none"`, `sweep.BEAM_COUNT_ENV`, set by `harness/scaling.py`'s `count` for the
+`beam` target and by `bench/scaling/survey.py`. It changes what is counted and
+not the program: the probes' work runs on one scheduler as it did on one of
+32, and what is left out is idle schedulers' spinning. Timing (`bench/sweep`)
+is unchanged.
+
+**After.** The empty program is 775.6M. `string` `huge` is 36.8M, 145.3M and
+659.0M above it at 4,000, 16,000 and 64,000, steps of 3.95 and 4.54. The gate
+passes: 989 series, 1,523 counts judged, its 87 expected flags, no failure,
+in 516 s where it took 1,301 s, the BEAM's points no longer spinning on 32
+threads each beside the others. `array-builder-hint` and `core-loops` on the
+BEAM alone, three times at `-j 8`: no failure in any. `sizes.tsv` is unchanged.

@@ -133,7 +133,7 @@ def survey(args) -> None:
         for target in targets:
             cmd = sweep.build_program(None, target) + ["@sweep", "0"]
             for rep in range(args.reps):
-                r = one(cmd, "4G", 60, target == "native")
+                r = one(cmd, "4G", 60, target == "native", extra=sweep.BEAM_COUNT_ENV if target == "beam" else None)
                 f.write("\t".join(str(x) for x in ["_empty", "-", target, 0, rep, r["state"], f"{r['seconds']:.4f}", r.get("instructions", ""), r.get("allocated", ""), r.get("promoted", ""), r.get("minors", "")]) + "\n")
         for probe in probes:
             for target in [t for t in probe.targets if t in targets]:
@@ -147,7 +147,7 @@ def survey(args) -> None:
                     for size in probe.size_steps(False):
                         slow = False
                         for rep in range(args.reps):
-                            r = one(cmd + sweep.series_args(series) + [str(size)], probe.cap, args.limit, target == "native")
+                            r = one(cmd + sweep.series_args(series) + [str(size)], probe.cap, args.limit, target == "native", extra=sweep.BEAM_COUNT_ENV if target == "beam" else None)
                             f.write("\t".join(str(x) for x in [probe.id, sname, target, size, rep, r["state"], f"{r['seconds']:.4f}", r.get("instructions", ""), r.get("allocated", ""), r.get("promoted", ""), r.get("minors", "")]) + "\n")
                             f.flush()
                             if r["state"] != "ok" or r["seconds"] > args.stop:

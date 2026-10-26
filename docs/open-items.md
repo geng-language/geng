@@ -9325,7 +9325,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       parsers, Core (`Named.moved`, `DataDecl.affine`), the wire and
       docs.json, checked by nothing; D942–D946, `core`'s two transients
       `@affine`. Next: the checker as a report.*
-- [ ] **`scaling`'s BEAM instruction counts do not repeat on
+- [x] **`scaling`'s BEAM instruction counts do not repeat on
       `array-builder-hint`'s `string` series** (`m4-own.md` §OW21): run
       alone, twice or three times over the same build, `ELEM=string`'s
       `exact` and `huge` series flag or not from run to run, with a first
@@ -9334,6 +9334,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       same with the change under test stashed. A count is meant to repeat
       (§SG3.1); find what in the BEAM count moves, or raise the probe's
       smallest size above its floor.
+      *Done 2026-10-25 (`m3-scaling.md` §SG12, D947): idle schedulers'
+      spinning was counted, 32 of them, and moved the empty program's count
+      by 140M with the host's load, where the 4,000 point does 37M of work.
+      Counted on one scheduler that does not spin, the empty program repeats
+      to 0.5% under a full host and the gate passes in 516 s.*
 - [ ] **`@affine` and `@derive` on one type** (`m4-own.md` §OW21, D944): a
       declaration takes one attribute, so an affine custom type derives
       nothing. Whether an affine type may derive `Eq` or `Inspect` at all
