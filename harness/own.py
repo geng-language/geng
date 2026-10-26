@@ -55,7 +55,7 @@ source-directories = ["src"]
 
 def env(work: Path, build: str) -> dict[str, str]:
     e = dict(os.environ)
-    for name in ("GENG_OWN_RULES", "GENG_UNCHECKED_OWNERSHIP", "GENG_OWN_REPORT", "GENG_OWN_ERRORS"):
+    for name in ("GENG_UNCHECKED_OWNERSHIP", "GENG_OWN_REPORT", "GENG_OWN_ERRORS"):
         e.pop(name, None)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
     e["GENG_BIN"] = str(FORK / "geng")

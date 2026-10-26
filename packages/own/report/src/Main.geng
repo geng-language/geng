@@ -2,13 +2,12 @@ module Main exposing (main)
 
 {-| The ownership checker over a directory of Core (`m4-own.md` §OW22).
 
-    node app RULES DIR
+    node app DIR
 
 `DIR` holds a `.corepb` per module, as `GENG_DUMP_WIRE` or a refinement stage
-leaves it; `RULES` is `rules` (the rules decided) or one of the census's rule
-sets, `plain`, `borrow` or `open`. Every line of the report goes to standard
-output, the modules in the order the checker takes them. It is how the checker
-is held to the census over the same Core, outside a build.
+leaves it. Every line of the report goes to standard output, the modules in
+the order the checker takes them. It is how a change to the checker is
+measured over the same Core, outside a build (`bench/own/measure.py`).
 
 -}
 
@@ -36,26 +35,19 @@ start env =
                 Stream.Log.line env.stderr message
                     |> Task.onError (\_ -> Task.succeed {})
                     |> Task.andThen (\_ -> Node.exitWithCode 1)
-
-            options name =
-                if name == "rules" then
-                    Just Check.rules
-
-                else
-                    Check.census name
         in
-        when { rules = Array.get 2 env.args |> Maybe.andThen options, dir = Array.get 3 env.args } is
-            { rules = Just rules, dir = Just dir } ->
+        when Array.get 2 env.args is
+            Just dir ->
                 readModules fs (Path.fromPosixString dir)
                     |> Task.andThen
                         (\modules ->
-                            Stream.Log.string env.stdout (String.join "" (Array.map (\l -> l ++ "\n") (Check.check rules modules)))
+                            Stream.Log.string env.stdout (String.join "" (Array.map (\l -> l ++ "\n") (Check.check modules)))
                                 |> Task.mapError (\_ -> "cannot write")
                         )
                     |> Task.onError problem
 
-            _ ->
-                problem "usage: app (rules|plain|borrow|open) DIR"
+            Nothing ->
+                problem "usage: app DIR"
 
 
 readModules : FileSystem.Permission -> Path -> Task String (Array Core.Module)

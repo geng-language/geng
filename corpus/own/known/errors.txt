@@ -1,0 +1,182 @@
+-- OWNERSHIP ----------------------------------------------------- src/Lend.geng
+
+`m` is a Maybe, which holds a Builder written in place, so it can be used once.
+This function's signature does not mark it `moved`, so the function may only look
+at it:
+
+116| givenTaken m =
+                ^
+
+and it takes it here:
+
+117|     mapMaybe Builder.toArray m
+                                  ^
+
+A caller may use a value again after handing it to a parameter that only looks,
+so a function that writes, stores or answers it must say so.
+
+Hint: write `moved` before its name in the signature, `(moved m : …)`, or only
+look at it.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Lend.geng
+
+`Lend.findIn` lends each value it hands `Lend.keepsRow`, since it uses the value
+again, and `Lend.keepsRow` keeps it:
+
+106|     when findIn keepsRow rows is
+                     ^^^^^^^^
+
+A value lent may be looked at, and not stored, answered or written.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Lend.geng
+
+`Lend.findIn` lends this function each value it hands it, since it uses the value
+again, and the function keeps `row`:
+
+88| ...when findIn (\row -> Builder.length (Builder.pushLast 0 row) > 0) rows...
+                                                               ^^^
+
+A value lent may be looked at, and not stored, answered or written.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`b` is a Builder, which is written in place, so it can be used once. It is used
+here:
+
+207|     (keepFn (\x -> x + Builder.length b)).f 1 + Builder.length b
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+and read again after that, here:
+
+207|     (keepFn (\x -> x + Builder.length b)).f 1 + Builder.length b
+                                                                    ^
+
+It may be looked at only before it is used. Read it first, or read what the use
+answered.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`Main.pair` may keep a value of its type parameter twice, and it is given one
+written in place here:
+
+117|     Builder.length (pair b).x
+                         ^^^^
+
+A value written in place can be used once, so code that may keep a value twice
+cannot be given one. `geng docs` says which of a function's type parameters it
+may keep twice.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`b` is a Builder, which is written in place, so it can be used once. It is used
+here:
+
+28|             Builder.pushLast 1 b
+                                   ^
+
+and read again after that, here:
+
+30|     Builder.length b + Builder.length b2
+                       ^
+
+It may be looked at only before it is used. Read it first, or read what the use
+answered.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`screen` is a Builder, which is written in place, so it can be used once. It is
+used here:
+
+189|                     Builder.set 1 (Builder.empty 0) screen
+                                                         ^^^^^^
+
+and read again after that, here:
+
+191|             Builder.length s2 + Builder.length row
+                                                    ^^^
+
+It may be looked at only before it is used. Read it first, or read what the use
+answered.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+This keeps a borrow of `screen`: a value read out of it while it still holds that
+value.
+
+65|             Builder.set 0 (Builder.set 0 9 row) screen
+                                               ^^^
+
+A borrow may be looked at, and not stored, answered or written, since what it was
+read out of still holds it.
+
+Hint: copy it out (`Builder.slice`, `Builder.copy`), or take it out of what holds
+it (`Builder.swap`, `Builder.update`).
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+This keeps a borrow of `screen`: a value read out of it while it still holds that
+value.
+
+179|     Builder.toArray (rowAt 0 screen)
+                         ^^^^^^^^^^^^^^^^
+
+A borrow may be looked at, and not stored, answered or written, since what it was
+read out of still holds it.
+
+Hint: copy it out (`Builder.slice`, `Builder.copy`), or take it out of what holds
+it (`Builder.swap`, `Builder.update`).
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`b` is a Builder, which is written in place, so it can be used once. Here it is
+used twice:
+
+36|     { a = Builder.pushLast 1 b, b = Builder.pushLast 2 b }
+                                 ^                         ^
+
+Each of these writes it, stores it, answers it, or hands it to a function that
+does.
+
+Hint: use what the first of them answered. Where two are wanted, copy it first:
+`Builder.copy` makes a second builder with a buffer of its own.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`acc` is a Builder, which is written in place, so it can be used once. Here two
+functions capture it:
+
+94|     [ \x -> Builder.pushLast x acc, \_ -> Builder.pushLast 0 acc ]
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A function takes what it captures when it is made, whether or not it is ever
+called, so only one may capture it.
+
+Hint: hand it to each function as an argument where it is called.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`acc` is a Builder, which is written in place, so it can be used once. Here a
+function captures it, and it is used again:
+
+43|         |> Maybe.map (\x -> Builder.pushLast x acc)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+44|         |> Maybe.withDefault (Builder.pushLast 0 acc)
+                                                     ^^^
+
+A function takes what it captures when it is made, whether or not it is ever
+called.
+
+Hint: hand it to the function as an argument where the function is called.
+

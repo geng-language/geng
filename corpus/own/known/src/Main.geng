@@ -1,7 +1,10 @@
 module Main exposing (main)
 
-{-| Shapes with a known answer, for the ownership census (m4-own.md §OW3).
-Each function's comment says what the census must say.
+{-| Shapes with a known answer, the ownership census's own check from its
+first day (`m4-own.md` §OW3), kept when the census went (§OW31). Each
+function's comment says what the checker says, and what the census said
+where that differs. Every function that takes an affine parameter says `moved`, so that the errors
+are the shapes' own.
 -}
 
 import Array.Builder as Builder exposing (Builder)
@@ -18,7 +21,7 @@ linearFold xs =
 
 
 {-| read-after: the older builder is read after a newer one is made. -}
-readAfter : Builder Int -> Int
+readAfter : (moved b : Builder Int) -> Int
 readAfter b =
     let
         b2 =
@@ -28,21 +31,21 @@ readAfter b =
 
 
 {-| twice: two builders made from one. -}
-twice : Builder Int -> { a : Builder Int, b : Builder Int }
+twice : (moved b : Builder Int) -> { a : Builder Int, b : Builder Int }
 twice b =
     { a = Builder.pushLast 1 b, b = Builder.pushLast 2 b }
 
 
 {-| captured-and-used: m4-unique-questions.md Q1's fragility example 1. -}
-viaWithDefault : Maybe Int -> Builder Int -> Builder Int
+viaWithDefault : Maybe Int -> (moved acc : Builder Int) -> Builder Int
 viaWithDefault m acc =
     m
         |> Maybe.map (\x -> Builder.pushLast x acc)
         |> Maybe.withDefault (Builder.pushLast 0 acc)
 
 
-{-| The same step written with when: proved. No V. -}
-viaWhen : Maybe Int -> Builder Int -> Builder Int
+{-| The same step written with when: no V. -}
+viaWhen : Maybe Int -> (moved acc : Builder Int) -> Builder Int
 viaWhen m acc =
     when m is
         Just x ->
@@ -52,9 +55,10 @@ viaWhen m acc =
             Builder.pushLast 0 acc
 
 
-{-| element: a row read out of a screen that still holds it; with the rule,
-borrow-escapes: the borrowed row is written. -}
-rowOut : Builder (Builder Int) -> Builder (Builder Int)
+{-| borrow-escapes: the row borrowed out of the screen is written. The census
+without the borrow rule said element, a row read out of a screen that still
+holds it. -}
+rowOut : (moved screen : Builder (Builder Int)) -> Builder (Builder Int)
 rowOut screen =
     when Builder.get 0 screen is
         Just row ->
@@ -64,71 +68,72 @@ rowOut screen =
             screen
 
 
-{-| Proved: the row is written through update. No V. -}
-rowUpdate : Builder (Builder Int) -> Builder (Builder Int)
+{-| The row is written through update: no V. -}
+rowUpdate : (moved screen : Builder (Builder Int)) -> Builder (Builder Int)
 rowUpdate screen =
     Builder.update 0 (Builder.set 0 9) screen
 
 
-{-| Proved: two fields of a record, each written once. No V. -}
-fields : { rows : Builder Int, extent : Builder Int, n : Int } -> { rows : Builder Int, extent : Builder Int, n : Int }
+{-| Two fields of a record, each written once: no V. -}
+fields : (moved s : { rows : Builder Int, extent : Builder Int, n : Int }) -> { rows : Builder Int, extent : Builder Int, n : Int }
 fields s =
     { s | rows = Builder.pushLast s.n s.rows, extent = Builder.pushLast 2 s.extent }
 
 
-{-| closure-many: a closure that only reads the builder, run once an element;
-with the rule, proved: `foldl`'s function does not escape. -}
+{-| A closure that only reads the builder, run once an element: no V, since
+`foldl`'s function does not escape (D928). The census without the borrow rule
+said closure-many. -}
 readInFold : Builder Int -> Array Int -> Int
 readInFold b xs =
     Array.foldl (\x n -> n + x + Builder.length b) 0 xs
 
 
 {-| captured-twice: two closures capture one builder, as oneOf's alternatives do. -}
-twoClosures : Builder Int -> Array (Int -> Builder Int)
+twoClosures : (moved acc : Builder Int) -> Array (Int -> Builder Int)
 twoClosures acc =
     [ \x -> Builder.pushLast x acc, \_ -> Builder.pushLast 0 acc ]
 
 
-{-| Proved: a helper that consumes its builder, called with the last use. No V. -}
-helper : Int -> Builder Int -> Builder Int
+{-| A helper that consumes its builder, called with the last use: no V. -}
+helper : Int -> (moved b : Builder Int) -> Builder Int
 helper x b =
     Builder.pushLast x (Builder.pushLast x b)
 
 
-callsHelper : Builder Int -> Builder Int
+callsHelper : (moved b : Builder Int) -> Builder Int
 callsHelper b =
     helper 1 (helper 2 b)
 
 
-{-| Generic, keeps its argument twice. -}
+{-| Generic, keeps its argument twice: G a. -}
 pair : a -> { x : a, y : a }
 pair v =
     { x = v, y = v }
 
 
-{-| generic-many: pair given a builder. -}
+{-| to-many and generic-many: pair given a builder. -}
 pairBuilder : Builder Int -> Int
 pairBuilder b =
     Builder.length (pair b).x
 
 
-{-| Generic and linear: no V. -}
+{-| Generic and linear: no V, and a G line that names no variable kept twice. -}
 keepOne : a -> { x : a }
 keepOne v =
     { x = v }
 
 
-oneBuilder : Builder Int -> Int
+oneBuilder : (moved b : Builder Int) -> Int
 oneBuilder b =
     Builder.length (keepOne b).x
 
 
--- UNDER THE BORROW RULE (GENG_OWN_BORROW=1, m4-own.md §OW11). Each comment
--- gives the answer without the rule, then with it (expected-borrow.tsv).
+-- THE BORROW RULE (D928, m4-own.md §OW11). The census without it said element
+-- for each of these but escapingClosure: a row read out of a screen that still
+-- holds it.
 
 
-{-| element; with the rule, proved: the row is only read while the screen
-holds it. -}
+{-| The row is only read while the screen holds it: no V. -}
 rowRead : Builder (Builder Int) -> Int
 rowRead screen =
     when Builder.get 0 screen is
@@ -139,9 +144,8 @@ rowRead screen =
             0
 
 
-{-| element; with the rule, rowStored answers a borrow of `screen` (an R line):
-the record holds the row, so its caller may only read the record while the
-screen is not written. -}
+{-| rowStored answers a borrow of `screen` (an R line): the record holds the
+row, so its caller may only read the record while the screen is not written. -}
 rowStored : Builder (Builder Int) -> { r : Builder Int, n : Int }
 rowStored screen =
     when Builder.get 0 screen is
@@ -152,8 +156,7 @@ rowStored screen =
             { r = Builder.empty 0, n = 0 }
 
 
-{-| element; with the rule, proved, and rowAt answers a borrow of its second
-argument (an R line). -}
+{-| rowAt answers a borrow of its second argument (an R line): no V. -}
 rowAt : Int -> Builder (Builder Int) -> Builder Int
 rowAt i screen =
     when Builder.get i screen is
@@ -164,22 +167,19 @@ rowAt i screen =
             Builder.empty 0
 
 
-{-| element (rowAt's result is read out of the screen); with the rule,
-proved: the borrowed row is only measured. -}
+{-| The row rowAt borrows is only measured: no V. -}
 viaRowAt : Builder (Builder Int) -> Int
 viaRowAt screen =
     Builder.length (rowAt 0 screen)
 
 
-{-| element; with the rule, borrow-escapes: toArray takes the builder it is
-given. -}
+{-| borrow-escapes: toArray takes the builder it is given. -}
 rowToArray : Builder (Builder Int) -> Array Int
 rowToArray screen =
     Builder.toArray (rowAt 0 screen)
 
 
-{-| element; with the rule, read-after: the row is read after the screen it
-borrows from was written. -}
+{-| read-after: the row is read after the screen it borrows from was written. -}
 rowAfterWrite : Builder (Builder Int) -> Int
 rowAfterWrite screen =
     when Builder.get 0 screen is
@@ -199,17 +199,17 @@ keepFn f =
     { f = f }
 
 
-{-| read-after both ways: the closure that reads the builder is kept, so the
-builder is captured, not borrowed, and read after. -}
+{-| read-after, as the census said with the rule and without: the closure
+that reads the builder is kept, so the builder is captured, not borrowed, and
+read after. -}
 escapingClosure : Builder Int -> Int
 escapingClosure b =
     (keepFn (\x -> x + Builder.length b)).f 1 + Builder.length b
 
 
--- UNDER THE OPEN RULES (GENG_OWN_OPEN=1, m4-own.md §OW14), with the borrow
--- rule: a plain field read after its record was moved is plain-after, and a
--- G line names each generic function that keeps a value of a type parameter
--- twice (expected-open.tsv). Without the variable each of these is proved.
+-- A PLAIN FIELD AFTER ITS RECORD WAS MOVED (D933, m4-own.md §OW14, §OW15). The
+-- census's open rules said plain-after where a plain field is read after its
+-- record was moved; D933 decided against it, and the checker says nothing.
 
 
 type alias Report =
@@ -217,13 +217,14 @@ type alias Report =
 
 
 {-| Takes its report: the update consumes it. -}
-render : Report -> Report
+render : (moved r : Report) -> Report
 render r =
     { r | lines = Builder.pushLast 1 r.lines }
 
 
-{-| plain-after: the title is read after the report was moved. -}
-titleAfterMove : Report -> { r : Report, t : String }
+{-| The title is read after the report was moved: no V (D933). The census's
+open rules said plain-after. -}
+titleAfterMove : (moved report : Report) -> { r : Report, t : String }
 titleAfterMove report =
     let
         written =
@@ -232,23 +233,21 @@ titleAfterMove report =
     { r = written, t = report.title }
 
 
-{-| Proved: the title read before the move. A record's fields are in Core by
-name, and walked so, so `a` comes first here; written `{ t = …, r = … }`, the
-read comes after the move (m4-own.md §OW14). -}
-titleBeforeMove : Report -> { a : String, b : Report }
+{-| The title read before the move: no V. -}
+titleBeforeMove : (moved report : Report) -> { a : String, b : Report }
 titleBeforeMove report =
     { a = report.title, b = render report }
 
 
-{-| Proved: only the lines were moved, as Rust allows. -}
-titleAfterField : Report -> { b : Builder Int, t : String }
+{-| Only the lines were moved, as Rust allows: no V. -}
+titleAfterField : (moved report : Report) -> { b : Builder Int, t : String }
 titleAfterField report =
     { b = Builder.pushLast 1 report.lines, t = report.title }
 
 
-{-| plain-after on `t.screen`, moved whole, and nothing on `t.n`, since `t`
-itself was not. -}
-nestedTitle : { screen : Report, n : Int } -> { r : Report, t : String, n : Int }
+{-| `t.screen` is moved whole and its title read after: no V (D933), where the
+census's open rules said plain-after on `t.screen`, and nothing on `t.n`. -}
+nestedTitle : (moved t : { screen : Report, n : Int }) -> { r : Report, t : String, n : Int }
 nestedTitle t =
     let
         s =

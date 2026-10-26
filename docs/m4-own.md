@@ -2903,3 +2903,84 @@ cases, `suites` 41, `run` 3,852 case-runs with its 58 known divergences,
 changed.
 
 **Next**: the census goes (§OW27.7).
+
+## OW31 · The census goes (2026-10-26)
+
+§OW27.7's last item, which §OW16.6 put with the refusal: the census was the
+checker's oracle while the checker was ported from it (§OW22), and the
+checker has refused on every build since §OW27 and held its marks since §OW28.
+Nothing reads the census's three rule sets now but the census.
+
+- **D969 · The checker has one set of rules, the ones decided.** `Options`
+  and `Check.census` are gone, and with them `GENG_OWN_RULES`, which let a
+  build ask for the census's `plain`, `borrow` or `open` in place of the
+  rules decided and kept their records apart. A rule not yet decided is
+  prototyped in a scratch change to the checker and measured against the
+  rules as they are (`bench/own/measure.py`, below), as §OW29 measured paths;
+  it is built when it is decided, and has no switch.
+
+### OW31.1 · What went
+
+- **`bench/own/census.patch`** (1,103 lines, `Core.Pass.OwnCensus` against the
+  fork at `4afee030`) and **`census.py`** (351), with the census binaries
+  and their outputs, which were never committed. Both are in the history
+  at `9b8a4562` for anyone who reads §OW4–§OW14 and wants to rerun them.
+- **The census's rules in `Geng.Own.Check`**: the `plain` leaf (`$plain`,
+  `plain-after`, §OW14.1's rule that D933 decided against), the `element`
+  violation the census reported without the borrow rule, and the branch
+  for each rule that was off in a census rule set. `Check.geng` goes from
+  4,501 lines to 4,219; `check`, `checkAll` and `checkModule` take no
+  options. What each rule is, which the options' documentation said, is in
+  the module's header as the list of rules, with the decision each is.
+  `locals`, which the walk of a local function turns off for the locals
+  inside it (D961), is a field of the walk's environment.
+- **`GENG_OWN_RULES`** in the fork: `Terminal.Own` asks the worker for the
+  stage alone, and `Generate.ownStage` keys a record by the checker's script
+  alone, so every record kept before this is a miss once.
+- **`packages/own/report`** is `node app DIR`, with no rule set.
+
+**The checker is the same.** Over the 46 builds' Core the census's last run
+dumped (`build --dump`), the report app before the change, asked for the
+rules decided, and after it write the same 102,061 lines, byte for byte.
+`measure.py build` then dumped the programs again with the fork as it is
+now, and `run` over its dumps gives each program the same lines as the old
+dumps did: 85,741, each program's once. The programs are 38, not the 39
+§OW22 on counted: 35 of `suites.py`'s 41 suites (the six on the BEAM are
+not built), `self`, `fmt` and visiterm's probe; the census's runs dumped
+the same 38.
+
+### OW31.2 · What was kept
+
+- **`known/` is `corpus/own/known`**, the fourteenth case. Its shapes were
+  the census's own check from §OW3 on, held to four expected files: the
+  census's three rule sets and, from §OW24, D936's shapes in `Lend` under
+  the rules decided. The gate now holds them under the rules decided, errors
+  and lines. Each function that takes an affine parameter says `moved`, since
+  under D965 a shape written without its marks is refused for them first:
+  12 `not-moved` errors in `Main` that said nothing of the shapes. Each
+  function's comment says what the checker says, and what the census said
+  where it differed; `Main`'s 10 `V` lines are its comments', and `Lend`'s
+  `V`, `G` and `L` lines are `expected-rules.tsv`'s, as they were.
+- **`bench/own/measure.py`**, the census's driver without the census.
+  `build` dumps the Core of every build of the 39 programs with the fork's
+  own `geng` (`GENG_DUMP_WIRE`), the check off (`GENG_UNCHECKED_OWNERSHIP`)
+  so that visiterm's probe, which is refused, is dumped too; `run NAME`
+  runs the report app over every dump into `measure/NAME/`, a program's
+  builds' lines once each; `diff A B` says which lines a change moves, by
+  program and kind; and `report NAME` is the census's summary of `V`, `W`
+  and `G` lines. The scratch scripts §OW29 measured with are `run` and
+  `diff`.
+
+**The gates.** All sixteen a non-syntax change needs pass. `own` holds 14
+cases, `suites` 41, `run` 3,852 case-runs with its 58 known divergences,
+`optimize` 675 with 4, `scaling` 989 series with its 87 expected flags and no
+failure, `core-golden` 208 items, `oracle` 9,085 questions; `cache`, `embed`,
+`native`, `wire`, `fmt`, `proto`, `resolve` and `refine` as they were. `beam`
+failed once with the others, one row of the runtime's rules counting a dropped
+source a moment too soon on a loaded host (`{2,0}` for `{1,0}`), and passed
+alone straight after; it is registered. `fmt-fuzz` is not run: no syntax
+changed.
+
+**Next**: piece 6 of §OW16.6, the facts in `geng docs` and `geng package
+diff` (D929, D930, D935 and D936's MAJOR and MINOR, as D854 compares
+refinements).

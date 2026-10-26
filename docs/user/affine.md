@@ -482,10 +482,13 @@ refused on the BEAM too.
 | `once` callbacks | a callback a function runs at most once may capture a builder (`Task.andThen`) | built (D952, D960, [`m4-own.md` §OW27]): the task primitives' callbacks run once, and a task or record holding a builder's closure is used once |
 | the checker | the rules over Core, the errors, the semver comparison | designed (D938–D940, [`m4-own.md` §OW16]); built as a report (D948–D951, [`m4-own.md` §OW22]), each module's check kept so that a build checks only what changed (D957, D958, [`m4-own.md` §OW26]); refusing on every build, with its errors (D959–D963, [`m4-own.md` §OW27]), a signature held to its `moved` marks (D964, D965, [`m4-own.md` §OW28]). Not yet: the semver comparison |
 
-The census that measures the rules today is a report over the code Geng
-builds, not a check: `bench/own/census.py` in the repository.
+A change to the rules is measured over the code Geng builds before it is
+decided: `bench/own/measure.py` in the repository runs the checker over every
+build of 39 programs and says which of its findings the change moves
+([`m4-own.md` §OW31]).
 
 [`m4-own.md`]: ../m4-own.md
+[`m4-own.md` §OW31]: ../m4-own.md#ow31--the-census-goes-2026-10-26
 [`m4-own.md` §OW1–§OW7]: ../m4-own.md#ow1--what-is-asked
 [`m4-own.md` §OW4, §OW10]: ../m4-own.md#ow4--the-census-an-affine-rule-over-the-code-there-is-2026-10-25
 [`m4-own.md` §OW4.2]: ../m4-own.md#ow42--what-it-found

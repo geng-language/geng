@@ -9350,6 +9350,14 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       the gates build refused; `harness/own.py` over `corpus/own/`, warm
       held to cold. +0.45 s on the CLI's warm build. Next: D920's marks
       held, then the census goes.*
+      *The marks held (§OW28, D964, D965), a pattern's binders read as
+      paths into what they matched (§OW29, §OW30, D966–D968), and the
+      census gone, the same day (§OW31, D969): the checker has one set of
+      rules, `GENG_OWN_RULES` and the census's three rule sets are out of
+      it, the report is the same 102,061 lines over the 39 programs' Core;
+      `known/` is `corpus/own/known`, and `bench/own/measure.py` measures
+      a rule change over the 39 programs. Next: piece 6, the facts in
+      `geng docs` and `geng package diff` (§OW16.6).*
 - [x] **`scaling`'s BEAM instruction counts do not repeat on
       `array-builder-hint`'s `string` series** (`m4-own.md` §OW21): run
       alone, twice or three times over the same build, `ELEM=string`'s
@@ -9364,6 +9372,15 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       by 140M with the host's load, where the 4,000 point does 37M of work.
       Counted on one scheduler that does not spin, the empty program repeats
       to 0.5% under a full host and the gate passes in 516 s.*
+- [ ] **`beam`'s "a source sent to a process on this node, which drops it,
+      is freed" counts too soon under load** (`m4-own.md` §OW31): found
+      2026-10-26 with all sixteen gates at once, `{2,0}` where `{1,0}` is
+      wanted; `beam` alone passed straight after. `sources_left` waits a
+      fixed 20 ms (`timer:sleep(20)`, `geng_rt_rules.erl`) before counting
+      the source processes still alive, and 1,000 spawned receivers that
+      drop a source each may not all have run by then on a loaded host. A
+      wait until the count stops falling, with a deadline, would hold the
+      same rule without the race.
 - [ ] **`@affine` and `@derive` on one type** (`m4-own.md` §OW21, D944): a
       declaration takes one attribute, so an affine custom type derives
       nothing. Whether an affine type may derive `Eq` or `Inspect` at all
