@@ -91,6 +91,9 @@ from and held to until §OW31 retired it:
     or only looks at it (`looks`), and whether the two `agree` (D920: a moved
     parameter is taken, one unmarked is only looked at, and only an affine one
     is moved). This is the report D945 waits on.
+  - `I`: an exposed function's facts a caller's check reads, when any holds:
+    its interface, which `geng docs` and `geng package diff` carry (§OW33,
+    D970–D974), its tokens as `interfaceFacts` writes them.
 
 @docs Facts, emptyFacts, withDeclarations, checkModule, check
 @docs Record, Fragment, checkAll, recordToText, recordFromText
@@ -3629,8 +3632,117 @@ definitionLines m env fixed escapes b =
 
         mLines =
             markLines m env (Dict.get key fixed.summaries |> Maybe.withDefault []) b |> Array.map (\rest -> head "M" ++ rest)
+
+        iLines =
+            if Array.any (\q -> q.name == b.binder.name) m.exports then
+                when interfaceFacts m env fixed escapes key b is
+                    [] ->
+                        []
+
+                    facts ->
+                        [ head "I" ++ String.join "\t" facts ]
+
+            else
+                []
     in
-    vLines ++ wLines ++ sLines ++ rLines ++ gLines ++ eLines ++ lLines ++ mLines
+    vLines ++ wLines ++ sLines ++ rLines ++ gLines ++ eLines ++ lLines ++ mLines ++ iLines
+
+
+{-| An exposed function's facts a caller's check reads (`m4-own.md` §OW33,
+D970): the `I` line, which the documentation carries and `geng package diff`
+compares (D974), each fact a token naming the parameter by its index and its
+name, the signature's where it gives one:
+
+  - `escapes:i:name`: a function parameter that escapes (D929);
+  - `borrows:i:name:path`: the result is a borrow of that parameter, at that
+    field path (D930);
+  - `keeps-twice:a`: a value of type parameter `a` may be kept twice (D935);
+  - `lends:k.j:name`: the callback that is parameter `k` is lent its `j`th
+    argument (D936);
+  - `takes:i:name`: a parameter whose type is affine or holds a type variable,
+    and that is not a function, is taken (D920, §OW6);
+  - `uses-many:i:name`: a function parameter called or kept more than once
+    (F4, D952, D960).
+
+None, when no fact holds.
+-}
+interfaceFacts : Core.Module -> Env -> State -> Dict String (Array Bool) -> String -> Core.Bind -> Array String
+interfaceFacts m env fixed escapes key b =
+    let
+        named =
+            m.signatures
+                |> Array.findFirst (\sig -> sig.binder.name == b.binder.name && sig.binder.span == b.binder.span)
+                |> Maybe.map (\found -> found.value.named)
+                |> Maybe.withDefault []
+
+        binders =
+            params b.value |> Maybe.map .binders |> Maybe.withDefault []
+
+        nameAt i =
+            when Array.findFirst (\n -> n.path == [ Core.StepArg i ]) named is
+                Just found ->
+                    found.value.binder.name
+
+                Nothing ->
+                    Array.get i binders |> Maybe.map .name |> Maybe.withDefault ("$" ++ String.fromInt i)
+
+        token kind i =
+            kind ++ ":" ++ String.fromInt i ++ ":" ++ nameAt i
+
+        summary =
+            Dict.get key fixed.summaries |> Maybe.withDefault []
+
+        perParam =
+            Array.indexedFoldl
+                (\i p acc ->
+                    let
+                        fact =
+                            Array.get i summary |> Maybe.withDefault PBorrow
+
+                        escaping =
+                            Dict.get key escapes |> Maybe.andThen (Array.get i) |> Maybe.withDefault False
+                    in
+                    if isFunType p.type_ then
+                        acc
+                            ++ (if escaping then
+                                    [ token "escapes" i ]
+
+                                else
+                                    []
+                               )
+                            ++ (when fact is
+                                    PMany _ ->
+                                        [ token "uses-many" i ]
+
+                                    _ ->
+                                        []
+                               )
+
+                    else if fact /= PBorrow && holds True env.known p.type_ then
+                        Array.pushLast (token "takes" i) acc
+
+                    else
+                        acc
+                )
+                []
+                binders
+
+        borrows =
+            Dict.get key fixed.rsums
+                |> Maybe.withDefault []
+                |> Array.map (\r -> token "borrows" r.index ++ ":" ++ String.join "." r.path)
+
+        twice =
+            Dict.get key fixed.generic
+                |> Maybe.withDefault []
+                |> Array.map (\v -> "keeps-twice:" ++ v)
+
+        lends =
+            Dict.get key fixed.lends
+                |> Maybe.withDefault []
+                |> Array.map (\l -> "lends:" ++ String.fromInt l.param ++ "." ++ String.fromInt l.arg ++ ":" ++ nameAt l.param)
+    in
+    perParam ++ borrows ++ twice ++ lends
 
 
 {-| A function's parameters held to its signature's `moved` marks (D920): the

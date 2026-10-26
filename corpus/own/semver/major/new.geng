@@ -1,0 +1,69 @@
+module Refined exposing (Token, apply, call, first, keep, pair, size, wrap)
+
+{-| The new version: each function gains a fact a caller can break on.
+
+@docs Token, apply, call, first, keep, pair, size, wrap
+
+-}
+
+import Array.Builder as Builder exposing (Builder)
+
+
+{-| A token, now affine: a value of it may be used once. -}
+@affine
+type Token
+    = Token Int
+
+
+{-| Calls its callback twice. -}
+apply : (Int -> Int) -> Int
+apply fn =
+    fn 1 + fn 2
+
+
+{-| Keeps its callback. -}
+keep : (Int -> Int) -> { n : Int }
+keep fn =
+    { n = (keepFn fn).f 1 }
+
+
+keepFn : (Int -> Int) -> { f : Int -> Int }
+keepFn f =
+    { f = f }
+
+
+{-| Takes its array. -}
+size : Array a -> Int
+size array =
+    Array.length (Array.dropFirst 1 array)
+
+
+{-| Keeps its value twice. -}
+pair : a -> { x : a, y : Maybe a }
+pair v =
+    { x = v, y = Just v }
+
+
+{-| Answers a borrow of its array. -}
+first : Array a -> Maybe a
+first array =
+    Array.first array
+
+
+{-| Lends its callback the value, which it answers again. -}
+call : (a -> b) -> a -> b
+call fn v =
+    let
+        r =
+            fn v
+
+        _ =
+            [ v ]
+    in
+    r
+
+
+{-| Takes its builder. -}
+wrap : (moved b : Builder Int) -> Int
+wrap b =
+    Builder.length (Builder.pushLast 1 b)

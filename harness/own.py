@@ -5,6 +5,7 @@
     ./harness/own.py -f once -v       # the cases whose name contains "once", with diffs
     ./harness/own.py --show once      # print a case's errors as they are now
     ./harness/own.py --show-lines once  # and its own modules' lines
+    ./harness/own.py --show-semver major  # a semver case's three outputs
 
 Each `corpus/own/<case>/` is an application's `src/`, `Main` its root, and two
 authored files (D68): `errors.txt`, the errors the build is refused with, as
@@ -25,12 +26,22 @@ case's first build checks its own modules: a warm report held to a cold one.
 
 Builds go to `.harness-work/own/<case>/`. The case's `src/` is copied there, so
 an error's header names `src/Main.geng` as an application's would.
+
+**The semver cases** (§OW33, D970–D974). Each `corpus/own/semver/<case>/` is two
+versions of a package's one module, `old.geng` and `new.geng`, published and
+compared as `harness/refine.py`'s semver cases are, by its own `semver`: `geng
+package diff 1.0.0` must print `expected.txt`, and `bump` then `validate` the
+case's `versions.txt`. Then `geng docs` in the new version must give its
+values the facts `docs.txt` holds, a line for each value with any, its
+`ownership` field as JSON, and a line for each `@affine` type.
 """
 
 from __future__ import annotations
 
 import argparse
 import difflib
+import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -140,29 +151,94 @@ def check(case: Path, verbose: bool) -> list[str]:
     return problems
 
 
+SEMVER = CORPUS / "semver"
+
+
+def refine_module():
+    spec = importlib.util.spec_from_file_location("refine", HERE / "refine.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["refine"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def semver_outputs(case: Path) -> tuple[str, str, str] | str:
+    """`diff`'s, `bump` and `validate`'s and `geng docs`'s output for a semver
+    case, or why they could not be had."""
+    refine = refine_module()
+    diff, versions = refine.semver(case, root=WORK)
+    if diff is None:
+        return versions
+    work = WORK / "semver" / case.name
+    out = work / "docs.json"
+    proc = subprocess.run(
+        ["node", str(FORK / "app"), "docs", f"--output={out}"],
+        cwd=work / "repo",
+        env=refine.semver_env(work),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=600,
+    )
+    if proc.returncode != 0:
+        return "geng docs failed:\n" + (proc.stdout + proc.stderr).decode("utf-8", "replace")
+    docs = json.loads(out.read_text())
+    lines = []
+    for name, module in sorted(docs.items()):
+        for union in module["unions"]:
+            if union.get("affine"):
+                lines.append(f"{name}.{union['name']} @affine")
+        for value in module["values"]:
+            if "ownership" in value:
+                lines.append(f"{name}.{value['name']} {json.dumps(value['ownership'], sort_keys=True)}")
+    return diff, versions, "".join(line + "\n" for line in sorted(lines))
+
+
+def semver_check(case: Path, verbose: bool) -> list[str]:
+    got = semver_outputs(case)
+    if isinstance(got, str):
+        return [got]
+    problems = []
+    for name, text in zip(("expected.txt", "versions.txt", "docs.txt"), got):
+        want = (case / name).read_text()
+        if text != want:
+            problems.append(f"{name} differs" + ("\n" + diff(want, text, name) if verbose else ""))
+    return problems
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("-f", "--filter", default="")
     p.add_argument("-v", "--verbose", action="store_true")
     p.add_argument("--show", metavar="CASE", help="print a case's errors as they are now")
     p.add_argument("--show-lines", metavar="CASE", help="print a case's own modules' lines as they are now")
+    p.add_argument("--show-semver", metavar="CASE", help="print a semver case's diff, versions and docs as they are now")
     a = p.parse_args()
     shutil.rmtree(WORK / "home", ignore_errors=True)
+    if a.show_semver:
+        got = semver_outputs(SEMVER / a.show_semver)
+        if isinstance(got, str):
+            sys.exit(got)
+        for name, text in zip(("expected.txt", "versions.txt", "docs.txt"), got):
+            sys.stdout.write(f"==== {name}\n{text}")
+        return
     if a.show or a.show_lines:
         built = build(CORPUS / (a.show or a.show_lines), "cold")
         if isinstance(built, str):
             sys.exit(built)
         sys.stdout.write(built.errors if a.show else built.own_lines())
         return
-    cases = sorted(c for c in CORPUS.iterdir() if c.is_dir() and a.filter in c.name)
+    cases = sorted(c for c in CORPUS.iterdir() if c.is_dir() and c != SEMVER and a.filter in c.name)
+    versions = sorted(c for c in SEMVER.iterdir() if c.is_dir() and a.filter in f"semver/{c.name}") if SEMVER.is_dir() else []
     failed = 0
-    for case in cases:
-        problems = check(case, a.verbose)
-        print(f"[{'  ok  ' if not problems else ' FAIL '}] own/{case.name}", flush=True)
+    for case in cases + versions:
+        problems = semver_check(case, a.verbose) if case.parent == SEMVER else check(case, a.verbose)
+        name = f"semver/{case.name}" if case.parent == SEMVER else case.name
+        print(f"[{'  ok  ' if not problems else ' FAIL '}] own/{name}", flush=True)
         for problem in problems:
             print("        " + problem.replace("\n", "\n        "))
         failed += bool(problems)
-    print(f"\n{len(cases)} cases: {len(cases) - failed} pass" + (f", {failed} FAIL" if failed else ""))
+    total = len(cases) + len(versions)
+    print(f"\n{total} cases: {total - failed} pass" + (f", {failed} FAIL" if failed else ""))
     sys.exit(1 if failed else 0)
 
 

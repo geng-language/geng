@@ -1,0 +1,56 @@
+module Refined exposing (Token, apply, call, first, keep, pair, size, wrap)
+
+{-| The new version: each function loses a fact, which asks less of a caller.
+
+@docs Token, apply, call, first, keep, pair, size, wrap
+
+-}
+
+import Array.Builder as Builder exposing (Builder)
+
+
+{-| A token, not affine. -}
+type Token
+    = Token Int
+
+
+{-| Calls its callback once. -}
+apply : (Int -> Int) -> Int
+apply fn =
+    fn 1
+
+
+{-| Does not keep its callback. -}
+keep : (Int -> Int) -> { n : Int }
+keep fn =
+    { n = fn 1 }
+
+
+{-| Looks at its array. -}
+size : Array a -> Int
+size array =
+    Array.length array
+
+
+{-| Keeps its value once. -}
+pair : a -> { x : a, y : Maybe a }
+pair v =
+    { x = v, y = Nothing }
+
+
+{-| Answers a value it makes. -}
+first : Array a -> Maybe a
+first array =
+    Array.first (Array.map identity array)
+
+
+{-| Gives its callback the value. -}
+call : (a -> b) -> a -> b
+call fn v =
+    fn v
+
+
+{-| Wraps nothing affine. -}
+wrap : Builder Int -> Int
+wrap b =
+    Builder.length b

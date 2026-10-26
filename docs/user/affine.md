@@ -441,17 +441,40 @@ and not again at each of its callers.
 
 ## In a package
 
-How a function treats its affine parameters is part of its type, so
-changing it is a semver change, worked out by `geng package diff`, `bump`
-and `validate` as a refinement's is ([`m4-own.md` §OW6.3]):
+How a function treats what it is handed is part of its interface, whether
+you wrote it (`moved`, `@affine`) or the checker read it off the body. Each
+exposed function's facts go into its documentation, and changing one is a
+semver change, worked out by `geng package diff`, `bump` and `validate` as a
+refinement's is ([`m4-own.md` §OW33]). Every fact limits what a caller may
+do, so a version that gains one is MAJOR and one that loses it is MINOR:
 
-| change | magnitude |
+| fact | in the documentation |
 |---|---|
-| a parameter that only looked is now `moved` | MAJOR |
-| a `moved` parameter now only looks | MINOR |
-| a type parameter generic code may now duplicate | MAJOR |
-| a type parameter generic code no longer duplicates | MINOR |
-| a callback that ran at most once may now run more | MAJOR |
+| a parameter that is a value, of an affine type or a type variable, is taken (`moved`, or read off a generic body) | ``takes `acc` `` |
+| a callback is kept after the call returns (D929) | ``keeps `fn` after it returns`` |
+| the result is a borrow of an argument (D930) | ``answers a borrow of `array` `` |
+| a value of a type parameter may be kept twice (D935) | `may keep a value of type a twice` |
+| a callback is lent an argument it may only look at (D936) | ``lends `fn` its 1st argument to look at`` |
+| a callback may run more than once | ``may call `fn` more than once`` |
+| a type is `@affine` | the type, printed `@affine type Token` |
+
+`geng docs` writes them into `docs.json`, beside each value's signature, as an
+`ownership` list naming each parameter by its index and its name; a function
+none of them holds of has no list. `geng package diff` prints them under each
+signature it shows, and says why a change has its magnitude:
+
+```
+      - apply : (Basics.Int -> Basics.Int) -> Basics.Int
+      + apply : (Basics.Int -> Basics.Int) -> Basics.Int
+        -- may call `fn` more than once
+        It may now call `fn` more than once, which asks more of a caller.
+```
+
+Since the checker reads the facts off the bodies, a new body can change one
+with no change to a signature, and a new compiler whose rules are sharper can
+too; `diff` checks both versions with the compiler you run, so a change it
+reports is one the code made. A fact is matched by its parameter's place, so
+renaming a parameter changes nothing.
 
 A type that becomes affine, because a field became a builder, makes every
 function taking it look by default, and each body that moves it refuses to
@@ -480,7 +503,7 @@ refused on the BEAM too.
 | patterns | a pattern's names are paths into what it matched, a constructor's fields parts of their own (D966–D968) | built ([`m4-own.md` §OW29, §OW30]) |
 | open rules | a plain field readable after a move (D933); fields evaluated as written (D934), a `let`'s bindings too (D941); duplication inferred and not written (D935); a callback given a borrow when the function keeps the value (D936); splitters refused at affine elements (D937) | decided ([`m4-own.md` §OW14, §OW15]); the evaluation order built (D934, D941, §OW20), the rest with the checker |
 | `once` callbacks | a callback a function runs at most once may capture a builder (`Task.andThen`) | built (D952, D960, [`m4-own.md` §OW27]): the task primitives' callbacks run once, and a task or record holding a builder's closure is used once |
-| the checker | the rules over Core, the errors, the semver comparison | designed (D938–D940, [`m4-own.md` §OW16]); built as a report (D948–D951, [`m4-own.md` §OW22]), each module's check kept so that a build checks only what changed (D957, D958, [`m4-own.md` §OW26]); refusing on every build, with its errors (D959–D963, [`m4-own.md` §OW27]), a signature held to its `moved` marks (D964, D965, [`m4-own.md` §OW28]). Not yet: the semver comparison |
+| the checker | the rules over Core, the errors, the semver comparison | designed (D938–D940, [`m4-own.md` §OW16]); built as a report (D948–D951, [`m4-own.md` §OW22]), each module's check kept so that a build checks only what changed (D957, D958, [`m4-own.md` §OW26]); refusing on every build, with its errors (D959–D963, [`m4-own.md` §OW27]), a signature held to its `moved` marks (D964, D965, [`m4-own.md` §OW28]); each exposed function's facts in its documentation and compared by `geng package diff` (D970–D974, [`m4-own.md` §OW33]) |
 
 A change to the rules is measured over the code Geng builds before it is
 decided: `bench/own/measure.py` in the repository runs the checker over every
@@ -489,10 +512,10 @@ build of 39 programs and says which of its findings the change moves
 
 [`m4-own.md`]: ../m4-own.md
 [`m4-own.md` §OW31]: ../m4-own.md#ow31--the-census-goes-2026-10-26
+[`m4-own.md` §OW33]: ../m4-own.md#ow33--the-facts-in-the-docs-and-the-diff-built-2026-10-26
 [`m4-own.md` §OW1–§OW7]: ../m4-own.md#ow1--what-is-asked
 [`m4-own.md` §OW4, §OW10]: ../m4-own.md#ow4--the-census-an-affine-rule-over-the-code-there-is-2026-10-25
 [`m4-own.md` §OW4.2]: ../m4-own.md#ow42--what-it-found
-[`m4-own.md` §OW6.3]: ../m4-own.md#ow63--the-proposal-affine-in-place-types-persistent-everything-else
 [`m4-own.md` §OW6.3, §OW8]: ../m4-own.md#ow8--the-words-and-the-marks-with-gilbert-2026-10-25
 [`m4-own.md` §OW8]: ../m4-own.md#ow8--the-words-and-the-marks-with-gilbert-2026-10-25
 [`m4-own.md` §OW11, §OW12]: ../m4-own.md#ow12--gilberts-answers-to-ow11-2026-10-25

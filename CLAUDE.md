@@ -107,7 +107,7 @@ refuses with, to `corpus/refine/`,
 demands the same answer (`m4-refine.md` §RF25, D803), `./harness/own.py` holds
 the ownership checker's errors and facts to `corpus/own/`, each case built cold
 and warm and the warm report held to the cold one byte for byte (`m4-own.md`
-§OW27), and
+§OW27), and its semver cases' `diff`, `bump`, `validate` and `docs` (§OW33), and
 `./harness/suites.py` builds the ported packages' own test suites, `core`'s among
 them, and holds each to its count and to the bindings the specializer gives
 up on in it (D356), and six of them to the same count on the BEAM (D459) and natively (D759), `./harness/beam.py` compiles the BEAM runtime and holds

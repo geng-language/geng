@@ -347,6 +347,13 @@ byte for byte: a warm report held to a cold one. `-f` picks cases, `-v` prints
 diffs, and `--show CASE` and `--show-lines CASE` print a case's errors and lines
 as they are now, which is how each file is checked by hand before it is written.
 
+`corpus/own/semver/` holds the semver cases (§OW33, D970–D974): two versions of
+a package's one module, published and compared as `refine.py`'s are, by its own
+`semver`. `geng package diff 1.0.0` must print `expected.txt`, `bump` and then
+`validate` `versions.txt`, and `geng docs` in the new version must give its
+values the `ownership` facts `docs.txt` holds. `--show-semver CASE` prints all
+three as they are now.
+
 ```
 ./harness/own.py
 ./harness/own.py -f once -v

@@ -9364,6 +9364,12 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       than once, 165) are the commonest, and one rule change moved 35
       functions' facts with no code changed. Five questions for Gilbert
       (§OW32.5).*
+      *Piece 6 built the same day (§OW33, D970–D974): every exposed
+      function's facts in `docs.json` and under its signature in words,
+      compared by `diff`, `bump` and `validate` over both versions checked
+      by the running checker; `corpus/own/semver/` holds a MAJOR, a MINOR
+      and a PATCH. `geng docs` on `url` 0.24 s to 0.53 s warm. Next: piece
+      7, the runtime (§OW16.6).*
 - [x] **`scaling`'s BEAM instruction counts do not repeat on
       `array-builder-hint`'s `string` series** (`m4-own.md` §OW21): run
       alone, twice or three times over the same build, `ELEM=string`'s
@@ -9494,7 +9500,9 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       rewriting such a function is a MINOR change.
 - [ ] **`geng package validate` is not checked for ownership**
       (`m4-own.md` §OW27.7): it runs the binary through D855's comparison,
-      which has no ownership stage; `geng make` in the package is checked.
+      which had no ownership stage; `geng make` in the package is checked.
+      Since §OW33 both versions are checked for their facts (D972), and the
+      new version's violations are found and not turned into a refusal.
 - [ ] **The binary alone is not checked** (`m4-own.md` §OW27.7): a run of
       `geng` without the CLI holding it builds unchecked, as before. Decide
       with the runtime change (piece 7), when an unchecked build is no longer

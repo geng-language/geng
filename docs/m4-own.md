@@ -3137,3 +3137,98 @@ is kept as a record (§OW26) whichever version names it.
    holding them by parameter index. *Leaning: yes; the wording is yours.*
 5. **`@affine` added to an exposed type is MAJOR, removed MINOR; `moved`
    likewise.** *Leaning: yes.*
+
+## OW33 · The facts in the docs and the diff, built (2026-10-26)
+
+Gilbert took all five of §OW32.5's leanings, and left the wording to us.
+
+- **D970 · An exposed function's interface is six inferred facts and two
+  written marks**: a function parameter that escapes (D929), a borrowed
+  result (D930), a type parameter kept twice (D935), a callback lent its
+  argument (D936), a parameter taken whose type is affine or holds a type
+  variable, and a callback that may run more than once (F4); and `moved`
+  and `@affine`. `moved` is the taken fact written down and held to it
+  (D965), so it is compared as that fact; `@affine` from the type.
+- **D971 · A version's facts are always computed by the checker that runs**,
+  both versions; the facts a `docs.json` holds are what the checker that
+  wrote it said, for a reader, and nothing reads them back. "Recorded in the
+  package's interface" in D929, D930 and D935 means this.
+- **D972 · `geng docs`, `diff`, `bump` and `validate` check the package
+  they document or compare**, in two runs of the binary as a checked build
+  is: the first stages each version with its dependencies' Core for the
+  ownership checker, and the second is given the facts.
+- **D973 · The facts are printed in words under a signature**, only those
+  that hold, each parameter by its name (a pattern by its place, "its 1st
+  argument"), and `docs.json` holds them as an `ownership` list by
+  parameter index. The words: ``takes `acc` ``, ``keeps `fn` after it
+  returns``, ``answers a borrow of `array` `` (with its field path when it
+  has one), `may keep a value of type a twice`, ``lends `fn` its 1st
+  argument to look at``, ``may call `fn` more than once``.
+- **D974 · Every fact restricts a caller, so a version that gains one is
+  MAJOR and one that loses one MINOR**, `@affine` added MAJOR and removed
+  MINOR. A fact is matched by its parameter's index, so a renamed parameter
+  is the same fact, and a type parameter by the renaming the type comparison
+  found.
+
+### OW33.1 · What was built
+
+| where | what |
+|---|---|
+| `Geng.Own.Check` | the `I` line: each exported definition's facts as tokens, `escapes:0:fn`, `borrows:1:array:path`, `keeps-twice:a`, `lends:0.1:fn`, `takes:1:acc`, `uses-many:0:fn`, written only when one holds; a record keeps it with the module's other lines |
+| `Gren.Docs` | `Value`'s `[Fact]`, read from `I` lines (`withFacts`), written and read as `ownership` in `docs.json`, and in words (`factWords`) |
+| `Deps.Diff` | a value of an equivalent type takes the larger of its refinement verdict and `ownershipVerdict`; a union compares `@affine` |
+| `Generate.packageOwnStage` | a package's modules and its dependencies' Core staged for the checker, as a build's `ownStage` does |
+| `Deps.Refinements.decide` | the first run of `diff`, `bump` and `validate` always stops, each version staged under `old` and `new`; the second reads `GENG_OWN_FACTS` |
+| `terminal/Docs.hs` | `GENG_OWN_STAGE` builds quietly, stages and stops; `GENG_OWN_FACTS` writes the documentation with the facts |
+| `terminal/Package/Diff.hs` | a value's facts under its signature, `@affine type` |
+| `Terminal.Own` | `interface`, a staged package's `I` lines from the checker's worker; `docs`, `geng docs`'s two runs |
+| `Terminal.Refine.compareVersions` | each version's facts to `facts/old.tsv` and `facts/new.tsv`, and the checker's records used (`GENG_OWN_CHECKER`) |
+| `corpus/own/semver/` | `major`, `minor` and `patch`, each two versions of a module; `harness/own.py` runs `diff`, `bump`, `validate` and `docs` on each |
+
+`major` gains one of each fact, `@affine` and a `moved`; `minor` is `major`
+backwards, every fact lost; `patch` rewrites four bodies and renames every
+parameter and a type variable with the same facts, and is "No API changes
+detected". `docs.txt` pins each case's `ownership` lists, and `bump` says
+2.0.0, 1.1.0 and 1.0.1.
+
+### OW33.2 · Measured
+
+- **The `I` lines move nothing else.** `measure.py run` before and after over
+  the 46 builds: 495 lines more, every one an `I` line, and no other line
+  moved. `corpus/own`'s cases' `lines.txt` are unchanged, since an
+  application's `Main` exposes only `main`.
+- **What the docs say is what the survey counted.** `geng docs` in
+  `packages/url` gives 14 of its values facts, the 35 functions less the 21
+  §OW32.3 found with none.
+- **The cost**, warm, by the CLI as it was and as it is: `geng docs` in
+  `packages/url` 0.24 s before and 0.53 s after, 1.38 s the first time, when
+  the dependencies are checked and their records written. `geng package diff`
+  on `major` takes 0.66 s warm; it was one run of the binary before unless a
+  refinement changed, and is two now (D972).
+- `refine.py`'s semver and package cases print the same: none of their
+  functions has a fact. `own` holds 17 cases.
+
+### OW33.3 · What it leaves
+
+- **The binary run by itself has no facts**: `geng docs` writes none and
+  `diff` compares none, as §OW27.7's unchecked binary builds unchecked.
+- **`validate` does not refuse a version for its ownership violations**
+  (§OW27.7); the check it now runs on both versions finds them, and an error
+  for them is the register's item still.
+- **An exposed operator** is documented by the function it names, whose
+  facts a `Binop` does not carry; as §RF29.3 found for refinements.
+- **A fact says how a function is written** (§OW32.3's `Array.all`), so a
+  rewrite can be a MINOR or MAJOR change; registered.
+
+**The gates.** All sixteen a non-syntax change needs pass on the first run:
+`own` 17 cases, `refine` 16 and `oracle` 9,085 questions as they were,
+`suites` 41, `run` 3,852 case-runs with its 58 known divergences, `optimize`
+675 with 4, `scaling` 989 series with its 87 expected flags and no failure,
+and `core-golden`, `wire`, `cache`, `embed`, `beam`, `native`, `fmt`,
+`proto` and `resolve` as they were. The fork's 434 unit tests pass.
+`fmt-fuzz` is not run: no syntax changed. Of the fork's Haskell, the files
+ormolu found unformatted before this change (`Generate.hs` and three of
+`terminal/Package/`) are left as they were, and the rest are formatted.
+
+**Next**: piece 7 of §OW16.6, the runtime (§OW16.5): D916, then D903's
+handle out natively and on node.
