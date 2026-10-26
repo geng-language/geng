@@ -1983,3 +1983,59 @@ closure handed to such a parameter is a use of what it captures, not a
 parameters above, `Builder.toArray`'s argument named to take one; then D936
 in the checker, since it changes the `G` facts the cache will hold; then the
 cache (piece 4).
+
+## OW23 · Gilbert's answer to §OW22.5, and `core`'s marks (2026-10-26)
+
+Gilbert took §OW22.5's leaning.
+
+- **D952 · F4's `once` is designed with the refusal (piece 5)**, not before:
+  the report needs it at one call, visiterm's `Task.andThen` in `main`,
+  which the refusal's rewrite of visiterm reaches anyway, and nothing the
+  report shows now would test it. Its shape stays §OW22.5's: an inferred
+  fact, a function parameter called at most once on every path and never
+  stored or handed on, with the task primitives' callbacks declared once.
+
+Then the marks the report asked for.
+
+- **D953 · Every affine parameter a function of `core` takes is `moved`, and
+  none it only looks at is**, as the report's `M` lines read them under the
+  rules decided (D951). That is D945's deferral spent: 66 parameters of 62
+  functions in eleven modules, §OW22.3's list, and the 11 that look are left
+  as they are. `Builder.update`, `swap` and `moveWithin` are marked as well:
+  D939 puts their bodies below the rule, not their signatures, and each does
+  take its builder.
+
+**How they are written.** A parameter the signature already named for a
+refinement gains the word, `(moved acc : Transient b where T.length acc ==
+index)`; one it did not is named with the body's own name,
+`(moved builder : Builder a)`. `Builder.toArray` is a `@prim` whose
+annotation named no argument, and is now `(moved builder : Builder a) ->
+Array a`, as the transients' primitives name theirs. `String.closeWord`'s is
+a record, `{ done : Builder String, current : String }`, affine because a
+field is, and marked like the rest. `Json.Value.run`'s signature is one
+arrow a line, and its three, `stack`, `elements` and `pairs`, are marked on
+their own lines.
+
+**What it moves.** Over `known/` under the rules decided, the report's 77
+`M` lines for `core` all `agree`, where 66 `differed`, and no other line of
+the report changes: nothing the checker infers reads a mark yet (D951).
+
+**The refinement checker took them for refinements.** The first gates run
+failed `refine`'s `core` case with 16 new lines, the loop invariants of
+`Json.Decode`, `Json.Value`, `Result`, `String` and `String.Parser.Advanced`,
+whose only named arguments are the new `moved` ones. Core carries a
+signature for every function with a named argument, and `Check.owingDefs`
+took any signature of a definition's own as one that owes a goal, where the
+fork's `owes` (`Generate.hs`, D874) already asks for a predicate. D946 says a
+moved-only signature owes nothing, so `owingDefs` now takes a signature only
+when one of its names has a predicate. The oracle asks 9,085 questions with
+`core`'s marks and without them.
+
+**The gates.** Fifteen pass, `fmt-fuzz` not run since no syntax changed.
+`core-golden` moves the eleven modules marked and nothing else, in its
+three dependency files; `fmt`'s Core check, held to the same files, moved
+with it. `wire`'s report grows by 1,368 bytes, the signatures' names.
+`refine` passes once `owingDefs` is fixed, and the rest passed on the first
+run.
+
+**Next**: D936 in the checker, then the cache (piece 4).

@@ -9331,6 +9331,9 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `known/` and on all 39 programs `census.py` builds; a build asks for it
       with `GENG_OWN_REPORT`. Under the rules decided it finds 66 of `core`'s
       parameters taken and unmarked. Next: those marks, D936, the cache.*
+      *Gilbert put F4's `once` with the refusal (§OW23, D952), and `core`'s
+      66 taken parameters are `moved` (D953), every `core` `M` line agreeing.
+      Next: D936 in the checker, then the cache.*
 - [x] **`scaling`'s BEAM instruction counts do not repeat on
       `array-builder-hint`'s `string` series** (`m4-own.md` §OW21): run
       alone, twice or three times over the same build, `ELEM=string`'s
@@ -9362,6 +9365,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `Array.foldl`. Designed, it is an inferred fact as D929's escapes are,
       the task primitives' callbacks declared. Asked of Gilbert whether to
       build it with the refusal.
+      *Answered 2026-10-26 (§OW23, D952): with the refusal, piece 5.*
 - [ ] **The report runs only when asked** (`m4-own.md` D948): a build with
       `GENG_OWN_REPORT` stages and decodes every module; every build pays for
       it once piece 4's cache keeps each module's facts.
