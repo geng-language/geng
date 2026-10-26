@@ -1,0 +1,178 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+affine data Case.Lines
+  | 0 Case.Lines { body : Array.Transient.Transient String.String, title : String.String }
+
+
+signature addLines at 21:1 : (Array.Array String.String, Array.Transient.Transient String.String -> Array.Transient.Transient String.String)
+  arg 1 moved b : Array.Transient.Transient String.String
+
+signature setAt at 29:1 : (Basics.Int, String.String, Array.Transient.Transient String.String -> Array.Transient.Transient String.String)
+  arg 0 i : Basics.Int where "0 <= i"
+    app
+      witapp
+        Basics.le
+        Basics.$i$Ord$Int
+      0i32
+      i
+  arg 2 moved b : Array.Transient.Transient String.String where "True"
+    Basics.True#0
+
+signature titled at 34:1 : (String.String, Case.Lines -> Case.Lines)
+  arg 1 moved lines : Case.Lines
+
+signature twice at 44:1 : (Basics.Int -> Basics.Int)
+  arg 0 moved : Basics.Int where "0 <= moved"
+    app
+      witapp
+        Basics.le
+        Basics.$i$Ord$Int
+      0i32
+      moved
+
+signature push at 52:9 : (String.String, Array.Transient.Transient String.String -> Array.Transient.Transient String.String)
+  arg 1 moved b : Array.Transient.Transient String.String
+
+
+addLines : (Array.Array String.String, Array.Transient.Transient String.String -> Array.Transient.Transient String.String)
+addLines =
+  \lines, b ->
+    app
+      Array.foldl
+      Array.Builder.pushLast
+      b
+      lines
+
+render : (Case.Lines -> String.String)
+render =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Lines#0 r) ->
+        app
+          String.$i$Appendable$String$append
+          access .title
+            r
+          app
+            String.$i$Appendable$String$append
+            ": "
+            app
+              String.join
+              ", "
+              app
+                Array.Builder.toArray
+                app
+                  Array.Builder.copy
+                  access .body
+                    r
+
+
+setAt : (Basics.Int, String.String, Array.Transient.Transient String.String -> Array.Transient.Transient String.String)
+setAt =
+  \i, line, b ->
+    app
+      Array.Builder.set
+      i
+      line
+      b
+
+titled : (String.String, Case.Lines -> Case.Lines)
+titled =
+  \title, $1 ->
+    case
+      $1
+    of
+      (Case.Lines#0 r) ->
+        Case.Lines#0
+          update
+            r
+            .title =
+              title
+
+
+twice : (Basics.Int -> Basics.Int)
+twice =
+  \moved ->
+    app
+      Basics.$i$Num$Int$mul
+      moved
+      2i32
+
+written : ({  } -> String.String)
+written =
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
+        let
+          push =
+            \line, b ->
+              app
+                Array.Builder.pushLast
+                line
+                b
+        in
+          let
+            start =
+              app
+                Basics.apR
+                app
+                  Array.Builder.empty
+                  4i32
+                app
+                  push
+                  "one"
+          in
+            app
+              Basics.apR
+              app
+                Basics.apR
+                Case.Lines#0
+                  record
+                    .body =
+                      app
+                        Case.setAt
+                        0i32
+                        "one"
+                        app
+                          Case.addLines
+                          array
+                            "two"
+                            "three"
+                          start
+                    .title =
+                      "draft"
+                app
+                  Case.titled
+                  "lines"
+              Case.render
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "written"
+      .value =
+        app
+          Case.written
+          record
+    record
+      .name =
+        "twice"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.twice
+            21i32
+

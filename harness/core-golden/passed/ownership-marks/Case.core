@@ -1,0 +1,255 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Builder
+  3 Array.Transient
+  4 Basics
+  5 String
+
+affine data Case.Lines
+  | 0 Case.Lines { body : Array.Transient.Transient String.String, title : String.String }
+
+
+signature addLines at 21:1 : (Array.Array String.String, Array.Transient.Transient String.String -> Array.Transient.Transient String.String)
+  arg 1 moved b : Array.Transient.Transient String.String
+
+signature setAt at 29:1 : (Basics.Int, String.String, Array.Transient.Transient String.String -> Array.Transient.Transient String.String)
+  arg 0 i : Basics.Int where "0 <= i"
+    app
+      witapp
+        Basics.le
+        Basics.$i$Ord$Int
+      0i32
+      i
+  arg 2 moved b : Array.Transient.Transient String.String where "True"
+    Basics.True#0
+
+signature titled at 34:1 : (String.String, Case.Lines -> Case.Lines)
+  arg 1 moved lines : Case.Lines
+
+signature twice at 44:1 : (Basics.Int -> Basics.Int)
+  arg 0 moved : Basics.Int where "0 <= moved"
+    app
+      witapp
+        Basics.le
+        Basics.$i$Ord$Int
+      0i32
+      moved
+
+signature push at 52:9 : (String.String, Array.Transient.Transient String.String -> Array.Transient.Transient String.String)
+  arg 1 moved b : Array.Transient.Transient String.String
+
+
+foldlHelp$q56 : (Array.Transient.Transient String.String, Array.Array String.String, Basics.Int, Basics.Int -> Array.Transient.Transient String.String)
+foldlHelp$q56 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  let
+                    $n0 =
+                      prim arr_get
+                        array
+                        index
+                  in
+                    prim tr_push
+                      acc
+                      $n0
+                  array
+                  prim i32_add
+                    index
+                    1i32
+                  len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+addLines : (Array.Array String.String, Array.Transient.Transient String.String -> Array.Transient.Transient String.String)
+addLines =
+  \lines, b ->
+    app
+      Case.foldlHelp$q56
+      b
+      lines
+      0i32
+      prim arr_length
+        lines
+
+render : (Case.Lines -> String.String)
+render =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Lines#0 r) ->
+        let
+          $n4 =
+            access .title
+              r
+        in
+          let
+            $n3 =
+              app
+                String.join
+                ", "
+                let
+                  $n0 =
+                    access .body
+                      r
+                  $n1 =
+                    prim tr_length
+                      $n0
+                  $n2 =
+                    app
+                      Array.Builder.copyRange
+                      $n0
+                      0i32
+                      $n1
+                      prim tr_new
+                        $n1
+                in
+                  prim tr_to_array
+                    $n2
+            $n5 =
+              prim str_append
+                ": "
+                $n3
+          in
+            prim str_append
+              $n4
+              $n5
+
+
+setAt : (Basics.Int, String.String, Array.Transient.Transient String.String -> Array.Transient.Transient String.String)
+setAt =
+  \i, line, b ->
+    app
+      Array.Builder.set
+      i
+      line
+      b
+
+titled : (String.String, Case.Lines -> Case.Lines)
+titled =
+  \title, $1 ->
+    case
+      $1
+    of
+      (Case.Lines#0 r) ->
+        Case.Lines#0
+          update
+            r
+            .title =
+              title
+
+
+twice : (Basics.Int -> Basics.Int)
+twice =
+  \moved ->
+    prim i32_mul
+      moved
+      2i32
+
+written : ({  } -> String.String)
+written =
+  \$0 ->
+    let
+      push =
+        \line, b ->
+          prim tr_push
+            b
+            line
+    in
+      let
+        $n1 =
+          prim tr_new
+            4i32
+        $n2 =
+          app
+            push
+            "one"
+        start =
+          app
+            $n2
+            $n1
+      in
+        app
+          Case.render
+          let
+            $n5 =
+              Case.Lines#0
+                record
+                  .body =
+                    let
+                      $n3 =
+                        array
+                          "two"
+                          "three"
+                      $n4 =
+                        app
+                          Case.foldlHelp$q56
+                          start
+                          $n3
+                          0i32
+                          prim arr_length
+                            $n3
+                    in
+                      app
+                        Array.Builder.set
+                        0i32
+                        "one"
+                        $n4
+                  .title =
+                    "draft"
+          in
+            case
+              $n5
+            of
+              (Case.Lines#0 $n6) ->
+                Case.Lines#0
+                  update
+                    $n6
+                    .title =
+                      "lines"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "written"
+      .value =
+        app
+          Case.written
+          record
+    record
+      .name =
+        "twice"
+      .value =
+        app
+          String.intDigits
+          -42i32
+

@@ -63,6 +63,7 @@ DataDecl ::= { name         : QualName
              , transparency : Transparent | Abstract      -- classes.md §2.5
              , ctors        : [{ name : QualName, tag : Int, fields : [Type] }]
              , classes      : [QualName]                  -- the published class set
+             , affine       : Bool                        -- `@affine`, D921
              }
 
 ClassDecl    ::= { name : QualName, param : Name, openness : Open | Closed
@@ -78,6 +79,9 @@ the type without its constructors and `Transparent` otherwise, a type the
 module does not expose included (`Can.isAbstract`); until D631 every
 declaration was written `Transparent`, and a native library's header reads it
 to decide whether a host may look inside a value (`m3-embed.md` §EM18).
+`affine` is whether the type is declared `@affine` (`m4-own.md` D921, §OW21),
+wire field 6: a value of it is used at most once. No pass reads it; the
+ownership checker does.
 
 ```
 Alias ::= { name : QualName, params : [Name], type : Type }   -- D630
@@ -93,7 +97,7 @@ closed `Num`/`Integral`/`Fractional`/`Bits`, whose membership is a table lookup.
 ```
 Signature ::= { binder : Binder, named : [Named] }                -- D824
 Named     ::= { path : [Arg Int | Result], binder : Binder
-              , predicate : Expr?, source : Text }
+              , predicate : Expr?, source : Text, moved : Bool }    -- moved: D920
 ```
 
 And every signature that names an argument or its result (D814), top-level
@@ -104,8 +108,13 @@ its definition's `Bind` has. Each name's binder is the name, the type it names
 and the name's span; its predicate is a `Bool` expression over the signature's
 names, or in a `let` an argument of a signature around it (D823), lowered as a
 body is, operators applied to their witnesses; and its source is the predicate
-as written (D812). No pass reads them, and a backend drops them with the
-module, which is the erasure D797 asks for.
+as written (D812). `moved` is whether `moved` is written before the name
+(`m4-own.md` D920, §OW21), wire field 5: the function takes the argument's
+value. Only an argument of the signature's own arrows is moved (D943), and a
+moved name may have no predicate, so a signature can be here for its marks
+alone; the refinement checker is asked nothing of one (§OW21). No pass reads
+them, and a backend drops them with the module, which is the erasure D797
+asks for.
 
 An `InstanceDecl`'s methods are **references, not bodies** — each `Expr` is an
 `EGlobal` naming a binding in `defs` (`m1b-classes.md` D123). The grammar is

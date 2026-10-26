@@ -115,6 +115,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/pattern-shapes` | C4 | passes |
 | `accept/record-nothing-fields` | D494; `m3-native.md` §NA3, §NA18 | passes; its subject is the types in its Core, which `core-golden.py` pins with them (`"core-types"`) — two `Nothing`s in one record were one variable there |
 | `accept/refinements-checked` | D805, D827, D829–D835; `m4-refine.md` §RF24 | skipped on stock (`refinement-syntax`); every goal is proved, a top-level array's length among the facts, and the program runs on every target with its refinements erased |
+| `accept/ownership-marks` | D920, D921, D942–D945; `m4-own.md` §OW21 | skipped on stock (`ownership-marks`); `moved` before an argument's name, with a predicate and without, in a top-level and a `let` signature, and `@affine` on a custom type holding a builder, carried into Core and erased from what runs; `(moved : Int where 0 <= moved)` names an argument `moved` |
 | `accept/bracket-release-on-failure` | D57 | skipped on stock — `Task.bracket` is the fork's `core` |
 | `accept/bracket-nested` | D57 | skipped on stock — `Task.bracket` is the fork's `core` |
 | `accept/concurrent-cancel-waits` | D107 | skipped on stock — `Task.bracket` is the fork's `core` |
@@ -148,6 +149,8 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `reject/refinement-type-errors` | D822, D823; §RF17 | skipped on stock (`refinement-syntax`); a predicate that is not a `Bool`, an `Int` under `&&` and a measure of the wrong type, one of them of an enclosing signature's argument, are type errors |
 | `reject/refinement-enclosing` | D821, D823; §RF17.5 | skipped on stock (`refinement-syntax`); a `let`'s predicate reads only an enclosing signature's arguments, not its result or a callback's argument, gives no name one around it gives, and an argument no `let` reads is still unused |
 | `reject/refinement-misplaced` | D816; §RF17 | skipped on stock (`refinement-syntax`); a refinement as a type's argument, a record field and an expression annotation is `MISPLACED REFINEMENT` |
+| `reject/moved-misplaced`, `reject/moved-misplaced-alias` | D920, D943; `m4-own.md` §OW21 | skipped on stock (`ownership-marks`); `moved` on a result, on a callback's argument and in a type alias is `MISPLACED MOVED` |
+| `reject/affine-misplaced` | D921, D944; `m4-own.md` §OW21 | skipped on stock (`ownership-marks`); `@affine` on a type alias is refused by both parsers |
 | `reject/refinement-misplaced-alias`, `reject/refinement-misplaced-variant` | D816; §RF17 | skipped on stock (`refinement-syntax`); in a type alias and on a variant's argument |
 | `reject/refinement-float-literal` | D808, D815 | skipped on stock (`refinement-syntax`); rejected by both parsers, `BAD REFINEMENT` at the float |
 | `reject/refinement-operator-outside-grammar` | D808, D815 | skipped on stock (`refinement-syntax`); rejected by both parsers, `BAD REFINEMENT` at the `\|>` |

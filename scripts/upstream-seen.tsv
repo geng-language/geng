@@ -117,3 +117,13 @@ compiler-node	fdd6b1a	not taken: .gitignore only
 compiler-node	64152a6	carried by hand: Cli.Parser.run takes the App first and the tokens second, as in 6.0.0; its two callers, compiler's Main and compiler-node's parser tests, are turned round with it
 compiler-node	86b0e78	not taken: upstream's fix of compiler-node#14 (docs/upstream/compiler-node-lock-released-during-metadata-is-an-error.md); the fork has had the fix since its Lock was rewritten as a Task (m1b-source.md §SO18), which reads errorIsNoSuchFileOrDirectory on the metadata's error
 compiler-node	7795594	carried by hand: the fix of compiler-node#15 (docs/upstream/compiler-node-report-title-runs-into-dashes.md); a report with no path reads "-- TITLE ---", 80 wide, and the seven corpus outputs that pinned the old line are re-pinned
+compiler	a5c1306b	not taken: devbox.lock only
+compiler	689d62f4	not taken: upstream wiring its Gren parser and canonicalizer into its own CLI (gren.json, src/Main.gren, Terminal/Parser.gren, their packages); the fork's CLI is src/Main.geng and builds its front end from the vendored compiler-common
+compiler	b23653cd	not taken: compiler-common 4.1.0 and compiler-node 6.0.0 in the CLI's gren.json; the fork builds against the vendored trees named in geng.toml's [sources]
+compiler	a5cab02c	not taken: a Make2 command for trying upstream's new front end, which nothing in the fork runs
+compiler-common	7af4fc4	not taken: the fork's variantParser reads a payload as one Type.term since upstream e149122, so a parenthesized payload is a TParens already; `type T = A (Maybe Int) | B (Maybe Int) | C` formats with its parentheses (m4-own.md §OW21's drift check)
+compiler-common	49dbc0e	not taken: it undoes upstream's own scoping of a call's arguments to the line when the first term is a name, which the fork never had; `when myVar is` with `A x -> n 1` and `B y -> 'b'` formats as written
+compiler-common	4829ccb	not taken: the fork's typeArgsParser has read each argument as a term since compiler-common#32 (the comment in Parse/Type.geng); `f : Maybe a -> b -> b` formats as written
+compiler-common	5cc783d	not taken: the space after 7af4fc4's parenthesized branch, which the fork does not have
+compiler-common	3ac97de	not taken: the fork holds a destructuring's body right of its pattern (rightOf) and scopes each definition to its line; upstream's test, a destructuring then a definition, formats as written
+compiler-common	e32bbbd	not taken: the release; gren.json's version

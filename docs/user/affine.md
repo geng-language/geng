@@ -141,6 +141,15 @@ checked and erased:
 setLine : (i : Int where 0 <= i && i < Builder.length b) -> Line -> (moved b : Builder Line) -> (r : Builder Line where Builder.length r == Builder.length b)
 ```
 
+(`Builder.length` is not yet a measure a refinement outside `core` may read,
+so this signature is the design's, not one that compiles today.)
+
+`moved` is written on an argument of a function's own signature, top-level
+or in a `let`, and nowhere else: not on the result, which is the function's
+to give, and not on a callback's argument, which is worked out from the
+function that calls it (D943). It is only a word before a name, so
+`(moved : Int where 0 <= moved)` still names an argument `moved` (D942).
+
 `moved` on a type that is not affine is an error: sharing an `Array` changes
 nothing for the caller, so the mark would say nothing. There is no word for
 "only looks", and nothing is written at the call: the error says where a
@@ -192,6 +201,10 @@ declared (D921):
 type Document
     = Document { title : String, body : Builder Line }
 ```
+
+`@affine` goes on a custom type only: a record type alias is affine by its
+fields already, so `@affine` on one is an error (D944). A type takes one
+attribute, so an `@affine` type cannot also `@derive(…)` today.
 
 **A builder of builders.** Take a row out to write it with `Builder.update`,
 which hands the row to your function and puts back what it answers; do not
@@ -384,7 +397,7 @@ refused on the BEAM too.
 | piece | what | state |
 |---|---|---|
 | the survey | what ownership in the types would buy, measured over the code Geng builds | done ([`m4-own.md` §OW1–§OW7]) |
-| the words | `moved` (D920), `@affine` (D921) | decided, not built |
+| the words | `moved` (D920), `@affine` (D921) | built: read by both parsers, in Core and `geng docs`, checked by nothing yet (D942–D946, [`m4-own.md` §OW21]) |
 | the framing | affine builders, everything else shared (D922); an ownership kind (D924) | decided |
 | the parser | no builder where backtracking shares state (D923, D927) | built |
 | borrowing | borrowed elements and closures, escape and borrowed results inferred and not written | decided (D928–D930, [`m4-own.md` §OW11, §OW12]), not built |
@@ -409,6 +422,7 @@ builds, not a check: `bench/own/census.py` in the repository.
 [`m4-own.md` §OW14]: ../m4-own.md#ow14--ow8s-two-open-rules-measured-2026-10-25
 [`m4-own.md` §OW14, §OW15]: ../m4-own.md#ow15--gilberts-answers-to-ow14-2026-10-25
 [`m4-own.md` §OW16]: ../m4-own.md#ow16--the-checkers-design-where-it-runs-what-it-reads-what-it-costs-2026-10-25
+[`m4-own.md` §OW21]: ../m4-own.md#ow21--the-marks-built-2026-10-25
 [`m4-unique.md` §UQ3]: ../m4-unique.md
 [`m4-visiterm.md` D903]: ../m4-visiterm.md
 [`m4-visiterm.md` §VA10]: ../m4-visiterm.md

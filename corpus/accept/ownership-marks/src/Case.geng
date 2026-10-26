@@ -1,0 +1,67 @@
+module Case exposing (results)
+
+{-| The ownership marks are written and nothing checks them yet (D920, D921,
+D942–D944, `m4-own.md` §OW21): `moved` before an argument's name, with a
+predicate or without one, in a top-level signature and a `let`'s, and
+`@affine` on a custom type that holds a builder. They are carried into Core
+and erased from what runs, so the program prints the same on every target.
+`(moved : Int where 0 <= moved)`, with no second name, names an argument
+`moved`.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+
+
+@affine
+type Lines
+    = Lines { title : String, body : Builder String }
+
+
+addLines : Array String -> (moved b : Builder String) -> Builder String
+addLines lines b =
+    Array.foldl Builder.pushLast b lines
+
+
+{-| A moved name may have a predicate. `Builder`'s length is not a measure a
+program may read yet, so this one is `True`; the index beside it is refined.
+-}
+setAt : (i : Int where 0 <= i) -> String -> (moved b : Builder String where True) -> Builder String
+setAt i line b =
+    Builder.set i line b
+
+
+titled : String -> (moved lines : Lines) -> Lines
+titled title (Lines r) =
+    Lines { r | title = title }
+
+
+render : Lines -> String
+render (Lines r) =
+    r.title ++ ": " ++ String.join ", " (Builder.toArray (Builder.copy r.body))
+
+
+twice : (moved : Int where 0 <= moved) -> Int
+twice moved =
+    moved * 2
+
+
+written : {} -> String
+written {} =
+    let
+        push : String -> (moved b : Builder String) -> Builder String
+        push line b =
+            Builder.pushLast line b
+
+        start =
+            Builder.empty 4 |> push "one"
+    in
+    Lines { title = "draft", body = setAt 0 "one" (addLines [ "two", "three" ] start) }
+        |> titled "lines"
+        |> render
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "written", value = written {} }
+    , { name = "twice", value = String.fromInt (twice 21) }
+    ]

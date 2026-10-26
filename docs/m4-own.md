@@ -15,7 +15,8 @@ with five questions for Gilbert, explained in `m4-own-questions.md`;
 §OW15 his answers (D933–D937), which close §OW8's open rules; §OW16 the checker's design,
 and §OW17 his answers (D938–D940); §OW18 a `let`'s order, found
 starting D934, with one question, explained in `m4-own-let-order.md`, and
-§OW19 his answer (D941); §OW20 D934 and D941 built.
+§OW19 his answer (D941); §OW20 D934 and D941 built; §OW21 the marks built
+(D942–D946).
 The user's guide, written ahead of the checker, is `user/affine.md`. Sections are added as each is measured, and stay as
 written when work lands below them.
 
@@ -1710,3 +1711,108 @@ names, `{ items = Builder.pushLast 1 b, size = Builder.length b }` and a
 census's own known answers hold, plain, `--borrow` and `--open`.
 
 **Next**: the checker's second piece, §OW16.6's marks.
+
+## OW21 · The marks built (2026-10-25)
+
+§OW16.6's second piece: `moved` before an argument's name (D920) and
+`@affine` on a custom type (D921), read by both parsers (D86), carried into
+Core, over the wire and into `geng docs`, and checked by nothing yet. Five
+decisions were small enough to take in the building, and each is the
+smallest that holds the design.
+
+- **D942 · `moved` is a word only before a name in a signature,
+  `(moved b : Builder a)`.** It is not reserved: `(moved : Int where 0 <=
+  moved)` names an argument `moved`, as before, and `movedX` is a name. A
+  moved name needs no predicate to read it: D821 refuses a name nothing
+  reads because it would look as if it meant something, and a moved one
+  does mean something. A moved name may have a predicate too, on the same
+  name.
+- **D943 · `moved` goes on an argument of a signature's own arrows and
+  nowhere else**: top-level, a `let`'s, and a `@prim`'s annotation, which
+  takes names already. On a result, on a callback's argument and in a type
+  alias it is `MISPLACED MOVED`: a result is the function's to give, a
+  callback's arguments are D936's, inferred and never written, and an alias
+  names no argument. Everywhere a name is already refused (a type's
+  argument, a record's field, a variant, an annotation, an `@extern`'s
+  annotation), `moved` is refused with it, as `MISPLACED REFINEMENT`.
+- **D944 · `@affine` is a bare attribute on a custom type and nothing
+  else.** A record is affine by its fields (D921), so `@affine` on a type
+  alias has nothing to declare and both parsers refuse it, as `@derive` on
+  one is refused. A declaration takes one attribute, as before, so a type
+  cannot be both `@affine` and `@derive(…)` (register).
+- **D945 · `core`'s two transients are `@affine`**, `Array.Transient`, which
+  `Array.Builder.Builder` is, and `Bytes.Transient`, each with a comment
+  saying why. No function of `core` is marked `moved` yet: which of its
+  parameters a function takes is a fact the checker infers, and the third
+  piece, the checker as a report, says which signatures need the mark and
+  holds each written one to the body.
+- **D946 · A signature whose names only say `moved` asks the refinement
+  checker nothing**, so a module with no other refinement does not take a
+  refined build's held run (`Generate.owing`); and `geng package diff`
+  shows `moved` in the signatures it prints but compares neither mark,
+  which is the sixth piece's (D929, D930, D935, D936 with it).
+
+**Where each goes.**
+
+| | the Haskell compiler | Core and the wire | Geng |
+|---|---|---|---|
+| `moved` | `Src.TNamed`'s first field, where it is written; `Can.Refinement._ref_moved`; `Canonicalize.Type.checkMoved` (D943), `checkRead` (D942) | `Named.moved`, field 5 of `Named` in `v7.proto` | `compiler-common`'s `TNamed.movedAt`; the formatter's `moved` leaf, a token with its own position as `where` has; `Geng.Core.Named.moved` |
+| `@affine` | `Decl.Affine`, collected as `@inline` is into `Src.Module._affines` and `Can.Module._affines` | `DataDecl.affine`, field 6 of `DataDecl` | `compiler-common`'s `Union.affine`; the formatter's `@affine` line; `Geng.Core.DataDecl.affine` |
+
+`Core.Pretty` writes `affine data` and `arg 1 moved b : …`, and docs.json
+has `"moved": true` on a named entry and `"affine": true` on a type, each
+only when it is so. Both fields are added to `v7` as every field since D95
+has been, a `bool` the canonical profile leaves out when false, so no module
+that writes neither mark changes a byte; `V7.geng` is regenerated from the
+schema.
+
+**Measured.**
+
+- `accept/ownership-marks` writes `moved` with and without a predicate, in
+  a top-level and a `let` signature, a moved custom value, an argument
+  called `moved`, and an `@affine` type holding a builder, and prints the
+  same on every Geng target, `geng-hs-wire` and `geng-hs-staged` (Core
+  through the wire and the Geng reader) among them; stock is skipped
+  (`ownership-marks`, as `refinement-syntax`). A `where True` stands in for
+  the builder's length, since `Builder`'s length is not a measure a program
+  may read (`m4-refine.md` §RF7.3 counted it; registered now), so D920's
+  own `setLine` cannot be written yet.
+- `reject/moved-misplaced` (a result, a callback's argument),
+  `reject/moved-misplaced-alias` and `reject/affine-misplaced` (refused by
+  both parsers) pin the errors.
+- `core-golden`: of the dependency modules only `core.Array.Transient` and
+  `core.Bytes.Transient` move, by the flag, in the pre-pass, post-pass and
+  monomorphized sets (the last in each of `Array.Transient`'s 18 shapes);
+  every accept case's own Core is unchanged but the new case's.
+- `wire`: Core over the wire is 3,038,330 bytes over 302 modules, from
+  3,035,696 over 301, the new case nearly all of it; `DataDecl`'s bytes
+  grow from 1,349 to 1,359.
+- A package's docs.json, built with `geng docs` from a scratch package
+  exposing an `@affine` type and a function with a moved argument, carries
+  both.
+- `fmt`: the formatter's fixtures gain `Attributes/AffineAttribute` and
+  `Refinements/MovedLayout`, a comment between `moved` and the name among
+  them, and formatting moves no Core. The fuzzers draw both marks:
+  `matrix-syntax.py` has `tyMoved`, `tyMovedRefined` and a `movedArgType`
+  context, and `gen-random.py` draws `moved` and `@affine` from a stream of
+  their own, so every seed still makes the module it made before.
+- The fork's Haskell tests pass, 433 of them, `Core.Wire`'s round trip carrying
+  a moved name and an affine type; and `bench/own/census.patch` still
+  applies to the fork.
+
+**The gates.** Fourteen of sixteen passed on the first run, fmt-fuzz
+included, since the syntax changed. `suites`: `compiler-common`'s own tests
+build its `Union` and `TNamed` records, which gained a field each; with them
+and seven new tests of the marks it is 482 on node, the BEAM and natively,
+from 475. `scaling` flagged two BEAM instruction counts,
+`array-builder-hint`'s `string` series and one of `core-loops`; run alone
+they flag different series from run to run, with a step of `inf`, and with
+`core`'s two `@affine` lines stashed, the only change those probes can see,
+three runs out of three flag the same series or more. The count does not
+repeat on this host, which is the register's now; this change does not move
+it.
+
+**Next**: the third piece, the checker as a report (§OW16.6): `packages/own`
+over `packages/core-wire`, a module at a time with its facts, through the
+held run and refusing nothing, held to `known/`'s expected files and the
+census's counts. It says which of `core`'s signatures need `moved` (D945).

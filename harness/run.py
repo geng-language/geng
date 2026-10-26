@@ -743,6 +743,11 @@ class GengHaskell(GrenJsTarget):
                 # and checked by `geng make` on every target (D833). Stock's
                 # parser refuses the colon.
                 "refinement-syntax",
+                # D920, D921: `(moved b : T)` in a signature and `@affine` on a
+                # custom type (m4-own.md §OW21), read by both parsers and
+                # carried into Core and the documentation. Stock's parser
+                # refuses both.
+                "ownership-marks",
                 # K7, D297: `core` comes with the compiler, and a manifest that
                 # lists it is refused for that (m1b-manifest.md §MF7). Stock's
                 # `core` is a published package every manifest lists.

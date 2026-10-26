@@ -258,6 +258,7 @@ message DataDecl {
   Transparency transparency = 3;
   repeated Ctor ctors = 4;
   repeated uint32 classes = 5;  // the published class set
+  bool affine = 6;  // declared `@affine` (`m4-own.md` D921)
 }
 
 message Ctor {
@@ -592,12 +593,16 @@ message Signature {
 // this signature or, in a `let`, of an argument of a signature around it
 // (D823), lowered as a body's expression is. `source` is the predicate exactly
 // as written, from its first token to its last, comments included (D812): a
-// string index, present exactly when `predicate` is.
+// string index, present exactly when `predicate` is. `moved` is whether
+// `moved` is written before the name (`m4-own.md` D920): the function takes the
+// argument's value. Only an argument of the signature's own arrows is moved
+// (D943), and a moved name may have no predicate.
 message Named {
   repeated uint32 path = 1;
   Binder binder = 2;
   optional Expr predicate = 3;
   uint32 source = 4;
+  bool moved = 5;
 }
 
 // EXPRESSIONS

@@ -9321,6 +9321,34 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       chain as one run, which D934's shape made quadratic. The census
       accepts `m4-own-let-order.md`'s examples and refuses a push written
       before a read whatever the names. Next: the checker's marks.*
+      *The marks built the same day (§OW21): `moved` and `@affine` in both
+      parsers, Core (`Named.moved`, `DataDecl.affine`), the wire and
+      docs.json, checked by nothing; D942–D946, `core`'s two transients
+      `@affine`. Next: the checker as a report.*
+- [ ] **`scaling`'s BEAM instruction counts do not repeat on
+      `array-builder-hint`'s `string` series** (`m4-own.md` §OW21): run
+      alone, twice or three times over the same build, `ELEM=string`'s
+      `exact` and `huge` series flag or not from run to run, with a first
+      step of `inf` (no work above the baseline at the smallest size), and
+      `core-loops`' `array-remove-front` and `inspect-nested` once each. The
+      same with the change under test stashed. A count is meant to repeat
+      (§SG3.1); find what in the BEAM count moves, or raise the probe's
+      smallest size above its floor.
+- [ ] **`@affine` and `@derive` on one type** (`m4-own.md` §OW21, D944): a
+      declaration takes one attribute, so an affine custom type derives
+      nothing. Whether an affine type may derive `Eq` or `Inspect` at all
+      (each looks at the value, so a borrow) is the checker's question;
+      the syntax for two attributes is the parsers' and the formatter's,
+      once a type wants both.
+- [ ] **`Builder`'s length is not a measure a program may read**
+      (`m4-own.md` §OW21, `m4-refine.md` §RF7.3): D920's own example,
+      `setLine`, refines a moved builder by `Builder.length`, and only
+      `core` may read `Array.Transient.length`. `accept/ownership-marks`
+      writes `where True` in its place.
+- [ ] **`moved` on an `@extern`'s argument** (`m4-own.md` §OW21, D943): an
+      extern's annotation takes no names, so a pure extern over a buffer
+      written in place (§OW6.6's Q7) has no way to say it takes one. Decide
+      with that buffer.
 - [ ] **`FloatIn` is still above linear on a wide record update**
       (`m4-own.md` §OW20, `m3-floatin.md` §FI13): `source/records`'
       `update` probe's passes grow 5.3 and 7.6 for each fourfold step, where

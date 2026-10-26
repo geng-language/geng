@@ -176,7 +176,8 @@ type alias Constraint =
 
 
 {-| Preserved into Core because backends need layout and because the class set
-is a published, semver-relevant property (`classes.md` §2.4).
+is a published, semver-relevant property (`classes.md` §2.4). `affine` is
+whether the type is declared `@affine` (`m4-own.md` D921).
 -}
 type alias DataDecl =
     { name : QualName
@@ -184,6 +185,7 @@ type alias DataDecl =
     , transparency : Transparency
     , ctors : Array Ctor
     , classes : Array QualName
+    , affine : Bool
     }
 
 
@@ -320,13 +322,16 @@ type alias Signature =
 with the type it names and its span, and its predicate, a `Bool` expression
 over the signature's names (and, in a `let`, an argument of a signature around
 it, D823), with the predicate exactly as written (D812), empty when there is
-none.
+none. `moved` is whether `moved` is written before the name (`m4-own.md`
+D920): the function takes the argument's value. A moved name may have no
+predicate.
 -}
 type alias Named =
     { path : Array Step
     , binder : Binder
     , predicate : Maybe Expr
     , source : String
+    , moved : Bool
     }
 
 
