@@ -9370,6 +9370,8 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       is dead after the call; `core`'s own Builder tests do it three times.
       Asked of Gilbert, leaning to leave it lent and weigh it with D937's
       splitters before the public release.
+      *Answered 2026-10-26 (§OW25, D956): left lent for now; weigh it with
+      D937's list before the public release (M7).*
 - [ ] **F4's `once`, when a program needs it** (`m4-own.md` §OW22.5):
       the report finds one call that `once` would accept, visiterm's
       `Task.andThen` in `main`; the other five `closure-many` are

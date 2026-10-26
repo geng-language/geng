@@ -2154,3 +2154,14 @@ rows in a `Builder` when the refusal comes (piece 5).
 
 **Next**: the cache (piece 4): a module's facts, now with its lends, kept by
 its Core, its imports' facts and the checker's version.
+
+## OW25 · Gilbert's answer to §OW24.3 (2026-10-26)
+
+- **D956 · `Array.map`, `indexedMap` and `foldl` keep lending each element**
+  (D954), so a callback that takes an affine element is `callback-keeps`
+  there even when the array is dead after the call. Gilbert left it for
+  now; it is weighed with D937's splitters before the public release (M7),
+  and `core`'s three Builder tests that map builders with `toArray` are
+  rewritten with the refusal (piece 5).
+
+**Next**: the cache (piece 4).
