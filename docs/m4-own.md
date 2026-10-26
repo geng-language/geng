@@ -2984,3 +2984,156 @@ changed.
 **Next**: piece 6 of §OW16.6, the facts in `geng docs` and `geng package
 diff` (D929, D930, D935 and D936's MAJOR and MINOR, as D854 compares
 refinements).
+
+## OW32 · The facts in the docs and the diff: a survey (2026-10-26)
+
+§OW16.6's piece 6, surveyed before it is built: what a package's documentation
+would carry, what `geng package diff` would compare, where each hooks in, and
+what it costs. Nothing is built.
+
+### OW32.1 · What there is
+
+- **`geng docs`** writes `docs.json` in the binary (`terminal/Docs.hs`,
+  `Gren.Docs`), from a build of the package's exposed modules
+  (`Build.fromExposed`). No ownership check runs on that path: the check is
+  in the CLI, on a build's held run (§OW27), and `docs` builds no program.
+- **`geng package diff`, `bump` and `validate`** already run in two
+  processes when the refinement checker has something to decide (D855):
+  the binary's first run stages each version's Core of the modules whose
+  values need it under `GENG_REFINE_STAGE` and stops; the CLI decides them
+  (`Terminal.Refine.compareVersions`) and runs the binary again with the
+  verdicts, `Module value MAGNITUDE` lines. A value is staged only when its
+  erased type is the same in both versions and its names or predicates are
+  not (`Deps.Diff.refinementCandidates`); `sameNamed` drops a name there only
+  to say `moved` (D946).
+- **The facts are not in any interface.** D929, D930 and D935 say each fact
+  is "recorded in the package's interface"; nothing is. Every build
+  recomputes every module's facts from its Core, dependencies included, and
+  a module's record (§OW26) is keyed by the checker's own script, so a build
+  never reads a fact another checker wrote.
+
+### OW32.2 · The facts a caller can break on
+
+Each is a fact the checker infers of a function and its callers' checks
+read. Six, four of them named by piece 6 and two by §OW6's semver paragraph
+("a parameter that changes from borrowed to consumed … or a callback that
+loses `once` is MAJOR"), which piece 6's list left out:
+
+| fact | line | what a caller's check reads | MAJOR when it | MINOR when it |
+|---|---|---|---|---|
+| a function parameter escapes (D929) | `E` | a closure handed there that reads a builder is refused | starts to escape | stops |
+| answers a borrow of a parameter (D930) | `R` | the result is a borrow: the argument may not be written while it lives | starts | stops |
+| may keep a value of a type parameter twice (D935) | `G` | refused where that parameter is an affine type | starts | stops |
+| lends a callback an argument (D936) | `L` | a lambda there may only look at that argument | starts to lend (was given) | starts to give |
+| takes a parameter whose type holds a type variable | `S` | at an affine type, the caller's value is used up | goes from looks to takes | from takes to looks |
+| calls a callback parameter more than once (F4, D952, D960) | `S` | a closure handed there may not take what it captures | goes from at most once to more | from more to at most once |
+
+A parameter of an affine type is the seventh, and is written: `moved`
+(D920), held to the body (D965). Its rule is the fifth row's, `moved` added
+MAJOR and removed MINOR; D946 left `diff` comparing neither mark. `@affine`
+on an exposed type is a written fact of a type: added, a value of it may no
+longer be used twice, MAJOR; removed, MINOR.
+
+### OW32.3 · Measured
+
+Over the Core `bench/own/measure.py build` dumped (§OW31), every module a
+package exposes in its `geng.toml` (181 modules of 30 packages; 28 of the
+packages are reached), each exported definition's parameters read from its
+Core by a scratch app over `core-wire` (whether each is a function, holds a
+type variable, or neither), joined with the checker's lines from
+`measure.py run`:
+**2,031 exposed functions, of which 452 have at least one fact of §OW32.2's
+table that a caller can break on**, and the other 1,579 none: no callback,
+no generic parameter taken, nothing kept twice.
+
+| package | functions | `E` escapes | `R` | `G` keeps twice | `L` lends | generic param taken | callback called more than once | none |
+|---|---|---|---|---|---|---|---|---|
+| core | 598 | 55 | 10 | 59 | 40 | 163 | 92 | 356 |
+| node | 156 | 6 | 0 | 22 | 0 | 23 | 6 | 125 |
+| gren-toml | 121 | 5 | 0 | 12 | 0 | 12 | 5 | 107 |
+| compiler-common | 110 | 1 | 0 | 7 | 0 | 6 | 1 | 102 |
+| test | 99 | 16 | 0 | 21 | 4 | 20 | 17 | 58 |
+| compiler-node | 71 | 3 | 0 | 6 | 0 | 11 | 3 | 59 |
+| beam | 61 | 13 | 0 | 0 | 0 | 17 | 9 | 31 |
+| protobuf | 51 | 8 | 0 | 7 | 2 | 12 | 8 | 35 |
+| gren-argparse | 40 | 3 | 0 | 9 | 0 | 14 | 3 | 21 |
+| url | 35 | 11 | 0 | 3 | 0 | 3 | 11 | 21 |
+| the other 18 | 689 | 16 | 0 | 7 | 2 | 14 | 10 | 664 |
+| **all** | **2,031** | **137** | **10** | **153** | **48** | **295** | **165** | **1,579** |
+
+`core`'s 14 functions with an affine parameter are all `Array.Builder`'s and
+`Array.Transient`'s, and all say `moved` where they take it (D953).
+
+**The two facts piece 6 did not name are the commonest**: a generic
+parameter taken, 295 functions (`Array.append`, `dropFirst`, `foldl`'s
+accumulator), and a callback called more than once, 165 (`Array.any`,
+`foldl`); 44 call their callback at most once (`Array.update`,
+`Dict.update`, `Basics.apL`).
+
+**A fact belongs to the checker that inferred it.** Building §OW29's
+checker (`2dac56d7`, before D967's paths) and running it over the same
+dumps: the rule change alone, with no line of code changed, moves the facts
+of **35 exposed functions**, 22 of them `core`'s (`Array.insertMany`,
+`remove` and `setMany` go from a parameter used twice to once,
+`Maybe.keepIf` from keeping `a` twice to lending its callback its
+argument), 8 `protobuf`'s, and one or two each of `test`, `url`,
+`core-wire` and `stream`. A version's facts read from its published
+`docs.json` would differ from the same version's facts under today's
+checker, and a diff of the two would report a change neither version made.
+
+**A fact says how a function is written.** `Array.all` is `findFirst (not <<
+fn) array`, and `not << fn` is a closure holding `fn`, so `all`'s callback
+escapes where `any`'s, written with `findFirst fn`, stays: a caller handing
+`all` a lambda that reads a builder is refused, and handing `any` the same
+is not. That is the checker's precision, not the design's: the closure
+`<<` makes goes straight to a parameter that does not escape. Published, it
+would make rewriting `all` with a lambda a MINOR change. Registered.
+
+**What it costs.** The checker over one build of a package with every
+dependency, `core` among them, cold, by the report app: `gren-toml`'s suite
+(141 modules) 1.50 s, `core`'s (124) 1.24 s, `url`'s (106) 1.10 s, `self`
+(89) 1.94 s; 150–200 MB. A diff checks two versions; a dependency's check
+is kept as a record (§OW26) whichever version names it.
+
+### OW32.4 · What it would take
+
+1. **The docs.** `geng docs` checks the package as a build does, in two
+   runs: the binary stages the Core of the package's modules and its
+   dependencies, as `Generate.ownStage` does, the CLI checks them, and the
+   binary's second run writes each exposed value's facts into `docs.json`
+   beside D854's `named`, as a field present only when a fact holds. A
+   function's facts are printed under its signature, each by its parameter's
+   name, only those that hold: `fn escapes`, `answers a borrow of array`,
+   `may keep a value of a twice`, `lends fn its 1st argument`, `takes acc`,
+   `calls fn more than once`.
+2. **The diff.** Every value exposed in both versions with an equivalent
+   type is compared fact by fact with §OW32.2's rules, by parameter index,
+   so that a renamed parameter is the same fact; every type exposed in both
+   by `@affine`. Unlike a refinement, a fact changes when only a body does,
+   so there is no candidate to stage by: both versions are always checked,
+   by the running checker over each version's Core, never read from a
+   `docs.json`. That makes every `diff`, `bump` and `validate` two runs,
+   where today it is one unless a refinement changed: about a second and a
+   half on each version cold, less warm.
+3. **The reasons.** A MAJOR names the fact and the parameter (`fn` now
+   escapes), and, as a refused build's error does, where in the new body it
+   comes from.
+
+### OW32.5 · For Gilbert
+
+1. **All six facts, and the two written marks, are compared and printed.**
+   The two piece 6 left out are §OW6's own semver paragraph, and the
+   commonest of the six. *Leaning: yes.*
+2. **A version's facts are always recomputed by the running checker**, both
+   versions, and `docs.json`'s facts are what the checker that wrote them
+   said, for a reader, never read back by `diff`. "Recorded in the package's
+   interface" in D929, D930 and D935 becomes this. *Leaning: yes;* the 35
+   functions one rule change moved are why.
+3. **`diff`, `bump` and `validate` always check both versions**, two runs
+   each, since no signature says which bodies changed a fact. *Leaning:
+   yes,* at about 1.5 s a version cold.
+4. **The facts printed under a signature in words**, only those that hold,
+   each by its parameter's name (§OW32.4's list), and `docs.json`'s field
+   holding them by parameter index. *Leaning: yes; the wording is yours.*
+5. **`@affine` added to an exposed type is MAJOR, removed MINOR; `moved`
+   likewise.** *Leaning: yes.*

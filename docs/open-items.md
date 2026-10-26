@@ -9358,6 +9358,12 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `known/` is `corpus/own/known`, and `bench/own/measure.py` measures
       a rule change over the 39 programs. Next: piece 6, the facts in
       `geng docs` and `geng package diff` (§OW16.6).*
+      *Piece 6 surveyed the same day (§OW32): 452 of 2,031 exposed
+      functions have a fact a caller can break on; the two facts piece 6
+      did not name (a generic parameter taken, 295; a callback called more
+      than once, 165) are the commonest, and one rule change moved 35
+      functions' facts with no code changed. Five questions for Gilbert
+      (§OW32.5).*
 - [x] **`scaling`'s BEAM instruction counts do not repeat on
       `array-builder-hint`'s `string` series** (`m4-own.md` §OW21): run
       alone, twice or three times over the same build, `ELEM=string`'s
@@ -9478,6 +9484,14 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       (`m4-own.md` §OW27.7): one only called, never stored or handed on,
       could take them at each call; `gren-format-lib`'s `ownLine` is handed
       its fields instead.
+- [ ] **A function composed with `<<` or `>>` escapes where a lambda would
+      not** (`m4-own.md` §OW32.3): `Array.all` is `findFirst (not << fn)`,
+      and the closure `<<` makes holds `fn`, so `all`'s callback escapes
+      where `any`'s stays, and a lambda that reads a builder is refused by
+      `all` and accepted by `any`. The closure goes straight to a parameter
+      that does not escape; the checker follows a lambda there (D928) and
+      not a closure a call made. Once the facts are published (§OW32),
+      rewriting such a function is a MINOR change.
 - [ ] **`geng package validate` is not checked for ownership**
       (`m4-own.md` §OW27.7): it runs the binary through D855's comparison,
       which has no ownership stage; `geng make` in the package is checked.
