@@ -9444,6 +9444,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       survey:** a binder as a path into what it matched, as a record's field
       is under D933; prototype it and count the `M`, `G` and `V` lines that
       move over the census's 39 programs before deciding.
+      *Surveyed 2026-10-26 (§OW29): no `V` or `M` line moves over the 39
+      programs or `corpus/own`; 12 `G` lines lose type variables kept twice
+      and 132 parameter facts move, +6% on the report. **For Gilbert,
+      §OW29.4:** take it as the rule (D967), and the type-variable split for
+      record fields too?*
 - [ ] **visiterm's `core-ops` probe is refused** (`m4-own.md` §OW28.3): a
       borrow escapes `builderBoth` (since §OW27) and two parameters want
       `moved`. No gate builds it; rewrite it when it is next measured.

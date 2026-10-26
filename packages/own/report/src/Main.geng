@@ -5,7 +5,8 @@ module Main exposing (main)
     node app RULES DIR
 
 `DIR` holds a `.corepb` per module, as `GENG_DUMP_WIRE` or a refinement stage
-leaves it; `RULES` is `rules` (the rules decided) or one of the census's rule
+leaves it; `RULES` is `rules` (the rules decided), `paths` (them with
+`m4-own.md` §OW29's pattern binders as paths) or one of the census's rule
 sets, `plain`, `borrow` or `open`. Every line of the report goes to standard
 output, the modules in the order the checker takes them. It is how the checker
 is held to the census over the same Core, outside a build.
@@ -41,6 +42,9 @@ start env =
                 if name == "rules" then
                     Just Check.rules
 
+                else if name == "paths" then
+                    Just Check.rulesWithPaths
+
                 else
                     Check.census name
         in
@@ -55,7 +59,7 @@ start env =
                     |> Task.onError problem
 
             _ ->
-                problem "usage: app (rules|plain|borrow|open) DIR"
+                problem "usage: app (rules|paths|plain|borrow|open) DIR"
 
 
 readModules : FileSystem.Permission -> Path -> Task String (Array Core.Module)

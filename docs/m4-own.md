@@ -19,7 +19,7 @@ starting D934, with one question, explained in `m4-own-let-order.md`, and
 §OW19 his answer (D941); §OW20 D934 and D941 built; §OW21 the marks built
 (D942–D946); §OW22–§OW26 the checker as a report, its lends and its cache
 (D948–D958); §OW27 the refusal (D959–D963); §OW28 the marks held, and a pattern's
-binders not borrows (D964–D966).
+binders not borrows (D964–D966); §OW29 the binders as paths, surveyed.
 The user's guide, written ahead of the checker, is `user/affine.md`. Sections are added as each is measured, and stay as
 written when work lands below them.
 
@@ -2713,3 +2713,132 @@ known divergences, and `cache`, `embed`, `beam`, `native`, `proto`,
 pass. `fmt-fuzz` is not run: no syntax changed.
 
 **Next**: the census goes (§OW27.7), now that the checker's marks are held.
+*Before it, Gilbert asked for D966's survey, §OW29.*
+
+## OW29 · A pattern's binders as paths: a survey (2026-10-26)
+
+D966's survey. Today a `when` that binds what may hold an affine value takes
+its scrutinee, and each arm's binders are owners of their own; a constructor
+or record pattern in an argument is lowered to such a `when`. §OW28.3 found
+what that costs: `render (Lines r) = r.title`, which only reads, must say
+`moved`. D966 turned down reading the binders as borrows, since `titled t
+(Lines r) = Lines { r | title = t }` rebuilds the value from one. The
+proposal measured here: **a binder is a path into what was matched**, as
+`s.lines` is into a record under D933, so reading `r.title` reads `s` there,
+taking `r.body` takes that part of `s`, and rebuilding from `r` takes `s`.
+
+### OW29.1 · The prototype
+
+`Options.paths`, in no rule set a build uses; `packages/own/report`'s `paths`
+is the rules decided with it. Under it:
+
+- **A `when` on a place only looks at it**, a local in scope that is not a
+  borrow. Each arm binder that may hold an affine value is an alias,
+  `Env.aliases`, for the place at its path: a record field's name, or
+  `#Ctor.i` for a constructor's `i`th field, an `as` binder the path so far.
+  Every lookup of a name resolves it first: an occurrence, which closures'
+  captures go through too, a borrow's source, a builder write's site, and
+  whether a place is affine. A binder under an array pattern has no path,
+  and such a `when` is read as today.
+- **A constructor's fields are leaves.** Under the rules decided a custom
+  type is one leaf, so `Json.Value.run`'s `when stack is Frame f` took
+  `f.below`, `f.elements` and `f.pairs` as three uses of the whole of
+  `stack`: `twice`. Refining the leaves only inside the arm would be
+  unsound, since a take in the arm and a take after the `when` would land on
+  different places and never meet. So the type's leaves are its
+  constructors' fields' wherever it is tracked, both the affine leaves and
+  the type-variable leaves the `G` facts read, a type met again inside
+  itself one leaf, so that a recursive type has finitely many.
+- **A type variable's leaf used twice is the `G` fact's.** With `Dict k v`'s
+  `k` a path into the dictionary, a body that compares `k` and then keeps it
+  made the dictionary parameter `used twice`, which would refuse `Dict.set`
+  on a `Dict String (Builder …)` though only the key is used twice. A
+  parameter whose only second use is of a constructor's field holding no
+  affine type is taken once, and the field's type variables are the `G`
+  line's, each binder's duplicated leaf giving its own variables rather than
+  every variable of the parameter's type. The first try left such leaves out
+  of the parameter's summary altogether, which is unsound: `unwrap : Maybe
+  a -> a` would only look, and a caller could use the builder it gave
+  after. It moved 741 `S` lines.
+
+### OW29.2 · What it changes
+
+Over the 39 programs of §OW22, 46 builds dumped afresh with the fork as it
+is, each checked under the rules decided and under `paths`
+(`report/app rules` and `paths`): 5,548 distinct lines, of which 137 differ.
+
+| line | changed | what |
+|---|---|---|
+| `V` | 0 | every program is accepted under both |
+| `M` | 0 | no parameter marked `moved` comes to only look, which would be a new `moved-looks` |
+| `G` | 12 | every one loses type variables kept twice: nine of `Dict`'s rebalancing functions (`balanceT`, `blackenT`, `compareSizes`, `getMin`, `moveRedLeftT`, `removeMinT`, …), `Json.Value.take`, `Maybe.keepIf`, and a parser test's `run` (`p x` to `x`); §OW14's census-limit row, a `when` that answers what it matched |
+| `S` | 132 parameters | 86 used twice to once, 8 used twice to only looks, 31 once to only looks, 6 once to used twice, 1 a different reason |
+| `W` | 9 | `Test.ArrayBuilder.runWrite`'s writes, `builder` now named by the argument `$1` it is a path into, still `proved` |
+| `L` | 1 | `Maybe.keepIf` lends its callback the value, which it answers after |
+
+**Looking where it took.** `Dict.count`, `Set.isEmpty`, `Queue.size` and
+`front`, `Protobuf.Decode`'s `decode`, `canonical` and `whole`,
+`String.Parser.Advanced`'s derived `Line` instances and the compiler
+tests' `expect…` helpers now only look at what they match, as `render` does.
+**Once where it was twice.** `Dict`'s writers and rebalancers, `Array`'s
+`sortWith`, `setMany`, `insertMany` and `remove` (an `Array` is a
+constructor over its elements in Core, so its elements are a
+type-variable leaf), `Json.Value.foldLoop`: each used a component twice, now
+the `G` fact's.
+
+**Twice where it was once.** Six parameters, two kinds:
+- A record pattern whose field holds only a type variable, used twice:
+  `String.Parser.Advanced.nestableComment` destructures `{ string = cStr,
+  expecting = cX }` and uses `cX` twice (both its parameters),
+  `Test.Runner.simplify` keeps `value` in a record and hands it to
+  `getExpectation`, and `Test.Crypto.randomValueTestsHelper`'s closures each
+  capture `min` and `max`. Writing `close.expecting` twice already counts so
+  under D933: consistent with field access, not a loss.
+- `Simplify.binarySearchShrink` and `binarySearchLoop` match `({ low,
+  state } as options)`, take `state`, and hand on `options`, which holds
+  `state`. Today's rule binds `options` and `state` as two owners and never
+  sees the overlap in the parameter's fact (the `G` line records `a` kept
+  twice either way). Under paths both are paths into one argument and it
+  is caught.
+
+**The corpus.** `corpus/own`'s twelve cases, under both rule sets: the same
+84 `V` lines, case for case.
+
+**What it costs.** The compiler's 89 modules check in 2.61 s with `paths`
+where they take 2.46 (+6%); all 46 builds, six at a time, 80.5 s against
+74.4.
+
+**The gates.** The prototype is in the tree, off in every rule set a build
+uses, and all sixteen gates pass with it, in 2,884 s. The census's `known
+--checker --rules` had not run since D965 and gains `givenTaken`'s
+`not-moved`, a signature that takes its `m` unmarked; `census.py` builds
+`known/` with `GENG_UNCHECKED_OWNERSHIP`, since every build of it has
+been refused since §OW27.
+
+### OW29.3 · What it leaves
+
+- **Escape facts read names.** `escWalk` and `mentions` follow the function's
+  own parameters by name, so a function-typed field of a parameter reached
+  through a pattern binder is not followed. That is as today, where the
+  binder is an owner of its own, so paths does not make it worse; it has to
+  be closed before paths is built.
+- **A type variable's field in a record** used twice still makes the
+  parameter used twice (`nestableComment`, `Test.Runner.simplify`,
+  `randomValueTestsHelper`), as D933 has field access. Under
+  paths the same leaf of a constructor is the `G` fact's. One rule for both
+  would be consistent; it changes what field access means today and is not
+  measured.
+- **An array pattern** keeps today's reading.
+
+### OW29.4 · For Gilbert
+
+1. **Take paths as the rule** (it would be D967), with the constructor
+   leaves and the type-variable split above, after the escape facts follow
+   aliases. *Leaning yes:* the 39 programs accept and refuse what they did,
+   twelve generic functions stop being counted as keeping their type
+   parameters twice, `render`'s `moved` goes, and one overlap today's rule
+   misses (`as`) is caught, for 6% of the report.
+2. **The type-variable split for record fields too**, so that a record's
+   field holding only a type variable, used twice, is the `G` fact's as a
+   constructor's is. *Leaning yes, measured first:* it is the same reasoning,
+   and today the two disagree.

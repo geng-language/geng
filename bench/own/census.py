@@ -108,6 +108,9 @@ def known(geng: str, borrow: bool = False, opened: bool = False, checker: bool =
         # The fork's own build, its report asked for in the same rule set.
         del env["GENG_OWN_CENSUS"]
         env["GENG_OWN_REPORT"] = str(out)
+        # known/ is shapes the checker flags, so the build refuses it under the
+        # rules decided (m4-own.md §OW27): it is built for its report alone.
+        env["GENG_UNCHECKED_OWNERSHIP"] = "1"
         env["GENG_OWN_RULES"] = "open" if opened else "borrow" if borrow else "plain"
         if ruled:
             del env["GENG_OWN_RULES"]

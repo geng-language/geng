@@ -11,6 +11,7 @@ module Geng.Own.Check exposing
     , recordFromText
     , recordToText
     , rules
+    , rulesWithPaths
     , withDeclarations
     )
 
@@ -63,7 +64,7 @@ The census is the port's oracle until this checker replaces it (§OW16.6): its
 three rule sets are [`census`](#census)'s, and the rules decided are
 [`rules`](#rules).
 
-@docs Options, rules, census
+@docs Options, rules, rulesWithPaths, census
 @docs Facts, emptyFacts, withDeclarations, checkModule, check
 @docs Record, Fragment, checkAll, recordToText, recordFromText
 
@@ -112,6 +113,11 @@ import UInt32
     fields it does not.
   - `spans`: each `V` line ends with every place's span in full and what the
     value is (D962), which the errors are drawn from.
+  - `paths` is a survey's (`m4-own.md` §OW29, D966), in no rule set a build
+    uses: a `when` on a place only looks at it, and each pattern binder that
+    may hold an affine value is a path into it, a record field's name or a
+    constructor's field a step, so that a use of the binder is a use of the
+    scrutinee there.
 
 -}
 type alias Options =
@@ -125,7 +131,14 @@ type alias Options =
     , locals : Bool
     , rows : Bool
     , spans : Bool
+    , paths : Bool
     }
+
+
+{-| The rules decided with §OW29's `paths`, for the survey's report. -}
+rulesWithPaths : Options
+rulesWithPaths =
+    { rules | paths = True }
 
 
 {-| The rules decided (D928, D933, D935, D936): the borrow rule, a plain field
@@ -134,7 +147,7 @@ the function uses again.
 -}
 rules : Options
 rules =
-    { borrow = True, plain = False, generic = True, marks = True, lend = True, varEscape = True, once = True, locals = True, rows = True, spans = True }
+    { borrow = True, plain = False, generic = True, marks = True, lend = True, varEscape = True, once = True, locals = True, rows = True, spans = True, paths = False }
 
 
 {-| The census's rule sets, by its environment variables: `plain` is none of
@@ -145,13 +158,13 @@ census : String -> Maybe Options
 census name =
     when name is
         "plain" ->
-            Just { borrow = False, plain = False, generic = False, marks = False, lend = False, varEscape = False, once = False, locals = False, rows = False, spans = False }
+            Just { borrow = False, plain = False, generic = False, marks = False, lend = False, varEscape = False, once = False, locals = False, rows = False, spans = False, paths = False }
 
         "borrow" ->
-            Just { borrow = True, plain = False, generic = False, marks = False, lend = False, varEscape = False, once = False, locals = False, rows = False, spans = False }
+            Just { borrow = True, plain = False, generic = False, marks = False, lend = False, varEscape = False, once = False, locals = False, rows = False, spans = False, paths = False }
 
         "open" ->
-            Just { borrow = True, plain = True, generic = True, marks = False, lend = False, varEscape = False, once = False, locals = False, rows = False, spans = False }
+            Just { borrow = True, plain = True, generic = True, marks = False, lend = False, varEscape = False, once = False, locals = False, rows = False, spans = False, paths = False }
 
         _ ->
             Nothing
@@ -498,6 +511,7 @@ type alias Env =
     , lent : Set String
     , borrowAt : Set (Array UInt32)
     , locals : Dict String (Array Param)
+    , aliases : Dict String Local
     }
 
 
@@ -664,11 +678,58 @@ zipDict names types =
 record's row variable is a leaf of its own, `$row`, the fields the record may
 have beyond those it names (D961), so that a read of a named plain field of a
 row-polymorphic record is not a use of the rest. -}
-varLeaves : Bool -> Known -> Core.Type -> Array (Array String)
-varLeaves rows ds t =
+varLeaves : Options -> Known -> Core.Type -> Array (Array String)
+varLeaves options ds t =
+    varLeavesSeen options ds Set.empty t
+
+
+{-| Under `paths` (§OW29) a custom type's are its constructors' fields', as
+`ctorLeaves` has them for an affine type. -}
+varLeavesSeen : Options -> Known -> Set String -> Core.Type -> Array (Array String)
+varLeavesSeen options ds seen t =
+    let
+        rows =
+            options.rows
+    in
     when t is
+        TCon { name, args } ->
+            let
+                key =
+                    qkey name
+            in
+            when { decl = Dict.get key ds.data, on = options.paths && holds True ds t && not (Set.member key seen) } is
+                { decl = Just d, on = True } ->
+                    let
+                        sub =
+                            zipDict d.params args
+
+                        inner =
+                            Array.mapAndFlatten
+                                (\ctor ->
+                                    Array.indexedMap
+                                        (\i field ->
+                                            Array.map (Array.pushFirst ("#" ++ ctor.name.name ++ "." ++ String.fromInt i)) (varLeavesSeen options ds (Set.set key seen) (subst sub field))
+                                        )
+                                        ctor.fields
+                                        |> Array.flatten
+                                )
+                                d.ctors
+                    in
+                    if Array.isEmpty inner then
+                        [ [] ]
+
+                    else
+                        inner
+
+                _ ->
+                    if holds True ds t then
+                        [ [] ]
+
+                    else
+                        []
+
         TRecord { fields, row } ->
-            Array.mapAndFlatten (\f -> Array.map (Array.pushFirst f.field) (varLeaves rows ds f.type_)) fields
+            Array.mapAndFlatten (\f -> Array.map (Array.pushFirst f.field) (varLeavesSeen options ds seen f.type_)) fields
                 ++ (if rows && row /= Nothing then
                         [ [ rowLeaf ] ]
 
@@ -743,11 +804,16 @@ that is not a record, none for one that is not affine.
 -}
 leaves : Options -> Known -> Core.Type -> Array (Array String)
 leaves options ds t =
+    leavesSeen options ds Set.empty t
+
+
+leavesSeen : Options -> Known -> Set String -> Core.Type -> Array (Array String)
+leavesSeen options ds seen t =
     when t is
         TRecord { fields } ->
             let
                 inner =
-                    Array.mapAndFlatten (\f -> Array.map (Array.pushFirst f.field) (leaves options ds f.type_)) fields
+                    Array.mapAndFlatten (\f -> Array.map (Array.pushFirst f.field) (leavesSeen options ds seen f.type_)) fields
             in
             if options.plain && not (Array.isEmpty inner) && Array.any (\f -> not (isAffine ds f.type_)) fields then
                 Array.pushFirst [ plainField ] inner
@@ -755,12 +821,66 @@ leaves options ds t =
             else
                 inner
 
+        TCon { name, args } ->
+            if options.paths && isAffine ds t then
+                ctorLeaves options ds seen name args
+
+            else if isAffine ds t then
+                [ [] ]
+
+            else
+                []
+
         _ ->
             if isAffine ds t then
                 [ [] ]
 
             else
                 []
+
+
+{-| Under `paths` (§OW29), an affine custom type's leaves are its
+constructors' fields', `#Ctor.i` a step, as a record's are its fields', so
+that a pattern binder's path into it names part of it. A type with no
+constructors, or none holding an affine field, is whole, and so is a type
+met again inside itself, so that a recursive type has finitely many.
+-}
+ctorLeaves : Options -> Known -> Set String -> Core.QualName -> Array Core.Type -> Array (Array String)
+ctorLeaves options ds seen name args =
+    let
+        key =
+            qkey name
+    in
+    when Dict.get key ds.data is
+        Just d ->
+            if Set.member key seen then
+                [ [] ]
+
+            else
+                let
+                    sub =
+                        zipDict d.params args
+
+                    inner =
+                        Array.mapAndFlatten
+                            (\ctor ->
+                                Array.indexedMap
+                                    (\i field ->
+                                        Array.map (Array.pushFirst ("#" ++ ctor.name.name ++ "." ++ String.fromInt i)) (leavesSeen options ds (Set.set key seen) (subst sub field))
+                                    )
+                                    ctor.fields
+                                    |> Array.flatten
+                            )
+                            d.ctors
+                in
+                if Array.isEmpty inner then
+                    [ [] ]
+
+                else
+                    inner
+
+        Nothing ->
+            [ [] ]
 
 
 -- THE WALK
@@ -903,6 +1023,28 @@ fromPairs pairs =
 {-| An occurrence of a place in a mode, less the leaves under `except`. -}
 occur : Env -> Mode -> Core.Span -> Local -> Array (Array String) -> Uses
 occur env mode sp local except =
+    when Dict.get local.name env.aliases is
+        Just a ->
+            occur env mode sp { name = a.name, path = a.path ++ local.path } (Array.map (\x -> a.path ++ x) except)
+
+        Nothing ->
+            occurHere env mode sp local except
+
+
+{-| A place a pattern binder names under `paths`, as the place in what it
+matched; any other place as it is. -}
+resolve : Env -> Local -> Local
+resolve env local =
+    when Dict.get local.name env.aliases is
+        Just a ->
+            { name = a.name, path = a.path ++ local.path }
+
+        Nothing ->
+            local
+
+
+occurHere : Env -> Mode -> Core.Span -> Local -> Array (Array String) -> Uses
+occurHere env mode sp local except =
     when Dict.get local.name env.scope is
         Nothing ->
             Dict.empty
@@ -1229,51 +1371,23 @@ ex0 env mode e =
             seqMany (Array.map (ex env Consume) args)
 
         ECase { scrutinee, alts, fallback } ->
-            let
-                binds =
-                    Array.any (\a -> patternBindsAffine env a.pattern) alts
+            when pathCase env scrutinee alts is
+                Just place ->
+                    let
+                        arms =
+                            Array.map (altPath env mode place) alts
+                                ++ (when fallback is
+                                        Just fb ->
+                                            [ ex env mode fb ]
 
-                src =
-                    if env.options.borrow then
-                        borrowSrc env scrutinee
+                                        Nothing ->
+                                            []
+                                   )
+                    in
+                    seqW (ex env Borrow scrutinee) (mergeArms arms)
 
-                    else
-                        Nothing
-
-                s =
-                    when src is
-                        Just _ ->
-                            ex env Borrow scrutinee
-
-                        Nothing ->
-                            ex env
-                                (if binds then
-                                    Consume
-
-                                 else
-                                    Borrow
-                                )
-                                scrutinee
-
-                arms =
-                    Array.map (alt env mode src) alts
-                        ++ (when fallback is
-                                Just fb ->
-                                    [ ex env mode fb ]
-
-                                Nothing ->
-                                    []
-                           )
-
-                merged =
-                    when Array.popFirst arms is
-                        Nothing ->
-                            nothing
-
-                        Just { first, rest } ->
-                            Array.foldl (\w acc -> { uses = altM acc.uses w.uses, out = andOut acc.out w.out }) first rest
-            in
-            seqW s merged
+                Nothing ->
+                    caseTaking env mode scrutinee alts fallback
 
         ECtor { args } ->
             seqMany (Array.map (ex env (built mode)) args)
@@ -1517,11 +1631,12 @@ bind : Env -> Core.Binder -> Bool -> Env
 bind env b closure =
     { env
         | scope = Dict.set b.name { root = rootOf b, leaves = leaves env.options env.known b.type_, closure = closure } env.scope
-        , gleaves = Dict.set b.name (varLeaves env.options.rows env.known b.type_) env.gleaves
+        , gleaves = Dict.set b.name (varLeaves env.options env.known b.type_) env.gleaves
         , borrows = Dict.remove b.name env.borrows
         , callbacks = Dict.remove b.name env.callbacks
         , lent = Set.remove b.name env.lent
         , locals = Dict.remove b.name env.locals
+        , aliases = Dict.remove b.name env.aliases
     }
 
 
@@ -1621,15 +1736,22 @@ close env bs walked =
                             Dict.foldl
                                 (\k u acc ->
                                     if k.a == r && not (isPlainLeaf k.b) then
-                                        Array.pushLast u acc
+                                        Array.pushLast { leaf = k.b, u = u } acc
 
                                     else
                                         acc
                                 )
                                 []
                                 trues
+
+                        bad one =
+                            Array.any (\x -> not (Array.member x.kind exempt)) (verdict one.u)
                     in
-                    if Array.any (\bad -> not (Array.member bad.kind exempt)) (Array.mapAndFlatten verdict us) then
+                    if env.options.paths then
+                        -- §OW29: the variables of the leaf used more than once
+                        us |> Array.keepIf bad |> Array.mapAndFlatten (\one -> dataVars (typeAtIn env.known one.leaf b.type_))
+
+                    else if Array.any bad us then
                         dataVars b.type_
 
                     else
@@ -1724,6 +1846,60 @@ article name =
 
     else
         "a " ++ name
+
+
+{-| Under `paths` (§OW29), whether a leaf of a parameter is a constructor's
+field that holds no affine type, only type variables: that generic code uses
+it more than once is the `G` fact's, so the parameter is taken once for it. -}
+varOnlyCtorLeaf : Env -> Core.Binder -> Array String -> Bool
+varOnlyCtorLeaf env b leaf =
+    env.options.paths
+        && Array.any (String.startsWith "#") leaf
+        && not (isAffine env.known (typeAtIn env.known leaf b.type_))
+
+
+{-| The type at a path, through records' fields and, as `#Ctor.i`,
+constructors' (§OW29). -}
+typeAtIn : Known -> Array String -> Core.Type -> Core.Type
+typeAtIn known path t =
+    when Array.popFirst path is
+        Nothing ->
+            t
+
+        Just { first, rest } ->
+            when t is
+                TRecord { fields } ->
+                    when Array.findFirst (\f -> f.field == first) fields is
+                        Just found ->
+                            typeAtIn known rest found.value.type_
+
+                        Nothing ->
+                            t
+
+                TCon { name, args } ->
+                    when Dict.get (qkey name) known.data is
+                        Just d ->
+                            let
+                                sub =
+                                    zipDict d.params args
+
+                                field =
+                                    d.ctors
+                                        |> Array.mapAndFlatten (\ctor -> Array.indexedMap (\i f -> { step = "#" ++ ctor.name.name ++ "." ++ String.fromInt i, type_ = f }) ctor.fields)
+                                        |> Array.findFirst (\f -> f.step == first)
+                            in
+                            when field is
+                                Just found ->
+                                    typeAtIn known rest (subst sub found.value.type_)
+
+                                Nothing ->
+                                    t
+
+                        Nothing ->
+                            t
+
+                _ ->
+                    t
 
 
 typeAt : Array String -> Core.Type -> Core.Type
@@ -1824,6 +2000,162 @@ verdict u =
 
     else
         u.bad
+
+
+{-| A `when` as the rules decided read it: the scrutinee is taken when an arm
+binds what may hold an affine value, and each arm's binders are its own,
+unless the scrutinee is a borrow, when they borrow what it does.
+-}
+caseTaking : Env -> Mode -> Expr -> Array Core.Alt -> Maybe Expr -> Walked
+caseTaking env mode scrutinee alts fallback =
+    let
+        binds =
+            Array.any (\a -> patternBindsAffine env a.pattern) alts
+
+        src =
+            if env.options.borrow then
+                borrowSrc env scrutinee
+
+            else
+                Nothing
+
+        s =
+            when src is
+                Just _ ->
+                    ex env Borrow scrutinee
+
+                Nothing ->
+                    ex env
+                        (if binds then
+                            Consume
+
+                         else
+                            Borrow
+                        )
+                        scrutinee
+
+        arms =
+            Array.map (alt env mode src) alts
+                ++ (when fallback is
+                        Just fb ->
+                            [ ex env mode fb ]
+
+                        Nothing ->
+                            []
+                   )
+
+        merged =
+            mergeArms arms
+    in
+    seqW s merged
+
+
+{-| The arms of a `when`, one of which runs. -}
+mergeArms : Array Walked -> Walked
+mergeArms arms =
+    when Array.popFirst arms is
+        Nothing ->
+            nothing
+
+        Just { first, rest } ->
+            Array.foldl (\w acc -> { uses = altM acc.uses w.uses, out = andOut acc.out w.out }) first rest
+
+
+{-| Under `paths` (§OW29), the place a `when` matches, when it is a local in
+scope that is not a borrow and every binder that may hold an affine value
+has a path into it: none under an array pattern.
+-}
+pathCase : Env -> Expr -> Array Core.Alt -> Maybe Local
+pathCase env scrutinee alts =
+    if env.options.paths then
+        when placeOf scrutinee |> Maybe.map (resolve env) is
+            Just p ->
+                if Dict.member p.name env.scope && not (Dict.member p.name env.borrows) && Array.all (\a -> patternPaths env [] a.pattern /= Nothing) alts then
+                    Just p
+
+                else
+                    Nothing
+
+            Nothing ->
+                Nothing
+
+    else
+        Nothing
+
+
+{-| Each binder of a pattern with its path from the value matched: a record
+field's name, or `#Ctor.i` for a constructor's `i`th field. `Nothing` when a
+binder that may hold an affine value is under an array pattern, which has no
+path.
+-}
+patternPaths : Env -> Array String -> Pattern -> Maybe (Array { binder : Core.Binder, path : Array String })
+patternPaths env prefix p =
+    let
+        all ps =
+            Array.foldl
+                (\one acc ->
+                    when { a = acc, b = one } is
+                        { a = Just xs, b = Just ys } ->
+                            Just (xs ++ ys)
+
+                        _ ->
+                            Nothing
+                )
+                (Just [])
+                ps
+    in
+    when p is
+        PVar b ->
+            Just [ { binder = b, path = prefix } ]
+
+        PWild ->
+            Just []
+
+        PLit _ ->
+            Just []
+
+        PCtor { name, args } ->
+            all (Array.indexedMap (\i a -> patternPaths env (Array.pushLast ("#" ++ name.name ++ "." ++ String.fromInt i) prefix) a) args)
+
+        PRecord { fields } ->
+            all (Array.map (\f -> patternPaths env (Array.pushLast f.field prefix) f.pattern) fields)
+
+        PArray _ ->
+            if patternBindsAffine env p then
+                Nothing
+
+            else
+                Just (Array.map (\b -> { binder = b, path = prefix }) (patternBinders p))
+
+        PAs { binder, pattern } ->
+            patternPaths env prefix pattern |> Maybe.map (Array.pushFirst { binder = binder, path = prefix })
+
+
+{-| An arm under `paths`: a binder that may hold an affine value is the place
+in what was matched; any other is a binder of its own. -}
+altPath : Env -> Mode -> Local -> Core.Alt -> Walked
+altPath env mode place a =
+    let
+        paths =
+            patternPaths env [] a.pattern |> Maybe.withDefault []
+
+        step one acc =
+            if holds env.options.borrow env.known one.binder.type_ then
+                let
+                    bound =
+                        bind acc.env one.binder False
+                in
+                { env = { bound | scope = Dict.remove one.binder.name bound.scope, aliases = Dict.set one.binder.name { name = place.name, path = place.path ++ one.path } bound.aliases }
+                , own = acc.own
+                }
+
+            else
+                { env = bind acc.env one.binder False, own = Array.pushLast one.binder acc.own }
+
+        done =
+            Array.foldl step { env = env, own = [] } paths
+    in
+    close done.env done.own (ex done.env mode a.body)
 
 
 alt : Env -> Mode -> Maybe (Array Local) -> Core.Alt -> Walked
@@ -2264,7 +2596,7 @@ app env sp whole f args =
             when name is
                 Just g ->
                     if isWriter g then
-                        when Array.last args |> Maybe.andThen placeOf |> Maybe.andThen (\p -> Dict.get p.name env.scope) is
+                        when Array.last args |> Maybe.andThen placeOf |> Maybe.map (resolve env) |> Maybe.andThen (\p -> Dict.get p.name env.scope) is
                             Just s ->
                                 [ { uses = Dict.empty, out = { noOut | writes = [ { root = s.root, span = sp, what = label } ] } } ]
 
@@ -2363,7 +2695,11 @@ handedOn env a =
 
 
 isAffinePlace : Env -> Local -> Bool
-isAffinePlace env p =
+isAffinePlace env place =
+    let
+        p =
+            resolve env place
+    in
     when Dict.get p.name env.scope is
         Just s ->
             s.closure || Array.any (\l -> isPrefixOf p.path l || isPrefixOf l p.path) s.leaves
@@ -2428,7 +2764,7 @@ borrowSrcAll env e =
             Maybe.withDefault []
 
         local =
-            when placeOf e is
+            when placeOf e |> Maybe.map (resolve env) is
                 Just p ->
                     when Dict.get p.name env.borrows is
                         Just ps ->
@@ -2445,7 +2781,7 @@ borrowSrcAll env e =
                 fallback =
                     borrowSrc env a |> Maybe.map (Array.map (\q -> { q | path = q.path ++ path })) |> orNone
             in
-            when placeOf a is
+            when placeOf a |> Maybe.map (resolve env) is
                 Just p ->
                     when Dict.get p.name env.borrows is
                         Just ps ->
@@ -2905,7 +3241,7 @@ prim env sp whole op args =
 
         writes =
             if isPrimWrite n then
-                when Array.first args |> Maybe.andThen placeOf |> Maybe.andThen (\p -> Dict.get p.name env.scope) is
+                when Array.first args |> Maybe.andThen placeOf |> Maybe.map (resolve env) |> Maybe.andThen (\p -> Dict.get p.name env.scope) is
                     Just s ->
                         [ { uses = Dict.empty, out = { noOut | writes = [ { root = s.root, span = sp, what = "prim" } ] } } ]
 
@@ -3041,7 +3377,7 @@ definition env v =
                             Dict.foldl
                                 (\k u acc ->
                                     if k.a == r && not (isPlainLeaf k.b) then
-                                        Array.pushLast u acc
+                                        Array.pushLast { leaf = k.b, u = u } acc
 
                                     else
                                         acc
@@ -3052,13 +3388,39 @@ definition env v =
                         lam.binders
 
                 summary =
-                    Array.map summarize paramUses
+                    Array.map2
+                        (\b us ->
+                            let
+                                all =
+                                    summarize (Array.map .u us)
+                            in
+                            when all is
+                                PMany _ ->
+                                    -- §OW29: a type variable's leaf used more
+                                    -- than once is the G fact's; the parameter
+                                    -- is still taken
+                                    if env.options.paths then
+                                        when summarize (us |> Array.keepIf (\one -> not (varOnlyCtorLeaf env b one.leaf)) |> Array.map .u) is
+                                            PMany why ->
+                                                PMany why
+
+                                            _ ->
+                                                POnce
+
+                                    else
+                                        all
+
+                                _ ->
+                                    all
+                        )
+                        lam.binders
+                        paramUses
 
                 closed =
                     close inner lam.binders { uses = walked.uses, out = noOut }
             in
             { summary = summary
-            , takenAt = Array.map (Array.mapAndFlatten .consAt) paramUses
+            , takenAt = Array.map (Array.mapAndFlatten (\one -> one.u.consAt)) paramUses
             , rsum = rsum
             , out =
                 walked.out
@@ -3261,6 +3623,7 @@ checkModule options facts0 m =
             , lent = Set.empty
             , borrowAt = Set.empty
             , locals = Dict.empty
+            , aliases = Dict.empty
             }
 
         step st =
