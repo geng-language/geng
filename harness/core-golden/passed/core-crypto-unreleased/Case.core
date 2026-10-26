@@ -42,12 +42,12 @@ ed25519Short =
             Bytes.fromString
             "short"
 
-foldlHelp$q52 : ((String.String -> Task.Internal.Task Basics.Never {  }), Task.Internal.Task Basics.Never {  }, Array.Array (Task.Internal.Task Basics.Never String.String), Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
-foldlHelp$q52 =
-  \$q53, acc, array, index, len ->
+foldlHelp$q56 : ((String.String -> Task.Internal.Task Basics.Never {  }), Task.Internal.Task Basics.Never {  }, Array.Array (Task.Internal.Task Basics.Never String.String), Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
+foldlHelp$q56 =
+  \$q57, acc, array, index, len ->
     join
       $t0 =
-        \$q53, acc, array, index, len ->
+        \$q57, acc, array, index, len ->
           let
             $m0 =
               prim i32_lt
@@ -59,38 +59,38 @@ foldlHelp$q52 =
             of
               Basics.True#0 ->
                 let
-                  $q57 =
+                  $q61 =
                     prim arr_get
                       array
                       index
-                  $q58 =
+                  $q62 =
                     acc
-                  $q60 =
+                  $q64 =
                     app
                       Task.andThen
-                      \$q59 ->
+                      \$q63 ->
                         app
                           Task.andThen
-                          $q53
                           $q57
-                      $q58
-                  $q61 =
+                          $q61
+                      $q62
+                  $q65 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q53
-                    $q60
+                    $q57
+                    $q64
                     array
-                    $q61
+                    $q65
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q53
+        $q57
         acc
         array
         index
@@ -250,12 +250,10 @@ fromHex =
       $n19 =
         prim tr_to_array
           $n18
-      $n20 =
+      $n22 =
         Bytes.Encode.Seq#8
-          record
-            .items =
-              $n19
-            .width =
+          let
+            $n20 =
               app
                 Bytes.Encode.foldlHelp$q28
                 0i32
@@ -263,32 +261,42 @@ fromHex =
                 0i32
                 prim arr_length
                   $n19
+          in
+            let
+              $n21 =
+                $n19
+            in
+              record
+                .items =
+                  $n21
+                .width =
+                  $n20
     in
       let
-        $n24 =
+        $n26 =
           app
             Bytes.Encode.write
-            $n20
+            $n22
             let
-              $n23 =
+              $n25 =
                 case
-                  $n20
+                  $n22
                 of
                   (Bytes.Encode.Seq#8 _) ->
                     case
-                      $n20
+                      $n22
                     of
-                      (Bytes.Encode.Seq#8 { width = $n21 }) ->
-                        $n21
+                      (Bytes.Encode.Seq#8 { width = $n23 }) ->
+                        $n23
 
 
             in
               prim bt_new
-                $n23
+                $n25
             0i32
       in
         prim bt_to_bytes
-          $n24
+          $n26
 
 hex : (Bytes.Bytes -> String.String)
 hex =
@@ -335,53 +343,59 @@ hex =
                               Bytes.Decode.map
                               \n ->
                                 Bytes.Decode.Loop#0
-                                  record
-                                    .acc =
-                                      let
-                                        $n0 =
-                                          prim i32_div
-                                            n
-                                            16i32
-                                        $n4 =
-                                          app
-                                            String.slice
-                                            $n0
-                                            prim i32_add
-                                              $n0
-                                              1i32
-                                            "0123456789abcdef"
-                                        $n1 =
-                                          prim i32_div
-                                            n
-                                            16i32
-                                        $n2 =
-                                          prim i32_mul
-                                            $n1
-                                            16i32
-                                        $n3 =
-                                          prim i32_sub
-                                            n
-                                            $n2
-                                        $n5 =
-                                          app
-                                            String.slice
-                                            $n3
-                                            prim i32_add
-                                              $n3
-                                              1i32
-                                            "0123456789abcdef"
-                                        $n6 =
-                                          prim str_append
-                                            $n4
-                                            $n5
-                                      in
-                                        prim str_append
-                                          acc
-                                          $n6
-                                    .left =
+                                  let
+                                    $fleft =
                                       prim i32_sub
                                         left
                                         1i32
+                                  in
+                                    let
+                                      $n0 =
+                                        prim i32_div
+                                          n
+                                          16i32
+                                      $n4 =
+                                        app
+                                          String.slice
+                                          $n0
+                                          prim i32_add
+                                            $n0
+                                            1i32
+                                          "0123456789abcdef"
+                                      $n1 =
+                                        prim i32_div
+                                          n
+                                          16i32
+                                      $n2 =
+                                        prim i32_mul
+                                          $n1
+                                          16i32
+                                      $n3 =
+                                        prim i32_sub
+                                          n
+                                          $n2
+                                      $n5 =
+                                        app
+                                          String.slice
+                                          $n3
+                                          prim i32_add
+                                            $n3
+                                            1i32
+                                          "0123456789abcdef"
+                                      $n6 =
+                                        prim str_append
+                                          $n4
+                                          $n5
+                                      $facc =
+                                        prim str_append
+                                          acc
+                                          $n6
+                                    in
+                                      record
+                                        .acc =
+                                          $facc
+                                        .left =
+                                          $fleft
                               app
                                 Bytes.Decode.map
                                 UInt8.toInt
@@ -614,15 +628,19 @@ pbkdf2 =
                     "derived"
                   app
                     Crypto.deriveBitsWithPbkdf2
-                    record
-                      .hash =
-                        Crypto.Sha256#0
-                      .iterations =
-                        1000i32
-                      .salt =
+                    let
+                      $fsalt =
                         app
                           Bytes.fromString
                           "0123456789abcdef"
+                    in
+                      record
+                        .hash =
+                          Crypto.Sha256#0
+                        .iterations =
+                          1000i32
+                        .salt =
+                          $fsalt
                     Maybe.Nothing#1
                     key
           let
@@ -633,15 +651,19 @@ pbkdf2 =
               $n4 =
                 app
                   Crypto.deriveBitsWithPbkdf2
-                  record
-                    .hash =
-                      Crypto.Sha256#0
-                    .iterations =
-                      600000i32
-                    .salt =
+                  let
+                    $fsalt =
                       app
                         Bytes.fromString
                         "0123456789abcdef"
+                  in
+                    record
+                      .hash =
+                        Crypto.Sha256#0
+                      .iterations =
+                        600000i32
+                      .salt =
+                        $fsalt
                   Maybe.Just#0
                     128i32
                   key
@@ -712,15 +734,15 @@ run =
       Task.andThen
       \tasks ->
         let
-          $q49 =
+          $q53 =
             app
               Task.succeed
               record
         in
           app
-            Case.foldlHelp$q52
+            Case.foldlHelp$q56
             write
-            $q49
+            $q53
             tasks
             0i32
             prim arr_length

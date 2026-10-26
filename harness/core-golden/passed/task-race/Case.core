@@ -10,141 +10,141 @@ run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.
 run =
   \write ->
     let
-      blocked =
-        app
-          Task.andThen
-          \$0 ->
-            app
-              Task.fail
-              "unreached: the block expired"
+      say =
+        \text ->
           app
             Task.onError
             Basics.never
             app
-              Process.sleep
-              5000.0f64
+              write
+              text
     in
       let
-        holding =
-          \name ->
+        section =
+          \name, task ->
             app
-              Task.bracket
+              Task.andThen
+              \$0 ->
+                task
               app
-                Task.succeed
-                record
-              \$0 ->
-                app
-                  write
-                  prim str_append
-                    "released "
-                    name
-              \$0 ->
-                blocked
+                write
+                prim str_append
+                  "-- "
+                  name
       in
         let
-          say =
-            \text ->
+          caught =
+            \task ->
               app
                 Task.onError
                 Basics.never
                 app
-                  write
-                  text
-        in
-          let
-            caught =
-              \task ->
-                app
                   Task.onError
-                  Basics.never
-                  app
-                    Task.onError
-                    \error ->
-                      app
-                        say
-                        prim str_append
-                          "caught: "
-                          error
-                    app
-                      Task.map
-                      \$0 ->
-                        record
-                      task
-          in
-            let
-              alone =
-                app
-                  caught
-                  app
-                    Task.race
+                  \error ->
                     app
                       say
-                      "the only task"
-                    array
+                      prim str_append
+                        "caught: "
+                        error
+                  app
+                    Task.map
+                    \$0 ->
+                      record
+                    task
+        in
+          let
+            yield =
+              app
+                Task.onError
+                Basics.never
+                app
+                  Process.sleep
+                  0.0f64
+          in
+            let
+              blocked =
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Task.fail
+                      "unreached: the block expired"
+                  app
+                    Task.onError
+                    Basics.never
+                    app
+                      Process.sleep
+                      5000.0f64
             in
               let
-                section =
-                  \name, task ->
+                holding =
+                  \name ->
                     app
-                      Task.andThen
-                      \$0 ->
-                        task
+                      Task.bracket
                       app
-                        write
-                        prim str_append
-                          "-- "
-                          name
+                        Task.succeed
+                        record
+                      \$0 ->
+                        app
+                          write
+                          prim str_append
+                            "released "
+                            name
+                      \$0 ->
+                        blocked
               in
                 let
-                  yield =
+                  deadlineWins =
                     app
-                      Task.onError
-                      Basics.never
+                      caught
                       app
-                        Process.sleep
-                        0.0f64
-                in
-                  let
-                    deadlineWins =
-                      app
-                        caught
+                        Task.race
                         app
-                          Task.race
-                          app
-                            holding
-                            "the work"
-                          array
-                            app
-                              Task.andThen
-                              \$0 ->
-                                app
-                                  Task.fail
-                                  "the deadline"
-                              yield
-                  in
-                    let
-                      workWins =
-                        app
-                          caught
+                          holding
+                          "the work"
+                        array
                           app
                             Task.andThen
                             \$0 ->
                               app
-                                say
-                                "race answered"
+                                Task.fail
+                                "the deadline"
+                            yield
+                in
+                  let
+                    workWins =
+                      app
+                        caught
+                        app
+                          Task.andThen
+                          \$0 ->
                             app
-                              Task.race
-                              app
-                                Task.andThen
-                                \$0 ->
-                                  app
-                                    say
-                                    "the work's answer"
-                                yield
-                              array
+                              say
+                              "race answered"
+                          app
+                            Task.race
+                            app
+                              Task.andThen
+                              \$0 ->
                                 app
-                                  holding
-                                  "the loser"
+                                  say
+                                  "the work's answer"
+                              yield
+                            array
+                              app
+                                holding
+                                "the loser"
+                  in
+                    let
+                      alone =
+                        app
+                          caught
+                          app
+                            Task.race
+                            app
+                              say
+                              "the only task"
+                            array
                     in
                       app
                         Task.andThen

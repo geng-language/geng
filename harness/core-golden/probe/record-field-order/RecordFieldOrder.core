@@ -3,7 +3,11 @@ module RecordFieldOrder
 -- exports
   RecordFieldOrder.ascii
   RecordFieldOrder.astral
+  RecordFieldOrder.computed
+  RecordFieldOrder.inOrder
+  RecordFieldOrder.nestedComputed
   RecordFieldOrder.total
+  RecordFieldOrder.updated
 
 -- files
   0 RecordFieldOrder
@@ -26,6 +30,84 @@ astral =
     .𝐚 =
       2i32
 
+computed : (Basics.Int -> { apple : Basics.Int, mango : Basics.Int, zebra : Basics.Int })
+computed =
+  \n ->
+    let
+      $fzebra =
+        app
+          Basics.$i$Num$Int$mul
+          n
+          2i32
+    in
+      let
+        $fmango =
+          app
+            Basics.$i$Num$Int$add
+            n
+            1i32
+      in
+        record
+          .apple =
+            2i32
+          .mango =
+            $fmango
+          .zebra =
+            $fzebra
+
+inOrder : (Basics.Int -> { apple : Basics.Int, zebra : Basics.Int })
+inOrder =
+  \n ->
+    record
+      .apple =
+        app
+          Basics.$i$Num$Int$add
+          n
+          1i32
+      .zebra =
+        app
+          Basics.$i$Num$Int$mul
+          n
+          2i32
+
+nestedComputed : (Basics.Int -> { apple : Basics.Int, zebra : { bee : Basics.Int, yak : Basics.Int } })
+nestedComputed =
+  \n ->
+    let
+      $fzebra =
+        let
+          $fyak$1 =
+            app
+              Basics.$i$Num$Int$mul
+              n
+              2i32
+        in
+          let
+            $fbee$1 =
+              app
+                Basics.$i$Num$Int$add
+                n
+                1i32
+          in
+            record
+              .bee =
+                $fbee$1
+              .yak =
+                $fyak$1
+    in
+      let
+        $fapple =
+          app
+            Basics.$i$Num$Int$sub
+            n
+            1i32
+      in
+        record
+          .apple =
+            $fapple
+          .zebra =
+            $fzebra
+
 total : Basics.Int
 total =
   app
@@ -46,4 +128,28 @@ total =
         RecordFieldOrder.astral
     access .𝐚
       RecordFieldOrder.astral
+
+updated : (Basics.Int, { apple : Basics.Int, mango : Basics.Int, zebra : Basics.Int } -> { apple : Basics.Int, mango : Basics.Int, zebra : Basics.Int })
+updated =
+  \n, r ->
+    let
+      $fzebra =
+        app
+          Basics.$i$Num$Int$mul
+          n
+          3i32
+    in
+      let
+        $fapple =
+          app
+            Basics.$i$Num$Int$sub
+            n
+            1i32
+      in
+        update
+          r
+          .apple =
+            $fapple
+          .zebra =
+            $fzebra
 

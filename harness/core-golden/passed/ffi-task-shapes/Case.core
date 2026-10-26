@@ -43,37 +43,37 @@ run =
               text
     in
       let
-        caught =
-          \task ->
+        section =
+          \name, task ->
             app
-              Task.onError
-              Basics.never
+              Task.andThen
+              \$0 ->
+                task
               app
-                Task.onError
-                \error ->
-                  app
-                    say
-                    prim str_append
-                      "caught: "
-                      error
-                app
-                  Task.map
-                  \$0 ->
-                    record
-                  task
+                write
+                prim str_append
+                  "-- "
+                  name
       in
         let
-          section =
-            \name, task ->
+          caught =
+            \task ->
               app
-                Task.andThen
-                \$0 ->
-                  task
+                Task.onError
+                Basics.never
                 app
-                  write
-                  prim str_append
-                    "-- "
-                    name
+                  Task.onError
+                  \error ->
+                    app
+                      say
+                      prim str_append
+                        "caught: "
+                        error
+                  app
+                    Task.map
+                    \$0 ->
+                      record
+                    task
         in
           app
             Task.andThen

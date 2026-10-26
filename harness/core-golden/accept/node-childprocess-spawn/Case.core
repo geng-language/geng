@@ -151,15 +151,23 @@ outOfTime =
         "sleep"
         array
           "10"
-        update
-          app
-            Case.options
-            ChildProcess.Ignored#2
-          .runDuration =
-            ChildProcess.Milliseconds#1
-              50i32
-          .shell =
+        let
+          $fshell =
             ChildProcess.NoShell#0
+        in
+          let
+            $frunDuration =
+              ChildProcess.Milliseconds#1
+                50i32
+          in
+            update
+              app
+                Case.options
+                ChildProcess.Ignored#2
+              .runDuration =
+                $frunDuration
+              .shell =
+                $fshell
       app
         Task.andThen
         Case.exitAnswer

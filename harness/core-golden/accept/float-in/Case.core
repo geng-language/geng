@@ -75,17 +75,17 @@ fork =
         acc
       Basics.False#1 ->
         let
-          withMarker =
+          withX =
             app
               Array.pushLast
-              -1i32
+              i
               acc
         in
           let
-            withX =
+            withMarker =
               app
                 Array.pushLast
-                i
+                -1i32
                 acc
           in
             app
@@ -180,8 +180,8 @@ operands =
                 String.count
                 "eleven....."
           in
-            record
-              .call =
+            let
+              $fcall =
                 app
                   witapp
                     Basics.max
@@ -195,40 +195,56 @@ operands =
                     Basics.False#1 ->
                       1i32
 
-              .ctor =
-                Maybe.Just#0
-                  case
-                    flag
-                  of
-                    Basics.True#0 ->
-                      c
-                    Basics.False#1 ->
-                      3i32
+            in
+              let
+                $frecord =
+                  record
+                    .a =
+                      0i32
+                    .b =
+                      case
+                        flag
+                      of
+                        Basics.True#0 ->
+                          b
+                        Basics.False#1 ->
+                          2i32
 
-              .items =
-                array
-                  0i32
-                  case
-                    flag
-                  of
-                    Basics.True#0 ->
-                      d
-                    Basics.False#1 ->
-                      4i32
+              in
+                let
+                  $fctor =
+                    Maybe.Just#0
+                      case
+                        flag
+                      of
+                        Basics.True#0 ->
+                          c
+                        Basics.False#1 ->
+                          3i32
 
-              .record =
-                record
-                  .a =
-                    0i32
-                  .b =
-                    case
-                      flag
-                    of
-                      Basics.True#0 ->
-                        b
-                      Basics.False#1 ->
-                        2i32
+                in
+                  let
+                    $fitems =
+                      array
+                        0i32
+                        case
+                          flag
+                        of
+                          Basics.True#0 ->
+                            d
+                          Basics.False#1 ->
+                            4i32
 
+                  in
+                    record
+                      .call =
+                        $fcall
+                      .ctor =
+                        $fctor
+                      .items =
+                        $fitems
+                      .record =
+                        $frecord
 
 showOperands : (Basics.Bool -> String.String)
 showOperands =
@@ -272,18 +288,18 @@ stays : (Basics.Int -> Basics.Int)
 stays =
   \x ->
     let
-      both =
+      half =
         app
-          Basics.$i$Num$Int$add
+          Basics.$i$Integral$Int$idiv
           x
-          100i32
+          2i32
     in
       let
-        half =
+        both =
           app
-            Basics.$i$Integral$Int$idiv
+            Basics.$i$Num$Int$add
             x
-            2i32
+            100i32
       in
         case
           app

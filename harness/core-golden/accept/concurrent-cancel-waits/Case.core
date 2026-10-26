@@ -10,121 +10,121 @@ run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.
 run =
   \write ->
     let
-      blocked =
-        app
-          Basics.apR
+      say =
+        \text ->
           app
-            Process.sleep
-            5000.0f64
-          app
-            Task.onError
-            Basics.never
+            Basics.apR
+            app
+              write
+              text
+            app
+              Task.onError
+              Basics.never
     in
       let
-        held =
-          \name, body ->
+        section =
+          \name, task ->
             app
-              Task.bracket
+              Basics.apR
               app
-                Task.succeed
-                record
-              \$0 ->
+                write
                 app
-                  write
-                  app
-                    String.$i$Appendable$String$append
-                    "released "
-                    name
-              \$0 ->
-                body
+                  String.$i$Appendable$String$append
+                  "-- "
+                  name
+              app
+                Task.andThen
+                \$0 ->
+                  task
       in
         let
-          say =
-            \text ->
+          caught =
+            \task ->
               app
                 Basics.apR
                 app
-                  write
-                  text
+                  Basics.apR
+                  app
+                    Basics.apR
+                    task
+                    app
+                      Task.map
+                      \$0 ->
+                        record
+                  app
+                    Task.onError
+                    \error ->
+                      app
+                        say
+                        app
+                          String.$i$Appendable$String$append
+                          "caught: "
+                          error
                 app
                   Task.onError
                   Basics.never
         in
           let
-            caught =
-              \task ->
+            yield =
+              app
+                Basics.apR
+                app
+                  Process.sleep
+                  0.0f64
+                app
+                  Task.onError
+                  Basics.never
+          in
+            let
+              blocked =
                 app
                   Basics.apR
                   app
-                    Basics.apR
-                    app
-                      Basics.apR
-                      task
-                      app
-                        Task.map
-                        \$0 ->
-                          record
-                    app
-                      Task.onError
-                      \error ->
-                        app
-                          say
-                          app
-                            String.$i$Appendable$String$append
-                            "caught: "
-                            error
+                    Process.sleep
+                    5000.0f64
                   app
                     Task.onError
                     Basics.never
-          in
-            let
-              section =
-                \name, task ->
-                  app
-                    Basics.apR
-                    app
-                      write
-                      app
-                        String.$i$Appendable$String$append
-                        "-- "
-                        name
-                    app
-                      Task.andThen
-                      \$0 ->
-                        task
             in
               let
-                uncancelled =
-                  app
-                    caught
+                held =
+                  \name, body ->
                     app
-                      Basics.apR
+                      Task.bracket
                       app
-                        Task.concurrent
-                        array
+                        Task.succeed
+                        record
+                      \$0 ->
+                        app
+                          write
                           app
-                            held
-                            "the only child"
-                            app
-                              say
-                              "used"
-                      app
-                        Task.andThen
-                        \$0 ->
-                          app
-                            say
-                            "concurrent answered"
+                            String.$i$Appendable$String$append
+                            "released "
+                            name
+                      \$0 ->
+                        body
               in
                 let
-                  yield =
+                  uncancelled =
                     app
-                      Basics.apR
+                      caught
                       app
-                        Process.sleep
-                        0.0f64
-                      app
-                        Task.onError
-                        Basics.never
+                        Basics.apR
+                        app
+                          Task.concurrent
+                          array
+                            app
+                              held
+                              "the only child"
+                              app
+                                say
+                                "used"
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              say
+                              "concurrent answered"
                 in
                   let
                     cancelled =

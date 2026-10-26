@@ -390,7 +390,7 @@ refused on the BEAM too.
 | borrowing | borrowed elements and closures, escape and borrowed results inferred and not written | decided (D928–D930, [`m4-own.md` §OW11, §OW12]), not built |
 | copying reads | `Builder.slice`, `Builder.copy` | built in `core` (D931, [`m4-own.md` §OW13]) |
 | sorting builders | `Array.sortWith` refused at an affine element type | decided (D932) |
-| open rules | a plain field readable after a move (D933); fields evaluated as written (D934), a `let`'s bindings too (D941); duplication inferred and not written (D935); a callback given a borrow when the function keeps the value (D936); splitters refused at affine elements (D937) | decided ([`m4-own.md` §OW14, §OW15]), not built |
+| open rules | a plain field readable after a move (D933); fields evaluated as written (D934), a `let`'s bindings too (D941); duplication inferred and not written (D935); a callback given a borrow when the function keeps the value (D936); splitters refused at affine elements (D937) | decided ([`m4-own.md` §OW14, §OW15]); the evaluation order built (D934, D941, §OW20), the rest with the checker |
 | `once` callbacks | a callback a function runs at most once may capture a builder (`Task.andThen`) | part of D924, not designed in detail |
 | the checker | the rules over Core, the errors, the semver comparison | designed (D938–D940, [`m4-own.md` §OW16]); not built |
 

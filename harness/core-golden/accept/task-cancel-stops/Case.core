@@ -38,53 +38,53 @@ run =
               Basics.never
     in
       let
-        caught =
-          \task ->
+        section =
+          \name, task ->
             app
               Basics.apR
               app
-                Basics.apR
-                task
+                write
                 app
-                  Task.map
-                  \$0 ->
-                    record
+                  String.$i$Appendable$String$append
+                  "-- "
+                  name
               app
-                Task.onError
-                \error ->
-                  app
-                    say
-                    app
-                      String.$i$Appendable$String$append
-                      "caught: "
-                      error
+                Task.andThen
+                \$0 ->
+                  task
       in
         let
-          section =
-            \name, task ->
+          yield =
+            app
+              Basics.apR
               app
-                Basics.apR
-                app
-                  write
-                  app
-                    String.$i$Appendable$String$append
-                    "-- "
-                    name
-                app
-                  Task.andThen
-                  \$0 ->
-                    task
+                Process.sleep
+                0.0f64
+              app
+                Task.onError
+                Basics.never
         in
           let
-            yield =
-              app
-                Basics.apR
+            caught =
+              \task ->
                 app
-                  Process.sleep
-                  0.0f64
-                app
-                  Task.onError
-                  Basics.never
+                  Basics.apR
+                  app
+                    Basics.apR
+                    task
+                    app
+                      Task.map
+                      \$0 ->
+                        record
+                  app
+                    Task.onError
+                    \error ->
+                      app
+                        say
+                        app
+                          String.$i$Appendable$String$append
+                          "caught: "
+                          error
           in
             let
               wakeAll =
@@ -154,25 +154,25 @@ run =
                         wakeAll
               in
                 let
-                  loser =
+                  sibling =
                     app
                       Basics.apR
                       app
                         caught
                         app
-                          Task.race
-                          app
-                            Basics.apR
-                            app
-                              Case.park
-                              "loser"
-                            app
-                              Task.andThen
-                              \$0 ->
-                                app
-                                  say
-                                  "the losing task ran on"
+                          Task.concurrent
                           array
+                            app
+                              Basics.apR
+                              app
+                                Case.park
+                                "sibling"
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    say
+                                    "the cancelled sibling ran on"
                             app
                               Basics.apR
                               yield
@@ -181,53 +181,41 @@ run =
                                 \$0 ->
                                   app
                                     Task.fail
-                                    "the deadline"
+                                    "the other task failed"
                       app
                         Task.andThen
                         \$0 ->
                           wakeAll
                 in
                   let
-                    released =
+                    loser =
                       app
                         Basics.apR
                         app
-                          Basics.apR
+                          caught
                           app
-                            Basics.apR
+                            Task.race
                             app
-                              Process.spawn
+                              Basics.apR
                               app
-                                Task.bracket
-                                app
-                                  Task.succeed
-                                  record
+                                Case.park
+                                "loser"
+                              app
+                                Task.andThen
                                 \$0 ->
                                   app
                                     say
-                                    "released"
-                                \$0 ->
-                                  app
-                                    Case.park
-                                    "held"
-                            app
-                              Task.andThen
-                              \id ->
-                                app
-                                  Basics.apR
-                                  yield
-                                  app
-                                    Task.andThen
-                                    \$0 ->
-                                      app
-                                        Process.kill
-                                        id
-                          app
-                            Task.andThen
-                            \$0 ->
+                                    "the losing task ran on"
+                            array
                               app
-                                say
-                                "kill answered"
+                                Basics.apR
+                                yield
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      Task.fail
+                                      "the deadline"
                         app
                           Task.andThen
                           \$0 ->
@@ -292,34 +280,46 @@ run =
                               wakeAll
                     in
                       let
-                        sibling =
+                        released =
                           app
                             Basics.apR
                             app
-                              caught
+                              Basics.apR
                               app
-                                Task.concurrent
-                                array
+                                Basics.apR
+                                app
+                                  Process.spawn
                                   app
-                                    Basics.apR
+                                    Task.bracket
                                     app
-                                      Case.park
-                                      "sibling"
+                                      Task.succeed
+                                      record
+                                    \$0 ->
+                                      app
+                                        say
+                                        "released"
+                                    \$0 ->
+                                      app
+                                        Case.park
+                                        "held"
+                                app
+                                  Task.andThen
+                                  \id ->
                                     app
-                                      Task.andThen
-                                      \$0 ->
-                                        app
-                                          say
-                                          "the cancelled sibling ran on"
+                                      Basics.apR
+                                      yield
+                                      app
+                                        Task.andThen
+                                        \$0 ->
+                                          app
+                                            Process.kill
+                                            id
+                              app
+                                Task.andThen
+                                \$0 ->
                                   app
-                                    Basics.apR
-                                    yield
-                                    app
-                                      Task.andThen
-                                      \$0 ->
-                                        app
-                                          Task.fail
-                                          "the other task failed"
+                                    say
+                                    "kill answered"
                             app
                               Task.andThen
                               \$0 ->

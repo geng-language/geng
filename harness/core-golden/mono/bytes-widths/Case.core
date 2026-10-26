@@ -465,12 +465,12 @@ f64 =
     .size =
       8i32
 
-foldlHelp$q52 : ((String.String -> Task.Internal.Task Basics.Never {  }), Task.Internal.Task Basics.Never {  }, Array.Array String.String, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
-foldlHelp$q52 =
-  \$q53, acc, array, index, len ->
+foldlHelp$q56 : ((String.String -> Task.Internal.Task Basics.Never {  }), Task.Internal.Task Basics.Never {  }, Array.Array String.String, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
+foldlHelp$q56 =
+  \$q57, acc, array, index, len ->
     join
       $t0 =
-        \$q53, acc, array, index, len ->
+        \$q57, acc, array, index, len ->
           let
             $m0 =
               prim i32_lt
@@ -482,37 +482,37 @@ foldlHelp$q52 =
             of
               Basics.True#0 ->
                 let
-                  $q57 =
+                  $q61 =
                     prim arr_get
                       array
                       index
-                  $q58 =
+                  $q62 =
                     acc
-                  $q60 =
+                  $q64 =
                     app
                       Task.andThen$kUUP
-                      \$q59 ->
+                      \$q63 ->
                         app
-                          $q53
                           $q57
-                      $q58
-                  $q61 =
+                          $q61
+                      $q62
+                  $q65 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q53
-                    $q60
+                    $q57
+                    $q64
                     array
-                    $q61
+                    $q65
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q53
+        $q57
         acc
         array
         index
@@ -725,12 +725,10 @@ hex =
       $n7 =
         prim tr_to_array
           $n6
-      $n8 =
+      $n10 =
         Bytes.Encode.Seq#8
-          record
-            .items =
-              $n7
-            .width =
+          let
+            $n8 =
               app
                 Bytes.Encode.foldlHelp$q28
                 0i32
@@ -738,32 +736,42 @@ hex =
                 0i32
                 prim arr_length
                   $n7
+          in
+            let
+              $n9 =
+                $n7
+            in
+              record
+                .items =
+                  $n9
+                .width =
+                  $n8
     in
       let
-        $n12 =
+        $n14 =
           app
             Bytes.Encode.write
-            $n8
+            $n10
             let
-              $n11 =
+              $n13 =
                 case
-                  $n8
+                  $n10
                 of
                   (Bytes.Encode.Seq#8 _) ->
                     case
-                      $n8
+                      $n10
                     of
-                      (Bytes.Encode.Seq#8 { width = $n9 }) ->
-                        $n9
+                      (Bytes.Encode.Seq#8 { width = $n11 }) ->
+                        $n11
 
 
             in
               prim bt_new
-                $n11
+                $n13
             0i32
       in
         prim bt_to_bytes
-          $n12
+          $n14
 
 hexStep : ({ left : Basics.Int, pairs : Array.Array String.String } -> Bytes.Decode.Decoder (Bytes.Decode.Step { left : Basics.Int, pairs : Array.Array String.String } (Array.Array String.String)))
 hexStep =
@@ -959,49 +967,61 @@ i32 =
 
 i8 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.Int8), encoder : (Bytes.Endianness, Basics.Int8 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.Int8 -> String.String), size : Basics.Int }
 i8 =
-  record
-    .decoder =
+  let
+    $fdecoder =
       \$0 ->
         Bytes.Decode.signedInt8
-    .encoder =
-      \$0 ->
-        Bytes.Encode.signedInt8
-    .name =
-      "signedInt8"
-    .show =
-      \n ->
-        let
-          $n0 =
-            prim i8_to_i32
-              n
-        in
+  in
+    let
+      $fshow =
+        \n ->
           let
-            $m0 =
-              prim i32_lt
-                $n0
-                0i32
+            $n0 =
+              prim i8_to_i32
+                n
           in
-            case
-              $m0
-            of
-              Basics.True#0 ->
-                let
-                  $n1 =
-                    app
-                      String.intDigits
+            let
+              $m0 =
+                prim i32_lt
+                  $n0
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n1 =
+                      app
+                        String.intDigits
+                        $n0
+                  in
+                    prim str_append
+                      "-"
+                      $n1
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
                       $n0
-                in
-                  prim str_append
-                    "-"
-                    $n1
-              Basics.False#1 ->
-                app
-                  String.intDigits
-                  prim i32_neg
-                    $n0
 
-    .size =
-      1i32
+    in
+      let
+        $fencoder =
+          \$0 ->
+            Bytes.Encode.signedInt8
+      in
+        record
+          .decoder =
+            $fdecoder
+          .encoder =
+            $fencoder
+          .name =
+            "signedInt8"
+          .show =
+            $fshow
+          .size =
+            1i32
 
 order : (Bytes.Endianness -> String.String)
 order =
@@ -1070,12 +1090,10 @@ short =
                 prim tr_to_array
                   $n4
 
-      $n6 =
+      $n8 =
         Bytes.Encode.Seq#8
-          record
-            .items =
-              $n5
-            .width =
+          let
+            $n6 =
               app
                 Bytes.Encode.foldlHelp$q28
                 0i32
@@ -1083,52 +1101,62 @@ short =
                 0i32
                 prim arr_length
                   $n5
-      $n10 =
+          in
+            let
+              $n7 =
+                $n5
+            in
+              record
+                .items =
+                  $n7
+                .width =
+                  $n6
+      $n12 =
         app
           Bytes.Encode.write
-          $n6
+          $n8
           let
-            $n9 =
+            $n11 =
               case
-                $n6
+                $n8
               of
                 (Bytes.Encode.Seq#8 _) ->
                   case
-                    $n6
+                    $n8
                   of
-                    (Bytes.Encode.Seq#8 { width = $n7 }) ->
-                      $n7
+                    (Bytes.Encode.Seq#8 { width = $n9 }) ->
+                      $n9
 
 
           in
             prim bt_new
-              $n9
+              $n11
           0i32
       input =
         prim bt_to_bytes
-          $n10
+          $n12
     in
       let
-        $n25 =
+        $n27 =
           array
             Bytes.BE#1
             Bytes.LE#0
       in
         let
-          $n26 =
+          $n28 =
             prim arr_length
-              $n25
+              $n27
         in
           let
-            $n27 =
+            $n29 =
               app
                 Array.mapHelp
                 \e ->
                   let
-                    $n19 =
+                    $n21 =
                       access .name
                         width
-                    $n16 =
+                    $n18 =
                       case
                         e
                       of
@@ -1137,18 +1165,18 @@ short =
                         Bytes.LE#0 ->
                           "LE"
 
-                    $n11 =
+                    $n13 =
                       access .size
                         width
-                    $n12 =
-                      prim i32_sub
-                        $n11
-                        1i32
                     $n14 =
+                      prim i32_sub
+                        $n13
+                        1i32
+                    $n16 =
                       let
                         $m1 =
                           prim i32_lt
-                            $n12
+                            $n14
                             0i32
                       in
                         case
@@ -1156,47 +1184,47 @@ short =
                         of
                           Basics.True#0 ->
                             let
-                              $n13 =
+                              $n15 =
                                 app
                                   String.intDigits
-                                  $n12
+                                  $n14
                             in
                               prim str_append
                                 "-"
-                                $n13
+                                $n15
                           Basics.False#1 ->
                             app
                               String.intDigits
                               prim i32_neg
-                                $n12
+                                $n14
 
-                    $n15 =
-                      prim str_append
-                        $n14
-                        " bytes"
                     $n17 =
                       prim str_append
-                        " from "
-                        $n15
-                    $n18 =
-                      prim str_append
                         $n16
+                        " bytes"
+                    $n19 =
+                      prim str_append
+                        " from "
                         $n17
                     $n20 =
                       prim str_append
-                        " "
                         $n18
-                    $n21 =
-                      prim str_append
                         $n19
-                        $n20
                     $n22 =
                       prim str_append
-                        "decode "
+                        " "
+                        $n20
+                    $n23 =
+                      prim str_append
                         $n21
+                        $n22
+                    $n24 =
+                      prim str_append
+                        "decode "
+                        $n23
                   in
                     let
-                      $n23 =
+                      $n25 =
                         app
                           Case.answer
                           access .show
@@ -1210,22 +1238,22 @@ short =
                             input
                     in
                       let
-                        $n24 =
+                        $n26 =
                           prim str_append
                             " = "
-                            $n23
+                            $n25
                       in
                         prim str_append
-                          $n22
                           $n24
-                $n25
+                          $n26
+                $n27
                 0i32
-                $n26
+                $n28
                 prim tr_new
-                  $n26
+                  $n28
           in
             prim tr_to_array
-              $n27
+              $n29
 
 short$kF8 : ({ decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.$F8), encoder : (Bytes.Endianness, Basics.$F8 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.$F8 -> String.String), size : Basics.Int } -> Array.Array String.String)
 short$kF8 =
@@ -1269,12 +1297,10 @@ short$kF8 =
                 prim tr_to_array
                   $n4
 
-      $n6 =
+      $n8 =
         Bytes.Encode.Seq#8
-          record
-            .items =
-              $n5
-            .width =
+          let
+            $n6 =
               app
                 Bytes.Encode.foldlHelp$q28
                 0i32
@@ -1282,52 +1308,62 @@ short$kF8 =
                 0i32
                 prim arr_length
                   $n5
-      $n10 =
+          in
+            let
+              $n7 =
+                $n5
+            in
+              record
+                .items =
+                  $n7
+                .width =
+                  $n6
+      $n12 =
         app
           Bytes.Encode.write
-          $n6
+          $n8
           let
-            $n9 =
+            $n11 =
               case
-                $n6
+                $n8
               of
                 (Bytes.Encode.Seq#8 _) ->
                   case
-                    $n6
+                    $n8
                   of
-                    (Bytes.Encode.Seq#8 { width = $n7 }) ->
-                      $n7
+                    (Bytes.Encode.Seq#8 { width = $n9 }) ->
+                      $n9
 
 
           in
             prim bt_new
-              $n9
+              $n11
           0i32
       input =
         prim bt_to_bytes
-          $n10
+          $n12
     in
       let
-        $n25 =
+        $n27 =
           array
             Bytes.BE#1
             Bytes.LE#0
       in
         let
-          $n26 =
+          $n28 =
             prim arr_length
-              $n25
+              $n27
         in
           let
-            $n27 =
+            $n29 =
               app
                 Array.mapHelp$kI4P
                 \e ->
                   let
-                    $n19 =
+                    $n21 =
                       access .name
                         width
-                    $n16 =
+                    $n18 =
                       case
                         e
                       of
@@ -1336,18 +1372,18 @@ short$kF8 =
                         Bytes.LE#0 ->
                           "LE"
 
-                    $n11 =
+                    $n13 =
                       access .size
                         width
-                    $n12 =
-                      prim i32_sub
-                        $n11
-                        1i32
                     $n14 =
+                      prim i32_sub
+                        $n13
+                        1i32
+                    $n16 =
                       let
                         $m1 =
                           prim i32_lt
-                            $n12
+                            $n14
                             0i32
                       in
                         case
@@ -1355,47 +1391,47 @@ short$kF8 =
                         of
                           Basics.True#0 ->
                             let
-                              $n13 =
+                              $n15 =
                                 app
                                   String.intDigits
-                                  $n12
+                                  $n14
                             in
                               prim str_append
                                 "-"
-                                $n13
+                                $n15
                           Basics.False#1 ->
                             app
                               String.intDigits
                               prim i32_neg
-                                $n12
+                                $n14
 
-                    $n15 =
-                      prim str_append
-                        $n14
-                        " bytes"
                     $n17 =
                       prim str_append
-                        " from "
-                        $n15
-                    $n18 =
-                      prim str_append
                         $n16
+                        " bytes"
+                    $n19 =
+                      prim str_append
+                        " from "
                         $n17
                     $n20 =
                       prim str_append
-                        " "
                         $n18
-                    $n21 =
-                      prim str_append
                         $n19
-                        $n20
                     $n22 =
                       prim str_append
-                        "decode "
+                        " "
+                        $n20
+                    $n23 =
+                      prim str_append
                         $n21
+                        $n22
+                    $n24 =
+                      prim str_append
+                        "decode "
+                        $n23
                   in
                     let
-                      $n23 =
+                      $n25 =
                         app
                           Case.answer$kF8
                           access .show
@@ -1409,22 +1445,22 @@ short$kF8 =
                             input
                     in
                       let
-                        $n24 =
+                        $n26 =
                           prim str_append
                             " = "
-                            $n23
+                            $n25
                       in
                         prim str_append
-                          $n22
                           $n24
-                $n25
+                          $n26
+                $n27
                 0i32
-                $n26
+                $n28
                 prim tr_new
-                  $n26
+                  $n28
           in
             prim tr_to_array
-              $n27
+              $n29
 
 short$kI1 : ({ decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.$I1), encoder : (Bytes.Endianness, Basics.$I1 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.$I1 -> String.String), size : Basics.Int } -> Array.Array String.String)
 short$kI1 =
@@ -1468,12 +1504,10 @@ short$kI1 =
                 prim tr_to_array
                   $n4
 
-      $n6 =
+      $n8 =
         Bytes.Encode.Seq#8
-          record
-            .items =
-              $n5
-            .width =
+          let
+            $n6 =
               app
                 Bytes.Encode.foldlHelp$q28
                 0i32
@@ -1481,52 +1515,62 @@ short$kI1 =
                 0i32
                 prim arr_length
                   $n5
-      $n10 =
+          in
+            let
+              $n7 =
+                $n5
+            in
+              record
+                .items =
+                  $n7
+                .width =
+                  $n6
+      $n12 =
         app
           Bytes.Encode.write
-          $n6
+          $n8
           let
-            $n9 =
+            $n11 =
               case
-                $n6
+                $n8
               of
                 (Bytes.Encode.Seq#8 _) ->
                   case
-                    $n6
+                    $n8
                   of
-                    (Bytes.Encode.Seq#8 { width = $n7 }) ->
-                      $n7
+                    (Bytes.Encode.Seq#8 { width = $n9 }) ->
+                      $n9
 
 
           in
             prim bt_new
-              $n9
+              $n11
           0i32
       input =
         prim bt_to_bytes
-          $n10
+          $n12
     in
       let
-        $n25 =
+        $n27 =
           array
             Bytes.BE#1
             Bytes.LE#0
       in
         let
-          $n26 =
+          $n28 =
             prim arr_length
-              $n25
+              $n27
         in
           let
-            $n27 =
+            $n29 =
               app
                 Array.mapHelp$kI4P
                 \e ->
                   let
-                    $n19 =
+                    $n21 =
                       access .name
                         width
-                    $n16 =
+                    $n18 =
                       case
                         e
                       of
@@ -1535,18 +1579,18 @@ short$kI1 =
                         Bytes.LE#0 ->
                           "LE"
 
-                    $n11 =
+                    $n13 =
                       access .size
                         width
-                    $n12 =
-                      prim i32_sub
-                        $n11
-                        1i32
                     $n14 =
+                      prim i32_sub
+                        $n13
+                        1i32
+                    $n16 =
                       let
                         $m1 =
                           prim i32_lt
-                            $n12
+                            $n14
                             0i32
                       in
                         case
@@ -1554,47 +1598,47 @@ short$kI1 =
                         of
                           Basics.True#0 ->
                             let
-                              $n13 =
+                              $n15 =
                                 app
                                   String.intDigits
-                                  $n12
+                                  $n14
                             in
                               prim str_append
                                 "-"
-                                $n13
+                                $n15
                           Basics.False#1 ->
                             app
                               String.intDigits
                               prim i32_neg
-                                $n12
+                                $n14
 
-                    $n15 =
-                      prim str_append
-                        $n14
-                        " bytes"
                     $n17 =
                       prim str_append
-                        " from "
-                        $n15
-                    $n18 =
-                      prim str_append
                         $n16
+                        " bytes"
+                    $n19 =
+                      prim str_append
+                        " from "
                         $n17
                     $n20 =
                       prim str_append
-                        " "
                         $n18
-                    $n21 =
-                      prim str_append
                         $n19
-                        $n20
                     $n22 =
                       prim str_append
-                        "decode "
+                        " "
+                        $n20
+                    $n23 =
+                      prim str_append
                         $n21
+                        $n22
+                    $n24 =
+                      prim str_append
+                        "decode "
+                        $n23
                   in
                     let
-                      $n23 =
+                      $n25 =
                         app
                           Case.answer$kI1
                           access .show
@@ -1608,22 +1652,22 @@ short$kI1 =
                             input
                     in
                       let
-                        $n24 =
+                        $n26 =
                           prim str_append
                             " = "
-                            $n23
+                            $n25
                       in
                         prim str_append
-                          $n22
                           $n24
-                $n25
+                          $n26
+                $n27
                 0i32
-                $n26
+                $n28
                 prim tr_new
-                  $n26
+                  $n28
           in
             prim tr_to_array
-              $n27
+              $n29
 
 short$kI2 : ({ decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.$I2), encoder : (Bytes.Endianness, Basics.$I2 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.$I2 -> String.String), size : Basics.Int } -> Array.Array String.String)
 short$kI2 =
@@ -1667,12 +1711,10 @@ short$kI2 =
                 prim tr_to_array
                   $n4
 
-      $n6 =
+      $n8 =
         Bytes.Encode.Seq#8
-          record
-            .items =
-              $n5
-            .width =
+          let
+            $n6 =
               app
                 Bytes.Encode.foldlHelp$q28
                 0i32
@@ -1680,52 +1722,62 @@ short$kI2 =
                 0i32
                 prim arr_length
                   $n5
-      $n10 =
+          in
+            let
+              $n7 =
+                $n5
+            in
+              record
+                .items =
+                  $n7
+                .width =
+                  $n6
+      $n12 =
         app
           Bytes.Encode.write
-          $n6
+          $n8
           let
-            $n9 =
+            $n11 =
               case
-                $n6
+                $n8
               of
                 (Bytes.Encode.Seq#8 _) ->
                   case
-                    $n6
+                    $n8
                   of
-                    (Bytes.Encode.Seq#8 { width = $n7 }) ->
-                      $n7
+                    (Bytes.Encode.Seq#8 { width = $n9 }) ->
+                      $n9
 
 
           in
             prim bt_new
-              $n9
+              $n11
           0i32
       input =
         prim bt_to_bytes
-          $n10
+          $n12
     in
       let
-        $n25 =
+        $n27 =
           array
             Bytes.BE#1
             Bytes.LE#0
       in
         let
-          $n26 =
+          $n28 =
             prim arr_length
-              $n25
+              $n27
         in
           let
-            $n27 =
+            $n29 =
               app
                 Array.mapHelp$kI4P
                 \e ->
                   let
-                    $n19 =
+                    $n21 =
                       access .name
                         width
-                    $n16 =
+                    $n18 =
                       case
                         e
                       of
@@ -1734,18 +1786,18 @@ short$kI2 =
                         Bytes.LE#0 ->
                           "LE"
 
-                    $n11 =
+                    $n13 =
                       access .size
                         width
-                    $n12 =
-                      prim i32_sub
-                        $n11
-                        1i32
                     $n14 =
+                      prim i32_sub
+                        $n13
+                        1i32
+                    $n16 =
                       let
                         $m1 =
                           prim i32_lt
-                            $n12
+                            $n14
                             0i32
                       in
                         case
@@ -1753,47 +1805,47 @@ short$kI2 =
                         of
                           Basics.True#0 ->
                             let
-                              $n13 =
+                              $n15 =
                                 app
                                   String.intDigits
-                                  $n12
+                                  $n14
                             in
                               prim str_append
                                 "-"
-                                $n13
+                                $n15
                           Basics.False#1 ->
                             app
                               String.intDigits
                               prim i32_neg
-                                $n12
+                                $n14
 
-                    $n15 =
-                      prim str_append
-                        $n14
-                        " bytes"
                     $n17 =
                       prim str_append
-                        " from "
-                        $n15
-                    $n18 =
-                      prim str_append
                         $n16
+                        " bytes"
+                    $n19 =
+                      prim str_append
+                        " from "
                         $n17
                     $n20 =
                       prim str_append
-                        " "
                         $n18
-                    $n21 =
-                      prim str_append
                         $n19
-                        $n20
                     $n22 =
                       prim str_append
-                        "decode "
+                        " "
+                        $n20
+                    $n23 =
+                      prim str_append
                         $n21
+                        $n22
+                    $n24 =
+                      prim str_append
+                        "decode "
+                        $n23
                   in
                     let
-                      $n23 =
+                      $n25 =
                         app
                           Case.answer$kI2
                           access .show
@@ -1807,22 +1859,22 @@ short$kI2 =
                             input
                     in
                       let
-                        $n24 =
+                        $n26 =
                           prim str_append
                             " = "
-                            $n23
+                            $n25
                       in
                         prim str_append
-                          $n22
                           $n24
-                $n25
+                          $n26
+                $n27
                 0i32
-                $n26
+                $n28
                 prim tr_new
-                  $n26
+                  $n28
           in
             prim tr_to_array
-              $n27
+              $n29
 
 short$kI4 : ({ decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.$I4), encoder : (Bytes.Endianness, Basics.$I4 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.$I4 -> String.String), size : Basics.Int } -> Array.Array String.String)
 short$kI4 =
@@ -1866,12 +1918,10 @@ short$kI4 =
                 prim tr_to_array
                   $n4
 
-      $n6 =
+      $n8 =
         Bytes.Encode.Seq#8
-          record
-            .items =
-              $n5
-            .width =
+          let
+            $n6 =
               app
                 Bytes.Encode.foldlHelp$q28
                 0i32
@@ -1879,52 +1929,62 @@ short$kI4 =
                 0i32
                 prim arr_length
                   $n5
-      $n10 =
+          in
+            let
+              $n7 =
+                $n5
+            in
+              record
+                .items =
+                  $n7
+                .width =
+                  $n6
+      $n12 =
         app
           Bytes.Encode.write
-          $n6
+          $n8
           let
-            $n9 =
+            $n11 =
               case
-                $n6
+                $n8
               of
                 (Bytes.Encode.Seq#8 _) ->
                   case
-                    $n6
+                    $n8
                   of
-                    (Bytes.Encode.Seq#8 { width = $n7 }) ->
-                      $n7
+                    (Bytes.Encode.Seq#8 { width = $n9 }) ->
+                      $n9
 
 
           in
             prim bt_new
-              $n9
+              $n11
           0i32
       input =
         prim bt_to_bytes
-          $n10
+          $n12
     in
       let
-        $n25 =
+        $n27 =
           array
             Bytes.BE#1
             Bytes.LE#0
       in
         let
-          $n26 =
+          $n28 =
             prim arr_length
-              $n25
+              $n27
         in
           let
-            $n27 =
+            $n29 =
               app
                 Array.mapHelp$kI4P
                 \e ->
                   let
-                    $n19 =
+                    $n21 =
                       access .name
                         width
-                    $n16 =
+                    $n18 =
                       case
                         e
                       of
@@ -1933,18 +1993,18 @@ short$kI4 =
                         Bytes.LE#0 ->
                           "LE"
 
-                    $n11 =
+                    $n13 =
                       access .size
                         width
-                    $n12 =
-                      prim i32_sub
-                        $n11
-                        1i32
                     $n14 =
+                      prim i32_sub
+                        $n13
+                        1i32
+                    $n16 =
                       let
                         $m1 =
                           prim i32_lt
-                            $n12
+                            $n14
                             0i32
                       in
                         case
@@ -1952,47 +2012,47 @@ short$kI4 =
                         of
                           Basics.True#0 ->
                             let
-                              $n13 =
+                              $n15 =
                                 app
                                   String.intDigits
-                                  $n12
+                                  $n14
                             in
                               prim str_append
                                 "-"
-                                $n13
+                                $n15
                           Basics.False#1 ->
                             app
                               String.intDigits
                               prim i32_neg
-                                $n12
+                                $n14
 
-                    $n15 =
-                      prim str_append
-                        $n14
-                        " bytes"
                     $n17 =
                       prim str_append
-                        " from "
-                        $n15
-                    $n18 =
-                      prim str_append
                         $n16
+                        " bytes"
+                    $n19 =
+                      prim str_append
+                        " from "
                         $n17
                     $n20 =
                       prim str_append
-                        " "
                         $n18
-                    $n21 =
-                      prim str_append
                         $n19
-                        $n20
                     $n22 =
                       prim str_append
-                        "decode "
+                        " "
+                        $n20
+                    $n23 =
+                      prim str_append
                         $n21
+                        $n22
+                    $n24 =
+                      prim str_append
+                        "decode "
+                        $n23
                   in
                     let
-                      $n23 =
+                      $n25 =
                         app
                           Case.answer$kI4
                           access .show
@@ -2006,28 +2066,28 @@ short$kI4 =
                             input
                     in
                       let
-                        $n24 =
+                        $n26 =
                           prim str_append
                             " = "
-                            $n23
+                            $n25
                       in
                         prim str_append
-                          $n22
                           $n24
-                $n25
+                          $n26
+                $n27
                 0i32
-                $n26
+                $n28
                 prim tr_new
-                  $n26
+                  $n28
           in
             prim tr_to_array
-              $n27
+              $n29
 
 toHex : (Bytes.Bytes -> String.String)
 toHex =
   \bytes ->
     let
-      $q62 =
+      $q66 =
         app
           Bytes.Decode.decode$kP
           let
@@ -2054,11 +2114,11 @@ toHex =
         array
       $n4 =
         case
-          $q62
+          $q66
         of
           (Maybe.Just#0 _) ->
             case
-              $q62
+              $q66
             of
               (Maybe.Just#0 $n3) ->
                 $n3
@@ -3197,49 +3257,61 @@ u32 =
 
 u8 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.UInt8), encoder : (Bytes.Endianness, Basics.UInt8 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.UInt8 -> String.String), size : Basics.Int }
 u8 =
-  record
-    .decoder =
+  let
+    $fdecoder =
       \$0 ->
         Bytes.Decode.unsignedInt8
-    .encoder =
-      \$0 ->
-        Bytes.Encode.unsignedInt8
-    .name =
-      "unsignedInt8"
-    .show =
-      \n ->
-        let
-          $n0 =
-            prim u8_to_i32
-              n
-        in
+  in
+    let
+      $fshow =
+        \n ->
           let
-            $m0 =
-              prim i32_lt
-                $n0
-                0i32
+            $n0 =
+              prim u8_to_i32
+                n
           in
-            case
-              $m0
-            of
-              Basics.True#0 ->
-                let
-                  $n1 =
-                    app
-                      String.intDigits
+            let
+              $m0 =
+                prim i32_lt
+                  $n0
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n1 =
+                      app
+                        String.intDigits
+                        $n0
+                  in
+                    prim str_append
+                      "-"
+                      $n1
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
                       $n0
-                in
-                  prim str_append
-                    "-"
-                    $n1
-              Basics.False#1 ->
-                app
-                  String.intDigits
-                  prim i32_neg
-                    $n0
 
-    .size =
-      1i32
+    in
+      let
+        $fencoder =
+          \$0 ->
+            Bytes.Encode.unsignedInt8
+      in
+        record
+          .decoder =
+            $fdecoder
+          .encoder =
+            $fencoder
+          .name =
+            "unsignedInt8"
+          .show =
+            $fshow
+          .size =
+            1i32
 
 written : (String.String, Bytes.Encode.Encoder -> String.String)
 written =
@@ -3317,7 +3389,7 @@ written =
 rows : Array.Array String.String
 rows =
   let
-    $n28 =
+    $n30 =
       array
         app
           Case.both$kI1
@@ -3686,10 +3758,8 @@ rows =
                           $n15
             in
               Bytes.Encode.Seq#8
-                record
-                  .items =
-                    $n16
-                  .width =
+                let
+                  $n17 =
                     app
                       Bytes.Encode.foldlHelp$q28
                       0i32
@@ -3697,9 +3767,19 @@ rows =
                       0i32
                       prim arr_length
                         $n16
+                in
+                  let
+                    $n18 =
+                      $n16
+                  in
+                    record
+                      .items =
+                        $n18
+                      .width =
+                        $n17
         array
           let
-            $n22 =
+            $n24 =
               app
                 Case.answer$kP
                 Basics.identity$kP
@@ -3713,48 +3793,18 @@ rows =
                         ", "
                         array
                           let
-                            $n17 =
+                            $n19 =
                               prim i8_to_i32
                                 a
                           in
                             let
                               $m0 =
                                 prim i32_lt
-                                  $n17
-                                  0i32
-                            in
-                              case
-                                $m0
-                              of
-                                Basics.True#0 ->
-                                  let
-                                    $n18 =
-                                      app
-                                        String.intDigits
-                                        $n17
-                                  in
-                                    prim str_append
-                                      "-"
-                                      $n18
-                                Basics.False#1 ->
-                                  app
-                                    String.intDigits
-                                    prim i32_neg
-                                      $n17
-
-                          let
-                            $n19 =
-                              prim u16_to_i32
-                                b
-                          in
-                            let
-                              $m1 =
-                                prim i32_lt
                                   $n19
                                   0i32
                             in
                               case
-                                $m1
+                                $m0
                               of
                                 Basics.True#0 ->
                                   let
@@ -3773,6 +3823,36 @@ rows =
                                       $n19
 
                           let
+                            $n21 =
+                              prim u16_to_i32
+                                b
+                          in
+                            let
+                              $m1 =
+                                prim i32_lt
+                                  $n21
+                                  0i32
+                            in
+                              case
+                                $m1
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n22 =
+                                      app
+                                        String.intDigits
+                                        $n21
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n22
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      $n21
+
+                          let
                             $m2 =
                               prim i32_lt
                                 c
@@ -3783,14 +3863,14 @@ rows =
                             of
                               Basics.True#0 ->
                                 let
-                                  $n21 =
+                                  $n23 =
                                     app
                                       String.intDigits
                                       c
                                 in
                                   prim str_append
                                     "-"
-                                    $n21
+                                    $n23
                               Basics.False#1 ->
                                 app
                                   String.intDigits
@@ -3822,14 +3902,14 @@ rows =
                     "ff 02 01 ff ff ff fe 00 00 c0 3f 80 00 00 01"
           in
             let
-              $n23 =
+              $n25 =
                 prim str_append
                   " = "
-                  $n22
+                  $n24
             in
               prim str_append
                 "decode map5 of five widths"
-                $n23
+                $n25
         app
           Case.short$kI1
           Case.i8
@@ -3856,7 +3936,7 @@ rows =
           Case.f64
         array
           let
-            $n24 =
+            $n26 =
               app
                 Case.answer$kI4
                 String.fromUInt32
@@ -3875,16 +3955,16 @@ rows =
                     "01 02 03 04"
           in
             let
-              $n25 =
+              $n27 =
                 prim str_append
                   " = "
-                  $n24
+                  $n26
             in
               prim str_append
                 "decode unsignedInt32 BE after a byte, from 4 bytes"
-                $n25
+                $n27
           let
-            $n26 =
+            $n28 =
               let
                 $m3 =
                   app
@@ -3919,28 +3999,28 @@ rows =
 
           in
             let
-              $n27 =
+              $n29 =
                 prim str_append
                   " = "
-                  $n26
+                  $n28
             in
               prim str_append
                 "decode float64 LE inside a 7-byte slice of 9"
-                $n27
+                $n29
   in
     let
-      $n29 =
+      $n31 =
         app
           Array.flattenHelp$kP
-          $n28
+          $n30
           0i32
           prim arr_length
-            $n28
+            $n30
           prim tr_new
             0i32
     in
       prim tr_to_array
-        $n29
+        $n31
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
@@ -3975,15 +4055,15 @@ run =
         \$0 ->
           Bytes.getHostEndianness$kP
         let
-          $q49 =
+          $q53 =
             app
               Task.succeed$kUP
               record
         in
           app
-            Case.foldlHelp$q52
+            Case.foldlHelp$q56
             write
-            $q49
+            $q53
             Case.rows
             0i32
             let

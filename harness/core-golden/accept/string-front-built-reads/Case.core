@@ -673,31 +673,25 @@ readings =
 results : Array.Array { name : String.String, value : String.String }
 results =
   let
-    both =
+    front =
       app
-        Case.bothEnds
-        60i32
+        Case.fromFrontOnly
+        120i32
   in
     let
-      digits =
+      both =
         app
-          Array.foldl
-          \$0, acc ->
-            app
-              String.$i$Appendable$String$append
-              "0"
-              acc
-          "1"
-          app
-            Array.range
-            1i32
-            80i32
+          Case.bothEnds
+          60i32
     in
       let
-        front =
+        mixed =
           app
-            Case.fromFrontOnly
-            120i32
+            Case.thenBack
+            40i32
+            app
+              Case.fromFrontOnly
+              60i32
       in
         let
           differsFirst =
@@ -727,63 +721,69 @@ results =
                   "a"
             in
               let
-                missing =
+                digits =
                   app
-                    Basics.apR
+                    Array.foldl
+                    \$0, acc ->
+                      app
+                        String.$i$Appendable$String$append
+                        "0"
+                        acc
+                    "1"
                     app
                       Array.range
                       1i32
-                      50i32
-                    app
-                      Array.keepIf
-                      \i ->
-                        app
-                          witapp
-                            Basics.notEqual
-                            witapp
-                              Maybe.$i$Eq$Maybe
-                              Basics.$i$Eq$Int
-                          app
-                            witapp
-                              Dict.get
-                              String.$i$Ord$String
-                            app
-                              Case.flat
-                              app
-                                String.$i$Appendable$String$append
-                                app
-                                  String.fromInt
-                                  i
-                                app
-                                  Case.fromFrontOnly
-                                  40i32
-                            Case.keyed
-                          Maybe.Just#0
-                            i
+                      80i32
               in
                 let
-                  mixed =
+                  zeros =
                     app
-                      Case.thenBack
-                      40i32
+                      Array.foldl
+                      \$0, acc ->
+                        app
+                          String.$i$Appendable$String$append
+                          "0"
+                          acc
+                      "42"
                       app
-                        Case.fromFrontOnly
-                        60i32
+                        Array.range
+                        1i32
+                        70i32
                 in
                   let
-                    zeros =
+                    missing =
                       app
-                        Array.foldl
-                        \$0, acc ->
-                          app
-                            String.$i$Appendable$String$append
-                            "0"
-                            acc
-                        "42"
+                        Basics.apR
                         app
                           Array.range
                           1i32
-                          70i32
+                          50i32
+                        app
+                          Array.keepIf
+                          \i ->
+                            app
+                              witapp
+                                Basics.notEqual
+                                witapp
+                                  Maybe.$i$Eq$Maybe
+                                  Basics.$i$Eq$Int
+                              app
+                                witapp
+                                  Dict.get
+                                  String.$i$Ord$String
+                                app
+                                  Case.flat
+                                  app
+                                    String.$i$Appendable$String$append
+                                    app
+                                      String.fromInt
+                                      i
+                                    app
+                                      Case.fromFrontOnly
+                                      40i32
+                                Case.keyed
+                              Maybe.Just#0
+                                i
                   in
                     app
                       Array.$i$Appendable$Array$append

@@ -1,0 +1,660 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Basics
+  2 String
+
+dependency : ({  } -> Basics.Int)
+dependency =
+  \$0 ->
+    let
+      late =
+        app
+          Debug.log$sdc244bc4
+          "dependency: late, written second"
+          10i32
+    in
+      let
+        early =
+          app
+            Debug.log$sdc244bc4
+            "dependency: early, uses late"
+            prim i32_add
+              late
+              1i32
+      in
+        early
+
+destructured : ({  } -> Basics.Int)
+destructured =
+  \$0 ->
+    let
+      $m0 =
+        app
+          Debug.log$sc1d3b345
+          "destructured: { zebra }, written first"
+          record
+            .zebra =
+              1i32
+    in
+      case
+        $m0
+      of
+        { zebra = zebra } ->
+          let
+            apple =
+              app
+                Debug.log$sdc244bc4
+                "destructured: apple, written second"
+                2i32
+          in
+            prim i32_add
+              zebra
+              apple
+
+
+digits : ({ apple : Basics.Int, zebra : Basics.Int } -> Basics.Int)
+digits =
+  \r ->
+    let
+      $n0 =
+        access .zebra
+          r
+      $n1 =
+        prim i32_mul
+          $n0
+          10i32
+    in
+      let
+        $n2 =
+          access .apple
+            r
+      in
+        prim i32_add
+          $n1
+          $n2
+
+inField : ({  } -> { apple : Basics.Int, zebra : { bee : Basics.Int, yak : Basics.Int } })
+inField =
+  \$0 ->
+    let
+      $fyak$1 =
+        app
+          Debug.log$sdc244bc4
+          "in a field: yak, written first"
+          5i32
+      $fbee$1 =
+        app
+          Debug.log$sdc244bc4
+          "in a field: bee, written second"
+          6i32
+      $fzebra =
+        record
+          .bee =
+            $fbee$1
+          .yak =
+            $fyak$1
+    in
+      let
+        $fapple =
+          app
+            Debug.log$sdc244bc4
+            "in a field: apple, written last"
+            7i32
+      in
+        record
+          .apple =
+            $fapple
+          .zebra =
+            $fzebra
+
+letRun : ({  } -> Basics.Int)
+letRun =
+  \$0 ->
+    let
+      zebra =
+        app
+          Debug.log$sdc244bc4
+          "let: zebra, written first"
+          1i32
+    in
+      let
+        apple =
+          app
+            Debug.log$sdc244bc4
+            "let: apple, written second"
+            2i32
+      in
+        prim i32_add
+          zebra
+          apple
+
+literal : ({  } -> { apple : Basics.Int, zebra : Basics.Int })
+literal =
+  \$0 ->
+    let
+      $fzebra =
+        app
+          Debug.log$sdc244bc4
+          "literal: zebra, written first"
+          1i32
+    in
+      let
+        $fapple =
+          app
+            Debug.log$sdc244bc4
+            "literal: apple, written second"
+            2i32
+      in
+        record
+          .apple =
+            $fapple
+          .zebra =
+            $fzebra
+
+nested : ({  } -> Basics.Int)
+nested =
+  \$0 ->
+    let
+      zebra =
+        app
+          Debug.log$sdc244bc4
+          "nested: zebra, outer"
+          1i32
+    in
+      let
+        apple =
+          app
+            Debug.log$sdc244bc4
+            "nested: apple, inner"
+            2i32
+      in
+        prim i32_add
+          zebra
+          apple
+
+nestedDigits : ({ apple : Basics.Int, zebra : { bee : Basics.Int, yak : Basics.Int } } -> Basics.Int)
+nestedDigits =
+  \r ->
+    let
+      $n0 =
+        access .yak
+          access .zebra
+            r
+      $n2 =
+        prim i32_mul
+          $n0
+          100i32
+      $n1 =
+        access .bee
+          access .zebra
+            r
+      $n3 =
+        prim i32_mul
+          $n1
+          10i32
+      $n4 =
+        prim i32_add
+          $n2
+          $n3
+    in
+      let
+        $n5 =
+          access .apple
+            r
+      in
+        prim i32_add
+          $n4
+          $n5
+
+updated : ({  } -> { apple : Basics.Int, zebra : Basics.Int })
+updated =
+  \$0 ->
+    let
+      $n0 =
+        record
+      base =
+        let
+          $n1 =
+            app
+              Debug.log$sdc244bc4
+              "literal: zebra, written first"
+              1i32
+        in
+          let
+            $n2 =
+              app
+                Debug.log$sdc244bc4
+                "literal: apple, written second"
+                2i32
+          in
+            record
+              .apple =
+                $n2
+              .zebra =
+                $n1
+    in
+      let
+        $fzebra =
+          app
+            Debug.log$sdc244bc4
+            "update: zebra, written first"
+            3i32
+      in
+        let
+          $fapple =
+            app
+              Debug.log$sdc244bc4
+              "update: apple, written second"
+              4i32
+        in
+          update
+            base
+            .apple =
+              $fapple
+            .zebra =
+              $fzebra
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "let"
+      .value =
+        let
+          $n0 =
+            record
+          $n3 =
+            let
+              $n1 =
+                app
+                  Debug.log$sdc244bc4
+                  "let: zebra, written first"
+                  1i32
+            in
+              let
+                $n2 =
+                  app
+                    Debug.log$sdc244bc4
+                    "let: apple, written second"
+                    2i32
+              in
+                prim i32_add
+                  $n1
+                  $n2
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n3
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n4 =
+                    app
+                      String.intDigits
+                      $n3
+                in
+                  prim str_append
+                    "-"
+                    $n4
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n3
+
+    record
+      .name =
+        "dependency"
+      .value =
+        let
+          $n5 =
+            record
+          $n8 =
+            let
+              $n6 =
+                app
+                  Debug.log$sdc244bc4
+                  "dependency: late, written second"
+                  10i32
+            in
+              let
+                $n7 =
+                  app
+                    Debug.log$sdc244bc4
+                    "dependency: early, uses late"
+                    prim i32_add
+                      $n6
+                      1i32
+              in
+                $n7
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n8
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n9 =
+                    app
+                      String.intDigits
+                      $n8
+                in
+                  prim str_append
+                    "-"
+                    $n9
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n8
+
+    record
+      .name =
+        "nested"
+      .value =
+        let
+          $n10 =
+            record
+          $n13 =
+            let
+              $n11 =
+                app
+                  Debug.log$sdc244bc4
+                  "nested: zebra, outer"
+                  1i32
+            in
+              let
+                $n12 =
+                  app
+                    Debug.log$sdc244bc4
+                    "nested: apple, inner"
+                    2i32
+              in
+                prim i32_add
+                  $n11
+                  $n12
+        in
+          let
+            $m2 =
+              prim i32_lt
+                $n13
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n14 =
+                    app
+                      String.intDigits
+                      $n13
+                in
+                  prim str_append
+                    "-"
+                    $n14
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n13
+
+    record
+      .name =
+        "destructured"
+      .value =
+        let
+          $n15 =
+            record
+          $n18 =
+            let
+              $m3 =
+                app
+                  Debug.log$sc1d3b345
+                  "destructured: { zebra }, written first"
+                  record
+                    .zebra =
+                      1i32
+            in
+              case
+                $m3
+              of
+                { zebra = $n16 } ->
+                  let
+                    $n17 =
+                      app
+                        Debug.log$sdc244bc4
+                        "destructured: apple, written second"
+                        2i32
+                  in
+                    prim i32_add
+                      $n16
+                      $n17
+
+        in
+          let
+            $m4 =
+              prim i32_lt
+                $n18
+                0i32
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                let
+                  $n19 =
+                    app
+                      String.intDigits
+                      $n18
+                in
+                  prim str_append
+                    "-"
+                    $n19
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n18
+
+    record
+      .name =
+        "literal"
+      .value =
+        let
+          $n20 =
+            record
+          $n23 =
+            let
+              $n21 =
+                app
+                  Debug.log$sdc244bc4
+                  "literal: zebra, written first"
+                  1i32
+            in
+              let
+                $n22 =
+                  app
+                    Debug.log$sdc244bc4
+                    "literal: apple, written second"
+                    2i32
+              in
+                record
+                  .apple =
+                    $n22
+                  .zebra =
+                    $n21
+          $n24 =
+            access .zebra
+              $n23
+          $n25 =
+            prim i32_mul
+              $n24
+              10i32
+          $n26 =
+            access .apple
+              $n23
+          $n27 =
+            prim i32_add
+              $n25
+              $n26
+        in
+          let
+            $m5 =
+              prim i32_lt
+                $n27
+                0i32
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $n28 =
+                    app
+                      String.intDigits
+                      $n27
+                in
+                  prim str_append
+                    "-"
+                    $n28
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n27
+
+    record
+      .name =
+        "update"
+      .value =
+        let
+          $n29 =
+            app
+              Case.updated
+              record
+          $n30 =
+            access .zebra
+              $n29
+          $n31 =
+            prim i32_mul
+              $n30
+              10i32
+          $n32 =
+            access .apple
+              $n29
+          $n33 =
+            prim i32_add
+              $n31
+              $n32
+        in
+          let
+            $m6 =
+              prim i32_lt
+                $n33
+                0i32
+          in
+            case
+              $m6
+            of
+              Basics.True#0 ->
+                let
+                  $n34 =
+                    app
+                      String.intDigits
+                      $n33
+                in
+                  prim str_append
+                    "-"
+                    $n34
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n33
+
+    record
+      .name =
+        "in a field"
+      .value =
+        let
+          $n40 =
+            app
+              Case.nestedDigits
+              let
+                $n35 =
+                  record
+              in
+                let
+                  $n36 =
+                    app
+                      Debug.log$sdc244bc4
+                      "in a field: yak, written first"
+                      5i32
+                  $n37 =
+                    app
+                      Debug.log$sdc244bc4
+                      "in a field: bee, written second"
+                      6i32
+                  $n38 =
+                    record
+                      .bee =
+                        $n37
+                      .yak =
+                        $n36
+                in
+                  let
+                    $n39 =
+                      app
+                        Debug.log$sdc244bc4
+                        "in a field: apple, written last"
+                        7i32
+                  in
+                    record
+                      .apple =
+                        $n39
+                      .zebra =
+                        $n38
+        in
+          let
+            $m7 =
+              prim i32_lt
+                $n40
+                0i32
+          in
+            case
+              $m7
+            of
+              Basics.True#0 ->
+                let
+                  $n41 =
+                    app
+                      String.intDigits
+                      $n40
+                in
+                  prim str_append
+                    "-"
+                    $n41
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n40
+
+

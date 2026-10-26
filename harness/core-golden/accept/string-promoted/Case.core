@@ -155,122 +155,151 @@ sometimes =
 results : Array.Array { name : String.String, value : String.String }
 results =
   let
-    both =
+    numbers =
       app
-        Array.foldl
-        \i, acc ->
-          app
-            Case.sometimes
-            i
-            app
-              String.$i$Appendable$String$append
-              "<"
-              app
-                String.$i$Appendable$String$append
-                acc
-                app
-                  String.fromInt
-                  app
-                    Case.rem
-                    10i32
-                    i
-        ""
+        Case.churn
         app
-          Array.range
-          1i32
-          12i32
-  in
-    let
-      fromFront =
-        app
-          Array.foldl
-          \i, acc ->
+          Array.map
+          \i ->
             app
-              String.$i$Appendable$String$append
+              String.fromInt
               app
-                String.fromInt
-                app
-                  Case.rem
-                  10i32
-                  i
-              acc
-          ""
+                Basics.$i$Num$Int$mul
+                i
+                7919i32
           app
             Array.range
             1i32
-            100i32
-    in
-      let
-        growing =
+            1000i32
+  in
+    let
+      keys =
+        app
+          Case.churn
           app
             Array.foldl
-            \i, acc ->
+            \i, d ->
               app
-                Case.sometimes
-                i
+                witapp
+                  Dict.set
+                  String.$i$Ord$String
                 app
                   String.$i$Appendable$String$append
-                  acc
+                  "k"
                   app
                     String.fromInt
-                    app
-                      Case.rem
-                      10i32
-                      i
-            ""
+                    i
+                i
+                d
+            Dict.empty
             app
               Array.range
               1i32
-              40i32
-      in
-        let
-          keptFront =
-            app
-              Case.churn
-              fromFront
-        in
-          let
-            keys =
-              app
-                Case.churn
-                app
-                  Array.foldl
-                  \i, d ->
-                    app
-                      witapp
-                        Dict.set
-                        String.$i$Ord$String
-                      app
-                        String.$i$Appendable$String$append
-                        "k"
-                        app
-                          String.fromInt
-                          i
-                      i
-                      d
-                  Dict.empty
-                  app
-                    Array.range
-                    1i32
-                    1000i32
-          in
+              1000i32
+    in
+      let
+        sliced =
+          app
+            Case.churn
             let
-              numbers =
+              made =
                 app
-                  Case.churn
+                  Case.built
+                  app
+                    Case.built
+                    "abcdefghij"
+                    100i32
+                  12i32
+            in
+              record
+                .long =
+                  made
+                .slices =
                   app
                     Array.map
                     \i ->
                       app
-                        String.fromInt
+                        String.slice
                         app
                           Basics.$i$Num$Int$mul
                           i
-                          7919i32
+                          11i32
+                        app
+                          Basics.$i$Num$Int$add
+                          app
+                            Basics.$i$Num$Int$mul
+                            i
+                            11i32
+                          10i32
+                        made
                     app
                       Array.range
+                      0i32
+                      999i32
+      in
+        let
+          long =
+            access .long
+              sliced
+        in
+          let
+            slices =
+              access .slices
+                sliced
+          in
+            let
+              sizes =
+                app
+                  Case.churn
+                  app
+                    Array.map
+                    \n ->
+                      let
+                        $fn =
+                          n
+                      in
+                        let
+                          $fascii =
+                            app
+                              Case.built
+                              "a"
+                              n
+                        in
+                          let
+                            $ftwo =
+                              app
+                                Case.built
+                                "é"
+                                n
+                          in
+                            let
+                              $ffour =
+                                app
+                                  Case.built
+                                  "😀"
+                                  n
+                            in
+                              record
+                                .ascii =
+                                  $fascii
+                                .four =
+                                  $ffour
+                                .n =
+                                  $fn
+                                .two =
+                                  $ftwo
+                    array
                       1i32
-                      1000i32
+                      7i32
+                      8i32
+                      15i32
+                      16i32
+                      17i32
+                      31i32
+                      32i32
+                      33i32
+                      64i32
+                      100i32
             in
               let
                 shared =
@@ -290,200 +319,195 @@ results =
                     keptShared =
                       app
                         Case.churn
-                        record
-                          .longer =
-                            sharedLonger
-                          .short =
-                            shared
-                  in
-                    let
-                      sizeRow =
-                        \s ->
-                          app
-                            Case.row
-                            app
-                              String.$i$Appendable$String$append
-                              "size "
-                              app
-                                String.fromInt
-                                access .n
-                                  s
-                            app
-                              String.join
-                              " "
-                              array
-                                app
-                                  String.fromInt
-                                  app
-                                    String.count
-                                    access .ascii
-                                      s
-                                app
-                                  String.fromInt
-                                  app
-                                    String.count
-                                    access .two
-                                      s
-                                app
-                                  String.fromInt
-                                  app
-                                    String.count
-                                    access .four
-                                      s
-                                app
-                                  String.takeLast
-                                  2i32
-                                  access .two
-                                    s
-                                app
-                                  String.takeFirst
-                                  1i32
-                                  access .four
-                                    s
-                                case
-                                  case
-                                    app
-                                      String.$i$Eq$String$eq
-                                      access .ascii
-                                        s
-                                      app
-                                        Case.built
-                                        "a"
-                                        access .n
-                                          s
-                                  of
-                                    Basics.True#0 ->
-                                      case
-                                        app
-                                          String.$i$Eq$String$eq
-                                          access .two
-                                            s
-                                          app
-                                            Case.built
-                                            "é"
-                                            access .n
-                                              s
-                                      of
-                                        Basics.True#0 ->
-                                          app
-                                            String.$i$Eq$String$eq
-                                            access .four
-                                              s
-                                            app
-                                              Case.built
-                                              "😀"
-                                              access .n
-                                                s
-                                        Basics.False#1 ->
-                                          Basics.False#1
-
-                                    Basics.False#1 ->
-                                      Basics.False#1
-
-                                of
-                                  Basics.True#0 ->
-                                    "equal"
-                                  Basics.False#1 ->
-                                    "differ"
-
-                                app
-                                  Case.ends
-                                  app
-                                    String.$i$Appendable$String$append
-                                    "["
-                                    app
-                                      String.$i$Appendable$String$append
-                                      access .two
-                                        s
-                                      "]"
-                    in
-                      let
-                        sizes =
-                          app
-                            Case.churn
-                            app
-                              Array.map
-                              \n ->
-                                record
-                                  .ascii =
-                                    app
-                                      Case.built
-                                      "a"
-                                      n
-                                  .four =
-                                    app
-                                      Case.built
-                                      "😀"
-                                      n
-                                  .n =
-                                    n
-                                  .two =
-                                    app
-                                      Case.built
-                                      "é"
-                                      n
-                              array
-                                1i32
-                                7i32
-                                8i32
-                                15i32
-                                16i32
-                                17i32
-                                31i32
-                                32i32
-                                33i32
-                                64i32
-                                100i32
-                      in
                         let
-                          sliced =
-                            app
-                              Case.churn
-                              let
-                                made =
-                                  app
-                                    Case.built
-                                    app
-                                      Case.built
-                                      "abcdefghij"
-                                      100i32
-                                    12i32
-                              in
-                                record
-                                  .long =
-                                    made
-                                  .slices =
-                                    app
-                                      Array.map
-                                      \i ->
-                                        app
-                                          String.slice
-                                          app
-                                            Basics.$i$Num$Int$mul
-                                            i
-                                            11i32
-                                          app
-                                            Basics.$i$Num$Int$add
-                                            app
-                                              Basics.$i$Num$Int$mul
-                                              i
-                                              11i32
-                                            10i32
-                                          made
-                                      app
-                                        Array.range
-                                        0i32
-                                        999i32
+                          $fshort =
+                            shared
                         in
                           let
-                            long =
-                              access .long
-                                sliced
+                            $flonger =
+                              sharedLonger
+                          in
+                            record
+                              .longer =
+                                $flonger
+                              .short =
+                                $fshort
+                  in
+                    let
+                      fromFront =
+                        app
+                          Array.foldl
+                          \i, acc ->
+                            app
+                              String.$i$Appendable$String$append
+                              app
+                                String.fromInt
+                                app
+                                  Case.rem
+                                  10i32
+                                  i
+                              acc
+                          ""
+                          app
+                            Array.range
+                            1i32
+                            100i32
+                    in
+                      let
+                        keptFront =
+                          app
+                            Case.churn
+                            fromFront
+                      in
+                        let
+                          growing =
+                            app
+                              Array.foldl
+                              \i, acc ->
+                                app
+                                  Case.sometimes
+                                  i
+                                  app
+                                    String.$i$Appendable$String$append
+                                    acc
+                                    app
+                                      String.fromInt
+                                      app
+                                        Case.rem
+                                        10i32
+                                        i
+                              ""
+                              app
+                                Array.range
+                                1i32
+                                40i32
+                        in
+                          let
+                            both =
+                              app
+                                Array.foldl
+                                \i, acc ->
+                                  app
+                                    Case.sometimes
+                                    i
+                                    app
+                                      String.$i$Appendable$String$append
+                                      "<"
+                                      app
+                                        String.$i$Appendable$String$append
+                                        acc
+                                        app
+                                          String.fromInt
+                                          app
+                                            Case.rem
+                                            10i32
+                                            i
+                                ""
+                                app
+                                  Array.range
+                                  1i32
+                                  12i32
                           in
                             let
-                              slices =
-                                access .slices
-                                  sliced
+                              sizeRow =
+                                \s ->
+                                  app
+                                    Case.row
+                                    app
+                                      String.$i$Appendable$String$append
+                                      "size "
+                                      app
+                                        String.fromInt
+                                        access .n
+                                          s
+                                    app
+                                      String.join
+                                      " "
+                                      array
+                                        app
+                                          String.fromInt
+                                          app
+                                            String.count
+                                            access .ascii
+                                              s
+                                        app
+                                          String.fromInt
+                                          app
+                                            String.count
+                                            access .two
+                                              s
+                                        app
+                                          String.fromInt
+                                          app
+                                            String.count
+                                            access .four
+                                              s
+                                        app
+                                          String.takeLast
+                                          2i32
+                                          access .two
+                                            s
+                                        app
+                                          String.takeFirst
+                                          1i32
+                                          access .four
+                                            s
+                                        case
+                                          case
+                                            app
+                                              String.$i$Eq$String$eq
+                                              access .ascii
+                                                s
+                                              app
+                                                Case.built
+                                                "a"
+                                                access .n
+                                                  s
+                                          of
+                                            Basics.True#0 ->
+                                              case
+                                                app
+                                                  String.$i$Eq$String$eq
+                                                  access .two
+                                                    s
+                                                  app
+                                                    Case.built
+                                                    "é"
+                                                    access .n
+                                                      s
+                                              of
+                                                Basics.True#0 ->
+                                                  app
+                                                    String.$i$Eq$String$eq
+                                                    access .four
+                                                      s
+                                                    app
+                                                      Case.built
+                                                      "😀"
+                                                      access .n
+                                                        s
+                                                Basics.False#1 ->
+                                                  Basics.False#1
+
+                                            Basics.False#1 ->
+                                              Basics.False#1
+
+                                        of
+                                          Basics.True#0 ->
+                                            "equal"
+                                          Basics.False#1 ->
+                                            "differ"
+
+                                        app
+                                          Case.ends
+                                          app
+                                            String.$i$Appendable$String$append
+                                            "["
+                                            app
+                                              String.$i$Appendable$String$append
+                                              access .two
+                                                s
+                                              "]"
                             in
                               app
                                 Array.$i$Appendable$Array$append

@@ -105,6 +105,8 @@ every module's definitions and nothing else, and the probe now reads
 with the recursive group last on its name and its members in name order.
 `probe/let-order` grew the four shapes that distinguish the rule one scope
 down — a chain, a tie, a destructuring, and two nameless `_ =` bindings.
+Since D941 (`core.md` C14, amended) a `let` run's tie is broken by where a
+binding is written, and the probe says so.
 
 ## T3 · A type variable's name depends on three unwritten rules
 

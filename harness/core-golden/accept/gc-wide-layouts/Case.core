@@ -2731,19 +2731,23 @@ wide =
 results : Array.Array { name : String.String, value : String.String }
 results =
   let
-    boxes =
+    records =
       array
-        Case.Empty#1
-        Case.Boxed#0
-          app
-            Case.wide
-            3000i32
+        app
+          Case.wide
+          1000i32
+        app
+          Case.wide
+          2000i32
   in
     let
-      churned =
-        app
-          Case.churn
-          3000i32
+      boxes =
+        array
+          Case.Empty#1
+          Case.Boxed#0
+            app
+              Case.wide
+              3000i32
     in
       let
         closures =
@@ -2756,45 +2760,41 @@ results =
               5000i32
       in
         let
-          records =
-            array
-              app
-                Case.wide
-                1000i32
-              app
-                Case.wide
-                2000i32
+          updated =
+            app
+              Array.map
+              \w ->
+                update
+                  w
+                  .a10 =
+                    "ten"
+                  .a48 =
+                    app
+                      String.fromInt
+                      4848i32
+                  .a49 =
+                    0i32
+              records
         in
           let
-            unbox =
-              \b ->
-                case
-                  b
-                of
-                  (Case.Boxed#0 w) ->
-                    app
-                      Case.summary
-                      w
-                  Case.Empty#1 ->
-                    "empty"
-
+            churned =
+              app
+                Case.churn
+                3000i32
           in
             let
-              updated =
-                app
-                  Array.map
-                  \w ->
-                    update
-                      w
-                      .a10 =
-                        "ten"
-                      .a48 =
-                        app
-                          String.fromInt
-                          4848i32
-                      .a49 =
-                        0i32
-                  records
+              unbox =
+                \b ->
+                  case
+                    b
+                  of
+                    (Case.Boxed#0 w) ->
+                      app
+                        Case.summary
+                        w
+                    Case.Empty#1 ->
+                      "empty"
+
             in
               array
                 record

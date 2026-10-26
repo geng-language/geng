@@ -1,7 +1,7 @@
 # M4 · In what order do a `let`'s bindings run? (2026-10-25)
 
-Status: **answered 2026-10-25: A** (D941, `m4-own.md` §OW19); not yet
-built. Found while starting D934 (`m4-own.md`
+Status: **answered 2026-10-25: A** (D941, `m4-own.md` §OW19); built with
+D934 the same day (§OW20). Found while starting D934 (`m4-own.md`
 §OW15), which makes a record's fields run in the order they are written so
 that no ownership rule depends on what a field is called. A `let` run has the
 same problem, for a different reason, and D934 as decided does not cover it.

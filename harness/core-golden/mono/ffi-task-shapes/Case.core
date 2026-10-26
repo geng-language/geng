@@ -43,37 +43,37 @@ run =
               text
     in
       let
-        caught$kI4 =
-          \task ->
+        section =
+          \name, task ->
             app
-              Task.onError$kUPP
-              Basics.never$kP
+              Task.andThen$kUUP
+              \$0 ->
+                task
               app
-                Task.onError$kUPP
-                \error ->
-                  app
-                    say$kP
-                    prim str_append
-                      "caught: "
-                      error
-                app
-                  Task.map$kI4UP
-                  \$0 ->
-                    record
-                  task
+                write
+                prim str_append
+                  "-- "
+                  name
       in
         let
-          section =
-            \name, task ->
+          caught$kI4 =
+            \task ->
               app
-                Task.andThen$kUUP
-                \$0 ->
-                  task
+                Task.onError$kUPP
+                Basics.never$kP
                 app
-                  write
-                  prim str_append
-                    "-- "
-                    name
+                  Task.onError$kUPP
+                  \error ->
+                    app
+                      say$kP
+                      prim str_append
+                        "caught: "
+                        error
+                  app
+                    Task.map$kI4UP
+                    \$0 ->
+                      record
+                    task
         in
           app
             Task.andThen$kUUP

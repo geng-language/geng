@@ -402,7 +402,7 @@ results =
         "variable starting with an astral letter"
       .value =
         let
-          $n19 =
+          $n21 =
             app
               String.Parser.run
               let
@@ -415,38 +415,46 @@ results =
               in
                 app
                   String.Parser.Advanced.variable
-                  record
-                    .expecting =
-                      String.Parser.ExpectingVariable#2
-                    .inner =
-                      access .inner
-                        $n17
-                    .start =
+                  let
+                    $n18 =
                       access .start
                         $n17
+                  in
+                    let
+                      $n19 =
+                        access .inner
+                          $n17
+                    in
+                      record
+                        .expecting =
+                          String.Parser.ExpectingVariable#2
+                        .inner =
+                          $n19
+                        .start =
+                          $n18
               "𝐚bc = 1"
         in
           case
-            $n19
+            $n21
           of
             (Result.Ok#0 _) ->
               case
-                $n19
+                $n21
               of
-                (Result.Ok#0 $n20) ->
+                (Result.Ok#0 $n22) ->
                   let
-                    $n18 =
+                    $n20 =
                       Case.quoted
                   in
                     let
-                      $n21 =
+                      $n23 =
                         app
-                          $n18
                           $n20
+                          $n22
                     in
                       prim str_append
                         "Ok "
-                        $n21
+                        $n23
 
             (Result.Err#1 _) ->
               "Err"
@@ -456,42 +464,42 @@ results =
         "chompWhile anything, across an astral character"
       .value =
         let
-          $n22 =
+          $n24 =
             app
               String.Parser.chompWhile
               \$0 ->
                 Basics.True#0
         in
           let
-            $n24 =
+            $n26 =
               app
                 String.Parser.run
                 app
                   String.Parser.getChompedString
-                  $n22
+                  $n24
                 "a😀b"
           in
             case
-              $n24
+              $n26
             of
               (Result.Ok#0 _) ->
                 case
-                  $n24
+                  $n26
                 of
-                  (Result.Ok#0 $n25) ->
+                  (Result.Ok#0 $n27) ->
                     let
-                      $n23 =
+                      $n25 =
                         Case.quoted
                     in
                       let
-                        $n26 =
+                        $n28 =
                           app
-                            $n23
                             $n25
+                            $n27
                       in
                         prim str_append
                           "Ok "
-                          $n26
+                          $n28
 
               (Result.Err#1 _) ->
                 "Err"
@@ -537,7 +545,7 @@ results =
         "end after one astral character"
       .value =
         let
-          $n27 =
+          $n29 =
             app
               String.Parser.run
               app
@@ -551,7 +559,7 @@ results =
               "😀"
         in
           case
-            $n27
+            $n29
           of
             (Result.Ok#0 _) ->
               prim str_append
@@ -603,7 +611,7 @@ results =
         app
           Case.positionAfter
           let
-            $n30 =
+            $n32 =
               String.Parser.Expecting#0
                 "--"
           in
@@ -616,7 +624,7 @@ results =
               app
                 String.Parser.Advanced.token
                 "--"
-                $n30
+                $n32
           "-- 😀
 x"
     record

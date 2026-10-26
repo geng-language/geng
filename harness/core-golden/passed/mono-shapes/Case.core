@@ -200,41 +200,41 @@ same =
 results : Array.Array { name : String.String, value : String.String }
 results =
   {Array.Array { name : String.String, value : String.String }} let
-    $n0 : { count : Basics.Int, label : String.String } =
-      {{ count : Basics.Int, label : String.String }} record
-        .count =
-          {Basics.Int} 3i32
-        .label =
-          {String.String} "counted"
-    counted : { count : Basics.Int, label : String.String } =
-      {{ r | label : String.String }} update
-        {{ count : Basics.Int, label : String.String }} $n0
-        .label =
-          {String.String} prim str_append
-            {String.String} "counted"
-            {String.String} "!"
+    wrap : (c -> Array.Array c) =
+      {(c -> Array.Array c)} \x : c ->
+        {Array.Array c} array
+          {c} x
+          {c} x
   in
     {Array.Array { name : String.String, value : String.String }} let
-      $n2 : { flag : Basics.Bool, label : String.String } =
-        {{ flag : Basics.Bool, label : String.String }} record
-          .flag =
-            {Basics.Bool} Basics.True#0
+      $n0 : { count : Basics.Int, label : String.String } =
+        {{ count : Basics.Int, label : String.String }} record
+          .count =
+            {Basics.Int} 3i32
           .label =
-            {String.String} "flagged"
-      flagged : { flag : Basics.Bool, label : String.String } =
+            {String.String} "counted"
+      counted : { count : Basics.Int, label : String.String } =
         {{ r | label : String.String }} update
-          {{ flag : Basics.Bool, label : String.String }} $n2
+          {{ count : Basics.Int, label : String.String }} $n0
           .label =
             {String.String} prim str_append
-              {String.String} "flagged"
+              {String.String} "counted"
               {String.String} "!"
     in
       {Array.Array { name : String.String, value : String.String }} let
-        wrap : (c -> Array.Array c) =
-          {(c -> Array.Array c)} \x : c ->
-            {Array.Array c} array
-              {c} x
-              {c} x
+        $n2 : { flag : Basics.Bool, label : String.String } =
+          {{ flag : Basics.Bool, label : String.String }} record
+            .flag =
+              {Basics.Bool} Basics.True#0
+            .label =
+              {String.String} "flagged"
+        flagged : { flag : Basics.Bool, label : String.String } =
+          {{ r | label : String.String }} update
+            {{ flag : Basics.Bool, label : String.String }} $n2
+            .label =
+              {String.String} prim str_append
+                {String.String} "flagged"
+                {String.String} "!"
       in
         {Array.Array { name : String.String, value : String.String }} array
           {{ name : String.String, value : String.String }} record

@@ -1,6 +1,6 @@
 # M3 · A `let` binding moved into the branch that reads it: a survey (D878)
 
-Status: **built 2026-10-23 as D879–D885 (§FI11, §FI12), on Gilbert's
+Status: **built 2026-10-23 as D879–D885 (§FI11, §FI12; §FI13 a `let` chain as one run, 2026-10-25), on Gilbert's
 answers to §FI9; the survey, written the same day before anything was built,
 is §FI1–§FI10.** `m3-sweep.md` §SW41.7's
 step 4 asked for a float-in, and D719 (`m3-pushlast.md` §PL21) withdrew the
@@ -465,4 +465,47 @@ process that drops it is freed), which passes alone; and `scaling` flagged
 the BEAM's `string-scan` `toArray` on emoji at 15.95 and 6.56, which steps
 2.47 and 6.34 alone, as D758 found its CJK series flaky at 16,000. `fmt-fuzz` was not
 run, the syntax being unchanged.
+
+## FI13 · A chain of `let`s is one run (2026-10-25)
+
+D934 (`m4-own.md` §OW20) binds a record's computing fields, where they are
+written out of name order, each by a `let` of its own above the record, and
+`scaling` flagged the shape: `source/records`' `update` probe went to 9.8
+and 13.4 for each fourfold step of its passes' bytes allocated, 10.4 and
+13.7 natively, and `GENG_CORE_PASSES=floatin` alone gave 10.8 and 14.0
+where every other pass alone gave 4.0–4.1. A lowered `let` run is a frame a
+binding, so the pass looked at each binding as a run of one, and asked
+`occursFree` of the rest of the chain, which in this shape finds its read
+only in the record at the bottom: N bindings, N² steps. §FI12's chain, each
+binding reading the last, found its read at once, which is why `source/let`
+never showed it; a written `let` of N bindings read only by its body is the
+same Core as D934's, so it had the same cost, though no probe measured one.
+
+**The change.** `walk` takes the whole chain of non-recursive `let`s, one
+in the next's body, as one run to `sinkRun`, which still looks at it last
+first, and whether the body reads a binding is a set, `Refs.freeLocals` of
+the body, taken once and again only when a binding moves into it. Each kept
+binding goes back to its own frame by its place in the chain, not its name:
+the first build went by name, and the bundle the fork builds of its own
+Geng backend then crashed, since a pass before this one binds a name twice
+in one chain.
+
+**What it moves.** Not exactly what it moved. With the change undone and
+the lowering kept, `core-golden` differs on three accept cases' passed and
+monomorphized Core and on both dependency hashes (the dependencies' Core
+is pinned by hash only, so not read), and every difference in the three is
+a binding moving deeper because one below it, which read it, moved first:
+looked at outermost first, the run of one saw that reader still in the
+chain and kept the binding; looked at last first, the reader has gone into
+its branch and the binding follows. In `local-constrained` a specialized
+`same$s1` goes into the branch with its one caller, in
+`bytes-from-code-points` `string` goes into the `Ok` branch that reads it,
+and in `array-edges` an `arr_get` nothing reads is dropped. Each move is
+one §FI3 and §FI4 allow, checked by the same rules.
+
+**Measured.** `update`'s passes are 5.3 and 7.6 after it, natively 5.0 and
+7.2: not flagged (a series is flagged when both steps break 6), and above
+linear still. What is left is `sink` asking each of the record's N operands
+whether it reads a binding, for each of N bindings; it is in the register,
+since the probe's smallest record has 250 fields. All fifteen gates pass.
 

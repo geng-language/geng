@@ -20,67 +20,62 @@ run =
               text
     in
       let
-        caught =
-          \task ->
+        section =
+          \name, task ->
             app
-              Task.onError
-              Basics.never
+              Task.andThen
+              \$0 ->
+                task
               app
-                Task.onError
-                \error ->
-                  app
-                    say
-                    prim str_append
-                      "caught: "
-                      error
-                app
-                  Task.map
-                  \$0 ->
-                    record
-                  task
+                write
+                prim str_append
+                  "-- "
+                  name
       in
         let
-          acquireFails =
-            app
-              caught
+          caught =
+            \task ->
               app
-                Task.bracket
+                Task.onError
+                Basics.never
+                app
+                  Task.onError
+                  \error ->
+                    app
+                      say
+                      prim str_append
+                        "caught: "
+                        error
+                  app
+                    Task.map
+                    \$0 ->
+                      record
+                    task
+        in
+          let
+            succeeds =
+              app
+                Task.onError
+                Basics.never
                 app
                   Task.andThen
                   \$0 ->
                     app
-                      Task.fail
-                      "acquire failed"
+                      say
+                      "the body's value"
                   app
-                    say
-                    "acquiring"
-                \$0 ->
-                  app
-                    write
-                    "unreachable: nothing was acquired"
-                \$0 ->
-                  app
-                    say
-                    "unreachable: nothing was acquired"
-        in
-          let
-            cleansUp =
-              app
-                caught
-                app
-                  Task.finally
-                  app
-                    write
-                    "cleanup"
-                  app
-                    Task.andThen
-                    \$0 ->
-                      app
-                        Task.fail
-                        "still the body's error"
+                    Task.bracket
                     app
                       say
-                      "body"
+                      "acquire"
+                    \$0 ->
+                      app
+                        write
+                        "release"
+                    \$0 ->
+                      app
+                        say
+                        "use"
           in
             let
               fails =
@@ -113,42 +108,47 @@ run =
                             "use"
             in
               let
-                section =
-                  \name, task ->
+                cleansUp =
+                  app
+                    caught
                     app
-                      Task.andThen
-                      \$0 ->
-                        task
+                      Task.finally
                       app
                         write
-                        prim str_append
-                          "-- "
-                          name
-              in
-                let
-                  succeeds =
-                    app
-                      Task.onError
-                      Basics.never
+                        "cleanup"
                       app
                         Task.andThen
                         \$0 ->
                           app
-                            say
-                            "the body's value"
+                            Task.fail
+                            "still the body's error"
                         app
-                          Task.bracket
+                          say
+                          "body"
+              in
+                let
+                  acquireFails =
+                    app
+                      caught
+                      app
+                        Task.bracket
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              Task.fail
+                              "acquire failed"
                           app
                             say
-                            "acquire"
-                          \$0 ->
-                            app
-                              write
-                              "release"
-                          \$0 ->
-                            app
-                              say
-                              "use"
+                            "acquiring"
+                        \$0 ->
+                          app
+                            write
+                            "unreachable: nothing was acquired"
+                        \$0 ->
+                          app
+                            say
+                            "unreachable: nothing was acquired"
                 in
                   app
                     Task.andThen

@@ -63,31 +63,27 @@ push =
               Main.ringPages
           of
             Basics.True#0 ->
-              update
-                back
-                .page =
-                  array
-                .ring =
+              let
+                $fring =
                   app
                     Array.pushLast
                     page
                     access .ring
                       back
+              in
+                let
+                  $fpage =
+                    array
+                in
+                  update
+                    back
+                    .page =
+                      $fpage
+                    .ring =
+                      $fring
             Basics.False#1 ->
-              update
-                back
-                .head =
-                  app
-                    Basics.$i$Integral$Int$modBy
-                    Main.ringPages
-                    app
-                      Basics.$i$Num$Int$add
-                      access .head
-                        back
-                      1i32
-                .page =
-                  array
-                .ring =
+              let
+                $fring =
                   app
                     Array.set
                     access .head
@@ -95,6 +91,30 @@ push =
                     page
                     access .ring
                       back
+              in
+                let
+                  $fhead =
+                    app
+                      Basics.$i$Integral$Int$modBy
+                      Main.ringPages
+                      app
+                        Basics.$i$Num$Int$add
+                        access .head
+                          back
+                        1i32
+                in
+                  let
+                    $fpage =
+                      array
+                  in
+                    update
+                      back
+                      .head =
+                        $fhead
+                      .page =
+                        $fpage
+                      .ring =
+                        $fring
 
 
 
@@ -163,45 +183,53 @@ main =
     back =
       app
         Main.run
-        record
-          .head =
-            0i32
-          .page =
+        let
+          $fring =
             array
-          .ring =
-            array
+        in
+          let
+            $fpage =
+              array
+          in
+            record
+              .head =
+                0i32
+              .page =
+                $fpage
+              .ring =
+                $fring
   in
     let
-      bytes =
+      kept =
         app
           Array.foldl
           \page, n ->
             app
-              Array.foldl
-              \b, m ->
-                app
-                  Basics.$i$Num$Int$add
-                  m
-                  app
-                    String.count
-                    b
+              Basics.$i$Num$Int$add
               n
-              page
+              app
+                Array.length
+                page
           0i32
           access .ring
             back
     in
       let
-        kept =
+        bytes =
           app
             Array.foldl
             \page, n ->
               app
-                Basics.$i$Num$Int$add
+                Array.foldl
+                \b, m ->
+                  app
+                    Basics.$i$Num$Int$add
+                    m
+                    app
+                      String.count
+                      b
                 n
-                app
-                  Array.length
-                  page
+                page
             0i32
             access .ring
               back

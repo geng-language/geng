@@ -10,12 +10,12 @@ module Case
   3 Array.Transient
   4 String
 
-foldlHelp$q52 : ((Basics.Int -> a), Array.Transient.Transient a, Array.Array Basics.Int, Basics.Int, Basics.Int -> Array.Transient.Transient a)
-foldlHelp$q52 =
-  \$q53, acc, array, index, len ->
+foldlHelp$q56 : ((Basics.Int -> a), Array.Transient.Transient a, Array.Array Basics.Int, Basics.Int, Basics.Int -> Array.Transient.Transient a)
+foldlHelp$q56 =
+  \$q57, acc, array, index, len ->
     join
       $t0 =
-        \$q53, acc, array, index, len ->
+        \$q57, acc, array, index, len ->
           let
             $m0 =
               prim i32_lt
@@ -27,37 +27,37 @@ foldlHelp$q52 =
             of
               Basics.True#0 ->
                 let
-                  $q56 =
+                  $q60 =
                     prim arr_get
                       array
                       index
-                  $q57 =
+                  $q61 =
                     acc
                   $n0 =
                     app
-                      $q53
-                      $q56
-                  $q58 =
-                    prim tr_push
                       $q57
+                      $q60
+                  $q62 =
+                    prim tr_push
+                      $q61
                       $n0
-                  $q59 =
+                  $q63 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q53
-                    $q58
+                    $q57
+                    $q62
                     array
-                    $q59
+                    $q63
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q53
+        $q57
         acc
         array
         index
@@ -71,20 +71,20 @@ pushes : (Basics.Int, (Basics.Int -> a), Array.Transient.Transient a -> Array.Tr
 pushes =
   \n, fn, builder ->
     let
-      $q50 =
+      $q54 =
         app
           Array.range
           1i32
           n
     in
       app
-        Case.foldlHelp$q52
+        Case.foldlHelp$q56
         fn
         builder
-        $q50
+        $q54
         0i32
         prim arr_length
-          $q50
+          $q54
 
 shape : ((a -> String.String), Array.Array a -> String.String)
 shape =
@@ -197,7 +197,7 @@ results =
                 9i32
             $n7 =
               app
-                Case.foldlHelp$q52
+                Case.foldlHelp$q56
                 $n4
                 $n5
                 $n6
@@ -225,7 +225,7 @@ results =
                 3i32
             $n11 =
               app
-                Case.foldlHelp$q52
+                Case.foldlHelp$q56
                 \i ->
                   prim i32_mul
                     i
@@ -299,43 +299,49 @@ results =
                 2i32
             $n22 =
               app
-                Case.foldlHelp$q52
+                Case.foldlHelp$q56
                 \i ->
-                  record
-                    .n =
-                      i
-                    .name =
+                  let
+                    $n18 =
                       let
-                        $n18 =
-                          let
-                            $m1 =
-                              prim i32_lt
-                                i
-                                0i32
-                          in
-                            case
-                              $m1
-                            of
-                              Basics.True#0 ->
-                                let
-                                  $n17 =
-                                    app
-                                      String.intDigits
-                                      i
-                                in
-                                  prim str_append
-                                    "-"
-                                    $n17
-                              Basics.False#1 ->
+                        $m1 =
+                          prim i32_lt
+                            i
+                            0i32
+                      in
+                        case
+                          $m1
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n17 =
                                 app
                                   String.intDigits
-                                  prim i32_neg
-                                    i
+                                  i
+                            in
+                              prim str_append
+                                "-"
+                                $n17
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                i
 
-                      in
-                        prim str_append
-                          "r"
-                          $n18
+                    $fname$1 =
+                      prim str_append
+                        "r"
+                        $n18
+                  in
+                    let
+                      $fn$1 =
+                        i
+                    in
+                      record
+                        .n =
+                          $fn$1
+                        .name =
+                          $fname$1
                 $n20
                 $n21
                 0i32
@@ -416,7 +422,7 @@ results =
                 2i32
             $n36 =
               app
-                Case.foldlHelp$q52
+                Case.foldlHelp$q56
                 $n33
                 $n34
                 $n35

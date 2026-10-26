@@ -44,47 +44,47 @@ run =
               Basics.never
     in
       let
-        caught =
-          \task ->
+        section =
+          \name, task ->
             app
               Basics.apR
+              app
+                write
+                app
+                  String.$i$Appendable$String$append
+                  "-- "
+                  name
+              app
+                Task.andThen
+                \$0 ->
+                  task
+      in
+        let
+          caught =
+            \task ->
               app
                 Basics.apR
                 app
                   Basics.apR
-                  task
                   app
-                    Task.map
-                    \$0 ->
-                      record
+                    Basics.apR
+                    task
+                    app
+                      Task.map
+                      \$0 ->
+                        record
+                  app
+                    Task.onError
+                    \error ->
+                      app
+                        say
+                        app
+                          String.$i$Appendable$String$append
+                          "caught: "
+                          error
                 app
                   Task.onError
-                  \error ->
-                    app
-                      say
-                      app
-                        String.$i$Appendable$String$append
-                        "caught: "
-                        error
-              app
-                Task.onError
-                Basics.never
-      in
-        let
-          section =
-            \name, task ->
-              app
-                Basics.apR
-                app
-                  write
-                  app
-                    String.$i$Appendable$String$append
-                    "-- "
-                    name
-                app
-                  Task.andThen
-                  \$0 ->
-                    task
+                  Basics.never
         in
           app
             Basics.apR

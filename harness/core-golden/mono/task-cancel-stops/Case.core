@@ -45,58 +45,58 @@ run =
               text
     in
       let
-        caught$kU =
-          \task ->
+        section =
+          \name, task ->
             app
-              Task.onError$kUPP
-              \error ->
-                app
-                  say$kP
-                  prim str_append
-                    "caught: "
-                    error
-              app
-                Task.map$kUUP
-                \$0 ->
-                  record
+              Task.andThen$kUUP
+              \$0 ->
                 task
-        caught$kP =
-          \task ->
-            app
-              Task.onError$kUPP
-              \error ->
-                app
-                  say$kP
-                  prim str_append
-                    "caught: "
-                    error
               app
-                Task.map$kPUP
-                \$0 ->
-                  record
-                task
+                write
+                prim str_append
+                  "-- "
+                  name
       in
         let
-          section =
-            \name, task ->
+          yield$kP =
+            app
+              Task.onError$kUPP
+              Basics.never$kP
               app
-                Task.andThen$kUUP
-                \$0 ->
-                  task
-                app
-                  write
-                  prim str_append
-                    "-- "
-                    name
+                Process.sleep
+                0.0f64
         in
           let
-            yield$kP =
-              app
-                Task.onError$kUPP
-                Basics.never$kP
+            caught$kU =
+              \task ->
                 app
-                  Process.sleep
-                  0.0f64
+                  Task.onError$kUPP
+                  \error ->
+                    app
+                      say$kP
+                      prim str_append
+                        "caught: "
+                        error
+                  app
+                    Task.map$kUUP
+                    \$0 ->
+                      record
+                    task
+            caught$kP =
+              \task ->
+                app
+                  Task.onError$kUPP
+                  \error ->
+                    app
+                      say$kP
+                      prim str_append
+                        "caught: "
+                        error
+                  app
+                    Task.map$kPUP
+                    \$0 ->
+                      record
+                    task
           in
             let
               wakeAll =
@@ -177,70 +177,60 @@ run =
                               "killed"
               in
                 let
-                  loser =
+                  sibling =
                     app
                       Task.andThen$kUUP
                       \$0 ->
                         wakeAll
                       app
-                        caught$kU
+                        caught$kP
                         app
-                          Task.race$kUP
-                          app
-                            Task.andThen$kUUP
-                            \$0 ->
-                              app
-                                say$kP
-                                "the losing task ran on"
-                            app
-                              Case.park
-                              "loser"
+                          Task.concurrent$kUP
                           array
                             app
                               Task.andThen$kUUP
                               \$0 ->
                                 app
+                                  say$kP
+                                  "the cancelled sibling ran on"
+                              app
+                                Case.park
+                                "sibling"
+                            app
+                              Task.andThen$kUUP
+                              \$0 ->
+                                app
                                   Task.fail$kUP
-                                  "the deadline"
+                                  "the other task failed"
                               yield$kP
                 in
                   let
-                    released =
+                    loser =
                       app
                         Task.andThen$kUUP
                         \$0 ->
                           wakeAll
                         app
-                          Task.andThen$kUUP
-                          \$0 ->
-                            app
-                              say$kP
-                              "kill answered"
+                          caught$kU
                           app
-                            Task.andThen$kPUP
-                            \id ->
+                            Task.race$kUP
+                            app
+                              Task.andThen$kUUP
+                              \$0 ->
+                                app
+                                  say$kP
+                                  "the losing task ran on"
+                              app
+                                Case.park
+                                "loser"
+                            array
                               app
                                 Task.andThen$kUUP
                                 \$0 ->
                                   app
-                                    Process.kill$kP
-                                    id
+                                    Task.fail$kUP
+                                    "the deadline"
                                 yield$kP
-                            app
-                              Process.spawn$kUUP
-                              app
-                                Task.bracket$kUUU
-                                app
-                                  Task.succeed$kUU
-                                  record
-                                \$0 ->
-                                  app
-                                    say$kP
-                                    "released"
-                                \$0 ->
-                                  app
-                                    Case.park
-                                    "held"
                   in
                     let
                       shared =
@@ -287,32 +277,42 @@ run =
                                   Case.parkShared
                     in
                       let
-                        sibling =
+                        released =
                           app
                             Task.andThen$kUUP
                             \$0 ->
                               wakeAll
                             app
-                              caught$kP
+                              Task.andThen$kUUP
+                              \$0 ->
+                                app
+                                  say$kP
+                                  "kill answered"
                               app
-                                Task.concurrent$kUP
-                                array
+                                Task.andThen$kPUP
+                                \id ->
                                   app
                                     Task.andThen$kUUP
+                                    \$0 ->
+                                      app
+                                        Process.kill$kP
+                                        id
+                                    yield$kP
+                                app
+                                  Process.spawn$kUUP
+                                  app
+                                    Task.bracket$kUUU
+                                    app
+                                      Task.succeed$kUU
+                                      record
                                     \$0 ->
                                       app
                                         say$kP
-                                        "the cancelled sibling ran on"
-                                    app
-                                      Case.park
-                                      "sibling"
-                                  app
-                                    Task.andThen$kUUP
+                                        "released"
                                     \$0 ->
                                       app
-                                        Task.fail$kUP
-                                        "the other task failed"
-                                    yield$kP
+                                        Case.park
+                                        "held"
                       in
                         app
                           Task.andThen$kUUP

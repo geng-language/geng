@@ -10,120 +10,120 @@ run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.
 run =
   \write ->
     let
-      blocked$kP =
-        app
-          Task.onError$kUPP
-          Basics.never$kP
+      say$kP =
+        \text ->
           app
-            Process.sleep
-            5000.0f64
+            Task.onError$kUPP
+            Basics.never$kP
+            app
+              write
+              text
     in
       let
-        held$kU =
-          \name, body ->
+        section =
+          \name, task ->
             app
-              Task.bracket$kUUP
+              Task.andThen$kUUP
+              \$0 ->
+                task
               app
-                Task.succeed$kUP
-                record
-              \$0 ->
-                app
-                  write
-                  prim str_append
-                    "released "
-                    name
-              \$0 ->
-                body
+                write
+                prim str_append
+                  "-- "
+                  name
       in
         let
-          say$kP =
-            \text ->
+          caught$kU =
+            \task ->
               app
                 Task.onError$kUPP
                 Basics.never$kP
                 app
-                  write
-                  text
+                  Task.onError$kUPP
+                  \error ->
+                    app
+                      say$kP
+                      prim str_append
+                        "caught: "
+                        error
+                  app
+                    Task.map$kUUP
+                    \$0 ->
+                      record
+                    task
+          caught$kP =
+            \task ->
+              app
+                Task.onError$kUPP
+                Basics.never$kP
+                app
+                  Task.onError$kUPP
+                  \error ->
+                    app
+                      say$kP
+                      prim str_append
+                        "caught: "
+                        error
+                  app
+                    Task.map$kPUP
+                    \$0 ->
+                      record
+                    task
         in
           let
-            caught$kU =
-              \task ->
+            yield$kP =
+              app
+                Task.onError$kUPP
+                Basics.never$kP
                 app
-                  Task.onError$kUPP
-                  Basics.never$kP
-                  app
-                    Task.onError$kUPP
-                    \error ->
-                      app
-                        say$kP
-                        prim str_append
-                          "caught: "
-                          error
-                    app
-                      Task.map$kUUP
-                      \$0 ->
-                        record
-                      task
-            caught$kP =
-              \task ->
-                app
-                  Task.onError$kUPP
-                  Basics.never$kP
-                  app
-                    Task.onError$kUPP
-                    \error ->
-                      app
-                        say$kP
-                        prim str_append
-                          "caught: "
-                          error
-                    app
-                      Task.map$kPUP
-                      \$0 ->
-                        record
-                      task
+                  Process.sleep
+                  0.0f64
           in
             let
-              section =
-                \name, task ->
+              blocked$kP =
+                app
+                  Task.onError$kUPP
+                  Basics.never$kP
                   app
-                    Task.andThen$kUUP
-                    \$0 ->
-                      task
-                    app
-                      write
-                      prim str_append
-                        "-- "
-                        name
+                    Process.sleep
+                    5000.0f64
             in
               let
-                uncancelled =
-                  app
-                    caught$kU
+                held$kU =
+                  \name, body ->
                     app
-                      Task.andThen$kPUP
+                      Task.bracket$kUUP
+                      app
+                        Task.succeed$kUP
+                        record
                       \$0 ->
                         app
-                          say$kP
-                          "concurrent answered"
-                      app
-                        Task.concurrent$kUP
-                        array
-                          app
-                            held$kU
-                            "the only child"
-                            app
-                              say$kP
-                              "used"
+                          write
+                          prim str_append
+                            "released "
+                            name
+                      \$0 ->
+                        body
               in
                 let
-                  yield$kP =
+                  uncancelled =
                     app
-                      Task.onError$kUPP
-                      Basics.never$kP
+                      caught$kU
                       app
-                        Process.sleep
-                        0.0f64
+                        Task.andThen$kPUP
+                        \$0 ->
+                          app
+                            say$kP
+                            "concurrent answered"
+                        app
+                          Task.concurrent$kUP
+                          array
+                            app
+                              held$kU
+                              "the only child"
+                              app
+                                say$kP
+                                "used"
                 in
                   let
                     cancelled =

@@ -192,37 +192,37 @@ same =
 results : Array.Array { name : String.String, value : String.String }
 results =
   {Array.Array { name : String.String, value : String.String }} let
-    counted : { count : Basics.Int, label : String.String } =
-      {{ count : Basics.Int, label : String.String }} app
-        {({ count : Basics.Int, label : String.String } -> { count : Basics.Int, label : String.String })} Case.relabel
-        {{ count : Basics.Int, label : String.String }} record
-          .count =
-            {Basics.Int} 3i32
-          .label =
-            {String.String} "counted"
+    wrap : (c -> Array.Array c) =
+      {(c -> Array.Array c)} \x : c ->
+        {Array.Array c} array
+          {c} x
+          {c} x
   in
     {Array.Array { name : String.String, value : String.String }} let
-      flagged : { flag : Basics.Bool, label : String.String } =
-        {{ flag : Basics.Bool, label : String.String }} app
-          {({ flag : Basics.Bool, label : String.String } -> { flag : Basics.Bool, label : String.String })} Case.relabel
-          {{ flag : Basics.Bool, label : String.String }} record
-            .flag =
-              {Basics.Bool} Basics.True#0
-            .label =
-              {String.String} "flagged"
+      unused : Maybe.Maybe a1 =
+        {Maybe.Maybe a1} app
+          {(Maybe.Maybe a1 -> Maybe.Maybe a1)} Case.same
+          {Maybe.Maybe a1} Maybe.Nothing#1
     in
       {Array.Array { name : String.String, value : String.String }} let
-        unused : Maybe.Maybe a1 =
-          {Maybe.Maybe a1} app
-            {(Maybe.Maybe a1 -> Maybe.Maybe a1)} Case.same
-            {Maybe.Maybe a1} Maybe.Nothing#1
+        counted : { count : Basics.Int, label : String.String } =
+          {{ count : Basics.Int, label : String.String }} app
+            {({ count : Basics.Int, label : String.String } -> { count : Basics.Int, label : String.String })} Case.relabel
+            {{ count : Basics.Int, label : String.String }} record
+              .count =
+                {Basics.Int} 3i32
+              .label =
+                {String.String} "counted"
       in
         {Array.Array { name : String.String, value : String.String }} let
-          wrap : (c -> Array.Array c) =
-            {(c -> Array.Array c)} \x : c ->
-              {Array.Array c} array
-                {c} x
-                {c} x
+          flagged : { flag : Basics.Bool, label : String.String } =
+            {{ flag : Basics.Bool, label : String.String }} app
+              {({ flag : Basics.Bool, label : String.String } -> { flag : Basics.Bool, label : String.String })} Case.relabel
+              {{ flag : Basics.Bool, label : String.String }} record
+                .flag =
+                  {Basics.Bool} Basics.True#0
+                .label =
+                  {String.String} "flagged"
         in
           {Array.Array { name : String.String, value : String.String }} array
             {{ name : String.String, value : String.String }} record

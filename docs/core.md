@@ -139,7 +139,7 @@ Expr ::= EVar     Name                    -- local
        | ECase    Expr [Alt] (Maybe Expr) -- patterns preserved; fallback is the
                                           --   incomplete-match crash
        | ECtor    QualName Int [Expr]     -- saturated; Int is the tag
-       | ERecord  [(Field, Expr)]         -- fields alphabetical
+       | ERecord  [(Field, Expr)]         -- fields alphabetical; evaluated as written (C14, D934)
        | EUpdate  Expr [(Field, Expr)]
        | EAccess  Expr Field
        | EArray   [Expr]                  -- Array literal; primitive, see C7
@@ -976,6 +976,32 @@ nothing, which is every group whose members are all functions.
 This is a refinement of D79 and not a new decision: it makes a sentence that
 said "in codepoint order" say what it always had to mean for a strict backend,
 and it changes no order outside a cycle.
+
+**A `let` run's tie-break is where a binding is written** — amended
+2026-10-25, D941 (`m4-own.md` §OW18, §OW19, `m4-own-let-order.md`). At the
+other two levels the sentence above stands; in a `let` run, where more than
+one group is ready, the one **written first** goes first, a group known by its
+earliest item and a destructuring by where its pattern is written. The
+rejection of source order above was for the level where it cannot work: a
+linked program's bindings have no common source position. A `let` run is all
+in one file and no two of its bindings are written in one place (D63), so its
+order is as reproducible as the names', and it is the order a reader sees.
+The ownership checker needs that: a read of a builder in one binding and its
+push in another were judged by whether the read's name sorted first, so
+renaming a variable could refuse a program. Stock Gren runs a plain `let` as
+written too. A nameless `_ =` binding is no longer a case of its own; it is
+ordered by its position like every other item. **A record's fields** are
+the same question in a different list (D934, `m4-own.md` §OW15): `ERecord`
+and `EUpdate` keep their fields alphabetically, and where the fields that
+compute are written out of that order, lowering binds each of them first, in
+written order, by a `let` of its own, and builds the record from the
+binders. A binder is `$f` and the field's name, with `$` and the depth after it
+when the record sits in a field of another (`$fzebra`, `$fyak$1`), so that no
+binder shadows another and formatting a file does not change its Core. A
+literal or a global stays in place, and an update's record, always a name,
+is taken after its fields as before. `corpus/accept/evaluation-order-as-written` holds both on
+every target, and `probe/let-order` and `probe/record-field-order` pin the
+Core.
 
 `Core.Order` is the implementation, and the only one: the lowering and the
 linker both call it. `harness/core-golden/probe/definition-order` and

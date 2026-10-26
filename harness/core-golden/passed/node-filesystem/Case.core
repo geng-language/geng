@@ -236,7 +236,7 @@ run =
                             Task.map
                             FileSystem.Path.filenameWithExtension
                             let
-                              $q48 =
+                              $q52 =
                                 app
                                   FileSystem.remove
                                   fs
@@ -253,7 +253,7 @@ run =
                                   FileSystem.checkAccess
                                   fs
                                   array
-                                $q48
+                                $q52
                       app
                         Task.andThen
                         \$0 ->
@@ -387,55 +387,59 @@ run =
                                     app
                                       Task.map
                                       \bytes ->
-                                        record
-                                          .answer =
-                                            let
-                                              $n13 =
-                                                access .first
-                                                  r
-                                            in
+                                        let
+                                          $ffh =
+                                            access .fh
+                                              r
+                                        in
+                                          let
+                                            $n13 =
+                                              access .first
+                                                r
+                                            $n10 =
                                               let
-                                                $n10 =
-                                                  let
-                                                    $m1 =
-                                                      prim str_utf8_valid
+                                                $m1 =
+                                                  prim str_utf8_valid
+                                                    bytes
+                                              in
+                                                case
+                                                  $m1
+                                                of
+                                                  Basics.True#0 ->
+                                                    Maybe.Just#0
+                                                      prim str_from_utf8
                                                         bytes
-                                                  in
-                                                    case
-                                                      $m1
-                                                    of
-                                                      Basics.True#0 ->
-                                                        Maybe.Just#0
-                                                          prim str_from_utf8
-                                                            bytes
-                                                      Basics.False#1 ->
-                                                        Maybe.Nothing#1
+                                                  Basics.False#1 ->
+                                                    Maybe.Nothing#1
 
-                                                $n12 =
+                                            $n12 =
+                                              case
+                                                $n10
+                                              of
+                                                (Maybe.Just#0 _) ->
                                                   case
                                                     $n10
                                                   of
-                                                    (Maybe.Just#0 _) ->
-                                                      case
-                                                        $n10
-                                                      of
-                                                        (Maybe.Just#0 $n11) ->
-                                                          $n11
+                                                    (Maybe.Just#0 $n11) ->
+                                                      $n11
 
-                                                    Maybe.Nothing#1 ->
-                                                      "<not UTF-8>"
+                                                Maybe.Nothing#1 ->
+                                                  "<not UTF-8>"
 
-                                                $n14 =
-                                                  prim str_append
-                                                    " then "
-                                                    $n12
-                                              in
-                                                prim str_append
-                                                  $n13
-                                                  $n14
-                                          .fh =
-                                            access .fh
-                                              r
+                                            $n14 =
+                                              prim str_append
+                                                " then "
+                                                $n12
+                                            $fanswer =
+                                              prim str_append
+                                                $n13
+                                                $n14
+                                          in
+                                            record
+                                              .answer =
+                                                $fanswer
+                                              .fh =
+                                                $ffh
                                       let
                                         $n15 =
                                           access .fh
@@ -545,7 +549,7 @@ run =
                                   Task.map
                                   Case.text
                                   let
-                                    $q49 =
+                                    $q53 =
                                       app
                                         FileSystem.truncateFile
                                         fs
@@ -559,7 +563,7 @@ run =
                                       app
                                         FileSystem.readFile
                                         fs
-                                      $q49
+                                      $q53
                             app
                               Task.andThen
                               \$0 ->
@@ -639,7 +643,7 @@ run =
                                           Task.map
                                           FileSystem.Path.filenameWithExtension
                                           let
-                                            $q50 =
+                                            $q54 =
                                               app
                                                 FileSystem.softLink
                                                 fs
@@ -655,7 +659,7 @@ run =
                                               app
                                                 FileSystem.readLink
                                                 fs
-                                              $q50
+                                              $q54
                                     app
                                       Task.andThen
                                       \$0 ->
@@ -666,7 +670,7 @@ run =
                                             Task.map
                                             Case.text
                                             let
-                                              $q51 =
+                                              $q55 =
                                                 app
                                                   FileSystem.copyFile
                                                   fs
@@ -682,7 +686,7 @@ run =
                                                 app
                                                   FileSystem.readFile
                                                   fs
-                                                $q51
+                                                $q55
                                       app
                                         Task.andThen
                                         \$0 ->
@@ -951,7 +955,7 @@ run =
                                                             Task.map
                                                             Case.text
                                                             let
-                                                              $q52 =
+                                                              $q56 =
                                                                 app
                                                                   FileSystem.appendToFile
                                                                   fs
@@ -967,7 +971,7 @@ run =
                                                                 app
                                                                   FileSystem.readFile
                                                                   fs
-                                                                $q52
+                                                                $q56
                                                       app
                                                         row
                                                         "write then read"
@@ -975,7 +979,7 @@ run =
                                                           Task.map
                                                           Case.text
                                                           let
-                                                            $q53 =
+                                                            $q57 =
                                                               app
                                                                 FileSystem.writeFile
                                                                 fs
@@ -991,7 +995,7 @@ run =
                                                               app
                                                                 FileSystem.readFile
                                                                 fs
-                                                              $q53
+                                                              $q57
       in
         app
           Task.andThen

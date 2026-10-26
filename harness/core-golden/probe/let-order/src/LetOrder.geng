@@ -9,12 +9,15 @@ gives (`docs/m1a-determinism.md` §T2, `docs/core.md` C14). Four shapes are
 pinned here, because the rule answers a different part of each:
 
   - `third`, `second`, `first` are a chain, so dependency order decides and
-    nothing else can: source order is the reverse of it.
+    nothing else can: source order is the reverse of it. Each runs as soon as
+    it is ready, since it is written before `zed`.
   - `zed` and `alpha` depend on nothing and on each other not at all, so the
-    tie-break decides, and codepoint order of the names puts `alpha` first.
+    tie-break decides, and since D941 (`docs/m4-own.md` §OW19) it is where
+    they are written that puts `zed` first. Codepoint order of the names put
+    `alpha` first until then.
   - `{ tag }` is a destructuring, which binds a pattern rather than a name and
-    becomes a `case` in Core. It is ordered like everything else, by the least
-    name it binds.
+    becomes a `case` in Core. It is ordered like everything else, by where it
+    is written.
   - `isEven`/`isOdd` are mutually recursive locals, so they are one `letrec`
     frame with its members in name order.
   - The two `_ =` bindings name nothing at all, so only where they are written

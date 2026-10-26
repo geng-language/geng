@@ -1,0 +1,114 @@
+module Case exposing (results)
+
+{-| Bindings of a `let` that do not use each other run in the order they are
+written (D941), and so do a record's fields, in a literal and in an update
+(D934), whatever they are called: `zebra` is written first in each and logs
+first. A binding that uses another still runs after it, wherever it is
+written. A `let` nested in another is merged into one run and keeps the order
+too, and a record nested in a field of another keeps its own.
+
+Each is a function, so that the order checked is the one inside it: a
+module's definitions keep the least name (C14), and node evaluates its
+constants in that order. The case's `stderr` is the lines in order. Stock Gren runs a `let` as
+written and a record by name (`divergence.txt`).
+-}
+
+
+letRun : {} -> Int
+letRun {} =
+    let
+        zebra =
+            Debug.log "let: zebra, written first" 1
+
+        apple =
+            Debug.log "let: apple, written second" 2
+    in
+    zebra + apple
+
+
+dependency : {} -> Int
+dependency {} =
+    let
+        early =
+            Debug.log "dependency: early, uses late" (late + 1)
+
+        late =
+            Debug.log "dependency: late, written second" 10
+    in
+    early
+
+
+nested : {} -> Int
+nested {} =
+    let
+        zebra =
+            Debug.log "nested: zebra, outer" 1
+    in
+    let
+        apple =
+            Debug.log "nested: apple, inner" 2
+    in
+    zebra + apple
+
+
+destructured : {} -> Int
+destructured {} =
+    let
+        { zebra } =
+            Debug.log "destructured: { zebra }, written first" { zebra = 1 }
+
+        apple =
+            Debug.log "destructured: apple, written second" 2
+    in
+    zebra + apple
+
+
+literal : {} -> { zebra : Int, apple : Int }
+literal {} =
+    { zebra = Debug.log "literal: zebra, written first" 1
+    , apple = Debug.log "literal: apple, written second" 2
+    }
+
+
+updated : {} -> { zebra : Int, apple : Int }
+updated {} =
+    let
+        base =
+            literal {}
+    in
+    { base
+        | zebra = Debug.log "update: zebra, written first" 3
+        , apple = Debug.log "update: apple, written second" 4
+    }
+
+
+inField : {} -> { zebra : { yak : Int, bee : Int }, apple : Int }
+inField {} =
+    { zebra =
+        { yak = Debug.log "in a field: yak, written first" 5
+        , bee = Debug.log "in a field: bee, written second" 6
+        }
+    , apple = Debug.log "in a field: apple, written last" 7
+    }
+
+
+digits : { zebra : Int, apple : Int } -> Int
+digits r =
+    r.zebra * 10 + r.apple
+
+
+nestedDigits : { zebra : { yak : Int, bee : Int }, apple : Int } -> Int
+nestedDigits r =
+    r.zebra.yak * 100 + r.zebra.bee * 10 + r.apple
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "let", value = String.fromInt (letRun {}) }
+    , { name = "dependency", value = String.fromInt (dependency {}) }
+    , { name = "nested", value = String.fromInt (nested {}) }
+    , { name = "destructured", value = String.fromInt (destructured {}) }
+    , { name = "literal", value = String.fromInt (digits (literal {})) }
+    , { name = "update", value = String.fromInt (digits (updated {})) }
+    , { name = "in a field", value = String.fromInt (nestedDigits (inField {})) }
+    ]

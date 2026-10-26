@@ -21,87 +21,66 @@ run =
               text
     in
       let
-        caught =
-          \task ->
+        section =
+          \name, task ->
             app
-              Task.onError
-              Basics.never
+              Task.andThen
+              \$0 ->
+                task
               app
-                Task.onError
-                \error ->
-                  app
-                    say
-                    prim str_append
-                      "caught: "
-                      error
-                app
-                  Task.map
-                  \$0 ->
-                    record
-                  task
+                write
+                prim str_append
+                  "-- "
+                  name
       in
         let
-          nest =
-            \depth, body ->
+          caught =
+            \task ->
               app
-                Task.bracket
+                Task.onError
+                Basics.never
                 app
-                  say
-                  let
-                    $n1 =
-                      let
-                        $m0 =
-                          prim i32_lt
-                            depth
-                            0i32
-                      in
-                        case
-                          $m0
-                        of
-                          Basics.True#0 ->
-                            let
-                              $n0 =
-                                app
-                                  String.intDigits
-                                  depth
-                            in
-                              prim str_append
-                                "-"
-                                $n0
-                          Basics.False#1 ->
-                            app
-                              String.intDigits
-                              prim i32_neg
-                                depth
-
-                  in
-                    prim str_append
-                      "acquire "
-                      $n1
-                \$0 ->
+                  Task.onError
+                  \error ->
+                    app
+                      say
+                      prim str_append
+                        "caught: "
+                        error
                   app
-                    write
+                    Task.map
+                    \$0 ->
+                      record
+                    task
+        in
+          let
+            nest =
+              \depth, body ->
+                app
+                  Task.bracket
+                  app
+                    say
                     let
-                      $n3 =
+                      $n1 =
                         let
-                          $m1 =
+                          $m0 =
                             prim i32_lt
                               depth
                               0i32
                         in
                           case
-                            $m1
+                            $m0
                           of
                             Basics.True#0 ->
                               let
-                                $n2 =
+                                $n0 =
                                   app
                                     String.intDigits
                                     depth
                               in
                                 prim str_append
                                   "-"
-                                  $n2
+                                  $n0
                             Basics.False#1 ->
                               app
                                 String.intDigits
@@ -110,32 +89,44 @@ run =
 
                     in
                       prim str_append
-                        "release "
-                        $n3
-                \$0 ->
-                  body
-        in
-          let
-            caughtInTheMiddle =
-              app
-                caught
-                app
-                  nest
-                  1i32
-                  app
-                    Task.onError
-                    \error ->
-                      app
-                        say
-                        prim str_append
-                          "handled: "
-                          error
+                        "acquire "
+                        $n1
+                  \$0 ->
                     app
-                      nest
-                      2i32
-                      app
-                        Task.fail
-                        "from inside 2"
+                      write
+                      let
+                        $n3 =
+                          let
+                            $m1 =
+                              prim i32_lt
+                                depth
+                                0i32
+                          in
+                            case
+                              $m1
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n2 =
+                                    app
+                                      String.intDigits
+                                      depth
+                                in
+                                  prim str_append
+                                    "-"
+                                    $n2
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
+                                    depth
+
+                      in
+                        prim str_append
+                          "release "
+                          $n3
+                  \$0 ->
+                    body
           in
             let
               failsInside =
@@ -161,34 +152,43 @@ run =
                             "use 3"
             in
               let
-                section =
-                  \name, task ->
+                succeedsInside =
+                  app
+                    caught
                     app
-                      Task.andThen
-                      \$0 ->
-                        task
+                      nest
+                      1i32
                       app
-                        write
-                        prim str_append
-                          "-- "
-                          name
+                        nest
+                        2i32
+                        app
+                          nest
+                          3i32
+                          app
+                            say
+                            "use 3"
               in
                 let
-                  succeedsInside =
+                  caughtInTheMiddle =
                     app
                       caught
                       app
                         nest
                         1i32
                         app
-                          nest
-                          2i32
-                          app
-                            nest
-                            3i32
+                          Task.onError
+                          \error ->
                             app
                               say
-                              "use 3"
+                              prim str_append
+                                "handled: "
+                                error
+                          app
+                            nest
+                            2i32
+                            app
+                              Task.fail
+                              "from inside 2"
                 in
                   app
                     Task.andThen

@@ -15,7 +15,7 @@ with five questions for Gilbert, explained in `m4-own-questions.md`;
 §OW15 his answers (D933–D937), which close §OW8's open rules; §OW16 the checker's design,
 and §OW17 his answers (D938–D940); §OW18 a `let`'s order, found
 starting D934, with one question, explained in `m4-own-let-order.md`, and
-§OW19 his answer (D941).
+§OW19 his answer (D941); §OW20 D934 and D941 built.
 The user's guide, written ahead of the checker, is `user/affine.md`. Sections are added as each is measured, and stay as
 written when work lands below them.
 
@@ -1656,3 +1656,57 @@ Gilbert took the leaning, `m4-own-let-order.md`'s A.
 
 **Next**: D934 and D941, built together, one change to lowering and one
 gate run.
+
+## OW20 · D934 and D941 built (2026-10-25)
+
+Both in lowering (`Core/Lower/Expression.hs`), with `core.md` C14 amended to
+say them.
+
+- **D941.** A `let` run's items are keyed by where they are written, then
+  the least name, in place of the least name, then where; `Core.Order`
+  takes the key as it is. A destructuring is ordered by where its pattern is
+  written, and a nameless `_ =` is no longer a case of its own. A module's
+  definitions and a linked program's bindings are as they were.
+- **D934.** Where a record's fields that compute, those that are not a
+  literal or a global, are written out of name order, each is bound first
+  by a `let` of its own, in the order written, and the record is built from
+  the binders; otherwise nothing changes. A binder is `$f` and the field,
+  with `$` and the depth after it in a record that sits in another's field
+  (`$fyak$1`), so no binder shadows another. The first build named them by
+  row and column, and the `fmt` gate refused it: formatting a file moved
+  its Core. An update's record is always a name, and is taken after its
+  fields, as before, so `{ s | extent = Builder.pushLast 1 s.extent }` reads
+  before it moves.
+- **`FloatIn` takes a chain of `let`s as one run** (`m3-floatin.md`
+  §FI13). D934's shape is N bindings read only by the record under them, and
+  the pass asked of each whether the rest of the chain read it: `scaling`
+  flagged `source/records`' `update` probe, fields `f0`…`f249` being out of
+  name order, at 9.8 and 13.4 for each fourfold step of its passes' bytes
+  and 10.4 and 13.7 natively (bound 6). After the change, 5.3 and 7.6, and
+  5.0 and 7.2: not flagged, and above linear still, which is the register's
+  now (`open-items.md`).
+
+**Measured.** A new corpus case, `accept/evaluation-order-as-written`,
+logs from a `let`, a dependency written before what it uses, a nested
+`let`, a destructuring, a record literal, an update and a record in a field,
+each written `zebra` before `apple`; every Geng target prints them as
+written, and stock Gren, which runs records by name and a destructuring
+after the binding beside it, is recorded in its `divergence.txt`.
+`core-golden`: 33 of 78 dependency modules' Core moves, and 45 files of the
+accept cases', 120 bindings of D934 among them in 25; the `let-order` and
+`record-field-order` probes say the new rules, the second with a computed
+literal, an update, a nested record and one already in order. Core over the
+wire grows from 2,994,299 bytes to 3,035,696 over 301 modules, the new
+case's among them. `refine`'s `core` case reports the same goals, six of them
+a line earlier, in written order. All fifteen gates pass (fmt-fuzz not run: no
+syntax changed).
+
+**The census, with the new lowering** (`census.patch` over it, with
+`GENG_OWN_BORROW=1` and `GENG_OWN_OPEN=1`): `m4-own-let-order.md`'s
+`letRefused`, `nestedLet` and `recordRefused` are accepted, as A said, and
+two functions written push first and read second are refused whatever their
+names, `{ items = Builder.pushLast 1 b, size = Builder.length b }` and a
+`let` of `pushed` then `n`. The second was accepted under name order. The
+census's own known answers hold, plain, `--borrow` and `--open`.
+
+**Next**: the checker's second piece, §OW16.6's marks.

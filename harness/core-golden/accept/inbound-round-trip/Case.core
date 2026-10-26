@@ -277,116 +277,116 @@ results =
           7i32
   in
     let
-      maybeInt =
+      text =
         app
-          witapp
-            Case.maybeOf
+          access .inbound
             record
               .inbound =
                 Inbound.check
+          "Case.text"
           app
             Case.out
-            Maybe.Just#0
-              5i32
+            "héllo"
     in
       let
-        maybePoint =
+        point =
           app
-            witapp
-              Case.maybeOf
+            access .inbound
               record
                 .inbound =
                   Inbound.check
+            "Case.point"
             app
               Case.out
-              Maybe.Nothing#1
+              record
+                .x =
+                  1i32
+                .y =
+                  2i32
       in
         let
-          maybes =
+          shapes =
             app
-              witapp
-                Case.pairOfMaybes
+              access .inbound
                 record
                   .inbound =
                     Inbound.check
+              "Case.shapes"
               app
                 Case.out
-                record
-                  .first =
-                    Maybe.Just#0
-                      1i32
-                  .rest =
-                    array
-                      Maybe.Nothing#1
-                      Maybe.Just#0
-                        3i32
+                array
+                  Case.Circle#0
+                    1.5f64
+                  Case.Square#1
+                    record
+                      .label =
+                        "s"
+                      .side =
+                        2.0f64
+                  Case.Dot#2
         in
           let
-            pair =
+            maybeInt =
               app
                 witapp
-                  Case.pairOf
+                  Case.maybeOf
                   record
                     .inbound =
                       Inbound.check
                 app
                   Case.out
-                  record
-                    .first =
-                      "a"
-                    .rest =
-                      array
-                        "b"
-                        "c"
+                  Maybe.Just#0
+                    5i32
           in
             let
-              point =
+              maybePoint =
                 app
-                  access .inbound
+                  witapp
+                    Case.maybeOf
                     record
                       .inbound =
                         Inbound.check
-                  "Case.point"
                   app
                     Case.out
-                    record
-                      .x =
-                        1i32
-                      .y =
-                        2i32
+                    Maybe.Nothing#1
             in
               let
-                shapes =
+                pair =
                   app
-                    access .inbound
+                    witapp
+                      Case.pairOf
                       record
                         .inbound =
                           Inbound.check
-                    "Case.shapes"
                     app
                       Case.out
-                      array
-                        Case.Circle#0
-                          1.5f64
-                        Case.Square#1
-                          record
-                            .label =
-                              "s"
-                            .side =
-                              2.0f64
-                        Case.Dot#2
+                      record
+                        .first =
+                          "a"
+                        .rest =
+                          array
+                            "b"
+                            "c"
               in
                 let
-                  text =
+                  maybes =
                     app
-                      access .inbound
+                      witapp
+                        Case.pairOfMaybes
                         record
                           .inbound =
                             Inbound.check
-                      "Case.text"
                       app
                         Case.out
-                        "héllo"
+                        record
+                          .first =
+                            Maybe.Just#0
+                              1i32
+                          .rest =
+                            array
+                              Maybe.Nothing#1
+                              Maybe.Just#0
+                                3i32
                 in
                   array
                     record

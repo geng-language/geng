@@ -9315,6 +9315,19 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       called. Answered the same day (§OW19): D941 a `let` run's ready
       bindings in written order; modules and the program keep the least
       name. Next: D934 and D941 together.*
+      *Both built the same day (§OW20): a `let` run tie-broken by where a
+      binding is written, and a record's computing fields bound in written
+      order where they are out of name order; `FloatIn` takes a `let`
+      chain as one run, which D934's shape made quadratic. The census
+      accepts `m4-own-let-order.md`'s examples and refuses a push written
+      before a read whatever the names. Next: the checker's marks.*
+- [ ] **`FloatIn` is still above linear on a wide record update**
+      (`m4-own.md` §OW20, `m3-floatin.md` §FI13): `source/records`'
+      `update` probe's passes grow 5.3 and 7.6 for each fourfold step, where
+      linear is 4, natively 5.0 and 7.2; the gate's bound is 6 on both steps.
+      What is left is `sink` asking each of the record's N operands whether
+      it reads a binding, for each of N bindings. A record of 250 fields is
+      the probe's smallest size; look again if a program's record shows it.
 - [ ] **A `tr_slice` primitive, if a program copies builders in a loop**
       (`m4-own.md` §OW13): `Builder.slice` and `copy` are a loop of `get`
       and `push`, 2.3 ns an element natively and 4.1–5.5 on node, where a

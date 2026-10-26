@@ -132,8 +132,8 @@ encodeEdit =
               Bytes.toArray
               $n1
 
-foldlHelp$q52 : (Edges.Every, Array.Array Basics.Int, Basics.Int, Basics.Int -> Edges.Every)
-foldlHelp$q52 =
+foldlHelp$q56 : (Edges.Every, Array.Array Basics.Int, Basics.Int, Basics.Int -> Edges.Every)
+foldlHelp$q56 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -149,9 +149,9 @@ foldlHelp$q52 =
             of
               Basics.True#0 ->
                 let
-                  $q57 =
+                  $q61 =
                     acc
-                  $q59 =
+                  $q63 =
                     let
                       $m0 =
                         Edges.defaultEvery
@@ -165,17 +165,17 @@ foldlHelp$q52 =
                               $n0
                               .next =
                                 Maybe.Just#0
-                                  $q57
+                                  $q61
 
-                  $q60 =
+                  $q64 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q59
+                    $q63
                     array
-                    $q60
+                    $q64
                     len
               Basics.False#1 ->
                 acc
@@ -214,12 +214,10 @@ fromInts =
       $n3 =
         prim tr_to_array
           $n2
-      $n4 =
+      $n6 =
         Bytes.Encode.Seq#8
-          record
-            .items =
-              $n3
-            .width =
+          let
+            $n4 =
               app
                 Bytes.Encode.foldlHelp$q28
                 0i32
@@ -227,32 +225,42 @@ fromInts =
                 0i32
                 prim arr_length
                   $n3
+          in
+            let
+              $n5 =
+                $n3
+            in
+              record
+                .items =
+                  $n5
+                .width =
+                  $n4
     in
       let
-        $n8 =
+        $n10 =
           app
             Bytes.Encode.write
-            $n4
+            $n6
             let
-              $n7 =
+              $n9 =
                 case
-                  $n4
+                  $n6
                 of
                   (Bytes.Encode.Seq#8 _) ->
                     case
-                      $n4
+                      $n6
                     of
-                      (Bytes.Encode.Seq#8 { width = $n5 }) ->
-                        $n5
+                      (Bytes.Encode.Seq#8 { width = $n7 }) ->
+                        $n7
 
 
             in
               prim bt_new
-                $n7
+                $n9
             0i32
       in
         prim bt_to_bytes
-          $n8
+          $n10
 
 again : (Protobuf.Decode.Decoder a, Protobuf.Encode.Encoder a, Array.Array Basics.Int -> String.String)
 again =
@@ -547,19 +555,19 @@ nested : (Basics.Int -> Edges.Every)
 nested =
   \depth ->
     let
-      $q50 =
+      $q54 =
         app
           Array.range
           1i32
           depth
     in
       app
-        Case.foldlHelp$q52
+        Case.foldlHelp$q56
         Edges.defaultEvery
-        $q50
+        $q54
         0i32
         prim arr_length
-          $q50
+          $q54
 
 read : (Protobuf.Decode.Decoder a, Array.Array Basics.Int -> Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } a)
 read =
@@ -2521,7 +2529,7 @@ results =
         "map<sint32, string> in key order"
       .value =
         let
-          $n163 =
+          $n169 =
             app
               Protobuf.Encode.encode
               Edges.encodeEvery
@@ -2532,13 +2540,13 @@ results =
                 case
                   $m10
                 of
-                  (Edges.Every#0 $n162) ->
+                  (Edges.Every#0 $n168) ->
                     Edges.Every#0
                       update
-                        $n162
+                        $n168
                         .bySint =
                           let
-                            $n164 =
+                            $n170 =
                               Dict.RBNode_gren_builtin#0
                                 record
                                   .color =
@@ -2558,15 +2566,15 @@ results =
                                   Dict.setHelp$s62f97623
                                   -1i32
                                   "a"
-                                  $n164
+                                  $n170
                             in
                               join
                                 $j3 =
                                   case
                                     $m2
                                   of
-                                    $n169 ->
-                                      $n169
+                                    $n179 ->
+                                      $n179
 
                               in
                                 case
@@ -2584,19 +2592,35 @@ results =
                                             case
                                               $m2
                                             of
-                                              (Dict.RBNode_gren_builtin#0 { key = $n165, left = $n166, right = $n167, value = $n168 }) ->
+                                              (Dict.RBNode_gren_builtin#0 { key = $n171, left = $n172, right = $n173, value = $n174 }) ->
                                                 Dict.RBNode_gren_builtin#0
-                                                  record
-                                                    .color =
-                                                      Dict.Black#1
-                                                    .key =
-                                                      $n165
-                                                    .left =
-                                                      $n166
-                                                    .right =
-                                                      $n167
-                                                    .value =
-                                                      $n168
+                                                  let
+                                                    $n175 =
+                                                      $n171
+                                                  in
+                                                    let
+                                                      $n176 =
+                                                        $n174
+                                                    in
+                                                      let
+                                                        $n177 =
+                                                          $n172
+                                                      in
+                                                        let
+                                                          $n178 =
+                                                            $n173
+                                                        in
+                                                          record
+                                                            .color =
+                                                              Dict.Black#1
+                                                            .key =
+                                                              $n175
+                                                            .left =
+                                                              $n177
+                                                            .right =
+                                                              $n178
+                                                            .value =
+                                                              $n176
 
                                           _ ->
                                             jump $j3
@@ -2615,13 +2639,13 @@ results =
                 Inspect.$i$Inspect$Array$inspect$s481937b7
                 app
                   Bytes.toArray
-                  $n163
+                  $n169
     record
       .name =
         "map<uint64, bool> in unsigned order"
       .value =
         let
-          $n176 =
+          $n192 =
             app
               Protobuf.Encode.encode
               Edges.encodeEvery
@@ -2632,13 +2656,13 @@ results =
                 case
                   $m19
                 of
-                  (Edges.Every#0 $n175) ->
+                  (Edges.Every#0 $n191) ->
                     Edges.Every#0
                       update
-                        $n175
+                        $n191
                         .byUint64 =
                           let
-                            $n177 =
+                            $n193 =
                               Dict.RBNode_gren_builtin#0
                                 record
                                   .color =
@@ -2658,15 +2682,15 @@ results =
                                   Dict.setHelp$scaf16c49
                                   1u64
                                   Basics.True#0
-                                  $n177
+                                  $n193
                             in
                               join
                                 $j12 =
                                   case
                                     $m11
                                   of
-                                    $n182 ->
-                                      $n182
+                                    $n202 ->
+                                      $n202
 
                               in
                                 case
@@ -2684,19 +2708,35 @@ results =
                                             case
                                               $m11
                                             of
-                                              (Dict.RBNode_gren_builtin#0 { key = $n178, left = $n179, right = $n180, value = $n181 }) ->
+                                              (Dict.RBNode_gren_builtin#0 { key = $n194, left = $n195, right = $n196, value = $n197 }) ->
                                                 Dict.RBNode_gren_builtin#0
-                                                  record
-                                                    .color =
-                                                      Dict.Black#1
-                                                    .key =
-                                                      $n178
-                                                    .left =
-                                                      $n179
-                                                    .right =
-                                                      $n180
-                                                    .value =
-                                                      $n181
+                                                  let
+                                                    $n198 =
+                                                      $n194
+                                                  in
+                                                    let
+                                                      $n199 =
+                                                        $n197
+                                                    in
+                                                      let
+                                                        $n200 =
+                                                          $n195
+                                                      in
+                                                        let
+                                                          $n201 =
+                                                            $n196
+                                                        in
+                                                          record
+                                                            .color =
+                                                              Dict.Black#1
+                                                            .key =
+                                                              $n198
+                                                            .left =
+                                                              $n200
+                                                            .right =
+                                                              $n201
+                                                            .value =
+                                                              $n199
 
                                           _ ->
                                             jump $j12
@@ -2715,13 +2755,13 @@ results =
                 Inspect.$i$Inspect$Array$inspect$s481937b7
                 app
                   Bytes.toArray
-                  $n176
+                  $n192
     record
       .name =
         "map<bool, Every> holding a default message"
       .value =
         let
-          $n185 =
+          $n207 =
             app
               Protobuf.Encode.encode
               Edges.encodeEvery
@@ -2732,27 +2772,31 @@ results =
                 case
                   $m20
                 of
-                  (Edges.Every#0 $n184) ->
+                  (Edges.Every#0 $n206) ->
                     Edges.Every#0
                       update
-                        $n184
+                        $n206
                         .byBool =
                           let
-                            $n186 =
+                            $n208 =
                               Edges.defaultEvery
                           in
                             Dict.RBNode_gren_builtin#0
-                              record
-                                .color =
-                                  Dict.Black#1
-                                .key =
-                                  Basics.False#1
-                                .left =
-                                  Dict.RBEmpty_gren_builtin#1
-                                .right =
-                                  Dict.RBEmpty_gren_builtin#1
-                                .value =
-                                  $n186
+                              let
+                                $n209 =
+                                  $n208
+                              in
+                                record
+                                  .color =
+                                    Dict.Black#1
+                                  .key =
+                                    Basics.False#1
+                                  .left =
+                                    Dict.RBEmpty_gren_builtin#1
+                                  .right =
+                                    Dict.RBEmpty_gren_builtin#1
+                                  .value =
+                                    $n209
 
         in
           app
@@ -2763,13 +2807,13 @@ results =
                 Inspect.$i$Inspect$Array$inspect$s481937b7
                 app
                   Bytes.toArray
-                  $n185
+                  $n207
     record
       .name =
         "read the default message back"
       .value =
         let
-          $n191 =
+          $n217 =
             array
               66i32
               4i32
@@ -2781,24 +2825,24 @@ results =
           app
             Inspect.$i$Inspect$Result$inspect$s9e5e91b2
             let
-              $n192 =
+              $n218 =
                 app
                   Protobuf.Decode.decode
                   Edges.decodeEvery
                   app
                     Case.fromInts
-                    $n191
+                    $n217
             in
               case
-                $n192
+                $n218
               of
                 (Result.Ok#0 _) ->
                   case
-                    $n192
+                    $n218
                   of
-                    (Result.Ok#0 $n193) ->
+                    (Result.Ok#0 $n219) ->
                       let
-                        $n190 =
+                        $n216 =
                           let
                             $m21 =
                               Edges.defaultEvery
@@ -2806,42 +2850,46 @@ results =
                             case
                               $m21
                             of
-                              (Edges.Every#0 $n188) ->
+                              (Edges.Every#0 $n213) ->
                                 Edges.Every#0
                                   update
-                                    $n188
+                                    $n213
                                     .byBool =
                                       let
-                                        $n189 =
+                                        $n214 =
                                           Edges.defaultEvery
                                       in
                                         Dict.RBNode_gren_builtin#0
-                                          record
-                                            .color =
-                                              Dict.Black#1
-                                            .key =
-                                              Basics.False#1
-                                            .left =
-                                              Dict.RBEmpty_gren_builtin#1
-                                            .right =
-                                              Dict.RBEmpty_gren_builtin#1
-                                            .value =
-                                              $n189
+                                          let
+                                            $n215 =
+                                              $n214
+                                          in
+                                            record
+                                              .color =
+                                                Dict.Black#1
+                                              .key =
+                                                Basics.False#1
+                                              .left =
+                                                Dict.RBEmpty_gren_builtin#1
+                                              .right =
+                                                Dict.RBEmpty_gren_builtin#1
+                                              .value =
+                                                $n215
 
                       in
                         Result.Ok#0
                           app
                             Edges.$i$Eq$Every$eq
-                            $n193
-                            $n190
+                            $n219
+                            $n216
 
                 (Result.Err#1 _) ->
                   case
-                    $n192
+                    $n218
                   of
-                    (Result.Err#1 $n194) ->
+                    (Result.Err#1 $n220) ->
                       Result.Err#1
-                        $n194
+                        $n220
 
 
     record
@@ -2849,7 +2897,7 @@ results =
         "map<string, int32> in codepoint order, which UTF-16 order is not"
       .value =
         let
-          $n202 =
+          $n234 =
             app
               Protobuf.Encode.encode
               Edges.encodeEvery
@@ -2860,13 +2908,13 @@ results =
                 case
                   $m30
                 of
-                  (Edges.Every#0 $n201) ->
+                  (Edges.Every#0 $n233) ->
                     Edges.Every#0
                       update
-                        $n201
+                        $n233
                         .byString =
                           let
-                            $n203 =
+                            $n235 =
                               Dict.RBNode_gren_builtin#0
                                 record
                                   .color =
@@ -2886,15 +2934,15 @@ results =
                                   Dict.setHelp$s373c4baf
                                   "｡"
                                   1i32
-                                  $n203
+                                  $n235
                             in
                               join
                                 $j23 =
                                   case
                                     $m22
                                   of
-                                    $n208 ->
-                                      $n208
+                                    $n244 ->
+                                      $n244
 
                               in
                                 case
@@ -2912,19 +2960,35 @@ results =
                                             case
                                               $m22
                                             of
-                                              (Dict.RBNode_gren_builtin#0 { key = $n204, left = $n205, right = $n206, value = $n207 }) ->
+                                              (Dict.RBNode_gren_builtin#0 { key = $n236, left = $n237, right = $n238, value = $n239 }) ->
                                                 Dict.RBNode_gren_builtin#0
-                                                  record
-                                                    .color =
-                                                      Dict.Black#1
-                                                    .key =
-                                                      $n204
-                                                    .left =
-                                                      $n205
-                                                    .right =
-                                                      $n206
-                                                    .value =
-                                                      $n207
+                                                  let
+                                                    $n240 =
+                                                      $n236
+                                                  in
+                                                    let
+                                                      $n241 =
+                                                        $n239
+                                                    in
+                                                      let
+                                                        $n242 =
+                                                          $n237
+                                                      in
+                                                        let
+                                                          $n243 =
+                                                            $n238
+                                                        in
+                                                          record
+                                                            .color =
+                                                              Dict.Black#1
+                                                            .key =
+                                                              $n240
+                                                            .left =
+                                                              $n242
+                                                            .right =
+                                                              $n243
+                                                            .value =
+                                                              $n241
 
                                           _ ->
                                             jump $j23
@@ -2943,13 +3007,13 @@ results =
                 Inspect.$i$Inspect$Array$inspect$s481937b7
                 app
                   Bytes.toArray
-                  $n202
+                  $n234
     record
       .name =
         "canonical, that order"
       .value =
         let
-          $n209 =
+          $n245 =
             array
               106i32
               7i32
@@ -2978,13 +3042,13 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n209
+                $n245
     record
       .name =
         "canonical, UTF-16 order"
       .value =
         let
-          $n210 =
+          $n246 =
             array
               106i32
               8i32
@@ -3013,7 +3077,7 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n210
+                $n246
     record
       .name =
         "a map entry holding an unknown field"
@@ -3021,7 +3085,7 @@ results =
         app
           Inspect.$i$Inspect$Result$inspect$s0eabcb0a
           let
-            $n211 =
+            $n247 =
               array
                 106i32
                 5i32
@@ -3032,38 +3096,38 @@ results =
                 1i32
           in
             let
-              $n212 =
+              $n248 =
                 app
                   Protobuf.Decode.decode
                   Edges.decodeEvery
                   app
                     Case.fromInts
-                    $n211
+                    $n247
             in
               case
-                $n212
+                $n248
               of
                 (Result.Ok#0 _) ->
                   case
-                    $n212
+                    $n248
                   of
-                    (Result.Ok#0 $n213) ->
+                    (Result.Ok#0 $n249) ->
                       Result.Ok#0
                         case
-                          $n213
+                          $n249
                         of
-                          (Edges.Every#0 $n215) ->
+                          (Edges.Every#0 $n251) ->
                             access .byString
-                              $n215
+                              $n251
 
 
                 (Result.Err#1 _) ->
                   case
-                    $n212
+                    $n248
                   of
-                    (Result.Err#1 $n214) ->
+                    (Result.Err#1 $n250) ->
                       Result.Err#1
-                        $n214
+                        $n250
 
 
     record
@@ -3071,7 +3135,7 @@ results =
         "canonical, a map entry holding an unknown field"
       .value =
         let
-          $n216 =
+          $n252 =
             array
               106i32
               5i32
@@ -3088,13 +3152,13 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n216
+                $n252
     record
       .name =
         "canonical, an int32 map value in five bytes of ones"
       .value =
         let
-          $n217 =
+          $n253 =
             array
               106i32
               9i32
@@ -3115,7 +3179,7 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n217
+                $n253
     record
       .name =
         "a map entry with its key twice"
@@ -3123,7 +3187,7 @@ results =
         app
           Inspect.$i$Inspect$Result$inspect$s0eabcb0a
           let
-            $n218 =
+            $n254 =
               array
                 106i32
                 8i32
@@ -3137,38 +3201,38 @@ results =
                 1i32
           in
             let
-              $n219 =
+              $n255 =
                 app
                   Protobuf.Decode.decode
                   Edges.decodeEvery
                   app
                     Case.fromInts
-                    $n218
+                    $n254
             in
               case
-                $n219
+                $n255
               of
                 (Result.Ok#0 _) ->
                   case
-                    $n219
+                    $n255
                   of
-                    (Result.Ok#0 $n220) ->
+                    (Result.Ok#0 $n256) ->
                       Result.Ok#0
                         case
-                          $n220
+                          $n256
                         of
-                          (Edges.Every#0 $n222) ->
+                          (Edges.Every#0 $n258) ->
                             access .byString
-                              $n222
+                              $n258
 
 
                 (Result.Err#1 _) ->
                   case
-                    $n219
+                    $n255
                   of
-                    (Result.Err#1 $n221) ->
+                    (Result.Err#1 $n257) ->
                       Result.Err#1
-                        $n221
+                        $n257
 
 
     record
@@ -3176,7 +3240,7 @@ results =
         "one key in two entries: the last message wins whole"
       .value =
         let
-          $n229 =
+          $n268 =
             array
               66i32
               6i32
@@ -3199,24 +3263,24 @@ results =
           app
             Inspect.$i$Inspect$Result$inspect$s9e5e91b2
             let
-              $n230 =
+              $n269 =
                 app
                   Protobuf.Decode.decode
                   Edges.decodeEvery
                   app
                     Case.fromInts
-                    $n229
+                    $n268
             in
               case
-                $n230
+                $n269
               of
                 (Result.Ok#0 _) ->
                   case
-                    $n230
+                    $n269
                   of
-                    (Result.Ok#0 $n231) ->
+                    (Result.Ok#0 $n270) ->
                       let
-                        $n228 =
+                        $n267 =
                           let
                             $m32 =
                               Edges.defaultEvery
@@ -3224,13 +3288,13 @@ results =
                             case
                               $m32
                             of
-                              (Edges.Every#0 $n225) ->
+                              (Edges.Every#0 $n263) ->
                                 Edges.Every#0
                                   update
-                                    $n225
+                                    $n263
                                     .byBool =
                                       let
-                                        $n227 =
+                                        $n265 =
                                           let
                                             $m31 =
                                               Edges.defaultEvery
@@ -3238,42 +3302,46 @@ results =
                                             case
                                               $m31
                                             of
-                                              (Edges.Every#0 $n226) ->
+                                              (Edges.Every#0 $n264) ->
                                                 Edges.Every#0
                                                   update
-                                                    $n226
+                                                    $n264
                                                     .names =
                                                       array
                                                         "x"
 
                                       in
                                         Dict.RBNode_gren_builtin#0
-                                          record
-                                            .color =
-                                              Dict.Black#1
-                                            .key =
-                                              Basics.True#0
-                                            .left =
-                                              Dict.RBEmpty_gren_builtin#1
-                                            .right =
-                                              Dict.RBEmpty_gren_builtin#1
-                                            .value =
-                                              $n227
+                                          let
+                                            $n266 =
+                                              $n265
+                                          in
+                                            record
+                                              .color =
+                                                Dict.Black#1
+                                              .key =
+                                                Basics.True#0
+                                              .left =
+                                                Dict.RBEmpty_gren_builtin#1
+                                              .right =
+                                                Dict.RBEmpty_gren_builtin#1
+                                              .value =
+                                                $n266
 
                       in
                         Result.Ok#0
                           app
                             Edges.$i$Eq$Every$eq
-                            $n231
-                            $n228
+                            $n270
+                            $n267
 
                 (Result.Err#1 _) ->
                   case
-                    $n230
+                    $n269
                   of
-                    (Result.Err#1 $n232) ->
+                    (Result.Err#1 $n271) ->
                       Result.Err#1
-                        $n232
+                        $n271
 
 
     record
@@ -3281,7 +3349,7 @@ results =
         "one entry with its message value twice: merged"
       .value =
         let
-          $n239 =
+          $n285 =
             array
               66i32
               11i32
@@ -3300,24 +3368,24 @@ results =
           app
             Inspect.$i$Inspect$Result$inspect$s9e5e91b2
             let
-              $n240 =
+              $n286 =
                 app
                   Protobuf.Decode.decode
                   Edges.decodeEvery
                   app
                     Case.fromInts
-                    $n239
+                    $n285
             in
               case
-                $n240
+                $n286
               of
                 (Result.Ok#0 _) ->
                   case
-                    $n240
+                    $n286
                   of
-                    (Result.Ok#0 $n241) ->
+                    (Result.Ok#0 $n287) ->
                       let
-                        $n238 =
+                        $n284 =
                           let
                             $m34 =
                               Edges.defaultEvery
@@ -3325,13 +3393,13 @@ results =
                             case
                               $m34
                             of
-                              (Edges.Every#0 $n235) ->
+                              (Edges.Every#0 $n278) ->
                                 Edges.Every#0
                                   update
-                                    $n235
+                                    $n278
                                     .byBool =
                                       let
-                                        $n237 =
+                                        $n282 =
                                           let
                                             $m33 =
                                               Edges.defaultEvery
@@ -3339,46 +3407,58 @@ results =
                                             case
                                               $m33
                                             of
-                                              (Edges.Every#0 $n236) ->
+                                              (Edges.Every#0 $n279) ->
                                                 Edges.Every#0
-                                                  update
-                                                    $n236
-                                                    .choice =
-                                                      Maybe.Just#0
-                                                        Edges.Every_Number#1
-                                                          1i32
-                                                    .names =
+                                                  let
+                                                    $n280 =
                                                       array
                                                         "x"
+                                                  in
+                                                    let
+                                                      $n281 =
+                                                        Maybe.Just#0
+                                                          Edges.Every_Number#1
+                                                            1i32
+                                                    in
+                                                      update
+                                                        $n279
+                                                        .choice =
+                                                          $n281
+                                                        .names =
+                                                          $n280
 
                                       in
                                         Dict.RBNode_gren_builtin#0
-                                          record
-                                            .color =
-                                              Dict.Black#1
-                                            .key =
-                                              Basics.True#0
-                                            .left =
-                                              Dict.RBEmpty_gren_builtin#1
-                                            .right =
-                                              Dict.RBEmpty_gren_builtin#1
-                                            .value =
-                                              $n237
+                                          let
+                                            $n283 =
+                                              $n282
+                                          in
+                                            record
+                                              .color =
+                                                Dict.Black#1
+                                              .key =
+                                                Basics.True#0
+                                              .left =
+                                                Dict.RBEmpty_gren_builtin#1
+                                              .right =
+                                                Dict.RBEmpty_gren_builtin#1
+                                              .value =
+                                                $n283
 
                       in
                         Result.Ok#0
                           app
                             Edges.$i$Eq$Every$eq
-                            $n241
-                            $n238
+                            $n287
+                            $n284
 
                 (Result.Err#1 _) ->
                   case
-                    $n240
+                    $n286
                   of
-                    (Result.Err#1 $n242) ->
+                    (Result.Err#1 $n288) ->
                       Result.Err#1
-                        $n242
+                        $n288
 
 
     record
@@ -3388,7 +3468,7 @@ results =
         app
           Case.accepted
           let
-            $n243 =
+            $n289 =
               array
                 90i32
                 2i32
@@ -3405,7 +3485,7 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n243
+                $n289
     record
       .name =
         "the same, with the outer length right"
@@ -3413,7 +3493,7 @@ results =
         app
           Case.accepted
           let
-            $n244 =
+            $n290 =
               array
                 90i32
                 7i32
@@ -3430,7 +3510,7 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n244
+                $n290
     record
       .name =
         "a submessage of length 2^31 - 1"
@@ -3438,7 +3518,7 @@ results =
         app
           Case.accepted
           let
-            $n245 =
+            $n291 =
               array
                 90i32
                 255i32
@@ -3454,7 +3534,7 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n245
+                $n291
     record
       .name =
         "a string of length 2^31 - 1"
@@ -3462,7 +3542,7 @@ results =
         app
           Case.accepted
           let
-            $n246 =
+            $n292 =
               array
                 74i32
                 255i32
@@ -3477,7 +3557,7 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n246
+                $n292
     record
       .name =
         "an unknown field of length 2^31 - 1"
@@ -3485,7 +3565,7 @@ results =
         app
           Case.accepted
           let
-            $n247 =
+            $n293 =
               array
                 170i32
                 6i32
@@ -3501,7 +3581,7 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n247
+                $n293
     record
       .name =
         "a group running past the submessage holding it"
@@ -3509,7 +3589,7 @@ results =
         app
           Case.accepted
           let
-            $n248 =
+            $n294 =
               array
                 90i32
                 2i32
@@ -3523,7 +3603,7 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n248
+                $n294
     record
       .name =
         "a group inside a group"
@@ -3531,7 +3611,7 @@ results =
         app
           Inspect.$i$Inspect$Result$inspect$s8c0261fc
           let
-            $n250 =
+            $n296 =
               array
                 195i32
                 12i32
@@ -3545,38 +3625,38 @@ results =
                 12i32
           in
             let
-              $n251 =
+              $n297 =
                 app
                   Protobuf.Decode.decode
                   Edges.decodeEvery
                   app
                     Case.fromInts
-                    $n250
+                    $n296
             in
               case
-                $n251
+                $n297
               of
                 (Result.Ok#0 _) ->
                   case
-                    $n251
+                    $n297
                   of
-                    (Result.Ok#0 $n252) ->
+                    (Result.Ok#0 $n298) ->
                       let
-                        $n249 =
+                        $n295 =
                           Case.unknowns
                       in
                         Result.Ok#0
                           app
-                            $n249
-                            $n252
+                            $n295
+                            $n298
 
                 (Result.Err#1 _) ->
                   case
-                    $n251
+                    $n297
                   of
-                    (Result.Err#1 $n253) ->
+                    (Result.Err#1 $n299) ->
                       Result.Err#1
-                        $n253
+                        $n299
 
 
     record
@@ -3584,7 +3664,7 @@ results =
         "a group inside a group, written back"
       .value =
         let
-          $n254 =
+          $n300 =
             array
               195i32
               12i32
@@ -3600,40 +3680,40 @@ results =
           app
             Inspect.$i$Inspect$Result$inspect$s934fcf09
             let
-              $n256 =
+              $n302 =
                 app
                   Protobuf.Decode.decode
                   Edges.decodeEvery
                   app
                     Case.fromInts
-                    $n254
+                    $n300
             in
               case
-                $n256
+                $n302
               of
                 (Result.Ok#0 _) ->
                   case
-                    $n256
+                    $n302
                   of
-                    (Result.Ok#0 $n257) ->
+                    (Result.Ok#0 $n303) ->
                       let
-                        $n255 =
+                        $n301 =
                           app
                             Protobuf.Encode.encode
                             Edges.encodeEvery
                       in
                         Result.Ok#0
                           app
-                            $n255
-                            $n257
+                            $n301
+                            $n303
 
                 (Result.Err#1 _) ->
                   case
-                    $n256
+                    $n302
                   of
-                    (Result.Err#1 $n258) ->
+                    (Result.Err#1 $n304) ->
                       Result.Err#1
-                        $n258
+                        $n304
 
 
     record
@@ -3643,7 +3723,7 @@ results =
         app
           Case.accepted
           let
-            $n259 =
+            $n305 =
               array
                 195i32
                 12i32
@@ -3655,7 +3735,7 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n259
+                $n305
     record
       .name =
         "an inner group closed with the outer's number"
@@ -3663,7 +3743,7 @@ results =
         app
           Case.accepted
           let
-            $n260 =
+            $n306 =
               array
                 195i32
                 12i32
@@ -3679,7 +3759,7 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n260
+                $n306
     record
       .name =
         "unknown fixed64, empty bytes and a ten-byte varint"
@@ -3687,7 +3767,7 @@ results =
         app
           Inspect.$i$Inspect$Result$inspect$s8c0261fc
           let
-            $n262 =
+            $n308 =
               array
                 161i32
                 6i32
@@ -3716,38 +3796,38 @@ results =
                 1i32
           in
             let
-              $n263 =
+              $n309 =
                 app
                   Protobuf.Decode.decode
                   Edges.decodeEvery
                   app
                     Case.fromInts
-                    $n262
+                    $n308
             in
               case
-                $n263
+                $n309
               of
                 (Result.Ok#0 _) ->
                   case
-                    $n263
+                    $n309
                   of
-                    (Result.Ok#0 $n264) ->
+                    (Result.Ok#0 $n310) ->
                       let
-                        $n261 =
+                        $n307 =
                           Case.unknowns
                       in
                         Result.Ok#0
                           app
-                            $n261
-                            $n264
+                            $n307
+                            $n310
 
                 (Result.Err#1 _) ->
                   case
-                    $n263
+                    $n309
                   of
-                    (Result.Err#1 $n265) ->
+                    (Result.Err#1 $n311) ->
                       Result.Err#1
-                        $n265
+                        $n311
 
 
     record
@@ -3755,7 +3835,7 @@ results =
         "the same, written back"
       .value =
         let
-          $n266 =
+          $n312 =
             array
               161i32
               6i32
@@ -3786,40 +3866,40 @@ results =
           app
             Inspect.$i$Inspect$Result$inspect$s934fcf09
             let
-              $n268 =
+              $n314 =
                 app
                   Protobuf.Decode.decode
                   Edges.decodeEvery
                   app
                     Case.fromInts
-                    $n266
+                    $n312
             in
               case
-                $n268
+                $n314
               of
                 (Result.Ok#0 _) ->
                   case
-                    $n268
+                    $n314
                   of
-                    (Result.Ok#0 $n269) ->
+                    (Result.Ok#0 $n315) ->
                       let
-                        $n267 =
+                        $n313 =
                           app
                             Protobuf.Encode.encode
                             Edges.encodeEvery
                       in
                         Result.Ok#0
                           app
-                            $n267
-                            $n269
+                            $n313
+                            $n315
 
                 (Result.Err#1 _) ->
                   case
-                    $n268
+                    $n314
                   of
-                    (Result.Err#1 $n270) ->
+                    (Result.Err#1 $n316) ->
                       Result.Err#1
-                        $n270
+                        $n316
 
 
     record
@@ -3829,7 +3909,7 @@ results =
         app
           Inspect.$i$Inspect$Result$inspect$s8c0261fc
           let
-            $n272 =
+            $n318 =
               array
                 248i32
                 255i32
@@ -3839,38 +3919,38 @@ results =
                 1i32
           in
             let
-              $n273 =
+              $n319 =
                 app
                   Protobuf.Decode.decode
                   Edges.decodeEvery
                   app
                     Case.fromInts
-                    $n272
+                    $n318
             in
               case
-                $n273
+                $n319
               of
                 (Result.Ok#0 _) ->
                   case
-                    $n273
+                    $n319
                   of
-                    (Result.Ok#0 $n274) ->
+                    (Result.Ok#0 $n320) ->
                       let
-                        $n271 =
+                        $n317 =
                           Case.unknowns
                       in
                         Result.Ok#0
                           app
-                            $n271
-                            $n274
+                            $n317
+                            $n320
 
                 (Result.Err#1 _) ->
                   case
-                    $n273
+                    $n319
                   of
-                    (Result.Err#1 $n275) ->
+                    (Result.Err#1 $n321) ->
                       Result.Err#1
-                        $n275
+                        $n321
 
 
     record
@@ -3878,7 +3958,7 @@ results =
         "the largest field number, written back"
       .value =
         let
-          $n276 =
+          $n322 =
             array
               248i32
               255i32
@@ -3890,40 +3970,40 @@ results =
           app
             Inspect.$i$Inspect$Result$inspect$s934fcf09
             let
-              $n278 =
+              $n324 =
                 app
                   Protobuf.Decode.decode
                   Edges.decodeEvery
                   app
                     Case.fromInts
-                    $n276
+                    $n322
             in
               case
-                $n278
+                $n324
               of
                 (Result.Ok#0 _) ->
                   case
-                    $n278
+                    $n324
                   of
-                    (Result.Ok#0 $n279) ->
+                    (Result.Ok#0 $n325) ->
                       let
-                        $n277 =
+                        $n323 =
                           app
                             Protobuf.Encode.encode
                             Edges.encodeEvery
                       in
                         Result.Ok#0
                           app
-                            $n277
-                            $n279
+                            $n323
+                            $n325
 
                 (Result.Err#1 _) ->
                   case
-                    $n278
+                    $n324
                   of
-                    (Result.Err#1 $n280) ->
+                    (Result.Err#1 $n326) ->
                       Result.Err#1
-                        $n280
+                        $n326
 
 
     record
@@ -3933,7 +4013,7 @@ results =
         app
           Case.accepted
           let
-            $n281 =
+            $n327 =
               array
                 128i32
                 128i32
@@ -3947,7 +4027,7 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n281
+                $n327
     record
       .name =
         "decode, a tag in two bytes"
@@ -3955,7 +4035,7 @@ results =
         app
           Case.accepted
           let
-            $n282 =
+            $n328 =
               array
                 138i32
                 0i32
@@ -3970,13 +4050,13 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n282
+                $n328
     record
       .name =
         "canonical, a tag in two bytes"
       .value =
         let
-          $n283 =
+          $n329 =
             array
               138i32
               0i32
@@ -3993,7 +4073,7 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n283
+                $n329
     record
       .name =
         "a length prefix of two bytes"
@@ -4014,7 +4094,7 @@ results =
         "its whole length"
       .value =
         let
-          $n284 =
+          $n330 =
             app
               Bytes.length
               app
@@ -4025,7 +4105,7 @@ results =
           let
             $m35 =
               prim i32_lt
-                $n284
+                $n330
                 0i32
           in
             case
@@ -4033,28 +4113,28 @@ results =
             of
               Basics.True#0 ->
                 let
-                  $n285 =
+                  $n331 =
                     app
                       String.intDigits
-                      $n284
+                      $n330
                 in
                   prim str_append
                     "-"
-                    $n285
+                    $n331
               Basics.False#1 ->
                 app
                   String.intDigits
                   prim i32_neg
-                    $n284
+                    $n330
 
     record
       .name =
         "read the long one back"
       .value =
         let
-          $n286 =
+          $n332 =
             Case.long
-          $n287 =
+          $n333 =
             app
               Protobuf.Decode.decode
               Edges.decodeEvery
@@ -4062,26 +4142,26 @@ results =
                 Protobuf.Encode.encode
                 Edges.encodeEvery
                 Case.long
-          $n289 =
+          $n335 =
             case
-              $n287
+              $n333
             of
               (Result.Ok#0 _) ->
                 case
-                  $n287
+                  $n333
                 of
-                  (Result.Ok#0 $n288) ->
+                  (Result.Ok#0 $n334) ->
                     app
                       Edges.$i$Eq$Every$eq
-                      $n288
-                      $n286
+                      $n334
+                      $n332
 
               (Result.Err#1 _) ->
                 Basics.False#1
 
         in
           case
-            $n289
+            $n335
           of
             Basics.True#0 ->
               "True"
@@ -4093,20 +4173,20 @@ results =
         "a message nested a hundred deep, written and read"
       .value =
         let
-          $n290 =
+          $n336 =
             app
               Array.range
               1i32
               100i32
-          $n292 =
+          $n338 =
             app
-              Case.foldlHelp$q52
+              Case.foldlHelp$q56
               Edges.defaultEvery
-              $n290
+              $n336
               0i32
               prim arr_length
-                $n290
-          $n293 =
+                $n336
+          $n339 =
             app
               Protobuf.Decode.decode
               Edges.decodeEvery
@@ -4114,39 +4194,39 @@ results =
                 Protobuf.Encode.encode
                 Edges.encodeEvery
                 let
-                  $n291 =
+                  $n337 =
                     app
                       Array.range
                       1i32
                       100i32
                 in
                   app
-                    Case.foldlHelp$q52
+                    Case.foldlHelp$q56
                     Edges.defaultEvery
-                    $n291
+                    $n337
                     0i32
                     prim arr_length
-                      $n291
-          $n295 =
+                      $n337
+          $n341 =
             case
-              $n293
+              $n339
             of
               (Result.Ok#0 _) ->
                 case
-                  $n293
+                  $n339
                 of
-                  (Result.Ok#0 $n294) ->
+                  (Result.Ok#0 $n340) ->
                     app
                       Edges.$i$Eq$Every$eq
-                      $n294
-                      $n292
+                      $n340
+                      $n338
 
               (Result.Err#1 _) ->
                 Basics.False#1
 
         in
           case
-            $n295
+            $n341
           of
             Basics.True#0 ->
               "True"
@@ -4160,7 +4240,7 @@ results =
         app
           Inspect.$i$Inspect$Result$inspect$s7e923555
           let
-            $n299 =
+            $n345 =
               array
                 90i32
                 6i32
@@ -4180,47 +4260,47 @@ results =
                 0i32
           in
             let
-              $n300 =
+              $n346 =
                 app
                   Protobuf.Decode.decode
                   Edges.decodeEvery
                   app
                     Case.fromInts
-                    $n299
+                    $n345
             in
               case
-                $n300
+                $n346
               of
                 (Result.Ok#0 _) ->
                   case
-                    $n300
+                    $n346
                   of
-                    (Result.Ok#0 $n301) ->
+                    (Result.Ok#0 $n347) ->
                       Result.Ok#0
                         case
-                          $n301
+                          $n347
                         of
-                          (Edges.Every#0 $n303) ->
+                          (Edges.Every#0 $n349) ->
                             let
-                              $n304 =
+                              $n350 =
                                 access .next
-                                  $n303
+                                  $n349
                             in
                               case
-                                $n304
+                                $n350
                               of
                                 (Maybe.Just#0 _) ->
                                   case
-                                    $n304
+                                    $n350
                                   of
-                                    (Maybe.Just#0 $n305) ->
+                                    (Maybe.Just#0 $n351) ->
                                       Maybe.Just#0
                                         case
-                                          $n305
+                                          $n351
                                         of
-                                          (Edges.Every#0 $n306) ->
+                                          (Edges.Every#0 $n352) ->
                                             access .f32s
-                                              $n306
+                                              $n352
 
 
                                 Maybe.Nothing#1 ->
@@ -4230,11 +4310,11 @@ results =
 
                 (Result.Err#1 _) ->
                   case
-                    $n300
+                    $n346
                   of
-                    (Result.Err#1 $n302) ->
+                    (Result.Err#1 $n348) ->
                       Result.Err#1
-                        $n302
+                        $n348
 
 
     record
@@ -4242,7 +4322,7 @@ results =
         "a message field twice: unknown fields concatenate"
       .value =
         let
-          $n307 =
+          $n353 =
             array
               90i32
               3i32
@@ -4258,40 +4338,40 @@ results =
           app
             Inspect.$i$Inspect$Result$inspect$s934fcf09
             let
-              $n309 =
+              $n355 =
                 app
                   Protobuf.Decode.decode
                   Edges.decodeEvery
                   app
                     Case.fromInts
-                    $n307
+                    $n353
             in
               case
-                $n309
+                $n355
               of
                 (Result.Ok#0 _) ->
                   case
-                    $n309
+                    $n355
                   of
-                    (Result.Ok#0 $n310) ->
+                    (Result.Ok#0 $n356) ->
                       let
-                        $n308 =
+                        $n354 =
                           app
                             Protobuf.Encode.encode
                             Edges.encodeEvery
                       in
                         Result.Ok#0
                           app
-                            $n308
-                            $n310
+                            $n354
+                            $n356
 
                 (Result.Err#1 _) ->
                   case
-                    $n309
+                    $n355
                   of
-                    (Result.Err#1 $n311) ->
+                    (Result.Err#1 $n357) ->
                       Result.Err#1
-                        $n311
+                        $n357
 
 
     record
@@ -4299,7 +4379,7 @@ results =
         "a oneof message twice: merged"
       .value =
         let
-          $n316 =
+          $n366 =
             array
               114i32
               2i32
@@ -4314,24 +4394,24 @@ results =
           app
             Inspect.$i$Inspect$Result$inspect$s9e5e91b2
             let
-              $n317 =
+              $n367 =
                 app
                   Protobuf.Decode.decode
                   Edges.decodeEvery
                   app
                     Case.fromInts
-                    $n316
+                    $n366
             in
               case
-                $n317
+                $n367
               of
                 (Result.Ok#0 _) ->
                   case
-                    $n317
+                    $n367
                   of
-                    (Result.Ok#0 $n318) ->
+                    (Result.Ok#0 $n368) ->
                       let
-                        $n315 =
+                        $n365 =
                           let
                             $m37 =
                               Edges.defaultEvery
@@ -4339,10 +4419,10 @@ results =
                             case
                               $m37
                             of
-                              (Edges.Every#0 $n313) ->
+                              (Edges.Every#0 $n361) ->
                                 Edges.Every#0
                                   update
-                                    $n313
+                                    $n361
                                     .choice =
                                       Maybe.Just#0
                                         Edges.Every_Child#0
@@ -4353,33 +4433,41 @@ results =
                                             case
                                               $m36
                                             of
-                                              (Edges.Every#0 $n314) ->
+                                              (Edges.Every#0 $n362) ->
                                                 Edges.Every#0
-                                                  update
-                                                    $n314
-                                                    .choice =
-                                                      Maybe.Just#0
-                                                        Edges.Every_Number#1
-                                                          1i32
-                                                    .names =
+                                                  let
+                                                    $n363 =
                                                       array
                                                         "x"
+                                                  in
+                                                    let
+                                                      $n364 =
+                                                        Maybe.Just#0
+                                                          Edges.Every_Number#1
+                                                            1i32
+                                                    in
+                                                      update
+                                                        $n362
+                                                        .choice =
+                                                          $n364
+                                                        .names =
+                                                          $n363
 
 
                       in
                         Result.Ok#0
                           app
                             Edges.$i$Eq$Every$eq
-                            $n318
-                            $n315
+                            $n368
+                            $n365
 
                 (Result.Err#1 _) ->
                   case
-                    $n317
+                    $n367
                   of
-                    (Result.Err#1 $n319) ->
+                    (Result.Err#1 $n369) ->
                       Result.Err#1
-                        $n319
+                        $n369
 
 
     record
@@ -4387,7 +4475,7 @@ results =
         "a oneof message, the scalar, the message: not merged"
       .value =
         let
-          $n324 =
+          $n374 =
             array
               114i32
               3i32
@@ -4404,24 +4492,24 @@ results =
           app
             Inspect.$i$Inspect$Result$inspect$s9e5e91b2
             let
-              $n325 =
+              $n375 =
                 app
                   Protobuf.Decode.decode
                   Edges.decodeEvery
                   app
                     Case.fromInts
-                    $n324
+                    $n374
             in
               case
-                $n325
+                $n375
               of
                 (Result.Ok#0 _) ->
                   case
-                    $n325
+                    $n375
                   of
-                    (Result.Ok#0 $n326) ->
+                    (Result.Ok#0 $n376) ->
                       let
-                        $n323 =
+                        $n373 =
                           let
                             $m39 =
                               Edges.defaultEvery
@@ -4429,10 +4517,10 @@ results =
                             case
                               $m39
                             of
-                              (Edges.Every#0 $n321) ->
+                              (Edges.Every#0 $n371) ->
                                 Edges.Every#0
                                   update
-                                    $n321
+                                    $n371
                                     .choice =
                                       Maybe.Just#0
                                         Edges.Every_Child#0
@@ -4443,10 +4531,10 @@ results =
                                             case
                                               $m38
                                             of
-                                              (Edges.Every#0 $n322) ->
+                                              (Edges.Every#0 $n372) ->
                                                 Edges.Every#0
                                                   update
-                                                    $n322
+                                                    $n372
                                                     .choice =
                                                       Maybe.Just#0
                                                         Edges.Every_Number#1
@@ -4457,16 +4545,16 @@ results =
                         Result.Ok#0
                           app
                             Edges.$i$Eq$Every$eq
-                            $n326
-                            $n323
+                            $n376
+                            $n373
 
                 (Result.Err#1 _) ->
                   case
-                    $n325
+                    $n375
                   of
-                    (Result.Err#1 $n327) ->
+                    (Result.Err#1 $n377) ->
                       Result.Err#1
-                        $n327
+                        $n377
 
 
     record
@@ -4474,7 +4562,7 @@ results =
         "an optional enum holding its default is written"
       .value =
         let
-          $n329 =
+          $n379 =
             app
               Protobuf.Encode.encode
               Edges.encodeEvery
@@ -4485,10 +4573,10 @@ results =
                 case
                   $m40
                 of
-                  (Edges.Every#0 $n328) ->
+                  (Edges.Every#0 $n378) ->
                     Edges.Every#0
                       update
-                        $n328
+                        $n378
                         .level =
                           Maybe.Just#0
                             Edges.LevelZero#0
@@ -4502,13 +4590,13 @@ results =
                 Inspect.$i$Inspect$Array$inspect$s481937b7
                 app
                   Bytes.toArray
-                  $n329
+                  $n379
     record
       .name =
         "canonical, that"
       .value =
         let
-          $n330 =
+          $n380 =
             array
               80i32
               0i32
@@ -4520,7 +4608,7 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n330
+                $n380
     record
       .name =
         "an optional enum, unrecognized"
@@ -4528,44 +4616,44 @@ results =
         app
           Inspect.$i$Inspect$Result$inspect$sa6cfbb65
           let
-            $n331 =
+            $n381 =
               array
                 80i32
                 9i32
           in
             let
-              $n332 =
+              $n382 =
                 app
                   Protobuf.Decode.decode
                   Edges.decodeEvery
                   app
                     Case.fromInts
-                    $n331
+                    $n381
             in
               case
-                $n332
+                $n382
               of
                 (Result.Ok#0 _) ->
                   case
-                    $n332
+                    $n382
                   of
-                    (Result.Ok#0 $n333) ->
+                    (Result.Ok#0 $n383) ->
                       Result.Ok#0
                         case
-                          $n333
+                          $n383
                         of
-                          (Edges.Every#0 $n335) ->
+                          (Edges.Every#0 $n385) ->
                             access .level
-                              $n335
+                              $n385
 
 
                 (Result.Err#1 _) ->
                   case
-                    $n332
+                    $n382
                   of
-                    (Result.Err#1 $n334) ->
+                    (Result.Err#1 $n384) ->
                       Result.Err#1
-                        $n334
+                        $n384
 
 
     record
@@ -4573,7 +4661,7 @@ results =
         "a float of -0.0 is written"
       .value =
         let
-          $n337 =
+          $n387 =
             app
               Protobuf.Encode.encode
               Edges.encodeEvery
@@ -4584,10 +4672,10 @@ results =
                 case
                   $m41
                 of
-                  (Edges.Every#0 $n336) ->
+                  (Edges.Every#0 $n386) ->
                     Edges.Every#0
                       update
-                        $n336
+                        $n386
                         .f =
                           prim f32_neg
                             0.0f32
@@ -4601,13 +4689,13 @@ results =
                 Inspect.$i$Inspect$Array$inspect$s481937b7
                 app
                   Bytes.toArray
-                  $n337
+                  $n387
     record
       .name =
         "canonical, next present and empty"
       .value =
         let
-          $n338 =
+          $n388 =
             array
               90i32
               0i32
@@ -4619,13 +4707,13 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n338
+                $n388
     record
       .name =
         "canonical, an unknown field inside next"
       .value =
         let
-          $n339 =
+          $n389 =
             array
               90i32
               3i32
@@ -4640,13 +4728,13 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n339
+                $n389
     record
       .name =
         "canonical, a double not packed"
       .value =
         let
-          $n340 =
+          $n390 =
             array
               17i32
               0i32
@@ -4665,13 +4753,13 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n340
+                $n390
     record
       .name =
         "canonical, a oneof scalar holding its default"
       .value =
         let
-          $n341 =
+          $n391 =
             array
               120i32
               0i32
@@ -4683,13 +4771,13 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n341
+                $n391
     record
       .name =
         "canonical, the oneof's message, then its scalar"
       .value =
         let
-          $n342 =
+          $n392 =
             array
               114i32
               0i32
@@ -4703,7 +4791,7 @@ results =
               Edges.decodeEvery
               app
                 Case.fromInts
-                $n342
+                $n392
 
 write : (Protobuf.Encode.Encoder a, a -> String.String)
 write =

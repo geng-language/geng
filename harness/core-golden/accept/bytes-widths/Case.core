@@ -295,24 +295,36 @@ i32 =
 
 i8 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.Int8), encoder : (Bytes.Endianness, Basics.Int8 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.Int8 -> String.String), size : Basics.Int }
 i8 =
-  record
-    .decoder =
+  let
+    $fdecoder =
       \$0 ->
         Bytes.Decode.signedInt8
-    .encoder =
-      \$0 ->
-        Bytes.Encode.signedInt8
-    .name =
-      "signedInt8"
-    .show =
-      \n ->
-        app
-          String.fromInt
+  in
+    let
+      $fshow =
+        \n ->
           app
-            Int8.toInt
-            n
-    .size =
-      1i32
+            String.fromInt
+            app
+              Int8.toInt
+              n
+    in
+      let
+        $fencoder =
+          \$0 ->
+            Bytes.Encode.signedInt8
+      in
+        record
+          .decoder =
+            $fdecoder
+          .encoder =
+            $fencoder
+          .name =
+            "signedInt8"
+          .show =
+            $fshow
+          .size =
+            1i32
 
 order : (Bytes.Endianness -> String.String)
 order =
@@ -560,24 +572,36 @@ u32 =
 
 u8 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.UInt8), encoder : (Bytes.Endianness, Basics.UInt8 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.UInt8 -> String.String), size : Basics.Int }
 u8 =
-  record
-    .decoder =
+  let
+    $fdecoder =
       \$0 ->
         Bytes.Decode.unsignedInt8
-    .encoder =
-      \$0 ->
-        Bytes.Encode.unsignedInt8
-    .name =
-      "unsignedInt8"
-    .show =
-      \n ->
-        app
-          String.fromInt
+  in
+    let
+      $fshow =
+        \n ->
           app
-            UInt8.toInt
-            n
-    .size =
-      1i32
+            String.fromInt
+            app
+              UInt8.toInt
+              n
+    in
+      let
+        $fencoder =
+          \$0 ->
+            Bytes.Encode.unsignedInt8
+      in
+        record
+          .decoder =
+            $fdecoder
+          .encoder =
+            $fencoder
+          .name =
+            "unsignedInt8"
+          .show =
+            $fshow
+          .size =
+            1i32
 
 written : (String.String, Bytes.Encode.Encoder -> String.String)
 written =

@@ -69,36 +69,44 @@ hex =
                         Bytes.Decode.map
                         \n ->
                           Bytes.Decode.Loop#0
-                            record
-                              .acc =
-                                app
-                                  String.$i$Appendable$String$append
-                                  acc
-                                  app
-                                    String.$i$Appendable$String$append
-                                    app
-                                      Case.hexDigit
-                                      app
-                                        Basics.$i$Integral$Int$idiv
-                                        n
-                                        16i32
-                                    app
-                                      Case.hexDigit
-                                      app
-                                        Basics.$i$Num$Int$sub
-                                        n
-                                        app
-                                          Basics.$i$Num$Int$mul
-                                          app
-                                            Basics.$i$Integral$Int$idiv
-                                            n
-                                            16i32
-                                          16i32
-                              .left =
+                            let
+                              $fleft =
                                 app
                                   Basics.$i$Num$Int$sub
                                   left
                                   1i32
+                            in
+                              let
+                                $facc =
+                                  app
+                                    String.$i$Appendable$String$append
+                                    acc
+                                    app
+                                      String.$i$Appendable$String$append
+                                      app
+                                        Case.hexDigit
+                                        app
+                                          Basics.$i$Integral$Int$idiv
+                                          n
+                                          16i32
+                                      app
+                                        Case.hexDigit
+                                        app
+                                          Basics.$i$Num$Int$sub
+                                          n
+                                          app
+                                            Basics.$i$Num$Int$mul
+                                            app
+                                              Basics.$i$Integral$Int$idiv
+                                              n
+                                              16i32
+                                            16i32
+                              in
+                                record
+                                  .acc =
+                                    $facc
+                                  .left =
+                                    $fleft
 
 
         bytes
@@ -116,14 +124,26 @@ hmacBadLength =
         app
           Crypto.generateHmacKey
           context
-          record
-            .extractable =
-              Crypto.CanBeExtracted#0
-            .hash =
+          let
+            $fhash =
               Crypto.Sha256#0
-            .length =
-              Maybe.Just#0
-                12i32
+          in
+            let
+              $flength =
+                Maybe.Just#0
+                  12i32
+            in
+              let
+                $fextractable =
+                  Crypto.CanBeExtracted#0
+              in
+                record
+                  .extractable =
+                    $fextractable
+                  .hash =
+                    $fhash
+                  .length =
+                    $flength
         app
           Task.map
           \$0 ->
@@ -179,11 +199,19 @@ generatedAes =
           app
             Crypto.generateAesCtrKey
             context
-            record
-              .extractable =
-                Crypto.CanBeExtracted#0
-              .length =
+            let
+              $flength =
                 Crypto.AesLength192#1
+            in
+              let
+                $fextractable =
+                  Crypto.CanBeExtracted#0
+              in
+                record
+                  .extractable =
+                    $fextractable
+                  .length =
+                    $flength
           app
             Task.andThen
             Crypto.exportAesCtrKeyAsRaw
@@ -216,13 +244,25 @@ generatedHmac =
         app
           Crypto.generateHmacKey
           context
-          record
-            .extractable =
-              Crypto.CanBeExtracted#0
-            .hash =
+          let
+            $fhash =
               Crypto.Sha384#1
-            .length =
-              Maybe.Nothing#1
+          in
+            let
+              $flength =
+                Maybe.Nothing#1
+            in
+              let
+                $fextractable =
+                  Crypto.CanBeExtracted#0
+              in
+                record
+                  .extractable =
+                    $fextractable
+                  .hash =
+                    $fhash
+                  .length =
+                    $flength
         app
           Case.failsWith
           "generate"
@@ -403,13 +443,21 @@ row =
 
 rsaParams : { extractable : Crypto.Extractable, hash : Crypto.DigestAlgorithm, modulusLength : Basics.Int }
 rsaParams =
-  record
-    .extractable =
-      Crypto.CanBeExtracted#0
-    .hash =
+  let
+    $fhash =
       Crypto.Sha256#0
-    .modulusLength =
-      2048i32
+  in
+    let
+      $fextractable =
+        Crypto.CanBeExtracted#0
+    in
+      record
+        .extractable =
+          $fextractable
+        .hash =
+          $fhash
+        .modulusLength =
+          2048i32
 
 sixteen : Bytes.Bytes
 sixteen =
@@ -810,28 +858,28 @@ aesGcm : (Crypto.SecureContext -> Task.Internal.Task String.String String.String
 aesGcm =
   \context ->
     let
-      defaults =
+      params =
         record
           .additionalData =
-            Maybe.Nothing#1
+            Maybe.Just#0
+              app
+                Bytes.fromString
+                "ad"
           .iv =
             Case.twelve
           .tagLength =
-            Maybe.Nothing#1
+            Maybe.Just#0
+              Crypto.AesGcmTagLength112#2
     in
       let
-        params =
+        defaults =
           record
             .additionalData =
-              Maybe.Just#0
-                app
-                  Bytes.fromString
-                  "ad"
+              Maybe.Nothing#1
             .iv =
               Case.twelve
             .tagLength =
-              Maybe.Just#0
-                Crypto.AesGcmTagLength112#2
+              Maybe.Nothing#1
       in
         app
           Basics.apR
@@ -955,11 +1003,19 @@ unextractableAes =
           app
             Crypto.generateAesGcmKey
             context
-            record
-              .extractable =
-                Crypto.CannotBeExtracted#1
-              .length =
+            let
+              $flength =
                 Crypto.AesLength128#0
+            in
+              let
+                $fextractable =
+                  Crypto.CannotBeExtracted#1
+              in
+                record
+                  .extractable =
+                    $fextractable
+                  .length =
+                    $flength
           app
             Task.andThen
             Crypto.exportAesGcmKeyAsRaw
@@ -1050,11 +1106,19 @@ ecdsa =
       app
         Crypto.generateEcdsaKeyPair
         context
-        record
-          .extractable =
-            Crypto.CanBeExtracted#0
-          .namedCurve =
+        let
+          $fnamedCurve =
             Crypto.P384#1
+        in
+          let
+            $fextractable =
+              Crypto.CanBeExtracted#0
+          in
+            record
+              .extractable =
+                $fextractable
+              .namedCurve =
+                $fnamedCurve
       app
         Task.andThen
         \pair ->

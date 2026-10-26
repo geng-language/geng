@@ -227,17 +227,21 @@ missing =
 options : (ChildProcess.Connection -> { connection : ChildProcess.Connection, environmentVariables : ChildProcess.EnvironmentVariables, runDuration : ChildProcess.RunDuration, shell : ChildProcess.Shell, workingDirectory : ChildProcess.WorkingDirectory })
 options =
   \connection ->
-    record
-      .connection =
+    let
+      $n0 =
         connection
-      .environmentVariables =
-        ChildProcess.InheritEnvironmentVariables#0
-      .runDuration =
-        ChildProcess.NoLimit#0
-      .shell =
-        ChildProcess.DefaultShell#1
-      .workingDirectory =
-        ChildProcess.InheritWorkingDirectory#0
+    in
+      record
+        .connection =
+          $n0
+        .environmentVariables =
+          ChildProcess.InheritEnvironmentVariables#0
+        .runDuration =
+          ChildProcess.NoLimit#0
+        .shell =
+          ChildProcess.DefaultShell#1
+        .workingDirectory =
+          ChildProcess.InheritWorkingDirectory#0
 
 outOfTime : (ChildProcess.Permission -> Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String)
 outOfTime =
@@ -251,23 +255,27 @@ outOfTime =
         "sleep"
         array
           "10"
-        update
-          record
-            .connection =
-              ChildProcess.Ignored#2
-            .environmentVariables =
-              ChildProcess.InheritEnvironmentVariables#0
-            .runDuration =
-              ChildProcess.NoLimit#0
-            .shell =
-              ChildProcess.DefaultShell#1
-            .workingDirectory =
-              ChildProcess.InheritWorkingDirectory#0
-          .runDuration =
+        let
+          $frunDuration =
             ChildProcess.Milliseconds#1
               50i32
-          .shell =
-            ChildProcess.NoShell#0
+        in
+          update
+            record
+              .connection =
+                ChildProcess.Ignored#2
+              .environmentVariables =
+                ChildProcess.InheritEnvironmentVariables#0
+              .runDuration =
+                ChildProcess.NoLimit#0
+              .shell =
+                ChildProcess.DefaultShell#1
+              .workingDirectory =
+                ChildProcess.InheritWorkingDirectory#0
+            .runDuration =
+              $frunDuration
+            .shell =
+              ChildProcess.NoShell#0
 
 readAll : (Stream.Readable Bytes.Bytes -> Task.Internal.Task x String.String)
 readAll =
@@ -747,7 +755,7 @@ run =
                 prim tr_to_array
                   $n1
         let
-          $n2 =
+          $n3 =
             array
               app
                 Case.row
@@ -785,23 +793,27 @@ run =
                     "sleep"
                     array
                       "10"
-                    update
-                      record
-                        .connection =
-                          ChildProcess.Ignored#2
-                        .environmentVariables =
-                          ChildProcess.InheritEnvironmentVariables#0
-                        .runDuration =
-                          ChildProcess.NoLimit#0
-                        .shell =
-                          ChildProcess.DefaultShell#1
-                        .workingDirectory =
-                          ChildProcess.InheritWorkingDirectory#0
-                      .runDuration =
+                    let
+                      $n2 =
                         ChildProcess.Milliseconds#1
                           50i32
-                      .shell =
-                        ChildProcess.NoShell#0
+                    in
+                      update
+                        record
+                          .connection =
+                            ChildProcess.Ignored#2
+                          .environmentVariables =
+                            ChildProcess.InheritEnvironmentVariables#0
+                          .runDuration =
+                            ChildProcess.NoLimit#0
+                          .shell =
+                            ChildProcess.DefaultShell#1
+                          .workingDirectory =
+                            ChildProcess.InheritWorkingDirectory#0
+                        .runDuration =
+                          $n2
+                        .shell =
+                          ChildProcess.NoShell#0
               app
                 Case.row
                 "a program that is not there, without a shell"
@@ -837,5 +849,5 @@ run =
         in
           app
             Task.sequence$kPP
-            $n2
+            $n3
 

@@ -13,19 +13,27 @@ collect =
       single =
         \wit $w1 ->
           \x ->
-            record
-              .count =
-                app
-                  access .fromInt
-                    $w1
-                  1i32
-              .items =
+            let
+              $fitems =
                 app
                   Array.Builder.pushLast
                   x
                   app
                     Array.Builder.empty
                     0i32
+            in
+              let
+                $fcount =
+                  app
+                    access .fromInt
+                      $w1
+                    1i32
+              in
+                record
+                  .count =
+                    $fcount
+                  .items =
+                    $fitems
     in
       let
         push =
@@ -49,23 +57,31 @@ collect =
                       $w3
                     x
                 Basics.False#1 ->
-                  record
-                    .count =
-                      app
-                        access .add
-                          $w3
-                        access .count
-                          acc
-                        app
-                          access .fromInt
-                            $w3
-                          1i32
-                    .items =
+                  let
+                    $fitems =
                       app
                         Array.Builder.pushLast
                         x
                         access .items
                           acc
+                  in
+                    let
+                      $fcount =
+                        app
+                          access .add
+                            $w3
+                          access .count
+                            acc
+                          app
+                            access .fromInt
+                              $w3
+                            1i32
+                    in
+                      record
+                        .count =
+                          $fcount
+                        .items =
+                          $fitems
 
       in
         app
@@ -93,19 +109,27 @@ twice =
       single =
         \wit $w0 ->
           \x ->
-            record
-              .count =
-                app
-                  access .fromInt
-                    $w0
-                  1i32
-              .items =
+            let
+              $fitems =
                 app
                   Array.Builder.pushLast
                   x
                   app
                     Array.Builder.empty
                     0i32
+            in
+              let
+                $fcount =
+                  app
+                    access .fromInt
+                      $w0
+                    1i32
+              in
+                record
+                  .count =
+                    $fcount
+                  .items =
+                    $fitems
     in
       app
         Array.Builder.toArray

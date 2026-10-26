@@ -52,18 +52,26 @@ wrap : forall a b. (Basics.Num a, Basics.Num b) => (a, b -> { scaled : b, total 
 wrap =
   \wit $w3, $w4 ->
     \n, m ->
-      record
-        .scaled =
-          app
-            witapp
-              Helper.scale
-              $w4
-            m
-            m
-        .total =
+      let
+        $ftotal =
           app
             witapp
               Helper.double
               $w3
             n
+      in
+        let
+          $fscaled =
+            app
+              witapp
+                Helper.scale
+                $w4
+              m
+              m
+        in
+          record
+            .scaled =
+              $fscaled
+            .total =
+              $ftotal
 

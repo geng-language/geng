@@ -19,8 +19,8 @@ filler : String.String
 filler =
   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
 
-foldlHelp$q371 : (Basics.Int, Array.Array String.String, Basics.Int, Basics.Int -> Basics.Int)
-foldlHelp$q371 =
+foldlHelp$q421 : (Basics.Int, Array.Array (Array.Array String.String), Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q421 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -36,29 +36,79 @@ foldlHelp$q371 =
             of
               Basics.True#0 ->
                 let
-                  $q374 =
+                  $q424 =
                     prim arr_get
                       array
                       index
-                  $q375 =
+                  $q425 =
+                    acc
+                  $n0 =
+                    prim arr_length
+                      $q424
+                  $q426 =
+                    prim i32_add
+                      $q425
+                      $n0
+                  $q427 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q426
+                    array
+                    $q427
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q432 : (Basics.Int, Array.Array String.String, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q432 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q435 =
+                    prim arr_get
+                      array
+                      index
+                  $q436 =
                     acc
                   $n0 =
                     app
                       String.count
-                      $q374
-                  $q376 =
+                      $q435
+                  $q437 =
                     prim i32_add
-                      $q375
+                      $q436
                       $n0
-                  $q377 =
+                  $q438 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q376
+                    $q437
                     array
-                    $q377
+                    $q438
                     len
               Basics.False#1 ->
                 acc
@@ -70,8 +120,8 @@ foldlHelp$q371 =
         index
         len
 
-foldlHelp$q382 : (Basics.Int, Array.Array (Array.Array String.String), Basics.Int, Basics.Int -> Basics.Int)
-foldlHelp$q382 =
+foldlHelp$q443 : (Basics.Int, Array.Array (Array.Array String.String), Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q443 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -87,79 +137,29 @@ foldlHelp$q382 =
             of
               Basics.True#0 ->
                 let
-                  $q385 =
+                  $q446 =
                     prim arr_get
                       array
                       index
-                  $q386 =
+                  $q447 =
                     acc
-                  $q387 =
+                  $q448 =
                     app
-                      Main.foldlHelp$q371
-                      $q386
-                      $q385
+                      Main.foldlHelp$q432
+                      $q447
+                      $q446
                       0i32
                       prim arr_length
-                        $q385
-                  $q388 =
+                        $q446
+                  $q449 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q387
+                    $q448
                     array
-                    $q388
-                    len
-              Basics.False#1 ->
-                acc
-
-    in
-      jump $t0
-        acc
-        array
-        index
-        len
-
-foldlHelp$q393 : (Basics.Int, Array.Array (Array.Array String.String), Basics.Int, Basics.Int -> Basics.Int)
-foldlHelp$q393 =
-  \acc, array, index, len ->
-    join
-      $t0 =
-        \acc, array, index, len ->
-          let
-            $m0 =
-              prim i32_lt
-                index
-                len
-          in
-            case
-              $m0
-            of
-              Basics.True#0 ->
-                let
-                  $q396 =
-                    prim arr_get
-                      array
-                      index
-                  $q397 =
-                    acc
-                  $n0 =
-                    prim arr_length
-                      $q396
-                  $q398 =
-                    prim i32_add
-                      $q397
-                      $n0
-                  $q399 =
-                    prim i32_add
-                      index
-                      1i32
-                in
-                  jump $t0
-                    $q398
-                    array
-                    $q399
+                    $q449
                     len
               Basics.False#1 ->
                 acc
@@ -228,63 +228,31 @@ push =
                     $m1
                   of
                     Basics.True#0 ->
-                      update
-                        back
-                        .page =
+                      let
+                        $n5 =
+                          access .ring
+                            back
+                        $n6 =
                           array
-                        .ring =
-                          let
-                            $n5 =
-                              access .ring
-                                back
-                          in
-                            let
-                              $n6 =
-                                array
-                                  page
-                            in
-                              prim arr_append
-                                $n5
-                                $n6
+                            page
+                        $fring =
+                          prim arr_append
+                            $n5
+                            $n6
+                      in
+                        let
+                          $fpage =
+                            array
+                        in
+                          update
+                            back
+                            .page =
+                              $fpage
+                            .ring =
+                              $fring
                     Basics.False#1 ->
-                      update
-                        back
-                        .head =
-                          let
-                            $n7 =
-                              access .head
-                                back
-                            $n8 =
-                              prim i32_add
-                                $n7
-                                1i32
-                          in
-                            let
-                              $n10 =
-                                prim i32_rem
-                                  $n8
-                                  400i32
-                            in
-                              let
-                                $m0 =
-                                  app
-                                    Basics.signsDisagree
-                                    $n10
-                                    400i32
-                              in
-                                case
-                                  $m0
-                                of
-                                  Basics.True#0 ->
-                                    prim i32_add
-                                      $n10
-                                      400i32
-                                  Basics.False#1 ->
-                                    $n10
-
-                        .page =
-                          array
-                        .ring =
+                      let
+                        $fring =
                           app
                             Array.set$kP
                             access .head
@@ -292,6 +260,50 @@ push =
                             page
                             access .ring
                               back
+                      in
+                        let
+                          $n7 =
+                            access .head
+                              back
+                          $n8 =
+                            prim i32_add
+                              $n7
+                              1i32
+                          $n10 =
+                            prim i32_rem
+                              $n8
+                              400i32
+                          $fhead =
+                            let
+                              $m0 =
+                                app
+                                  Basics.signsDisagree
+                                  $n10
+                                  400i32
+                            in
+                              case
+                                $m0
+                              of
+                                Basics.True#0 ->
+                                  prim i32_add
+                                    $n10
+                                    400i32
+                                Basics.False#1 ->
+                                  $n10
+
+                        in
+                          let
+                            $fpage =
+                              array
+                          in
+                            update
+                              back
+                              .head =
+                                $fhead
+                              .page =
+                                $fpage
+                              .ring =
+                                $fring
 
 
 
@@ -372,12 +384,12 @@ row =
         "drwxr-xr-x  2 user user  4096 Oct 23 directory-"
         $n6
 
-foldlHelp$q404 : (Basics.Int, { head : Basics.Int, page : Array.Array String.String, ring : Array.Array (Array.Array String.String) }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { head : Basics.Int, page : Array.Array String.String, ring : Array.Array (Array.Array String.String) })
-foldlHelp$q404 =
-  \$q405, acc, array, index, len ->
+foldlHelp$q454 : (Basics.Int, { head : Basics.Int, page : Array.Array String.String, ring : Array.Array (Array.Array String.String) }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { head : Basics.Int, page : Array.Array String.String, ring : Array.Array (Array.Array String.String) })
+foldlHelp$q454 =
+  \$q455, acc, array, index, len ->
     join
       $t0 =
-        \$q405, acc, array, index, len ->
+        \$q455, acc, array, index, len ->
           let
             $m0 =
               prim i32_lt
@@ -389,13 +401,13 @@ foldlHelp$q404 =
             of
               Basics.True#0 ->
                 let
-                  $q408 =
+                  $q458 =
                     prim arr_get
                       array
                       index
-                  $q409 =
+                  $q459 =
                     acc
-                  $q410 =
+                  $q460 =
                     app
                       Main.push
                       app
@@ -403,41 +415,41 @@ foldlHelp$q404 =
                         let
                           $n0 =
                             prim i32_mul
-                              $q405
+                              $q455
                               1000i32
                         in
                           prim i32_add
                             $n0
-                            $q408
-                      $q409
-                  $q411 =
+                            $q458
+                      $q459
+                  $q461 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q405
-                    $q410
+                    $q455
+                    $q460
                     array
-                    $q411
+                    $q461
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q405
+        $q455
         acc
         array
         index
         len
 
-foldlHelp$q416 : (Array.Array Basics.Int, { head : Basics.Int, page : Array.Array String.String, ring : Array.Array (Array.Array String.String) }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { head : Basics.Int, page : Array.Array String.String, ring : Array.Array (Array.Array String.String) })
-foldlHelp$q416 =
-  \$q417, acc, array, index, len ->
+foldlHelp$q466 : (Array.Array Basics.Int, { head : Basics.Int, page : Array.Array String.String, ring : Array.Array (Array.Array String.String) }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { head : Basics.Int, page : Array.Array String.String, ring : Array.Array (Array.Array String.String) })
+foldlHelp$q466 =
+  \$q467, acc, array, index, len ->
     join
       $t0 =
-        \$q417, acc, array, index, len ->
+        \$q467, acc, array, index, len ->
           let
             $m0 =
               prim i32_lt
@@ -449,38 +461,38 @@ foldlHelp$q416 =
             of
               Basics.True#0 ->
                 let
-                  $q420 =
+                  $q470 =
                     prim arr_get
                       array
                       index
-                  $q421 =
+                  $q471 =
                     acc
-                  $q422 =
+                  $q472 =
                     app
-                      Main.foldlHelp$q404
-                      $q420
-                      $q421
-                      $q417
+                      Main.foldlHelp$q454
+                      $q470
+                      $q471
+                      $q467
                       0i32
                       prim arr_length
-                        $q417
-                  $q423 =
+                        $q467
+                  $q473 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q417
-                    $q422
+                    $q467
+                    $q472
                     array
-                    $q423
+                    $q473
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q417
+        $q467
         acc
         array
         index
@@ -489,14 +501,18 @@ foldlHelp$q416 =
 main : Task.Internal.Task Basics.Never {  }
 main =
   let
+    $fring =
+      array
+    $fpage =
+      array
     $n0 =
       record
         .head =
           0i32
         .page =
-          array
+          $fpage
         .ring =
-          array
+          $fring
     $n1 =
       app
         Array.range
@@ -509,7 +525,7 @@ main =
         3999i32
     back =
       app
-        Main.foldlHelp$q416
+        Main.foldlHelp$q466
         $n1
         $n0
         $n2
@@ -518,30 +534,30 @@ main =
           $n2
   in
     let
-      $q380 =
+      $q419 =
         access .ring
           back
-      bytes =
+      kept =
         app
-          Main.foldlHelp$q382
+          Main.foldlHelp$q421
           0i32
-          $q380
+          $q419
           0i32
           prim arr_length
-            $q380
+            $q419
     in
       let
-        $q391 =
+        $q441 =
           access .ring
             back
-        kept =
+        bytes =
           app
-            Main.foldlHelp$q393
+            Main.foldlHelp$q443
             0i32
-            $q391
+            $q441
             0i32
             prim arr_length
-              $q391
+              $q441
       in
         app
           Console.write
@@ -625,18 +641,18 @@ run =
           999i32
     in
       let
-        $q414 =
+        $q464 =
           app
             Array.range
             0i32
             3999i32
       in
         app
-          Main.foldlHelp$q416
+          Main.foldlHelp$q466
           thousand
           start
-          $q414
+          $q464
           0i32
           prim arr_length
-            $q414
+            $q464
 

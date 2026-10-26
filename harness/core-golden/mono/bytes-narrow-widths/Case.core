@@ -30,12 +30,10 @@ input =
       $n3 =
         prim tr_to_array
           $n2
-      $n4 =
+      $n6 =
         Bytes.Encode.Seq#8
-          record
-            .items =
-              $n3
-            .width =
+          let
+            $n4 =
               app
                 Bytes.Encode.foldlHelp$q28
                 0i32
@@ -43,32 +41,42 @@ input =
                 0i32
                 prim arr_length
                   $n3
+          in
+            let
+              $n5 =
+                $n3
+            in
+              record
+                .items =
+                  $n5
+                .width =
+                  $n4
     in
       let
-        $n8 =
+        $n10 =
           app
             Bytes.Encode.write
-            $n4
+            $n6
             let
-              $n7 =
+              $n9 =
                 case
-                  $n4
+                  $n6
                 of
                   (Bytes.Encode.Seq#8 _) ->
                     case
-                      $n4
+                      $n6
                     of
-                      (Bytes.Encode.Seq#8 { width = $n5 }) ->
-                        $n5
+                      (Bytes.Encode.Seq#8 { width = $n7 }) ->
+                        $n7
 
 
             in
               prim bt_new
-                $n7
+                $n9
             0i32
       in
         prim bt_to_bytes
-          $n8
+          $n10
 
 lengthPrefixed : Bytes.Decode.Decoder String.String
 lengthPrefixed =
@@ -111,12 +119,10 @@ roundTrip =
                     .number =
                       prim u16_to_i32
                         d
-            $n1 =
+            $n3 =
               Bytes.Encode.Seq#8
-                record
-                  .items =
-                    $n0
-                  .width =
+                let
+                  $n1 =
                     app
                       Bytes.Encode.foldlHelp$q28
                       0i32
@@ -124,32 +130,42 @@ roundTrip =
                       0i32
                       prim arr_length
                         $n0
+                in
+                  let
+                    $n2 =
+                      $n0
+                  in
+                    record
+                      .items =
+                        $n2
+                      .width =
+                        $n1
           in
             let
-              $n5 =
+              $n7 =
                 app
                   Bytes.Encode.write
-                  $n1
+                  $n3
                   let
-                    $n4 =
+                    $n6 =
                       case
-                        $n1
+                        $n3
                       of
                         (Bytes.Encode.Seq#8 _) ->
                           case
-                            $n1
+                            $n3
                           of
-                            (Bytes.Encode.Seq#8 { width = $n2 }) ->
-                              $n2
+                            (Bytes.Encode.Seq#8 { width = $n4 }) ->
+                              $n4
 
 
                   in
                     prim bt_new
-                      $n4
+                      $n6
                   0i32
             in
               prim bt_to_bytes
-                $n5
+                $n7
         Bytes.Decode.signedInt8
         Bytes.Decode.unsignedInt8
         app
@@ -384,12 +400,10 @@ results =
                   .number =
                     prim u16_to_i32
                       65535i32
-          $n10 =
+          $n12 =
             Bytes.Encode.Seq#8
-              record
-                .items =
-                  $n9
-                .width =
+              let
+                $n10 =
                   app
                     Bytes.Encode.foldlHelp$q28
                     0i32
@@ -397,30 +411,40 @@ results =
                     0i32
                     prim arr_length
                       $n9
-          $n14 =
+              in
+                let
+                  $n11 =
+                    $n9
+                in
+                  record
+                    .items =
+                      $n11
+                    .width =
+                      $n10
+          $n16 =
             app
               Bytes.Encode.write
-              $n10
+              $n12
               let
-                $n13 =
+                $n15 =
                   case
-                    $n10
+                    $n12
                   of
                     (Bytes.Encode.Seq#8 _) ->
                       case
-                        $n10
+                        $n12
                       of
-                        (Bytes.Encode.Seq#8 { width = $n11 }) ->
-                          $n11
+                        (Bytes.Encode.Seq#8 { width = $n13 }) ->
+                          $n13
 
 
               in
                 prim bt_new
-                  $n13
+                  $n15
               0i32
-          $n15 =
+          $n17 =
             prim bt_to_bytes
-              $n14
+              $n16
         in
           app
             Inspect.ctor
@@ -430,7 +454,7 @@ results =
                 Inspect.$i$Inspect$Array$inspect$s481937b7
                 app
                   Bytes.toArray
-                  $n15
+                  $n17
     record
       .name =
         "a length byte, then that many"

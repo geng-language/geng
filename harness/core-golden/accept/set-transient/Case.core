@@ -52,55 +52,55 @@ digest =
           s
     in
       let
-        found =
+        ordered =
           app
             Array.foldl
-            \k, ok ->
-              case
-                ok
-              of
-                Basics.True#0 ->
-                  app
-                    witapp
-                      Set.member
-                      Basics.$i$Ord$Int
-                    k
-                    s
-                Basics.False#1 ->
-                  Basics.False#1
+            \k, acc ->
+              record
+                .last =
+                  k
+                .ok =
+                  case
+                    access .ok
+                      acc
+                  of
+                    Basics.True#0 ->
+                      app
+                        witapp
+                          Basics.gt
+                          Basics.$i$Ord$Int
+                        k
+                        access .last
+                          acc
+                    Basics.False#1 ->
+                      Basics.False#1
 
-            Basics.True#0
+            record
+              .last =
+                -1i32
+              .ok =
+                Basics.True#0
             values
       in
         let
-          ordered =
+          found =
             app
               Array.foldl
-              \k, acc ->
-                record
-                  .last =
-                    k
-                  .ok =
-                    case
-                      access .ok
-                        acc
-                    of
-                      Basics.True#0 ->
-                        app
-                          witapp
-                            Basics.gt
-                            Basics.$i$Ord$Int
-                          k
-                          access .last
-                            acc
-                      Basics.False#1 ->
-                        Basics.False#1
+              \k, ok ->
+                case
+                  ok
+                of
+                  Basics.True#0 ->
+                    app
+                      witapp
+                        Set.member
+                        Basics.$i$Ord$Int
+                      k
+                      s
+                  Basics.False#1 ->
+                    Basics.False#1
 
-              record
-                .last =
-                  -1i32
-                .ok =
-                  Basics.True#0
+              Basics.True#0
               values
         in
           app
@@ -588,25 +588,25 @@ shared =
         Set.empty
   in
     let
-      a =
+      before =
         app
-          Case.extend
-          0i32
-          800i32
+          Case.digest
           base
     in
       let
-        b =
+        a =
           app
             Case.extend
-            200i32
-            600i32
+            0i32
+            800i32
             base
       in
         let
-          before =
+          b =
             app
-              Case.digest
+              Case.extend
+              200i32
+              600i32
               base
         in
           app

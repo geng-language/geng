@@ -12,8 +12,8 @@ module Case
   5 Maybe
   6 String
 
-foldl$q60 : (Basics.Int, Dict.Dict String.String Basics.Int -> Basics.Int)
-foldl$q60 =
+foldl$q64 : (Basics.Int, Dict.Dict String.String Basics.Int -> Basics.Int)
+foldl$q64 =
   \acc, dict ->
     join
       $t0 =
@@ -29,20 +29,20 @@ foldl$q60 =
               of
                 (Dict.RBNode_gren_builtin#0 { left = left, right = right, value = value }) ->
                   let
-                    $q65 =
+                    $q69 =
                       value
-                    $q66 =
+                    $q70 =
                       app
-                        Case.foldl$q60
+                        Case.foldl$q64
                         acc
                         left
-                    $q70 =
+                    $q74 =
                       prim i32_add
-                        $q66
-                        $q65
+                        $q70
+                        $q69
                   in
                     jump $t0
-                      $q70
+                      $q74
                       right
 
 
@@ -51,8 +51,8 @@ foldl$q60 =
         acc
         dict
 
-foldlHelp$q53$tr : (Basics.Int, Dict.Dict String.String Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict String.String Basics.Int)
-foldlHelp$q53$tr =
+foldlHelp$q57$tr : (Basics.Int, Dict.Dict String.String Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict String.String Basics.Int)
+foldlHelp$q57$tr =
   \$owner, acc, array, index, len ->
     join
       $t0 =
@@ -68,17 +68,17 @@ foldlHelp$q53$tr =
             of
               Basics.True#0 ->
                 let
-                  $q56 =
+                  $q60 =
                     prim arr_get
                       array
                       index
-                  $q57 =
+                  $q61 =
                     acc
                   $n1 =
                     let
                       $m0 =
                         prim i32_lt
-                          $q56
+                          $q60
                           0i32
                     in
                       case
@@ -89,7 +89,7 @@ foldlHelp$q53$tr =
                             $n0 =
                               app
                                 String.intDigits
-                                $q56
+                                $q60
                           in
                             prim str_append
                               "-"
@@ -98,7 +98,7 @@ foldlHelp$q53$tr =
                           app
                             String.intDigits
                             prim i32_neg
-                              $q56
+                              $q60
 
                   $n2 =
                     prim str_append
@@ -109,9 +109,9 @@ foldlHelp$q53$tr =
                       Dict.setHelpT$sc3f66a44$kI4
                       $owner
                       $n2
-                      $q56
-                      $q57
-                  $q58 =
+                      $q60
+                      $q61
+                  $q62 =
                     join
                       $j1 =
                         $n3
@@ -146,16 +146,16 @@ foldlHelp$q53$tr =
                         _ ->
                           jump $j1
 
-                  $q59 =
+                  $q63 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
                     $owner
-                    $q58
+                    $q62
                     array
-                    $q59
+                    $q63
                     len
               Basics.False#1 ->
                 acc
@@ -172,10 +172,10 @@ churn : (Basics.Int -> Basics.Int)
 churn =
   \n ->
     app
-      Case.foldl$q60
+      Case.foldl$q64
       0i32
       let
-        $q51 =
+        $q55 =
           app
             Array.range
             1i32
@@ -184,22 +184,22 @@ churn =
         let
           $n0 =
             prim arr_length
-              $q51
+              $q55
         in
           app
-            Case.foldlHelp$q53$tr
+            Case.foldlHelp$q57$tr
             prim dict_owner
               record
             Dict.RBEmpty_gren_builtin#1
-            $q51
+            $q55
             0i32
             $n0
 
-foldlHelp$q53 : (Dict.Dict String.String Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict String.String Basics.Int)
-foldlHelp$q53 =
+foldlHelp$q57 : (Dict.Dict String.String Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict String.String Basics.Int)
+foldlHelp$q57 =
   \acc, array, index, len ->
     app
-      Case.foldlHelp$q53$tr
+      Case.foldlHelp$q57$tr
       prim dict_owner
         record
       acc
@@ -245,7 +245,7 @@ bytesView : (Basics.Int -> Bytes.Bytes)
 bytesView =
   \n ->
     let
-      $q48 =
+      $q52 =
         app
           Bytes.fromString
           app
@@ -264,7 +264,7 @@ bytesView =
             app
               Bytes.Decode.bytes
               24i32
-          $q48
+          $q52
     in
       case
         $n1
@@ -300,116 +300,124 @@ stringViews =
             ","
             big
       in
-        record
-          .dropped =
+        let
+          $n4 =
+            prim arr_length
+              pieces
+          $n5 =
             app
-              String.slice
-              48870i32
-              prim str_length
-                big
-              big
-          .slice =
-            app
-              String.slice
-              40000i32
-              40024i32
-              big
-          .split =
-            let
-              $n4 =
-                prim arr_length
-                  pieces
-            in
-              let
-                $n5 =
-                  app
-                    Array.keepIfHelp$kP
-                    \s ->
-                      let
-                        $n0 =
-                          prim str_end
-                            s
-                      in
-                        let
-                          $n1 =
-                            prim str_end
-                              "000"
-                          $n2 =
-                            prim i32_sub
-                              $n0
-                              $n1
-                        in
+              Array.keepIfHelp$kP
+              \s ->
+                let
+                  $n0 =
+                    prim str_end
+                      s
+                in
+                  let
+                    $n1 =
+                      prim str_end
+                        "000"
+                    $n2 =
+                      prim i32_sub
+                        $n0
+                        $n1
+                  in
+                    let
+                      $m0 =
+                        prim i32_lt
+                          $n2
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
                           let
-                            $m0 =
-                              prim i32_lt
+                            $n3 =
+                              prim str_slice
+                                s
                                 $n2
-                                0i32
+                                $n0
                           in
-                            case
-                              $m0
-                            of
-                              Basics.True#0 ->
-                                Basics.False#1
-                              Basics.False#1 ->
-                                let
-                                  $n3 =
-                                    prim str_slice
-                                      s
-                                      $n2
-                                      $n0
-                                in
-                                  prim str_eq
-                                    $n3
-                                    "000"
+                            prim str_eq
+                              $n3
+                              "000"
 
-                    pieces
-                    0i32
-                    $n4
-                    prim tr_new
-                      $n4
-              in
-                prim tr_to_array
-                  $n5
+              pieces
+              0i32
+              $n4
+              prim tr_new
+                $n4
+          $fsplit =
+            prim tr_to_array
+              $n5
+        in
+          let
+            $fslice =
+              app
+                String.slice
+                40000i32
+                40024i32
+                big
+          in
+            let
+              $fdropped =
+                app
+                  String.slice
+                  48870i32
+                  prim str_length
+                    big
+                  big
+            in
+              record
+                .dropped =
+                  $fdropped
+                .slice =
+                  $fslice
+                .split =
+                  $fsplit
 
 results : Array.Array { name : String.String, value : String.String }
 results =
   let
-    bytes =
+    views =
       app
-        Case.bytesView
+        Case.stringViews
         10000i32
   in
     let
-      churned =
+      bytes =
         app
-          Case.foldl$q60
-          0i32
-          let
-            $n0 =
-              app
-                Array.range
-                1i32
-                20000i32
-          in
-            let
-              $n1 =
-                prim arr_length
-                  $n0
-            in
-              app
-                Case.foldlHelp$q53$tr
-                prim dict_owner
-                  record
-                Dict.RBEmpty_gren_builtin#1
-                $n0
-                0i32
-                $n1
+          Case.bytesView
+          10000i32
     in
       let
-        views =
+        churned =
           app
-            Case.stringViews
-            10000i32
+            Case.foldl$q64
+            0i32
+            let
+              $n0 =
+                app
+                  Array.range
+                  1i32
+                  20000i32
+            in
+              let
+                $n1 =
+                  prim arr_length
+                    $n0
+              in
+                app
+                  Case.foldlHelp$q57$tr
+                  prim dict_owner
+                    record
+                  Dict.RBEmpty_gren_builtin#1
+                  $n0
+                  0i32
+                  $n1
       in
         array
           record

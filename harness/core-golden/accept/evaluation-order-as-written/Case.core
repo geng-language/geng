@@ -1,0 +1,380 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+dependency : ({  } -> Basics.Int)
+dependency =
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
+        let
+          late =
+            app
+              witapp
+                Debug.log
+                Inspect.$i$Inspect$Int
+              "dependency: late, written second"
+              10i32
+        in
+          let
+            early =
+              app
+                witapp
+                  Debug.log
+                  Inspect.$i$Inspect$Int
+                "dependency: early, uses late"
+                app
+                  Basics.$i$Num$Int$add
+                  late
+                  1i32
+          in
+            early
+
+
+destructured : ({  } -> Basics.Int)
+destructured =
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
+        case
+          app
+            witapp
+              Debug.log
+              record
+                .inspect =
+                  \$el ->
+                    app
+                      Inspect.record
+                      array
+                        record
+                          .name =
+                            "zebra"
+                          .value =
+                            app
+                              access .inspect
+                                Inspect.$i$Inspect$Int
+                              access .zebra
+                                $el
+                .inspectAnnotation =
+                  \$el ->
+                    Inspect.none
+            "destructured: { zebra }, written first"
+            record
+              .zebra =
+                1i32
+        of
+          { zebra = zebra } ->
+            let
+              apple =
+                app
+                  witapp
+                    Debug.log
+                    Inspect.$i$Inspect$Int
+                  "destructured: apple, written second"
+                  2i32
+            in
+              app
+                Basics.$i$Num$Int$add
+                zebra
+                apple
+
+
+
+digits : ({ apple : Basics.Int, zebra : Basics.Int } -> Basics.Int)
+digits =
+  \r ->
+    app
+      Basics.$i$Num$Int$add
+      app
+        Basics.$i$Num$Int$mul
+        access .zebra
+          r
+        10i32
+      access .apple
+        r
+
+inField : ({  } -> { apple : Basics.Int, zebra : { bee : Basics.Int, yak : Basics.Int } })
+inField =
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
+        let
+          $fzebra =
+            let
+              $fyak$1 =
+                app
+                  witapp
+                    Debug.log
+                    Inspect.$i$Inspect$Int
+                  "in a field: yak, written first"
+                  5i32
+            in
+              let
+                $fbee$1 =
+                  app
+                    witapp
+                      Debug.log
+                      Inspect.$i$Inspect$Int
+                    "in a field: bee, written second"
+                    6i32
+              in
+                record
+                  .bee =
+                    $fbee$1
+                  .yak =
+                    $fyak$1
+        in
+          let
+            $fapple =
+              app
+                witapp
+                  Debug.log
+                  Inspect.$i$Inspect$Int
+                "in a field: apple, written last"
+                7i32
+          in
+            record
+              .apple =
+                $fapple
+              .zebra =
+                $fzebra
+
+
+letRun : ({  } -> Basics.Int)
+letRun =
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
+        let
+          zebra =
+            app
+              witapp
+                Debug.log
+                Inspect.$i$Inspect$Int
+              "let: zebra, written first"
+              1i32
+        in
+          let
+            apple =
+              app
+                witapp
+                  Debug.log
+                  Inspect.$i$Inspect$Int
+                "let: apple, written second"
+                2i32
+          in
+            app
+              Basics.$i$Num$Int$add
+              zebra
+              apple
+
+
+literal : ({  } -> { apple : Basics.Int, zebra : Basics.Int })
+literal =
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
+        let
+          $fzebra =
+            app
+              witapp
+                Debug.log
+                Inspect.$i$Inspect$Int
+              "literal: zebra, written first"
+              1i32
+        in
+          let
+            $fapple =
+              app
+                witapp
+                  Debug.log
+                  Inspect.$i$Inspect$Int
+                "literal: apple, written second"
+                2i32
+          in
+            record
+              .apple =
+                $fapple
+              .zebra =
+                $fzebra
+
+
+nested : ({  } -> Basics.Int)
+nested =
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
+        let
+          zebra =
+            app
+              witapp
+                Debug.log
+                Inspect.$i$Inspect$Int
+              "nested: zebra, outer"
+              1i32
+        in
+          let
+            apple =
+              app
+                witapp
+                  Debug.log
+                  Inspect.$i$Inspect$Int
+                "nested: apple, inner"
+                2i32
+          in
+            app
+              Basics.$i$Num$Int$add
+              zebra
+              apple
+
+
+nestedDigits : ({ apple : Basics.Int, zebra : { bee : Basics.Int, yak : Basics.Int } } -> Basics.Int)
+nestedDigits =
+  \r ->
+    app
+      Basics.$i$Num$Int$add
+      app
+        Basics.$i$Num$Int$add
+        app
+          Basics.$i$Num$Int$mul
+          access .yak
+            access .zebra
+              r
+          100i32
+        app
+          Basics.$i$Num$Int$mul
+          access .bee
+            access .zebra
+              r
+          10i32
+      access .apple
+        r
+
+updated : ({  } -> { apple : Basics.Int, zebra : Basics.Int })
+updated =
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
+        let
+          base =
+            app
+              Case.literal
+              record
+        in
+          let
+            $fzebra =
+              app
+                witapp
+                  Debug.log
+                  Inspect.$i$Inspect$Int
+                "update: zebra, written first"
+                3i32
+          in
+            let
+              $fapple =
+                app
+                  witapp
+                    Debug.log
+                    Inspect.$i$Inspect$Int
+                  "update: apple, written second"
+                  4i32
+            in
+              update
+                base
+                .apple =
+                  $fapple
+                .zebra =
+                  $fzebra
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "let"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.letRun
+            record
+    record
+      .name =
+        "dependency"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.dependency
+            record
+    record
+      .name =
+        "nested"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.nested
+            record
+    record
+      .name =
+        "destructured"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.destructured
+            record
+    record
+      .name =
+        "literal"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.digits
+            app
+              Case.literal
+              record
+    record
+      .name =
+        "update"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.digits
+            app
+              Case.updated
+              record
+    record
+      .name =
+        "in a field"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.nestedDigits
+            app
+              Case.inField
+              record
+

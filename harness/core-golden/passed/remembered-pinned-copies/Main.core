@@ -15,8 +15,8 @@ module Main
 main task
 
 
-foldlHelp$q371 : (Basics.Int, Array.Array { n : Basics.Int }, Basics.Int, Basics.Int -> Basics.Int)
-foldlHelp$q371 =
+foldlHelp$q421 : (Basics.Int, Array.Array { n : Basics.Int }, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q421 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -32,19 +32,19 @@ foldlHelp$q371 =
             of
               Basics.True#0 ->
                 let
-                  $q374 =
+                  $q424 =
                     prim arr_get
                       array
                       index
-                  $q375 =
+                  $q425 =
                     acc
                   $n0 =
                     prim i32_mul
-                      $q375
+                      $q425
                       3i32
                   $n1 =
                     access .n
-                      $q374
+                      $q424
                   $n2 =
                     prim i32_add
                       $n0
@@ -53,7 +53,7 @@ foldlHelp$q371 =
                     prim i32_rem
                       $n2
                       1000003i32
-                  $q376 =
+                  $q426 =
                     let
                       $m0 =
                         app
@@ -71,15 +71,15 @@ foldlHelp$q371 =
                         Basics.False#1 ->
                           $n4
 
-                  $q377 =
+                  $q427 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q376
+                    $q426
                     array
-                    $q377
+                    $q427
                     len
               Basics.False#1 ->
                 acc
@@ -95,7 +95,7 @@ checksum : (Array.Array { n : Basics.Int } -> Basics.Int)
 checksum =
   \items ->
     app
-      Main.foldlHelp$q371
+      Main.foldlHelp$q421
       0i32
       items
       0i32
@@ -144,8 +144,8 @@ insert =
             $n3
             $n4
 
-foldlHelp$q382 : (Array.Array { n : Basics.Int }, Array.Array Basics.Int, Basics.Int, Basics.Int -> Array.Array { n : Basics.Int })
-foldlHelp$q382 =
+foldlHelp$q432 : (Array.Array { n : Basics.Int }, Array.Array Basics.Int, Basics.Int, Basics.Int -> Array.Array { n : Basics.Int })
+foldlHelp$q432 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -206,27 +206,27 @@ withLocal =
             seed
     in
       let
-        $q379 =
+        $q429 =
           array
             anchor
-        $q380 =
+        $q430 =
           app
             Array.range
             1i32
             12000i32
         out =
           app
-            Main.foldlHelp$q382
-            $q379
-            $q380
+            Main.foldlHelp$q432
+            $q429
+            $q430
             0i32
             prim arr_length
-              $q380
+              $q430
       in
         let
           $n0 =
             app
-              Main.foldlHelp$q371
+              Main.foldlHelp$q421
               0i32
               out
               0i32
@@ -240,25 +240,25 @@ withLocal =
 withTopLevel : Basics.Int
 withTopLevel =
   let
-    $q384 =
+    $q434 =
       array
         Main.topLevel
-    $q385 =
+    $q435 =
       app
         Array.range
         1i32
         12000i32
     $n0 =
       app
-        Main.foldlHelp$q382
-        $q384
-        $q385
+        Main.foldlHelp$q432
+        $q434
+        $q435
         0i32
         prim arr_length
-          $q385
+          $q435
     $n1 =
       app
-        Main.foldlHelp$q371
+        Main.foldlHelp$q421
         0i32
         $n0
         0i32

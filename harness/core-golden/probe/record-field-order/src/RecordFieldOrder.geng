@@ -1,4 +1,4 @@
-module RecordFieldOrder exposing (ascii, astral, total)
+module RecordFieldOrder exposing (ascii, astral, computed, inOrder, nestedComputed, total, updated)
 
 
 {-| The order Core puts a record's fields in, and what "alphabetical" means.
@@ -15,6 +15,15 @@ Gren reaching for a `Dict String` would give the other one
 (`corpus/accept/string-compare-codepoint-order`,
 `docs/m1a-determinism.md` §T4).
 
+`computed` and `updated` are fields that compute, written out of name order.
+Core still holds the fields alphabetically, so since D934 (`docs/m4-own.md`
+§OW15) each one that does anything is bound first by a `let` of its own, in
+the order written, and the record is built from the binders. A literal stays
+where it is. `inOrder`'s fields are already written alphabetically, so it is
+left alone. A binder is `$f` and the field's name, with `$` and the depth
+after it in `nestedComputed`'s inner record, so that one record's binders
+shadow none of another's.
+
 Identifiers may hold these characters at all because `Parse/Variable.hs` accepts
 any multi-byte UTF-8 sequence whose codepoint is a letter — four-byte ones
 included, which is what makes the astral half reachable rather than theoretical.
@@ -27,6 +36,26 @@ ascii =
 astral : { ａ : Int, 𝐚 : Int }
 astral =
     { ａ = 1, 𝐚 = 2 }
+
+
+computed : Int -> { zebra : Int, apple : Int, mango : Int }
+computed n =
+    { zebra = n * 2, apple = 2, mango = n + 1 }
+
+
+updated : Int -> { zebra : Int, apple : Int, mango : Int } -> { zebra : Int, apple : Int, mango : Int }
+updated n r =
+    { r | zebra = n * 3, apple = n - 1 }
+
+
+nestedComputed : Int -> { zebra : { yak : Int, bee : Int }, apple : Int }
+nestedComputed n =
+    { zebra = { yak = n * 2, bee = n + 1 }, apple = n - 1 }
+
+
+inOrder : Int -> { apple : Int, zebra : Int }
+inOrder n =
+    { apple = n + 1, zebra = n * 2 }
 
 
 total : Int

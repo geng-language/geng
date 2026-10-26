@@ -136,7 +136,7 @@ fork =
                       of
                         Basics.True#0 ->
                           let
-                            $n0 =
+                            $n1 =
                               array
                                 -1i32
                           in
@@ -144,12 +144,12 @@ fork =
                               withMarker =
                                 prim arr_append
                                   acc
-                                  $n0
+                                  $n1
                             in
                               withMarker
                         Basics.False#1 ->
                           let
-                            $n1 =
+                            $n0 =
                               array
                                 i
                           in
@@ -157,7 +157,7 @@ fork =
                               withX =
                                 prim arr_append
                                   acc
-                                  $n1
+                                  $n0
                             in
                               withX
 
@@ -216,98 +216,112 @@ operands =
           String.count
           "four"
     in
-      record
-        .call =
+      let
+        b =
+          app
+            String.count
+            "seven!!"
+      in
+        let
+          c =
+            app
+              String.count
+              "two"
+        in
           let
-            $n0 =
-              case
-                flag
-              of
-                Basics.True#0 ->
-                  a
-                Basics.False#1 ->
-                  1i32
-
+            d =
+              app
+                String.count
+                "eleven....."
           in
             let
-              $m1 =
+              $n0 =
+                case
+                  flag
+                of
+                  Basics.True#0 ->
+                    a
+                  Basics.False#1 ->
+                    1i32
+
+              $fcall =
                 let
-                  $m0 =
-                    prim i32_lt
-                      0i32
-                      $n0
+                  $m1 =
+                    let
+                      $m0 =
+                        prim i32_lt
+                          0i32
+                          $n0
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          prim i32_lt
+                            $n0
+                            0i32
+
                 in
                   case
-                    $m0
+                    $m1
                   of
                     Basics.True#0 ->
-                      Basics.False#1
+                      0i32
                     Basics.False#1 ->
-                      prim i32_lt
-                        $n0
-                        0i32
+                      $n0
 
             in
-              case
-                $m1
-              of
-                Basics.True#0 ->
-                  0i32
-                Basics.False#1 ->
-                  $n0
+              let
+                $frecord =
+                  record
+                    .a =
+                      0i32
+                    .b =
+                      case
+                        flag
+                      of
+                        Basics.True#0 ->
+                          b
+                        Basics.False#1 ->
+                          2i32
 
-        .ctor =
-          Maybe.Just#0
-            case
-              flag
-            of
-              Basics.True#0 ->
+              in
                 let
-                  c =
-                    app
-                      String.count
-                      "two"
-                in
-                  c
-              Basics.False#1 ->
-                3i32
+                  $fctor =
+                    Maybe.Just#0
+                      case
+                        flag
+                      of
+                        Basics.True#0 ->
+                          c
+                        Basics.False#1 ->
+                          3i32
 
-        .items =
-          array
-            0i32
-            case
-              flag
-            of
-              Basics.True#0 ->
-                let
-                  d =
-                    app
-                      String.count
-                      "eleven....."
                 in
-                  d
-              Basics.False#1 ->
-                4i32
-
-        .record =
-          record
-            .a =
-              0i32
-            .b =
-              case
-                flag
-              of
-                Basics.True#0 ->
                   let
-                    b =
-                      app
-                        String.count
-                        "seven!!"
-                  in
-                    b
-                Basics.False#1 ->
-                  2i32
+                    $fitems =
+                      array
+                        0i32
+                        case
+                          flag
+                        of
+                          Basics.True#0 ->
+                            d
+                          Basics.False#1 ->
+                            4i32
 
+                  in
+                    record
+                      .call =
+                        $fcall
+                      .ctor =
+                        $fctor
+                      .items =
+                        $fitems
+                      .record =
+                        $frecord
 
 showOperands : (Basics.Bool -> String.String)
 showOperands =
@@ -626,7 +640,7 @@ results =
         "stays"
       .value =
         let
-          $n36 =
+          $n35 =
             prim i32_div
               10i32
               2i32
@@ -636,7 +650,7 @@ results =
                 let
                   $m1 =
                     prim i32_lt
-                      $n36
+                      $n35
                       2i32
                 in
                   case
@@ -647,7 +661,7 @@ results =
                     Basics.False#1 ->
                       prim i32_lt
                         2i32
-                        $n36
+                        $n35
 
             in
               case
@@ -686,7 +700,7 @@ results =
 
         in
           let
-            $n40 =
+            $n39 =
               prim i32_div
                 2i32
                 2i32
@@ -696,7 +710,7 @@ results =
                   let
                     $m4 =
                       prim i32_lt
-                        $n40
+                        $n39
                         2i32
                   in
                     case
@@ -707,7 +721,7 @@ results =
                       Basics.False#1 ->
                         prim i32_lt
                           2i32
-                          $n40
+                          $n39
 
               in
                 case
@@ -834,16 +848,16 @@ stays : (Basics.Int -> Basics.Int)
 stays =
   \x ->
     let
-      both =
-        prim i32_add
+      half =
+        prim i32_div
           x
-          100i32
+          2i32
     in
       let
-        half =
-          prim i32_div
+        both =
+          prim i32_add
             x
-            2i32
+            100i32
       in
         let
           $m1 =

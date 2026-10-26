@@ -14,30 +14,30 @@ asString : (Array.Array Basics.Int -> String.String)
 asString =
   \codePoints ->
     let
-      string =
+      $n0 =
         app
-          String.fromArray
-          app
-            Array.mapAndKeepJust
-            Char.fromCode
-            codePoints
+          Bytes.fromCodePoints
+          codePoints
     in
       let
-        $n0 =
-          app
-            Bytes.fromCodePoints
-            codePoints
-      in
-        let
-          $m0 =
-            case
-              $n0
-            of
-              (Result.Ok#0 _) ->
-                case
-                  $n0
-                of
-                  (Result.Ok#0 $n2) ->
+        $m0 =
+          case
+            $n0
+          of
+            (Result.Ok#0 _) ->
+              case
+                $n0
+              of
+                (Result.Ok#0 $n2) ->
+                  let
+                    string =
+                      app
+                        String.fromArray
+                        app
+                          Array.mapAndKeepJust
+                          Char.fromCode
+                          codePoints
+                  in
                     let
                       $n1 =
                         Result.Ok#0
@@ -62,17 +62,17 @@ asString =
                           Basics.False#1
 
 
-              (Result.Err#1 _) ->
-                Basics.False#1
+            (Result.Err#1 _) ->
+              Basics.False#1
 
-        in
-          case
-            $m0
-          of
-            Basics.True#0 ->
-              "same as fromString"
-            Basics.False#1 ->
-              "differs from fromString"
+      in
+        case
+          $m0
+        of
+          Basics.True#0 ->
+            "same as fromString"
+          Basics.False#1 ->
+            "differs from fromString"
 
 
 shown : (Result.Result Basics.Int Bytes.Bytes -> String.String)

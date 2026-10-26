@@ -172,12 +172,10 @@ fromInts =
       $n3 =
         prim tr_to_array
           $n2
-      $n4 =
+      $n6 =
         Bytes.Encode.Seq#8
-          record
-            .items =
-              $n3
-            .width =
+          let
+            $n4 =
               app
                 Bytes.Encode.foldlHelp$q28
                 0i32
@@ -185,32 +183,42 @@ fromInts =
                 0i32
                 prim arr_length
                   $n3
+          in
+            let
+              $n5 =
+                $n3
+            in
+              record
+                .items =
+                  $n5
+                .width =
+                  $n4
     in
       let
-        $n8 =
+        $n10 =
           app
             Bytes.Encode.write
-            $n4
+            $n6
             let
-              $n7 =
+              $n9 =
                 case
-                  $n4
+                  $n6
                 of
                   (Bytes.Encode.Seq#8 _) ->
                     case
-                      $n4
+                      $n6
                     of
-                      (Bytes.Encode.Seq#8 { width = $n5 }) ->
-                        $n5
+                      (Bytes.Encode.Seq#8 { width = $n7 }) ->
+                        $n7
 
 
             in
               prim bt_new
-                $n7
+                $n9
             0i32
       in
         prim bt_to_bytes
-          $n8
+          $n10
 
 canonical : (Array.Array Basics.Int -> String.String)
 canonical =
@@ -381,53 +389,77 @@ sample =
     case
       $m0
     of
-      (Demo.Shape#0 $n0) ->
+      (Demo.Shape#0 $n2) ->
         Demo.Shape#0
-          update
-            $n0
-            .body =
-              Maybe.Just#0
-                Demo.Shape_Label#1
-                  "b"
-            .color =
-              Demo.ColorRed#1
-            .data =
-              app
-                Case.fromInts
-                array
-                  9i32
-            .name =
-              "a"
-            .origin =
-              Maybe.Just#0
-                Demo.Shape_Point#0
-                  record
-                    .unknown_fields =
-                      array
-                    .x =
-                      -1i32
-                    .y =
-                      1i32
-            .sizes =
+          let
+            $n3 =
               array
                 1i32
                 300i32
-            .tags =
-              Dict.RBNode_gren_builtin#0
-                record
-                  .color =
-                    Dict.Black#1
-                  .key =
-                    "k"
-                  .left =
-                    Dict.RBEmpty_gren_builtin#1
-                  .right =
-                    Dict.RBEmpty_gren_builtin#1
-                  .value =
-                    2i32
-            .weight =
-              Maybe.Just#0
-                0i32
+          in
+            let
+              $n4 =
+                Maybe.Just#0
+                  0i32
+            in
+              let
+                $n5 =
+                  Maybe.Just#0
+                    Demo.Shape_Point#0
+                      record
+                        .unknown_fields =
+                          array
+                        .x =
+                          -1i32
+                        .y =
+                          1i32
+              in
+                let
+                  $n6 =
+                    Maybe.Just#0
+                      Demo.Shape_Label#1
+                        "b"
+                in
+                  let
+                    $n7 =
+                      Dict.RBNode_gren_builtin#0
+                        record
+                          .color =
+                            Dict.Black#1
+                          .key =
+                            "k"
+                          .left =
+                            Dict.RBEmpty_gren_builtin#1
+                          .right =
+                            Dict.RBEmpty_gren_builtin#1
+                          .value =
+                            2i32
+                  in
+                    let
+                      $n8 =
+                        app
+                          Case.fromInts
+                          array
+                            9i32
+                    in
+                      update
+                        $n2
+                        .body =
+                          $n6
+                        .color =
+                          Demo.ColorRed#1
+                        .data =
+                          $n8
+                        .name =
+                          "a"
+                        .origin =
+                          $n5
+                        .sizes =
+                          $n3
+                        .tags =
+                          $n7
+                        .weight =
+                          $n4
 
 
 sampleBytes : Array.Array Basics.Int
@@ -1728,7 +1760,7 @@ results =
         "a map is written in key order, key and value both"
       .value =
         let
-          $n130 =
+          $n140 =
             app
               Protobuf.Encode.encode
               Demo.encodeShape
@@ -1739,13 +1771,13 @@ results =
                 case
                   $m8
                 of
-                  (Demo.Shape#0 $n123) ->
+                  (Demo.Shape#0 $n129) ->
                     Demo.Shape#0
                       update
-                        $n123
+                        $n129
                         .tags =
                           let
-                            $n124 =
+                            $n130 =
                               Dict.RBNode_gren_builtin#0
                                 record
                                   .color =
@@ -1765,15 +1797,15 @@ results =
                                   Dict.setHelp$s373c4baf
                                   "a"
                                   1i32
-                                  $n124
+                                  $n130
                             in
                               join
                                 $j1 =
                                   case
                                     $m0
                                   of
-                                    $n129 ->
-                                      $n129
+                                    $n139 ->
+                                      $n139
 
                               in
                                 case
@@ -1791,19 +1823,35 @@ results =
                                             case
                                               $m0
                                             of
-                                              (Dict.RBNode_gren_builtin#0 { key = $n125, left = $n126, right = $n127, value = $n128 }) ->
+                                              (Dict.RBNode_gren_builtin#0 { key = $n131, left = $n132, right = $n133, value = $n134 }) ->
                                                 Dict.RBNode_gren_builtin#0
-                                                  record
-                                                    .color =
-                                                      Dict.Black#1
-                                                    .key =
-                                                      $n125
-                                                    .left =
-                                                      $n126
-                                                    .right =
-                                                      $n127
-                                                    .value =
-                                                      $n128
+                                                  let
+                                                    $n135 =
+                                                      $n131
+                                                  in
+                                                    let
+                                                      $n136 =
+                                                        $n134
+                                                    in
+                                                      let
+                                                        $n137 =
+                                                          $n132
+                                                      in
+                                                        let
+                                                          $n138 =
+                                                            $n133
+                                                        in
+                                                          record
+                                                            .color =
+                                                              Dict.Black#1
+                                                            .key =
+                                                              $n135
+                                                            .left =
+                                                              $n137
+                                                            .right =
+                                                              $n138
+                                                            .value =
+                                                              $n136
 
                                           _ ->
                                             jump $j1
@@ -1822,13 +1870,13 @@ results =
                 Inspect.$i$Inspect$Array$inspect$s481937b7
                 app
                   Bytes.toArray
-                  $n130
+                  $n140
     record
       .name =
         "a ratio of -0.0 is written"
       .value =
         let
-          $n132 =
+          $n142 =
             app
               Protobuf.Encode.encode
               Demo.encodeShape
@@ -1839,10 +1887,10 @@ results =
                 case
                   $m9
                 of
-                  (Demo.Shape#0 $n131) ->
+                  (Demo.Shape#0 $n141) ->
                     Demo.Shape#0
                       update
-                        $n131
+                        $n141
                         .ratio =
                           prim f64_neg
                             0.0f64
@@ -1856,7 +1904,7 @@ results =
                 Inspect.$i$Inspect$Array$inspect$s481937b7
                 app
                   Bytes.toArray
-                  $n132
+                  $n142
     record
       .name =
         "a submessage cut short"
@@ -1864,7 +1912,7 @@ results =
         app
           Case.accepted
           let
-            $n133 =
+            $n143 =
               array
                 42i32
                 4i32
@@ -1876,7 +1924,7 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n133
+                $n143
     record
       .name =
         "an end-group with no start"
@@ -1884,7 +1932,7 @@ results =
         app
           Case.accepted
           let
-            $n134 =
+            $n144 =
               array
                 196i32
                 12i32
@@ -1894,7 +1942,7 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n134
+                $n144
     record
       .name =
         "an end-group for another field"
@@ -1902,7 +1950,7 @@ results =
         app
           Case.accepted
           let
-            $n135 =
+            $n145 =
               array
                 195i32
                 12i32
@@ -1914,7 +1962,7 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n135
+                $n145
     record
       .name =
         "field number 0"
@@ -1922,7 +1970,7 @@ results =
         app
           Case.accepted
           let
-            $n136 =
+            $n146 =
               array
                 2i32
                 0i32
@@ -1932,7 +1980,7 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n136
+                $n146
     record
       .name =
         "wire type 6"
@@ -1940,7 +1988,7 @@ results =
         app
           Case.accepted
           let
-            $n137 =
+            $n147 =
               array
                 14i32
           in
@@ -1949,7 +1997,7 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n137
+                $n147
     record
       .name =
         "wire type 7"
@@ -1957,7 +2005,7 @@ results =
         app
           Case.accepted
           let
-            $n138 =
+            $n148 =
               array
                 15i32
           in
@@ -1966,7 +2014,7 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n138
+                $n148
     record
       .name =
         "a length past the end"
@@ -1974,7 +2022,7 @@ results =
         app
           Case.accepted
           let
-            $n139 =
+            $n149 =
               array
                 10i32
                 5i32
@@ -1985,7 +2033,7 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n139
+                $n149
     record
       .name =
         "a string that is not UTF-8"
@@ -1993,7 +2041,7 @@ results =
         app
           Case.accepted
           let
-            $n140 =
+            $n150 =
               array
                 10i32
                 1i32
@@ -2004,7 +2052,7 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n140
+                $n150
     record
       .name =
         "a length of 2^64 - 1"
@@ -2012,7 +2060,7 @@ results =
         app
           Case.accepted
           let
-            $n141 =
+            $n151 =
               array
                 10i32
                 255i32
@@ -2031,7 +2079,7 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n141
+                $n151
     record
       .name =
         "a field number past 2^29 - 1"
@@ -2039,7 +2087,7 @@ results =
         app
           Case.accepted
           let
-            $n142 =
+            $n152 =
               array
                 128i32
                 128i32
@@ -2053,7 +2101,7 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n142
+                $n152
     record
       .name =
         "a submessage's field past its length"
@@ -2061,7 +2109,7 @@ results =
         app
           Case.accepted
           let
-            $n143 =
+            $n153 =
               array
                 42i32
                 2i32
@@ -2074,7 +2122,7 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n143
+                $n153
     record
       .name =
         "decode, out of order"
@@ -2082,7 +2130,7 @@ results =
         app
           Case.accepted
           let
-            $n144 =
+            $n154 =
               array
                 16i32
                 1i32
@@ -2095,13 +2143,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n144
+                $n154
     record
       .name =
         "canonical, out of order"
       .value =
         let
-          $n145 =
+          $n155 =
             array
               16i32
               1i32
@@ -2116,13 +2164,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n145
+                $n155
     record
       .name =
         "canonical, a string twice"
       .value =
         let
-          $n146 =
+          $n156 =
             array
               10i32
               1i32
@@ -2138,13 +2186,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n146
+                $n156
     record
       .name =
         "canonical, a message twice"
       .value =
         let
-          $n147 =
+          $n157 =
             array
               42i32
               0i32
@@ -2158,13 +2206,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n147
+                $n157
     record
       .name =
         "canonical, a packed field twice"
       .value =
         let
-          $n148 =
+          $n158 =
             array
               26i32
               1i32
@@ -2180,13 +2228,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n148
+                $n158
     record
       .name =
         "canonical, a oneof member twice"
       .value =
         let
-          $n149 =
+          $n159 =
             array
               58i32
               1i32
@@ -2202,13 +2250,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n149
+                $n159
     record
       .name =
         "canonical, a default written"
       .value =
         let
-          $n150 =
+          $n160 =
             array
               16i32
               0i32
@@ -2220,13 +2268,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n150
+                $n160
     record
       .name =
         "canonical, an empty string written"
       .value =
         let
-          $n151 =
+          $n161 =
             array
               10i32
               0i32
@@ -2238,13 +2286,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n151
+                $n161
     record
       .name =
         "canonical, a default written after another field"
       .value =
         let
-          $n152 =
+          $n162 =
             array
               10i32
               1i32
@@ -2259,13 +2307,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n152
+                $n162
     record
       .name =
         "canonical, an optional 0 written"
       .value =
         let
-          $n153 =
+          $n163 =
             array
               32i32
               0i32
@@ -2277,13 +2325,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n153
+                $n163
     record
       .name =
         "canonical, a ratio of -0.0"
       .value =
         let
-          $n154 =
+          $n164 =
             array
               105i32
               0i32
@@ -2302,13 +2350,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n154
+                $n164
     record
       .name =
         "canonical, a ratio of 0.0 written"
       .value =
         let
-          $n155 =
+          $n165 =
             array
               105i32
               0i32
@@ -2327,7 +2375,7 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n155
+                $n165
     record
       .name =
         "decode, a varint in two bytes"
@@ -2335,7 +2383,7 @@ results =
         app
           Case.accepted
           let
-            $n156 =
+            $n166 =
               array
                 16i32
                 129i32
@@ -2346,13 +2394,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n156
+                $n166
     record
       .name =
         "canonical, a varint in two bytes"
       .value =
         let
-          $n157 =
+          $n167 =
             array
               16i32
               129i32
@@ -2365,13 +2413,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n157
+                $n167
     record
       .name =
         "canonical, a varint in two bytes inside a submessage"
       .value =
         let
-          $n158 =
+          $n168 =
             array
               42i32
               3i32
@@ -2386,13 +2434,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n158
+                $n168
     record
       .name =
         "canonical, a length in two bytes"
       .value =
         let
-          $n159 =
+          $n169 =
             array
               10i32
               129i32
@@ -2406,13 +2454,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n159
+                $n169
     record
       .name =
         "canonical, an enum whose high bits are not its sign"
       .value =
         let
-          $n160 =
+          $n170 =
             array
               16i32
               129i32
@@ -2428,13 +2476,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n160
+                $n170
     record
       .name =
         "canonical, a repeated number not packed"
       .value =
         let
-          $n161 =
+          $n171 =
             array
               24i32
               1i32
@@ -2446,13 +2494,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n161
+                $n171
     record
       .name =
         "canonical, an empty packed field"
       .value =
         let
-          $n162 =
+          $n172 =
             array
               26i32
               0i32
@@ -2464,13 +2512,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n162
+                $n172
     record
       .name =
         "canonical, an unknown field"
       .value =
         let
-          $n163 =
+          $n173 =
             array
               160i32
               6i32
@@ -2483,13 +2531,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n163
+                $n173
     record
       .name =
         "canonical, an enum number the schema does not name"
       .value =
         let
-          $n164 =
+          $n174 =
             array
               16i32
               7i32
@@ -2501,13 +2549,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n164
+                $n174
     record
       .name =
         "canonical, two members of one oneof"
       .value =
         let
-          $n165 =
+          $n175 =
             array
               58i32
               1i32
@@ -2522,13 +2570,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n165
+                $n175
     record
       .name =
         "canonical, a map in key order"
       .value =
         let
-          $n166 =
+          $n176 =
             array
               66i32
               5i32
@@ -2552,13 +2600,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n166
+                $n176
     record
       .name =
         "canonical, a map out of key order"
       .value =
         let
-          $n167 =
+          $n177 =
             array
               66i32
               5i32
@@ -2582,13 +2630,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n167
+                $n177
     record
       .name =
         "canonical, a map key twice"
       .value =
         let
-          $n168 =
+          $n178 =
             array
               66i32
               5i32
@@ -2612,13 +2660,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n168
+                $n178
     record
       .name =
         "canonical, a map entry with no value"
       .value =
         let
-          $n169 =
+          $n179 =
             array
               66i32
               3i32
@@ -2633,13 +2681,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n169
+                $n179
     record
       .name =
         "canonical, a map entry, value before key"
       .value =
         let
-          $n170 =
+          $n180 =
             array
               66i32
               5i32
@@ -2656,13 +2704,13 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n170
+                $n180
     record
       .name =
         "canonical, a map value holding its default"
       .value =
         let
-          $n171 =
+          $n181 =
             array
               66i32
               5i32
@@ -2679,5 +2727,5 @@ results =
               Demo.decodeShape
               app
                 Case.fromInts
-                $n171
+                $n181
 

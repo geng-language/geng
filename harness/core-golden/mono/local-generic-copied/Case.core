@@ -10,12 +10,12 @@ module Case
   3 Array.Transient
   4 Basics
 
-foldlHelp$q52 : ((a -> { count : Basics.Int, items : Array.Transient.Transient a }), { count : Basics.Int, items : Array.Transient.Transient a }, Array.Array a, Basics.Int, Basics.Int -> { count : Basics.Int, items : Array.Transient.Transient a })
-foldlHelp$q52 =
-  \$q53, acc, array, index, len ->
+foldlHelp$q56 : ((a -> { count : Basics.Int, items : Array.Transient.Transient a }), { count : Basics.Int, items : Array.Transient.Transient a }, Array.Array a, Basics.Int, Basics.Int -> { count : Basics.Int, items : Array.Transient.Transient a })
+foldlHelp$q56 =
+  \$q57, acc, array, index, len ->
     join
       $t0 =
-        \$q53, acc, array, index, len ->
+        \$q57, acc, array, index, len ->
           let
             $m1 =
               prim i32_lt
@@ -27,16 +27,16 @@ foldlHelp$q52 =
             of
               Basics.True#0 ->
                 let
-                  $q56 =
+                  $q62 =
                     prim arr_get
                       array
                       index
-                  $q57 =
+                  $q63 =
                     acc
                   $n0 =
                     access .count
-                      $q57
-                  $q58 =
+                      $q63
+                  $q66 =
                     let
                       $m0 =
                         prim i32_eq
@@ -48,46 +48,50 @@ foldlHelp$q52 =
                       of
                         Basics.True#0 ->
                           app
-                            $q53
-                            $q56
+                            $q57
+                            $q62
                         Basics.False#1 ->
-                          record
-                            .count =
-                              let
-                                $n1 =
-                                  access .count
-                                    $q57
-                              in
+                          let
+                            $n1 =
+                              access .items
+                                $q63
+                            $q64 =
+                              prim tr_push
+                                $n1
+                                $q62
+                          in
+                            let
+                              $n2 =
+                                access .count
+                                  $q63
+                              $q65 =
                                 prim i32_add
-                                  $n1
-                                  1i32
-                            .items =
-                              let
-                                $n2 =
-                                  access .items
-                                    $q57
-                              in
-                                prim tr_push
                                   $n2
-                                  $q56
+                                  1i32
+                            in
+                              record
+                                .count =
+                                  $q65
+                                .items =
+                                  $q64
 
-                  $q59 =
+                  $q67 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q53
-                    $q58
+                    $q57
+                    $q66
                     array
-                    $q59
+                    $q67
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q53
+        $q57
         acc
         array
         index
@@ -99,24 +103,26 @@ collect =
     let
       single$s0 =
         \x ->
-          record
-            .count =
-              1i32
-            .items =
-              let
-                $n1 =
-                  prim tr_new
-                    0i32
-              in
-                prim tr_push
-                  $n1
-                  x
+          let
+            $n1 =
+              prim tr_new
+                0i32
+            $fitems =
+              prim tr_push
+                $n1
+                x
+          in
+            record
+              .count =
+                1i32
+              .items =
+                $fitems
     in
       let
         $n6 =
           access .items
             let
-              $q49 =
+              $q53 =
                 record
                   .count =
                     0i32
@@ -125,9 +131,9 @@ collect =
                       0i32
             in
               app
-                Case.foldlHelp$q52
+                Case.foldlHelp$q56
                 single$s0
-                $q49
+                $q53
                 xs
                 0i32
                 prim arr_length
@@ -136,12 +142,12 @@ collect =
         prim tr_to_array
           $n6
 
-foldlHelp$q52$kI4 : ((Basics.$I4 -> { count : Basics.Int, items : Array.Transient.Transient Basics.$I4 }), { count : Basics.Int, items : Array.Transient.Transient Basics.$I4 }, Array.Array Basics.$I4, Basics.Int, Basics.Int -> { count : Basics.Int, items : Array.Transient.Transient Basics.$I4 })
-foldlHelp$q52$kI4 =
-  \$q53, acc, array, index, len ->
+foldlHelp$q56$kI4 : ((Basics.$I4 -> { count : Basics.Int, items : Array.Transient.Transient Basics.$I4 }), { count : Basics.Int, items : Array.Transient.Transient Basics.$I4 }, Array.Array Basics.$I4, Basics.Int, Basics.Int -> { count : Basics.Int, items : Array.Transient.Transient Basics.$I4 })
+foldlHelp$q56$kI4 =
+  \$q57, acc, array, index, len ->
     join
       $t0 =
-        \$q53, acc, array, index, len ->
+        \$q57, acc, array, index, len ->
           let
             $m1 =
               prim i32_lt
@@ -153,16 +159,16 @@ foldlHelp$q52$kI4 =
             of
               Basics.True#0 ->
                 let
-                  $q56 =
+                  $q62 =
                     prim arr_get
                       array
                       index
-                  $q57$kRcbf29ce4 =
+                  $q63$kRcbf29ce4 =
                     acc
                   $n0 =
                     access .count
-                      $q57$kRcbf29ce4
-                  $q58 =
+                      $q63$kRcbf29ce4
+                  $q66 =
                     let
                       $m0 =
                         prim i32_eq
@@ -174,46 +180,50 @@ foldlHelp$q52$kI4 =
                       of
                         Basics.True#0 ->
                           app
-                            $q53
-                            $q56
+                            $q57
+                            $q62
                         Basics.False#1 ->
-                          record
-                            .count =
-                              let
-                                $n1 =
-                                  access .count
-                                    $q57$kRcbf29ce4
-                              in
+                          let
+                            $n1 =
+                              access .items
+                                $q63$kRcbf29ce4
+                            $q64 =
+                              prim tr_push
+                                $n1
+                                $q62
+                          in
+                            let
+                              $n2 =
+                                access .count
+                                  $q63$kRcbf29ce4
+                              $q65 =
                                 prim i32_add
-                                  $n1
-                                  1i32
-                            .items =
-                              let
-                                $n2 =
-                                  access .items
-                                    $q57$kRcbf29ce4
-                              in
-                                prim tr_push
                                   $n2
-                                  $q56
+                                  1i32
+                            in
+                              record
+                                .count =
+                                  $q65
+                                .items =
+                                  $q64
 
-                  $q59 =
+                  $q67 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q53
-                    $q58
+                    $q57
+                    $q66
                     array
-                    $q59
+                    $q67
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q53
+        $q57
         acc
         array
         index
@@ -225,24 +235,26 @@ collect$kI4 =
     let
       single$s0$kI4 =
         \x ->
-          record
-            .count =
-              1i32
-            .items =
-              let
-                $n1 =
-                  prim tr_new
-                    0i32
-              in
-                prim tr_push
-                  $n1
-                  x
+          let
+            $n1 =
+              prim tr_new
+                0i32
+            $fitems =
+              prim tr_push
+                $n1
+                x
+          in
+            record
+              .count =
+                1i32
+              .items =
+                $fitems
     in
       let
         $n3 =
           access .items
             let
-              $q49 =
+              $q53 =
                 record
                   .count =
                     0i32
@@ -251,9 +263,9 @@ collect$kI4 =
                       0i32
             in
               app
-                Case.foldlHelp$q52$kI4
+                Case.foldlHelp$q56$kI4
                 single$s0$kI4
-                $q49
+                $q53
                 xs
                 0i32
                 prim arr_length
@@ -262,12 +274,12 @@ collect$kI4 =
         prim tr_to_array
           $n3
 
-foldlHelp$q52$kP : ((Basics.$P -> { count : Basics.Int, items : Array.Transient.Transient Basics.$P }), { count : Basics.Int, items : Array.Transient.Transient Basics.$P }, Array.Array Basics.$P, Basics.Int, Basics.Int -> { count : Basics.Int, items : Array.Transient.Transient Basics.$P })
-foldlHelp$q52$kP =
-  \$q53, acc, array, index, len ->
+foldlHelp$q56$kP : ((Basics.$P -> { count : Basics.Int, items : Array.Transient.Transient Basics.$P }), { count : Basics.Int, items : Array.Transient.Transient Basics.$P }, Array.Array Basics.$P, Basics.Int, Basics.Int -> { count : Basics.Int, items : Array.Transient.Transient Basics.$P })
+foldlHelp$q56$kP =
+  \$q57, acc, array, index, len ->
     join
       $t0 =
-        \$q53, acc, array, index, len ->
+        \$q57, acc, array, index, len ->
           let
             $m1 =
               prim i32_lt
@@ -279,16 +291,16 @@ foldlHelp$q52$kP =
             of
               Basics.True#0 ->
                 let
-                  $q56 =
+                  $q62 =
                     prim arr_get
                       array
                       index
-                  $q57$kRcbf29ce4 =
+                  $q63$kRcbf29ce4 =
                     acc
                   $n0 =
                     access .count
-                      $q57$kRcbf29ce4
-                  $q58 =
+                      $q63$kRcbf29ce4
+                  $q66 =
                     let
                       $m0 =
                         prim i32_eq
@@ -300,46 +312,50 @@ foldlHelp$q52$kP =
                       of
                         Basics.True#0 ->
                           app
-                            $q53
-                            $q56
+                            $q57
+                            $q62
                         Basics.False#1 ->
-                          record
-                            .count =
-                              let
-                                $n1 =
-                                  access .count
-                                    $q57$kRcbf29ce4
-                              in
+                          let
+                            $n1 =
+                              access .items
+                                $q63$kRcbf29ce4
+                            $q64 =
+                              prim tr_push
+                                $n1
+                                $q62
+                          in
+                            let
+                              $n2 =
+                                access .count
+                                  $q63$kRcbf29ce4
+                              $q65 =
                                 prim i32_add
-                                  $n1
-                                  1i32
-                            .items =
-                              let
-                                $n2 =
-                                  access .items
-                                    $q57$kRcbf29ce4
-                              in
-                                prim tr_push
                                   $n2
-                                  $q56
+                                  1i32
+                            in
+                              record
+                                .count =
+                                  $q65
+                                .items =
+                                  $q64
 
-                  $q59 =
+                  $q67 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q53
-                    $q58
+                    $q57
+                    $q66
                     array
-                    $q59
+                    $q67
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q53
+        $q57
         acc
         array
         index
@@ -351,24 +367,26 @@ collect$kP =
     let
       single$s0$kP =
         \x ->
-          record
-            .count =
-              1i32
-            .items =
-              let
-                $n1 =
-                  prim tr_new
-                    0i32
-              in
-                prim tr_push
-                  $n1
-                  x
+          let
+            $n1 =
+              prim tr_new
+                0i32
+            $fitems =
+              prim tr_push
+                $n1
+                x
+          in
+            record
+              .count =
+                1i32
+              .items =
+                $fitems
     in
       let
         $n3 =
           access .items
             let
-              $q49 =
+              $q53 =
                 record
                   .count =
                     0i32
@@ -377,9 +395,9 @@ collect$kP =
                       0i32
             in
               app
-                Case.foldlHelp$q52$kP
+                Case.foldlHelp$q56$kP
                 single$s0$kP
-                $q49
+                $q53
                 xs
                 0i32
                 prim arr_length
@@ -394,18 +412,20 @@ twice =
     let
       single$s0$kP =
         \x ->
-          record
-            .count =
-              1i32
-            .items =
-              let
-                $n1 =
-                  prim tr_new
-                    0i32
-              in
-                prim tr_push
-                  $n1
-                  x
+          let
+            $n1 =
+              prim tr_new
+                0i32
+            $fitems =
+              prim tr_push
+                $n1
+                x
+          in
+            record
+              .count =
+                1i32
+              .items =
+                $fitems
     in
       let
         $n2 =

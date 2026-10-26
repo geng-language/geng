@@ -597,88 +597,88 @@ arrays =
 bytes : Array.Array String.String
 bytes =
   let
-    decoder =
+    encoded =
       app
-        Bytes.Decode.map5
-        \a, b, c, d, e ->
-          app
-            String.$i$Appendable$String$append
+        Bytes.Encode.encode
+        app
+          Bytes.Encode.sequence
+          array
             app
-              witapp
-                Inspect.$i$Inspect$Array$inspect
-                Inspect.$i$Inspect$Int
-              array
-                app
-                  UInt8.toInt
-                  a
-                app
-                  Int16.toInt
-                  b
-                app
-                  UInt16.toInt
-                  c
-                d
+              Bytes.Encode.unsignedInt8
+              250i32
             app
-              String.$i$Appendable$String$append
-              " "
+              Bytes.Encode.signedInt16
+              Bytes.BE#1
+              -2i32
+            app
+              Bytes.Encode.unsignedInt16
+              Bytes.LE#0
+              65000i32
+            app
+              Bytes.Encode.signedInt32
+              Bytes.BE#1
+              -70000i32
+            app
+              Bytes.Encode.unsignedInt32
+              Bytes.LE#0
+              4000000000u32
+            app
+              Bytes.Encode.float32
+              Bytes.BE#1
+              1.5f64
+            app
+              Bytes.Encode.float64
+              Bytes.LE#0
               app
-                Inspect.$i$Inspect$UInt32$inspect
-                e
-        Bytes.Decode.unsignedInt8
-        app
-          Bytes.Decode.signedInt16
-          Bytes.BE#1
-        app
-          Bytes.Decode.unsignedInt16
-          Bytes.LE#0
-        app
-          Bytes.Decode.signedInt32
-          Bytes.BE#1
-        app
-          Bytes.Decode.unsignedInt32
-          Bytes.LE#0
+                Basics.$i$Num$Float$negate
+                0.25f64
+            app
+              Bytes.Encode.bytes
+              app
+                Bytes.fromString
+                "xy"
   in
     let
-      encoded =
+      decoder =
         app
-          Bytes.Encode.encode
+          Bytes.Decode.map5
+          \a, b, c, d, e ->
+            app
+              String.$i$Appendable$String$append
+              app
+                witapp
+                  Inspect.$i$Inspect$Array$inspect
+                  Inspect.$i$Inspect$Int
+                array
+                  app
+                    UInt8.toInt
+                    a
+                  app
+                    Int16.toInt
+                    b
+                  app
+                    UInt16.toInt
+                    c
+                  d
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  Inspect.$i$Inspect$UInt32$inspect
+                  e
+          Bytes.Decode.unsignedInt8
           app
-            Bytes.Encode.sequence
-            array
-              app
-                Bytes.Encode.unsignedInt8
-                250i32
-              app
-                Bytes.Encode.signedInt16
-                Bytes.BE#1
-                -2i32
-              app
-                Bytes.Encode.unsignedInt16
-                Bytes.LE#0
-                65000i32
-              app
-                Bytes.Encode.signedInt32
-                Bytes.BE#1
-                -70000i32
-              app
-                Bytes.Encode.unsignedInt32
-                Bytes.LE#0
-                4000000000u32
-              app
-                Bytes.Encode.float32
-                Bytes.BE#1
-                1.5f64
-              app
-                Bytes.Encode.float64
-                Bytes.LE#0
-                app
-                  Basics.$i$Num$Float$negate
-                  0.25f64
-              app
-                Bytes.Encode.bytes
-                app
-                  Bytes.fromString
-                  "xy"
+            Bytes.Decode.signedInt16
+            Bytes.BE#1
+          app
+            Bytes.Decode.unsignedInt16
+            Bytes.LE#0
+          app
+            Bytes.Decode.signedInt32
+            Bytes.BE#1
+          app
+            Bytes.Decode.unsignedInt32
+            Bytes.LE#0
     in
       let
         rest =
@@ -1670,20 +1670,20 @@ json =
 narrow : Array.Array String.String
 narrow =
   let
-    i16 =
-      -30000i32
+    i8 =
+      -100i32
   in
     let
-      i8 =
-        -100i32
+      u8 =
+        200i32
     in
       let
-        u16 =
-          60000i32
+        i16 =
+          -30000i32
       in
         let
-          u8 =
-            200i32
+          u16 =
+            60000i32
         in
           array
             app

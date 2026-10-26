@@ -107,19 +107,8 @@ stringViews =
             ","
             big
       in
-        record
-          .dropped =
-            app
-              String.dropFirst
-              48870i32
-              big
-          .slice =
-            app
-              String.slice
-              40000i32
-              40024i32
-              big
-          .split =
+        let
+          $fsplit =
             app
               Array.keepIf
               \s ->
@@ -128,26 +117,49 @@ stringViews =
                   "000"
                   s
               pieces
+        in
+          let
+            $fslice =
+              app
+                String.slice
+                40000i32
+                40024i32
+                big
+          in
+            let
+              $fdropped =
+                app
+                  String.dropFirst
+                  48870i32
+                  big
+            in
+              record
+                .dropped =
+                  $fdropped
+                .slice =
+                  $fslice
+                .split =
+                  $fsplit
 
 results : Array.Array { name : String.String, value : String.String }
 results =
   let
-    bytes =
+    views =
       app
-        Case.bytesView
+        Case.stringViews
         10000i32
   in
     let
-      churned =
+      bytes =
         app
-          Case.churn
-          20000i32
+          Case.bytesView
+          10000i32
     in
       let
-        views =
+        churned =
           app
-            Case.stringViews
-            10000i32
+            Case.churn
+            20000i32
       in
         array
           record

@@ -38,18 +38,26 @@ tally : forall a b. (Basics.Num a, Basics.Appendable b) => (a, b, b -> { text : 
 tally =
   \wit $w2, $w3 ->
     \n, before, after ->
-      record
-        .text =
-          app
-            witapp
-              Helper.join
-              $w3
-            before
-            after
-        .total =
+      let
+        $ftotal =
           app
             access .add
               $w2
             n
             n
+      in
+        let
+          $ftext =
+            app
+              witapp
+                Helper.join
+                $w3
+              before
+              after
+        in
+          record
+            .text =
+              $ftext
+            .total =
+              $ftotal
 

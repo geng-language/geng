@@ -123,7 +123,7 @@ run =
               Task.map
               \r ->
                 let
-                  $q48 =
+                  $q52 =
                     app
                       Dict.get$sa649b667
                       "content-type"
@@ -135,11 +135,11 @@ run =
                       " | "
                   $n3 =
                     case
-                      $q48
+                      $q52
                     of
                       (Maybe.Just#0 _) ->
                         case
-                          $q48
+                          $q52
                         of
                           (Maybe.Just#0 $n2) ->
                             Maybe.Just#0
@@ -252,7 +252,7 @@ run =
                             Task.succeed
                             "<stream failed>"
                         let
-                          $n8 =
+                          $n11 =
                             access .data
                               r
                         in
@@ -261,7 +261,7 @@ run =
                             \chunk, acc ->
                               Result.Ok#0
                                 let
-                                  $n5 =
+                                  $n8 =
                                     let
                                       $m0 =
                                         prim str_utf8_valid
@@ -277,16 +277,16 @@ run =
                                         Basics.False#1 ->
                                           Maybe.Nothing#1
 
-                                  $n7 =
+                                  $n10 =
                                     case
-                                      $n5
+                                      $n8
                                     of
                                       (Maybe.Just#0 _) ->
                                         case
-                                          $n5
+                                          $n8
                                         of
-                                          (Maybe.Just#0 $n6) ->
-                                            $n6
+                                          (Maybe.Just#0 $n9) ->
+                                            $n9
 
                                       Maybe.Nothing#1 ->
                                         "?"
@@ -294,9 +294,9 @@ run =
                                 in
                                   prim str_append
                                     acc
-                                    $n7
+                                    $n10
                             ""
-                            $n8
+                            $n11
                     app
                       HttpClient.send
                       http
@@ -323,14 +323,14 @@ run =
                       Task.map
                       \r ->
                         let
-                          $n10 =
+                          $n19 =
                             access .statusCode
                               r
                         in
                           let
                             $m1 =
                               prim i32_lt
-                                $n10
+                                $n19
                                 0i32
                           in
                             case
@@ -338,19 +338,19 @@ run =
                             of
                               Basics.True#0 ->
                                 let
-                                  $n11 =
+                                  $n20 =
                                     app
                                       String.intDigits
-                                      $n10
+                                      $n19
                                 in
                                   prim str_append
                                     "-"
-                                    $n11
+                                    $n20
                               Basics.False#1 ->
                                 app
                                   String.intDigits
                                   prim i32_neg
-                                    $n10
+                                    $n19
 
                       app
                         HttpClient.send
@@ -378,14 +378,14 @@ run =
                         Task.map
                         \r ->
                           let
-                            $n13 =
+                            $n28 =
                               access .statusCode
                                 r
                           in
                             let
                               $m2 =
                                 prim i32_lt
-                                  $n13
+                                  $n28
                                   0i32
                             in
                               case
@@ -393,19 +393,19 @@ run =
                               of
                                 Basics.True#0 ->
                                   let
-                                    $n14 =
+                                    $n29 =
                                       app
                                         String.intDigits
-                                        $n13
+                                        $n28
                                   in
                                     prim str_append
                                       "-"
-                                      $n14
+                                      $n29
                                 Basics.False#1 ->
                                   app
                                     String.intDigits
                                     prim i32_neg
-                                      $n13
+                                      $n28
 
                         app
                           HttpClient.send
@@ -433,14 +433,14 @@ run =
                           Task.map
                           \r ->
                             let
-                              $n16 =
+                              $n37 =
                                 access .statusCode
                                   r
                             in
                               let
                                 $m3 =
                                   prim i32_lt
-                                    $n16
+                                    $n37
                                     0i32
                               in
                                 case
@@ -448,19 +448,19 @@ run =
                                 of
                                   Basics.True#0 ->
                                     let
-                                      $n17 =
+                                      $n38 =
                                         app
                                           String.intDigits
-                                          $n16
+                                          $n37
                                     in
                                       prim str_append
                                         "-"
-                                        $n17
+                                        $n38
                                   Basics.False#1 ->
                                     app
                                       String.intDigits
                                       prim i32_neg
-                                        $n16
+                                        $n37
 
                           app
                             HttpClient.send
@@ -488,16 +488,16 @@ run =
                             Task.map
                             \r ->
                               let
-                                $n19 =
+                                $n46 =
                                   app
                                     Bytes.length
                                     access .data
                                       r
-                                $n21 =
+                                $n48 =
                                   let
                                     $m4 =
                                       prim i32_lt
-                                        $n19
+                                        $n46
                                         0i32
                                   in
                                     case
@@ -505,23 +505,23 @@ run =
                                     of
                                       Basics.True#0 ->
                                         let
-                                          $n20 =
+                                          $n47 =
                                             app
                                               String.intDigits
-                                              $n19
+                                              $n46
                                         in
                                           prim str_append
                                             "-"
-                                            $n20
+                                            $n47
                                       Basics.False#1 ->
                                         app
                                           String.intDigits
                                           prim i32_neg
-                                            $n19
+                                            $n46
 
                               in
                                 prim str_append
-                                  $n21
+                                  $n48
                                   " bytes"
                             app
                               HttpClient.send
@@ -553,26 +553,28 @@ run =
                                 HttpClient.send
                                 http
                                 let
-                                  $n23 =
+                                  $q53 =
+                                    record
+                                      .body =
+                                        HttpClient.BodyEmpty#0
+                                      .expect =
+                                        HttpClient.ExpectAnything#1
+                                      .headers =
+                                        Dict.RBEmpty_gren_builtin#1
+                                      .method =
+                                        HttpServer.GET#0
+                                      .timeout =
+                                        10000i32
+                                      .url =
+                                        "data:application/json,{"b":7}"
+                                in
+                                  app
+                                    HttpClient.expectJson
                                     app
                                       Json.Decode.field
                                       "a"
                                       Json.Decode.int
-                                in
-                                  record
-                                    .body =
-                                      HttpClient.BodyEmpty#0
-                                    .expect =
-                                      HttpClient.ExpectJson#3
-                                        $n23
-                                    .headers =
-                                      Dict.RBEmpty_gren_builtin#1
-                                    .method =
-                                      HttpServer.GET#0
-                                    .timeout =
-                                      10000i32
-                                    .url =
-                                      "data:application/json,{"b":7}"
+                                    $q53
                         app
                           Task.andThen
                           \$0 ->
@@ -586,16 +588,14 @@ run =
                                 app
                                   HttpClient.send
                                   http
-                                  let
-                                    $n24 =
-                                      Json.Decode.int
-                                  in
+                                  app
+                                    HttpClient.expectJson
+                                    Json.Decode.int
                                     record
                                       .body =
                                         HttpClient.BodyEmpty#0
                                       .expect =
-                                        HttpClient.ExpectJson#3
-                                          $n24
+                                        HttpClient.ExpectAnything#1
                                       .headers =
                                         Dict.RBEmpty_gren_builtin#1
                                       .method =
@@ -614,14 +614,14 @@ run =
                                   Task.map
                                   \r ->
                                     let
-                                      $n26 =
+                                      $n58 =
                                         access .data
                                           r
                                     in
                                       let
                                         $m5 =
                                           prim i32_lt
-                                            $n26
+                                            $n58
                                             0i32
                                       in
                                         case
@@ -629,44 +629,46 @@ run =
                                         of
                                           Basics.True#0 ->
                                             let
-                                              $n27 =
+                                              $n59 =
                                                 app
                                                   String.intDigits
-                                                  $n26
+                                                  $n58
                                             in
                                               prim str_append
                                                 "-"
-                                                $n27
+                                                $n59
                                           Basics.False#1 ->
                                             app
                                               String.intDigits
                                               prim i32_neg
-                                                $n26
+                                                $n58
 
                                   app
                                     HttpClient.send
                                     http
                                     let
-                                      $n28 =
+                                      $q54 =
+                                        record
+                                          .body =
+                                            HttpClient.BodyEmpty#0
+                                          .expect =
+                                            HttpClient.ExpectAnything#1
+                                          .headers =
+                                            Dict.RBEmpty_gren_builtin#1
+                                          .method =
+                                            HttpServer.GET#0
+                                          .timeout =
+                                            10000i32
+                                          .url =
+                                            "data:application/json,{"a":7}"
+                                    in
+                                      app
+                                        HttpClient.expectJson
                                         app
                                           Json.Decode.field
                                           "a"
                                           Json.Decode.int
-                                    in
-                                      record
-                                        .body =
-                                          HttpClient.BodyEmpty#0
-                                        .expect =
-                                          HttpClient.ExpectJson#3
-                                            $n28
-                                        .headers =
-                                          Dict.RBEmpty_gren_builtin#1
-                                        .method =
-                                          HttpServer.GET#0
-                                        .timeout =
-                                          10000i32
-                                        .url =
-                                          "data:application/json,{"a":7}"
+                                        $q54
                             app
                               row
                               "a string"
@@ -674,14 +676,14 @@ run =
                                 Task.map
                                 \r ->
                                   let
-                                    $n29 =
+                                    $n61 =
                                       access .statusCode
                                         r
-                                    $n35 =
+                                    $n67 =
                                       let
                                         $m6 =
                                           prim i32_lt
-                                            $n29
+                                            $n61
                                             0i32
                                       in
                                         case
@@ -689,44 +691,44 @@ run =
                                         of
                                           Basics.True#0 ->
                                             let
-                                              $n30 =
+                                              $n62 =
                                                 app
                                                   String.intDigits
-                                                  $n29
+                                                  $n61
                                             in
                                               prim str_append
                                                 "-"
-                                                $n30
+                                                $n62
                                           Basics.False#1 ->
                                             app
                                               String.intDigits
                                               prim i32_neg
-                                                $n29
+                                                $n61
 
                                   in
                                     let
-                                      $n32 =
+                                      $n64 =
                                         access .statusText
                                           r
-                                      $n31 =
+                                      $n63 =
                                         access .data
                                           r
-                                      $n33 =
+                                      $n65 =
                                         prim str_append
                                           " "
-                                          $n31
-                                      $n34 =
+                                          $n63
+                                      $n66 =
                                         prim str_append
-                                          $n32
-                                          $n33
-                                      $n36 =
+                                          $n64
+                                          $n65
+                                      $n68 =
                                         prim str_append
                                           " "
-                                          $n34
+                                          $n66
                                     in
                                       prim str_append
-                                        $n35
-                                        $n36
+                                        $n67
+                                        $n68
                                 app
                                   HttpClient.send
                                   http

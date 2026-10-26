@@ -81,12 +81,10 @@ every =
     $n4 =
       prim tr_to_array
         $n3
-    $n5 =
+    $n7 =
       Bytes.Encode.Seq#8
-        record
-          .items =
-            $n4
-          .width =
+        let
+          $n5 =
             app
               Bytes.Encode.foldlHelp$q28
               0i32
@@ -94,32 +92,42 @@ every =
               0i32
               prim arr_length
                 $n4
+        in
+          let
+            $n6 =
+              $n4
+          in
+            record
+              .items =
+                $n6
+              .width =
+                $n5
   in
     let
-      $n9 =
+      $n11 =
         app
           Bytes.Encode.write
-          $n5
+          $n7
           let
-            $n8 =
+            $n10 =
               case
-                $n5
+                $n7
               of
                 (Bytes.Encode.Seq#8 _) ->
                   case
-                    $n5
+                    $n7
                   of
-                    (Bytes.Encode.Seq#8 { width = $n6 }) ->
-                      $n6
+                    (Bytes.Encode.Seq#8 { width = $n8 }) ->
+                      $n8
 
 
           in
             prim bt_new
-              $n8
+              $n10
           0i32
     in
       prim bt_to_bytes
-        $n9
+        $n11
 
 text : Bytes.Bytes
 text =
@@ -238,21 +246,21 @@ results =
                 $n2 =
                   app
                     Bytes.sliceBound
-                    253i32
+                    250i32
                     $n1
               in
                 let
                   $n3 =
                     app
                       Bytes.sliceBound
-                      250i32
+                      253i32
                       $n1
                 in
                   let
                     $m0 =
                       prim i32_lt
-                        $n3
                         $n2
+                        $n3
                   in
                     case
                       $m0
@@ -260,8 +268,8 @@ results =
                       Basics.True#0 ->
                         prim bytes_slice
                           $n0
-                          $n3
                           $n2
+                          $n3
                       Basics.False#1 ->
                         Bytes.empty
 
