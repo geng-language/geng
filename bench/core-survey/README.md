@@ -64,3 +64,16 @@ probe.
   and barrier when the slot holds the value already (§VA21.1's U3 and U4).
   Recompile as above; `-falign-loops=64` too, since the probe's hot loop
   moves by up to 30% with layout alone.
+
+§VA23 adds, against visiterm `deda87b`'s probe:
+
+- `variants/v3-physical-page.patch`: `pageOut` for the `cells` packing reads
+  a page's rows by physical slot, one or two runs of the ring, and takes its
+  lengths as a slice of the extents for each run.
+- `append_run.py BUILD_DIR`: V3's `--debug-info` build with `physCells`
+  rewritten to append a row's run onto the page's builder with no `Array`
+  made, the prototype of `Builder.appendSlice` (§VA23.3's question 2).
+  Recompile as above.
+
+A ring of 40 pages, §VA23.1's (b), is `ringRows` as `lines + 40 * pageRows +
+1` and nothing else.

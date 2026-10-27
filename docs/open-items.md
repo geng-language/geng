@@ -9732,6 +9732,13 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       (visiterm §16), U3 and U4 are D993 and D994 binds the call argument
       (§VA22): `scrolling` 956 instructions a line, 79–81 ms. The paging
       is §VA23.*
+      *Measured 2026-10-27 (§VA23): (b)'s premise does not hold, since
+      in steady state every row is paged once whatever the ring's size;
+      a ring of 40 pages pauses under 1.4 ms and costs 1.4–2.2% more. V3
+      (a page read by physical slot) and (a) prototyped take `scrolling`
+      to 832 and 68–71 ms (1.6×). §VA23.3 asks Gilbert four things: V3,
+      `Builder.appendSlice` as a primitive, (b) not built, and question 5
+      next.*
 - [ ] **The probe's hot loop moves by up to 30% with code layout alone**
       (§VA21.1): U4's build ran `light_cells` 30% more cycles with fewer
       instructions, and a build with no barriers (strictly less work) ran

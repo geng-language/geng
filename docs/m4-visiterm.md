@@ -2945,3 +2945,117 @@ are 6.06, 6.39, 5.44 and 6.86, where the bytes the driver allocates grow
 4.6–10×. So the formatter's instructions on nested types grow faster than
 its work, natively only, and before D994 too: the register has it, and
 `harness/scaling/expected.tsv` holds the flag until it is traced.
+
+## VA23 · The paging (2026-10-27)
+
+§VA21.3's fourth question leaned to (b), the scrollback kept as rows in
+the ring and paged only past a bound much larger than two pages, its pauses
+measured first, because it "removes the cost from the line for all but the
+oldest rows". **That premise does not hold for `vte-scrolling`.** The input
+is 2,666,667 lines and the scrollback 100,000: once the pages fill,
+`pushPage` puts each new page where the oldest was, so in steady state every
+row that leaves the ring is paged, once, whatever the ring's size. A larger
+ring moves when a row is paged, not whether. Alacritty pays nothing because
+it keeps 10,000 rows and drops what ages past them; visiterm keeps ten
+times that, packed, and packing a row is the cost.
+
+So (b) was measured for what it does do, and then the paging itself.
+
+### VA23.1 · (b), a ring of 40 pages
+
+`ringRows` as `lines + 40 * pageRows + 1`, 10,290 rows (Alacritty's 10,000
+of scrollback), everything else today's probe (V1, V2, D993, D994):
+
+| `instructions:u` | ring of 2 pages | of 40 |
+|---|---:|---:|
+| `vte-scrolling` | 2,570 M | 2,607 M (+1.4%) |
+| `ls` | 1,510 M | 1,535 M (+1.6%) |
+| `gitlog` | 2,099 M | 2,146 M (+2.2%) |
+
+A little more work, from rows the ring has not touched in a while, and
+every checksum the same. G7's pauses, one screen, three runs each
+(`GENG_GC_PAUSES`, `pauses.py`), ms:
+
+| input | pack | ring | minor collections | minor p99 | longest minor | full | longest full |
+|---|---|---|---:|---:|---:|---:|---:|
+| `vte-scrolling` | cells | 2 | 130 | 0.83–1.13 | 0.90–1.39 | 3–4 | 0.84–1.33 |
+| | | 40 | 132 | 0.97–1.02 | 1.01–1.29 | 5 | 0.91–0.97 |
+| `ls` | cells | 2 | 51 | 0.13–0.18 | 0.13–0.18 | 10 | 0.48–0.50 |
+| | | 40 | 51 | 1.01–1.05 | 1.01–1.05 | 9 | 0.63–0.69 |
+| `gitlog` | cells | 2 | 104 | 0.14–0.15 | 0.75–0.82 | 12 | 0.73–0.80 |
+| | | 40 | 105 | 0.69–0.72 | 0.83–0.87 | 10–11 | 0.81–0.84 |
+| `vte-scrolling` | points | 2 | 492 | 0.81–0.84 | 0.86–1.00 | 5 | 0.83–0.95 |
+| | | 40 | 491 | 0.91–1.03 | 0.97–1.08 | 10 | 0.93–1.03 |
+| `ls` | points | 2 | 242 | 0.72–0.82 | 0.81–0.90 | 33 | 0.72–0.82 |
+| | | 40 | 232 | 0.68–0.96 | 0.87–0.99 | 28 | 0.81–0.94 |
+| `gitlog` | points | 2 | 319 | 0.18–0.85 | 0.84–0.91 | 25 | 0.78–0.86 |
+| | | 40 | 316 | 0.91–0.96 | 0.96–1.03 | 24–25 | 0.90–0.99 |
+
+Every pause is under 1.4 ms, well inside 4; the larger ring lifts the
+minors' 99th percentile where it was low (`ls`, `gitlog` with `cells`) to
+about 1 ms, which scanning the ring's builder of 10,290 rows at each would
+explain (not traced). Four panes were not measured.
+So the pauses do not rule (b) out, and it buys nothing on this input.
+
+### VA23.2 · What paging a row costs
+
+A line of `y\r\n` with today's probe (callgrind, 2,000,000 lines) is 964,
+about 230 of it paging a row: `pageOut`'s and `flatRows`' loop about 150
+(`phys` and two `Builder.get`s for the row and its extent, each answering a
+`Maybe` that is allocated, and core's bounds checks), the row's
+`Builder.slice` an `Array` (`geng_array_alloc_unset`, 39) and its copy, and
+`Builder.append`'s ownership check of the run (`geng_transient_run`, 35)
+and core's bounds of it. The collections, about 66 a line, are not the
+slices' garbage: (a) below takes the slices away and leaves them at 68.
+Two changes, measured:
+
+- **V3, a page read by physical slot** (`variants/v3-physical-page.patch`,
+  against visiterm `deda87b`): a page's rows are one or two runs of the
+  ring's physical slots, so `pageOut` walks the slots (`physCells`) with no
+  `phys` a row and no record of two builders threaded through, and takes
+  the page's lengths as one `Builder.slice` of the extents for each run. The
+  probe's checksum and the one that folds every page in (§VA21.1) are the
+  same on every input; the first version joined the two runs with
+  `Array.append`, which puts its first argument last, and the page checksum
+  caught it on `ls` and `gitlog`, whose pages wrap the ring's end.
+- **(a), prototyped**: `bench/core-survey/append_run.py` rewrites V3's C so
+  that `physCells` appends a row's run straight onto the page's builder
+  (`geng_transient_run` on it, a `memcpy`, `geng_array_written`), with no
+  `Array` made. Every checksum the same, the pages' too.
+
+| per line of `vte-scrolling` | instructions | ms |
+|---|---:|---:|
+| today's probe | 956 | 79–81 |
+| V3 | 914 | 77–80 |
+| V3 + (a) | 832 | 68–71 |
+| budget | about 480 | 42 |
+| Alacritty | 431 | |
+
+`ls` goes from 56–57 to 53–54 ms with both; the other eleven inputs are
+level, but for `light_cells`, 10–12 to 11–13, the layout of §VA21.1 again.
+`vte-scrolling` is 1.6× over its budget with both.
+
+What is left of the paging with both (callgrind, 844 a line of `y\r\n`)
+is `physCells`, 98 (its allocation, 19, the two `get`s' `Maybe`s; core's
+bounds checks 35), and the run's ownership check, 35: about 135 a line,
+against Alacritty's 14 for its scrollback. The `Maybe`s are question 5's territory: a `get` whose index is
+known in range need not answer one.
+
+### VA23.3 · For Gilbert
+
+1. **V3 into the probe?** Sound and checked against the pages; 42 a line.
+   *Leaning: yes.*
+2. **(a) as a core primitive: `Builder.appendSlice from to source
+   builder`**, the items `from` to `to - 1` of one builder appended to
+   another, clamped as `slice` is, one primitive (`tr_append_slice`, code
+   196) on every backend: natively a `memcpy` into the run, on JavaScript a
+   `push` of the range, on the BEAM the range of the tree appended. The
+   ownership checker reads it as `slice` followed by `append`, so it is
+   refused on a builder of builders as `slice` is (D932). 83 a line and
+   about 10 ms of `vte-scrolling`. *Leaning: yes, the probe's `physCells`
+   using it.*
+3. **(b) is not worth building**: it keeps the cost on the line and adds a
+   little, though its pauses are fine. *Leaning: keep the ring at two pages.*
+4. **Then question 5, the checks around each call**, as §VA21.3 had it,
+   with the `Maybe` a `get` answers added to it: at 832, the probe is still
+   350 over its budget, and the paging is no longer the largest part.
