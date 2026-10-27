@@ -537,6 +537,22 @@ for (let j = 0; j <= RUN.length; j++) {
     row("tr_slice_run", [A(RUN.map(i)), i(j), i(hi)], A(RUN.slice(j, hi).map(i)));
     row("tr_slice_frozen", [A(RUN.map(i)), i(j), i(hi)], A(RUN.slice(j, hi).map(i)));
   }
+  // §VA20's `tr_rotate`: the items from `j` to the end turned by every `by`
+  // the precondition allows.
+  for (let by = 1; by < RUN.length - j; by++) {
+    const turned = RUN.slice(0, j).concat(RUN.slice(j + by), RUN.slice(j, j + by));
+    row("tr_rotate_run", [A(RUN.map(i)), i(j), i(by)], A(turned.map(i)));
+  }
+}
+// A run long enough that the C turns it each of its three ways: the front
+// held on the stack, the back held, and three reversals when neither side
+// fits in 64 bytes (D991).
+{
+  const LONG = Array.from({ length: 40 }, (_, k) => k + 1);
+  for (const by of [1, 7, 16, 17, 19, 20, 21, 22, 37]) {
+    const turned = LONG.slice(0, 2).concat(LONG.slice(2 + by), LONG.slice(2, 2 + by));
+    row("tr_rotate_run", [A(LONG.map(i)), i(2), i(by)], A(turned.map(i)));
+  }
 }
 for (const a of ARRAYS) {
   for (const [first, n] of [[0, 0], [0, 3], [-2, 4], [2147483646, 3]]) {

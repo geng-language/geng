@@ -1003,6 +1003,12 @@ tr_rows() ->
             U = geng_prim:tr_generate(T, 2147483647, 2, fun(X) -> X end),
             {geng_prim:tr_to_array(U), geng_prim:tr_length(U)}
         end),
+    row("tr_rotate: a run turned toward the start, and the rest as it was", {{1, 3, 4, 2, 5}, {1, 4, 2, 3, 5}},
+        fun() ->
+            T = geng_prim:tr_from_array({1, 2, 3, 4, 5}),
+            {geng_prim:tr_to_array(geng_prim:tr_rotate(T, 1, 3, 1)),
+             geng_prim:tr_to_array(geng_prim:tr_rotate(T, 1, 3, 2))}
+        end),
     row("tr_slice: a range copied out, through the focus, and the transient as it was", {{2, 9, 4}, {}, {1, 2, 9, 4, 5}},
         fun() ->
             T = geng_prim:tr_set(geng_prim:tr_from_array({1, 2, 3, 4, 5}), 2, 9),

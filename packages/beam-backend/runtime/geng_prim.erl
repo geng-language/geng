@@ -100,11 +100,12 @@
 -export([bytes_length/1, bytes_get_u8/2, bytes_slice/3, bytes_eq/2,
          bt_new/1, bt_set_u8/3, bt_set_bytes/3, bt_to_bytes/1, bt_length/1]).
 
-%% TransientOp, all 11: D904's and D905's four (geng-lang m4-visiterm.md
-%% §VA11) last.
+%% TransientOp, all 13: D904's and D905's four (geng-lang m4-visiterm.md
+%% §VA11), §VA16's tr_slice and §VA20's tr_rotate last.
 -export([tr_new/1, tr_from_array/1, tr_push/2, tr_set/3, tr_get/2,
          tr_length/1, tr_to_array/1,
-         tr_fill/4, tr_set_array/3, tr_copy_within/4, tr_generate/4, tr_slice/3]).
+         tr_fill/4, tr_set_array/3, tr_copy_within/4, tr_generate/4, tr_slice/3,
+         tr_rotate/4]).
 
 %% DictOp, all 4 (D582, geng-lang m3-fold.md §FL10).
 -export([dict_owner/1, dict_node/6, dict_edit/5, dict_edit_value/3]).
@@ -1767,6 +1768,14 @@ tr_copy_within(T, To, To, _N) -> T;
 tr_copy_within({geng_tr, Live, G, F} = T, To, From, N) ->
     Run = [tr_get(T, K) || K <- lists:seq(From, From + N - 1)],
     tr_write_list(Live, G, F, To, Run).
+
+%% `N` slots from `From` turned `By` places toward the start, those that pass
+%% it coming back in at the end (geng-lang m4-visiterm.md §VA20, D991).
+tr_rotate(T, _From, N, By) when By =< 0; By >= N -> T;
+tr_rotate({geng_tr, Live, G, F} = T, From, N, By) ->
+    Run = [tr_get(T, K) || K <- lists:seq(From, From + N - 1)],
+    {Front, Back} = lists:split(By, Run),
+    tr_write_list(Live, G, F, From, Back ++ Front).
 
 %% `F(First)` onward, `First + K` wrapping as an `Int` does.
 tr_generate(T, _First, N, _Fun) when N =< 0 -> T;

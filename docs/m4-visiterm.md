@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25), and done another way by `m4-own.md` §OW35 (2026-10-26); §VA15, where visiterm's core spends its time on that runtime, surveyed 2026-10-26, with five questions for Gilbert; §VA16 his answers built the same day (D978–D983): the screen's ring holds recent scrollback, six inputs of thirteen meet the budget, and in-place updates of affine records surveyed, with two questions; §VA17 his answers: `Core.Pass.InPlace` writes 80 of the probe's 84 updates of affine records in place (D984–D988), and eight inputs of thirteen meet the budget; §VA18 D14's tail calls made `musttail` calls under clang (D989), and ten inputs of thirteen meet it; §VA19, the three scrolls still over, surveyed, with two changes to the probe and three questions.** visiterm is D797's difficult native
+Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25), and done another way by `m4-own.md` §OW35 (2026-10-26); §VA15, where visiterm's core spends its time on that runtime, surveyed 2026-10-26, with five questions for Gilbert; §VA16 his answers built the same day (D978–D983): the screen's ring holds recent scrollback, six inputs of thirteen meet the budget, and in-place updates of affine records surveyed, with two questions; §VA17 his answers: `Core.Pass.InPlace` writes 80 of the probe's 84 updates of affine records in place (D984–D988), and eight inputs of thirteen meet the budget; §VA18 D14's tail calls made `musttail` calls under clang (D989), and ten inputs of thirteen meet it; §VA19, the three scrolls still over, surveyed, with two changes to the probe and three questions; §VA20 his answers: the two changes and `Builder.rotate` (D990–D992), and eleven inputs of thirteen meet the budget.** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -2592,3 +2592,83 @@ over with both.
    roughly halve. *Leaning: the print run's closure first* (§VA15.5), since
    it is in every print, not only the scrolls', and the checks around each
    `Builder` call after it, as a survey of their own.
+
+## VA20 · Gilbert's answers to §VA19.3, and `Builder.rotate` built (2026-10-27)
+
+Gilbert took the three leanings: F1 and F2 into the probe, a rotation in
+core's `Builder` measured as a probe change once the primitive exists, and
+the print run's closure next for `scrolling`.
+
+- **D990 · visiterm's probe clears a row only to its extent and reuses the
+  row a region scroll drops** (§VA19.1's F1 and F2), in visiterm's
+  repository.
+- **D991 · `Array.Builder.rotate from to by` turns the elements from `from`
+  up to `to` by `by` places toward the start, those that pass it coming back
+  in at the end; `tr_rotate`, code 196, appended after `tr_slice`.** Its
+  indexes are read as `slice` reads them and `by` modulo the run, a negative
+  one turning toward the end; the primitive takes `0 < by < n` as a
+  refinement, which `rotate` guards. Natively the smaller side, at most 64
+  bytes, is held on the C stack while a `memmove` moves the other, and three
+  reversals in place turn a run neither side of which fits: no allocation
+  either way, so no collection runs while elements are out of the buffer.
+  The write is barriered as `tr_copy_within`'s is. JavaScript saves the
+  front with `slice` and moves the rest in a loop; the BEAM reads the run as
+  a list and writes it back turned. The ownership checker reads `tr_rotate`
+  as a write and `rotate` as a writer of its builder, and nothing more:
+  each element is in one place afterwards, so a builder of builders may be
+  rotated, where `moveWithin` needs the value it leaves behind.
+  `docs/user/affine.md` names it for a builder of rows.
+- **D992 · `scrolling`'s print run comes next** (§VA19.3's third), its
+  closure per run (§VA15.5) first, and the checks around each `Builder`
+  call as a survey of their own after it.
+
+**How it went in.** As `tr_slice` did (§VA16.5), in two builds: the fork,
+the backends, the wire table and the ownership checker first, with core not
+yet using the primitive, and then core. Core's suite is 981 on every target,
+ten tests of `rotate` beside `moveWithin`'s, one of them a run of 40 turned
+each of the C's three ways, and `rotate` a twelfth write in the fuzz of
+every version of a chain of writes. The prim diffs hold `tr_rotate` on C and
+the BEAM to JavaScript at every start and turn of the five-element run and
+nine turns of a forty-element one; `prim-coverage` reaches it; the fork's
+`PrimSpec` pins 197 primitives and code 196, and `wire`'s no-such-primitive
+is 197. The sixteen gates pass. `refine`'s core case gains `rotate`'s six
+goals, all proved, its other lines moving by row only; `core-golden`'s moves
+are `prim-coverage`'s new call, its link's two bindings, and the hashes of
+`Array.Builder` and `Array.Transient` alone; `fmt` and `beam`'s link follow
+those goldens. The fork's Haskell suite is 434.
+
+**The probe on it.** A region scroll whose rows are one stretch of the
+ring is one `rotate` of the rows and one of the extents, and `clearRowAt`
+of the row that came in; one that wraps the ring's end keeps §VA19's path.
+`regionDown` is the same turned the other way. Built as §VA18 builds it,
+five runs of each input, every checksum the one §VA18's build gives:
+
+| input | §VA18 | F1 + F2 | **+ `rotate`** | budget |
+|---|---:|---:|---:|---:|
+| `cup` | 45–48 | 45–58 | **45–57** | 56 |
+| `gitlog` | 82–86 | 86–90 | **87–90** | 132 |
+| `ls` | 57–60 | 55–56 | **55–58** | 124 |
+| `cursor_motion` | 22–23 | 22–23 | **21–22** | 28 |
+| `dense_cells` | 17–18 | 17–18 | **17–18** | 28 |
+| `light_cells` | 9–10 | 9–10 | **9–10** | 24 |
+| `scrolling` | 100–102 | 88–90 | **90–91** | 42 |
+| `bottom_region` | 105–106 | 97–98 | **90–92** | 37 |
+| `bottom_small_region` | 111–112 | 109–111 | **86–88** | 132 |
+| `fullscreen` | 18–20 | 18–20 | **18–20** | 45 |
+| `top_region` | 103–107 | 98–102 | **89–91** | 223 |
+| `top_small_region` | 180–185 | 176–178 | **85–88** | 125 |
+| `unicode` | 12–14 | 12–13 | **12–13** | 25 |
+
+- **Eleven inputs of thirteen meet the budget**: `top_small_region` halves,
+  180 to 85–88 against 125. `cup`'s highest run, 57, is one slow run of five
+  in each of the last two builds; its other four are 45–48.
+- **`scrolling` and `bottom_region` are still over**, 2.1× and 2.4×. Every
+  region scroll is now 1,150–1,180 instructions a line (`perf stat`), as
+  near `scrolling`'s 1,098 as their different paths allow; what is left is
+  the print and the costs around each call, which D992 takes next.
+- **`bottom_region`'s 49-row turn is 373 instructions a line** (callgrind,
+  the two `rotate`s): the `memmove`s, the ownership check, and the barrier
+  item by item, 54 a line by itself, measured by a build with the run
+  barrier taken out (unsound, for the count only). That barrier runs only
+  when the ring's builder of rows is old when it turns, which D975 means to
+  make rare; why it is not here was not traced, and the register has it.

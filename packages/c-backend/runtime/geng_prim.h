@@ -903,6 +903,50 @@ static inline void *geng_prim_tr_copy_within(void *transient, int32_t to, int32_
     return t;
 }
 
+/* Items `from + a` to `from + b - 1` reversed in place, a swap at a time. */
+static GENG_UNUSED void geng_tr_reverse(char *items, size_t size, int32_t a, int32_t b) {
+    char swap[16];
+    for (b--; a < b; a++, b--) {
+        char *x = items + (size_t) a * size, *y = items + (size_t) b * size;
+        memcpy(swap, x, size);
+        memcpy(x, y, size);
+        memcpy(y, swap, size);
+    }
+}
+
+/* `rotate`'s turn of the `n` items from `from` by `by` places toward the
+ * start, those that pass it coming back in at the end (m4-visiterm.md §VA20,
+ * D991). The smaller side is held on the C stack while a `memmove` moves the
+ * other, or, when neither side fits in 64 bytes, three reversals in place: no
+ * allocation either way, so nothing collects while the items are out of the
+ * buffer. The items are the buffer's own, moved and none added, so a write
+ * of them is barriered as `tr_copy_within`'s is. */
+static inline void *geng_prim_tr_rotate(void *transient, int32_t from, int32_t n, int32_t by) {
+    geng_transient *t = transient;
+    if (by <= 0 || by >= n) return t;
+    geng_array *old = t->link;
+    size_t size = old->size;
+    geng_array *buffer = geng_transient_run(t, from, n, size, old->pointers);
+    char *run = GENG_ITEMS(buffer) + (size_t) from * size;
+    size_t front = (size_t) by * size, back = (size_t) (n - by) * size;
+    char held[64];
+    if (front <= sizeof held) {
+        memcpy(held, run, front);
+        memmove(run, run + front, back);
+        memcpy(run + back, held, front);
+    } else if (back <= sizeof held) {
+        memcpy(held, run + front, back);
+        memmove(run + back, run, front);
+        memcpy(run, held, back);
+    } else {
+        geng_tr_reverse(run, size, 0, by);
+        geng_tr_reverse(run, size, by, n);
+        geng_tr_reverse(run, size, 0, n);
+    }
+    geng_array_written(buffer, run, n);
+    return t;
+}
+
 static inline int32_t geng_prim_tr_length(void *t) { return ((geng_transient *) t)->live; }
 
 /* Items `from` up to `to` copied into an array, the transient left as it was

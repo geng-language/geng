@@ -171,6 +171,11 @@ static void call_tr_copy_within_run(val *a, val *o) {
     int32_t n = ((geng_array *) a[0].p)->length - (to > from ? to : from);
     o->p = both(geng_prim_tr_copy_within(t, to, from, n), t);
 }
+static void call_tr_rotate_run(val *a, val *o) {
+    void *t = pushed(a[0].p);
+    int32_t from = a[1].i32, n = ((geng_array *) a[0].p)->length - from;
+    o->p = both(geng_prim_tr_rotate(t, from, n, a[2].i32), t);
+}
 static void call_tr_slice_run(val *a, val *o) { o->p = geng_prim_tr_slice(pushed(a[0].p), a[1].i32, a[2].i32); }
 static void call_tr_slice_frozen(val *a, val *o) {
     o->p = geng_prim_tr_slice(geng_prim_tr_from_array(a[0].p), a[1].i32, a[2].i32);
@@ -208,6 +213,7 @@ static const entry table[] = {
     {"tr_set_array_run", 3, {T_A, T_I32, T_A}, T_A, call_tr_set_array_run},
     {"tr_copy_within_run", 3, {T_A, T_I32, T_I32}, T_A, call_tr_copy_within_run},
     {"tr_generate_run", 3, {T_A, T_I32, T_I32}, T_A, call_tr_generate_run},
+    {"tr_rotate_run", 3, {T_A, T_I32, T_I32}, T_A, call_tr_rotate_run},
     {"tr_slice_run", 3, {T_A, T_I32, T_I32}, T_A, call_tr_slice_run},
     {"tr_slice_frozen", 3, {T_A, T_I32, T_I32}, T_A, call_tr_slice_frozen},
 };

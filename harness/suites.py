@@ -150,8 +150,9 @@ SUITES = [
     # Array.Builder update, swap and moveWithin, and the three in the fuzz of
     # every version of a chain of writes (m4-unique.md §UQ14). 971 since:
     # D931's Builder.slice and Builder.copy, and the two in the same fuzz
-    # (m4-own.md §OW13).
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 971, "failed": 0})], beam=True, native=True),
+    # (m4-own.md §OW13). 981 since: D991's Builder.rotate, which the same
+    # fuzz also writes with (m4-visiterm.md §VA20).
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 981, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",

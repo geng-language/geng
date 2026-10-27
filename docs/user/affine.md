@@ -261,6 +261,19 @@ blankCell y x s =
 `Builder.swap` takes an element out and puts another in its place, and
 answers both, for when the element must travel further than a function.
 
+To move rows within the builder, turn them with `Builder.rotate`: each row
+stays in one place, and the one that leaves one end of the run comes in at
+the other, so a region of a screen scrolls with nothing left behind
+(D991). `Builder.moveWithin` moves a run too, but needs a value to put
+where the rows were.
+
+```gren
+scrollUp : Int -> Int -> Screen -> Screen
+scrollUp top bottom s =
+    { s | rows = Builder.rotate top (bottom + 1) 1 s.rows }
+        |> clearRow bottom
+```
+
 ## What is refused, and what to write instead
 
 Each of these is a shape the census found in real code
@@ -276,7 +289,7 @@ Each of these is a shape the census found in real code
 | `holeRow = Builder.empty 0` used from many places | a top-level builder is shared by every use | make it at each use: `holeRow {}` |
 | `pair b` where `pair v = { x = v, y = v }` | generic code keeps the value twice | a function that keeps it once |
 | `Array.sortWith compare rows` on an `Array (Builder Int)` | the sort keeps an element in two places while it merges (D932) | sort the indexes instead, comparing the rows they point at, and read the rows in that order |
-| `Array.remove 2 rows` on an `Array (Builder Int)` | it takes the array once for each part it keeps, and the compiler cannot prove the parts do not overlap (D937); so are `splice`, `popLast` and the other splitters | keep the rows in a `Builder`, and move them with `Builder.moveWithin` |
+| `Array.remove 2 rows` on an `Array (Builder Int)` | it takes the array once for each part it keeps, and the compiler cannot prove the parts do not overlap (D937); so are `splice`, `popLast` and the other splitters | keep the rows in a `Builder`, and move them with `Builder.rotate` or `Builder.moveWithin` |
 
 ## Borrowing
 

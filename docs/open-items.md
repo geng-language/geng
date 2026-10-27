@@ -9714,6 +9714,15 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       blank rows the moves need. §VA19.3 asks Gilbert three things: take
       F1 and F2 into the probe, a rotation in core's `Builder` for region
       scrolls, and the print run's closure next for `scrolling`.
+      *Gilbert 2026-10-27: all three leanings (§VA20). F1, F2 and
+      `Builder.rotate` (D990, D991) are built: eleven inputs of thirteen
+      meet the budget, `top_small_region` 180 → 85–88 ms. `scrolling`
+      (2.1×) and `bottom_region` (2.4×) are left; the print run's closure
+      is next (D992).*
+- [ ] **A region turn of the ring's rows pays the barrier item by item**
+      (§VA20): 54 instructions a line of `bottom_region`, so the builder of
+      rows is old when `rotate` writes it, which D975's copy once a
+      collection means to make rare. Not traced.
 - [ ] **gcc 15.3 crashes on D989's `musttail` calls at `-O2`** (§VA18):
       `cc1` recurses until killed on visiterm's parser group, from two
       sites that form a cycle (`escape` ↔ `ground`); `-fno-inline` avoids
