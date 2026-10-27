@@ -44,3 +44,23 @@ builds the trampoline form instead, which is how §VA18 measured it.
 extent) and `variants/f2-reuse-row.patch` on top of it (a region scroll on
 the alternate screen reuses the row it drops), against visiterm `183a04b`'s
 probe.
+
+§VA21 (D992) adds the following, against visiterm `13dfbf8`'s probe.
+
+- `costs.py CALLGRIND PROBE N`: a callgrind run made with `--dump-instr=yes`
+  of a `--debug-info` build, each instruction charged by its inline chain
+  (`addr2line -i`) to a kind: the probe's logic, core's bounds checks,
+  ownership checks, barrier, allocation, collection, `memcpy` and the like,
+  a primitive's own load or store. `--functions` gives the kinds by probe
+  function, `--lines FN SRC` one function by source line. It reads
+  `PROBE.native-build/`'s headers for which lines are which, so a hand
+  compile of a copied directory wants that name linked to it.
+- `variants/v1-extent-let.patch` (`clearRowAt` binds the extent, so that
+  D982 makes the `fill` it hands `update` a direct call) and
+  `variants/v2-flat-page.patch` on top of it (a page of the `cells` packing
+  written straight into a builder of cells and one of lengths).
+- `same_value.py BUILD_DIR`: a build's C rewritten so that an in-place
+  record update's pointer field, and `tr_set` of a pointer, skip the store
+  and barrier when the slot holds the value already (§VA21.1's U3 and U4).
+  Recompile as above; `-falign-loops=64` too, since the probe's hot loop
+  moves by up to 30% with layout alone.

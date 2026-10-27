@@ -9719,6 +9719,22 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       meet the budget, `top_small_region` 180 → 85–88 ms. `scrolling`
       (2.1×) and `bottom_region` (2.4×) are left; the print run's closure
       is next (D992).*
+      *Surveyed 2026-10-27 (§VA21): the closure was gone already (D982). A
+      line of `scrolling` is 1,106 instructions to Alacritty's 431; paging
+      the scrollback out is about 390 of it, the checks around each
+      `Builder` call about 400. Four sound changes take it to 956 and
+      79–80 ms (1.9×), `bottom_region` to 84–89 (2.3×). §VA21.3 asks
+      Gilbert five things: V1 and V2 into the probe, U3 and U4 in the C
+      backend, D982's fold binding a call argument, the paging (leaning:
+      the scrollback kept as rows in the ring, its pauses measured first),
+      and the checks after it.*
+- [ ] **The probe's hot loop moves by up to 30% with code layout alone**
+      (§VA21.1): U4's build ran `light_cells` 30% more cycles with fewer
+      instructions, and a build with no barriers (strictly less work) ran
+      `gitlog` 4% more; with `-falign-loops=64` the base, U3 and U4 are
+      level. A change to the probe's C measured by time alone can read as a
+      loss or a gain it is not. Time each change aligned as well, and
+      whether native builds should align hot loops is not asked yet.
 - [ ] **A region turn of the ring's rows pays the barrier item by item**
       (§VA20): 54 instructions a line of `bottom_region`, so the builder of
       rows is old when `rotate` writes it, which D975's copy once a

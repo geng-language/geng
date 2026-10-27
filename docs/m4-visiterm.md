@@ -2672,3 +2672,191 @@ five runs of each input, every checksum the one §VA18's build gives:
   barrier taken out (unsound, for the count only). That barrier runs only
   when the ring's builder of rows is old when it turns, which D975 means to
   make rare; why it is not here was not traced, and the register has it.
+
+## VA21 · What a line of `scrolling` costs, by kind (D992, 2026-10-27)
+
+D992 took the print run next, its closure per run first (§VA15.7). **That
+closure is gone already**: §VA16's D982 made a partial application handed to
+an inlined `Builder.update` one direct call, and the probe's `printAscii`
+writes `written`'s work out so that the pass sees it. The C of a build of
+visiterm `13dfbf8` calls `writeAscii` directly, with no closure made or
+applied. A one-character print run (`y\r` less `\r`, callgrind) is 271
+instructions. So this section prices the rest of the line, sorted by what
+each instruction is for, which is the survey of the checks around each
+`Builder` call that D992 put after it, and measures four changes.
+
+**The bar.** Alacritty's core (`probes/throughput`, scrollback 10,000) runs
+`vte-scrolling` at 431 instructions and 69 cycles a line, 6.3 a cycle, and
+`bottom_region` at 465 and 72. The probe runs them at 1,106 and 184, and
+1,183 and 187 (`perf stat`), about 6 a cycle. So the probe needs about as
+many instructions as Alacritty to meet 42 ms. Alacritty's scrollback costs it
+14 a line of `y\r\n` (421 with none, 435 with 10,000).
+
+**How.** `bench/core-survey/costs.py` reads a callgrind run made with
+`--dump-instr=yes`, asks `addr2line -i` for each instruction's chain of
+inlined frames, and charges it to the first frame that says what it is:
+*ownership* (`geng_transient_owns`, `_writable`, `_run`, `_copy`: whether a
+builder owns its buffer as it is), *barrier* (`geng_young`,
+`geng_write_barrier`, `geng_remember`), *alloc*, *collect* (anything under the
+minor collector or Boehm), *memory* (libc's `memcpy`, `memmove`, `memset`),
+*core* (a line of a library's Geng source: core's bounds checks and what they
+inline), *probe* (a line of `Hot.geng`), and *prim* (a primitive's own load or
+store). It does the same by the probe function an instruction runs under, and
+by source line within one. Every figure is per line of 200,000 `y\r\n`, and
+holds the run's start-up, 22 a line (19 of it `memory`).
+
+**A line of `y\r\n`**, 1,092 by callgrind:
+
+| kind | instructions |
+|---|---:|
+| probe: the probe's own logic | 375 |
+| ownership checks | 170 |
+| core's bounds checks | 139 |
+| allocation | 116 |
+| a primitive's own load or store | 101 |
+| barrier | 94 |
+| `memcpy`, `memmove`, `memset` | 54 |
+| collection | 42 |
+
+By what it is for:
+
+- **Paging the scrollback out is the largest part, about 390** (`perf stat`
+  with `SCROLLBACK=0` is 718; callgrind says 354). Every 256 lines
+  `pageOut` slices each of 256 rows into an `Array` (`tr_slice`: an
+  allocation of 40 and a `memcpy` for a row of one cell), pushes it onto a
+  builder of rows, freezes it, and `join` flattens it (`Array.flatten`, a
+  `geng_transient_run` ownership check of 35 a row) and maps it to the rows'
+  lengths; then the collector sees the garbage, 25. D901 chose pages for
+  the collector's pauses (§VA7.7). Alacritty pages nothing: its scrollback is
+  rows in the same ring.
+- **Dispatching the line's three bytes in `ground`, 188**: the byte read and
+  its bounds (22), the range tests (25), the record updates of `\r`.
+- **The scroll's clearing, 236**: `clearRowAt` 163 and `Builder.fill` 58,
+  for a row of one cell. `clearRowAt` hands `update` the partial
+  application `Builder.fill 0 (extentAt y s) blank`, and D982's fold refuses
+  it because one argument it holds is a call, not known to be free of
+  effects; so each scroll allocates a closure and applies it (18 and 8).
+- **`regionUp` itself, 117 without the paging inlined into it**: `keep`,
+  `isAlt`, the `room` record, `screenUp`'s tests.
+- **`phys`**, 39, out of line and called four or five times a line.
+
+So the checks around each call are about 400 of the line wherever they
+fall: the ownership check of each `Builder` call and run (170), core's bounds
+checks (139), and the barriers (94).
+
+### VA21.1 · Four changes
+
+Two to the probe, patches in `bench/core-survey/variants/` against visiterm
+`13dfbf8`, V2 on top of V1, and two to the C a build emits, made by
+`bench/core-survey/same_value.py` on V2's `--debug-info` build and compiled
+as `Terminal.Native` compiles it (with `-g`; a hand compile of the base
+times the same as the build).
+
+- **V1, the extent bound first** (`v1-extent-let.patch`): `clearRowAt`
+  binds `extentAt y s` by a `let`, so the partial application of `fill`
+  holds only variables and D982 makes it a direct call. 30 a line. The pass
+  could do this itself: bind each argument a partial application holds that
+  is not known free of effects by a `let` where the partial application
+  was, which keeps the order things are computed in, and saturate it later.
+- **V2, a page written straight into two builders**
+  (`v2-flat-page.patch`): for the `cells` packing, `pageOut` appends each
+  row's slice to one builder of cells and pushes its extent onto one of
+  lengths, where it built a builder of rows and flattened it. 57 a line.
+  The probe's checksum reads the screen and not the pages, so V2 was checked
+  by a build of each whose checksum also folds every page's cells and
+  lengths: the same on every input.
+- **U3, a pointer field written in place only when it changes**: §VA17's
+  in-place record update writes each field and passes the barrier, though
+  most of the probe's writes put back the pointer the field holds already
+  (a builder answers itself natively). `if (o->f != v) { o->f = v;
+  barrier }` at each of the 53 sites. Sound: a slot that holds the value
+  already is accounted for, seen by the last collection or remembered when
+  it was written. 51 a line, of 67 that the sites' barriers cost altogether
+  (a build without them, unsound, for the count).
+- **U4, `tr_set` of a pointer the same**, so that `Builder.update` putting a
+  row back where it came from writes nothing. 12 a line.
+
+| | `scrolling` instructions a line | ms | `bottom_region` instructions a line | ms |
+|---|---:|---:|---:|---:|
+| §VA20's probe | 1,106 | 90–93 | 1,183 | 90–92 |
+| V1 | 1,076 | 87–88 | 1,153 | 87–90 |
+| V1 + V2 | 1,019 | 82–85 | 1,156 | 87–89 |
+| + U3 | 968 | 80–81 | 1,086 | 86–88 |
+| + U4 | 956 | 79–80 | 1,073 | 84–89 |
+| budget | about 480 | 42 | about 450 | 37 |
+| Alacritty | 431 | | 465 | |
+
+Five runs of each input; every checksum is §VA20's. The other eleven inputs
+are level or a few ms faster with all four, `top_small_region` 85–87 to
+79–81, but for two: `light_cells` 9–10 to 11–14 and `fullscreen` 18–20 to
+19–23, with fewer instructions and no more branch misses. **That is code
+layout, not the tests**: compiled with `-falign-loops=64`, the base, U3 and
+U4 run `light_cells` in 50, 51 and 50 million cycles, and `gitlog`, which
+U3 alone had made 6% slower (and a build with no barriers at all, strictly
+less work, 4%), in 474, 467 and 463. The probe's hot loop is that sensitive
+to where it lands, by up to 30%. With all four `scrolling` is 1.9× over its
+budget and `bottom_region` 2.3×.
+
+**Three ownership tests carry meaning, one does not.** A build whose
+`geng_transient_owns` tests only that the buffer has room changes three
+inputs' checksums: `state` is what makes a builder `fromArray` made copy the
+shared array at its first write, and the element's `size` and `pointers` are
+how a new builder's first buffer, made before its element's shape is known
+(§VA15.7), is replaced. Only the test that the builder belongs to the main
+thread is defence alone, 17 a line of `scrolling`; it holds if the ownership
+checker's proof and the runtime agree that no builder crosses a thread.
+
+### VA21.2 · What is left, with all four
+
+953 a line of `y\r\n` (callgrind):
+
+- **The paging, about 270**: per row a slice (`geng_array_alloc_unset` 39
+  and its `memcpy`), the append's ownership check of the run (35), V2's loop
+  (81) and `pageOut`'s (74), and the collections it brings (25).
+- **`ground`'s dispatch, 202; the clearing, 185** (`clearRowAt` 120 with an
+  ownership check of 37, `fill` 58); **`regionUp`, 117; the print, 82**
+  (`printAscii` 39, `asciiEnd` 24, `writeAscii` 19); **`phys`, 39**.
+- By kind: probe 445, ownership 147, core 111, allocation 81, prim 70,
+  memory 53, collection 40, barrier 6.
+
+On `bottom_region` (1,123 net) the 49-row turn is about 375 (`tr_rotate` 145,
+its two `memmove`s about 150, `turnRegion` 78) and the ownership checks of
+its two runs 76; the rest is the line's, the same as `scrolling`'s less the
+paging.
+
+No item closes either gap. For `scrolling` the paging has to go almost
+entirely, since the line less it is 718 before these changes and still above
+480; and then the checks around each call, about 260 a line after U3 and
+U4, and `ground`'s dispatch.
+
+### VA21.3 · For Gilbert
+
+1. **Take V1 and V2 into visiterm's probe?** Both keep every checksum, V2's
+   checked against its pages too. *Leaning: yes, both.*
+2. **U3 and U4 in the C backend and runtime?** An in-place update of a
+   pointer field, and `tr_set` of a pointer, skip the store and the barrier
+   when the slot holds the value already. Sound, 63 a line of `scrolling`,
+   and no other backend is touched (JavaScript has no barrier; the BEAM
+   copies). *Leaning: yes, timed with the loops aligned as well as not*,
+   since layout alone moves the probe by more than either saves.
+3. **D982's fold binding an argument that is a call by a `let`**, so V1's
+   by-hand binding is not needed anywhere else. *Leaning: yes, with V1 kept
+   in the probe until it lands.*
+4. **The paging.** Three ways, none measured: (a) a primitive appending a
+   run of one builder to another, so that a row goes into the page with one
+   `memcpy` and no slice, which takes the slice's allocation and copy (about
+   60, an estimate) but not the per-row checks or the loop; (b) the
+   scrollback kept as rows in the ring, as Alacritty keeps it, and paged
+   only when it ages past a bound much larger than two pages, which removes
+   the cost from the line for all but the oldest rows; (c) D901 revisited
+   outright. (b) and (c) trade against D901's reason, the collector's
+   pauses with a large scrollback of row builders, so they need §VA7.7's
+   pause measurement again (`pauses.py`). *Leaning: measure (b)'s pauses
+   first, since it is the only one that takes the cost off the line rather
+   than shrinking it; (a) if the pauses rule it out.*
+5. **The checks around each call** (ownership about 150 a line, core's
+   bounds checks about 110 after U3 and U4). Only the thread test (17) is
+   defence alone; the rest carry meaning or are bounds the compiler cannot
+   yet see past. *Leaning: after the paging, as their own survey: what the
+   refinement checker already proves of the probe's indexes (`phys`'s
+   answer is in range), and whether that could drop core's bounds checks.*
