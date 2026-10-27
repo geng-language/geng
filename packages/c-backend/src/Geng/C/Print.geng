@@ -2181,7 +2181,10 @@ stmt ctx ind dest expr =
 
                 -- Every value is made before the first field is written, since
                 -- one may read the record as it was; a pointer written into a
-                -- record the nursery has let go of is remembered (D561).
+                -- record the nursery has let go of is remembered (D561). A
+                -- pointer the field holds already is not written at all
+                -- (D993): the field is accounted for, and most of a threaded
+                -- state's updates put back the builder the field holds.
                 written i f =
                     let
                         slot =
@@ -2189,22 +2192,32 @@ stmt ctx ind dest expr =
 
                         held =
                             temp ++ "_v" ++ String.fromInt i
+
+                        store =
+                            slot ++ " = " ++ held ++ ";"
                     in
-                    ind
-                        ++ slot
-                        ++ " = "
-                        ++ held
-                        ++ ";\n"
-                        ++ (when shapeOfField f.field is
-                                Low.P ->
-                                    ind ++ "geng_write_barrier(" ++ temp ++ ", &" ++ slot ++ ", (void *) " ++ slot ++ ");\n"
+                    when shapeOfField f.field is
+                        Low.P ->
+                            ind
+                                ++ "if ("
+                                ++ slot
+                                ++ " != "
+                                ++ held
+                                ++ ") { "
+                                ++ store
+                                ++ " geng_write_barrier("
+                                ++ temp
+                                ++ ", &"
+                                ++ slot
+                                ++ ", (void *) "
+                                ++ slot
+                                ++ "); }\n"
 
-                                Low.S ->
-                                    ind ++ "geng_write_barrier_slot(" ++ temp ++ ", &" ++ slot ++ ");\n"
+                        Low.S ->
+                            ind ++ store ++ "\n" ++ ind ++ "geng_write_barrier_slot(" ++ temp ++ ", &" ++ slot ++ ");\n"
 
-                                _ ->
-                                    ""
-                           )
+                        _ ->
+                            ind ++ store ++ "\n"
             in
             if u.inPlace then
                 base.pre

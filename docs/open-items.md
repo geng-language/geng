@@ -9728,6 +9728,10 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       backend, D982's fold binding a call argument, the paging (leaning:
       the scrollback kept as rows in the ring, its pauses measured first),
       and the checks after it.*
+      *Gilbert 2026-10-27: all five leanings. V1 and V2 are in the probe
+      (visiterm §16), U3 and U4 are D993 and D994 binds the call argument
+      (§VA22): `scrolling` 956 instructions a line, 79–81 ms. The paging
+      is §VA23.*
 - [ ] **The probe's hot loop moves by up to 30% with code layout alone**
       (§VA21.1): U4's build ran `light_cells` 30% more cycles with fewer
       instructions, and a build with no barriers (strictly less work) ran
@@ -9735,6 +9739,16 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       level. A change to the probe's C measured by time alone can read as a
       loss or a gain it is not. Time each change aligned as well, and
       whether native builds should align hot loops is not asked yet.
+- [ ] **The native formatter's instructions on nested types grow faster
+      than its bytes** (§VA22.2): `scaling`'s `source/type-depth` on
+      `fmt-native`, above its size-2 baseline, grows 6.06×, 6.39×, 5.44× and
+      6.86× from 16 to 4,096 in steps of four, where the bytes it allocates
+      grow 3.4–3.9× and the same driver on node 3.2–3.5×; what it promotes
+      grows 4.6–10× a step. It was 5.87× and 6.31× before D994, one step
+      past the bound; D994 made the smallest size 2.5% cheaper and so both,
+      and `harness/scaling/expected.tsv` holds the flag. Not traced: the
+      minor collections' scanning of a deep tree that stays live is the
+      first suspect.
 - [ ] **A region turn of the ring's rows pays the barrier item by item**
       (§VA20): 54 instructions a line of `bottom_region`, so the builder of
       rows is old when `rotate` writes it, which D975's copy once a

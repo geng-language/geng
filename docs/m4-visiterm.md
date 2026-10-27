@@ -2860,3 +2860,88 @@ U4, and `ground`'s dispatch.
    yet see past. *Leaning: after the paging, as their own survey: what the
    refinement checker already proves of the probe's indexes (`phys`'s
    answer is in range), and whether that could drop core's bounds checks.*
+
+## VA22 · D993 and D994 (2026-10-27)
+
+Gilbert took §VA21.3's leanings, all five, and on the fourth to measure
+(b)'s pauses first. visiterm's probe takes V1 and V2 (its `phase1-core.md`
+§16); the C backend and runtime take U3 and U4 (D993); and
+`Core.Pass.Inline` binds an argument a partial application holds that is a
+call (D994). The paging is §VA23.
+
+- **D993 · A pointer written in place over the same pointer is not written.**
+  An in-place record update's pointer field (§VA17) is `if (o->f != v) {
+  o->f = v; geng_write_barrier(...); }`, where it was the store and the
+  barrier, and `tr_set` of a pointer the same, through `GENG_STORE_P` in
+  `geng_prim.h` (the other shapes store as before). Sound, since a slot that
+  holds the value already is accounted for: seen by the last collection, or
+  remembered when the value was written into it. No other backend has a
+  barrier to skip: JavaScript has none and the BEAM copies.
+- **D994 · A partial application holding a call is bound and then folded.**
+  D982 folds a partial application into the one call it is applied in only
+  when every argument it holds is free of effects. When one is not (`fill 0
+  (extentAt y s) blank`), each such argument is now bound by a `let` where
+  the partial application was, in order, so it is computed where and when it
+  was, and the application holds its name, which D982's rule then moves.
+  `corpus/accept/partial-application-holds-a-call` pins the shape: its
+  `update`'s Core after native's passes is one call of `fill`.
+
+### VA22.1 · Measured
+
+The probe with V1 and V2 (visiterm's §16), five runs, ms, every checksum
+§VA20's:
+
+| | before | D993 |
+|---|---:|---:|
+| `vte-scrolling` | 81–84 | 79–81 |
+| `vte-scrolling_bottom_region` | 87–89 | 85–89 |
+| `vte-scrolling_bottom_small_region` | 84–85 | 80–82 |
+| `vte-scrolling_top_region` | 87–88 | 84–87 |
+| `vte-scrolling_top_small_region` | 83–84 | 79–80 |
+| `vte-light_cells` | 9–9 | 10–13 |
+| `vte-scrolling_fullscreen` | 18–20 | 20–23 |
+
+`vte-scrolling` is 1,019 → 956 instructions a line and `bottom_region`
+1,156 → 1,074, U3's and U4's (§VA21.1). `light_cells` and `fullscreen` are
+§VA21.1's layout again, which `-falign-loops=64` shows (million cycles, least
+of three):
+
+| | before | aligned | D993 | aligned |
+|---|---:|---:|---:|---:|
+| `vte-light_cells` | 51.7 | 50.9 | 60.2 | 50.4 |
+| `vte-scrolling_fullscreen` | 79.9 | 79.1 | 82.0 | 80.1 |
+| `vte-scrolling` | 437 | 438 | 421 | 422 |
+| `vte-scrolling_bottom_region` | 485 | 483 | 468 | 470 |
+| `gitlog` | 435 | 460 | 432 | 459 |
+
+Aligned, D993 is level or better on all five but `fullscreen`, 1% over;
+and `gitlog` is 6% slower aligned either way, so aligning the loops is no
+cure for layout either.
+
+**D994 does V1's work.** The probe with V1 taken back out builds `clearRowAt`
+with `fill` called directly, where the compiler before D994 made a closure
+of it and applied it, and runs `vte-scrolling` in the same instructions as
+with V1 (2,569.6 million either way, 2,569.8 with V1 and no D994); every
+checksum is the same. The probe keeps V1, which is clearer to read anyway.
+In the corpus D994 moves the Core of four accept cases after the passes:
+`Task.andMap`'s partial applications in `task-combinators` and
+`task-map2-settled` hold a call of `later` or `Task.succeed`,
+`bytes-decode-slice-bounds`'s `Bytes.Decode.decode` one of
+`Bytes.Decode.bytes`, and `array-transient`'s `pushLast` one of arithmetic,
+each now bound first and the application one call; `array-transient`'s
+program links one binding fewer. No module of `core` moves.
+
+### VA22.2 · The scaling gate
+
+All sixteen gates but `fmt-fuzz` (no syntax changed) ran with both; fifteen
+passed. `scaling` flagged `source/type-depth` on `fmt-native`: the native
+formatter driver's instructions above its size-2 baseline grow 6.06× and
+6.39× from 16 to 256 in steps of four, against linear's bound of 6. Built
+without D994 they are 5.87× and 6.31×, one step past it, which the
+two-step rule lets pass; D994 makes the formatter cheaper, 2.5% at 16 and
+less further up, and so lifts the first step. Measured on to 4,096 the steps
+are 6.06, 6.39, 5.44 and 6.86, where the bytes the driver allocates grow
+3.4–3.9× a step and the same driver on node 3.2–3.5×, and what it promotes
+4.6–10×. So the formatter's instructions on nested types grow faster than
+its work, natively only, and before D994 too: the register has it, and
+`harness/scaling/expected.tsv` holds the flag until it is traced.

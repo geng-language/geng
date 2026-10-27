@@ -1,0 +1,211 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  extent
+  clear
+  screen
+  shown
+  rowEnds
+  results
+
+signature clear at 22:1 : (Basics.Int, Array.Array Basics.Int, Array.Transient.Transient (Array.Transient.Transient Basics.Int) -> Array.Transient.Transient (Array.Transient.Transient Basics.Int))
+  arg 2 moved rows : Array.Transient.Transient (Array.Transient.Transient Basics.Int)
+
+signature shown at 36:1 : (Array.Transient.Transient (Array.Transient.Transient Basics.Int) -> String.String)
+  arg 0 moved rows : Array.Transient.Transient (Array.Transient.Transient Basics.Int)
+
+
+extent : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+extent =
+  \y, ends ->
+    app
+      Maybe.withDefault
+      0i32
+      app
+        Array.get
+        y
+        ends
+
+clear : (Basics.Int, Array.Array Basics.Int, Array.Transient.Transient (Array.Transient.Transient Basics.Int) -> Array.Transient.Transient (Array.Transient.Transient Basics.Int))
+clear =
+  \y, ends, rows ->
+    app
+      Array.Builder.update
+      y
+      app
+        Array.Builder.fill
+        0i32
+        app
+          Case.extent
+          y
+          ends
+        0i32
+      rows
+
+rowEnds : Array.Array Basics.Int
+rowEnds =
+  array
+    2i32
+    4i32
+    1i32
+
+screen : ({  } -> Array.Transient.Transient (Array.Transient.Transient Basics.Int))
+screen =
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
+        app
+          Array.Builder.fromArray
+          array
+            app
+              Array.Builder.fromArray
+              array
+                1i32
+                2i32
+                3i32
+                4i32
+            app
+              Array.Builder.fromArray
+              array
+                5i32
+                6i32
+                7i32
+                8i32
+            app
+              Array.Builder.fromArray
+              array
+                9i32
+                10i32
+                11i32
+                12i32
+
+
+shown : (Array.Transient.Transient (Array.Transient.Transient Basics.Int) -> String.String)
+shown =
+  \rows ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Array.Builder.toArray
+          rows
+        app
+          Array.map
+          \row ->
+            app
+              String.join
+              ","
+              app
+                Array.map
+                String.fromInt
+                app
+                  Array.Builder.slice
+                  0i32
+                  app
+                    Array.Builder.length
+                    row
+                  row
+      app
+        String.join
+        " / "
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "row 0 to its extent"
+      .value =
+        app
+          Case.shown
+          app
+            Case.clear
+            0i32
+            Case.rowEnds
+            app
+              Case.screen
+              record
+    record
+      .name =
+        "row 1 to its extent"
+      .value =
+        app
+          Case.shown
+          app
+            Case.clear
+            1i32
+            Case.rowEnds
+            app
+              Case.screen
+              record
+    record
+      .name =
+        "row 2 to its extent"
+      .value =
+        app
+          Case.shown
+          app
+            Case.clear
+            2i32
+            Case.rowEnds
+            app
+              Case.screen
+              record
+    record
+      .name =
+        "every row"
+      .value =
+        app
+          Case.shown
+          app
+            Case.clear
+            2i32
+            Case.rowEnds
+            app
+              Case.clear
+              1i32
+              Case.rowEnds
+              app
+                Case.clear
+                0i32
+                Case.rowEnds
+                app
+                  Case.screen
+                  record
+    record
+      .name =
+        "past the rows"
+      .value =
+        app
+          Case.shown
+          app
+            Case.clear
+            3i32
+            Case.rowEnds
+            app
+              Case.screen
+              record
+    record
+      .name =
+        "an extent past the ends"
+      .value =
+        app
+          Case.shown
+          app
+            Case.clear
+            1i32
+            array
+              2i32
+            app
+              Case.screen
+              record
+

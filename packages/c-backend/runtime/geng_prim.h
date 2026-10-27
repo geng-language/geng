@@ -990,6 +990,25 @@ static inline void *geng_prim_tr_to_array(void *transient) {
 #define GENG_BARRIER_F8(buffer, slot, v) ((void) 0)
 #define GENG_BARRIER_U(buffer, slot, v) ((void) 0)
 #define GENG_BARRIER_P(buffer, slot, v) geng_write_barrier((buffer), (slot), (v))
+/* A store of an element into a transient's buffer (D993). A pointer the slot
+ * holds already is neither stored nor passed to the barrier: the slot is
+ * accounted for, seen by the last collection or remembered when it was
+ * written, and `Builder.update` putting a row back where it came from then
+ * writes nothing. */
+#define GENG_STORE_I1(buffer, slot, v) (*(slot) = (v))
+#define GENG_STORE_I2(buffer, slot, v) (*(slot) = (v))
+#define GENG_STORE_I4(buffer, slot, v) (*(slot) = (v))
+#define GENG_STORE_I8(buffer, slot, v) (*(slot) = (v))
+#define GENG_STORE_F4(buffer, slot, v) (*(slot) = (v))
+#define GENG_STORE_F8(buffer, slot, v) (*(slot) = (v))
+#define GENG_STORE_U(buffer, slot, v) (*(slot) = (v))
+#define GENG_STORE_P(buffer, slot, v)                                                                        \
+    do {                                                                                                     \
+        if (*(slot) != (v)) {                                                                                \
+            *(slot) = (v);                                                                                   \
+            geng_write_barrier((buffer), (slot), (v));                                                       \
+        }                                                                                                    \
+    } while (0)
 #define GENG_ELEMENT(S, T, POINTERS)                                                                         \
     static inline T geng_prim_arr_get_##S(void *a, int32_t i) { return ((T *) GENG_ITEMS(a))[i]; }           \
     static inline void *geng_prim_arr_set_##S(void *array, int32_t i, T v) {                                 \
@@ -1031,8 +1050,7 @@ static inline void *geng_prim_tr_to_array(void *transient) {
         geng_transient *t = transient;                                                                       \
         geng_array *buffer = geng_transient_writable(t, t->live, sizeof(T), POINTERS);                       \
         T *slot = (T *) GENG_ITEMS(buffer) + i;                                                              \
-        *slot = v;                                                                                           \
-        GENG_BARRIER_##S(buffer, slot, v);                                                                   \
+        GENG_STORE_##S(buffer, slot, v);                                                                     \
         return t;                                                                                            \
     }                                                                                                        \
     static inline void *geng_prim_tr_fill_##S(void *transient, int32_t i, int32_t n, T v) {                 \
