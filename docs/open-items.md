@@ -9694,13 +9694,26 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       caller's read after a call is the same hazard and only the program
       shows it. 80 of the probe's 84 updates of `Term` and `Screen` are
       written in place, every checksum the same.*
-- [ ] **D14's trampoline costs a print 64 instructions** (§VA16.3), and a
+- [x] **D14's trampoline costs a print 64 instructions** (§VA16.3), and a
       plain call costs the CSI parser more, since its functions take eight
       arguments and clang cannot make those calls jumps (`cup` 77 → 132
       ms). A trampoline that bounces only where a jump cannot be made, or
       `musttail` where both C compilers have it. After §VA16.6's first.
       *Gilbert 2026-10-27 (§VA17): after the in-place updates, which are
       built. Next.*
+      *Built 2026-10-27 (`m4-visiterm.md` §VA18, D989): a group's members
+      take one signature of typed slots, and a sibling tail call is a
+      `musttail` call under clang and the trampoline elsewhere, from one
+      text. A print is 83 instructions cheaper, `cup` 60 → 45 ms, and ten
+      of the probe's thirteen inputs meet the budget.*
+- [ ] **gcc 15.3 crashes on D989's `musttail` calls at `-O2`** (§VA18):
+      `cc1` recurses until killed on visiterm's parser group, from two
+      sites that form a cycle (`escape` ↔ `ground`); `-fno-inline` avoids
+      it, and a by-hand reduction did not crash. So `geng.h` turns
+      `musttail` on under clang only, and gcc takes the trampoline, 12–48%
+      more instructions per operation on the probe than clang. Reduce it (cvise is not
+      in devbox), check gcc's Bugzilla again (124532 and 121389 are near,
+      not it), and turn gcc on at the first version that compiles the probe.
 - [ ] **`Core.Pass.InPlace` copies where a finer analysis would not**
       (§VA17.3): a link between a value and what it was made from stands for
       the other root whole, so `eraseDisplay`'s `line.screen`, linked to `t`

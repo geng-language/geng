@@ -35,3 +35,7 @@
   it.
 - `pauses.py FILE`: a `GENG_GC_PAUSES` file (D899) summed up, as §VA16.2's
   table is.
+
+§VA18 (D989) makes the patch's question moot under clang, where a group's
+tail calls are `musttail` calls; `-DGENG_NO_MUSTTAIL` in `GENG_CFLAGS`
+builds the trampoline form instead, which is how §VA18 measured it.

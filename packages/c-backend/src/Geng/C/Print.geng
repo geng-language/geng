@@ -15,7 +15,7 @@ down. It does not import `Geng.Core`, which is the cheap test of the split
 
 **The C is statement-shaped.** A switch, a join and an allocation filled in
 field by field are statements in C, so an expression is printed either into a
-destination — returned, assigned to a slot, or handed to a trampoline — or,
+destination — returned or assigned to a slot — or,
 where C wants an expression, as statements that compute it into a temporary
 named for the node's path, followed by the temporary.
 
@@ -435,17 +435,42 @@ program options low =
             Dict.values found.lifted
                 ++ (Set.toArray found.closured |> Array.mapAndKeepJust (\n -> Dict.get n topFuns))
 
+        layouts =
+            low.groups
+                |> Array.map
+                    (\g ->
+                        layoutOf
+                            (Array.any
+                                (\m ->
+                                    when Dict.get m.fn topFuns is
+                                        Just f ->
+                                            Array.length f.captures > 0
+
+                                        Nothing ->
+                                            False
+                                )
+                                g.members
+                            )
+                            g
+                    )
+
         groupOf =
             Array.foldl
-                (\g acc -> Array.indexedFoldl (\i m inner -> Dict.set m.fn { group = g, index = i } inner) acc g.members)
+                (\l acc -> Array.indexedFoldl (\i m inner -> Dict.set m.fn { layout = l, index = i } inner) acc l.group.members)
                 Dict.empty
-                low.groups
+                layouts
 
         strings =
             Set.toArray found.strings |> Array.indexedFoldl (\i text acc -> Dict.set text i acc) Dict.empty
 
         ctx =
-            { options = options, env = Nothing, groupOf = groupOf, strings = strings, loc = "" }
+            { options = options
+            , env = Nothing
+            , groupOf = groupOf
+            , groups = Array.foldl (\l acc -> Dict.set l.group.name l acc) Dict.empty layouts
+            , strings = strings
+            , loc = ""
+            }
 
         polymorphic table =
             Dict.foldl
@@ -539,7 +564,7 @@ program options low =
             , "/* closures */\n"
             , String.join "" (Array.map envStruct (Dict.values found.lifted))
             , String.join "" (Array.map papStructs closable)
-            , String.join "" (Array.map groupStruct low.groups)
+            , String.join "" (Array.map groupStruct layouts)
             , "/* declarations */\n"
             , String.join "" (Array.map (\f -> declareFun groupOf f) allFuns)
             , String.join "" (Array.map (\c -> "GENG_UNUSED static " ++ ctype c.shape ++ " " ++ c.name ++ "(void);\n") low.cafs)
@@ -883,64 +908,197 @@ signature f =
     ctype f.result ++ " " ++ f.name ++ "(" ++ params (Array.pushFirst "void *geng_self" (Array.map (\p -> decl p.shape p.name) f.params)) ++ ")"
 
 
-declareFun : Dict String { group : Low.Group, index : Int } -> Low.Fun -> String
+declareFun : Dict String { layout : Layout, index : Int } -> Low.Fun -> String
 declareFun groupOf f =
     "GENG_UNUSED static "
         ++ signature f
         ++ ";\n"
         ++ (when Dict.get f.name groupOf is
                 Just g ->
-                    "GENG_UNUSED static " ++ stepSignature g.group f ++ ";\n"
+                    "GENG_UNUSED static " ++ stepSignature g.layout g.index f ++ ";\n"
 
                 Nothing ->
                     ""
            )
 
 
-stepSignature : Low.Group -> Low.Fun -> String
-stepSignature g f =
-    "void geng_step_" ++ f.name ++ "(" ++ params (Array.pushFirst ("struct " ++ g.name ++ " *geng_b") (Array.pushFirst "void *geng_self" (Array.map (\p -> decl p.shape p.name) f.params))) ++ ")"
+{-| How a group's members are called (D14, D989): every member's step takes
+the same C parameters, since both C compilers make a `musttail` call only
+between functions of one signature. Each C type gets as many slots as the
+member with the most parameters of it needs, a member's parameter is the next
+slot of its type, and a slot a member does not use is handed a zero. The
+closure argument is kept only when a member captures, or when there would be
+no parameter without it. -}
+type alias Layout =
+    { group : Low.Group
+    , slots : Array Low.Shape
+    , place : Array (Array Int)
+    , self : Bool
+    }
 
 
-groupStruct : Low.Group -> String
-groupStruct g =
-    "/* D14: a trampoline for "
-        ++ String.join ", " (Array.map .fn g.members)
-        ++ " */\nstruct "
-        ++ g.name
-        ++ " {\n    int32_t next;\n    "
-        ++ decl g.result "value"
-        ++ ";\n    union {\n"
-        ++ String.join ""
-            (Array.indexedMap
-                (\i m ->
-                    "        struct {\n"
-                        ++ String.join "" (Array.indexedMap (\k p -> "            " ++ decl p.shape ("a" ++ String.fromInt k) ++ ";\n") m.params)
-                        ++ (if Array.length m.params == 0 then
-                                "            char geng_empty;\n"
+layoutOf : Bool -> Low.Group -> Layout
+layoutOf captures g =
+    let
+        -- for each C type, the most parameters of it one member takes
+        widest =
+            Array.foldl
+                (\m acc ->
+                    Array.foldl (\p inner -> Dict.updateWithDefault (ctype p.shape) { shape = p.shape, n = 0 } (\c -> { c | n = c.n + 1 }) inner) Dict.empty m.params
+                        |> Dict.foldl
+                            (\k c inner ->
+                                Dict.updateWithDefault k
+                                    c
+                                    (\have ->
+                                        if c.n > have.n then
+                                            c
 
-                            else
-                                ""
-                           )
-                        ++ "        } m"
-                        ++ String.fromInt i
-                        ++ ";\n"
+                                        else
+                                            have
+                                    )
+                                    inner
+                            )
+                            acc
                 )
+                Dict.empty
                 g.members
+
+        firsts =
+            Dict.foldl (\k c acc -> { at = Dict.set k acc.next acc.at, next = acc.next + c.n }) { at = Dict.empty, next = 0 } widest
+
+        slots =
+            Dict.foldl (\_ c acc -> acc ++ Array.repeat c.n c.shape) [] widest
+    in
+    { group = g
+    , slots = slots
+    , place =
+        Array.map
+            (\m ->
+                Array.foldl
+                    (\p acc ->
+                        let
+                            k =
+                                ctype p.shape
+
+                            used =
+                                Maybe.withDefault 0 (Dict.get k acc.used)
+                        in
+                        { used = Dict.set k (used + 1) acc.used
+                        , out = Array.pushLast (Maybe.withDefault 0 (Dict.get k firsts.at) + used) acc.out
+                        }
+                    )
+                    { used = Dict.empty, out = [] }
+                    m.params
+                    |> .out
             )
-        ++ "    } args;\n};\n\n"
+            g.members
+    , self = captures || Array.length slots == 0
+    }
+
+
+{-| A member's values for every slot: its own where it has them, a zero where
+it has none. -}
+slotValues : Layout -> Int -> (Int -> String) -> Array String
+slotValues l i own =
+    let
+        place =
+            Maybe.withDefault [] (Array.get i l.place)
+
+        mine =
+            Array.indexedFoldl (\j k acc -> Dict.set k j acc) Dict.empty place
+    in
+    Array.indexedMap
+        (\k shape ->
+            when Dict.get k mine is
+                Just j ->
+                    own j
+
+                Nothing ->
+                    zeroOf shape
+        )
+        l.slots
+
+
+zeroOf : Low.Shape -> String
+zeroOf shape =
+    if shape == Low.S then
+        "(geng_slot){0}"
+
+    else
+        "0"
+
+
+{-| A step's arguments after the trampoline's: the closure, if kept, then the
+slots. -}
+stepArgs : Layout -> Array String -> String
+stepArgs l slots =
+    params
+        (if l.self then
+            Array.pushFirst "geng_self" slots
+
+         else
+            slots
+        )
+
+
+{-| A member's step, the function a sibling's tail call is made to.
+`GENG_TR` is the trampoline's pointer where there is no `musttail`, and
+nothing where there is (`geng.h`). -}
+stepSignature : Layout -> Int -> Low.Fun -> String
+stepSignature l i f =
+    let
+        place =
+            Maybe.withDefault [] (Array.get i l.place)
+
+        mine =
+            Array.map2 (\k p -> { k = k, name = p.name }) place f.params
+                |> Array.foldl (\x acc -> Dict.set x.k x.name acc) Dict.empty
+
+        slots =
+            Array.indexedMap (\k shape -> decl shape (Maybe.withDefault ("geng_u" ++ String.fromInt k) (Dict.get k mine))) l.slots
+    in
+    ctype l.group.result
+        ++ " geng_step_"
+        ++ f.name
+        ++ "(GENG_TR(struct "
+        ++ l.group.name
+        ++ " *geng_b) "
+        ++ (if l.self then
+                params (Array.pushFirst "void *geng_self" slots)
+
+            else
+                params slots
+           )
+        ++ ")"
+
+
+{-| Where there is no `musttail`, a sibling's tail call is stored here and
+made by the member's entry: the step to call next, and its slots. -}
+groupStruct : Layout -> String
+groupStruct l =
+    let
+        g =
+            l.group
+    in
+    "/* D14: "
+        ++ String.join ", " (Array.map .fn g.members)
+        ++ " tail-call one another */\nstruct "
+        ++ g.name
+        ++ " {\n    int32_t next;\n"
+        ++ String.join "" (Array.indexedMap (\k shape -> "    " ++ decl shape ("s" ++ String.fromInt k) ++ ";\n") l.slots)
+        ++ "};\n\n"
 
 
 type Dest
     = Return
     | Slot String
-    | Bounce
 
 
 type alias Ctx =
     { options : Options
     , env : Maybe String
-    , groupOf : Dict String { group : Low.Group, index : Int }
+    , groupOf : Dict String { layout : Layout, index : Int }
+    , groups : Dict String Layout
     , strings : Dict String Int
     , loc : String
     }
@@ -1054,7 +1212,7 @@ defineFun ctx0 f =
     in
     when Dict.get f.name ctx.groupOf is
         Just g ->
-            trampoline ctx g.group g.index f
+            trampoline ctx g.layout g.index f
 
         Nothing ->
             "static "
@@ -1066,47 +1224,76 @@ defineFun ctx0 f =
                 ++ "}\n\n"
 
 
-{-| D14's trampoline: the member's body as a step that records a sibling tail
-call instead of making it, and an entry that runs steps until one answers.
-Every member has an entry, so a call from outside enters the loop where it
-meant to, and the stack a chain of mutual tail calls costs is two frames.
+{-| D14's tail calls between the members of a group, made two ways in the one
+text (D989). The member's body is a step whose sibling tail calls are
+`musttail` calls where the compiler has the attribute, so a chain of them
+costs one frame and no store; where it has not, a tail call stores the step
+and its slots in the entry's struct and returns, and the entry calls the next
+step until one answers, which costs two frames. Every member has an entry of
+its own signature, which a call from outside makes.
 -}
-trampoline : Ctx -> Low.Group -> Int -> Low.Fun -> String
-trampoline ctx g i f =
+trampoline : Ctx -> Layout -> Int -> Low.Fun -> String
+trampoline ctx l i f =
+    let
+        g =
+            l.group
+
+        first =
+            slotValues l i (\j -> Array.get j f.params |> Maybe.map .name |> Maybe.withDefault "0")
+
+        again =
+            Array.indexedMap (\k _ -> "geng_b.s" ++ String.fromInt k) l.slots
+    in
     "static "
-        ++ stepSignature g f
+        ++ stepSignature l i f
         ++ " {\n"
-        ++ voids f
+        ++ (if l.self then
+                "    (void) geng_self;\n"
+
+            else
+                ""
+           )
+        ++ String.join "" (Array.map (\p -> "    (void) " ++ p.name ++ ";\n") f.params)
+        ++ String.join ""
+            (slotValues l i (\_ -> "")
+                |> Array.indexedMap (\k v -> { k = k, v = v })
+                |> Array.keepIf (\x -> x.v /= "")
+                |> Array.map (\x -> "    (void) geng_u" ++ String.fromInt x.k ++ ";\n")
+            )
+        ++ "#ifndef GENG_MUSTTAIL\n    (void) geng_b;\n#endif\n"
         ++ unpack f
-        ++ stmt ctx "    " Bounce f.body
+        ++ stmt ctx "    " Return f.body
         ++ "}\n\nstatic "
         ++ signature f
-        ++ " {\n    struct "
+        ++ " {\n"
+        ++ voids f
+        ++ "#ifdef GENG_MUSTTAIL\n    return geng_step_"
+        ++ f.name
+        ++ "("
+        ++ stepArgs l first
+        ++ ");\n#else\n    struct "
         ++ g.name
-        ++ " geng_b = {0};\n    geng_b.next = "
-        ++ String.fromInt i
-        ++ ";\n"
-        ++ String.join "" (Array.indexedMap (\k p -> "    geng_b.args.m" ++ String.fromInt i ++ ".a" ++ String.fromInt k ++ " = " ++ p.name ++ ";\n") f.params)
-        ++ "    for (;;) {\n        switch (geng_b.next) {\n"
+        ++ " geng_b = {0};\n    "
+        ++ decl g.result "geng_v"
+        ++ " = geng_step_"
+        ++ f.name
+        ++ "("
+        ++ params [ "&geng_b", stepArgs l first ]
+        ++ ");\n    while (geng_b.next) {\n        int32_t geng_n = geng_b.next;\n        geng_b.next = 0;\n        switch (geng_n) {\n"
         ++ String.join ""
             (Array.indexedMap
                 (\j m ->
                     "        case "
-                        ++ String.fromInt j
-                        ++ ":\n            geng_step_"
+                        ++ String.fromInt (j + 1)
+                        ++ ":\n            geng_v = geng_step_"
                         ++ m.fn
                         ++ "("
-                        ++ params
-                            (Array.pushFirst "&geng_b"
-                                (Array.pushFirst "geng_self"
-                                    (Array.indexedMap (\k _ -> "geng_b.args.m" ++ String.fromInt j ++ ".a" ++ String.fromInt k) m.params)
-                                )
-                            )
+                        ++ params [ "&geng_b", stepArgs l again ]
                         ++ ");\n            break;\n"
                 )
                 g.members
             )
-        ++ "        default:\n            return geng_b.value;\n        }\n    }\n}\n\n"
+        ++ "        }\n    }\n    return geng_v;\n#endif\n}\n\n"
 
 
 {-| A top-level binding that is not a function: computed once, on first use,
@@ -1695,9 +1882,6 @@ put ind dest v =
         Slot s ->
             ind ++ s ++ " = " ++ v ++ ";\n"
 
-        Bounce ->
-            ind ++ "geng_b->next = -1;\n" ++ ind ++ "geng_b->value = " ++ v ++ ";\n" ++ ind ++ "return;\n"
-
 
 {-| An expression, printed into where its value goes. -}
 stmt : Ctx -> String -> Dest -> Low.Expr -> String
@@ -1923,19 +2107,43 @@ stmt ctx ind dest expr =
                 args =
                     Array.map (value ctx (ind ++ "    ")) b.args
             in
-            ind
-                ++ "{\n"
-                ++ String.join "" (Array.map .pre args)
-                ++ String.join "" (Array.indexedMap (\k pair -> ind ++ "    " ++ decl (Low.shapeOfExpr pair.expr) ("geng_j" ++ String.fromInt k) ++ " = " ++ pair.v ++ ";\n") (Array.map2 (\e a -> { expr = e, v = a.v }) b.args args))
-                ++ String.join "" (Array.indexedMap (\k _ -> ind ++ "    geng_b->args.m" ++ String.fromInt b.member ++ ".a" ++ String.fromInt k ++ " = geng_j" ++ String.fromInt k ++ ";\n") args)
-                ++ ind
-                ++ "    geng_b->next = "
-                ++ String.fromInt b.member
-                ++ ";\n"
-                ++ ind
-                ++ "    return;\n"
-                ++ ind
-                ++ "}\n"
+            when Dict.get b.group ctx.groups is
+                Just l ->
+                    let
+                        sibling =
+                            Array.get b.member l.group.members |> Maybe.map .fn |> Maybe.withDefault ""
+
+                        own j =
+                            "geng_j" ++ String.fromInt j
+
+                        slots =
+                            slotValues l b.member own
+                    in
+                    ind
+                        ++ "{\n"
+                        ++ String.join "" (Array.map .pre args)
+                        ++ String.join "" (Array.indexedMap (\k pair -> ind ++ "    " ++ decl (Low.shapeOfExpr pair.expr) (own k) ++ " = " ++ pair.v ++ ";\n") (Array.map2 (\e a -> { expr = e, v = a.v }) b.args args))
+                        ++ "#ifdef GENG_MUSTTAIL\n"
+                        ++ ind
+                        ++ "    GENG_MUSTTAIL return geng_step_"
+                        ++ sibling
+                        ++ "("
+                        ++ stepArgs l slots
+                        ++ ");\n#else\n"
+                        ++ String.join "" (Array.indexedMap (\k v -> ind ++ "    geng_b->s" ++ String.fromInt k ++ " = " ++ v ++ ";\n") slots)
+                        ++ ind
+                        ++ "    geng_b->next = "
+                        ++ String.fromInt (b.member + 1)
+                        ++ ";\n"
+                        ++ ind
+                        ++ "    return "
+                        ++ zeroOf l.group.result
+                        ++ ";\n#endif\n"
+                        ++ ind
+                        ++ "}\n"
+
+                Nothing ->
+                    ind ++ "geng_crash(" ++ cString ("the C backend has no group " ++ b.group) ++ ");\n"
 
         Low.XCrash c ->
             when c.crash is

@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25), and done another way by `m4-own.md` §OW35 (2026-10-26); §VA15, where visiterm's core spends its time on that runtime, surveyed 2026-10-26, with five questions for Gilbert; §VA16 his answers built the same day (D978–D983): the screen's ring holds recent scrollback, six inputs of thirteen meet the budget, and in-place updates of affine records surveyed, with two questions; §VA17 his answers: `Core.Pass.InPlace` writes 80 of the probe's 84 updates of affine records in place (D984–D988), and eight inputs of thirteen meet the budget.** visiterm is D797's difficult native
+Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25), and done another way by `m4-own.md` §OW35 (2026-10-26); §VA15, where visiterm's core spends its time on that runtime, surveyed 2026-10-26, with five questions for Gilbert; §VA16 his answers built the same day (D978–D983): the screen's ring holds recent scrollback, six inputs of thirteen meet the budget, and in-place updates of affine records surveyed, with two questions; §VA17 his answers: `Core.Pass.InPlace` writes 80 of the probe's 84 updates of affine records in place (D984–D988), and eight inputs of thirteen meet the budget; §VA18 D14's tail calls made `musttail` calls under clang (D989), and ten inputs of thirteen meet it.** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -2361,3 +2361,100 @@ not expect.
   built with the pass, writes 5 updates in place and builds itself byte for
   byte, and the corpus runs on `geng-hs` with it.
 - **D14's trampoline** (§VA16.3) is next, as Gilbert said.
+
+## VA18 · D14's tail calls made `musttail` calls under clang (2026-10-27)
+
+§VA16.3 measured D14's trampoline on its own: a one-character print paid 64
+instructions in it, and making a sibling tail call a plain C call cost the
+CSI parser twice that, since clang cannot make a call of eight arguments a
+jump and each one grew the stack. The register's two ways out were a
+trampoline that bounces only where a jump cannot be made, and `musttail`
+where the C compiler has it. The first rests on what an optimizer chooses,
+which `-O0` does not choose, so it is not a guarantee; the second is one, and
+is built.
+
+- **D989 · A group's members call one another with `musttail` under clang,
+  and through the trampoline elsewhere, from one text.** Both C compilers make
+  a `musttail` call only between functions of one signature (clang refuses
+  any other; gcc refuses at `-O0` a callee with more stack arguments), so
+  every member's step now takes the group's parameters: each C type gets as
+  many slots as the member with the most parameters of it, a member's
+  parameter is the next slot of its type, and a slot a member does not use is
+  handed a zero. The closure argument is kept only when a member captures,
+  which a top-level function does not, so the parser's group takes 7 where
+  `csi` took 8. A step returns its answer, so its body is printed once: a
+  sibling tail call is `GENG_MUSTTAIL return geng_step_<sibling>(…)` under
+  `#ifdef GENG_MUSTTAIL`, and otherwise stores the slots and the member's
+  number in the entry's struct and returns, and the entry calls the next step
+  through a `switch`, as before. `geng.h` defines `GENG_MUSTTAIL` under clang
+  when `__has_attribute(musttail)` (clang 13 on), and not when
+  `GENG_NO_MUSTTAIL` is defined. A call from outside the group is a call of
+  the member's entry, which under clang calls the step directly, with no
+  struct and no loop. The guarantee is the same either way: a chain of tail
+  calls between members runs in constant stack.
+- **gcc goes through the trampoline.** gcc 15 has the attribute, but 15.3
+  crashes at `-O2` on the probe with it (`cc1` recursing until it is killed,
+  which `-fno-inline` avoids), on two sites only, `escape`'s tail call to
+  `ground` and `ground`'s to `escape`; each site alone compiles, and a
+  two-function reduction by hand did not crash. gcc's Bugzilla has two open
+  `musttail` bugs near it, 124532 (the attribute's flag never reset within
+  a scope) and 121389 (valid calls refused under ASan at `-O0`), and not this
+  one. Not reduced or reported: it is gcc's, and the register has it. gcc 13,
+  the system's, has no attribute.
+- **Both forms stay held.** `native.py`'s `clang -O2` and UBSan builds take
+  `musttail`, its `gcc -O2` build the trampoline, over the spike's
+  `mutual-recursion` ten million deep among the rest, and every binary has to
+  agree. The sixteen gates pass. Their first run failed six, on the slots a
+  member does not use, which `-Wunused-parameter` refuses under `-Werror`;
+  each is now `(void)`, which changes no instruction of the probe.
+
+**Measured.** The probe as §VA17 built it, with native's passes and
+`inplace`, `--debug-info`, five runs of each input one at a time, least and
+most. "fallback" is the new C compiled with `-DGENG_NO_MUSTTAIL`, which is
+what gcc and a clang before 13 run. Every build gives every input the
+checksum the baseline gives, and so does the probe built with gcc 15 and with
+the system's gcc 13.
+
+| input | §VA17 | **`musttail`** | fallback | budget |
+|---|---:|---:|---:|---:|
+| `cup` | 60–77 | **45–48** | 64–65 | 56 |
+| `gitlog` | 91–94 | **82–86** | 96–101 | 132 |
+| `ls` | 59–64 | **57–60** | 61–62 | 124 |
+| `cursor_motion` | 29–30 | **22–23** | 31–32 | 28 |
+| `dense_cells` | 25–27 | **17–18** | 27–27 | 28 |
+| `light_cells` | 10–11 | **9–10** | 10–11 | 24 |
+| `scrolling` | 108–111 | **100–102** | 110–112 | 42 |
+| `bottom_region` | 112–114 | **105–106** | 118–120 | 37 |
+| `bottom_small_region` | 117–119 | **111–112** | 120–129 | 132 |
+| `fullscreen` | 19–20 | **18–20** | 19–21 | 45 |
+| `top_region` | 110–112 | **103–107** | 115–118 | 223 |
+| `top_small_region` | 190–192 | **180–185** | 195–199 | 125 |
+| `unicode` | 13–13 | **12–14** | 12–13 | 25 |
+
+Instructions per operation (`ops.py`, 2,000,000 of each, `perf stat`, less
+the `\r` each file adds to as §VA15.5 does):
+
+| operation | §VA17 | `musttail` | fallback (clang) | gcc 15 (fallback) |
+|---|---:|---:|---:|---:|
+| a one-character print (`y\r`) | 352 | **269** | 366 | 397 |
+| a cursor move (`cup`) | 527 | **450** | 535 | 600 |
+| an SGR of seven parameters | 1,157 | **1,050** | 1,182 | 1,174 |
+| a line feed that scrolls | 700 | 714 | 699 | 979 |
+
+- **Ten inputs of thirteen meet the budget**, where §VA17 had eight: `cup`
+  (45–48 against 56) and `cursor_motion` (22–23 against 28) join them, and
+  `dense_cells` goes from 25 to 17. A print is 83 instructions cheaper, more
+  than §VA16.3's 64, since the call into the group from outside no longer
+  sets up a struct either; the scrolls are 5–7% faster.
+- **The scrolls are still over**: `scrolling` 2.4×, `bottom_region` 2.8×,
+  `top_small_region` 1.4×.
+- **The fallback is 2–7% slower than the old trampoline**, whose steps took
+  each member's own parameters; a step of the group's slots passes and
+  stores the ones a member does not use. Storing no zeros measured the same,
+  and they keep a stale pointer from holding its object, so they stay. A
+  dispatch by function pointer instead of the `switch` was tried first and
+  was 50% slower on `cup` (90 ms), since clang inlines a step into a
+  `switch` and cannot through a pointer.
+- **D14 as a preemption point** (`concurrency-native.md` §N1) is spent under
+  clang: a `musttail` call does not return to a loop that could look at a
+  flag. A check can be put before the call when there is a scheduler to ask.

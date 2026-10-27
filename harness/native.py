@@ -43,7 +43,9 @@ under the same three compiles, and the stall the loop reports when nothing is
 left to wait on.
 
 **Every binary has to agree.** clang is the default compiler and gcc the
-second configuration (D496); the third is D490's UBSan build, with
+second configuration (D496), which also holds both of D14's forms: clang makes
+a group's tail calls `musttail` calls and gcc goes through the trampoline
+(D989); the third is D490's UBSan build, with
 `-fno-sanitize-recover=all`, so undefined behaviour in emitted C or the
 kernel is a failure here from the first program. Every compile passes D490's
 flags and sets `NIX_HARDENING_ENABLE=""` (§NA20), and a warning is an error:

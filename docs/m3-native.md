@@ -602,6 +602,10 @@ corpus.
   `Low`'s representation.
 - **No semantics on `musttail` or `goto`**: the trampoline stays D14's (D479
   made local mutual tail groups loops on every backend already).
+  *D989 (`m4-visiterm.md` §VA18) makes the C backend's tail calls between a
+  group's members `musttail` calls under clang, the trampoline elsewhere:
+  an implementation of D14's constant stack in C, not a semantics `Low`
+  carries.*
 - **Nothing observable on pointer identity** (D141), which a flat array and a
   struct-per-record make no easier to break than today.
 - **§N7.1's transient owner** is a field of the transient from the first line.

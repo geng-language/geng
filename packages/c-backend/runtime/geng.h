@@ -21,6 +21,23 @@
  * nothing outside its group enters, a join nothing jumps to. */
 #define GENG_UNUSED __attribute__((unused))
 
+/* D14's tail calls between the members of a group (D989). Under clang, which
+ * has had `musttail` since 13, a member's tail call to a sibling is one, and
+ * `GENG_TR` takes nothing out of a step's parameters; elsewhere, or where
+ * `GENG_NO_MUSTTAIL` is defined, the call goes through the trampoline, whose
+ * struct is every step's first parameter. gcc 15 has the attribute, but 15.3
+ * crashes at -O2 on visiterm's parser with it (m4-visiterm.md §VA18). */
+#if !defined(GENG_NO_MUSTTAIL) && defined(__clang__) && defined(__has_attribute)
+#if __has_attribute(musttail)
+#define GENG_MUSTTAIL __attribute__((musttail))
+#endif
+#endif
+#ifdef GENG_MUSTTAIL
+#define GENG_TR(b)
+#else
+#define GENG_TR(b) b,
+#endif
+
 /* A top-level value's static slot of a pointer shape: in a section of its
  * own, which a minor collection forwards precisely and leaves out of the
  * statics it scans for words that pin (geng.c, D767). */
