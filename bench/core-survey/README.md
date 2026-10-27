@@ -24,3 +24,14 @@
   -fno-fast-math -fstack-clash-protection`, the Boehm include directories,
   `program.c geng.c geng_rt.c boehm/gc.o`, `core`'s and `os`'s `src/Ext/*.c`,
   `-lpthread -lm`).
+
+§VA16 adds the following; P1 and P3 are in the probe itself since D979.
+
+- `variants/d14-off.patch`, against the fork's `packages/c-backend`: no
+  group of mutually tail-calling functions trampolined (D14), so that a
+  sibling tail call is a plain C call. Measurement only.
+- `inplace_sites.py PROGRAM_C OUT_C SITES`: `inplace_records.py` at chosen
+  sites, how §VA16.4 found the one update whose old record is read after
+  it.
+- `pauses.py FILE`: a `GENG_GC_PAUSES` file (D899) summed up, as §VA16.2's
+  table is.

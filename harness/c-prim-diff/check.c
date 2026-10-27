@@ -171,6 +171,10 @@ static void call_tr_copy_within_run(val *a, val *o) {
     int32_t n = ((geng_array *) a[0].p)->length - (to > from ? to : from);
     o->p = both(geng_prim_tr_copy_within(t, to, from, n), t);
 }
+static void call_tr_slice_run(val *a, val *o) { o->p = geng_prim_tr_slice(pushed(a[0].p), a[1].i32, a[2].i32); }
+static void call_tr_slice_frozen(val *a, val *o) {
+    o->p = geng_prim_tr_slice(geng_prim_tr_from_array(a[0].p), a[1].i32, a[2].i32);
+}
 static geng_slot thrice_call(void *closure, geng_slot *args) {
     (void) closure;
     return geng_slot_I4(geng_prim_i32_add(geng_prim_i32_mul(geng_get_I4(args[0]), 3), 1));
@@ -204,6 +208,8 @@ static const entry table[] = {
     {"tr_set_array_run", 3, {T_A, T_I32, T_A}, T_A, call_tr_set_array_run},
     {"tr_copy_within_run", 3, {T_A, T_I32, T_I32}, T_A, call_tr_copy_within_run},
     {"tr_generate_run", 3, {T_A, T_I32, T_I32}, T_A, call_tr_generate_run},
+    {"tr_slice_run", 3, {T_A, T_I32, T_I32}, T_A, call_tr_slice_run},
+    {"tr_slice_frozen", 3, {T_A, T_I32, T_I32}, T_A, call_tr_slice_frozen},
 };
 #define TABLE_SIZE (sizeof table / sizeof table[0])
 

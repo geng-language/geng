@@ -513,14 +513,22 @@ bytes =
                         $n50
                       of
                         (Maybe.Just#0 $n51) ->
-                          let
-                            $n49 =
-                              Bytes.toString
-                          in
-                            Maybe.Just#0
-                              app
-                                $n49
-                                $n51
+                          Maybe.Just#0
+                            let
+                              $m3 =
+                                prim str_utf8_valid
+                                  $n51
+                            in
+                              case
+                                $m3
+                              of
+                                Basics.True#0 ->
+                                  Maybe.Just#0
+                                    prim str_from_utf8
+                                      $n51
+                                Basics.False#1 ->
+                                  Maybe.Nothing#1
+
 
                     Maybe.Nothing#1 ->
                       Maybe.Nothing#1
@@ -2248,7 +2256,7 @@ arrays =
             "Array remove"
             $n98
       let
-        $n113 =
+        $n116 =
           app
             Inspect.$i$Inspect$Array$inspect$s481937b7
             let
@@ -2274,7 +2282,7 @@ arrays =
             in
               prim tr_to_array
                 $n103
-        $n110 =
+        $n113 =
           app
             Inspect.$i$Inspect$Array$inspect$s481937b7
             let
@@ -2284,7 +2292,7 @@ arrays =
             in
               prim tr_to_array
                 $n105
-        $n109 =
+        $n110 =
           app
             Inspect.$i$Inspect$Array$inspect$s481937b7
             let
@@ -2299,6 +2307,15 @@ arrays =
             in
               prim tr_to_array
                 $n107
+        $n109 =
+          app
+            Inspect.$i$Inspect$Array$inspect$s481937b7
+            app
+              Array.Builder.slice$kI4
+              1i32
+              3i32
+              prim tr_from_array
+                xs
         $n111 =
           prim str_append
             " "
@@ -2315,43 +2332,51 @@ arrays =
           prim str_append
             $n113
             $n114
+        $n117 =
+          prim str_append
+            " "
+            $n115
+        $n118 =
+          prim str_append
+            $n116
+            $n117
       in
         let
-          $n116 =
+          $n119 =
             prim str_append
               " = "
-              $n115
+              $n118
         in
           prim str_append
             "Array Builder"
-            $n116
+            $n119
       let
-        $n123 =
+        $n126 =
           app
             Inspect.$i$Inspect$Array$inspect$s3725294c
             array
               let
-                $n117 =
+                $n120 =
                   array
                     3i32
                     1i32
                     2i32
               in
                 let
-                  $n118 =
+                  $n121 =
                     prim arr_length
                       xs
                 in
                   let
-                    $n119 =
+                    $n122 =
                       prim arr_length
-                        $n117
+                        $n120
                   in
                     let
                       $m4 =
                         prim i32_eq
-                          $n118
-                          $n119
+                          $n121
+                          $n122
                     in
                       case
                         $m4
@@ -2361,23 +2386,23 @@ arrays =
                             Array.eqFrom$s33d80685
                             0i32
                             xs
-                            $n117
+                            $n120
                         Basics.False#1 ->
                           Basics.False#1
 
-        $n120 =
+        $n123 =
           array
             3i32
             1i32
-        $n121 =
+        $n124 =
           app
             Array.compareFrom$s49365843
             0i32
             xs
-            $n120
-        $n122 =
+            $n123
+        $n125 =
           case
-            $n121
+            $n124
           of
             Basics.LT#0 ->
               "LT"
@@ -2386,30 +2411,30 @@ arrays =
             Basics.GT#2 ->
               "GT"
 
-        $n124 =
+        $n127 =
           prim str_append
             " "
-            $n122
-        $n125 =
+            $n125
+        $n128 =
           prim str_append
-            $n123
-            $n124
+            $n126
+            $n127
       in
         let
-          $n126 =
+          $n129 =
             prim str_append
               " = "
-              $n125
+              $n128
         in
           prim str_append
             "Array == compare"
-            $n126
+            $n129
       let
-        $n149 =
+        $n152 =
           app
             Inspect.$i$Inspect$Array$inspect$s481937b7
             let
-              $n136 =
+              $n139 =
                 let
                   $m5 =
                     app
@@ -2423,8 +2448,8 @@ arrays =
                       case
                         $m5
                       of
-                        $n135 ->
-                          $n135
+                        $n138 ->
+                          $n138
 
                   in
                     case
@@ -2442,35 +2467,35 @@ arrays =
                                 case
                                   $m5
                                 of
-                                  (Dict.RBNode_gren_builtin#0 { key = $n127, left = $n128, right = $n129, value = $n130 }) ->
+                                  (Dict.RBNode_gren_builtin#0 { key = $n130, left = $n131, right = $n132, value = $n133 }) ->
                                     Dict.RBNode_gren_builtin#0
                                       let
-                                        $n131 =
-                                          $n127
+                                        $n134 =
+                                          $n130
                                       in
                                         let
-                                          $n132 =
-                                            $n130
+                                          $n135 =
+                                            $n133
                                         in
                                           let
-                                            $n133 =
-                                              $n128
+                                            $n136 =
+                                              $n131
                                           in
                                             let
-                                              $n134 =
-                                                $n129
+                                              $n137 =
+                                                $n132
                                             in
                                               record
                                                 .color =
                                                   Dict.Black#1
                                                 .key =
-                                                  $n131
-                                                .left =
-                                                  $n133
-                                                .right =
                                                   $n134
+                                                .left =
+                                                  $n136
+                                                .right =
+                                                  $n137
                                                 .value =
-                                                  $n132
+                                                  $n135
 
                               _ ->
                                 jump $j6
@@ -2479,22 +2504,22 @@ arrays =
                       _ ->
                         jump $j6
 
-              $n146 =
+              $n149 =
                 let
                   $m13 =
                     app
                       Dict.setHelp$s62f97623$kP
                       1i32
                       "a"
-                      $n136
+                      $n139
                 in
                   join
                     $j14 =
                       case
                         $m13
                       of
-                        $n145 ->
-                          $n145
+                        $n148 ->
+                          $n148
 
                   in
                     case
@@ -2512,35 +2537,35 @@ arrays =
                                 case
                                   $m13
                                 of
-                                  (Dict.RBNode_gren_builtin#0 { key = $n137, left = $n138, right = $n139, value = $n140 }) ->
+                                  (Dict.RBNode_gren_builtin#0 { key = $n140, left = $n141, right = $n142, value = $n143 }) ->
                                     Dict.RBNode_gren_builtin#0
                                       let
-                                        $n141 =
-                                          $n137
+                                        $n144 =
+                                          $n140
                                       in
                                         let
-                                          $n142 =
-                                            $n140
+                                          $n145 =
+                                            $n143
                                         in
                                           let
-                                            $n143 =
-                                              $n138
+                                            $n146 =
+                                              $n141
                                           in
                                             let
-                                              $n144 =
-                                                $n139
+                                              $n147 =
+                                                $n142
                                             in
                                               record
                                                 .color =
                                                   Dict.Black#1
                                                 .key =
-                                                  $n141
-                                                .left =
-                                                  $n143
-                                                .right =
                                                   $n144
+                                                .left =
+                                                  $n146
+                                                .right =
+                                                  $n147
                                                 .value =
-                                                  $n142
+                                                  $n145
 
                               _ ->
                                 jump $j14
@@ -2551,25 +2576,25 @@ arrays =
 
             in
               let
-                $n148 =
+                $n151 =
                   app
                     Dict.foldl$q155$kI4P
                     prim tr_new
                       0i32
-                    $n146
+                    $n149
               in
                 prim tr_to_array
-                  $n148
+                  $n151
       in
         let
-          $n150 =
+          $n153 =
             prim str_append
               " = "
-              $n149
+              $n152
         in
           prim str_append
             "Dict"
-            $n150
+            $n153
 
 json : Array.Array String.String
 json =
@@ -2649,16 +2674,11 @@ json =
                   $q69
                 of
                   (Result.Ok#0 $n6) ->
-                    let
-                      $n5 =
-                        app
-                          Json.Encode.encode
-                          0i32
-                    in
-                      Result.Ok#0
-                        app
-                          $n5
-                          $n6
+                    Result.Ok#0
+                      app
+                        Json.Encode.encode
+                        0i32
+                        $n6
 
               (Result.Err#1 _) ->
                 case

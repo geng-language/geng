@@ -2890,6 +2890,10 @@ primModes n count =
             "tr_length" ->
                 Array.takeFirst count [ Borrow ]
 
+            -- a copy out, the transient left as it was (m4-visiterm.md §VA16)
+            "tr_slice" ->
+                Array.takeFirst count [ Borrow, Borrow, Borrow ]
+
             "tr_new" ->
                 Array.takeFirst count [ Borrow ]
 
@@ -3010,8 +3014,20 @@ prim env sp whole op args =
 
             else
                 []
+
+        -- `tr_slice` copies elements out of a transient that still holds
+        -- them, so it keeps a value of each type variable of its element
+        -- twice (D935), as the loop of `get` and `push` it replaced did, and
+        -- `Builder.slice` is refused at an affine element (D932,
+        -- m4-visiterm.md §VA16).
+        copies =
+            if n == "tr_slice" then
+                [ { uses = Dict.empty, out = { noOut | dups = dataVars whole.type_ } } ]
+
+            else
+                []
     in
-    seqMany (evaluated ++ deferred ++ writes)
+    seqMany (evaluated ++ deferred ++ writes ++ copies)
 
 
 -- SUMMARIES

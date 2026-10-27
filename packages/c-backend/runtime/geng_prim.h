@@ -905,6 +905,20 @@ static inline void *geng_prim_tr_copy_within(void *transient, int32_t to, int32_
 
 static inline int32_t geng_prim_tr_length(void *t) { return ((geng_transient *) t)->live; }
 
+/* Items `from` up to `to` copied into an array, the transient left as it was
+ * (m4-visiterm.md §VA16): one `memcpy`. The array is young, so a pointer
+ * copied into it needs no barrier. */
+static inline void *geng_prim_tr_slice(void *transient, int32_t from, int32_t to) {
+    geng_transient *t = transient;
+    int32_t n = to - from;
+    if (n <= 0) n = 0;
+    geng_array *buffer = t->link;
+    geng_array *it = geng_array_alloc_unset(n, buffer->size, !buffer->pointers);
+    buffer = t->link;
+    if (n > 0) memcpy(GENG_ITEMS(it), GENG_ITEMS(buffer) + (size_t) from * buffer->size, (size_t) n * buffer->size);
+    return it;
+}
+
 /* The owner hands its buffer out, which nothing writes after, and is frozen
  * on it; a frozen handle answers a copy. */
 static inline void *geng_prim_tr_to_array(void *transient) {
@@ -950,6 +964,12 @@ static inline void *geng_prim_tr_to_array(void *transient) {
         to[i] = v;                                                                                           \
         if (a->length > i) memcpy(to + i + 1, from + i, (size_t) (a->length - i) * sizeof(T));               \
         return it;                                                                                           \
+    }                                                                                                        \
+    /* `tr_new` at a known element: its buffer of the element's size from the                               \
+     * start, so the first write does not copy it (m4-visiterm.md §VA16).                                   \
+     * Plain `tr_new` is the one for an element no shape is known for. */                                   \
+    static inline void *geng_prim_tr_new_##S(int32_t capacity) {                                             \
+        return geng_transient_new(0, GENG_TR_OWNER, geng_array_alloc(capacity < 0 ? 0 : capacity, sizeof(T), !(POINTERS))); \
     }                                                                                                        \
     GENG_TR_INLINE T geng_prim_tr_get_##S(void *transient, int32_t i) {                                      \
         return ((T *) GENG_ITEMS((geng_array *) ((geng_transient *) transient)->link))[i];                   \

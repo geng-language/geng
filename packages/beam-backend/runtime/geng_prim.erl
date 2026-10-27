@@ -104,7 +104,7 @@
 %% §VA11) last.
 -export([tr_new/1, tr_from_array/1, tr_push/2, tr_set/3, tr_get/2,
          tr_length/1, tr_to_array/1,
-         tr_fill/4, tr_set_array/3, tr_copy_within/4, tr_generate/4]).
+         tr_fill/4, tr_set_array/3, tr_copy_within/4, tr_generate/4, tr_slice/3]).
 
 %% DictOp, all 4 (D582, geng-lang m3-fold.md §FL10).
 -export([dict_owner/1, dict_node/6, dict_edit/5, dict_edit_value/3]).
@@ -1672,6 +1672,12 @@ tr_get({geng_tr, _Live, [{_, Start, _, _, _}], {Base, Leaf}}, I)
 tr_get({geng_tr, _Live, G, _F}, I) -> ga_get(G, I).
 
 tr_length({geng_tr, Live, _G, _F}) -> Live.
+
+%% Slots `From` up to `To` as an array, the transient as it was
+%% (m4-visiterm.md §VA16).
+tr_slice(_T, From, To) when To =< From -> {};
+tr_slice({geng_tr, _Live, G, F}, From, To) ->
+    arr_from_list(range_list(tr_flush(G, F), From, To)).
 
 tr_to_array({geng_tr, 0, _, _}) -> {};
 tr_to_array({geng_tr, Live, G0, F}) ->

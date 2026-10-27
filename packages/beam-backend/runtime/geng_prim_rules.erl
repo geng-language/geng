@@ -1003,6 +1003,11 @@ tr_rows() ->
             U = geng_prim:tr_generate(T, 2147483647, 2, fun(X) -> X end),
             {geng_prim:tr_to_array(U), geng_prim:tr_length(U)}
         end),
+    row("tr_slice: a range copied out, through the focus, and the transient as it was", {{2, 9, 4}, {}, {1, 2, 9, 4, 5}},
+        fun() ->
+            T = geng_prim:tr_set(geng_prim:tr_from_array({1, 2, 3, 4, 5}), 2, 9),
+            {geng_prim:tr_slice(T, 1, 4), geng_prim:tr_slice(T, 3, 3), geng_prim:tr_to_array(T)}
+        end),
     %% The same contract the bytes transient has, and the one JavaScript's
     %% `escaped` flag pays a copy for.
     row("a transient is a value: two pushes onto one are two arrays",

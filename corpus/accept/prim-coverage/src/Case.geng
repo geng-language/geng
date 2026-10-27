@@ -10,7 +10,7 @@ program to the compiler's own table: it asks the backend, through
 live one must be reached except those `case.json` lists as unreachable from
 outside `core`, which `core` declares nowhere. `tr_length` was one until
 `Array.Builder.append` wrote its array at the builder's length in one call
-(geng-lang `m4-visiterm.md` D904). A primitive
+(geng-lang `m4-visiterm.md` D904); `tr_slice` is `Builder.slice` (D983). A primitive
 appended to `Core.Prim` therefore fails this case until a row here calls it.
 
 The rows are grouped by width and by primitive group. Each prints `inspect` of
@@ -270,7 +270,7 @@ arrays =
     , row "Array keep find" (inspect (Array.keepIf (\x -> x > 1) xs) ++ " " ++ inspect (Array.findFirst (\x -> x > 1) xs) ++ " " ++ inspect (Array.partition (\x -> x > 1) xs))
     , row "Array flatten" (inspect (Array.flatten [ [ 1 ], [ 2, 3 ] ]) ++ " " ++ inspect (Array.mapAndFlatten (\x -> [ x, x ]) xs) ++ " " ++ inspect (Array.intersperse 0 xs))
     , row "Array remove" (inspect (Array.remove 1 xs) ++ " " ++ inspect (Array.insert 1 7 xs) ++ " " ++ inspect (Array.dropFirst 1 xs) ++ " " ++ inspect (Array.takeLast 2 xs))
-    , row "Array Builder" (inspect (Builder.empty 4 |> Builder.pushLast 1 |> Builder.append [ 2, 3 ] |> Builder.toArray) ++ " " ++ inspect (Builder.fromArray xs |> Builder.toArray) ++ " " ++ inspect (Builder.fromArray xs |> Builder.copyWithin 0 1 3 |> Builder.toArray))
+    , row "Array Builder" (inspect (Builder.empty 4 |> Builder.pushLast 1 |> Builder.append [ 2, 3 ] |> Builder.toArray) ++ " " ++ inspect (Builder.fromArray xs |> Builder.toArray) ++ " " ++ inspect (Builder.fromArray xs |> Builder.copyWithin 0 1 3 |> Builder.toArray) ++ " " ++ inspect (Builder.slice 1 3 (Builder.fromArray xs)))
     , row "Array == compare" (inspect [ xs == [ 3, 1, 2 ] ] ++ " " ++ inspect (compare xs [ 3, 1 ]))
     , row "Dict" (inspect (Dict.empty |> Dict.set 2 "b" |> Dict.set 1 "a" |> Dict.keys))
     ]

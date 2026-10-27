@@ -2110,24 +2110,24 @@ results =
                         $n22
                   in
                     let
-                      $n103 =
+                      $n104 =
                         app
                           Case.readings
                           "from the front"
                           front
                     in
                       let
-                        $n101 =
+                        $n102 =
                           app
                             Case.readings
                             "at both ends"
                             both
-                        $n99 =
+                        $n100 =
                           app
                             Case.readings
                             "from the front, then the back"
                             mixed
-                        $n100 =
+                        $n101 =
                           array
                             let
                               $n23 =
@@ -2851,8 +2851,6 @@ results =
                                 .value =
                                   $n92
                             let
-                              $n93 =
-                                String.fromInt
                               $n94 =
                                 app
                                   String.toInt
@@ -2869,14 +2867,36 @@ results =
                                     of
                                       (Maybe.Just#0 $n95) ->
                                         Maybe.Just#0
-                                          app
-                                            $n93
-                                            $n95
+                                          let
+                                            $m17 =
+                                              prim i32_lt
+                                                $n95
+                                                0i32
+                                          in
+                                            case
+                                              $m17
+                                            of
+                                              Basics.True#0 ->
+                                                let
+                                                  $n98 =
+                                                    app
+                                                      String.intDigits
+                                                      $n95
+                                                in
+                                                  prim str_append
+                                                    "-"
+                                                    $n98
+                                              Basics.False#1 ->
+                                                app
+                                                  String.intDigits
+                                                  prim i32_neg
+                                                    $n95
+
 
                                   Maybe.Nothing#1 ->
                                     Maybe.Nothing#1
 
-                              $n98 =
+                              $n99 =
                                 case
                                   $n96
                                 of
@@ -2895,24 +2915,24 @@ results =
                                 .name =
                                   "an integer built from the front"
                                 .value =
-                                  $n98
+                                  $n99
                             record
                               .name =
                                 "the string itself"
                               .value =
                                 both
-                        $n102 =
+                        $n103 =
                           prim arr_append
-                            $n99
                             $n100
-                        $n104 =
-                          prim arr_append
                             $n101
+                        $n105 =
+                          prim arr_append
                             $n102
+                            $n103
                       in
                         prim arr_append
-                          $n103
                           $n104
+                          $n105
 
 tens : (Basics.Int -> String.String)
 tens =

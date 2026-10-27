@@ -562,8 +562,6 @@ eventName =
 
     in
       let
-        $n0 =
-          FileSystem.Path.filenameWithExtension
         $n2 =
           case
             name
@@ -574,9 +572,42 @@ eventName =
               of
                 (Maybe.Just#0 $n1) ->
                   Maybe.Just#0
-                    app
-                      $n0
-                      $n1
+                    let
+                      $n4 =
+                        access .extension
+                          $n1
+                    in
+                      let
+                        $m0 =
+                          prim str_eq
+                            $n4
+                            ""
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            access .filename
+                              $n1
+                          Basics.False#1 ->
+                            let
+                              $n5 =
+                                access .filename
+                                  $n1
+                            in
+                              let
+                                $n6 =
+                                  access .extension
+                                    $n1
+                                $n7 =
+                                  prim str_append
+                                    "."
+                                    $n6
+                              in
+                                prim str_append
+                                  $n5
+                                  $n7
+
 
             Maybe.Nothing#1 ->
               Maybe.Nothing#1
@@ -735,9 +766,9 @@ untilBoth =
                     Basics.True#0 ->
                       app
                         Task.andThen
-                        \$n16 ->
+                        \$n2 ->
                           case
-                            $n16
+                            $n2
                           of
                             (Maybe.Just#0 $m0) ->
                               case
@@ -745,9 +776,9 @@ untilBoth =
                               of
                                 (Case.Top#0 _) ->
                                   case
-                                    $n16
+                                    $n2
                                   of
-                                    (Maybe.Just#0 (Case.Top#0 $n17)) ->
+                                    (Maybe.Just#0 (Case.Top#0 $n3)) ->
                                       app
                                         Case.untilBoth
                                         case
@@ -757,61 +788,13 @@ untilBoth =
                                             Basics.True#0
                                           Basics.False#1 ->
                                             let
-                                              $n20 =
-                                                case
-                                                  $n17
-                                                of
-                                                  (FileSystem.Changed#0 _) ->
-                                                    case
-                                                      $n17
-                                                    of
-                                                      (FileSystem.Changed#0 $n18) ->
-                                                        $n18
-
-                                                  (FileSystem.Moved#1 _) ->
-                                                    case
-                                                      $n17
-                                                    of
-                                                      (FileSystem.Moved#1 $n19) ->
-                                                        $n19
-
-
-                                              $n21 =
-                                                FileSystem.Path.filenameWithExtension
-                                              $n23 =
-                                                case
-                                                  $n20
-                                                of
-                                                  (Maybe.Just#0 _) ->
-                                                    case
-                                                      $n20
-                                                    of
-                                                      (Maybe.Just#0 $n22) ->
-                                                        Maybe.Just#0
-                                                          app
-                                                            $n21
-                                                            $n22
-
-                                                  Maybe.Nothing#1 ->
-                                                    Maybe.Nothing#1
-
-                                              $n25 =
-                                                case
-                                                  $n23
-                                                of
-                                                  (Maybe.Just#0 _) ->
-                                                    case
-                                                      $n23
-                                                    of
-                                                      (Maybe.Just#0 $n24) ->
-                                                        $n24
-
-                                                  Maybe.Nothing#1 ->
-                                                    ""
-
+                                              $n4 =
+                                                app
+                                                  Case.eventName
+                                                  $n3
                                             in
                                               prim str_eq
-                                                $n25
+                                                $n4
                                                 "top.txt"
 
                                         sawDeep
@@ -822,9 +805,9 @@ untilBoth =
 
                                 (Case.Deep#1 _) ->
                                   case
-                                    $n16
+                                    $n2
                                   of
-                                    (Maybe.Just#0 (Case.Deep#1 $n26)) ->
+                                    (Maybe.Just#0 (Case.Deep#1 $n5)) ->
                                       app
                                         Case.untilBoth
                                         sawTop
@@ -835,61 +818,13 @@ untilBoth =
                                             Basics.True#0
                                           Basics.False#1 ->
                                             let
-                                              $n29 =
-                                                case
-                                                  $n26
-                                                of
-                                                  (FileSystem.Changed#0 _) ->
-                                                    case
-                                                      $n26
-                                                    of
-                                                      (FileSystem.Changed#0 $n27) ->
-                                                        $n27
-
-                                                  (FileSystem.Moved#1 _) ->
-                                                    case
-                                                      $n26
-                                                    of
-                                                      (FileSystem.Moved#1 $n28) ->
-                                                        $n28
-
-
-                                              $n30 =
-                                                FileSystem.Path.filenameWithExtension
-                                              $n32 =
-                                                case
-                                                  $n29
-                                                of
-                                                  (Maybe.Just#0 _) ->
-                                                    case
-                                                      $n29
-                                                    of
-                                                      (Maybe.Just#0 $n31) ->
-                                                        Maybe.Just#0
-                                                          app
-                                                            $n30
-                                                            $n31
-
-                                                  Maybe.Nothing#1 ->
-                                                    Maybe.Nothing#1
-
-                                              $n34 =
-                                                case
-                                                  $n32
-                                                of
-                                                  (Maybe.Just#0 _) ->
-                                                    case
-                                                      $n32
-                                                    of
-                                                      (Maybe.Just#0 $n33) ->
-                                                        $n33
-
-                                                  Maybe.Nothing#1 ->
-                                                    ""
-
+                                              $n6 =
+                                                app
+                                                  Case.eventName
+                                                  $n5
                                             in
                                               prim str_eq
-                                                $n34
+                                                $n6
                                                 "deep.txt"
 
                                         prim i32_sub
@@ -965,9 +900,9 @@ untilBoth$kP =
                     Basics.True#0 ->
                       app
                         Task.andThen$kPPP
-                        \$n16 ->
+                        \$n2 ->
                           case
-                            $n16
+                            $n2
                           of
                             (Maybe.Just#0 $m0) ->
                               case
@@ -975,9 +910,9 @@ untilBoth$kP =
                               of
                                 (Case.Top#0 _) ->
                                   case
-                                    $n16
+                                    $n2
                                   of
-                                    (Maybe.Just#0 (Case.Top#0 $n17)) ->
+                                    (Maybe.Just#0 (Case.Top#0 $n3)) ->
                                       app
                                         Case.untilBoth$kP
                                         case
@@ -987,61 +922,13 @@ untilBoth$kP =
                                             Basics.True#0
                                           Basics.False#1 ->
                                             let
-                                              $n20 =
-                                                case
-                                                  $n17
-                                                of
-                                                  (FileSystem.Changed#0 _) ->
-                                                    case
-                                                      $n17
-                                                    of
-                                                      (FileSystem.Changed#0 $n18) ->
-                                                        $n18
-
-                                                  (FileSystem.Moved#1 _) ->
-                                                    case
-                                                      $n17
-                                                    of
-                                                      (FileSystem.Moved#1 $n19) ->
-                                                        $n19
-
-
-                                              $n21 =
-                                                FileSystem.Path.filenameWithExtension
-                                              $n23 =
-                                                case
-                                                  $n20
-                                                of
-                                                  (Maybe.Just#0 _) ->
-                                                    case
-                                                      $n20
-                                                    of
-                                                      (Maybe.Just#0 $n22) ->
-                                                        Maybe.Just#0
-                                                          app
-                                                            $n21
-                                                            $n22
-
-                                                  Maybe.Nothing#1 ->
-                                                    Maybe.Nothing#1
-
-                                              $n25 =
-                                                case
-                                                  $n23
-                                                of
-                                                  (Maybe.Just#0 _) ->
-                                                    case
-                                                      $n23
-                                                    of
-                                                      (Maybe.Just#0 $n24) ->
-                                                        $n24
-
-                                                  Maybe.Nothing#1 ->
-                                                    ""
-
+                                              $n4 =
+                                                app
+                                                  Case.eventName
+                                                  $n3
                                             in
                                               prim str_eq
-                                                $n25
+                                                $n4
                                                 "top.txt"
 
                                         sawDeep
@@ -1052,9 +939,9 @@ untilBoth$kP =
 
                                 (Case.Deep#1 _) ->
                                   case
-                                    $n16
+                                    $n2
                                   of
-                                    (Maybe.Just#0 (Case.Deep#1 $n26)) ->
+                                    (Maybe.Just#0 (Case.Deep#1 $n5)) ->
                                       app
                                         Case.untilBoth$kP
                                         sawTop
@@ -1065,61 +952,13 @@ untilBoth$kP =
                                             Basics.True#0
                                           Basics.False#1 ->
                                             let
-                                              $n29 =
-                                                case
-                                                  $n26
-                                                of
-                                                  (FileSystem.Changed#0 _) ->
-                                                    case
-                                                      $n26
-                                                    of
-                                                      (FileSystem.Changed#0 $n27) ->
-                                                        $n27
-
-                                                  (FileSystem.Moved#1 _) ->
-                                                    case
-                                                      $n26
-                                                    of
-                                                      (FileSystem.Moved#1 $n28) ->
-                                                        $n28
-
-
-                                              $n30 =
-                                                FileSystem.Path.filenameWithExtension
-                                              $n32 =
-                                                case
-                                                  $n29
-                                                of
-                                                  (Maybe.Just#0 _) ->
-                                                    case
-                                                      $n29
-                                                    of
-                                                      (Maybe.Just#0 $n31) ->
-                                                        Maybe.Just#0
-                                                          app
-                                                            $n30
-                                                            $n31
-
-                                                  Maybe.Nothing#1 ->
-                                                    Maybe.Nothing#1
-
-                                              $n34 =
-                                                case
-                                                  $n32
-                                                of
-                                                  (Maybe.Just#0 _) ->
-                                                    case
-                                                      $n32
-                                                    of
-                                                      (Maybe.Just#0 $n33) ->
-                                                        $n33
-
-                                                  Maybe.Nothing#1 ->
-                                                    ""
-
+                                              $n6 =
+                                                app
+                                                  Case.eventName
+                                                  $n5
                                             in
                                               prim str_eq
-                                                $n34
+                                                $n6
                                                 "deep.txt"
 
                                         prim i32_sub
@@ -1381,61 +1220,13 @@ afterUnwatch =
                       Array.findFirstHelp$kP
                       \e ->
                         let
-                          $n2 =
-                            case
+                          $n0 =
+                            app
+                              Case.eventName
                               e
-                            of
-                              (FileSystem.Changed#0 _) ->
-                                case
-                                  e
-                                of
-                                  (FileSystem.Changed#0 $n0) ->
-                                    $n0
-
-                              (FileSystem.Moved#1 _) ->
-                                case
-                                  e
-                                of
-                                  (FileSystem.Moved#1 $n1) ->
-                                    $n1
-
-
-                          $n3 =
-                            FileSystem.Path.filenameWithExtension
-                          $n5 =
-                            case
-                              $n2
-                            of
-                              (Maybe.Just#0 _) ->
-                                case
-                                  $n2
-                                of
-                                  (Maybe.Just#0 $n4) ->
-                                    Maybe.Just#0
-                                      app
-                                        $n3
-                                        $n4
-
-                              Maybe.Nothing#1 ->
-                                Maybe.Nothing#1
-
-                          $n7 =
-                            case
-                              $n5
-                            of
-                              (Maybe.Just#0 _) ->
-                                case
-                                  $n5
-                                of
-                                  (Maybe.Just#0 $n6) ->
-                                    $n6
-
-                              Maybe.Nothing#1 ->
-                                ""
-
                         in
                           prim str_eq
-                            $n7
+                            $n0
                             "c.txt"
                       rest
                       0i32
@@ -1478,7 +1269,7 @@ afterUnwatch =
                             Bytes.fromString
                             "x"
                           let
-                            $n8 =
+                            $n1 =
                               app
                                 FileSystem.Path.fromPosixString
                                 "c.txt"
@@ -1486,19 +1277,19 @@ afterUnwatch =
                             app
                               FileSystem.Path.prepend
                               sub
-                              $n8
+                              $n1
                       app
                         Task.andThen$kPUP
                         FileSystem.unwatch$kP
                         let
-                          $n9 =
+                          $n2 =
                             Basics.identity$kP
                         in
                           app
                             FileSystem.watchWith$kP
                             Basics.False#1
                             events
-                            $n9
+                            $n2
                             sub
       app
         FileSystem.makeDirectory
@@ -1507,7 +1298,7 @@ afterUnwatch =
           .recursive =
             Basics.False#1
         let
-          $n10 =
+          $n3 =
             app
               FileSystem.Path.fromPosixString
               "three"
@@ -1515,7 +1306,7 @@ afterUnwatch =
           app
             FileSystem.Path.prepend
             dir
-            $n10
+            $n3
 
 delivered : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
 delivered =

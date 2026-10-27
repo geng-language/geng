@@ -531,6 +531,12 @@ for (let j = 0; j <= RUN.length; j++) {
   for (let f = 0; f <= RUN.length; f++) {
     row("tr_copy_within_run", [A(RUN.map(i)), i(j), i(f)], A(RUN.slice().copyWithin(j, f).map(i)));
   }
+  // §VA16's `tr_slice`, a read: items `j` up to `hi`, on a transient pushed
+  // from empty and on one made from the array, which still shares it.
+  for (let hi = j; hi <= RUN.length; hi++) {
+    row("tr_slice_run", [A(RUN.map(i)), i(j), i(hi)], A(RUN.slice(j, hi).map(i)));
+    row("tr_slice_frozen", [A(RUN.map(i)), i(j), i(hi)], A(RUN.slice(j, hi).map(i)));
+  }
 }
 for (const a of ARRAYS) {
   for (const [first, n] of [[0, 0], [0, 3], [-2, 4], [2147483646, 3]]) {

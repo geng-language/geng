@@ -9666,15 +9666,40 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       instructions, and a scroll copies its line into the scrollback. P1
       (parameters in a builder) and P3 (a width table) are measured fixes;
       the scroll's design is the open question. §VA15.9 asks Gilbert five.
-- [ ] **`tr_new` does not know its element's size** (§VA15.7): it
+      *2026-10-26 (§VA16, D978–D983): the screen's ring holds recent
+      scrollback and pages are joined from it 256 rows at a time; with P1,
+      P3, `tr_new` told its element and the print's closure gone, six
+      inputs meet the budget, `vte-scrolling` is 143–145 (3.4×) and
+      `bottom_region` 160–163 (4.4×). §VA16.6 asks Gilbert two.*
+- [x] **`tr_new` does not know its element's size** (§VA15.7): it
       allocates an empty buffer the first write replaces, two allocations
       and the copy routine for every new builder, most of the 176
       instructions a cursor move's parameter builder costs.
+      *D981, 2026-10-26 (§VA16.3): the C backend names it by its element,
+      and a cursor move is 701 → 576 instructions.*
 - [ ] **An affine record is copied on every update** (§VA15.7): the checker
       proves `Term` used once, and writing its updates in place is worth
       10–25% on visiterm's scrolls, but D933 lets a plain field be read
       after the move, and a build that writes in place answers wrong on
       three inputs. Sound, the compiler must know each old record is dead.
+      *Surveyed 2026-10-26 (§VA16.4, D980): one update of 55 in the probe
+      has its old record read after it, `feed`'s `csi` call; with the other
+      54 in place every input answers right, 10–24% faster. The checker
+      marking each update whose base nothing reads after it is the design;
+      §VA16.6 asks Gilbert whether to build it.*
+- [ ] **D14's trampoline costs a print 64 instructions** (§VA16.3), and a
+      plain call costs the CSI parser more, since its functions take eight
+      arguments and clang cannot make those calls jumps (`cup` 77 → 132
+      ms). A trampoline that bounces only where a jump cannot be made, or
+      `musttail` where both C compilers have it. After §VA16.6's first.
+- [ ] **The fill for a narrow element is 16-byte stores** (§VA16.3): the
+      baseline x86-64 the runtime is compiled for; 64-byte blocks are 142 →
+      122 instructions a 160-cell row, 1.5% of a scroll, and not taken.
+      Wider stores need the fill chosen at start-up.
+- [ ] **A new primitive takes two builds of the fork** (§VA16.5): the CLI
+      that builds the compiler is the old one, whose ownership checker
+      cannot read a module holding the new code, so `core`'s use of it goes
+      in after a first build. `tr_slice` (D983) went in that way.
 - [ ] **`Unicode.Grapheme` is not exposed** (§VA9.1): the streaming UAX #29
       state machine a terminal needs is in `core`, behind the `String`
       functions over whole strings. visiterm would otherwise carry a second

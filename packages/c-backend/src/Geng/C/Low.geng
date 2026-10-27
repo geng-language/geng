@@ -3901,6 +3901,11 @@ taskExtras t name args result =
         "task_bracket" ->
             { none | adapters = [ adapter [ valueOf (arg 0) ] P, adapter [ valueOf (arg 0) ] P ] }
 
+        "tr_new" ->
+            -- Not a task's either: named by the element, so that its buffer
+            -- is of the element's size from the start (m4-visiterm.md §VA16).
+            { none | suffix = "_" ++ shapeCode (elementShape t result) }
+
         "tr_generate" ->
             -- Not a task's, but a primitive that calls a Geng function too
             -- (D905): named by the transient's element and handed an adapter

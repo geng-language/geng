@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25), and done another way by `m4-own.md` §OW35 (2026-10-26); §VA15, where visiterm's core spends its time on that runtime, surveyed 2026-10-26, with five questions for Gilbert.** visiterm is D797's difficult native
+Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25), and done another way by `m4-own.md` §OW35 (2026-10-26); §VA15, where visiterm's core spends its time on that runtime, surveyed 2026-10-26, with five questions for Gilbert; §VA16 his answers built the same day (D978–D983): the screen's ring holds recent scrollback, six inputs of thirteen meet the budget, and in-place updates of affine records surveyed, with two questions.** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -1943,3 +1943,217 @@ the probe still leaves out (§VA9, `phase1-core.md` §7) and which only add.
 5. **The closure a print run makes.** *Leaning: write the core's print
    without the callback; a specializer for a program's higher-order
    functions only if the core shows it more than once.*
+
+## VA16 · Gilbert's answers to §VA15, and the screen's ring built (2026-10-26)
+
+Gilbert took all five of §VA15.9's leanings. This section is what each
+became. Two came out other than leaned: the print without a callback is done
+by the compiler, since written by hand it costs more (D982), and the fill
+for narrow elements is measured and left as it is (D981). The ring needed
+`Builder.slice` to be one copy, which is a new primitive (D983). The fork
+at `bfd4dfdb`, `core` at `4507587`, and geng-lang and visiterm at the
+commits that land this section; the tools are `bench/core-survey/`. Times are ms, least–most of five runs, on
+the 9950X.
+
+- **D978 · The screen's ring holds recent scrollback as rows, and pages are
+  joined from it 256 rows at a time.** The main screen's ring is 563 row
+  builders: the 50 of the screen, up to 512 rows of scrollback before them,
+  and a free one after. A full-screen scroll moves `base`, which makes the
+  top row scrollback, and clears the free row in place as the new bottom
+  row: nothing is copied and nothing allocated. When the ring is full, the
+  oldest 256 rows of its scrollback are copied out trimmed (`Builder.slice`)
+  and joined into D901's page, and their builders are free to be written
+  again. A region that touches the top scrolls the same way; any other
+  region moves its own rows while the ring holds scrollback, and the
+  alternate screen, which keeps none, is a ring of 51 and turns as before.
+  Built in visiterm's probe (`Hot.geng`).
+- **D979 · P1 and P3 are in the probe, P2 is not.** A CSI's parameters are
+  one `Builder`, and a codepoint's width below U+20000 is two bits of an
+  8,192-word table, generated as a literal by `gen-width.py`, so nothing
+  builds it at run time.
+- **D980 · Updating an affine record in place is surveyed as a compiler
+  change** (§VA16.4), and the survey has a question for Gilbert (§VA16.6).
+- **D981 · `tr_new` is told its element.** The C backend names it by its
+  element's shape, as `tr_generate` is (D505), and its buffer is of that
+  element's size from the start, so the first write no longer replaces it.
+  Plain `tr_new` stays for an element no shape is known for. The fill for
+  narrow elements is measured and not changed, and D14's trampoline is
+  measured on its own and not changed (§VA16.3).
+- **D982 · A higher-order function's call given a partial application is a
+  direct call, once the function is inlined.** `Core.Pass.Inline` already
+  made a partial application bound by a `let` and applied at once into the
+  one call. It now does so where the application is further in: inside the
+  body's `let`s and `case`s, under no lambda, join or recursive group, with
+  every argument the partial application holds free of effects and no
+  binder on the way naming one of them. `core`'s `Array.Builder.update` is
+  `@inline`, so `update p (write a b) row` is `T.set row at (write a b
+  (T.get row at))` with no closure. The probe's print writes `written`'s
+  work out so that the call is visible to the pass.
+- **D983 · `Array.Builder.slice` is one primitive, `tr_slice`** (code 195,
+  after every code that existed): one `memcpy` natively, `Array.prototype.slice`
+  on JavaScript, and on the BEAM the range of the tree as a list. It was a
+  loop of `get` and `push`, about eight instructions an element. The
+  ownership checker reads it as a read of the builder that keeps a value of
+  its element twice, as the loop it replaced did, so `slice` is still
+  refused on a builder of builders (D932); `corpus/own/slice-rows` holds
+  that.
+
+### VA16.1 · Against the budget
+
+Each column adds to the one before it. "§VA15" is the probe and toolchain
+§VA15 measured; "P1, P3, `tr_new`" adds D979 and D981; "print" adds D982;
+"ring" adds D978 and D983 and is the probe as committed; "+ in place" is
+§VA16.4's ceiling, 54 of the 55 record updates written in place by
+`inplace_sites.py`. One run of all five builds, one input at a time,
+just after the gates; the §VA15 binary read 220–223 on `vte-scrolling`
+earlier the same day and 237–240 here, in a second run as well, so compare
+the columns with each other and not with §VA15.3. Every build gives every
+input the same checksum.
+
+| input | §VA15 | P1, P3, `tr_new` | print | **ring** | + in place | budget |
+|---|---:|---:|---:|---:|---:|---:|
+| `cup` | 91–93 | 77–79 | 70–75 | **72–74** | 63–65 | 56 |
+| `gitlog` | 140–142 | 133–136 | 128–131 | **110–113** | 93–96 | 132 |
+| `ls` | 82–86 | 78–80 | 72–76 | **67–70** | 61–64 | 124 |
+| `cursor_motion` | 45–47 | 38–40 | 34–37 | **35–37** | 30–32 | 28 |
+| `dense_cells` | 54–57 | 33–35 | 33–35 | **34–36** | 26–28 | 28 |
+| `light_cells` | 12–14 | 11–13 | 10–11 | **12–13** | 10–11 | 24 |
+| `scrolling` | 237–239 | 221–224 | 214–216 | **143–145** | 117–118 | 42 |
+| `bottom_region` | 191–195 | 174–181 | 167–170 | **160–163** | 124–127 | 37 |
+| `bottom_small_region` | 189–192 | 170–171 | 164–169 | **158–160** | 125–127 | 132 |
+| `fullscreen` | 22–24 | 22–23 | 20–23 | **20–22** | 18–20 | 45 |
+| `top_region` | 200–202 | 183–186 | 174–177 | **167–170** | 143–147 | 223 |
+| `top_small_region` | 277–278 | 257–262 | 250–258 | **237–239** | 213–215 | 125 |
+| `unicode` | 46–47 | 13–14 | 13–14 | **15–16** | 13–14 | 25 |
+
+- **Six inputs of thirteen meet the budget**, where §VA15 had four: `gitlog`
+  (110–113 against 132) and `unicode` (15–16 against 25) join `ls`,
+  `light_cells`, `fullscreen` and `top_region`. With the records written in
+  place `dense_cells` would be a seventh.
+- **The ring takes `vte-scrolling` from 214 to 144**, and a `y\r\n` line
+  from 2,085 instructions to 1,339 (callgrind). The other scrolls gain
+  3–6%: `bottom_region` and `bottom_small_region` run on the alternate
+  screen, which keeps no scrollback, and `top_small_region`'s region moves
+  the rows below it.
+- **The scrolls are still 1.2–4.4× over**, `scrolling` 3.4× and
+  `bottom_region` 4.4×, and 2.8× and 3.4× with the records in place;
+  `cup`, `cursor_motion` and `dense_cells` 1.25–1.3×.
+
+### VA16.2 · The ring, and what it cost to get right
+
+The first ring copied each row out with `Builder.slice`, which was a loop of
+`get` and `push`: `vte-scrolling` went from 214 to 153, and `ls` from 72 to
+90 and `fullscreen` from 21 to 27, whose rows are long, with `slice` 19% of
+`ls`. Handing each row over instead (`toArray`, as the old screen did, and a
+fresh blank row in its slot) took `vte-scrolling` to 251: the free row is
+then a shared blank, which its clearing copies before it fills. With
+`slice` one copy (D983), the first ring is the table's: no row is allocated
+on a scroll, and each row is copied once, into its page. Every row the ring
+holds is a builder of `Int`s, which Boehm does not scan.
+
+**G7's pauses, with D901's joined pages** (`PACK=points`), one screen with
+100,000 lines of scrollback, three runs each (`GENG_GC_PAUSES`,
+`pauses.py`):
+
+| input | build | minor collections | minor p99 | longest minor | full | longest full |
+|---|---|---:|---:|---:|---:|---:|
+| `ls` | print | 333 | 0.89–1.03 | 0.95–1.08 | 33 | 0.87–1.00 |
+| | ring | 310 | 0.77–0.82 | 0.81–0.86 | 33–34 | 0.75–0.80 |
+| `vte-scrolling` | print | 1,445 | 0.06–0.19 | 0.79–0.86 | 13 | 0.74–0.79 |
+| | ring | 844 | 0.06–0.07 | 0.84–0.89 | 6 | 0.80–0.82 |
+| `gitlog` | print | 577 | 0.87–0.92 | 0.92–0.93 | 26 | 0.86–0.89 |
+| | ring | 469 | 0.08–0.21 | 0.84–0.90 | 25–27 | 0.80–0.85 |
+
+Level or better on every column, and well inside 4 ms. The ring adds 563
+rows of 640 bytes a screen, about 360 KB of pointer-free objects; four or
+eight panes were not measured with it (§VA7's probe is not the ring).
+
+### VA16.3 · The runtime and backend items (D981)
+
+- **`tr_new`**: a cursor move is 701 → 576 instructions, `cup` 86–88 → 77–79.
+- **The narrow fill is already vectorized.** Clearing a row of 160 `Int`s
+  is 142 instructions in a loop of 16-byte stores, which is what the
+  baseline x86-64 the C is compiled for has; §VA15.7's "a tenth" was wrong.
+  Written as 64-byte blocks it is 122, 1.5% of a scroll, and the runtime
+  keeps the loop. Wider stores would need a build for one CPU, or the
+  runtime choosing its fill at start-up.
+- **D14's trampoline, measured on its own** (`variants/d14-off.patch`, no
+  group trampolined, so a tail call to a sibling is a plain C call, which
+  clang makes a jump where it can): a print is 64 instructions cheaper and
+  the scrolls 3–5% faster, but `cup` goes from 77 to 132 ms, `gitlog` 134
+  to 261 and `cursor_motion` 38 to 68. The CSI parser's functions take
+  eight arguments, more than the registers that carry a call's, so clang
+  cannot make those calls jumps, and each one grows the stack. Nothing is
+  changed: a better trampoline bounces only where a jump cannot be made, or
+  uses `musttail` where both compilers have it, and the register says so.
+
+### VA16.4 · Updating an affine record in place, surveyed (D980)
+
+`inplace_records.py` wrote every update of `Term` and `Screen` into the old
+record, and three inputs answered wrong (§VA15.7). `inplace_sites.py` does
+it at chosen sites. With one site at a time against `cup`, one of the 55
+breaks it:
+
+```gren
+2 ->
+    csi bytes n 0 { t | ps = 0, params = [] } (Builder.fromArray t.params) t.cur t.priv
+```
+
+Arguments are evaluated in order, so the update is made first, in place,
+and `t.params`, `t.cur` and `t.priv` are then read from the record it wrote:
+`params` is `[]`. It is D933's read, a plain field read after its record was
+moved, and the only one in the probe. With the other 54 in place every input
+gives its checksum, and the table's last column is the gain: 10–24%.
+
+So the compiler needs to know, for each update of an affine record, whether
+anything reads the old record after it, and the checker is where that is
+known: it walks every use of every local in evaluation order (D934), and an
+update's base is a use. A built version would be:
+
+- the checker marks each update of an affine record whose base is a local
+  that nothing reads after the update, on any path, and the mark goes into
+  Core with the update (a flag on `EUpdate`, a C10 wire field);
+- the C backend writes a marked update into the old record, each pointer
+  field through the barrier as `geng_transient_copy` does, and JavaScript
+  assigns the fields of the old object; the BEAM, whose tuples are values,
+  copies as it does now;
+- an update the checker does not mark is copied, as every one is now. A
+  program loses nothing by a D933 read; it loses the in-place write at that
+  site, and the `csi` call above, written with the three reads bound first,
+  is marked.
+
+What it does not settle: whether a marked update stays marked through the
+passes after the checker (the oracle of §OW35 checks the passes up to
+`floatin`, and `FloatIn` moving a read past an update would make a mark
+wrong), and what a record that is not affine gets, which is nothing: no
+proof says it is used once.
+
+### VA16.5 · What is left
+
+At 1,339 instructions a `y\r\n` line on the ring (callgrind, 200,000
+lines): `regionUp` and the ring's turn 305; the print, with the `Term` and
+`Screen` copies it makes, 285; clearing the free row 287, of which `fill`
+is 169; `ground` and the trampoline's dispatch 175; minor collections 69. A
+copy of the 20-field `Term` is in most of them, which is §VA16.4's 10–24%.
+Not measured: the fixes on node, where the probe does not build (it is
+native); four or eight panes with the ring; and graphemes, the wrapped flag,
+tabs and OSC, which the probe still leaves out (§VA9) and which only add.
+
+A new primitive cannot be built in one step: the CLI that builds the new
+compiler is the old one, and its ownership checker cannot read a module
+that holds code 195. `tr_slice` went in as two builds, the first without
+`core`'s use of it.
+
+### VA16.6 · For Gilbert
+
+1. **Build in-place updates of affine records** (§VA16.4)? 10–24% on the
+   inputs over budget, and one site in the probe that keeps its copy
+   because of D933. *Leaning: yes, as §VA16.4 sets out*, with the passes
+   after the checker held to the marks as §OW35 holds them to the checker,
+   and no warning where a D933 read costs a site its mark (no compiler
+   warnings); `GENG_OWN_REPORT` can list the sites for a program that wants
+   to know.
+2. **D14's trampoline** (§VA16.3): a print pays 64 instructions in it, and
+   taking it away costs the parser twice that. *Leaning: register it, and
+   take it up after (1)*, since (1) is the larger gain and touches the same
+   records.
