@@ -947,6 +947,28 @@ static inline void *geng_prim_tr_rotate(void *transient, int32_t from, int32_t n
     return t;
 }
 
+/* `appendSlice`'s push of `source`'s items from `from` up to `to` onto `t`
+ * (m4-visiterm.md §VA24, D996): one `memcpy`, with no array between them.
+ * The source's buffer is read once `t`'s is writable, which may have copied
+ * it, so that the two being one builder reads what the write goes into; a
+ * transient a C local holds is pinned, so `source` itself does not move. The
+ * items go in as `tr_set_array`'s do, so a young pointer among them is
+ * remembered. */
+static inline void *geng_prim_tr_append_slice(void *transient, void *source, int32_t from, int32_t to) {
+    geng_transient *t = transient;
+    geng_transient *s = source;
+    int32_t n = to - from;
+    if (n <= 0) return t;
+    int32_t index = t->live;
+    geng_array *held = s->link;
+    size_t size = held->size;
+    geng_array *buffer = geng_transient_run(t, index, n, size, held->pointers);
+    char *at = GENG_ITEMS(buffer) + (size_t) index * size;
+    memcpy(at, GENG_ITEMS((geng_array *) s->link) + (size_t) from * size, (size_t) n * size);
+    geng_array_written(buffer, at, n);
+    return t;
+}
+
 static inline int32_t geng_prim_tr_length(void *t) { return ((geng_transient *) t)->live; }
 
 /* Items `from` up to `to` copied into an array, the transient left as it was

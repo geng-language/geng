@@ -177,6 +177,16 @@ static void call_tr_rotate_run(val *a, val *o) {
     o->p = both(geng_prim_tr_rotate(t, from, n, a[2].i32), t);
 }
 static void call_tr_slice_run(val *a, val *o) { o->p = geng_prim_tr_slice(pushed(a[0].p), a[1].i32, a[2].i32); }
+/* §VA24's `tr_append_slice`: onto a transient pushed from empty, from one
+ * made from the array, and the other way about. */
+static void call_tr_append_slice_run(val *a, val *o) {
+    void *t = pushed(a[0].p);
+    o->p = both(geng_prim_tr_append_slice(t, geng_prim_tr_from_array(a[0].p), a[1].i32, a[2].i32), t);
+}
+static void call_tr_append_slice_frozen(val *a, val *o) {
+    void *t = geng_prim_tr_from_array(a[0].p);
+    o->p = both(geng_prim_tr_append_slice(t, pushed(a[0].p), a[1].i32, a[2].i32), t);
+}
 static void call_tr_slice_frozen(val *a, val *o) {
     o->p = geng_prim_tr_slice(geng_prim_tr_from_array(a[0].p), a[1].i32, a[2].i32);
 }
@@ -216,6 +226,8 @@ static const entry table[] = {
     {"tr_rotate_run", 3, {T_A, T_I32, T_I32}, T_A, call_tr_rotate_run},
     {"tr_slice_run", 3, {T_A, T_I32, T_I32}, T_A, call_tr_slice_run},
     {"tr_slice_frozen", 3, {T_A, T_I32, T_I32}, T_A, call_tr_slice_frozen},
+    {"tr_append_slice_run", 3, {T_A, T_I32, T_I32}, T_A, call_tr_append_slice_run},
+    {"tr_append_slice_frozen", 3, {T_A, T_I32, T_I32}, T_A, call_tr_append_slice_frozen},
 };
 #define TABLE_SIZE (sizeof table / sizeof table[0])
 

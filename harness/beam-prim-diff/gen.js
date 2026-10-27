@@ -536,6 +536,12 @@ for (let j = 0; j <= RUN.length; j++) {
   for (let hi = j; hi <= RUN.length; hi++) {
     row("tr_slice_run", [A(RUN.map(i)), i(j), i(hi)], A(RUN.slice(j, hi).map(i)));
     row("tr_slice_frozen", [A(RUN.map(i)), i(j), i(hi)], A(RUN.slice(j, hi).map(i)));
+    // §VA24's `tr_append_slice`: the same items pushed onto a transient of
+    // the array, pushed from empty with the source made from the array, and
+    // the other way about.
+    const appended = RUN.concat(RUN.slice(j, hi));
+    row("tr_append_slice_run", [A(RUN.map(i)), i(j), i(hi)], A(appended.map(i)));
+    row("tr_append_slice_frozen", [A(RUN.map(i)), i(j), i(hi)], A(appended.map(i)));
   }
   // §VA20's `tr_rotate`: the items from `j` to the end turned by every `by`
   // the precondition allows.

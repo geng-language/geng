@@ -3059,3 +3059,70 @@ known in range need not answer one.
 4. **Then question 5, the checks around each call**, as §VA21.3 had it,
    with the `Maybe` a `get` answers added to it: at 832, the probe is still
    350 over its budget, and the paging is no longer the largest part.
+
+## VA24 · Gilbert's answers to §VA23.3: V3 and `Builder.appendSlice` (2026-10-27)
+
+Gilbert took §VA23.3's four leanings. V3 is in the probe, `physCells`
+appends each row with a new primitive in core, the ring stays at two pages,
+and the checks around each call are §VA25.
+
+- **D995 · A page of the `cells` packing is read by physical slot.**
+  visiterm's `pageOut` takes the page's rows as one or two runs of the
+  ring's slots, and their lengths as a slice of the extents for each run,
+  where it turned each logical row into its slot (V3, §VA23.2). `flatRows`,
+  which it replaces, is gone. visiterm's §17.
+- **D996 · `Builder.appendSlice from to source builder`**, the elements of
+  `source` from `from` up to `to` pushed onto `builder`, the indexes read
+  as `slice` reads them and `source` left as it was. It is one primitive,
+  `tr_append_slice`, code 197 after `tr_rotate` (fork, core's
+  `Array.Transient.appendSlice`):
+  - natively one `memcpy` into the run `geng_transient_run` makes, the
+    source's buffer read after the destination's is writable, so that the
+    two being one builder reads the buffer written, and the items passed to
+    `geng_array_written` as `tr_set_array`'s are;
+  - on JavaScript a loop of the range into the array `_ArrayPrim_trRun`
+    hands it;
+  - on the BEAM the range read with `tr_get` and written as `tr_set_array`
+    writes an array's.
+
+  The ownership checker reads it as a write of its first argument and a
+  look at its second, and counts it as keeping a value of its element twice,
+  as `tr_slice` does (D935). So it is refused on a builder of builders as
+  `slice` is (D932): `corpus/own/append-slice-rows`. `Builder.appendSlice`'s
+  four goals are proved (`corpus/refine/core`), core's suite gains ten tests
+  and the primitive is a thirteenth write in its fuzz of a chain of writes
+  (991 on every target), and the prim diffs hold it on C and the BEAM, onto
+  a transient pushed from empty and onto one made from an array.
+
+Adding a primitive the checker reads takes the two builds §OW28.1 describes
+for a Core field. The CLI as it was refuses the new core (`NoSuchPrim (197
+: UInt32)`), so it first builds the new CLI with core as it was, whose wire
+reader knows the code, and that CLI then builds itself with core's change.
+
+### VA24.1 · Measured
+
+Today's probe (the ring of two pages, V1, V2, D993, D994) against the probe
+with D995 and D996, and against §VA23.2's hand-edited prototype of (a). Every
+input's checksum is the same, and so is every page's: the build that folds the
+pages into the checksum (§VA23.2) agrees with the base's on all thirteen
+inputs.
+
+| `instructions:u` | today's | D995 + D996 | change |
+|---|---:|---:|---:|
+| `vte-scrolling` | 2,550 M | 2,227 M | −12.6% |
+| `ls` | 1,507 M | 1,468 M | −2.6% |
+| `gitlog` | 2,104 M | 2,016 M | −4.2% |
+
+`vte-scrolling` is 835 instructions a line, where the prototype was 832: the
+three more are `appendSlice`'s clamp of its indexes, which the prototype did
+not need. Five runs each, ms:
+
+| input | today's | D995 + D996 | prototype |
+|---|---:|---:|---:|
+| `vte-scrolling` | 78–79 | 68–70 | 68–71 |
+| `gitlog` | 84–85 | 80–82 | 81–83 |
+| `ls` | 55–60 | 53–56 | 54–55 |
+
+The other ten inputs are level. Two are over their budget: `vte-scrolling`
+1.6× (42 ms) and `bottom_region` 2.3× (84–87 against 37); the other eleven
+meet theirs.

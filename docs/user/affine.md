@@ -407,6 +407,19 @@ Neither copies an element itself, so on a builder of builders a copy would
 share its rows, and both are refused there, as `Array.sortWith` is (D932,
 [`m4-own.md` §OW14]).
 
+`Builder.appendSlice from to source b` is `Builder.append (Builder.slice from
+to source) b` with no array made between them (D996, [`m4-visiterm.md`
+§VA24]): `source` is only looked at, and `b` is written. It is how a row that
+stays in the screen is copied onto a page:
+
+```gren
+page : Builder Int -> Screen -> Builder Int
+page cells s =
+    Builder.appendSlice 0 (extentAt 0 s) (rowAt 0 s) cells
+```
+
+It copies as `slice` does, so it is refused on a builder of builders too.
+
 ## Errors
 
 *Built (D962, [`m4-own.md` §OW27]), in the form the refinement errors take.
@@ -512,7 +525,7 @@ refused on the BEAM too.
 | the framing | affine builders, everything else shared (D922); an ownership kind (D924) | decided |
 | the parser | no builder where backtracking shares state (D923, D927) | built |
 | borrowing | borrowed elements and closures, escape and borrowed results inferred and not written | decided (D928–D930, [`m4-own.md` §OW11, §OW12]), checked ([`m4-own.md` §OW22, §OW27]) |
-| copying reads | `Builder.slice`, `Builder.copy` | built in `core` (D931, [`m4-own.md` §OW13]) |
+| copying reads | `Builder.slice`, `Builder.copy`, `Builder.appendSlice` | built in `core` (D931, [`m4-own.md` §OW13]; D996, [`m4-visiterm.md` §VA24]) |
 | sorting builders | `Array.sortWith` refused at an affine element type | decided (D932) |
 | patterns | a pattern's names are paths into what it matched, a constructor's fields parts of their own (D966–D968) | built ([`m4-own.md` §OW29, §OW30]) |
 | open rules | a plain field readable after a move (D933); fields evaluated as written (D934), a `let`'s bindings too (D941); duplication inferred and not written (D935); a callback given a borrow when the function keeps the value (D936); splitters refused at affine elements (D937) | decided ([`m4-own.md` §OW14, §OW15]); the evaluation order built (D934, D941, §OW20), the rest with the checker |
@@ -550,3 +563,4 @@ build of 39 programs and says which of its findings the change moves
 [`m4-unique.md` §UQ3]: ../m4-unique.md
 [`m4-visiterm.md` D903]: ../m4-visiterm.md
 [`m4-visiterm.md` §VA10]: ../m4-visiterm.md
+[`m4-visiterm.md` §VA24]: ../m4-visiterm.md

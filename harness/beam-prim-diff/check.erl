@@ -77,6 +77,11 @@ apply_prim(tr_slice_run, [A, From, To]) ->
     geng_prim:tr_slice(T, From, To);
 apply_prim(tr_slice_frozen, [A, From, To]) ->
     geng_prim:tr_slice(geng_prim:tr_from_array(A), From, To);
+apply_prim(tr_append_slice_run, [A, From, To]) ->
+    run(A, fun(T) -> geng_prim:tr_append_slice(T, geng_prim:tr_from_array(A), From, To) end);
+apply_prim(tr_append_slice_frozen, [A, From, To]) ->
+    S = lists:foldl(fun(V, Acc) -> geng_prim:tr_push(Acc, V) end, geng_prim:tr_new(0), erlang:tuple_to_list(A)),
+    geng_prim:tr_to_array(geng_prim:tr_append_slice(geng_prim:tr_from_array(A), S, From, To));
 apply_prim(tr_generate_run, [A, First, N]) ->
     run(A, fun(T) ->
                geng_prim:tr_generate(T, First, N,

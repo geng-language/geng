@@ -2865,7 +2865,7 @@ isWriter : Core.QualName -> Bool
 isWriter g =
     g.home.package == "core"
         && g.home.module_ == "Array.Builder"
-        && Array.member g.name [ "pushLast", "append", "set", "setMany", "fill", "copyWithin", "update", "swap", "moveWithin", "rotate" ]
+        && Array.member g.name [ "pushLast", "append", "set", "setMany", "fill", "copyWithin", "update", "swap", "moveWithin", "rotate", "appendSlice" ]
 
 
 {-| A primitive's arguments' modes: the transients' writes consume their first
@@ -2893,6 +2893,11 @@ primModes n count =
             -- a copy out, the transient left as it was (m4-visiterm.md §VA16)
             "tr_slice" ->
                 Array.takeFirst count [ Borrow, Borrow, Borrow ]
+
+            -- a copy of a run of the second onto the first, the second left
+            -- as it was (m4-visiterm.md §VA24)
+            "tr_append_slice" ->
+                Array.takeFirst count [ Consume, Borrow, Borrow, Borrow ]
 
             "tr_new" ->
                 Array.takeFirst count [ Borrow ]
@@ -2934,7 +2939,7 @@ primModes n count =
 
 isPrimWrite : String -> Bool
 isPrimWrite n =
-    Array.member n [ "tr_push", "tr_set", "tr_fill", "tr_set_array", "tr_copy_within", "tr_generate", "tr_rotate", "bt_set_u8", "bt_set_bytes" ]
+    Array.member n [ "tr_push", "tr_set", "tr_fill", "tr_set_array", "tr_copy_within", "tr_generate", "tr_rotate", "tr_append_slice", "bt_set_u8", "bt_set_bytes" ]
 
 
 {-| The primitives that run the callback they are handed, their first
@@ -3019,9 +3024,10 @@ prim env sp whole op args =
         -- them, so it keeps a value of each type variable of its element
         -- twice (D935), as the loop of `get` and `push` it replaced did, and
         -- `Builder.slice` is refused at an affine element (D932,
-        -- m4-visiterm.md §VA16).
+        -- m4-visiterm.md §VA16). `tr_append_slice` copies them onto another,
+        -- and `Builder.appendSlice` is refused as `slice` is (D996, §VA24).
         copies =
-            if n == "tr_slice" then
+            if n == "tr_slice" || n == "tr_append_slice" then
                 [ { uses = Dict.empty, out = { noOut | dups = dataVars whole.type_ } } ]
 
             else

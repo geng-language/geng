@@ -9018,6 +9018,10 @@ every milestone piece starts (a survey that is meant to find things):
       each other (`m4-own.md` §OW13); three runs alone pass.*
       *Again 2026-10-27, on plain `geng-c`, in D984's sixteen gates beside
       each other (`m4-visiterm.md` §VA17); three runs alone pass.*
+      *Again 2026-10-27, on plain `geng-c`, in D996's sixteen gates beside
+      each other with probe builds and callgrind runs alongside
+      (`m4-visiterm.md` §VA24); a run alone passes on `geng-c` and
+      `geng-c-gc`.*
 
 #### The native application: visiterm (D797, D888–D910, `m4-visiterm.md`)
 
@@ -9739,6 +9743,9 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       to 832 and 68–71 ms (1.6×). §VA23.3 asks Gilbert four things: V3,
       `Builder.appendSlice` as a primitive, (b) not built, and question 5
       next.*
+      *Gilbert 2026-10-27: all four leanings. V3 is D995 and
+      `Builder.appendSlice` D996 (§VA24): `scrolling` 835 instructions a
+      line, 68–70 ms (1.6×). The checks around each call are §VA25.*
 - [ ] **The probe's hot loop moves by up to 30% with code layout alone**
       (§VA21.1): U4's build ran `light_cells` 30% more cycles with fewer
       instructions, and a build with no barriers (strictly less work) ran

@@ -1009,6 +1009,14 @@ tr_rows() ->
             {geng_prim:tr_to_array(geng_prim:tr_rotate(T, 1, 3, 1)),
              geng_prim:tr_to_array(geng_prim:tr_rotate(T, 1, 3, 2))}
         end),
+    row("tr_append_slice: a range of one pushed onto another, through the focus, and the source as it was", {{7, 2, 9}, {7}, {1, 2, 9, 4, 5}},
+        fun() ->
+            S = geng_prim:tr_set(geng_prim:tr_from_array({1, 2, 3, 4, 5}), 2, 9),
+            T = geng_prim:tr_push(geng_prim:tr_new(1), 7),
+            {geng_prim:tr_to_array(geng_prim:tr_append_slice(T, S, 1, 3)),
+             geng_prim:tr_to_array(geng_prim:tr_append_slice(T, S, 3, 3)),
+             geng_prim:tr_to_array(S)}
+        end),
     row("tr_slice: a range copied out, through the focus, and the transient as it was", {{2, 9, 4}, {}, {1, 2, 9, 4, 5}},
         fun() ->
             T = geng_prim:tr_set(geng_prim:tr_from_array({1, 2, 3, 4, 5}), 2, 9),

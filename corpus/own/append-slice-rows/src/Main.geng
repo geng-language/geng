@@ -1,0 +1,29 @@
+module Main exposing (main)
+
+{-| `Builder.appendSlice` copies elements of one builder onto another, the
+first keeping them, so it is refused at a builder of builders as
+`Builder.slice` is, since the two would share its rows (geng-lang D996,
+m4-visiterm.md §VA24): its body is one primitive, `tr_append_slice`, which
+keeps a value of its element twice as `tr_slice` does.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+rows : {} -> Builder (Builder Int)
+rows {} =
+    Builder.pushLast (Builder.fromArray [ 1, 2 ]) (Builder.empty 1)
+
+
+main : Task Never {}
+main =
+    let
+        b =
+            rows {}
+
+        copied =
+            Builder.appendSlice 0 1 b (Builder.empty 1)
+    in
+    Console.write (String.fromInt (Builder.length copied + Builder.length b) ++ "\n")
