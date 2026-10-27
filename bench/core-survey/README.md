@@ -39,3 +39,8 @@
 §VA18 (D989) makes the patch's question moot under clang, where a group's
 tail calls are `musttail` calls; `-DGENG_NO_MUSTTAIL` in `GENG_CFLAGS`
 builds the trampoline form instead, which is how §VA18 measured it.
+
+§VA19 adds `variants/f1-clear-extent.patch` (a row cleared only to its
+extent) and `variants/f2-reuse-row.patch` on top of it (a region scroll on
+the alternate screen reuses the row it drops), against visiterm `183a04b`'s
+probe.

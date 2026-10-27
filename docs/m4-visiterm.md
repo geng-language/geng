@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25), and done another way by `m4-own.md` §OW35 (2026-10-26); §VA15, where visiterm's core spends its time on that runtime, surveyed 2026-10-26, with five questions for Gilbert; §VA16 his answers built the same day (D978–D983): the screen's ring holds recent scrollback, six inputs of thirteen meet the budget, and in-place updates of affine records surveyed, with two questions; §VA17 his answers: `Core.Pass.InPlace` writes 80 of the probe's 84 updates of affine records in place (D984–D988), and eight inputs of thirteen meet the budget; §VA18 D14's tail calls made `musttail` calls under clang (D989), and ten inputs of thirteen meet it.** visiterm is D797's difficult native
+Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25), and done another way by `m4-own.md` §OW35 (2026-10-26); §VA15, where visiterm's core spends its time on that runtime, surveyed 2026-10-26, with five questions for Gilbert; §VA16 his answers built the same day (D978–D983): the screen's ring holds recent scrollback, six inputs of thirteen meet the budget, and in-place updates of affine records surveyed, with two questions; §VA17 his answers: `Core.Pass.InPlace` writes 80 of the probe's 84 updates of affine records in place (D984–D988), and eight inputs of thirteen meet the budget; §VA18 D14's tail calls made `musttail` calls under clang (D989), and ten inputs of thirteen meet it; §VA19, the three scrolls still over, surveyed, with two changes to the probe and three questions.** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -2458,3 +2458,137 @@ the `\r` each file adds to as §VA15.5 does):
 - **D14 as a preemption point** (`concurrency-native.md` §N1) is spent under
   clang: a `musttail` call does not return to a loop that could look at a
   flag. A check can be put before the call when there is a scheduler to ask.
+
+## VA19 · What the scrolls still cost, surveyed (2026-10-27)
+
+After §VA18 three inputs of thirteen are over the budget, all scrolls:
+`scrolling` 100–102 ms against 42, `bottom_region` 105–106 against 37,
+`top_small_region` 180–185 against 125. This section measures where a
+scroll's instructions go on the probe as §VA18 left it, tries two changes to
+the probe, and ends with questions.
+
+**What the budget asks.** `vte-scrolling` is 2,666,667 lines of `y\r\n`.
+`perf stat` counts 1,145 instructions and 208 cycles a line: the probe runs
+5.5 instructions a cycle already, so 42 ms, 87 cycles a line, is about 480
+instructions at that rate. `bottom_region` is 1,271 a line and asks about
+the same; `top_small_region` is 2,066 and asks about 1,430.
+
+| input | instructions a line | cycles a line | ms | budget | instructions the budget allows, about |
+|---|---:|---:|---:|---:|---:|
+| `scrolling` | 1,145 | 208 | 100–102 | 42 | 480 |
+| `bottom_region` | 1,271 | 216 | 105–106 | 37 | 450 |
+| `top_small_region` | 2,066 | 370 | 180–185 | 125 | 1,430 |
+
+**Where a scroll goes.** Callgrind, 200,000 operations or lines, per
+operation. Callgrind sees a `musttail` jump as a call, so a group's
+functions show inclusive costs that run round the cycle (`csi` at 234 a
+line on an input with one escape); the figures below are self costs and
+the callees of `regionUp`, which is outside the group.
+
+- *A line feed at the bottom of the main screen* (`ops.py`'s `lf`), 691:
+  `regionUp` 681 of it. Clearing the row that comes in is 309, of which
+  `Builder.fill`'s 160 cells are 170; the row going to the scrollback,
+  trimmed with `Builder.slice`, allocates an array even when it is empty,
+  about 50; the builder's checks that it owns its buffer (`state`, `owner`,
+  `size`, `pointers`, `length`) about 67; the nursery's `geng_young` and
+  the barrier about 64; the record updates, `phys` and the branches the
+  rest.
+- *A line of `top_small_region`*, 2,066, on the alternate screen, which
+  keeps no scrollback, its region rows 25 to 50: `regionUp` about 1,800,
+  `moveRows` 860 of it for the 23 rows it moves back down each scroll.
+  The `memmove` that moves them is 32. Allocation is about 270, almost all
+  of it `holeRow {}`, the `Builder.empty 0` a moved row leaves in its
+  place, which is a transient and an array; ownership checks about 230;
+  `geng_young` and the barrier about 200; core's own bounds checks in
+  `Builder` about 150.
+- *A line of `bottom_region`*, region rows 1 to 49: besides the move, the
+  row the scroll brings in is `blankRow {}`, `Builder.fromArray` of a
+  shared array, which the next print copies (`geng_transient_copy`, 293 a
+  line with its allocation and `memcpy`). Copies of the ring's own builder
+  of rows, which D975 makes once a collection has seen it, are rare: fewer
+  than 2,000 in 200,000 lines.
+
+So the scroll's own work, moving some pointers and clearing a row, is a
+small part of it; most is what each `Builder` call costs around its work,
+paid once for every row a scroll moves, and the allocations of the
+placeholders and blank rows the probe's moves need.
+
+### VA19.1 · Two changes to the probe
+
+Each a patch in `bench/core-survey/variants/`, against visiterm `183a04b`,
+F2 on top of F1. Every input gives the checksum §VA18's build gives.
+
+- **F1, a row cleared only to its extent** (`f1-clear-extent.patch`).
+  `clearRowAt` filled all 160 cells; the probe keeps beside every row the
+  column past which it is blank, and every move carries it, so `fill 0
+  (extentAt y s)` is enough. Alacritty's grid clears a row the same way, to
+  its occupied width.
+- **F2, a region scroll reuses the row it drops**
+  (`f2-reuse-row.patch`). On the alternate screen a region scroll
+  overwrote a row and put a new `blankRow {}` in at the bottom. With a
+  region at the top (`bottom_region`) the free row the move would overwrite
+  is taken out first and becomes the bottom row, cleared to its extent;
+  with one at the bottom (`top_small_region`) the row leaving the region is.
+  The first attempt cleared the ring's free slot in the second case, which
+  there holds a hole, not a row, and two checksums changed; the patch is the
+  second attempt.
+
+| input | §VA18 | F1 | F1 + F2 | budget |
+|---|---:|---:|---:|---:|
+| `scrolling` | 100–103 | 89–91 | 88–90 | 42 |
+| `bottom_region` | 105–107 | 105–108 | 97–98 | 37 |
+| `bottom_small_region` | 111–112 | 109–111 | 109–111 | 132 |
+| `top_region` | 104–107 | 104–108 | 98–102 | 223 |
+| `top_small_region` | 180–180 | 179–180 | 176–178 | 125 |
+| `ls` | 56–59 | 57–60 | 55–56 | 124 |
+
+The other seven inputs are level. F1 takes `scrolling` 11% and only 47
+instructions a line, since `fill` keeps its fixed cost; F2 takes
+`bottom_region` 8%. Neither closes a gap: the three are 2.1×, 2.6× and 1.4×
+over with both.
+
+### VA19.2 · What could close it (not built, not measured)
+
+- **A rotation in core** (`Builder.rotate from to by`, a new `tr_`
+  primitive). A region scroll is a rotation of the region's rows by one,
+  the row that falls off becoming the blank one, which is how Alacritty
+  scrolls a region. As one call it is one `memmove` and a saved pointer,
+  one ownership check and one barrier decision for the run, and no
+  placeholder, where the probe pays a hole's two allocations and a check per
+  piece of the move. Applied to the rows and to the extents it would take
+  the place of `moveRows`, `copyRows` and F2's row-taking. On
+  `top_small_region` that is most of `regionUp`'s 1,800, and the input
+  would be inside its budget if the rest of a line stays as it is, an
+  estimate from the profile and not a measurement. `bottom_region` would
+  still be over: its region is the screen less one row, which the ring
+  already turns in one step.
+- **Holes that cost nothing**: `Builder.empty 0` allocating no array (a
+  shared empty one, which any write replaces) halves a hole's cost without
+  a new API. A runtime change; it does nothing a rotation would not do
+  better.
+- **The checks around each call**: a `Builder` call on the probe's hot
+  paths pays core's bounds checks and the runtime's ownership checks, and
+  the nursery's for a pointer, each about 20–40 instructions, many times a
+  scroll. The compiler cannot drop them today: the ownership checker proves
+  a builder is used once, not that its buffer is still the one it owns
+  after a collection (D975). Larger than either item above; to be surveyed
+  apart if the two do not do enough.
+- **`scrolling` needs the print halved too.** Its lines are a one-character
+  print (269 instructions, §VA18), a carriage return and a scroll; with
+  F1 the scroll is about 640, and 480 for the whole line asks for both to
+  shrink. §VA15.5's closure per print run (`written` takes the row's write
+  as a function) is the print's largest single item.
+
+### VA19.3 · For Gilbert
+
+1. **Take F1 and F2 into visiterm's probe?** Both rest on invariants the
+   probe already keeps (a row's extent; what each ring slot holds), and
+   every checksum is the same. *Leaning: yes, both.*
+2. **A rotation in core's `Builder`** for the region scrolls? An addition
+   to core's API and a new primitive, which goes in as two builds (§VA16.5).
+   *Leaning: yes, measured first as a probe change once the primitive
+   exists*, since §VA19.2's figure for it is an estimate.
+3. **What next for `scrolling`**: its scroll and its print both have to
+   roughly halve. *Leaning: the print run's closure first* (§VA15.5), since
+   it is in every print, not only the scrolls', and the checks around each
+   `Builder` call after it, as a survey of their own.

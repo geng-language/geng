@@ -9706,6 +9706,14 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `musttail` call under clang and the trampoline elsewhere, from one
       text. A print is 83 instructions cheaper, `cup` 60 → 45 ms, and ten
       of the probe's thirteen inputs meet the budget.*
+- [ ] **The three scrolls are still over the budget** (`m4-visiterm.md`
+      §VA19): `scrolling` 2.1×, `bottom_region` 2.6×, `top_small_region`
+      1.4× with the probe changes F1 and F2. A scroll's own work is small;
+      what costs is each `Builder` call's checks around it, paid per row
+      moved, and the placeholders (`holeRow {}`, two allocations) and
+      blank rows the moves need. §VA19.3 asks Gilbert three things: take
+      F1 and F2 into the probe, a rotation in core's `Builder` for region
+      scrolls, and the print run's closure next for `scrolling`.
 - [ ] **gcc 15.3 crashes on D989's `musttail` calls at `-O2`** (§VA18):
       `cc1` recurses until killed on visiterm's parser group, from two
       sites that form a cycle (`escape` ↔ `ground`); `-fno-inline` avoids
