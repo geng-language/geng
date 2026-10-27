@@ -3048,7 +3048,7 @@ known in range need not answer one.
 2. **(a) as a core primitive: `Builder.appendSlice from to source
    builder`**, the items `from` to `to - 1` of one builder appended to
    another, clamped as `slice` is, one primitive (`tr_append_slice`, code
-   196) on every backend: natively a `memcpy` into the run, on JavaScript a
+   197, after `tr_rotate`) on every backend: natively a `memcpy` into the run, on JavaScript a
    `push` of the range, on the BEAM the range of the tree appended. The
    ownership checker reads it as `slice` followed by `append`, so it is
    refused on a builder of builders as `slice` is (D932). 83 a line and
