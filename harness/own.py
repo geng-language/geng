@@ -27,6 +27,17 @@ case's first build checks its own modules: a warm report held to a cold one.
 Builds go to `.harness-work/own/<case>/`. The case's `src/` is copied there, so
 an error's header names `src/Main.geng` as an application's would.
 
+**The passes held to the checker** (D976, §OW35). The checker reads Core as
+lowered, and the passes after it may not change what it read: a builder is
+written in place. Every case the checker accepts is built a third time with
+`ORACLE_PASSES`, the passes that move or make a value up to `floatin`, and
+`arraytr`, which takes every loop `arraypop` does and more, and the Core they
+answer dumped (`GENG_DUMP_PASSED`); the checker, `packages/own/report`'s app,
+is run over it and must find no violation. `case` and `tailcall`, which come
+after, change the shape of a loop and not its order, and the checker does not
+read their joins. `passes-order` and `passes-array` are cases for the two
+passes that once failed it, `floatin` and `arraytr`.
+
 **The semver cases** (§OW33, D970–D974). Each `corpus/own/semver/<case>/` is two
 versions of a package's one module, `old.geng` and `new.geng`, published and
 compared as `harness/refine.py`'s semver cases are, by its own `semver`: `geng
@@ -66,7 +77,7 @@ source-directories = ["src"]
 
 def env(work: Path, build: str) -> dict[str, str]:
     e = dict(os.environ)
-    for name in ("GENG_UNCHECKED_OWNERSHIP", "GENG_OWN_REPORT", "GENG_OWN_ERRORS"):
+    for name in ("GENG_OWN_REPORT", "GENG_OWN_ERRORS"):
         e.pop(name, None)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
     e["GENG_BIN"] = str(FORK / "geng")
@@ -116,6 +127,66 @@ def build(case: Path, which: str) -> Built | str:
     return Built(proc.returncode, output, report.read_text(), errors.read_text())
 
 
+ORACLE_PASSES = "specialize,foldspec,transient,arraytr,mono,inline,float,floatin"
+REPORT_APP = WORK / "report-app"
+
+
+def report_app() -> Path | str:
+    """`packages/own/report`'s app, built once a run with the checker as it is."""
+    if REPORT_APP.exists():
+        return REPORT_APP
+    WORK.mkdir(parents=True, exist_ok=True)
+    e = env(WORK, "app")
+    for name in ("GENG_OWN_REPORT", "GENG_OWN_ERRORS"):
+        e.pop(name, None)
+    proc = subprocess.run(
+        ["systemd-run", "--user", "--scope", "-p", "MemoryMax=8G", "-q", "node", str(FORK / "app"), "make", "Main", f"--output={REPORT_APP}"],
+        cwd=REPO / "packages" / "own" / "report",
+        env=e,
+        capture_output=True,
+        timeout=900,
+    )
+    if proc.returncode != 0:
+        return "the checker's report app did not build:\n" + (proc.stdout + proc.stderr).decode("utf-8", "replace")
+    return REPORT_APP
+
+
+def oracle(case: Path) -> list[str]:
+    """The checker over the Core the passes answer: the violations it finds."""
+    app = report_app()
+    if isinstance(app, str):
+        return [app]
+    work = WORK / case.name
+    passed = work / "passed"
+    shutil.rmtree(passed, ignore_errors=True)
+    passed.mkdir(parents=True)
+    e = env(work, "oracle")
+    e["GENG_CORE_PASSES"] = ORACLE_PASSES
+    e["GENG_DUMP_PASSED"] = str(passed)
+    proc = subprocess.run(
+        ["systemd-run", "--user", "--scope", "-p", "MemoryMax=8G", "-q", "node", str(FORK / "app"), "make", "Main", "--output=oracle.js"],
+        cwd=work,
+        env=e,
+        capture_output=True,
+        timeout=600,
+    )
+    if proc.returncode != 0:
+        return ["the build with the oracle's passes failed:\n" + (proc.stdout + proc.stderr).decode("utf-8", "replace")]
+    done = subprocess.run(
+        ["systemd-run", "--user", "--scope", "-p", "MemoryMax=6G", "-q", "node", str(app), str(passed)],
+        env=e,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    if done.returncode != 0:
+        return ["the checker failed on the passed Core:\n" + done.stderr[-2000:]]
+    found = [line for line in done.stdout.splitlines() if line.startswith("V\t")]
+    if found:
+        return ["the checker refuses the Core the passes answer:\n" + "\n".join(found)]
+    return []
+
+
 def diff(want: str, got: str, name: str) -> str:
     return "".join(difflib.unified_diff(want.splitlines(True), got.splitlines(True), f"{name} (expected)", f"{name} (this build)"))
 
@@ -148,6 +219,8 @@ def check(case: Path, verbose: bool) -> list[str]:
         problems.append("the warm errors are not the cold ones" + ("\n" + diff(cold.errors, warm.errors, "errors") if verbose else ""))
     if warm.status != cold.status:
         problems.append(f"the warm build exited {warm.status}, the cold one {cold.status}")
+    if not refused and not problems:
+        problems += oracle(case)
     return problems
 
 
@@ -214,6 +287,7 @@ def main() -> None:
     p.add_argument("--show-semver", metavar="CASE", help="print a semver case's diff, versions and docs as they are now")
     a = p.parse_args()
     shutil.rmtree(WORK / "home", ignore_errors=True)
+    REPORT_APP.unlink(missing_ok=True)
     if a.show_semver:
         got = semver_outputs(SEMVER / a.show_semver)
         if isinstance(got, str):

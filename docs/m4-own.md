@@ -1,6 +1,6 @@
 # M4 · Ownership in Geng's types: a survey (D918)
 
-Status: **started 2026-10-25.** The checker refuses on every build
+Status: **started 2026-10-25; §OW16.6's seven pieces built 2026-10-26.** Builders are written in place with no record (§OW35). The checker refuses on every build
 (§OW27), holds a signature's marks (§OW28) and reads a pattern's binders
 as paths (§OW30). §OW1 sets out what is
 asked; §OW2 the design question the survey turns on; §OW3 the plan of
@@ -21,7 +21,7 @@ starting D934, with one question, explained in `m4-own-let-order.md`, and
 (D942–D946); §OW22–§OW26 the checker as a report, its lends and its cache
 (D948–D958); §OW27 the refusal (D959–D963); §OW28 the marks held, and a pattern's
 binders not borrows (D964–D966); §OW29 the binders as paths, surveyed, and §OW30 taken and built (D967, D968).
-§OW31 the census gone (D969); §OW32 the facts in the docs and the diff, surveyed, and §OW33 built (D970–D974); §OW34 the runtime, surveyed, with three questions for Gilbert.
+§OW31 the census gone (D969); §OW32 the facts in the docs and the diff, surveyed, and §OW33 built (D970–D974); §OW34 the runtime, surveyed, and §OW35 his answers and piece 7 built (D975–D977).
 The user's guide, written ahead of the checker, is `user/affine.md`. Sections are added as each is measured, and stay as
 written when work lands below them.
 
@@ -3469,3 +3469,130 @@ builder against an `Array` is a persistence test and goes or becomes
    measures the parser it was chosen for; if it does not, the canary moves
    to the first commit after D923. *Leaning: yes;*
    it is D963's "every build is checked" made a rule.
+
+## OW35 · Gilbert's answers to §OW34, and piece 7 built (2026-10-26)
+
+Gilbert took all three of §OW34.6's leanings.
+
+- **D975 · D903's copy once a collection stays, and D916 is not built
+  first.** Natively a buffer of pointers of at most 1 MiB that a minor
+  collection has seen is copied young at its next write, once a collection;
+  nothing writes old buffers in place past what D903 did. D916 stays
+  registered, for a program the copy costs.
+- **D976 · The passes after the checker hold to it, and a gate says so;
+  then a builder is written in place with no record**, natively and on
+  JavaScript. `FloatIn` moves no binding past another use of an affine
+  local it names;
+  `ArrayTransient` refuses a loop whose copy uses a transient after giving
+  it up; `harness/own.py` runs the checker over the passes' Core.
+- **D977 · Nothing builds a program the checker refuses.** The binary run
+  without the CLI refuses to generate a program, and
+  `GENG_UNCHECKED_OWNERSHIP` goes. Answered as "only stage and dump", it
+  had nothing left to do: a refused build has written its Core
+  (`GENG_DUMP_WIRE`, `GENG_DUMP_PASSED`) and its report before the check
+  refuses it, which is what `bench/own/measure.py` reads. `fmt-wide`'s pins
+  at `93e6954` and `f5f596f` are refused for more than D923's builder (the
+  formatter's `ctx` first), so the canary moves to the first commits after
+  D923 the checker accepts, `compiler-common` `b7db1f1` and `gren-format-lib`
+  `b7beca0`.
+
+### OW35.1 · What was built
+
+| where | what |
+|---|---|
+| `geng.h`, `geng_prim.h` | `geng_transient` is `live`, `state` (owner or frozen), `epoch`, `owner` and the buffer: 24 bytes where it was 48, made once by `tr_new` or `tr_from_array`. A write stores and answers the same handle; `geng_transient_writable` copies only when the buffer has no room, holds another shape, is frozen, or is one of pointers under 1 MiB a collection has seen. Records, `depth`, `PASSED`, `RANGE`, the rebuild and the walk are gone |
+| `Generate/CoreJS/Prim.hs` | `_ArrayPrim_Transient` is `live`, `state` and the array; `trOwn` copies a frozen one's array at its first write |
+| `Core.Pass.FloatIn` | `affine`, the types declared `@affine` and those holding one, and `holdsAffine`: a binding that moves may not name a local whose type can hold one when a later binding or the body names it too (`affine-value` in the census). A binding that goes unread is still dropped, and one whose transient nothing else names still moves |
+| `Core.Pass.ArrayTransient` | `linear`, over the copy a loop would get: each transient, and each field of a record that holds one, read (`tr_length`, `tr_get`) only while live and used otherwise at most once a path, in Core's order; a field holding no transient read whenever; an update giving up only the fields it does not replace; nothing of it in a lambda, join or recursive group. A safety rule now, as D583's is |
+| `Generate.refinementCut`, `Exit` | a program build that no CLI holds (no `GENG_OWN_CHECKER`) is refused, `OWNERSHIP NOT CHECKED` |
+| `Terminal.Refine.refuseWith` | no switch lets a refused program through |
+| `harness/own.py` | every accepted case built a third time with `ORACLE_PASSES` and its passed Core checked: no violation. `passes-order` and `passes-array`, the two shapes §OW34.4 found |
+| `core`'s `Array.Builder`, `Array.Transient` | their costs as they are now: no "older builder", no copy on a shared one |
+| `bench/sweep` | `fmt-wide` checked, at its new pins |
+
+**The oracle catches what it is for.** With `FloatIn`'s new refusal taken
+out for one build, `passes-order`'s passed Core gives `V … frozenOf builder
+read-after`; with `ArrayTransient`'s `linear` taken out, `passes-array`'s
+gives `twice` in `grow$at` and `popBack$at`; with both in, nothing. The
+checker does not read `case`'s and `tailcall`'s joins (it reports
+`read-after` in `copyRange`'s loop, which is linear), so the oracle stops at
+`floatin`; the passes after it change a loop's shape and not its order.
+
+**What the passes give up.** The first form of each was stricter than it
+needed to be, and core-golden said so. `FloatIn` refusing any binding that
+named an affine local kept `accept/float-in`'s unread `tr_new`–`tr_fill`–
+`tr_to_array` chain, and stopped `local-constrained`'s and
+`refinements-checked`'s `tr_to_array` moving into the branch that reads it;
+none of those transients is named anywhere else, and with the rule above all
+three are as they were. `linear` first gave up a record at an update's base
+and at any field read, which refused `accept/array-transient`'s
+`gluedField`, `{ acc | out = Array.pushLast i acc.out }` with `acc.count`
+read after the push; by field it is taken again. What the pass refuses that
+it took is `accept/array-transient`'s `pushPop`, "pop what a push made",
+the loop that answered wrong, and `passes-array`'s two. Over the compiler's
+CLI build it takes the same loops as before.
+
+### OW35.2 · Measured
+
+**visiterm's builder screen**, the same inputs and build as §OW34.2, ms,
+least–most of five runs, every checksum the same:
+
+| input | D903 | piece 7 | §OW34.2's mode | D902's budget |
+|---|---:|---:|---:|---:|
+| `cup` | 129–133 | 91–92 | 96–99 | 56 |
+| `gitlog` | 204–217 | 135–137 | 154–160 | 132 |
+| `ls` | 154–159 | **80–85** | 103–106 | 124 |
+| `cursor_motion` | 60–62 | 44–45 | 47–50 | 28 |
+| `dense_cells` | 59–65 | 54–55 | 55–60 | 28 |
+| `light_cells` | 36–38 | **12–13** | 18–20 | 24 |
+| `scrolling` | 273–275 | 220–222 | 232–235 | 42 |
+| `bottom_region` | 228–235 | 173–175 | 187–190 | 37 |
+| `bottom_small_region` | 270–273 | 171–172 | 182–186 | 132 |
+| `fullscreen` | 45–47 | **21–23** | 28–29 | 45 |
+| `top_region` | 238–243 | **183–184** | 198–203 | 223 |
+| `top_small_region` | 419–423 | 256–261 | 276–279 | 125 |
+| `unicode` | 59–61 | 47–49 | 49–52 | 25 |
+
+1.1–3.0× faster than D903, and faster than §OW34.2's measuring mode on
+every input: the mode kept D903's 48-byte handle and its tests on every
+write, where the handle is now 24 bytes and a write tests one owner. `gitlog`
+is 3–5 ms over its budget; the four in budget are §OW34.2's.
+
+**`bench/unique/big/`**, natively, ms, three runs: 103–109 at 16,384 boxes
+(D903 302–328), 160–168 at 65,536 (364–371), 339–346 at 262,144 (369–379),
+400–416 at 1,048,576 (449–459). On node, five runs: 43–50 ms at 16,384
+against D903's 77–113, and 183–269 against 179–213 at 262,144, level within
+node's noise.
+
+**The gates.** All sixteen a non-syntax change needs pass, on the second run.
+The first run failed four, each this change's: `native`'s primitive table
+read the transient a write was given after the write (`tr_reverse` read the
+older handle, and the four run rows answered what it still held), D903's
+persistence, which nothing may do now, so `gen.js`, `check.c` and
+`check.erl` read the array instead and answer the written array alone;
+`refine`'s `core` report, every goal the same and `Array/Builder.geng`'s
+moved by its shorter doc comments; and `core-golden` and `fmt`, which
+compares against it, by the stricter first forms of the two passes above
+and `core`'s two digests. Then: `own` 19 cases with the oracle, `suites` 41,
+`run` 3,852 case-runs with its 58 known divergences, `optimize` 675 with 4,
+`scaling` 989 series with its 87 expected flags and no failure (`fmt-wide`
+checked at its new pins), `core-golden` 208 items, `array-transient`'s
+`pushPop` no longer a transient and three digests moved, and `wire`,
+`cache`, `embed`, `beam`, `native`, `fmt`, `proto`, `resolve`, `refine` and
+`oracle` as they were. `fmt-fuzz` is not run: no syntax changed.
+
+### OW35.3 · What it leaves
+
+- **The oracle stops at `floatin`.** The checker does not read the joins
+  `case` and `tailcall` make; those passes are held by reading them, not by
+  the gate.
+- **A screen over 1 MiB of pointers** is written in place with an entry a
+  write; §OW34.3 found that level, and D916 is its answer if a program shows
+  otherwise.
+- **`bench/memory`'s `unique` variant** is now the stock program; kept so
+  that §UQ3's column can be built again.
+- **D913's analysis** is not built for builders (D926); the checker is what
+  makes a write a store.
+
+**Next**: M4's ownership work is done to §OW16.6's last piece. What follows
+is the register's.

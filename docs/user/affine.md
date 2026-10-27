@@ -56,12 +56,13 @@ The short version:
 ## Why
 
 A builder is a mutable buffer behind a pure interface. Two builders made
-from one cannot both write the same buffer, so today an older builder keeps
-a record of what each write replaced, and a write to a builder that has
-already been written through copies it ([`m4-visiterm.md` D903]). Every
-program is correct. But the speed depends on a property no one wrote down,
-and a refactor that keeps an old builder around makes a hot loop copy on
-every step without a word.
+from one cannot both write the same buffer, so until the checker an older
+builder kept a record of what each write replaced, and a write to a builder
+that had already been written through copied it ([`m4-visiterm.md` D903]).
+Every program was correct. But the speed depended on a property no one wrote
+down, and a refactor that kept an old builder around made a hot loop copy on
+every step without a word. With every program checked, a write is a store
+into the buffer and nothing else (`m4-own.md` D976).
 
 Geng's aim is to promise correctness and make fragility an error, and the
 promise belongs where the mutation is. Measured on the code Geng builds

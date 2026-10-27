@@ -1,0 +1,32 @@
+module Main exposing (main)
+
+{-| A builder copied, then written, in one `let`, the copy read last. The
+checker accepts it: the copy reads before the write, in the order written.
+`Core.Pass.FloatIn` once moved the copy into the `let`'s body, past the write,
+and in place the copy read the write: `1 7 3 4` where `1 2 3 4` is right
+(`m4-own.md` §OW34.4). The oracle holds the moved Core to the checker (D976).
+-}
+
+import Array.Builder as Builder
+import Console
+import Task exposing (Task)
+
+
+frozenOf : {} -> Array Int
+frozenOf {} =
+    let
+        builder =
+            Builder.fromArray [ 1, 2, 3 ] |> Builder.pushLast 4
+
+        frozen =
+            Builder.toArray (Builder.copy builder)
+
+        _ =
+            Builder.set 1 7 builder
+    in
+    frozen
+
+
+main : Task Never {}
+main =
+    Console.write (String.join " " (Array.map String.fromInt (frozenOf {})) ++ "\n")

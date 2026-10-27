@@ -503,15 +503,17 @@ for (const plan of PLANS) {
 // `_ArrayPrim_trToArray`, which is every loop in `Array`.
 for (const a of ARRAYS) row("tr_build", [A(a.map(i))], A(a.map(i)));
 
-// `_ArrayPrim_trFromArray`, then `trSet` of `trGet` from the other end, then
-// `trToArray`: a reversal in place, which is the shape `Array.sort`'s merge
+// `_ArrayPrim_trFromArray`, then `trSet` of the array's own element from the
+// other end, then `trToArray`: a reversal in place, linear as every program's
+// use of a transient is since geng-lang D963 and D976, which is the shape `Array.sort`'s merge
 // passes have and the one that made a flat tuple the wrong structure.
 for (const a of ARRAYS) row("tr_reverse", [A(a.map(i))], A([...a].reverse().map(i)));
 
 // D904's and D905's four (geng-lang m4-visiterm.md §VA11), each on a
 // transient built by pushes, so that it owns its buffer and writes in place,
-// and each answering the array written followed by what the transient it was
-// given still reads: the run it replaced, read back through its record. A
+// and each answering the array written. Until geng-lang D976 each answered
+// what the transient it was given still read after it too, D903's record of
+// the run; nothing may read it now (D963). A
 // copy within runs to the end, as `copyWithin(to, from)` does, and a
 // generated push calls `x * 3 + 1`.
 const RUN = [1, 2, 3, 4, 5];
@@ -519,22 +521,22 @@ for (let j = 0; j <= RUN.length; j++) {
   for (let n = 0; n <= RUN.length + 2 - j; n++) {
     const filled = RUN.slice();
     for (let k = 0; k < n; k++) filled[j + k] = 99;
-    row("tr_fill_run", [A(RUN.map(i)), i(j), i(n)], A(filled.concat(RUN).map(i)));
+    row("tr_fill_run", [A(RUN.map(i)), i(j), i(n)], A(filled.map(i)));
   }
   for (const c of ARRAYS) {
     const written = RUN.slice();
     for (let k = 0; k < c.length; k++) written[j + k] = c[k];
-    row("tr_set_array_run", [A(RUN.map(i)), i(j), A(c.map(i))], A(written.concat(RUN).map(i)));
+    row("tr_set_array_run", [A(RUN.map(i)), i(j), A(c.map(i))], A(written.map(i)));
   }
   for (let f = 0; f <= RUN.length; f++) {
-    row("tr_copy_within_run", [A(RUN.map(i)), i(j), i(f)], A(RUN.slice().copyWithin(j, f).concat(RUN).map(i)));
+    row("tr_copy_within_run", [A(RUN.map(i)), i(j), i(f)], A(RUN.slice().copyWithin(j, f).map(i)));
   }
 }
 for (const a of ARRAYS) {
   for (const [first, n] of [[0, 0], [0, 3], [-2, 4], [2147483646, 3]]) {
     const pushed = a.slice();
     for (let k = 0; k < n; k++) pushed.push(Math.imul((first + k) | 0, 3) + 1 | 0);
-    row("tr_generate_run", [A(a.map(i)), i(first), i(n)], A(pushed.concat(a).map(i)));
+    row("tr_generate_run", [A(a.map(i)), i(first), i(n)], A(pushed.map(i)));
   }
 }
 

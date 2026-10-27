@@ -209,9 +209,10 @@ def build_variant(p: Program, args: list[str], variant: str) -> Path:
     # nursery, which `boehm` is.
     extra = [define, "-DGENG_NO_NURSERY", "-include", str(RUNTIME / "bump.h"), str(RUNTIME / "mem.c")]
     if variant == "unique":
-        # The program as `geng make` made it, every builder write taken to be
-        # through the only handle (m4-unique.md; unsound, measurement only).
-        extra = ["-DGENG_TR_UNIQUE"]
+        # m4-unique.md's ceiling, every builder write taken to be through the
+        # only handle. Since D976 that is the runtime, and this the stock
+        # program; kept so that §UQ3's column can be built again.
+        extra = []
     sh([str(run.devbox_bin() / "clang"), *extra, *new], where, {**os.environ, **run.c_env()})
     return where / "program"
 

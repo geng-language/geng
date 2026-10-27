@@ -10,9 +10,9 @@ change to its rules (docs/m4-own.md §OW31).
 `build` builds bench/memory's `self` and `fmt`, every ported suite of
 harness/suites.py on node and natively, and visiterm's builder probe natively,
 with the fork's own `geng` (GENG_BIN) and each run writing its Core under
-`measure/dump/<program>/build-*/` (GENG_DUMP_WIRE). The check is off for these
-builds (GENG_UNCHECKED_OWNERSHIP), so that a program the rules refuse is still
-dumped. The suites are run as well, since suites.py builds and runs in one step.
+`measure/dump/<program>/build-*/` (GENG_DUMP_WIRE). A program the rules
+refuse is still dumped, since its Core is written before the check; it is not
+built (D977). The suites are run as well, since suites.py builds and runs in one step.
 The Core changes only when the fork's lowering does, so `build` is run once and
 `run` as often as the checker changes.
 
@@ -86,7 +86,6 @@ def builds(program: str) -> int:
 
 def build(only: set[str]) -> None:
     DUMP.mkdir(parents=True, exist_ok=True)
-    os.environ["GENG_UNCHECKED_OWNERSHIP"] = "1"
     want = lambda name: not only or name in only
     mem = load("memrun", REPO / "bench" / "memory" / "run.py")
     js = mem.run.TARGETS["geng-hs"]

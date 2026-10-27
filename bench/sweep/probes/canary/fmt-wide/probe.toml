@@ -1,12 +1,16 @@
-# §AR13: the formatter with compiler-common and gren-format-lib from before
-# D594 and D591, on a module of N declarations: quadratic on both drivers
-# while Array.pushLast copied. Since D703 it does not, and both drivers are
-# linear on these packages too (m3-scaling.md §SG10.2), so the formatter's
-# quadratic is held by the scaling gate's known-open steps instead.
+# §AR13: the formatter on a module of N declarations, quadratic on both
+# drivers while Array.pushLast copied. Since D703 it does not, and both
+# drivers are linear on these packages too (m3-scaling.md §SG10.2), so the
+# formatter's quadratic is held by the scaling gate's known-open steps
+# instead. The packages were those from before D594 and D591 until every
+# build was checked (m4-own.md D977): that parser keeps a builder in its
+# payload under backtracking, which the ownership checker refuses and which,
+# written in place, reads a module wrongly (m4-unique.md §UQ5). They are now
+# the first commits after D923 the checker accepts.
 kind = "fmt"
 generator = "wide"
 expect = "1"
 sizes = [1000, 64000]
 targets = ["native", "node"]
-packages = { compiler-common = "93e6954", gren-format-lib = "f5f596f" }
-open_question = "the formatter's packages before D591 and D594: still quadratic anywhere since D703"
+packages = { compiler-common = "b7db1f1", gren-format-lib = "b7beca0" }
+open_question = "the formatter's packages pinned after D923: still linear on both drivers"

@@ -141,20 +141,21 @@ static void call_tr_reverse(val *a, val *o) {
     int32_t n = in->length;
     void *t = geng_prim_tr_from_array(in);
     void *w = t;
-    for (int32_t k = 0; k < n; k++) w = geng_prim_tr_set_I4(w, k, geng_prim_tr_get_I4(t, n - 1 - k));
+    for (int32_t k = 0; k < n; k++) w = geng_prim_tr_set_I4(w, k, geng_prim_arr_get_I4(in, n - 1 - k));
     o->p = geng_prim_tr_to_array(w);
 }
 
 /* D904's and D905's four (m4-visiterm.md §VA11), as `check.erl`'s: a
  * transient pushed from empty, so that the primitive writes in place, and the
- * array it answers followed by what the older transient reads. */
+ * array it answers (D976: nothing reads the older transient). */
 static void *pushed(geng_array *in) {
     void *t = geng_prim_tr_new(0);
     for (int32_t k = 0; k < in->length; k++) t = geng_prim_tr_push_I4(t, ((int32_t *) GENG_ITEMS(in))[k]);
     return t;
 }
 static void *both(void *written, void *older) {
-    return geng_prim_arr_append(geng_prim_tr_to_array(written), geng_prim_tr_to_array(older));
+    (void) older;
+    return geng_prim_tr_to_array(written);
 }
 static void call_tr_fill_run(val *a, val *o) {
     void *t = pushed(a[0].p);

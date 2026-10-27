@@ -178,15 +178,16 @@ If both writes went into the same buffer, `a` would see the 2 that `c`
 wrote. That broke purity, and D753 found a program that read a stale value
 that way.
 
-### Today's builder: correct however it is shared (D903)
+### The builder before the checker: correct however it was shared (D903)
 
-The fix in place since D903 makes a builder a *persistent array*: a write
-goes into the buffer, and the older handle becomes a record of what that
-write replaced. Reading the older builder walks the record back, so `a` and
+From D903 until the checker refused every program that shares one, a
+builder was a *persistent array*: a write
+went into the buffer, and the older handle became a record of what that
+write replaced. Reading the older builder walked the record back, so `a` and
 `c` above both read what they should. The common case, where each builder
-is used once, pays one small allocation a write for the record. The rare
-case, where an older one is read, pays the walk and a copy. It is always
-correct, and silently slower when a builder is shared
+is used once, paid one small allocation a write for the record. The rare
+case, where an older one is read, paid the walk and a copy. It was always
+correct, and silently slower when a builder was shared
 ([`m4-visiterm.md` §VA10]; `Builder.set` went from 3.8 ns to about 5).
 
 ### Affine: the compiler refuses a builder used twice (D922)
@@ -223,16 +224,22 @@ What you write for it:
   with a value are worked out by the compiler from the code (D928–D930,
   D935).
 
-### What changes once the runtime relies on it
+### The runtime relies on it (D976)
 
-Since 2026-10-26 every build is checked ([`m4-own.md` §OW27]), so no checked
-program can reach an older builder. The runtime has not been changed yet:
-D903's record is still made on every write. The next step (piece 7) takes it
-away natively and on JavaScript, so a builder write becomes a plain store
-into the buffer, about 3.8 ns natively where it is about 5 today. On the
-BEAM a builder stays the persistent tree it is, which is correct whatever
-the checker says, so the BEAM gains nothing from the rule and pays nothing
-for it.
+Every build is checked ([`m4-own.md` §OW27]), so no program can reach an
+older builder, and since D976 the runtime counts on that: natively and on
+JavaScript a builder is one handle on a buffer for as long as it lives, and
+a write is a store into the buffer that answers the same handle, with no
+record. Nothing builds a program the checker refuses, not even a development
+switch, since such a program may answer wrong (D977). visiterm's builder
+screen runs 1.1–3× faster than it did under D903 ([`m4-own.md` §OW35]).
+
+Natively one cost stays: a buffer of pointers of at most 1 MiB that a minor
+collection has seen is copied once, at its next write, so that the collector
+need not remember every element written into an old buffer (D975, §OW34.3).
+On the BEAM a builder stays the persistent tree it is, which is correct
+whatever the checker says, so the BEAM gains nothing from the rule and pays
+nothing for it.
 
 ### How it compares
 
@@ -353,6 +360,7 @@ written after it is made (D518), a builder is a persistent tree, and the
 [`m4-visiterm.md` §VA10]: ../m4-visiterm.md
 [`m4-visiterm.md` §VA7]: ../m4-visiterm.md
 [`m4-own.md` §OW27]: ../m4-own.md
+[`m4-own.md` §OW35]: ../m4-own.md
 [`m4-unique.md` §UQ4]: ../m4-unique.md
 [`m4-unique-questions.md` Q3]: ../m4-unique-questions.md
 [`performance.md`]: performance.md

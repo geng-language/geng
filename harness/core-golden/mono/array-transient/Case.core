@@ -5786,49 +5786,50 @@ pushKept =
         n
         acc
 
-pushPop$at : (Basics.Int, Basics.Int, Array.Transient.Transient Basics.Int -> Array.Transient.Transient Basics.Int)
-pushPop$at =
+pushPop : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+pushPop =
   \i, n, acc ->
     join
       $t0 =
         \i, n, acc ->
           let
-            $m1 =
+            $m2 =
               prim i32_lt
                 i
                 n
           in
             case
-              $m1
+              $m2
             of
               Basics.True#0 ->
                 let
-                  $n12 =
-                    prim tr_push
+                  $n15 =
+                    prim i32_mul
+                      i
+                      1103i32
+                  $n16 =
+                    prim i32_add
+                      $n15
+                      12345i32
+                  $n17 =
+                    prim i32_div
+                      $n16
+                      10007i32
+                  $n18 =
+                    prim i32_mul
+                      $n17
+                      10007i32
+                  $n19 =
+                    prim i32_sub
+                      $n16
+                      $n18
+                  $n20 =
+                    array
+                      $n19
+                  $n21 =
+                    prim arr_append
                       acc
-                      let
-                        $n8 =
-                          prim i32_mul
-                            i
-                            1103i32
-                        $n9 =
-                          prim i32_add
-                            $n8
-                            12345i32
-                      in
-                        let
-                          $n10 =
-                            prim i32_div
-                              $n9
-                              10007i32
-                          $n11 =
-                            prim i32_mul
-                              $n10
-                              10007i32
-                        in
-                          prim i32_sub
-                            $n9
-                            $n11
+                      $n20
                 in
                   jump $t0
                     prim i32_add
@@ -5836,72 +5837,82 @@ pushPop$at =
                       1i32
                     n
                     let
-                      $n13 =
-                        prim tr_length
-                          $n12
+                      $m1 =
+                        app
+                          Array.popLast$kI4
+                          $n21
                     in
                       case
-                        $n13
+                        $m1
                       of
-                        0i32 ->
-                          prim tr_from_array
-                            array
-                        _ ->
-                          let
-                            $n14 =
-                              prim tr_get
-                                $n12
-                                prim i32_sub
-                                  $n13
-                                  1i32
-                          in
-                            let
-                              $n15 =
-                                prim i32_div
-                                  i
-                                  2i32
-                              $n16 =
-                                prim i32_mul
-                                  $n15
-                                  2i32
-                              $n17 =
-                                prim i32_sub
-                                  i
-                                  $n16
-                            in
+                        (Maybe.Just#0 _) ->
+                          case
+                            $m1
+                          of
+                            (Maybe.Just#0 { initial = $n22, last = $n23 }) ->
                               let
-                                $m0 =
-                                  prim i32_eq
-                                    $n17
-                                    0i32
+                                $n24 =
+                                  prim i32_div
+                                    i
+                                    2i32
+                                $n25 =
+                                  prim i32_mul
+                                    $n24
+                                    2i32
+                                $n26 =
+                                  prim i32_sub
+                                    i
+                                    $n25
                               in
-                                case
-                                  $m0
-                                of
-                                  Basics.True#0 ->
-                                    prim tr_set
-                                      $n12
-                                      prim i32_sub
-                                        $n13
-                                        1i32
+                                let
+                                  $m0 =
+                                    prim i32_eq
+                                      $n26
+                                      0i32
+                                in
+                                  case
+                                    $m0
+                                  of
+                                    Basics.True#0 ->
                                       let
-                                        $n18 =
-                                          prim tr_length
+                                        $n27 =
+                                          prim arr_length
                                             acc
+                                        $n28 =
+                                          prim i32_add
+                                            $n23
+                                            $n27
                                       in
-                                        prim i32_add
-                                          $n14
-                                          $n18
-                                  Basics.False#1 ->
-                                    prim tr_push
-                                      prim tr_set
-                                        $n12
-                                        prim i32_sub
-                                          $n13
-                                          1i32
-                                        i
-                                      $n14
+                                        let
+                                          $n29 =
+                                            array
+                                              $n28
+                                        in
+                                          prim arr_append
+                                            $n22
+                                            $n29
+                                    Basics.False#1 ->
+                                      let
+                                        $n30 =
+                                          array
+                                            i
+                                        $n31 =
+                                          prim arr_append
+                                            $n22
+                                            $n30
+                                      in
+                                        let
+                                          $n32 =
+                                            array
+                                              $n23
+                                        in
+                                          prim arr_append
+                                            $n31
+                                            $n32
 
+
+                        Maybe.Nothing#1 ->
+                          array
 
               Basics.False#1 ->
                 acc
@@ -5911,17 +5922,6 @@ pushPop$at =
         i
         n
         acc
-
-pushPop : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
-pushPop =
-  \i, n, acc ->
-    prim tr_to_array
-      app
-        Case.pushPop$at
-        i
-        n
-        prim tr_from_array
-          acc
 
 pushPopKept : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
 pushPopKept =
@@ -7479,17 +7479,11 @@ results =
       .value =
         app
           Case.both
-          let
-            $n28 =
-              array
-          in
-            prim tr_to_array
-              app
-                Case.pushPop$at
-                0i32
-                2000i32
-                prim tr_from_array
-                  $n28
+          app
+            Case.pushPop
+            0i32
+            2000i32
+            array
           app
             Case.pushPopKept
             0i32
@@ -7534,7 +7528,7 @@ results =
         app
           Case.both
           let
-            $n29 =
+            $n28 =
               array
           in
             prim tr_to_array
@@ -7543,7 +7537,7 @@ results =
                 0i32
                 2000i32
                 prim tr_from_array
-                  $n29
+                  $n28
           app
             Case.popOldKept
             0i32

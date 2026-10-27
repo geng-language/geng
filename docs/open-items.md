@@ -9199,7 +9199,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       fork targets. It costs: natively 3.8 → 5.0 ns a `Builder.set` into a
       row, the builder probe 15–25% slower (`ls` 264 → 330 ms), on node
       3.2 → 5.4 ns a row `set`.*
-- [ ] **A builder's write allocates a handle, and D903 a larger one**
+- [x] **A builder's write allocates a handle, and D903 a larger one**
       (§VA10): 48 bytes natively, 32 before; half of the builder probe's
       `ls` is the handles. D904's run, fill and block move make a run one
       handle. What would make a write cost a store is §VA9.2's C, the
@@ -9218,7 +9218,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       rows need an exchange first (§UQ7). §UQ11 asks Gilbert.*
       *Answered 2026-10-25, D913 (§UQ12): the analysis is built, the
       exchange first; the plan is `m4-unique-questions.md` Q1.*
-- [ ] **A builder inside a builder has two owners while an element is out**
+      *Done 2026-10-26 another way, D976 (`m4-own.md` §OW35): the ownership
+      checker refuses every program that could see an older handle, so a
+      write is a store into the buffer and answers the same 24-byte handle;
+      `ls` 154–159 → 80–85 ms.*
+- [x] **A builder inside a builder has two owners while an element is out**
       (`m4-unique.md` §UQ7): visiterm takes a row out with `get`, writes it
       and puts it back with `set`, so no uniqueness rule proves the row's
       writes, and under D903 each is a record. `Builder.swap` or
@@ -9230,6 +9234,8 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       probe on them with every screen as it was: level on text, 7–16% slower
       on region scrolls, two D903 writes where there was one. They pay with
       the proof.*
+      *Paid 2026-10-26 (`m4-own.md` §OW35): with writes in place both are
+      stores, and the region scrolls are 1.3–1.6× faster than D903.*
 - [ ] **The barrier does not merge remembered slots** (`m4-unique.md`
       §UQ5): writing pointers in place into an old buffer with no copy rule
       took `bottom_small_region` 247 ms → 7.4 s, 95% in the nursery's
@@ -9246,7 +9252,9 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       buffer over 1 MiB, written scattered or over a window of 64 slots, is
       not pathological with an entry a write. §OW34.6 asks Gilbert to keep
       the copy for piece 7 and leave D916 unbuilt.*
-- [ ] **Two passes after the ownership checker change what it checked**
+      *D975, 2026-10-26 (§OW35): the copy stays; D916 waits for a program
+      it costs.*
+- [x] **Two passes after the ownership checker change what it checked**
       (`m4-own.md` §OW34.4): `Core.Pass.FloatIn` moves a read of a builder
       past a write of it (`core`'s "an array toArray handed out of a copy
       does not change" reads the write in place), and
@@ -9255,10 +9263,17 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       (`accept/array-transient`'s "pop what a push made"). Correct under
       D903, which copies; wrong once a write is a store. Piece 7 waits on
       them (§OW34.6 question 2).
-- [ ] **An unchecked build makes a program** (`m4-own.md` §OW34.4):
+      *Fixed 2026-10-26, D976 (§OW35): `FloatIn` moves no binding past
+      another use of an affine local it names, `ArrayTransient` holds the
+      copy it makes to `linear`, and `harness/own.py` checks the passes'
+      Core with the checker (`passes-order`, `passes-array`).*
+- [x] **An unchecked build makes a program** (`m4-own.md` §OW34.4):
       `GENG_UNCHECKED_OWNERSHIP` and the binary run without the CLI. Right
       under D903; once a builder is written in place, a refused program may
       answer wrong (`fmt-wide`'s parser, §UQ5). §OW34.6 question 3.
+      *Fixed 2026-10-26, D977 (§OW35): the binary run without the CLI
+      refuses to generate a program (`OWNERSHIP NOT CHECKED`), the switch is
+      gone, and `fmt-wide` is pinned after D923.*
 - [ ] **Geng's types do not say who owns a value** (`m4-unique-questions.md`
       Q2): uniqueness, once-ness and locality are at most inferred (D913),
       so a refactor can silently lose an in-place write. Gilbert is open to
@@ -9396,6 +9411,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       with every builder written in place the corpus and suites break only
       where `FloatIn` and `ArrayTransient` change what the checker checked.
       Three questions (§OW34.6).*
+      *Piece 7 built the same day (§OW35, D975–D977): a builder is one
+      handle written in place with no record, natively and on node;
+      visiterm's builder screen 1.1–3.0× faster than D903; the passes held
+      to the checker by `own.py`'s oracle; nothing builds a refused program.
+      §OW16.6's seven pieces are built.*
 - [x] **`scaling`'s BEAM instruction counts do not repeat on
       `array-builder-hint`'s `string` series** (`m4-own.md` §OW21): run
       alone, twice or three times over the same build, `ELEM=string`'s
