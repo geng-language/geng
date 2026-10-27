@@ -9544,19 +9544,25 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       that does not escape; the checker follows a lambda there (D928) and
       not a closure a call made. Once the facts are published (§OW32),
       rewriting such a function is a MINOR change.
-- [ ] **`geng package validate` is not checked for ownership**
+- [x] **`geng package validate` is not checked for ownership**
       (`m4-own.md` §OW27.7): it runs the binary through D855's comparison,
       which had no ownership stage; `geng make` in the package is checked.
       Since §OW33 both versions are checked for their facts (D972), and the
       new version's violations are found and not turned into a refusal.
-- [ ] **The binary alone is not checked** (`m4-own.md` §OW27.7): a run of
+      *Fixed 2026-10-26 (§OW36): `validate` refuses a version the checker
+      refuses, with a build's errors; `corpus/own/semver/refused`.*
+- [x] **The binary alone is not checked** (`m4-own.md` §OW27.7): a run of
       `geng` without the CLI holding it builds unchecked, as before. Decide
       with the runtime change (piece 7), when an unchecked build is no longer
       correct whatever it does.
-- [ ] **visiterm's region scrolls pay a write more until the runtime
+      *Fixed 2026-10-26, D977 (§OW35): a program build no CLI holds is
+      refused, `OWNERSHIP NOT CHECKED`.*
+- [x] **visiterm's region scrolls pay a write more until the runtime
       changes** (`m4-own.md` §OW27.3): +4% on `vte-scrolling`, +5–8% on the
       top-region scrolls, the `swap` that takes the leaving row out before
       its slot is written, which D903 records. Measure again with piece 7.
+      *Measured 2026-10-26 (§OW35.2): with writes in place the region
+      scrolls are 1.3–1.6× faster than under D903 and `vte-scrolling` 1.2×.*
 - [ ] **`moved` on an `@extern`'s argument** (`m4-own.md` §OW21, D943): an
       extern's annotation takes no names, so a pure extern over a buffer
       written in place (§OW6.6's Q7) has no way to say it takes one. Decide

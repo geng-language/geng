@@ -3596,3 +3596,18 @@ checked at its new pins), `core-golden` 208 items, `array-transient`'s
 
 **Next**: M4's ownership work is done to §OW16.6's last piece. What follows
 is the register's.
+
+## OW36 · `validate` refuses what the checker refuses (2026-10-26)
+
+§OW27.7 left `geng package validate` unchecked for ownership, and §OW33
+made it check both versions for their facts without turning the new
+version's violations into a refusal. It does now: `Terminal.Refine.
+compareVersions` takes `refuseOwnership`, which only `validate` sets, and
+then checks the version staged under `new` as a build is checked and
+refuses it with the errors a build of it would get (`refuseNewVersion`).
+`diff` and `bump` compare and report as before: they publish nothing.
+
+`corpus/own/semver/refused` is a version 1.0.1 that adds a function writing
+one builder twice: `diff` says MINOR, `bump` 1.1.0, and `validate` gives
+the `OWNERSHIP` error a build would and exits non-zero. `own` holds 20
+cases.

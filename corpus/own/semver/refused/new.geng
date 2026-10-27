@@ -1,0 +1,31 @@
+module Refined exposing (filled, twice)
+
+{-| The new version adds `twice`, which writes one builder twice: the
+ownership checker refuses it, and so `geng package validate` refuses the
+version (m4-own.md §OW36), as a build of it would be refused.
+
+@docs filled, twice
+
+-}
+
+import Array.Builder as Builder
+
+
+{-| `n` copies of `x`. -}
+filled : Int -> a -> Array a
+filled n x =
+    Builder.empty n
+        |> Builder.fill 0 n x
+        |> Builder.toArray
+
+
+{-| Two arrays written from one builder. -}
+twice : Int -> { a : Array Int, b : Array Int }
+twice n =
+    let
+        start =
+            Builder.empty n
+    in
+    { a = Builder.toArray (Builder.pushLast 1 start)
+    , b = Builder.toArray (Builder.pushLast 2 start)
+    }
