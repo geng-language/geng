@@ -1,0 +1,39 @@
+--- a/src/Hot.geng	2026-10-27 15:12:58.595927963 -0500
++++ b/src/Hot.geng	2026-10-27 15:25:16.761668316 -0500
+@@ -226,17 +226,12 @@
+ 
+ rowAt : Int -> Screen -> Builder Int
+ rowAt y s =
+-    when Builder.get (phys s y) s.rows is
+-        Just r ->
+-            r
+-
+-        Nothing ->
+-            blankRow {}
++    Builder.getAt (phys s y) s.rows
+ 
+ 
+ extentAt : Int -> Screen -> Int
+ extentAt y s =
+-    Maybe.withDefault 0 (Builder.get (phys s y) s.extent)
++    Builder.getAt (phys s y) s.extent
+ 
+ 
+ {-| Put a row and its extent at logical row `y`. -}
+@@ -542,14 +537,9 @@
+     else
+         let
+             ext =
+-                Maybe.withDefault 0 (Builder.get p s.extent)
++                Builder.getAt p s.extent
+         in
+-        when Builder.get p s.rows is
+-            Just r ->
+-                physCells (p + 1) stop s (Builder.appendSlice 0 ext r cells)
+-
+-            Nothing ->
+-                physCells (p + 1) stop s cells
++        physCells (p + 1) stop s (Builder.appendSliceAt 0 ext (Builder.getAt p s.rows) cells)
+ 
+ 
+ trimmedRows : Int -> Int -> Screen -> (moved acc : Builder (Array Int)) -> Builder (Array Int)

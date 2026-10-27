@@ -1,0 +1,32 @@
+--- a/src/Array/Builder.geng	2026-10-27 15:20:52.144159974 -0500
++++ b/src/Array/Builder.geng	2026-10-27 15:25:07.724263205 -0500
+@@ -2,7 +2,7 @@
+     ( Builder
+     , empty, fromArray
+     , pushLast, append, appendSlice
+-    , set, get, length
++    , set, get, getAt, appendSliceAt, length
+     , update, swap
+     , setMany, fill, copyWithin, moveWithin, rotate
+     , slice, copy, toArray
+@@ -519,6 +519,20 @@
+         Just (T.get builder at)
+ 
+ 
++{-| §VA25 E2: the element at an index shown to be inside the builder. -}
++@inline
++getAt : (i : Int where 0 <= i && i < T.length builder) -> (builder : Builder a) -> a
++getAt i builder =
++    T.get builder i
++
++
++{-| §VA25 E2: appendSlice with its run shown to be inside the source. -}
++@inline
++appendSliceAt : (from : Int where 0 <= from) -> (to : Int where from <= to && to <= T.length source) -> (source : Builder a) -> (moved builder : Builder a) -> Builder a
++appendSliceAt from to source builder =
++    T.appendSlice builder source from to
++
++
+ {-| The number of elements in a [Builder](#Builder).
+ 
+ It costs O(1).

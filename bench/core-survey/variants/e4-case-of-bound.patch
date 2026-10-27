@@ -1,0 +1,21 @@
+diff --git a/compiler/src/Core/Pass/Inline.hs b/compiler/src/Core/Pass/Inline.hs
+index 012caf64..afec44ac 100644
+--- a/compiler/src/Core/Pass/Inline.hs
++++ b/compiler/src/Core/Pass/Inline.hs
+@@ -448,6 +448,16 @@ node ctx e@(Core.Expr value tipe sp) =
+           do
+             markFired
+             node ctx (Core.Expr (Core.EApp h (earlier ++ later)) tipe sp)
++    -- A value bound once and matched at once, which is what inlining
++    -- @Maybe.withDefault d (get i b)@ leaves: the case is of the value
++    -- itself, evaluated where it was, so that case-of-case reaches the
++    -- constructors it is built of (geng-lang @m4-visiterm.md@ §VA25, E4).
++    Core.ELet [Core.Bind b bound] (Core.Expr (Core.ECase (Core.Expr (Core.EVar v) _ _) alts fallback) ctype csp)
++      | v == Core._binderName b,
++        not (Set.member v (Set.unions (maybe Set.empty Refs.freeLocals fallback : [Set.difference (Refs.freeLocals body) (Refs.patternBinders p) | Core.Alt p body <- alts]))) ->
++          do
++            markFired
++            node ctx (Core.Expr (Core.ECase bound alts fallback) ctype csp)
+     -- The same partial application applied further in: inside the @let@s
+     -- and @case@s of the body, but under no lambda, join or recursive group,
+     -- so that it runs at most once. It is what inlining a higher-order

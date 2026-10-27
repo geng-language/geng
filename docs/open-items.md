@@ -9746,6 +9746,12 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *Gilbert 2026-10-27: all four leanings. V3 is D995 and
       `Builder.appendSlice` D996 (§VA24): `scrolling` 835 instructions a
       line, 68–70 ms (1.6×). The checks around each call are §VA25.*
+      *Surveyed 2026-10-27 (§VA25, D997): three sound changes, `@inline`
+      on `Builder.get` (E1), a fold of a `case` of a name bound just
+      before it (E4) and the ownership test as one compare (E3), take
+      `scrolling` to 739 a line and 61–64 ms (1.5×), `bottom_region` to
+      76–79 (2.1×). Refined record fields (E2) would buy at most 73 more.
+      §VA25.2 asks Gilbert five things.*
 - [ ] **The probe's hot loop moves by up to 30% with code layout alone**
       (§VA21.1): U4's build ran `light_cells` 30% more cycles with fewer
       instructions, and a build with no barriers (strictly less work) ran

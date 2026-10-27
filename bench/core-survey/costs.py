@@ -6,6 +6,7 @@ to one kind of cost by its inline chain (docs/m4-visiterm.md §VA21).
     python3 -I costs.py F PROBE N                   # the kinds
     python3 -I costs.py F PROBE N --functions       # kinds by probe function
     python3 -I costs.py F PROBE N --lines FN SRC    # one function by source line
+    python3 -I costs.py F PROBE N --checks          # the checks by call site
 
 N is how many operations INPUT holds, and every figure is per operation. The
 probe must be built with --debug-info, and PROBE.native-build/ must hold the
@@ -189,11 +190,26 @@ def main():
     cost, mine, ch, sp = load(path, binary)
     table = collections.defaultdict(collections.Counter)
     text = open(sys.argv[6]).read().split("\n") if mode == "--lines" else []
+    checks = ("core", "ownership", "alloc", "barrier")
     for (ob, a), c in cost.items():
         own = ob and os.path.basename(ob) == mine
         frames = ch.get(a, []) if own else []
         k = kind(frames, ob, sp) if own else ("memory" if ob and "libc" in ob else "other")
         hot = next(((fn, l) for fn, f, l in frames if f.endswith("Hot.geng")), None)
+        if mode == "--checks":
+            # The probe line a check is inlined into and the function called
+            # there: the frame just inside the first Hot.geng one (§VA25).
+            if k in checks:
+                at = next((i for i, (fn, f, l) in enumerate(frames) if f.endswith("Hot.geng")), None)
+                if at is None:
+                    site, callee = "(out of line)", frames[-1][0] if frames else "?"
+                else:
+                    fn, f, l = frames[at]
+                    site = f"{fn.replace('g_app__Hot__', '')}:{l}"
+                    callee = frames[at - 1][0] if at > 0 else "(the probe's own)"
+                callee = callee.replace("g_core__", "core:").replace("_dk", "/")
+                table[(site, callee)][k] += c
+            continue
         if mode == "--lines":
             if hot and sys.argv[5] in hot[0]:
                 table[hot[1]][k] += c
@@ -208,6 +224,12 @@ def main():
         for l, row in sorted(table.items(), key=lambda x: -sum(x[1].values()))[:30]:
             kinds = " ".join(f"{k}={v / n:.0f}" for k, v in row.most_common())
             print(f"{sum(row.values()) / n:7.1f} {l:5d}  {kinds[:56]:56s} {text[l - 1].strip()[:70] if 0 < l <= len(text) else ''}")
+        return
+    if mode == "--checks":
+        print(f"{'site':28s}{'called':34s}" + "".join(f"{k:>10s}" for k in checks) + f"{'total':>8s}")
+        for (site, callee), row in sorted(table.items(), key=lambda x: -sum(x[1].values())):
+            if sum(row.values()) / n >= 1:
+                print(f"{site[:28]:28s}{callee[:34]:34s}" + "".join(f"{row[k] / n:10.1f}" for k in checks) + f"{sum(row.values()) / n:8.1f}")
         return
     if mode == "--functions":
         print(f"{'function':28s}" + "".join(f"{k:>10s}" for k in KINDS) + f"{'total':>10s}")

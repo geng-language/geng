@@ -77,3 +77,22 @@ probe.
 
 A ring of 40 pages, §VA23.1's (b), is `ringRows` as `lines + 40 * pageRows +
 1` and nothing else.
+
+§VA25 (D997) adds, against visiterm `51a1ec3`'s probe:
+
+- `costs.py ... --checks`: core's bounds checks, the ownership checks,
+  allocation and the barrier charged to the probe line each is inlined into
+  and the function called there.
+- `variants/e1-inline-get.patch` (core: `@inline` on `Builder.get`) and
+  `variants/e4-case-of-bound.patch` (the fork, against `b2d66103`:
+  `Core.Pass.Inline` folds `let x = e in case x of ...` into `case e of
+  ...`). Build the probe with `GENG_CORE` pointed at a patched copy of core,
+  and the fork rebuilt with `build_bin.sh`.
+- `fused.py BUILD_DIR`: the build's `geng.h` and `geng_prim.h` rewritten so
+  that a builder's ownership test is one compare of a key and its room (E3).
+  Recompile as above.
+- `variants/e2-core-get-at.patch` on top of E1 and
+  `variants/e2-probe-get-at.patch`: a refined `Builder.getAt` and an
+  unclamped `appendSliceAt` at the probe's five sites. The checker proves
+  none of them, so the build takes `GENG_UNCHECKED_REFINEMENTS=1`, and it is a
+  bound, not a change.

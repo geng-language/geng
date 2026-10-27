@@ -3126,3 +3126,154 @@ not need. Five runs each, ms:
 The other ten inputs are level. Two are over their budget: `vte-scrolling`
 1.6× (42 ms) and `bottom_region` 2.3× (84–87 against 37); the other eleven
 meet theirs.
+
+## VA25 · The checks around each call (2026-10-27)
+
+§VA21.3's fifth question, which §VA23.3 put after the paging, with the
+`Maybe` a `get` answers added to it: what the checks around each `Builder`
+call cost the probe once D995 and D996 are in, which of them carry meaning,
+and three ways to make them cheaper, each measured. The probe is visiterm's
+as §VA24 left it, and every build below gives every input's checksum.
+
+**Where they fall.** A line of `y\r\n` is 847 instructions (callgrind,
+`costs.py`, which gains `--checks`: each check charged to the probe line it
+is inlined into and the function called there):
+
+| kind | instructions a line |
+|---|---:|
+| the probe's own logic | 349 |
+| ownership checks | 145 |
+| core's bounds checks | 134 |
+| a primitive's own load or store | 72 |
+| collection | 68 |
+| allocation | 45 |
+| `memcpy`, `memmove`, `memset` | 24 |
+| barrier | 8 |
+
+- **The ownership checks are the test a write makes of its builder**,
+  `geng_transient_owns`, about 17 at each `set`, `fill` and `update`
+  of a line and 35 at `appendSlice`'s run: `clearRowAt`'s two writes 37,
+  `fill`'s 21, `ground`'s 20, `printAscii`'s `set` 19, `writeAscii`'s 13.
+  The test reads the builder's state, its owner, its buffer's element size,
+  shape and length, the nursery's epoch, and whether the buffer is young.
+  Everything but the length is the same at every write between two minor
+  collections, and the owner the same always: every builder's owner is
+  `geng_main_thread`, so that test never fails (§VA21.1's "defence alone").
+- **Core's bounds checks are five calls**: `physCells`' two `get`s (18) and
+  `appendSlice`'s clamp of its run (34), `clearRowAt`'s and `printAscii`'s
+  `get` of the extent (8 and 9), and the rest out of line (35). Every one of
+  these indexes is in range: `phys` answers a slot in the ring, and an extent
+  is at most its row's length. Nothing in the program tells the checker so.
+- **`physCells`' allocation is its two `get`s' `Maybe`s**, 21 a line:
+  `Builder.get` is a call, not inlined (only `Array.get` and
+  `Builder.update` are `@inline`, D545), so its `Just` is built and then
+  matched.
+
+**D997 · The checks surveyed.** Four changes, each measured on the probe as
+§VA24 left it. Patches for the ones that are source are in
+`bench/core-survey/variants/`, and `fused.py` rewrites a build's runtime:
+
+- **E1, `@inline` on `Builder.get`** (`e1-inline-get.patch`, core). A caller
+  that matches the answer, `when Builder.get p s.rows is`, then takes the
+  branch with no `Just` built. One that hands it to `Maybe.withDefault`
+  does not: inlining `withDefault` binds its argument by a `let`, and no
+  rule folds a `case` of a name bound just before it.
+- **E4, that rule** (`e4-case-of-bound.patch`, the fork's
+  `Core.Pass.Inline`): `let x = e in case x of …`, with `x` used nowhere in
+  the branches, is `case e of …`. `e` is evaluated where it was, first in the
+  body, so the order things are computed in is kept, and case-of-case then
+  reaches the constructors `e` is built of. With E1, `physCells` builds no
+  `Maybe`.
+- **E3, one compare for the ownership test** (`fused.py`, the C runtime).
+  The transient gains `key`, the nursery's epoch and the element's shape it
+  was last found to own its buffer for, and `room`, the buffer's length
+  then. A write whose epoch and shape match the key and that ends within the
+  room goes in place. Any other runs the test as it is, which sets the key
+  when it passes. A copy of the buffer and `toArray` clear the key. Within
+  one epoch nothing else the test reads can change: `state` and `link`
+  change only where the key is cleared, the owner never, and a young buffer
+  stays young until the next minor collection, which moves the epoch. The
+  owner test stays, in the slow path, so it is made once each epoch and
+  holds as before. Every checksum is the same, also under
+  `-DGENG_GC_STRESS=64` on six inputs' first 1.5 MB, against the base built
+  the same way.
+- **E2, the five bounds checks gone** (`e2-core-get-at.patch`,
+  `e2-probe-get-at.patch`): a `Builder.getAt` made as `Array.getAt` is,
+  `(i : Int where 0 <= i && i < T.length builder) -> (builder : Builder a)
+  -> a` with no test, and an `appendSliceAt` with no clamp, at the five
+  sites. **The checker proves none of them**, and the build is refused at
+  each: nothing tells it that `phys` answers a slot below `s.size`, that
+  `s.size` is `Builder.length s.rows` and `Builder.length s.extent`, or that
+  an extent is at most its row's length. Those are facts about the
+  `Screen` record's fields, which D816 left for later, "until the native
+  application has shown whether they are wanted". So E2 was built with
+  `GENG_UNCHECKED_REFINEMENTS`, as a bound on what refined fields would
+  buy, and is not sound as it stands.
+
+### VA25.1 · Measured
+
+`instructions:u`, millions; every checksum the same:
+
+| build | `vte-scrolling` | a line | `bottom_region` | `ls` | `gitlog` |
+|---|---:|---:|---:|---:|---:|
+| §VA24's probe | 2,227 | 835 | 2,856 | 1,469 | 2,028 |
+| E1 | 2,176 | 816 | 2,859 | 1,456 | 2,007 |
+| E1 + E4 | 2,128 | 798 | 2,789 | 1,428 | 1,964 |
+| E1 + E3 | 2,004 | 751 | 2,645 | 1,399 | 1,996 |
+| **E1 + E4 + E3** | **1,969** | **739** | **2,583** | **1,373** | **1,930** |
+| E1 + E2 | 1,981 | 743 | 2,733 | 1,432 | 1,962 |
+| E1 + E2 + E3 | 1,812 | 680 | 2,521 | 1,357 | 1,922 |
+
+`gitlog`'s count moves by up to 0.8% between runs of one binary (2,011 to
+2,028 for §VA24's), so its smaller differences are not findings.
+
+Five runs, ms:
+
+| build | `vte-scrolling` | `bottom_region` | `ls` | `gitlog` |
+|---|---:|---:|---:|---:|
+| §VA24's probe | 68–69 | 85–86 | 54–56 | 81–82 |
+| E1 | 66–68 | 84–86 | 55–58 | 80–85 |
+| E1 + E4 | 65–69 | 82–83 | 52–56 | 76–79 |
+| E1 + E3 | 61–62 | 80–81 | 53–57 | 79–82 |
+| **E1 + E4 + E3** | **61–64** | **76–79** | **51–54** | **78–83** |
+| E1 + E2 | 63–66 | 82–83 | 52–56 | 78–80 |
+| E1 + E2 + E3 | 58–62 | 77–78 | 51–54 | 78–80 |
+| budget | 42 | 37 | 124 | 132 |
+
+The other nine inputs are level or a ms or two faster. With the three sound
+changes, `vte-scrolling` is 1.5× over its budget and `bottom_region` 2.1×.
+
+**What is left, with all four** (callgrind, a line of `y\r\n`, 683): the
+probe's own logic is half of it, 349. `ground`'s dispatch of the line's
+three bytes is 129, `regionUp` 101, `clearRowAt` 32, `phys` 30, `asciiEnd`
+25. Ownership checks are 92, a primitive's own load or store 83, collection
+75, and core's bounds checks 30. The fused test is still made at every write,
+in fewer instructions. Alacritty's whole line is 431, so even with every
+check gone the probe's own logic and its stores are over the budget.
+
+### VA25.2 · For Gilbert
+
+1. **E1, `@inline` on `Builder.get`?** D545 put the mark on `Array.get` and
+   on nothing else "until a count like §BA12.2's shows another"; this is
+   that count, 19 a line. *Leaning: yes.*
+2. **E4, the fold of a `case` of a name bound just before it, in
+   `Core.Pass.Inline`?** It is every backend's, and moves the Core of any
+   program that matches an inlined call's answer through a `let`, which
+   core-golden will show. 18 a line, and 2% on `ls` and `gitlog`. *Leaning:
+   yes, measured on JavaScript too (`bench/`, the suites), since D792's
+   narrow set exists because a fold can cost there.*
+3. **E3, the ownership test as one compare of a key and the room, in the
+   C runtime?** 65 a line of `vte-scrolling` and 7.5% of `bottom_region`'s
+   instructions, the same checksums with and without GC stress, and the
+   owner test kept in the slow path. *Leaning: yes, with the core suite
+   natively, `geng-c-gc` and `embed` (a library run from a host's
+   threads and from `fork`) as its gates.*
+4. **E2, refined record fields?** 73 a line is the most they could buy the
+   probe here, and they are a language feature, not a fix: refinements on a
+   record's fields, held at every update of the record. D816 deferred them
+   until a native program showed whether they are wanted. *Leaning: not
+   now. Record the probe's `Screen` as their first case in the register,
+   with this bound, and come back once the probe's own logic is smaller.*
+5. **Then the probe's own logic**, 349 of the 683 left: `ground`'s
+   dispatch and `regionUp` above all. *Leaning: the next survey, after the
+   first three are built.*
