@@ -9649,7 +9649,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       D907 says whether the builder probe's text is still where its time
       goes.
       *2026-10-25 (§VA14): it is: `ls` spends 39% in `Builder.set` a cell.*
-- [ ] **`Array.map`, `keepIf` and `mapAndFlatten` write their result an
+- [x] **`Array.map`, `keepIf` and `mapAndFlatten` write their result an
       element at a time** (§VA14): a 48-byte handle an element natively, and
       the hot loop of visiterm's joined pages, which cost 270 ms of `ls`'s
       425 (`attrRuns`' `Bytes.Encode` sequence is 16% more). A
@@ -9657,6 +9657,24 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       makes minor collections frequent, and after each a builder under
       1 MiB is copied (D903). Written as runs, where the length is known or
       bounded, or answered by §VA9.2's C.
+      *Answered 2026-10-26 by D976 (§VA15.2): each element is a store; with
+      joined pages `ls` is 252–262 ms where D903 took 424–427, and
+      `Array.mapHelp` is 0.16% of it.*
+- [ ] **visiterm's core is 1.3–5.3× over D902 on eight inputs of thirteen**
+      (§VA15): the scrolls most (`vte-scrolling` 220 ms against 42), where a
+      line is 2,085 instructions; every cost is a layer of 30–140
+      instructions, and a scroll copies its line into the scrollback. P1
+      (parameters in a builder) and P3 (a width table) are measured fixes;
+      the scroll's design is the open question. §VA15.9 asks Gilbert five.
+- [ ] **`tr_new` does not know its element's size** (§VA15.7): it
+      allocates an empty buffer the first write replaces, two allocations
+      and the copy routine for every new builder, most of the 176
+      instructions a cursor move's parameter builder costs.
+- [ ] **An affine record is copied on every update** (§VA15.7): the checker
+      proves `Term` used once, and writing its updates in place is worth
+      10–25% on visiterm's scrolls, but D933 lets a plain field be read
+      after the move, and a build that writes in place answers wrong on
+      three inputs. Sound, the compiler must know each old record is dead.
 - [ ] **`Unicode.Grapheme` is not exposed** (§VA9.1): the streaming UAX #29
       state machine a terminal needs is in `core`, behind the `String`
       functions over whole strings. visiterm would otherwise carry a second

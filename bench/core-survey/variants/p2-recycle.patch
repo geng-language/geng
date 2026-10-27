@@ -1,0 +1,80 @@
+--- a/probes/geng/core/src/Hot.geng
++++ b/probes/geng/core/src/Hot.geng
+@@ -240,12 +240,31 @@
+ 
+                     -- when the whole ring turns, the slot is the new bottom
+                     -- row, so it is made blank here and written once
+-                    taken =
+-                        Builder.swap (phys screen top) (if whole then blankRow {} else holeRow {}) screen.rows
++                    p =
++                        phys screen top
+                 in
+-                { gone = [ Array.takeFirst ext (Builder.toArray (Maybe.withDefault (blankRow {}) taken.old)) ]
+-                , s0 = { screen | rows = taken.builder }
+-                }
++                if whole then
++                    -- the leaving row is copied out and cleared where it is:
++                    -- after the turn its slot is the new bottom row
++                    let
++                        taken =
++                            Builder.swap p (holeRow {}) screen.rows
++
++                        row =
++                            Maybe.withDefault (blankRow {}) taken.old
++                    in
++                    { gone = [ Builder.slice 0 ext row ]
++                    , s0 = { screen | rows = Builder.set p (Builder.fill 0 cols blank row) taken.builder }
++                    }
++
++                else
++                    let
++                        taken =
++                            Builder.swap p (holeRow {}) screen.rows
++                    in
++                    { gone = [ Array.takeFirst ext (Builder.toArray (Maybe.withDefault (blankRow {}) taken.old)) ]
++                    , s0 = { screen | rows = taken.builder }
++                    }
+ 
+             else
+                 { gone = [], s0 = screen }
+@@ -259,11 +278,21 @@
+             { screen = rotate s0 |> setExtent (lines - 1) 0, gone = gone }
+ 
+         else
+-            { screen = rotate s0 |> setRow (lines - 1) (blankRow {}) 0, gone = gone }
++            { screen = rotate s0 |> clearRow (lines - 1), gone = gone }
+ 
+     else if top == 0 && lines - 1 - bottom < bottom - top then
+         -- turn the ring, then move the rows below the region back down
+-        { screen = rotate s0 |> downFrom (lines - 1) bottom |> setRow bottom (blankRow {}) 0, gone = gone }
++        let
++            turned =
++                rotate s0
++
++            taken =
++                Builder.swap (phys turned (lines - 1)) (holeRow {}) turned.rows
++
++            row =
++                Maybe.withDefault (blankRow {}) taken.old
++        in
++        { screen = { turned | rows = taken.builder } |> downFrom (lines - 1) bottom |> setRow bottom (Builder.fill 0 cols blank row) 0, gone = gone }
+ 
+     else if bottom == lines - 1 && top < bottom - top then
+         -- turn the ring, then move the rows above the region back up
+@@ -283,6 +312,16 @@
+         { screen = shiftUp top bottom s0 |> setRow bottom (blankRow {}) 0, gone = gone }
+ 
+ 
++{-| Logical row `y` made blank where it is, and its extent 0. -}
++clearRow : Int -> (moved s : Screen) -> Screen
++clearRow y s =
++    let
++        p =
++            phys s y
++    in
++    { s | rows = Builder.update p (Builder.fill 0 cols blank) s.rows, extent = Builder.set p 0 s.extent }
++
++
+ rotate : (moved s : Screen) -> Screen
+ rotate s =
+     { s | base = phys s 1 }

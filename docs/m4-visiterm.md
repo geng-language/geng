@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25).** visiterm is D797's difficult native
+Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25), and done another way by `m4-own.md` §OW35 (2026-10-26); §VA15, where visiterm's core spends its time on that runtime, surveyed 2026-10-26, with five questions for Gilbert.** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -1698,3 +1698,248 @@ time is:
 3. **Start visiterm's core** on the builder screen with D902 as the exit
    bar, the oracle and esctest2 harnesses from the start, and come back to
    1 when its own profile says so. *Leaning: in parallel with 1's survey.*
+
+## VA15 · visiterm's core: where the time goes, on the runtime that writes in place (2026-10-26)
+
+§VA14.1 named three next steps. The first, the handle a builder write
+allocates, is done another way: the ownership checker refuses every program
+that could see an older builder, and a write is a store (`m4-own.md` §OW35,
+D976). This section takes the other two. The second, `core`'s `map`,
+`keepIf` and `mapAndFlatten` building an element at a time, is measured
+again. The third, starting the core, starts as this survey: the builder
+probe, which is the core's design in small, sorted by where its time goes,
+input by input, against D902, with three fixes measured. Nothing is built.
+geng-lang at `95d0356b`, the fork at `84bc52cb`, visiterm at `0d7b6df`; the
+tools are `bench/core-survey/`. Times are ms, least–most of five runs, on the
+9950X; D902's budget is Alacritty's core with 10,000 lines (`geng-plan.md`
+§1.4).
+
+### VA15.1 · What was found
+
+| found | § |
+|---|---|
+| **`map`, `keepIf` and `mapAndFlatten` no longer cost anything to speak of**: with joined pages `ls` is 252–262 ms where D903 took 424–427, and `Array.mapHelp` is 0.16% of it. What is left there is the probe's own `attrRuns` and `textPoint` | VA15.2 |
+| **Four inputs of thirteen meet the budget** (`ls`, `light_cells`, `fullscreen`, `top_region`), `gitlog` is 2–4% over, and the other eight 1.3–5.3× over. The worst are the scrolls: `vte-scrolling` 220 ms against 42, `bottom_region` 172 against 37 | VA15.3 |
+| **The time is instructions, not memory.** `vte-scrolling` runs 5.56 G instructions at 4.7 a cycle with 3.4% of loads missing L1: 2,085 instructions a `y\r\n` line, where the budget leaves room for about 400. Making less garbage does not help by itself: cutting a scroll's allocation by a third moved its time 2% | VA15.4 |
+| **Priced one operation at a time**: a line feed that scrolls costs 1,243 instructions (49 ns), a cursor move 701, an SGR of seven parameters 1,425, a one-character print about 460 and each further character about 80. A `\r`, which copies the 20-field `Term`, costs 60 | VA15.5 |
+| **No one cost dominates; the layers do.** A one-character print passes through four functions, two trampoline bounces, a closure made and applied, a `Term` and a `Screen` copied and two bounds-checked builder calls, each 30–140 instructions | VA15.5 |
+| **Three fixes in the probe**: a CSI's parameters in one `Builder` (`dense_cells` 54 → 35 ms); a width table instead of two binary searches (`vte-unicode` 46 → 13, in budget); and reusing a scrolled-away row, which helps the scrolls 2% and costs `ls` 17% | VA15.6 |
+| **Two in the compiler and runtime, measured or bounded**: updating an affine record in place is worth 10–25% on the scrolls, and is unsound under D933 as it stands; `tr_new`, which does not know its element's size, allocates twice for every new builder, about a fifth of a cursor move | VA15.7 |
+| **With every fix measured, the scrolls are still 3–4× over.** What is left is the screen's design: each line scrolled is copied into a scrollback page and pushed onto a page array, where Alacritty's grid is one ring holding its scrollback too, and a scroll moves an index | VA15.8 |
+
+### VA15.2 · `core`'s builders an element at a time
+
+The register's item (§VA14) had joined pages (`PACK=points`) costing `ls`
+270 ms of 425 in `map`, `keepIf` and `mapAndFlatten`'s handles and D903's
+copies. On the new runtime each element is a store into the transient:
+
+| `ls` | D903 | in place |
+|---|---:|---:|
+| `PACK=cells` | 155–179 | 81–86 |
+| `PACK=points` | 424–427 | 252–262 |
+
+`perf` on the second puts `attrRuns` at 26%, `regionUp` 21%, `writeAscii`
+9%, `textPoint` 6% and `join` 5%, and `Array.mapHelp` at 0.16%. Writing
+`core`'s three as runs (§VA14.1's second item) has nothing left to win; the
+register item closes.
+
+### VA15.3 · Against the budget
+
+| input | D903 | now | budget | over |
+|---|---:|---:|---:|---:|
+| `cup` | 129–133 | 89–91 | 56 | 1.6× |
+| `gitlog` | 204–217 | 134–137 | 132 | 1.02× |
+| `ls` | 154–159 | 79–82 | 124 | — |
+| `cursor_motion` | 60–62 | 44–47 | 28 | 1.6× |
+| `dense_cells` | 59–65 | 54–55 | 28 | 1.9× |
+| `light_cells` | 36–38 | 13–14 | 24 | — |
+| `scrolling` | 273–275 | 220–223 | 42 | 5.2× |
+| `bottom_region` | 228–235 | 172–178 | 37 | 4.6× |
+| `bottom_small_region` | 270–273 | 170–177 | 132 | 1.3× |
+| `fullscreen` | 45–47 | 21–22 | 45 | — |
+| `top_region` | 238–243 | 182–186 | 223 | — |
+| `top_small_region` | 419–423 | 255–260 | 125 | 2.0× |
+| `unicode` | 59–61 | 46–49 | 25 | 1.8× |
+
+By function (`perf`, the probe as built): the CSI parser (`csi`) is a
+quarter to half of `cup`, `cursor_motion` and `dense_cells`, with
+`arr_append` and `geng_array_alloc` another quarter: each parameter is an
+`Array.pushLast` onto an array made for the sequence. `Width.find` is 59% of
+`vte-unicode`, two binary searches a codepoint over 121 and 359 ranges. The
+scrolls are `regionUp`, `ground`, `copyRows`, `setRow` and `memmove`.
+
+### VA15.4 · Instructions, not memory
+
+On `vte-scrolling` (`y\r\n` 2,666,667 times), `perf stat`: 5.56 G
+instructions in 1.19 G cycles, 4.7 a cycle; 2.66 G loads, 3.4% of them
+missing L1; 3.0 M L2 misses in all. That is 2,085 instructions and about 81
+ns a line, where Alacritty takes 16 ns. Sampled profiles put most of
+`regionUp` on one load of the `Screen` record it copies, which looked like a
+store-forwarding stall or a miss; neither is it. Copying records a word at
+a time instead of 16 bytes changed nothing, and a smaller nursery, which
+would fit the L2 where the default 4 MB does not, made every input slower
+(128 KB: `vte-scrolling` 381 ms; 4 MB, the default, 216; 8 MB 211), from the
+collections it adds. The sample sits where an instruction-bound loop's skid
+puts it.
+
+Nor is allocation the cost. The probe allocates 480–600 bytes for every
+byte of a scroll input (`GENG_NURSERY_STATS`: 4.5 GB on `vte-scrolling`,
+1,089 minor collections), against 3–66 on the others. Reusing the row a
+scroll sends away (§VA15.6's P2) cut that to 3.0 GB and 719 collections, and
+the time from 221–225 to 216–219.
+
+### VA15.5 · One operation at a time
+
+`ops.py` writes 2,000,000 of one operation; `perf stat` counts the
+instructions, less the file it builds on. On the probe with P1 and P2
+(§VA15.6):
+
+| operation | instructions | ns |
+|---|---:|---:|
+| `\r` alone (a `Term` copy and the dispatch) | 60 | 5 |
+| a line feed at the bottom row: a scroll, the row to the scrollback | 1,243 | 49 |
+| a one-character print run (`y\r` less `\r`) | ~460 | 13 |
+| each further character of a run (an 80-column line) | ~80 | ~3 |
+| `y\r\n`, one line of `vte-scrolling` | 2,098 | 82 |
+| a cursor move, `ESC[10;10H` | 701 | 24 |
+| an SGR of seven parameters | 1,425 | 44 |
+
+Callgrind, on 200,000 of each, says where each operation's instructions go,
+exactly. **A one-character print** (`y\r`, 522): `written` 138 (it copies
+`Term` and `Screen`, sets the extent and calls `Builder.update`);
+`ground`'s step 83 and `printAscii`'s 73, the two bounces between them
+through D14's trampoline, whose dispatch is 28 more; the `writeAscii`
+closure `written` is handed, made and applied, 56, and `Builder.update` 49;
+minor collections 27; `memset` 16. **A scroll** (`\n`, 1,242): `regionUp`'s
+records and the `Screen` copies 375; the scrollback, `geng_array_alloc` 144
+and `arr_append` 88, the row and the page it is pushed onto; clearing 160
+cells with `Builder.fill`, an element at a time, 169; minor collections 72;
+`memset` 44. **A cursor move** (`cup`, 722): the parser and dispatch in
+`csi` 310; P1's parameter builder 176, of which `tr_new`'s second allocation
+and `toArray`'s shrink are most (§VA15.7); `escape` 70; `ground` 93.
+
+So no one cost is the gap. Each operation goes through several functions
+each 30–140 instructions, a record copied at most of them, where Alacritty's
+parser is a table walk writing into a cell array.
+
+### VA15.6 · Three fixes in the probe
+
+Each a patch in `bench/core-survey/variants/`, every checksum the same:
+
+| input | now | P1 | P1+P2 | P1+P2+P3 | budget |
+|---|---:|---:|---:|---:|---:|
+| `cup` | 89–91 | 85–87 | 86–89 | 86–88 | 56 |
+| `gitlog` | 134–137 | 143–146 | 155–158 | 150–151 | 132 |
+| `ls` | 79–82 | 81–85 | 95–95 | 101–104 | 124 |
+| `cursor_motion` | 44–47 | 43–43 | 42–45 | 42–45 | 28 |
+| `dense_cells` | 54–55 | **35–38** | 37–37 | 36–37 | 28 |
+| `scrolling` | 220–223 | 221–225 | 216–219 | 210–212 | 42 |
+| `bottom_region` | 172–178 | 173–178 | 169–171 | 166–170 | 37 |
+| `fullscreen` | 21–22 | 21–22 | 28–29 | 30–31 | 45 |
+| `top_small_region` | 255–260 | 256–258 | 251–256 | 252–254 | 125 |
+| `unicode` | 46–49 | 47–49 | 46–48 | **13–14** | 25 |
+
+- **P1, a CSI's parameters in one `Builder`**, `Builder.empty 16` at the
+  sequence's start and `toArray` at its final byte, where each parameter was
+  an `Array.pushLast` onto an array of its own. `dense_cells`' SGRs of seven
+  parameters go from 54 to 35 ms; a cursor move's two, a few ms.
+- **P2, the row a scroll sends away cleared in place and reused** as the new
+  bottom row, with a `slice` of it to the scrollback, where a fresh blank
+  row (a frozen `Array` its first write copies) came in. It is a loss: a
+  slice copies the row's cells where `toArray` handed its buffer over, and
+  `ls`, `gitlog` and `fullscreen`, whose rows are long, are 8–35% slower;
+  the scrolls gain 2%.
+- **P3, the width a lookup**: every codepoint below U+20000 as 2 bits, 8,192
+  `Int`s built once from the same ranges, where each codepoint did two binary
+  searches. `vte-unicode` goes from 46 to 13 ms. The table is built in the
+  timed run, at first use, which is the 3–5 ms `light_cells`, `ls` and
+  `fullscreen` gain in the last column; generated as a literal it would cost
+  nothing.
+
+### VA15.7 · What the compiler and runtime could take away
+
+- **An affine record updated in place.** `Term` and `Screen` hold builders,
+  so they are affine (D921) and the checker proves each used once; the
+  compiler could write `{ t | x = 0 }` into `t`. `inplace_records.py` does
+  it to a build's C for those two records, a pointer field written passing
+  the barrier: the scrolls go from 210–212 to 176–179 (`scrolling`),
+  166–170 to 134–138 (`bottom_region`), 252–254 to 214–215
+  (`top_small_region`), `cup` 86–88 to 75–79, `dense_cells` 36–37 to 30–32.
+  **And it is wrong**: `cup`, `ls` and `dense_cells` answer other
+  checksums. D933 lets a plain field be read after its record was moved,
+  and such a read now sees the write. Sound, it needs the compiler to know
+  the old record is not read again; the checker knows where every use is,
+  and could say so of each update.
+- **`tr_new` does not know its element's size** (C7's primitive is not told
+  it), so it allocates an empty buffer that the first write replaces: two
+  allocations and the copy routine for every new builder. With P1 a cursor
+  move pays 176 instructions of its 722 in the parameter builder, most of
+  them that and `toArray`'s shrink.
+- **D14's trampoline** between top-level functions that tail-call one
+  another: each bounce stores the next call's arguments in a struct, returns
+  and is dispatched by a `switch`. The parser's functions are such a group;
+  a one-character print bounces twice, and the dispatch alone is 28 of its
+  522 instructions, about 50 with the stores. Not measured apart.
+- **A closure per print run**: `written` takes the row's write as a
+  function, so each run makes a partial application of `writeAscii` and
+  `Builder.update` applies it, 105 instructions of a one-character print.
+  `Core.Pass.FoldSpec` copies six folds for a known lambda; `Builder.update`
+  and a program's own higher-order functions it does not. The probe could
+  write the row without the callback.
+- **`Builder.fill` an element at a time**: clearing a row of 160 cells is
+  169 instructions; a `memset`-like fill for a narrow element would be a
+  tenth.
+
+### VA15.8 · What is left: the scroll
+
+With all of it, the unsound in-place records included, the scrolls are
+still 3–4× over:
+
+| input | now | everything above | budget |
+|---|---:|---:|---:|
+| `scrolling` | 220–223 | 176–179 | 42 |
+| `bottom_region` | 172–178 | 134–138 | 37 |
+| `bottom_small_region` | 170–177 | 139–144 | 132 |
+| `top_small_region` | 255–260 | 214–215 | 125 |
+| `cup` | 89–91 | 75–79 | 56 |
+| `cursor_motion` | 44–47 | 36–37 | 28 |
+| `dense_cells` | 54–55 | 30–32 | 28 |
+
+A scroll here takes the leaving row out of the ring, trims it into an
+`Array`, pushes it onto the page being filled, and every 256 rows joins the
+page into D901's two `Bytes`; then it brings a blank row in, moves the
+region's rows and copies the records around them. Alacritty's grid keeps its
+scrollback in the same ring as the screen: a scroll moves the ring's start,
+and the row coming in is the oldest one, cleared. The probe's design pays a
+copy of every line into the scrollback at the moment it scrolls, which
+D901 chose for the collector's pauses (§VA7.7), and which no fix above
+touches.
+
+Not measured: a screen whose ring holds recent scrollback as rows and joins
+them into pages in batches as they age, which is what would test that; the
+fixes' effect on node; and graphemes, the wrapped flag, tabs and OSC, which
+the probe still leaves out (§VA9, `phase1-core.md` §7) and which only add.
+
+### VA15.9 · For Gilbert
+
+1. **The scroll is the design question.** The scroll inputs are where the
+   core is 4–5× over, and nothing measured here closes it. *Leaning:
+   prototype next, in the probe, a ring that keeps recent scrollback as row
+   builders and joins rows into D901's pages in batches as they leave a
+   window of rows, Alacritty's design with D901's pages behind it, and
+   measure it against D902 and G7's pauses together.*
+2. **P1 and P3 go into the core.** *Leaning: yes*, as parameters in a
+   builder and a generated width table; P2 does not.
+3. **In-place updates of affine records.** 10–25% on the inputs that copy
+   `Term` and `Screen` most, a guarantee the checker already has, and wrong
+   as long as a plain field may be read after a move (D933). *Leaning:
+   survey it as a compiler change*: the checker marks each record update
+   whose old record nothing reads again, and the backends write those in
+   place, D933 kept.
+4. **The runtime and backend items** (`tr_new`'s size, a fill for narrow
+   elements, D14's bounces measured apart). *Leaning: `tr_new` and the fill
+   are small runtime changes worth making when the core is written; the
+   trampoline is measured on its own before anything is decided.*
+5. **The closure a print run makes.** *Leaning: write the core's print
+   without the callback; a specializer for a program's higher-order
+   functions only if the core shows it more than once.*

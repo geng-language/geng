@@ -1,0 +1,51 @@
+--- a/probes/geng/core/src/Hot.geng
++++ b/probes/geng/core/src/Hot.geng
+@@ -593,7 +593,7 @@
+             escape bytes n 0 { t | ps = 0 }
+ 
+         2 ->
+-            csi bytes n 0 { t | ps = 0, params = [] } t.params t.cur t.priv
++            csi bytes n 0 { t | ps = 0, params = [] } (Builder.fromArray t.params) t.cur t.priv
+ 
+         3 ->
+             skipEsc bytes n 0 { t | ps = 0 }
+@@ -865,7 +865,7 @@
+                 byteAt bytes i
+         in
+         if b == 0x5B then
+-            csi bytes n (i + 1) t [] 0 0
++            csi bytes n (i + 1) t (Builder.empty 16) 0 0
+ 
+         else if b == 0x5D then
+             skipEsc bytes n (i + 1) t
+@@ -908,10 +908,10 @@
+             skipEsc bytes n (i + 1) t
+ 
+ 
+-csi : Bytes -> Int -> Int -> (moved t : Term) -> Array Int -> Int -> Int -> Term
++csi : Bytes -> Int -> Int -> (moved t : Term) -> (moved params : Builder Int) -> Int -> Int -> Term
+ csi bytes n i t params cur priv =
+     if i >= n then
+-        { t | ps = 2, params = params, cur = cur, priv = priv }
++        { t | ps = 2, params = Builder.toArray params, cur = cur, priv = priv }
+ 
+     else
+         let
+@@ -922,7 +922,7 @@
+             csi bytes n (i + 1) t params (min 65535 (cur * 10 + b - 0x30)) priv
+ 
+         else if b == 0x3B || b == 0x3A then
+-            csi bytes n (i + 1) t (if Array.length params < 32 then Array.pushLast cur params else params) 0 priv
++            csi bytes n (i + 1) t (if Builder.length params < 32 then Builder.pushLast cur params else params) 0 priv
+ 
+         else if b >= 0x3C && b <= 0x3F then
+             csi bytes n (i + 1) t params cur b
+@@ -931,7 +931,7 @@
+             csi bytes n (i + 1) t params cur priv
+ 
+         else if b >= 0x40 && b <= 0x7E then
+-            ground bytes n (i + 1) (dispatch b priv (Array.pushLast cur params) t)
++            ground bytes n (i + 1) (dispatch b priv (Builder.toArray (Builder.pushLast cur params)) t)
+ 
+         else
+             ground bytes n (i + 1) t

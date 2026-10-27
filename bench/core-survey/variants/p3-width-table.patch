@@ -1,0 +1,68 @@
+--- a/probes/geng/core/src/Width.geng
++++ b/probes/geng/core/src/Width.geng
+@@ -4,9 +4,65 @@
+ 121 wide ranges and 359 zero-width ranges, each found by a binary search. -}
+ 
+ 
++import Array.Builder as Builder exposing (Builder)
++import Bitwise
++
++
+ {-| How many cells a codepoint at or above 0x80 takes: 0, 1 or 2. -}
+ width : Int -> Int
+ width cp =
++    if cp < 0x20000 then
++        when Array.get (Bitwise.shiftRightZfBy 4 cp) table is
++            Just word ->
++                Bitwise.and 3 (Bitwise.shiftRightZfBy (2 * Bitwise.and 15 cp) word)
++
++            Nothing ->
++                1
++
++    else
++        searched cp
++
++
++{-| MEASUREMENT (geng-lang m4-visiterm.md §VA15): every codepoint below
++U+20000 as two bits, sixteen to an `Int`, built once from the ranges; the
++zero-width ranges first and the wide ones over them, as `searched` asks
++wide first. -}
++table : Array Int
++table =
++    Builder.fromArray (Array.repeat 8192 0x55555555)
++        |> paint noneStarts noneEnds 0 0
++        |> paint wideStarts wideEnds 2 0
++        |> Builder.toArray
++
++
++paint : Array Int -> Array Int -> Int -> Int -> (moved b : Builder Int) -> Builder Int
++paint starts ends w k b =
++    when { s = Array.get k starts, e = Array.get k ends } is
++        { s = Just s, e = Just e } ->
++            paint starts ends w (k + 1) (paintRange s (min e 0x1FFFF) w b)
++
++        _ ->
++            b
++
++
++paintRange : Int -> Int -> Int -> (moved b : Builder Int) -> Builder Int
++paintRange cp last w b =
++    if cp > last then
++        b
++
++    else
++        let
++            shift =
++                2 * Bitwise.and 15 cp
++
++            at =
++                Bitwise.shiftRightZfBy 4 cp
++        in
++        paintRange (cp + 1) last w (Builder.update at (\word -> Bitwise.or (Bitwise.and word (Bitwise.complement (Bitwise.shiftLeftBy shift 3))) (Bitwise.shiftLeftBy shift w)) b)
++
++
++searched : Int -> Int
++searched cp =
+     if find wideStarts wideEnds cp 0 (Array.length wideStarts - 1) then
+         2
+ 
