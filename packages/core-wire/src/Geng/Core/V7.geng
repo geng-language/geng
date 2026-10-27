@@ -3018,6 +3018,7 @@ type EUpdate
     = EUpdate
         { base : Maybe.Maybe Expr
         , fields : Array.Array FieldExpr
+        , inPlace : Basics.Bool
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -3027,6 +3028,7 @@ defaultEUpdate =
     EUpdate
         { base = Maybe.Nothing
         , fields = []
+        , inPlace = Basics.False
         , unknown_fields = []
         }
 
@@ -3044,6 +3046,9 @@ decodeEUpdate =
                     2 ->
                         Maybe.Just (Protobuf.Decode.repeated decodeFieldExpr (\(EUpdate m) -> m.fields) (\v (EUpdate m) -> EUpdate { m | fields = v }))
 
+                    3 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.bool (\v (EUpdate m) -> EUpdate { m | inPlace = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (EUpdate m) -> EUpdate { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -3056,6 +3061,7 @@ encodeEUpdate =
         (\(EUpdate m) ->
             [ Protobuf.Encode.optional encodeExpr 1 m.base
             , Protobuf.Encode.repeated encodeFieldExpr 2 m.fields
+            , Protobuf.Encode.field Protobuf.Encode.bool 3 m.inPlace
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

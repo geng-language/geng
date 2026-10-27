@@ -1,0 +1,277 @@
+module Case exposing (results)
+
+{-| An update of a record that holds a builder is written into the record it
+is given where nothing reads that record again (`m4-visiterm.md` §VA17).
+Each row reads the old record after the update somewhere the pass has to
+see it, or updates one nothing reads again, and answers what a copy
+answers: the `geng-hs-nopasses` target copies every update, and the targets
+that run the pass write some of these in place.
+
+The old record is read with a plain field after it was moved (D933), which
+the ownership checker allows and which is what the pass must find: in a
+later argument of the same call, in the caller after a call, through a
+`let` or a pattern's binder, in a closure, through a record that holds it,
+in a loop, and in a branch.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+
+
+type alias Inner =
+    { y : Int
+    , cells : Builder Int
+    }
+
+
+type alias T =
+    { n : Int
+    , m : Int
+    , cells : Builder Int
+    , inner : Inner
+    }
+
+
+new : Int -> T
+new n =
+    { n = n
+    , m = 10 * n
+    , cells = Builder.pushLast n (Builder.empty 1)
+    , inner = { y = n, cells = Builder.empty 1 }
+    }
+
+
+show : T -> String
+show t =
+    String.fromInt t.n
+        ++ "/"
+        ++ String.fromInt t.m
+        ++ "/"
+        ++ String.fromInt t.inner.y
+        ++ "/"
+        ++ String.fromInt (Builder.length t.cells)
+
+
+ints : Array Int -> String
+ints array =
+    "[" ++ String.join "," (Array.map String.fromInt array) ++ "]"
+
+
+pair : T -> Int -> String
+pair t old =
+    show t ++ " " ++ String.fromInt old
+
+
+bump : (moved t : T) -> T
+bump t =
+    { t | n = t.n + 1 }
+
+
+same : (moved t : T) -> T
+same t =
+    t
+
+
+history : Int -> (moved t : T) -> Array Int -> String
+history k t seen =
+    if k == 0 then
+        ints seen ++ " " ++ show t
+
+    else
+        history (k - 1) { t | n = t.n + 1 } (Array.pushLast t.n seen)
+
+
+count : Int -> (moved t : T) -> T
+count k t =
+    if k == 0 then
+        t
+
+    else
+        count (k - 1) { t | n = t.n + 1, cells = Builder.pushLast k t.cells }
+
+
+applied : (T -> T) -> (moved t : T) -> String
+applied f t =
+    show (f t) ++ " " ++ String.fromInt t.n
+
+
+chosen : Bool -> (moved t : T) -> String
+chosen yes t =
+    let
+        u =
+            if yes then
+                { t | n = 2 }
+
+            else
+                t
+    in
+    show u ++ " " ++ String.fromInt t.n
+
+
+later : (moved t : T) -> String
+later t =
+    let
+        f =
+            \{} -> t.n
+
+        u =
+            { t | n = 5 }
+    in
+    String.fromInt (f {}) ++ " " ++ show u
+
+
+laterInner : (moved t : T) -> String
+laterInner t =
+    let
+        f =
+            \{} -> String.fromInt t.inner.y
+
+        u =
+            { t | inner = { y = 6, cells = Builder.empty 1 } }
+    in
+    f {} ++ " " ++ show u
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "the old record read in a later argument of the call the update is handed to"
+      , value =
+            let
+                t =
+                    new 1
+            in
+            pair { t | n = 9 } t.n
+      }
+    , { name = "the old record read in an earlier argument"
+      , value =
+            let
+                t =
+                    new 1
+            in
+            (\old u -> show u ++ " " ++ String.fromInt old) t.n { t | n = 9 }
+      }
+    , { name = "a caller reads the record it handed to a function that updates it"
+      , value =
+            let
+                t =
+                    new 1
+
+                u =
+                    bump t
+            in
+            show u ++ " " ++ String.fromInt t.n
+      }
+    , { name = "the same function handed a record read after and one nothing reads"
+      , value =
+            let
+                a =
+                    new 1
+
+                b =
+                    bump a
+
+                c =
+                    bump (new 5)
+            in
+            show b ++ " " ++ show c ++ " " ++ String.fromInt a.n
+      }
+    , { name = "an identity's result updated, and the record handed to it read after"
+      , value =
+            let
+                t =
+                    new 1
+
+                u =
+                    same t
+
+                v =
+                    { u | n = 7 }
+            in
+            show v ++ " " ++ String.fromInt t.n
+      }
+    , { name = "a field bound by a let, updated, and read again through the record"
+      , value =
+            let
+                t =
+                    new 1
+
+                i =
+                    t.inner
+
+                j =
+                    { i | y = 8 }
+            in
+            String.fromInt j.y ++ " " ++ String.fromInt t.inner.y
+      }
+    , { name = "a pattern's binder updated, and what it matched read after"
+      , value =
+            let
+                t =
+                    new 1
+            in
+            when t is
+                { inner } ->
+                    let
+                        j =
+                            { inner | y = 8 }
+                    in
+                    String.fromInt j.y ++ " " ++ String.fromInt t.inner.y
+      }
+    , { name = "a record held in another, updated, and read again through the other"
+      , value =
+            let
+                box =
+                    { held = new 1 }
+
+                h =
+                    box.held
+
+                u =
+                    { h | n = 4 }
+            in
+            show u ++ " " ++ String.fromInt box.held.n
+      }
+    , { name = "the record's inner record updated in a field, and read again through the record"
+      , value =
+            let
+                t =
+                    new 1
+
+                u =
+                    { t
+                        | inner =
+                            let
+                                i =
+                                    t.inner
+                            in
+                            { i | y = 5 }
+                    }
+            in
+            show u ++ " " ++ String.fromInt t.inner.y
+      }
+    , { name = "a loop that keeps a field of every record it made, updating the newest"
+      , value = history 3 (new 1) []
+      }
+    , { name = "a loop whose old record nothing reads"
+      , value = show (count 5 (new 0))
+      }
+    , { name = "a function handed as a value updates its parameter, and the caller reads it after"
+      , value = applied bump (new 1)
+      }
+    , { name = "updated in one branch and handed on as it was in the other, and read after"
+      , value = chosen True (new 1) ++ " " ++ chosen False (new 3)
+      }
+    , { name = "a closure made before the update reads a number from the record, and is called after"
+      , value = later (new 1)
+      }
+    , { name = "a closure made before the update reads the record's inner record, and is called after"
+      , value = laterInner (new 1)
+      }
+    , { name = "two fields swapped"
+      , value =
+            let
+                t =
+                    new 1
+            in
+            show { t | n = t.m, m = t.n }
+      }
+    ]

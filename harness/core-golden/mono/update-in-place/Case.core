@@ -1,0 +1,1479 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Inner = { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }
+  Case.T = { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int }
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Builder
+  3 Array.Transient
+  4 Basics
+  5 String
+
+-- typed
+  new
+  show
+  ints
+  pair
+  bump
+  same
+  history
+  count
+  applied
+  chosen
+  later
+  laterInner
+  results
+
+signature bump at 65:1 : ({ cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int })
+  arg 0 moved t : { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int }
+
+signature same at 70:1 : ({ cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int })
+  arg 0 moved t : { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int }
+
+signature history at 75:1 : (Basics.Int, { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int }, Array.Array Basics.Int -> String.String)
+  arg 1 moved t : { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int }
+
+signature count at 84:1 : (Basics.Int, { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int })
+  arg 1 moved t : { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int }
+
+signature applied at 93:1 : (({ cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int }), { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> String.String)
+  arg 1 moved t : { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int }
+
+signature chosen at 98:1 : (Basics.Bool, { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> String.String)
+  arg 1 moved t : { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int }
+
+signature later at 111:1 : ({ cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> String.String)
+  arg 0 moved t : { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int }
+
+signature laterInner at 123:1 : ({ cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> String.String)
+  arg 0 moved t : { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int }
+
+
+bump : ({ cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int })
+bump =
+  \t ->
+    update
+      t
+      .n =
+        let
+          $n0 =
+            access .n
+              t
+        in
+          prim i32_add
+            $n0
+            1i32
+
+count : (Basics.Int, { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int })
+count =
+  \k, t ->
+    join
+      $t0 =
+        \k, t ->
+          let
+            $m0 =
+              prim i32_eq
+                k
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                t
+              Basics.False#1 ->
+                jump $t0
+                  prim i32_sub
+                    k
+                    1i32
+                  let
+                    $n0 =
+                      access .n
+                        t
+                    $fn =
+                      prim i32_add
+                        $n0
+                        1i32
+                  in
+                    let
+                      $n1 =
+                        access .cells
+                          t
+                      $fcells =
+                        prim tr_push
+                          $n1
+                          k
+                    in
+                      update in place
+                        t
+                        .cells =
+                          $fcells
+                        .n =
+                          $fn
+
+    in
+      jump $t0
+        k
+        t
+
+ints : (Array.Array Basics.Int -> String.String)
+ints =
+  \array ->
+    let
+      $n3 =
+        app
+          String.join
+          ","
+          let
+            $n0 =
+              String.fromInt
+          in
+            let
+              $n1 =
+                prim arr_length
+                  array
+            in
+              let
+                $n2 =
+                  app
+                    Array.mapHelp$kI4P
+                    $n0
+                    array
+                    0i32
+                    $n1
+                    prim tr_new
+                      $n1
+              in
+                prim tr_to_array
+                  $n2
+      $n4 =
+        prim str_append
+          $n3
+          "]"
+    in
+      prim str_append
+        "["
+        $n4
+
+new : (Basics.Int -> { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int })
+new =
+  \n ->
+    let
+      $fn =
+        n
+    in
+      let
+        $fm =
+          prim i32_mul
+            10i32
+            n
+      in
+        let
+          $n1 =
+            prim tr_new
+              1i32
+          $fcells =
+            prim tr_push
+              $n1
+              n
+        in
+          let
+            $fy$1 =
+              n
+            $fcells$1 =
+              prim tr_new
+                1i32
+            $finner =
+              record
+                .cells =
+                  $fcells$1
+                .y =
+                  $fy$1
+          in
+            record
+              .cells =
+                $fcells
+              .inner =
+                $finner
+              .m =
+                $fm
+              .n =
+                $fn
+
+same : ({ cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int })
+same =
+  \t ->
+    t
+
+show : ({ cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> String.String)
+show =
+  \t ->
+    let
+      $n0 =
+        access .n
+          t
+      $n16 =
+        let
+          $m0 =
+            prim i32_lt
+              $n0
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n1 =
+                  app
+                    String.intDigits
+                    $n0
+              in
+                prim str_append
+                  "-"
+                  $n1
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n0
+
+    in
+      let
+        $n2 =
+          access .m
+            t
+        $n13 =
+          let
+            $m1 =
+              prim i32_lt
+                $n2
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      String.intDigits
+                      $n2
+                in
+                  prim str_append
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n2
+
+        $n4 =
+          access .y
+            access .inner
+              t
+        $n10 =
+          let
+            $m2 =
+              prim i32_lt
+                $n4
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n5 =
+                    app
+                      String.intDigits
+                      $n4
+                in
+                  prim str_append
+                    "-"
+                    $n5
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n4
+
+        $n6 =
+          access .cells
+            t
+        $n7 =
+          prim tr_length
+            $n6
+        $n9 =
+          let
+            $m3 =
+              prim i32_lt
+                $n7
+                0i32
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                let
+                  $n8 =
+                    app
+                      String.intDigits
+                      $n7
+                in
+                  prim str_append
+                    "-"
+                    $n8
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n7
+
+        $n11 =
+          prim str_append
+            "/"
+            $n9
+        $n12 =
+          prim str_append
+            $n10
+            $n11
+        $n14 =
+          prim str_append
+            "/"
+            $n12
+        $n15 =
+          prim str_append
+            $n13
+            $n14
+        $n17 =
+          prim str_append
+            "/"
+            $n15
+      in
+        prim str_append
+          $n16
+          $n17
+
+applied : (({ cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int }), { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> String.String)
+applied =
+  \f, t ->
+    let
+      $n3 =
+        app
+          Case.show
+          app
+            f
+            t
+    in
+      let
+        $n0 =
+          access .n
+            t
+        $n2 =
+          let
+            $m0 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      String.intDigits
+                      $n0
+                in
+                  prim str_append
+                    "-"
+                    $n1
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n0
+
+        $n4 =
+          prim str_append
+            " "
+            $n2
+      in
+        prim str_append
+          $n3
+          $n4
+
+chosen : (Basics.Bool, { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> String.String)
+chosen =
+  \yes, t ->
+    let
+      u =
+        case
+          yes
+        of
+          Basics.True#0 ->
+            update
+              t
+              .n =
+                2i32
+          Basics.False#1 ->
+            t
+
+    in
+      let
+        $n3 =
+          app
+            Case.show
+            u
+      in
+        let
+          $n0 =
+            access .n
+              t
+          $n2 =
+            let
+              $m0 =
+                prim i32_lt
+                  $n0
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n1 =
+                      app
+                        String.intDigits
+                        $n0
+                  in
+                    prim str_append
+                      "-"
+                      $n1
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      $n0
+
+          $n4 =
+            prim str_append
+              " "
+              $n2
+        in
+          prim str_append
+            $n3
+            $n4
+
+history : (Basics.Int, { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int }, Array.Array Basics.Int -> String.String)
+history =
+  \k, t, seen ->
+    join
+      $t0 =
+        \k, t, seen ->
+          let
+            $m0 =
+              prim i32_eq
+                k
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      Case.ints
+                      seen
+                in
+                  let
+                    $n0 =
+                      app
+                        Case.show
+                        t
+                    $n2 =
+                      prim str_append
+                        " "
+                        $n0
+                  in
+                    prim str_append
+                      $n1
+                      $n2
+              Basics.False#1 ->
+                jump $t0
+                  prim i32_sub
+                    k
+                    1i32
+                  update
+                    t
+                    .n =
+                      let
+                        $n3 =
+                          access .n
+                            t
+                      in
+                        prim i32_add
+                          $n3
+                          1i32
+                  let
+                    $n4 =
+                      access .n
+                        t
+                  in
+                    let
+                      $n5 =
+                        array
+                          $n4
+                    in
+                      prim arr_append
+                        seen
+                        $n5
+
+    in
+      jump $t0
+        k
+        t
+        seen
+
+later : ({ cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> String.String)
+later =
+  \t ->
+    let
+      f$kRcbf29ce4 =
+        let
+          $hoisted0 =
+            access .n
+              t
+        in
+          \$0 ->
+            $hoisted0
+    in
+      let
+        u =
+          update in place
+            t
+            .n =
+              5i32
+      in
+        let
+          $n0 =
+            app
+              f$kRcbf29ce4
+              record
+          $n3 =
+            let
+              $m0 =
+                prim i32_lt
+                  $n0
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n1 =
+                      app
+                        String.intDigits
+                        $n0
+                  in
+                    prim str_append
+                      "-"
+                      $n1
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      $n0
+
+        in
+          let
+            $n2 =
+              app
+                Case.show
+                u
+            $n4 =
+              prim str_append
+                " "
+                $n2
+          in
+            prim str_append
+              $n3
+              $n4
+
+laterInner : ({ cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> String.String)
+laterInner =
+  \t ->
+    let
+      f$kRcbf29ce4 =
+        let
+          $hoisted0 =
+            access .y
+              access .inner
+                t
+        in
+          \$0 ->
+            let
+              $n0 =
+                $hoisted0
+            in
+              let
+                $m0 =
+                  prim i32_lt
+                    $n0
+                    0i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n1 =
+                        app
+                          String.intDigits
+                          $n0
+                    in
+                      prim str_append
+                        "-"
+                        $n1
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        $n0
+
+    in
+      let
+        u =
+          update in place
+            t
+            .inner =
+              record
+                .cells =
+                  prim tr_new
+                    1i32
+                .y =
+                  6i32
+      in
+        let
+          $n4 =
+            app
+              f$kRcbf29ce4
+              record
+        in
+          let
+            $n3 =
+              app
+                Case.show
+                u
+            $n5 =
+              prim str_append
+                " "
+                $n3
+          in
+            prim str_append
+              $n4
+              $n5
+
+pair : ({ cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int }, Basics.Int -> String.String)
+pair =
+  \t, old ->
+    let
+      $n2 =
+        app
+          Case.show
+          t
+    in
+      let
+        $n1 =
+          let
+            $m0 =
+              prim i32_lt
+                old
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n0 =
+                    app
+                      String.intDigits
+                      old
+                in
+                  prim str_append
+                    "-"
+                    $n0
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    old
+
+        $n3 =
+          prim str_append
+            " "
+            $n1
+      in
+        prim str_append
+          $n2
+          $n3
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "the old record read in a later argument of the call the update is handed to"
+      .value =
+        let
+          t =
+            app
+              Case.new
+              1i32
+        in
+          app
+            Case.pair
+            update
+              t
+              .n =
+                9i32
+            access .n
+              t
+    record
+      .name =
+        "the old record read in an earlier argument"
+      .value =
+        let
+          t =
+            app
+              Case.new
+              1i32
+        in
+          let
+            $n4 =
+              access .n
+                t
+          in
+            let
+              $n5 =
+                update in place
+                  t
+                  .n =
+                    9i32
+            in
+              let
+                $n6 =
+                  app
+                    Case.show
+                    $n5
+              in
+                let
+                  $n8 =
+                    let
+                      $m0 =
+                        prim i32_lt
+                          $n4
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n7 =
+                              app
+                                String.intDigits
+                                $n4
+                          in
+                            prim str_append
+                              "-"
+                              $n7
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n4
+
+                  $n9 =
+                    prim str_append
+                      " "
+                      $n8
+                in
+                  prim str_append
+                    $n6
+                    $n9
+    record
+      .name =
+        "a caller reads the record it handed to a function that updates it"
+      .value =
+        let
+          t =
+            app
+              Case.new
+              1i32
+        in
+          let
+            u =
+              update
+                t
+                .n =
+                  let
+                    $n10 =
+                      access .n
+                        t
+                  in
+                    prim i32_add
+                      $n10
+                      1i32
+          in
+            let
+              $n14 =
+                app
+                  Case.show
+                  u
+            in
+              let
+                $n11 =
+                  access .n
+                    t
+                $n13 =
+                  let
+                    $m1 =
+                      prim i32_lt
+                        $n11
+                        0i32
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n12 =
+                            app
+                              String.intDigits
+                              $n11
+                        in
+                          prim str_append
+                            "-"
+                            $n12
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n11
+
+                $n15 =
+                  prim str_append
+                    " "
+                    $n13
+              in
+                prim str_append
+                  $n14
+                  $n15
+    record
+      .name =
+        "the same function handed a record read after and one nothing reads"
+      .value =
+        let
+          a =
+            app
+              Case.new
+              1i32
+        in
+          let
+            b =
+              update
+                a
+                .n =
+                  let
+                    $n16 =
+                      access .n
+                        a
+                  in
+                    prim i32_add
+                      $n16
+                      1i32
+          in
+            let
+              $n17 =
+                app
+                  Case.new
+                  5i32
+              c =
+                update in place
+                  $n17
+                  .n =
+                    let
+                      $n18 =
+                        access .n
+                          $n17
+                    in
+                      prim i32_add
+                        $n18
+                        1i32
+            in
+              let
+                $n25 =
+                  app
+                    Case.show
+                    b
+              in
+                let
+                  $n22 =
+                    app
+                      Case.show
+                      c
+                  $n19 =
+                    access .n
+                      a
+                  $n21 =
+                    let
+                      $m2 =
+                        prim i32_lt
+                          $n19
+                          0i32
+                    in
+                      case
+                        $m2
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n20 =
+                              app
+                                String.intDigits
+                                $n19
+                          in
+                            prim str_append
+                              "-"
+                              $n20
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n19
+
+                  $n23 =
+                    prim str_append
+                      " "
+                      $n21
+                  $n24 =
+                    prim str_append
+                      $n22
+                      $n23
+                  $n26 =
+                    prim str_append
+                      " "
+                      $n24
+                in
+                  prim str_append
+                    $n25
+                    $n26
+    record
+      .name =
+        "an identity's result updated, and the record handed to it read after"
+      .value =
+        let
+          t =
+            app
+              Case.new
+              1i32
+        in
+          let
+            u =
+              t
+          in
+            let
+              v =
+                update
+                  u
+                  .n =
+                    7i32
+            in
+              let
+                $n30 =
+                  app
+                    Case.show
+                    v
+              in
+                let
+                  $n27 =
+                    access .n
+                      t
+                  $n29 =
+                    let
+                      $m3 =
+                        prim i32_lt
+                          $n27
+                          0i32
+                    in
+                      case
+                        $m3
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n28 =
+                              app
+                                String.intDigits
+                                $n27
+                          in
+                            prim str_append
+                              "-"
+                              $n28
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n27
+
+                  $n31 =
+                    prim str_append
+                      " "
+                      $n29
+                in
+                  prim str_append
+                    $n30
+                    $n31
+    record
+      .name =
+        "a field bound by a let, updated, and read again through the record"
+      .value =
+        let
+          t =
+            app
+              Case.new
+              1i32
+        in
+          let
+            i =
+              access .inner
+                t
+          in
+            let
+              j =
+                update
+                  i
+                  .y =
+                    8i32
+            in
+              let
+                $n32 =
+                  access .y
+                    j
+                $n37 =
+                  let
+                    $m4 =
+                      prim i32_lt
+                        $n32
+                        0i32
+                  in
+                    case
+                      $m4
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n33 =
+                            app
+                              String.intDigits
+                              $n32
+                        in
+                          prim str_append
+                            "-"
+                            $n33
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n32
+
+              in
+                let
+                  $n34 =
+                    access .y
+                      access .inner
+                        t
+                  $n36 =
+                    let
+                      $m5 =
+                        prim i32_lt
+                          $n34
+                          0i32
+                    in
+                      case
+                        $m5
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n35 =
+                              app
+                                String.intDigits
+                                $n34
+                          in
+                            prim str_append
+                              "-"
+                              $n35
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n34
+
+                  $n38 =
+                    prim str_append
+                      " "
+                      $n36
+                in
+                  prim str_append
+                    $n37
+                    $n38
+    record
+      .name =
+        "a pattern's binder updated, and what it matched read after"
+      .value =
+        let
+          t =
+            app
+              Case.new
+              1i32
+        in
+          case
+            t
+          of
+            { inner = inner } ->
+              let
+                j =
+                  update
+                    inner
+                    .y =
+                      8i32
+              in
+                let
+                  $n39 =
+                    access .y
+                      j
+                  $n44 =
+                    let
+                      $m6 =
+                        prim i32_lt
+                          $n39
+                          0i32
+                    in
+                      case
+                        $m6
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n40 =
+                              app
+                                String.intDigits
+                                $n39
+                          in
+                            prim str_append
+                              "-"
+                              $n40
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n39
+
+                in
+                  let
+                    $n41 =
+                      access .y
+                        access .inner
+                          t
+                    $n43 =
+                      let
+                        $m7 =
+                          prim i32_lt
+                            $n41
+                            0i32
+                      in
+                        case
+                          $m7
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n42 =
+                                app
+                                  String.intDigits
+                                  $n41
+                            in
+                              prim str_append
+                                "-"
+                                $n42
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n41
+
+                    $n45 =
+                      prim str_append
+                        " "
+                        $n43
+                  in
+                    prim str_append
+                      $n44
+                      $n45
+
+    record
+      .name =
+        "a record held in another, updated, and read again through the other"
+      .value =
+        let
+          box =
+            record
+              .held =
+                app
+                  Case.new
+                  1i32
+        in
+          let
+            h =
+              access .held
+                box
+          in
+            let
+              u =
+                update
+                  h
+                  .n =
+                    4i32
+            in
+              let
+                $n49 =
+                  app
+                    Case.show
+                    u
+              in
+                let
+                  $n46 =
+                    access .n
+                      access .held
+                        box
+                  $n48 =
+                    let
+                      $m8 =
+                        prim i32_lt
+                          $n46
+                          0i32
+                    in
+                      case
+                        $m8
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n47 =
+                              app
+                                String.intDigits
+                                $n46
+                          in
+                            prim str_append
+                              "-"
+                              $n47
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n46
+
+                  $n50 =
+                    prim str_append
+                      " "
+                      $n48
+                in
+                  prim str_append
+                    $n49
+                    $n50
+    record
+      .name =
+        "the record's inner record updated in a field, and read again through the record"
+      .value =
+        let
+          t =
+            app
+              Case.new
+              1i32
+        in
+          let
+            u =
+              update
+                t
+                .inner =
+                  let
+                    i =
+                      access .inner
+                        t
+                  in
+                    update
+                      i
+                      .y =
+                        5i32
+          in
+            let
+              $n54 =
+                app
+                  Case.show
+                  u
+            in
+              let
+                $n51 =
+                  access .y
+                    access .inner
+                      t
+                $n53 =
+                  let
+                    $m9 =
+                      prim i32_lt
+                        $n51
+                        0i32
+                  in
+                    case
+                      $m9
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n52 =
+                            app
+                              String.intDigits
+                              $n51
+                        in
+                          prim str_append
+                            "-"
+                            $n52
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n51
+
+                $n55 =
+                  prim str_append
+                    " "
+                    $n53
+              in
+                prim str_append
+                  $n54
+                  $n55
+    record
+      .name =
+        "a loop that keeps a field of every record it made, updating the newest"
+      .value =
+        app
+          Case.history
+          3i32
+          app
+            Case.new
+            1i32
+          array
+    record
+      .name =
+        "a loop whose old record nothing reads"
+      .value =
+        app
+          Case.show
+          app
+            Case.count
+            5i32
+            app
+              Case.new
+              0i32
+    record
+      .name =
+        "a function handed as a value updates its parameter, and the caller reads it after"
+      .value =
+        app
+          Case.applied
+          Case.bump
+          app
+            Case.new
+            1i32
+    record
+      .name =
+        "updated in one branch and handed on as it was in the other, and read after"
+      .value =
+        let
+          $n57 =
+            app
+              Case.chosen
+              Basics.True#0
+              app
+                Case.new
+                1i32
+        in
+          let
+            $n56 =
+              app
+                Case.chosen
+                Basics.False#1
+                app
+                  Case.new
+                  3i32
+            $n58 =
+              prim str_append
+                " "
+                $n56
+          in
+            prim str_append
+              $n57
+              $n58
+    record
+      .name =
+        "a closure made before the update reads a number from the record, and is called after"
+      .value =
+        app
+          Case.later
+          app
+            Case.new
+            1i32
+    record
+      .name =
+        "a closure made before the update reads the record's inner record, and is called after"
+      .value =
+        app
+          Case.laterInner
+          app
+            Case.new
+            1i32
+    record
+      .name =
+        "two fields swapped"
+      .value =
+        let
+          t =
+            app
+              Case.new
+              1i32
+        in
+          app
+            Case.show
+            let
+              $fn$1 =
+                access .m
+                  t
+            in
+              let
+                $fm$1 =
+                  access .n
+                    t
+              in
+                update in place
+                  t
+                  .m =
+                    $fm$1
+                  .n =
+                    $fn$1
+

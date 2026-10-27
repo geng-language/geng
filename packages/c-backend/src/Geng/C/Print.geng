@@ -1965,30 +1965,79 @@ stmt ctx ind dest expr =
 
                 struct =
                     "struct " ++ Low.recordName u.layout
+
+                shapeOfField name =
+                    Array.findFirst (\f -> f.field == name) u.layout
+                        |> Maybe.map (\found -> found.value.shape)
+                        |> Maybe.withDefault Low.P
+
+                -- Every value is made before the first field is written, since
+                -- one may read the record as it was; a pointer written into a
+                -- record the nursery has let go of is remembered (D561).
+                written i f =
+                    let
+                        slot =
+                            temp ++ "->" ++ fieldName f.field
+
+                        held =
+                            temp ++ "_v" ++ String.fromInt i
+                    in
+                    ind
+                        ++ slot
+                        ++ " = "
+                        ++ held
+                        ++ ";\n"
+                        ++ (when shapeOfField f.field is
+                                Low.P ->
+                                    ind ++ "geng_write_barrier(" ++ temp ++ ", &" ++ slot ++ ", (void *) " ++ slot ++ ");\n"
+
+                                Low.S ->
+                                    ind ++ "geng_write_barrier_slot(" ++ temp ++ ", &" ++ slot ++ ");\n"
+
+                                _ ->
+                                    ""
+                           )
             in
-            base.pre
-                ++ String.join "" (Array.map (\f -> f.v.pre) fields)
-                ++ ind
-                ++ struct
-                ++ " *"
-                ++ temp
-                ++ " = "
-                ++ allocator (Array.map .shape u.layout)
-                ++ "(sizeof *"
-                ++ temp
-                ++ ", "
-                ++ header (Low.recordName u.layout) (recordMembers u.layout)
-                ++ ");\n"
-                ++ ind
-                ++ "*"
-                ++ temp
-                ++ " = *("
-                ++ struct
-                ++ " *) "
-                ++ base.v
-                ++ ";\n"
-                ++ String.join "" (Array.map (\f -> ind ++ temp ++ "->" ++ fieldName f.field ++ " = " ++ f.v.v ++ ";\n") fields)
-                ++ put ind dest temp
+            if u.inPlace then
+                base.pre
+                    ++ String.join "" (Array.map (\f -> f.v.pre) fields)
+                    ++ ind
+                    ++ struct
+                    ++ " *"
+                    ++ temp
+                    ++ " = ("
+                    ++ struct
+                    ++ " *) "
+                    ++ base.v
+                    ++ ";\n"
+                    ++ String.join "" (Array.indexedMap (\i f -> ind ++ ctype (shapeOfField f.field) ++ " " ++ temp ++ "_v" ++ String.fromInt i ++ " = " ++ f.v.v ++ ";\n") fields)
+                    ++ String.join "" (Array.indexedMap written fields)
+                    ++ put ind dest temp
+
+            else
+                base.pre
+                    ++ String.join "" (Array.map (\f -> f.v.pre) fields)
+                    ++ ind
+                    ++ struct
+                    ++ " *"
+                    ++ temp
+                    ++ " = "
+                    ++ allocator (Array.map .shape u.layout)
+                    ++ "(sizeof *"
+                    ++ temp
+                    ++ ", "
+                    ++ header (Low.recordName u.layout) (recordMembers u.layout)
+                    ++ ");\n"
+                    ++ ind
+                    ++ "*"
+                    ++ temp
+                    ++ " = *("
+                    ++ struct
+                    ++ " *) "
+                    ++ base.v
+                    ++ ";\n"
+                    ++ String.join "" (Array.map (\f -> ind ++ temp ++ "->" ++ fieldName f.field ++ " = " ++ f.v.v ++ ";\n") fields)
+                    ++ put ind dest temp
 
         Low.XArray a ->
             let

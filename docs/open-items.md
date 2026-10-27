@@ -9016,6 +9016,8 @@ every milestone piece starts (a survey that is meant to find things):
       at once, would leave it room (§VA6, D897).
       *Again 2026-10-25, on plain `geng-c`, in D931's fifteen gates beside
       each other (`m4-own.md` §OW13); three runs alone pass.*
+      *Again 2026-10-27, on plain `geng-c`, in D984's sixteen gates beside
+      each other (`m4-visiterm.md` §VA17); three runs alone pass.*
 
 #### The native application: visiterm (D797, D888–D910, `m4-visiterm.md`)
 
@@ -9677,7 +9679,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       instructions a cursor move's parameter builder costs.
       *D981, 2026-10-26 (§VA16.3): the C backend names it by its element,
       and a cursor move is 701 → 576 instructions.*
-- [ ] **An affine record is copied on every update** (§VA15.7): the checker
+- [x] **An affine record is copied on every update** (§VA15.7): the checker
       proves `Term` used once, and writing its updates in place is worth
       10–25% on visiterm's scrolls, but D933 lets a plain field be read
       after the move, and a build that writes in place answers wrong on
@@ -9687,11 +9689,26 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       54 in place every input answers right, 10–24% faster. The checker
       marking each update whose base nothing reads after it is the design;
       §VA16.6 asks Gilbert whether to build it.*
+      *Built 2026-10-27 (§VA17, D984–D987), as a pass rather than in the
+      checker: `Core.Pass.InPlace`, last, over the whole program, since a
+      caller's read after a call is the same hazard and only the program
+      shows it. 80 of the probe's 84 updates of `Term` and `Screen` are
+      written in place, every checksum the same.*
 - [ ] **D14's trampoline costs a print 64 instructions** (§VA16.3), and a
       plain call costs the CSI parser more, since its functions take eight
       arguments and clang cannot make those calls jumps (`cup` 77 → 132
       ms). A trampoline that bounces only where a jump cannot be made, or
       `musttail` where both C compilers have it. After §VA16.6's first.
+      *Gilbert 2026-10-27 (§VA17): after the in-place updates, which are
+      built. Next.*
+- [ ] **`Core.Pass.InPlace` copies where a finer analysis would not**
+      (§VA17.3): a link between a value and what it was made from stands for
+      the other root whole, so `eraseDisplay`'s `line.screen`, linked to `t`
+      while `t.y` is still read, keeps `blankRows`'s parameter shared; what a
+      value escapes into is shared for the rest of the definition, not only
+      after; a call's result is fresh or not for the whole function, not by
+      branch; and a record that holds no affine value is never marked (D980),
+      though nothing in the analysis needs it to.
 - [ ] **The fill for a narrow element is 16-byte stores** (§VA16.3): the
       baseline x86-64 the runtime is compiled for; 64-byte blocks are 142 →
       122 instructions a 160-cell row, 1.5% of a scroll, and not taken.

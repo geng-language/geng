@@ -1489,7 +1489,7 @@ node ctx member =
                 |> Result.andThen
                     (\base ->
                         each "update.fields" fieldExpr ctx u.fields
-                            |> Result.map (\fields -> Core.EUpdate { base = base, fields = fields })
+                            |> Result.map (\fields -> Core.EUpdate { base = base, fields = fields, inPlace = u.inPlace })
                     )
 
         V7.Expr_Access (V7.EAccess a) ->
@@ -2912,7 +2912,7 @@ emitNode t bases n =
 
         Core.EUpdate u ->
             Result.map2
-                (\base fields -> V7.Expr_Update (V7.EUpdate { base = Just base, fields = fields, unknown_fields = [] }))
+                (\base fields -> V7.Expr_Update (V7.EUpdate { base = Just base, fields = fields, inPlace = u.inPlace, unknown_fields = [] }))
                 (emitExpr t bases u.base)
                 (allOk (emitFieldExpr t bases) u.fields)
 

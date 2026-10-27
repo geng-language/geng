@@ -163,7 +163,8 @@ Expr ::= EVar     Name                    -- local
                                           --   incomplete-match crash
        | ECtor    QualName Int [Expr]     -- saturated; Int is the tag
        | ERecord  [(Field, Expr)]         -- fields alphabetical; evaluated as written (C14, D934)
-       | EUpdate  Expr [(Field, Expr)]
+       | EUpdate  Expr [(Field, Expr)] Write  -- Copy, or InPlace where nothing
+                                          --   reads the record again (D984)
        | EAccess  Expr Field
        | EArray   [Expr]                  -- Array literal; primitive, see C7
        | EPrim    PrimOp [Expr]           -- saturated
@@ -213,6 +214,16 @@ types — a jump is in tail position inside the join that binds it — and the o
 ones no *frontend* produces: the decision-tree pass of C4 and the tail-call pass
 of C9 are what build them, so a module straight out of the lowering has
 neither.
+
+*Amended 2026-10-27 — `m4-visiterm.md` §VA17, D984, D985.* An update says
+what it does to the record it is given: `Copy` makes a new one, which is what
+an update means, and `InPlace` writes the fields into the one it is given.
+Only `Core.Pass.InPlace`, the last pass, writes `InPlace`, and only where it
+has proved that nothing reads that record again; every update a frontend
+makes is `Copy`, and a backend that cannot write a record (the BEAM's tuples)
+copies either way. On the wire it is `EUpdate`'s field 3, `in_place`, left out
+when false. The fields' values are made before the record is written, so a
+field may read the record as it was.
 
 `EPrim`'s `PrimOp` is enumerated in C13. `Debug.log` (`syntax.md` S8) is the
 primitive `debug_log`, and it is the one primitive with a pass-visible

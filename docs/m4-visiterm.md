@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25), and done another way by `m4-own.md` §OW35 (2026-10-26); §VA15, where visiterm's core spends its time on that runtime, surveyed 2026-10-26, with five questions for Gilbert; §VA16 his answers built the same day (D978–D983): the screen's ring holds recent scrollback, six inputs of thirteen meet the budget, and in-place updates of affine records surveyed, with two questions.** visiterm is D797's difficult native
+Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25), and done another way by `m4-own.md` §OW35 (2026-10-26); §VA15, where visiterm's core spends its time on that runtime, surveyed 2026-10-26, with five questions for Gilbert; §VA16 his answers built the same day (D978–D983): the screen's ring holds recent scrollback, six inputs of thirteen meet the budget, and in-place updates of affine records surveyed, with two questions; §VA17 his answers: `Core.Pass.InPlace` writes 80 of the probe's 84 updates of affine records in place (D984–D988), and eight inputs of thirteen meet the budget.** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -2157,3 +2157,207 @@ that holds code 195. `tr_slice` went in as two builds, the first without
    taking it away costs the parser twice that. *Leaning: register it, and
    take it up after (1)*, since (1) is the larger gain and touches the same
    records.
+
+## VA17 · Gilbert's answers to §VA16.6, and records updated in place (2026-10-27)
+
+Gilbert took both of §VA16.6's leanings: build the in-place updates of affine
+records, and leave D14's trampoline registered until after them. The first
+is built, though not where §VA16.4 put it. The mark is made by a pass of the
+compiler's, the last one, over the whole program, rather than by the
+ownership checker (D984), because the survey's premise left out the read
+that matters most. Its first form was too dear for a large program, which
+the scaling gate found, and D988 makes its work linear.
+
+- **D984 · An update is written in place by `Core.Pass.InPlace`, the last
+  pass, which proves for itself that nothing reads the old record.** §VA16.4
+  had the checker mark each update whose base nothing reads after it, in the
+  function it is in. But the read D933 allows is not only there: a caller
+  that hands `t` to a function and reads `t.cur` when it returns reads the old
+  record after the callee's update, and only a walk of the whole program sees
+  both. The pass has the whole program and the build's roots, so a function's
+  parameter is taken as its own only when every call of it hands it a value
+  nothing else holds, a fixed point over the program. It runs after every
+  pass that moves an expression, so no pass can move a read past a mark,
+  which was §VA16.4's open question. It rests on nothing the checker proves,
+  and marks only an update of a record that holds an affine value, as D980
+  asked; the analysis itself would hold for any record.
+- **D985 · The mark is `EUpdate`'s third field, `Copy` or `InPlace`, and
+  `in_place`, field 3 of the wire's `EUpdate`.** A `bool` the canonical
+  profile leaves out when false, so an update the pass does not mark changes
+  no byte. The C backend writes the fields into the record, every value made
+  before the first is written and each pointer through the nursery's barrier
+  (D561); JavaScript calls `_Record_assign`, which assigns the fields of an
+  object made first; the BEAM, whose tuples are values, copies. The pass is
+  in the defaults natively and on JavaScript.
+- **D986 · A lambda's read of a number from an affine record it captures is
+  made when the lambda is.** A closure may be called after any write, so a
+  record it captures is shared for as long as it lives, and one it only reads
+  an `Int` from would never be written in place. `\row -> set t1.x c row`
+  becomes `let $hoisted0 = t1.x in \row -> set $hoisted0 c row`, which under
+  copying is the same program: `t1` never changes. A join's body is not a
+  closure and is left as it is, and a join's parameter, like a lambda's,
+  hides a local of its name from the replacement.
+- **D987 · `GENG_INPLACE_REPORT=<file>` lists every update of an affine
+  record, in place or why it copies**, every call and jump that hands one on
+  shared, and each function's facts; `GENG_INPLACE_ROUNDS=<n>` stops the
+  fixed point after `n` rounds, which is unsound and is for reading the
+  report, since the first round's copies are what the rest follow from. Both
+  are reports, as `GENG_FLOATIN_CENSUS` is.
+- **D988 · The pass costs a build linear work in its size, and the scaling
+  gate holds it there.** Its first form failed four of the gate's `source`
+  probes (§VA17.2): the fixed point walked every definition twice a round,
+  and the walk asked of each node's type, and of each lambda's body and each
+  access chain, things that walked them whole, n² in a nest n deep, as D780
+  found of `mono`. A round now walks again only a definition one of whose
+  facts changed: its own parameters', or those of a function it names, which
+  are all a walk reads, so the rounds' facts are the ones walking everything
+  would give. What a type can hold is asked once per type, by its interned id
+  (D743). An access chain is walked from its record out, `hoist` gathers a
+  lambda's reads from its children rather than walking its body again, and a
+  program with no update the pass could mark is left unwalked. The report's
+  lines are not made when no report is asked for. Each change left the
+  probe's Core and binary the same byte for byte. `NATIVE_PASSES`, the list
+  `geng-hs-mono` and `core-golden.py`'s `mono/` goldens use, gains `inplace`,
+  so the marks are pinned: three cases' goldens move, by marks and by D986's
+  hoisting only.
+
+### VA17.1 · What the pass proves
+
+An update may write its record in place when the record is reached only
+through the update's base: nothing evaluated after the update reads it, or
+reaches it through another name, and the record came to the base whole. The
+walk follows Core's order of evaluation (a call's arguments left to right,
+an update's base and then its fields, a `let`'s value before its body, into
+a join from every jump to it) and carries two sets down: what is read after
+an expression is evaluated, which a write inside it may not be read by, and
+what holds or reads its value once it is handed on, which decides whether
+the value is anyone else's.
+
+- **Places and snapshots.** Every local is a root, or an alias of a place in
+  one: a `let` of a local's field, a pattern's binder. An alias holds what
+  was read when it was bound, so a later read of it does not see a write to
+  the record above it: `csi`'s arguments written with `t.params` bound first
+  (§VA16.4) are in place, and so is an update whose fields read the old
+  record, since every field's value is made before the first is written.
+- **Roots that are their own.** A record, constructor, array or update just
+  made; a call of a function whose result holds nothing but what it made and
+  what it was handed (`fresh`); a function's parameter when every call of it
+  hands one, and a join's when every jump does. A global, a primitive's
+  result, a lambda's parameter and a function's whose callers are not all
+  known (a root, or one used as a value) are not.
+- **What may share.** A value made from others may share objects with them:
+  a call's result with its arguments, a record with its fields. A root bound
+  to one is linked to the places it was made from, and a read of a linked
+  place after a write counts as a read of the record. A link says only that
+  two subtrees may share somewhere, so the other place stands whole, and a
+  link to a root nothing reads after the binding is dropped, since no read
+  can see it. Whether two parts of one value share is asked of one part's
+  own places against the other's linked ones; a field holds the record it is
+  written into only if the field's type can hold the record's type.
+- **Escapes.** A value handed while it is still read to something that may
+  keep it where nothing follows it (an extern, a function value, a closure,
+  a builder's primitive, a join's parameter) makes the place it came from
+  shared, and nothing under that place is written in place. A function's
+  parameter that such a thing may keep is a fact of the function's (`kept`),
+  so its callers know.
+
+The facts move one way each (a parameter's and a result's from true to
+false, `kept` from false to true), so the program's fixed point ends; one
+that has not settled in a hundred rounds is given the facts that mark
+nothing, and a definition's own is bounded the same way. A copy is always
+right, and the pass leaves one wherever it cannot prove the write unseen.
+
+**How the facts came apart, and back.** The first form of the pass marked 2
+of the probe's 84 updates. `GENG_INPLACE_ROUNDS=0` showed why: a call's
+result counted as its own only when every argument was handed on alone, so
+`eraseDisplay`'s `line = eraseLine how t`, with `t.y` read after it, made
+`eraseDisplay`'s result shared, and that made `dispatch`'s, `csi`'s and at
+last `ground`'s parameter shared, and with it every function the parser
+reaches. Linking `line` to `t` instead, and counting a later read of `t` as
+one of `line`, keeps the copy where it belongs. Three narrower things came
+out the same way: a closure that read one number from the record it
+captured (D986); `{ t | screen = $fscreen }`, whose base was taken to read
+the `screen` it replaces; and a link that mapped a path through a value made
+from another, which is unsound (`{ held = t }` holds `t` at `held`, not at
+the root) and was taken out.
+
+### VA17.2 · Measured
+
+**The probe.** Built with native's passes and with them and `inplace`,
+`PACK=cells`, five runs of each input one at a time on an idle machine
+after the gates, least and most of the times the probe reports. Both builds
+give all thirteen inputs the same checksum under `PACK=cells` and
+`PACK=points`. "ring" and "+ in place" are §VA16.1's, the probe as
+committed and §VA16.4's ceiling, for comparison across days.
+
+| input | ring (§VA16.1) | + in place (§VA16.4) | **copy** | **in place (D984)** | budget |
+|---|---:|---:|---:|---:|---:|
+| `cup` | 72–74 | 63–65 | 72–91 | **60–63** | 56 |
+| `gitlog` | 110–113 | 93–96 | 109–111 | **90–94** | 132 |
+| `ls` | 67–70 | 61–64 | 67–70 | **60–62** | 124 |
+| `cursor_motion` | 35–37 | 30–32 | 35–37 | **29–31** | 28 |
+| `dense_cells` | 34–36 | 26–28 | 33–34 | **25–26** | 28 |
+| `light_cells` | 12–13 | 10–11 | 11–12 | **9–11** | 24 |
+| `scrolling` | 143–145 | 117–118 | 144–148 | **109–110** | 42 |
+| `bottom_region` | 160–163 | 124–127 | 160–166 | **114–117** | 37 |
+| `bottom_small_region` | 158–160 | 125–127 | 158–161 | **115–120** | 132 |
+| `fullscreen` | 20–22 | 18–20 | 21–22 | **19–20** | 45 |
+| `top_region` | 167–170 | 143–147 | 165–169 | **112–115** | 223 |
+| `top_small_region` | 237–239 | 213–215 | 237–240 | **190–191** | 125 |
+| `unicode` | 15–16 | 13–14 | 13–15 | **13–13** | 25 |
+
+- **Eight inputs of thirteen meet the budget**, where §VA16 had six:
+  `dense_cells` (25–26 against 28) and `bottom_small_region` (115–120
+  against 132) join them.
+- **The pass does better than §VA16.4's ceiling** on the scrolls (`scrolling`
+  109 against 117, `top_region` 112 against 143), though it leaves 4 of 84
+  copies where the ceiling wrote 54 of 55. The ceiling's script rewrote the
+  source's 55 updates; the pass marks the 84 in Core after `inline`, which
+  copies functions into their callers. Which of the extra marks the scrolls
+  gain by was not measured.
+- **The scrolls are still over**: `scrolling` 2.6×, `bottom_region` 3.1×,
+  `top_small_region` 1.5×; `cup` and `cursor_motion` 1.1×.
+
+**What it costs a build.** The Haskell binary's bytes allocated
+(`GHCRTS=-t`), which the scaling gate counts, and wall time; each the same
+on three runs.
+
+| build | without `inplace` | with it |
+|---|---:|---:|
+| the probe, native, with the report and the passed Core written | 2.34 GB, 4.52 s | 3.71 GB, 4.93 s |
+| `custom-type` 4,000, the passes | 6.04 GB, 2.08 s | 6.94 GB, 2.48 s |
+| `custom-type` 16,000, the passes | 17.5 GB, 6.30 s; most resident 402 MB | 19.7 GB, 7.14 s; 411 MB |
+| `nesting` `record` 1,024, native | 2.34 GB | 2.91 GB |
+| `nesting` `record` 4,096, native | 2.64 GB | 3.23 GB |
+
+The pass's own cost on a small program is about 0.57 GB, its walk of
+`core`, and grows with the program as the other passes do. Its first form
+cost 4.3 GB more on `custom-type` at 4,000, with 520 MB resident against
+97, and passed the gate's 4 GB cap at 16,000; on `nesting` `record` it added
+1.66 GB above the size-2 build at 4,096 against 0.08 at 1,024, and an
+equality on that record, whose `Eq` is lambdas nested as deep, 31 GB.
+`GENG_INPLACE_ROUNDS` and a profiling build located each of D988's causes.
+The sixteen gates pass, the scaling gate among them with no flag it does
+not expect.
+
+### VA17.3 · What it leaves
+
+- **Four of the probe's 84 updates copy.** `csi`'s, which reads `t.params`,
+  `t.cur` and `t.priv` after it, by D933, as §VA16.4 found; it is the one
+  that answered wrong when every update was written in place. Two of
+  `eraseLine`'s, whose caller `eraseDisplay` reads `t.y` after handing `t`
+  to it, which is the hazard D984 is for. And one of `blankRows`', which a
+  finer analysis would write: `eraseDisplay`'s `line.screen` is linked to the
+  whole of `t` while `t.y` is still read, though a `Screen` cannot be where
+  `t.y` is. The register has it, with the other places the analysis is
+  coarser than it need be: what a value escapes into is shared for the rest
+  of the definition, not only after it, and a function's result is fresh or
+  not for the whole function, not by branch.
+- **A record that holds no affine value is never marked** (D980). Nothing in
+  the analysis needs the record to be affine: it proves the old record
+  unread for itself. Writing every record in place where it can is a larger
+  change to measure, natively and on node, and is registered.
+- **Not measured on node.** The probe is native; the compiler's own CLI is
+  built with the pass, writes 5 updates in place and builds itself byte for
+  byte, and the corpus runs on `geng-hs` with it.
+- **D14's trampoline** (§VA16.3) is next, as Gilbert said.
