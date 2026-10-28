@@ -536,7 +536,7 @@ def check_profile() -> str | None:
     # The Inline pass's account (D1005): the loop's `Builder.set` is a call,
     # its body over the size limit, and the profile says so on its line.
     notes = report.get("notes", {}).get(lines[0][0], [])
-    if not any(n["callee"].startswith("Array.Builder.set") and "limit" in n["why"] for n in notes):
+    if not any(n.startswith("Array.Builder.set is a call:") and "limit" in n for n in notes):
         return f"the profile does not say why Builder.set on Main.geng:{PROFILE_ROW} is a call: {notes}"
     build = project / ".gren" / "app.native-build"
     again = sh(["sh", str(build / "compile.sh"), str(project / "again")], project, env)

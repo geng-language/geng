@@ -84,8 +84,10 @@ says which calls on it were left calls, and why:
 
 A function over the limit, a recursive one, or one whose body holds a lambda
 is not copied; a smaller `phys`, or its work written where it is used, would
-be. Any `--debug-info` build keeps this account beside its C, as
-`inline.tsv` (D1005).
+be. Under it too, when the compiler copied a record you update where it
+could have written it in place, the reason, prefixed "in place, no:" (see
+[affine.md](affine.md)). Any `--debug-info` build keeps both accounts beside
+its C, as `inline.tsv` and `inplace.tsv` (D1005, D1006).
 
 A call your program makes into the runtime out of line, an allocation that
 went to the collector for instance, is listed under the line that made it,

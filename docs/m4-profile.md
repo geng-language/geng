@@ -2,7 +2,7 @@
 
 Status: **surveyed 2026-10-27 (D1001), with questions for Gilbert (§PF6), who
 took every leaning the same day, and text, JSON and a self-contained page as
-the outputs; T1 built (§PF7, D1002, D1003), T2 (§PF8, D1004), and T3's first part, the Inline pass's account (§PF9, D1005).**
+the outputs; T1 built (§PF7, D1002, D1003), T2 (§PF8, D1004), and T3's accounts of the Inline and in-place passes (§PF9, D1005, D1006).**
 
 `m4-visiterm.md` §VA15 to §VA25 took visiterm's core from 220 ms to 61–64 ms
 on `vte-scrolling` by measuring before each change: building variants of the
@@ -313,7 +313,18 @@ has 2,830 calls in all for the probe; 37 of the program's calls to `phys`
 are among them.
 
 `native.py` holds it: the profiled loop's `Builder.set` is reported on its
-line, with the size limit as its reason. What the account does not yet say,
-which T3 also asked: the partial applications D982 and D994 did not fold,
-and the updates `Core.Pass.InPlace` did not write in place. They are the
-next of it.
+line, with the size limit as its reason.
+
+- **D1006 · `--debug-info` keeps the in-place pass's account too.**
+  `Core.Pass.InPlace` has written one since D987 under
+  `GENG_INPLACE_REPORT`: each update of an affine record, in place or why it
+  copies, and the reasons behind those (an argument handed on shared, a
+  record a join's parameter holds). A `--debug-info` build keeps it as
+  `inplace.tsv`, and `geng profile` puts each of a line's that is not "in
+  place" under the line, as the pass words it. For the probe 84 of its
+  updates are in place and 71 lines say why something copies; on the line
+  above, `phys`'s argument is one of them ("hands phys argument 0 shared:
+  not its own: parameter s").
+
+What the account does not say yet: the partial applications D982 and D994
+did not fold. They are the rest of T3, registered.

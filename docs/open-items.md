@@ -9902,9 +9902,9 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       next.*
       *T3's first part built 2026-10-27 (§PF9, D1005): the Inline pass's
       account of the calls it left calls, kept as `inline.tsv` by
-      `--debug-info` and joined to the profile's lines. Left of T3: the
-      partial applications not folded and the updates not written in
-      place.*
+      `--debug-info` and joined to the profile's lines, and the in-place
+      pass's (D1006), as `inplace.tsv`. Left of T3: the partial
+      applications D982 and D994 did not fold.*
 
 ### M7 — before the public release (D439)
 
