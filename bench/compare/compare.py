@@ -97,7 +97,7 @@ class Spec:
         self.references = d.get("reference", [])
         self.variants = [dict(v) for v in d["variant"]]
         for v in self.variants:
-            for k in ("probe_patch", "core_patch", "script"):
+            for k in ("probe_patch", "core_patch", "script", "check_patch"):
                 if k in v:
                     v[k] = expand(v[k], here)
         self.waterfall = d.get("waterfall", {})
@@ -124,8 +124,14 @@ def key(spec, v, check):
     ]
     for k in ("probe_patch", "core_patch", "script"):
         parts.append(v[k].read_bytes() if k in v else b"")
-    parts.append(spec.check.read_bytes() if check else b"")
+    parts.append(check_patch(spec, v).read_bytes() if check else b"")
     return sha(*parts)
+
+
+def check_patch(spec, v):
+    """The check build's patch: the variant's own, for a variant whose change
+    the spec's patch does not apply to, or the spec's."""
+    return v.get("check_patch", spec.check)
 
 
 def build(spec, v, check=False):
@@ -147,7 +153,7 @@ def build(spec, v, check=False):
     toml = (project / "geng.toml").read_text()
     toml = re.sub(r'path = "(\.[^"]*)"', lambda m: f'path = "{(spec.project / m.group(1)).resolve()}"', toml)
     (project / "geng.toml").write_text(toml)
-    for patch in [v.get("probe_patch")] + ([spec.check] if check else []):
+    for patch in [v.get("probe_patch")] + ([check_patch(spec, v)] if check else []):
         if patch:
             run(["patch", "-s", "-p1", "-i", str(patch)], cwd=project)
     core = spec.core

@@ -1,0 +1,59 @@
+diff --git a/src/Hot.geng b/src/Hot.geng
+index 126b32c..17112c3 100644
+--- a/src/Hot.geng
++++ b/src/Hot.geng
+@@ -98,7 +98,7 @@ type Page
+ 
+ 
+ type alias Back =
+-    { pages : Array Page
++    { pages : Builder Page
+     , head : Int
+     , limit : Int
+     , pack : PackMode
+@@ -192,7 +192,7 @@ newTerm pack scrollback =
+     , bg = 0
+     , flags = 0
+     , styles = Dict.empty
+-    , back = { pages = [], head = 0, limit = scrollback // pageRows, pack = pack }
++    , back = { pages = Builder.empty 0, head = 0, limit = scrollback // pageRows, pack = pack }
+     , ps = 0
+     , params = []
+     , cur = 0
+@@ -503,7 +503,7 @@ blankRows from to s =
+ trimmed to its extent (`Builder.slice`) and joined into a page (D901). Their
+ row builders stay where they are, the free part of the ring now, to be
+ cleared and written again in place. -}
+-pageOut : (moved s : Screen) -> Back -> { screen : Screen, back : Back }
++pageOut : (moved s : Screen) -> (moved back : Back) -> { screen : Screen, back : Back }
+ pageOut s back =
+     let
+         page =
+@@ -561,14 +561,14 @@ trimmedRows y stop s acc =
+         trimmedRows (y + 1) stop s (Builder.pushLast (Builder.slice 0 (extentAt y s) (rowAt y s)) acc)
+ 
+ 
+-pushPage : Page -> Back -> Back
++pushPage : Page -> (moved back : Back) -> Back
+ pushPage page back =
+-    if Array.length back.pages < back.limit then
+-        { back | pages = Array.pushLast page back.pages }
++    if Builder.length back.pages < back.limit then
++        { back | pages = Builder.pushLast page back.pages }
+ 
+     else
+         { back
+-            | pages = Array.set back.head page back.pages
++            | pages = Builder.set back.head page back.pages
+             , head = modBy back.limit (back.head + 1)
+         }
+ 
+@@ -586,7 +586,7 @@ pageCount t =
+                 Nothing ->
+                     t.screen.hist
+     in
+-    min t.back.limit (Array.length t.back.pages + hist // pageRows)
++    min t.back.limit (Builder.length t.back.pages + hist // pageRows)
+ 
+ 
+ join : PackMode -> Array (Array Int) -> Page

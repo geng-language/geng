@@ -1,0 +1,283 @@
+diff --git a/src/Hot.geng b/src/Hot.geng
+index 126b32c..645d0b0 100644
+--- a/src/Hot.geng
++++ b/src/Hot.geng
+@@ -110,7 +110,6 @@ slot `base` on, the `hist` rows of scrollback not yet joined into a page just
+ before it, oldest first, and free rows after it. -}
+ type alias Screen =
+     { rows : Builder (Builder Int)
+-    , extent : Builder Int
+     , base : Int
+     , hist : Int
+     , size : Int
+@@ -151,7 +150,7 @@ type alias Term =
+ 
+ blankArray : Array Int
+ blankArray =
+-    Array.repeat cols blank
++    Array.pushLast 0 (Array.repeat cols blank)
+ 
+ 
+ blankRow : {} -> Builder Int
+@@ -171,7 +170,6 @@ holeRow {} =
+ newScreen : Int -> Screen
+ newScreen size =
+     { rows = Array.foldl (\_ b -> Builder.pushLast (blankRow {}) b) (Builder.empty size) (Array.repeat size 0)
+-    , extent = Builder.fromArray (Array.repeat size 0)
+     , base = 0
+     , hist = 0
+     , size = size
+@@ -236,7 +234,40 @@ rowAt y s =
+ 
+ extentAt : Int -> Screen -> Int
+ extentAt y s =
+-    Maybe.withDefault 0 (Builder.get (phys s y) s.extent)
++    when Builder.get (phys s y) s.rows is
++        Just r ->
++            extentOf r
++
++        Nothing ->
++            0
++
++
++{-| A row's extent, kept in its last cell, past its `cols` cells. -}
++extentOf : Builder Int -> Int
++extentOf row =
++    Maybe.withDefault 0 (Builder.get cols row)
++
++
++{-| A row with its extent set. -}
++withExtentOf : Int -> (moved row : Builder Int) -> Builder Int
++withExtentOf ext row =
++    Builder.set cols ext row
++
++
++{-| A row cleared in place to its extent, its extent 0. -}
++cleared : (moved row : Builder Int) -> Builder Int
++cleared row =
++    Builder.set cols 0 (Builder.fill 0 (extentOf row) blank row)
++
++
++{-| A row written by `write`, its extent at least `x`. -}
++withExtent : Int -> (Builder Int -> Builder Int) -> (moved row : Builder Int) -> Builder Int
++withExtent x write row =
++    let
++        ext =
++            max x (extentOf row)
++    in
++    Builder.set cols ext (write row)
+ 
+ 
+ {-| Put a row and its extent at logical row `y`. -}
+@@ -246,13 +277,13 @@ setRow y row ext s =
+         p =
+             phys s y
+     in
+-    { s | rows = Builder.set p row s.rows, extent = Builder.set p ext s.extent }
++    { s | rows = Builder.set p (Builder.set cols ext row) s.rows }
+ 
+ 
+ {-| The extent at logical row `y`. -}
+ setExtent : Int -> Int -> (moved s : Screen) -> Screen
+ setExtent y ext s =
+-    { s | extent = Builder.set (phys s y) ext s.extent }
++    { s | rows = Builder.update (phys s y) (withExtentOf ext) s.rows }
+ 
+ 
+ {-| Rows `top` to `bottom` move up one; a blank row comes in at the bottom.
+@@ -358,21 +389,14 @@ turnRegion top bottom by s =
+         pb =
+             phys s bottom
+     in
+-    { s | rows = Builder.rotate pt (pb + 1) by s.rows, extent = Builder.rotate pt (pb + 1) by s.extent }
++    { s | rows = Builder.rotate pt (pb + 1) by s.rows }
+ 
+ 
+ {-| Logical row `y` made blank in place, a `fill` of the row builder there,
+ which a row taken from the free part of the ring always is: a full row. -}
+ clearRowAt : Int -> (moved s : Screen) -> Screen
+ clearRowAt y s =
+-    let
+-        p =
+-            phys s y
+-
+-        ext =
+-            extentAt y s
+-    in
+-    { s | rows = Builder.update p (Builder.fill 0 ext blank) s.rows, extent = Builder.set p 0 s.extent }
++    { s | rows = Builder.update (phys s y) cleared s.rows }
+ 
+ 
+ rotate : (moved s : Screen) -> Screen
+@@ -453,12 +477,7 @@ copyRows pf pt run s =
+         in
+         when taken.old is
+             Just row ->
+-                when Builder.get pf s.extent is
+-                    Just ext ->
+-                        { s | rows = Builder.set pt row taken.builder, extent = Builder.set pt ext s.extent }
+-
+-                    Nothing ->
+-                        { s | rows = Builder.set pf row taken.builder }
++                { s | rows = Builder.set pt row taken.builder }
+ 
+             Nothing ->
+                 { s | rows = taken.builder }
+@@ -466,7 +485,6 @@ copyRows pf pt run s =
+     else
+         { s
+             | rows = Builder.moveWithin pt pf (pf + run) (holeRow {}) s.rows
+-            , extent = Builder.copyWithin pt pf (pf + run) s.extent
+         }
+ 
+ 
+@@ -492,7 +510,6 @@ blankRows from to s =
+             to
+             { s
+                 | rows = Builder.fill pf (pf + run) row s.rows
+-                , extent = Builder.fill pf (pf + run) 0 s.extent
+             }
+ 
+ 
+@@ -521,7 +538,7 @@ pageOut s back =
+                     in
+                     Flat
+                         { cells = Builder.toArray (physCells 0 rest s (physCells first firstStop s (Builder.empty (pageRows * 8))))
+-                        , ends = Array.prepend (Builder.slice first firstStop s.extent) (Builder.slice 0 rest s.extent)
++                        , ends = Builder.toArray (physEnds 0 rest s (physEnds first firstStop s (Builder.empty pageRows)))
+                         }
+ 
+                 _ ->
+@@ -540,18 +557,29 @@ physCells p stop s cells =
+         cells
+ 
+     else
+-        let
+-            ext =
+-                Maybe.withDefault 0 (Builder.get p s.extent)
+-        in
+         when Builder.get p s.rows is
+             Just r ->
+-                physCells (p + 1) stop s (Builder.appendSlice 0 ext r cells)
++                physCells (p + 1) stop s (Builder.appendSlice 0 (extentOf r) r cells)
+ 
+             Nothing ->
+                 physCells (p + 1) stop s cells
+ 
+ 
++{-| The extents of the rows in physical slots `p` to `stop`. -}
++physEnds : Int -> Int -> Screen -> (moved ends : Builder Int) -> Builder Int
++physEnds p stop s ends =
++    if p >= stop then
++        ends
++
++    else
++        when Builder.get p s.rows is
++            Just r ->
++                physEnds (p + 1) stop s (Builder.pushLast (extentOf r) ends)
++
++            Nothing ->
++                physEnds (p + 1) stop s (Builder.pushLast 0 ends)
++
++
+ trimmedRows : Int -> Int -> Screen -> (moved acc : Builder (Array Int)) -> Builder (Array Int)
+ trimmedRows y stop s acc =
+     if y >= stop then
+@@ -816,12 +844,9 @@ written x write t =
+ 
+         p =
+             phys s t.y
+-
+-        ext =
+-            max x (extentAt t.y s)
+     in
+     { t
+-        | screen = { s | rows = Builder.update p write s.rows, extent = Builder.set p ext s.extent }
++        | screen = { s | rows = Builder.update p (withExtent x write) s.rows }
+         , x = min (cols - 1) x
+         , wrapNext = x >= cols
+     }
+@@ -836,6 +861,16 @@ writeAscii bytes i end style x row =
+         row
+ 
+ 
++{-| A run of printable ASCII written to a row, and its extent at least `xEnd`. -}
++asciiRow : Bytes -> Int -> Int -> Int -> Int -> Int -> (moved row : Builder Int) -> Builder Int
++asciiRow bytes i end style x xEnd row =
++    let
++        ext =
++            max xEnd (extentOf row)
++    in
++    Builder.set cols ext (writeAscii bytes i end style x row)
++
++
+ {-| A run of printable ASCII. `written`'s work is written out here, so that
+ the compiler sees `Builder.update` handed a partial application of
+ `writeAscii` and makes it one call, with no closure (geng-lang
+@@ -861,15 +896,12 @@ printAscii bytes n i t0 =
+ 
+         p =
+             phys s t.y
+-
+-        ext =
+-            max x (extentAt t.y s)
+     in
+     ground bytes
+         n
+         end
+         { t
+-            | screen = { s | rows = Builder.update p (writeAscii bytes i end style t.x) s.rows, extent = Builder.set p ext s.extent }
++            | screen = { s | rows = Builder.update p (asciiRow bytes i end style t.x x) s.rows }
+             , x = min (cols - 1) x
+             , wrapNext = x >= cols
+         }
+@@ -889,9 +921,6 @@ printUnicode bytes n i t0 =
+         p =
+             phys s t.y
+ 
+-        extent =
+-            extentAt t.y s
+-
+         taken =
+             Builder.swap p (holeRow {}) s.rows
+ 
+@@ -899,7 +928,11 @@ printUnicode bytes n i t0 =
+             decodeRun bytes n i (Bitwise.shiftLeftBy 22 t.pen) t.x (Maybe.withDefault (blankRow {}) taken.old)
+ 
+         rows =
+-            Builder.set p r.row taken.builder
++            if r.x == t.x then
++                Builder.set p r.row taken.builder
++
++            else
++                Builder.set p (Builder.set cols (max r.x (extentOf r.row)) r.row) taken.builder
+ 
+         t1 =
+             if r.x == t.x then
+@@ -907,7 +940,7 @@ printUnicode bytes n i t0 =
+ 
+             else
+                 { t
+-                    | screen = { s | rows = rows, extent = Builder.set p (max r.x extent) s.extent }
++                    | screen = { s | rows = rows }
+                     , x = min (cols - 1) r.x
+                     , wrapNext = r.x >= cols
+                 }
+@@ -1443,7 +1476,7 @@ eraseLine how t =
+             p =
+                 phys s t.y
+         in
+-        { t | screen = { s | rows = Builder.update p (Builder.fill from to blank) s.rows, extent = Builder.set p (if to >= ext then min ext from else ext) s.extent } }
++        { t | screen = { s | rows = Builder.update p (Builder.set cols (if to >= ext then min ext from else ext) << Builder.fill from to blank) s.rows } }
+ 
+ 
+ -- RUNNING IT
+@@ -1457,7 +1490,7 @@ checksum t =
+                 row =
+                     rowAt y t.screen
+             in
+-            Array.foldl (\c s -> Bitwise.xor (s * 31) c) sum (Builder.slice 0 (Builder.length row) row)
++            Array.foldl (\c s -> Bitwise.xor (s * 31) c) sum (Builder.slice 0 cols row)
+         )
+         (pageCount t)
+         (Array.range 0 (lines - 1))

@@ -3355,3 +3355,139 @@ smaller and 34 larger, 0.24% more lines in all. The largest growth is
 `Case.string`'s body fits under the inliner's size limit, so it is opened at
 each of its twenty call sites. That is the size rule doing what it does,
 and the case's output is the same.
+
+## VA27 · The probe's own logic (D1007, 2026-10-28)
+
+§VA25.2's fifth question: the probe's own logic, `ground`'s dispatch and
+`regionUp` above all, once D998–D1000 were built. It is the first survey
+made with `m4-profile.md`'s tools from the start. `geng profile` read where
+a line of `vte-scrolling` goes, and `bench/compare` built each change,
+held its output and its pages to the probe's on all thirteen inputs, and
+measured it. The spec and its patches are `bench/compare/va27/`.
+
+The profile of the probe as it is (visiterm 51a1ec3), 738 a line, by the
+innermost function of the program's:
+
+| function | a line | what it does on a line of `y\r\n` |
+|---|---:|---|
+| `ground`, with `printAscii`, `asciiEnd`, `writeAscii` inlined into it | 245 | reads three bytes, writes `y` into its row and its extent into the extents |
+| `clearRowAt`, and `tr_fill` it calls | 140 | blanks the row the scroll brings in, to its extent, one cell |
+| `regionUp` | 112 | the line feed: whether to page, the ring turned |
+| `physCells` | 83 | the row paged out, copied into its page (every row is paged once, §VA23) |
+| `extentAt`, `phys` | 59 | the slot of a row, and its extent |
+| the collector, allocation | 83 | |
+
+What it showed, each from a line of the report:
+
+- **Each write is two.** A row's extent is a builder beside the rows, so
+  printing a cell reads and writes both, each with its index check and
+  its ownership test, and every move of rows in a region scroll moves
+  both (`copyRows` and `moveRows` are one of each).
+- **A line feed that does not page allocates.** `regionUp` builds
+  `{ screen, back }` to have one shape for both branches: 10 a line of
+  `alloc`, and its collection.
+- **The scrollback's pages are copied whole at every page.** `pushPage`
+  sets a page into an `Array` of 390, which copies it: the report's
+  costliest call into the runtime, 23 a line on its line, with what the
+  collector then does with the copies.
+- **A page reads each row twice**, once for its cells and once for its
+  extent.
+- **Clearing one cell costs 49 in `tr_fill`**, a call, its checks and its
+  loop, and the row's update around it as much again.
+
+### VA27.1 · Seven changes, measured
+
+| | the change |
+|---|---|
+| P1 | a row's extent in its own last cell, past its 160, and no extents builder |
+| P2 | a line feed that does not page builds no record |
+| P4 | the pages in a `Builder`, set in place |
+| P5 | a page's rows each read once, for cells and extent |
+| P6 | `phys` a `wrap` of the sum, each under the inliner's limit |
+| P7 | a row made blank by its extent alone: the cells past a row's extent are not read, and a write that starts past it clears the cells between first |
+| R1 | the runtime: `tr_fill` always inlined, as `tr_set` is |
+
+`bench/compare`, instructions (millions, and a line) and five runs' ms;
+every variant's output and pages are the probe's on every input. The last
+row is a third run, whose probe ran 62–64, 79–80 and 81–86 ms:
+
+| variant | `vte-scrolling` | a line | ms | `bottom_region` | ms | `ls` | `gitlog` | ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| the probe | 1,969 | 738 | 63–67 | 2,582 | 80–81 | 1,372 | 1,931 | 83–87 |
+| P1 | 1,829 | 686 | 61–63 | 1,893 | 56–59 | 1,325 | 1,878 | 84–87 |
+| P2 | 1,838 | 689 | 57–60 | 2,481 | 74–75 | 1,352 | 1,878 | 79–82 |
+| P4 | 1,903 | 714 | 59–62 | 2,585 | 80–81 | 1,360 | 1,923 | 83–86 |
+| R1 | 1,971 | 739 | 63–66 | 2,585 | 79–82 | 1,372 | 1,926 | 81–88 |
+| P1 + P2 + P4 | 1,708 | 640 | 56–59 | 1,780 | 51–52 | 1,315 | 1,841 | 83–85 |
+| + P6 | 1,708 | 640 | 56–58 | 1,780 | 51–54 | 1,315 | 1,836 | 81–85 |
+| + P5 | 1,652 | 620 | 55–58 | 1,777 | 52–53 | 1,311 | 1,830 | 83–85 |
+| **+ P5 + P7** | **1,482** | **556** | **51–53** | **1,607** | **47–49** | **1,282** | **1,783** | **72–74** |
+| budget (§VA10) | | 480 | 42 | | 37 | | | 132 |
+
+The three region scrolls the table leaves out move as `bottom_region` does:
+`top_region` 2,564 → 1,583 M, 79–80 → 47–48 ms, and the two small regions
+the same. The other inputs are a few percent fewer instructions and level
+in time. `gitlog`'s count moves by up to 0.8% between runs of one binary
+(§VA25.1).
+
+- **P1 is most of the region scrolls**, 27%: a region scroll moves its
+  rows, and with P1 it no longer moves their extents beside them.
+- **R1 and P6 change nothing.** Inlined, the fill does the same work; and
+  `phys` was already inlined by the C compiler where it mattered.
+- **P7 changes what a row is.** Before it, every cell past a row's
+  extent is blank; with it, those cells hold whatever a row in that slot
+  last held, and nothing reads them: a page takes a row to its extent, the
+  checksum reads a row's cells to its extent and blanks after it, and the
+  three writes that can start past a row's extent (`printAscii`'s run,
+  `printUnicode`'s, and `written`'s, for a character whose UTF-8 a read cut
+  short) fill the gap first
+  (`reach`). A new kind of write past the extent that forgets `reach`
+  would show an old row's cells, and the checksum would see it.
+
+### VA27.2 · What is left
+
+The profile of P1, P2, P4, P5 and P7, 557 a line:
+
+| | a line |
+|---|---:|
+| the print, `ground`'s dispatch and the run written | 232 |
+| the line feed: `regionUp`, `screenUp`, `phys` | 128 |
+| a row paged out, `physRows` | 84 |
+| the incoming row blanked, `clearRowAt` | 63 |
+| collection | 25 |
+| the C library: `memcpy`, a page's cells, and start-up | 20 |
+
+By kind, ownership tests are 75 of the 557 and a primitive's own loads and
+stores 49. The print's 232 has each byte read twice, once by `asciiEnd` to
+find the run and once by `writeAscii` to write it, each read an index
+check and a `Maybe`; and the row's update, its own index check and
+ownership test, then the cell's. Alacritty's whole line is 431. The budget
+in time is 42 ms for `vte-scrolling` and 37 for `bottom_region`: they are
+1.2× and 1.3× over it, from 1.5× and 2.1× at §VA26.
+
+### VA27.3 · What the tools did
+
+The profile pointed at P1, P2 and P4 directly (§PF10), and `bench/compare`
+measured seven variants, their sums and their page checks in two runs of
+some minutes each, where §VA21–§VA25 built and timed each by hand. Using
+them found two things in the tools, both changed (D1008, and a variant's
+own check patch, `m4-profile.md` §PF10). A missing input is profiled as a
+program that says it cannot read the file; the report has the program's
+output first, which is where to look.
+
+### VA27.4 · For Gilbert
+
+1. **P1, P2, P4, P5 and P7 into the probe?** 738 → 556 a line, the region
+   scrolls about 38% fewer instructions, and every input's output and pages the
+   same. P7 changes the row's invariant (above), and the comment at the
+   head of `Hot.geng` would say so. *Leaning: yes, as visiterm's §18.*
+2. **R1 and P6 not taken?** Neither changed a count. *Leaning: not taken;
+   R1's measurement in the register, against a fill of runs short enough
+   that its call is the cost.*
+3. **Then what?** At 556 the line is 76 over its budget of 480. The
+   print's double read of each byte is the largest piece the probe can
+   change (a scan that writes as it goes, P8), and the rest are the
+   builders' per-call checks, which are the compiler's and the runtime's,
+   not the probe's. *Leaning: P8 as the next probe change, measured the
+   same way, and then a look at what the line costs against Alacritty's
+   by function, before any more work on the checks.*

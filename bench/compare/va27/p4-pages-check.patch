@@ -1,0 +1,27 @@
+diff --git a/src/Hot.geng b/src/Hot.geng
+index 17112c3..2dfc7a8 100644
+--- a/src/Hot.geng
++++ b/src/Hot.geng
+@@ -1459,7 +1459,7 @@ checksum t =
+             in
+             Array.foldl (\c s -> Bitwise.xor (s * 31) c) sum (Builder.slice 0 (Builder.length row) row)
+         )
+-        (pageCount t)
++        (Array.foldl pageSum (pageCount t) (Builder.slice 0 (Builder.length t.back.pages) t.back.pages))
+         (Array.range 0 (lines - 1))
+ 
+ 
+@@ -1535,3 +1535,13 @@ main =
+                         )
+                     |> Task.onError (\_ -> Console.write "cannot read the file\n")
+             )
++
++
++pageSum : Page -> Int -> Int
++pageSum page sum =
++    when page is
++        Flat f ->
++            Array.foldl (\c s -> Bitwise.xor (s * 31) c) (Array.foldl (\c s -> Bitwise.xor (s * 37) c) sum f.ends) f.cells
++
++        Joined _ ->
++            sum

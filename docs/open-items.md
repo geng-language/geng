@@ -9776,6 +9776,13 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *Gilbert 2026-10-27: all five leanings. E1, E4 and E3 are D998, D999
       and D1000 (§VA26): `scrolling` 739 a line, `bottom_region` 76–79
       ms. Refined fields are registered; the probe's own logic is §VA27.*
+      *Surveyed 2026-10-28 (§VA27, D1007), with `geng profile` and
+      `bench/compare`: five changes to the probe's own logic (an extent
+      in its row, no record at a line feed, the pages in a builder, a
+      page's rows read once, cells past a row's extent left unwritten)
+      take `scrolling` to 556 a line and 51–53 ms (1.2×), `bottom_region`
+      to 47–49 (1.3×), every output and page the same. §VA27.4 asks
+      Gilbert three things.*
 - [ ] **The probe's hot loop moves by up to 30% with code layout alone**
       (§VA21.1): U4's build ran `light_cells` 30% more cycles with fewer
       instructions, and a build with no barriers (strictly less work) ran
@@ -9905,6 +9912,9 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `--debug-info` and joined to the profile's lines, and the in-place
       pass's (D1006), as `inplace.tsv`. Left of T3: the partial
       applications D982 and D994 did not fold.*
+      *First used 2026-10-28 (§PF10, §VA27): the profile shows only the
+      in-place reasons that bear on a copy (D1008), and a `bench/compare`
+      variant can take its own check patch.*
 
 ### M7 — before the public release (D439)
 

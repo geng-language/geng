@@ -1,0 +1,82 @@
+# m4-visiterm.md §VA27: changes to the probe's own logic and the runtime, and their sums.
+# python3 -I bench/compare/compare.py bench/compare/va27/va27.toml
+
+[build]
+project = "~/prj/visiterm/probes/geng/core"
+main = "Hot"
+passes = "specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace"
+
+[run]
+inputs = "../../../.harness-work/compare/inputs/visiterm"
+strip = " in [0-9]+ ms"
+repeat = 3
+runs = 5
+ops = { "vte-scrolling" = 2666667, "vte-scrolling_bottom_region" = 2666662 }
+budget = { "vte-scrolling" = 480, "vte-scrolling_bottom_region" = 450 }
+
+[check]
+patch = "../visiterm-pages.patch"
+
+[[reference]]
+name = "Alacritty"
+input = "vte-scrolling"
+value = 431
+
+[waterfall]
+input = "vte-scrolling"
+title = "visiterm's probe: a line of vte-scrolling, §VA27"
+note = "Instructions a line of vte-scrolling, each change to the probe's own logic against the probe as it is."
+
+[[variant]]
+name = "probe"
+note = "the probe as it is (visiterm 51a1ec3)"
+
+[[variant]]
+name = "P1"
+note = "a row's extent in its last cell, not a builder beside the rows"
+probe_patch = "p1-extent.patch"
+
+[[variant]]
+name = "P2"
+note = "a line feed that does not page builds no record"
+probe_patch = "p2-room.patch"
+
+[[variant]]
+name = "P4"
+note = "the scrollback's pages in a builder, set in place"
+probe_patch = "p4-pages.patch"
+check_patch = "p4-pages-check.patch"
+
+[[variant]]
+name = "R1"
+note = "the runtime: tr_fill always inlined"
+script = "fill-inline.py"
+
+[[variant]]
+name = "P1+P2+P4"
+probe_patch = "p124.patch"
+check_patch = "p4-pages-check.patch"
+
+[[variant]]
+name = "+P5"
+note = "P1, P2, P4, and a page's rows each read once, for cells and extent"
+probe_patch = "p1245.patch"
+check_patch = "p4-pages-check.patch"
+
+[[variant]]
+name = "+P6"
+note = "P1, P2, P4, and phys a wrap of the sum, both under the inliner's limit"
+probe_patch = "p1246.patch"
+check_patch = "p4-pages-check.patch"
+
+[[variant]]
+name = "+P5+P6"
+note = "P1, P2, P4, P5 and P6"
+probe_patch = "p12456.patch"
+check_patch = "p4-pages-check.patch"
+
+[[variant]]
+name = "+P5+P7"
+note = "P1, P2, P4, P5, and a row made blank by its extent alone, its cells past it cleared by the write that reaches them"
+probe_patch = "p12457.patch"
+check_patch = "p4-pages-check.patch"

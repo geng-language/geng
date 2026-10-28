@@ -328,3 +328,30 @@ line, with the size limit as its reason.
 
 What the account does not say yet: the partial applications D982 and D994
 did not fold. They are the rest of T3, registered.
+
+## PF10 · The tools' first survey (§VA27, D1008)
+
+`m4-visiterm.md` §VA27 is the first survey made with T1 and T2 from the
+start: `geng profile` found where the probe's line goes, and `bench/compare`
+measured seven changes to the probe and the runtime over all thirteen
+inputs, each held to the probe's output and its pages. The profile pointed
+at three of the four changes that paid by itself: a record built at every
+line feed (the line's `alloc`), the scrollback's pages copied whole at every
+page (an out-of-line call of 23 a line on `pushPage`'s line), and the
+extents read and written beside each row. Using them showed two things to
+change.
+
+- **D1008 · The profile shows the in-place pass's reasons that bear on a
+  copy.** The pass says "hands F argument N shared" of every affine record
+  handed on shared, whether or not `F` updates it, and §PF9's example is
+  one that does not: `phys` only reads its screen, and nothing on that line
+  copies. The profile now shows such a reason only when `F` has an update
+  that copies, or hands an argument on shared to a function that does,
+  closed over the calls, and a reason on a join's argument only in a
+  function that copies. Of the probe's `vte-scrolling` no line has an
+  in-place note now, and its `cup` keeps the one copy it makes: `feed`'s
+  update on line 752, "the record is read after the update".
+- **A variant's own check patch.** `bench/compare`'s check build applies
+  the spec's patch after the variant's. A variant that changes what the
+  patch reads, the pages held in a `Builder` (§VA27's P4), takes its own
+  `check_patch`.

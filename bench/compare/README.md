@@ -51,6 +51,8 @@ name = "E2"
 probe_patch = "../core-survey/variants/e2-probe-get-at.patch"   # -p1, in the project
 core_patch = "../core-survey/variants/e2-core-get-at.patch"     # -p1, in a copy of core
 env = { GENG_UNCHECKED_REFINEMENTS = "1" }
+# check_patch = "..."        # the check build's patch for this variant, when
+#                            # the spec's does not apply to its change
 # script = "fused.py"        # python3 -I script BUILD_DIR, over the kept C
 # cflags = ["-O3"]           # after the build's own
 # geng_bin = "...", app = "..."   # another build of the compiler
@@ -78,3 +80,6 @@ in the repository: `ls`, `cup` and `gitlog` are visiterm's
 BENCHMARKS DIR`, vtebench's benchmarks captured from a pty
 (`~/prj/visiterm/docs/geng-plan.md`, "Inputs"). `visiterm-ops` beside it is
 `bench/core-survey/ops.py`'s, for callgrind.
+
+`va27/va27.toml` is `m4-visiterm.md` §VA27's: six changes to the probe's own
+logic and one to the runtime, alone and together, its patches beside it.

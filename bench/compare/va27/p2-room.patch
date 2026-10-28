@@ -1,0 +1,36 @@
+diff --git a/src/Hot.geng b/src/Hot.geng
+index 126b32c..2bba0e1 100644
+--- a/src/Hot.geng
++++ b/src/Hot.geng
+@@ -1367,19 +1367,20 @@ regionUp count top bottom t =
+         let
+             keep =
+                 top == 0 && t.back.limit > 0 && not (isAlt t)
+-
+-            room =
+-                if keep && t.screen.hist + lines >= t.screen.size then
++        in
++        if keep && t.screen.hist + lines >= t.screen.size then
++            let
++                room =
+                     pageOut t.screen t.back
++            in
++            regionUp (count - 1) top bottom
++                { t
++                    | screen = screenUp keep top bottom room.screen
++                    , back = room.back
++                }
+ 
+-                else
+-                    { screen = t.screen, back = t.back }
+-        in
+-        regionUp (count - 1) top bottom
+-            { t
+-                | screen = screenUp keep top bottom room.screen
+-                , back = room.back
+-            }
++        else
++            regionUp (count - 1) top bottom { t | screen = screenUp keep top bottom t.screen }
+ 
+ 
+ regionDown : Int -> Int -> Int -> (moved t : Term) -> Term
