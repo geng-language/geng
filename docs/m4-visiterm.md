@@ -3979,5 +3979,29 @@ as the probe's), the layout effect of §VA21.1.
    `geng.h` naming this measurement, with RG+W, so that a field added
    later has to answer for the 6–15%.*
 
+Gilbert asked whether RG+W gives up tracking a builder's thread. It does
+not: §N7.1's rule, that a write from a thread other than the owner's
+takes the copy path, holds as it is. The owner moves from a pointer to a
+thread's number in `state`, which uses one bit of its sixteen; the slow
+path compares that number with the running thread's where it now compares
+the pointer. A number past fifteen bits would be one value that names no
+thread and always copies, slower and still safe. Today the pointer is
+always `&geng_main_thread`, so the test cannot fail, and `m3-inplace.md`
+§IP7 already notes that it must become the thread's once there are
+threads; a number in `state` is that change made smaller.
+
+What RG+W does fix is the handle's room. It was full at 32 bytes before
+(`live`, `state`, `epoch`, `key`, `room`, `owner`, `link`), and RG+W swaps a
+pointer for a pointer, so a field added later costs the 6–15% either way;
+the owner is left 15 bits instead of 64.
+
+Whether the check is still needed for Geng code is a separate question,
+registered: since D963 and D976 the ownership checker refuses every use of
+a builder after it is given up, so two threads cannot hold one live builder
+through Geng code, and handing one to another thread gives it up. A host
+that calls in from its own threads (`jvm.md` §V5 point 6, `m3-embed.md`'s C and Go
+hosts) is outside the checker, and whether one can hand the same builder
+to two threads is not checked. Until it is, the check stays.
+
 §VA32.4's third and fourth questions, a region turned through a hole it
 keeps and `screenUp`'s and `regionUp`'s conflicts, are next as agreed.

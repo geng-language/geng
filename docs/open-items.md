@@ -10161,6 +10161,15 @@ so in its own record. The obligations:
       `geng.toml`. None exists as of 2026-09-13 (`schema/geng/core/v5.proto`).
 - [ ] **The transient's owning-thread check (§N7.1) holds on every
       multi-threaded runtime**, not only the M3 `os` one.
+- [ ] **Does D976 already give §N7.1's guarantee for Geng code?**
+      (`m4-visiterm.md` §VA34.3): the ownership checker refuses every use
+      of a builder after it is given up (D963), so two threads cannot hold
+      one live builder through Geng code. What is not checked is a host
+      calling in from its own threads (`jvm.md` §V5 point 6; `m3-embed.md`'s C and
+      Go hosts): whether one can hand the same builder to two threads. If
+      none can, the owner test guards only host entry points; until then
+      it stays on every write's slow path. RG+W keeps it, as a thread's
+      number in `state`.
 - [ ] **A portable API never assumes a UTF-8 representation** (D8).
 - [ ] **The host-dependency design (npm, hex, Maven), when it comes, is per
       extern language** (`jvm.md` §V4.5).
