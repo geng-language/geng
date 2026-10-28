@@ -9879,6 +9879,19 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       cell; the probe core on immutable rows takes `cup` in 264 ms against
       85. G4's item carries it on.*
 
+#### Profiling tools (D1001, `m4-profile.md`)
+
+- [ ] **The visiterm surveys' profiling as tools** (`m4-profile.md`,
+      D1001): T1 `bench/compare` (variants, held to the base, instructions
+      with their noise, time plain and aligned, the documents' tables), T2
+      `geng profile` (native, opt-in: kinds from a table in the runtime,
+      out-of-line calls charged through callgrind's call graph,
+      allocations by site and type), T3 the compiler's account of what it
+      did not inline, fold or write in place, T4 the checks joined with the
+      refinement checker, and pages over their reports (a survey's
+      waterfall, the annotated source, a flame graph, scaling plots).
+      Surveyed 2026-10-27; §PF6 asks Gilbert six things.
+
 ### M7 — before the public release (D439)
 
 **D439 · A milestone after every platform is built and before Geng is released
