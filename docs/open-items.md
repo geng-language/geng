@@ -9790,6 +9790,13 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       is 535 a line; a single pass costs a round trip through the row,
       37 a run, and pays only on long runs. What a byte of a run costs is
       the builder's checks, 16 of 42. §VA29.1 asks Gilbert two things.*
+      *Gilbert 2026-10-28: P8d is in the probe (visiterm 1fbe568), 535 a
+      line; §VA30 is the line by its work. Surveyed (§VA31, D1011): the
+      index checks are 68 instructions a line and no time (NOIDX, a
+      bound), the ownership test of a row put back 15 and no time (SAME);
+      the probe runs at 5.6 instructions a cycle, and `vte-scrolling`'s
+      time is a third memory, five L1 misses a line in the paging and the
+      incoming row. §VA31.1 asks Gilbert two things.*
 - [ ] **`tr_fill` inlined buys nothing on a fill of one cell** (§VA27, R1):
       the probe's 49 instructions to clear one cell are the same with the
       fill always inlined, as `tr_set` is. Since P7 the probe clears no row

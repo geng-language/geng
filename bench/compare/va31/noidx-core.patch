@@ -1,0 +1,56 @@
+--- a/src/Array/Builder.geng	2026-10-28 06:31:55.737342739 -0500
++++ b/src/Array/Builder.geng	2026-10-28 06:32:10.022034743 -0500
+@@ -195,15 +195,8 @@
+ -}
+ set : Int -> a -> (moved builder : Builder a) -> Builder a
+ set index value builder =
+-    let
+-        at =
+-            actualIndex index builder
+-    in
+-    if at < 0 then
+-        builder
+-
+-    else
+-        T.set builder at value
++    -- §VA31 NOIDX: no index check, a bound and unsound
++    T.set builder index value
+ 
+ 
+ {-| Replace the element at the given index with what the function makes of
+@@ -230,15 +223,8 @@
+ @inline
+ update : Int -> (a -> a) -> (moved builder : Builder a) -> Builder a
+ update index f builder =
+-    let
+-        at =
+-            actualIndex index builder
+-    in
+-    if at < 0 then
+-        builder
+-
+-    else
+-        T.set builder at (f (T.get builder at))
++    -- §VA31 NOIDX: no index check, a bound and unsound
++    T.set builder index (f (T.get builder index))
+ 
+ 
+ {-| Put a value at the given index and answer the element that was there,
+@@ -510,15 +496,8 @@
+ @inline
+ get : Int -> Builder a -> Maybe a
+ get index builder =
+-    let
+-        at =
+-            actualIndex index builder
+-    in
+-    if at < 0 then
+-        Nothing
+-
+-    else
+-        Just (T.get builder at)
++    -- §VA31 NOIDX: no index check, a bound and unsound
++    Just (T.get builder index)
+ 
+ 
+ {-| The number of elements in a [Builder](#Builder).

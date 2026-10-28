@@ -3671,3 +3671,89 @@ byte and the next. The builder's length is read again at each byte because
 the C compiler cannot know that the store does not change it. The scan and
 the second read are a further 15, the price of finding the run's end before
 writing it (§VA29). What is left, the store and the loop, is 10.
+
+## VA31 · The checks at each write, measured in time (D1011, 2026-10-28)
+
+Gilbert asked whether the affine types should have let the C skip the
+ownership tests and index checks (§VA30's "a third of the print is
+checks"). They answer different questions: the ownership checker proves no
+one else holds a builder, which is what lets a write be a store in place
+(D963, D976), and the runtime's test is of the buffer's state, which the type
+does not say (shared with an `Array` until the first write, its element's
+shape learned at that write, its room, whether the collector has seen it);
+the index checks are `Builder.set`'s and `get`'s meaning (an index out of
+range leaves the builder as it is, a negative one counts from the end),
+which only a proof that the index is in range can drop (`m4-refine.md`).
+Before designing either away, three variants measured what they cost
+(`bench/compare/va31/`, against visiterm 1fbe568):
+
+| variant | the change |
+|---|---|
+| K64 | a transient's `key` and `room` 64 bits wide, so that by C's aliasing rules a store of an `int32` cell cannot change them, and the C compiler could test once for the loop |
+| SAME | a `set` of the pointer a builder already holds at that index stores nothing and makes no ownership test (the buffer's shape checked first): `Builder.update` putting back the row it took out |
+| NOIDX | a bound, unsound: `Builder.set`, `get` and `update` with no index check |
+
+Every variant's output and pages are the probe's on all thirteen inputs:
+
+| variant | `vte-scrolling` a line | ms | cycles a line | `bottom_region` a line | ms | `ls` | `light_cells` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| the probe | 535 | 51–52 | 96 | 582 | 46–47 | 1,313 M | 349 M |
+| K64 | 539 | 53–55 | 105 | 584 | 48–52 | +0.3% | 0.0% |
+| SAME | 520 | 50–52 | 95 | 568 | 46–47 | −0.4% | −0.1% |
+| NOIDX | 467 | 50–54 | 96 | 524 | 45–47 | −12.7% | −16.4% |
+
+- **The index checks are 68 instructions a line and no time.** NOIDX
+  takes `vte-scrolling` under the 480 a line §VA21 set as its budget in
+  instructions, and its cycles are the same, 257 M against 256 M: the probe
+  runs at 5.6 instructions a cycle, and 4.9 without them. The CPU, a Ryzen 9
+  9950X (Zen 5, eight wide), makes the checks in issue slots that would
+  otherwise go unused, and their branches nearly always go the same way.
+- **The C compiler does not hoist the ownership test** even when nothing
+  in C's aliasing rules stops it (K64): the loop still tests at each byte.
+  Hoisting it would be the compiler's (`m4-own.md`), and on this machine it
+  would buy instructions, as NOIDX shows, rather than time.
+- **SAME is sound and saves 15 a line**, the test of putting a row back,
+  level in time.
+
+**What the time is.** `perf stat -M PipelineL1`, of the issue slots of a
+line:
+
+| | `vte-scrolling` | `bottom_region` |
+|---|---:|---:|
+| cycles a line | 98 | 91 |
+| retiring | 61.6% | 73.3% |
+| waiting on memory | 35.4% | 25.3% |
+| front end, mispredicted branches | 3.5% | 0.4% |
+| L1 misses a line | 5.0 | 0.07 |
+
+- **`vte-scrolling` misses the L1 five times a line**, and the samples of
+  those misses are in the paging (`physRows` 34%, the `memmove` of a page's
+  cells 11%), the incoming row's clearing (`clearRowAt` 17%, the store of
+  its extent the most) and the collector (6%). Those are the scrollback's
+  rows in the ring (§VA16): a row is written, and read again 512 lines
+  later to be paged and cleared, by which time it has left the L1 (48 KB;
+  the ring is 563 rows of about 700 bytes each, with their headers).
+- **`bottom_region` misses almost never and still takes 91 cycles a line**,
+  at 6.4 instructions a cycle. What bounds it, the instructions themselves
+  or a chain of loads each waiting on the one before (the term, its
+  screen, the rows, a row, its buffer, each a pointer read from memory, and
+  the term's fields stored at one line and read back at the next), is not
+  measured yet.
+- **callgrind's 615 a line of `bottom_region` against the counter's 582**
+  (§VA30) is the `memmove`: on the machine glibc picks its AVX-512 copy, and
+  under valgrind, whose simulated CPU has no AVX-512, its AVX2 one.
+
+### VA31.1 · For Gilbert
+
+1. **The budget is in time, and on this machine the checks are not where
+   the time goes.** *Leaning: turn this survey to the cycles. For
+   `vte-scrolling`, measure the misses against the ring's size and the page's
+   (`pageRows` 256 now; §VA23 measured a ring of 40 pages in instructions,
+   not in misses). For `bottom_region`, find whether its 91 cycles are a
+   chain of dependent loads, by a probe written to shorten it (a line's state
+   kept in fewer objects) and timed.*
+2. **SAME into the runtime?** Sound, 15 instructions a line, no time on
+   this machine. *Leaning: not now; into the register with this
+   measurement, with the hoisted ownership test and NOIDX's bound beside
+   it, to revisit on a narrower machine (an ARM core, or JavaScript's
+   engines), where instructions are closer to time.*
