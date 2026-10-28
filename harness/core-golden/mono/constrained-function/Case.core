@@ -45,21 +45,25 @@ results =
           $n0 =
             prim char_to_i32
               char#120
-          $n1 =
-            prim char_to_i32
-              char#120
-          $n2 =
-            prim i32_eq
-              $n0
-              $n1
         in
-          case
-            $n2
-          of
-            Basics.True#0 ->
-              "True"
-            Basics.False#1 ->
-              "False"
+          let
+            $n1 =
+              prim char_to_i32
+                char#120
+          in
+            let
+              $m0 =
+                prim i32_eq
+                  $n0
+                  $n1
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  "True"
+                Basics.False#1 ->
+                  "False"
 
     record
       .name =
@@ -80,38 +84,44 @@ results =
             array
               "a"
               "b"
-          $n4 =
-            prim arr_length
-              $n3
-          $n5 =
-            prim i32_lt
-              0i32
-              $n4
-          $n7 =
-            case
-              $n5
-            of
-              Basics.True#0 ->
-                let
-                  $n6 =
-                    prim arr_get
-                      $n3
-                      0i32
-                in
-                  prim str_eq
-                    $n6
-                    "a"
-              Basics.False#1 ->
-                Basics.False#1
-
         in
-          case
-            $n7
-          of
-            Basics.True#0 ->
-              "True"
-            Basics.False#1 ->
-              "False"
+          let
+            $n4 =
+              prim arr_length
+                $n3
+          in
+            let
+              $m2 =
+                let
+                  $m1 =
+                    prim i32_lt
+                      0i32
+                      $n4
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n5 =
+                          prim arr_get
+                            $n3
+                            0i32
+                      in
+                        prim str_eq
+                          $n5
+                          "a"
+                    Basics.False#1 ->
+                      Basics.False#1
+
+            in
+              case
+                $m2
+              of
+                Basics.True#0 ->
+                  "True"
+                Basics.False#1 ->
+                  "False"
 
 
 show : (Basics.Bool -> String.String)

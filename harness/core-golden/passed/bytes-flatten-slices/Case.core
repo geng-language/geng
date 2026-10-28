@@ -23,7 +23,7 @@ ints : (Bytes.Bytes -> String.String)
 ints =
   \bytes ->
     let
-      $n10 =
+      $m1 =
         app
           Bytes.Decode.decode
           let
@@ -81,65 +81,52 @@ ints =
                               Bytes.Decode.unsignedInt8
 
           bytes
-      $n17 =
-        case
-          $n10
-        of
-          (Maybe.Just#0 _) ->
-            case
-              $n10
-            of
-              (Maybe.Just#0 $n11) ->
-                Maybe.Just#0
-                  let
-                    $n15 =
-                      app
-                        String.join
-                        ", "
-                        let
-                          $n12 =
-                            String.fromInt
-                        in
-                          let
-                            $n13 =
-                              prim arr_length
-                                $n11
-                          in
-                            let
-                              $n14 =
-                                app
-                                  Array.mapHelp
-                                  $n12
-                                  $n11
-                                  0i32
-                                  $n13
-                                  prim tr_new
-                                    $n13
-                            in
-                              prim tr_to_array
-                                $n14
-                    $n16 =
-                      prim str_append
-                        $n15
-                        "]"
-                  in
-                    prim str_append
-                      "["
-                      $n16
-
-          Maybe.Nothing#1 ->
-            Maybe.Nothing#1
-
     in
       case
-        $n17
+        $m1
       of
         (Maybe.Just#0 _) ->
           case
-            $n17
+            $m1
           of
-            (Maybe.Just#0 $n18) ->
-              $n18
+            (Maybe.Just#0 $n11) ->
+              let
+                $n15 =
+                  app
+                    String.join
+                    ", "
+                    let
+                      $n12 =
+                        String.fromInt
+                    in
+                      let
+                        $n13 =
+                          prim arr_length
+                            $n11
+                      in
+                        let
+                          $n14 =
+                            app
+                              Array.mapHelp
+                              $n12
+                              $n11
+                              0i32
+                              $n13
+                              prim tr_new
+                                $n13
+                        in
+                          prim tr_to_array
+                            $n14
+                $n16 =
+                  prim str_append
+                    $n15
+                    "]"
+                $n19 =
+                  prim str_append
+                    "["
+                    $n16
+              in
+                $n19
 
         Maybe.Nothing#1 ->
           "?"

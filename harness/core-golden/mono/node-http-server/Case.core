@@ -173,159 +173,143 @@ describe : ({ body : Bytes.Bytes, headers : Dict.Dict String.String String.Strin
 describe =
   \request ->
     let
-      $n0 =
-        access .method
-          request
-      $n20 =
-        case
-          $n0
-        of
-          HttpServer.GET#0 ->
-            "GET"
-          HttpServer.HEAD#1 ->
-            "HEAD"
-          HttpServer.POST#2 ->
-            "POST"
-          HttpServer.PUT#3 ->
-            "PUT"
-          HttpServer.DELETE#4 ->
-            "DELETE"
-          HttpServer.CONNECT#5 ->
-            "CONNECT"
-          HttpServer.TRACE#6 ->
-            "TRACE"
-          HttpServer.PATCH#7 ->
-            "PATCH"
-          (HttpServer.UNKNOWN#8 _) ->
-            case
-              $n0
-            of
-              (HttpServer.UNKNOWN#8 $n1) ->
-                $n1
+      $n22 =
+        let
+          $m0 =
+            access .method
+              request
+        in
+          case
+            $m0
+          of
+            HttpServer.GET#0 ->
+              "GET"
+            HttpServer.HEAD#1 ->
+              "HEAD"
+            HttpServer.POST#2 ->
+              "POST"
+            HttpServer.PUT#3 ->
+              "PUT"
+            HttpServer.DELETE#4 ->
+              "DELETE"
+            HttpServer.CONNECT#5 ->
+              "CONNECT"
+            HttpServer.TRACE#6 ->
+              "TRACE"
+            HttpServer.PATCH#7 ->
+              "PATCH"
+            (HttpServer.UNKNOWN#8 _) ->
+              case
+                $m0
+              of
+                (HttpServer.UNKNOWN#8 $n1) ->
+                  $n1
 
 
     in
       let
-        $n17 =
+        $n19 =
           access .path
             access .url
               request
-        $n2 =
-          access .query
-            access .url
-              request
-        $n4 =
-          case
-            $n2
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n2
-              of
-                (Maybe.Just#0 $n3) ->
-                  Maybe.Just#0
-                    prim str_append
-                      "?"
-                      $n3
-
-            Maybe.Nothing#1 ->
-              Maybe.Nothing#1
-
-        $n15 =
-          case
-            $n4
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n4
-              of
-                (Maybe.Just#0 $n5) ->
-                  $n5
-
-            Maybe.Nothing#1 ->
-              ""
-
-        $n6 =
-          access .body
-            request
-        $n7 =
+        $n17 =
           let
-            $m0 =
-              prim str_utf8_valid
-                $n6
+            $m1 =
+              access .query
+                access .url
+                  request
           in
             case
-              $m0
+              $m1
+            of
+              (Maybe.Just#0 _) ->
+                case
+                  $m1
+                of
+                  (Maybe.Just#0 $n3) ->
+                    let
+                      $n6 =
+                        prim str_append
+                          "?"
+                          $n3
+                    in
+                      $n6
+
+              Maybe.Nothing#1 ->
+                ""
+
+        $n7 =
+          access .body
+            request
+        $n14 =
+          let
+            $m2 =
+              prim str_utf8_valid
+                $n7
+          in
+            case
+              $m2
             of
               Basics.True#0 ->
-                Maybe.Just#0
-                  prim str_from_utf8
-                    $n6
-              Basics.False#1 ->
-                Maybe.Nothing#1
-
-        $n12 =
-          case
-            $n7
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n7
-              of
-                (Maybe.Just#0 $n8) ->
-                  $n8
-
-            Maybe.Nothing#1 ->
-              "<not UTF-8>"
-
-        $n9 =
-          app
-            Dict.get$sa649b667$kP
-            "x-geng"
-            access .headers
-              request
-        $n11 =
-          case
-            $n9
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n9
-              of
-                (Maybe.Just#0 $n10) ->
+                let
+                  $n10 =
+                    prim str_from_utf8
+                      $n7
+                in
                   $n10
-
-            Maybe.Nothing#1 ->
-              "<none>"
+              Basics.False#1 ->
+                "<not UTF-8>"
 
         $n13 =
+          let
+            $m3 =
+              app
+                Dict.get$sa649b667$kP
+                "x-geng"
+                access .headers
+                  request
+          in
+            case
+              $m3
+            of
+              (Maybe.Just#0 _) ->
+                case
+                  $m3
+                of
+                  (Maybe.Just#0 $n12) ->
+                    $n12
+
+              Maybe.Nothing#1 ->
+                "<none>"
+
+        $n15 =
           prim str_append
             " x-geng="
-            $n11
-        $n14 =
-          prim str_append
-            $n12
             $n13
         $n16 =
           prim str_append
-            " body="
             $n14
+            $n15
         $n18 =
           prim str_append
-            $n15
+            " body="
             $n16
-        $n19 =
+        $n20 =
           prim str_append
             $n17
             $n18
         $n21 =
           prim str_append
-            " "
             $n19
+            $n20
+        $n23 =
+          prim str_append
+            " "
+            $n21
       in
         prim str_append
-          $n20
-          $n21
+          $n22
+          $n23
 
 exchange : (Basics.Int, Source.Source Case.Msg, String.String, String.String, String.String, (Internal.Response.Response -> Internal.Response.Response) -> Task.Internal.Task x String.String)
 exchange =

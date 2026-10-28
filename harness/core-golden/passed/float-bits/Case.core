@@ -573,18 +573,20 @@ results =
             prim u64_and
               $n76
               2047u64
-          $n78 =
-            prim u64_eq
-              $n77
-              2047u64
         in
-          case
-            $n78
-          of
-            Basics.True#0 ->
-              "True"
-            Basics.False#1 ->
-              "False"
+          let
+            $m0 =
+              prim u64_eq
+                $n77
+                2047u64
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                "True"
+              Basics.False#1 ->
+                "False"
 
     record
       .name =
@@ -600,40 +602,33 @@ results =
             prim u64_and
               $n80
               4503599627370495u64
-          $n82 =
-            prim u64_eq
-              $n81
-              0u64
-          $n83 =
+        in
+          let
+            $m1 =
+              prim u64_eq
+                $n81
+                0u64
+          in
             case
-              $n82
+              $m1
             of
               Basics.True#0 ->
-                Basics.False#1
+                "False"
               Basics.False#1 ->
-                Basics.True#0
-
-        in
-          case
-            $n83
-          of
-            Basics.True#0 ->
-              "True"
-            Basics.False#1 ->
-              "False"
+                "True"
 
     record
       .name =
         "round trip 0.1"
       .value =
         let
-          $n84 =
+          $m2 =
             app
               Case.roundTrips
               0.1f64
         in
           case
-            $n84
+            $m2
           of
             Basics.True#0 ->
               "True"
@@ -645,14 +640,14 @@ results =
         "round trip -2.25"
       .value =
         let
-          $n85 =
+          $m3 =
             app
               Case.roundTrips
               prim f64_neg
                 2.25f64
         in
           case
-            $n85
+            $m3
           of
             Basics.True#0 ->
               "True"
@@ -664,13 +659,13 @@ results =
         "round trip 1.0e21"
       .value =
         let
-          $n86 =
+          $m4 =
             app
               Case.roundTrips
               1.0e21f64
         in
           case
-            $n86
+            $m4
           of
             Basics.True#0 ->
               "True"
@@ -682,13 +677,13 @@ results =
         "round trip subnormal"
       .value =
         let
-          $n87 =
+          $m5 =
             app
               Case.roundTrips
               5.0e-324f64
         in
           case
-            $n87
+            $m5
           of
             Basics.True#0 ->
               "True"
@@ -700,13 +695,13 @@ results =
         "round trip infinity"
       .value =
         let
-          $n88 =
+          $m6 =
             app
               Case.roundTrips
               Case.inf
         in
           case
-            $n88
+            $m6
           of
             Basics.True#0 ->
               "True"
@@ -718,25 +713,27 @@ results =
         "round trip nan"
       .value =
         let
-          $n89 =
+          $n88 =
             Case.nan
-          $n90 =
+          $n89 =
             prim f64_bits
-              $n89
-          $n91 =
+              $n88
+          $n90 =
             prim f64_from_bits
-              $n90
-          $n92 =
-            prim f64_isnan
-              $n91
+              $n89
         in
-          case
-            $n92
-          of
-            Basics.True#0 ->
-              "True"
-            Basics.False#1 ->
-              "False"
+          let
+            $m7 =
+              prim f64_isnan
+                $n90
+          in
+            case
+              $m7
+            of
+              Basics.True#0 ->
+                "True"
+              Basics.False#1 ->
+                "False"
 
     record
       .name =
@@ -745,53 +742,53 @@ results =
         app
           Inspect.$i$Inspect$Float$inspect
           let
-            $n93 =
+            $n92 =
               prim f64_bits
                 0.0f64
           in
             prim f64_from_bits
-              $n93
+              $n92
     record
       .name =
         "round trip -0.0 keeps its sign"
       .value =
         let
-          $n94 =
+          $n93 =
             prim f64_neg
               0.0f64
-          $n95 =
+          $n94 =
             prim f64_bits
+              $n93
+          $n95 =
+            prim f64_from_bits
               $n94
           $n96 =
-            prim f64_from_bits
-              $n95
-          $n97 =
             prim f64_bits
-              $n96
+              $n95
         in
           let
-            $n98 =
+            $n97 =
               app
                 String.fromUInt64
-                $n97
+                $n96
           in
             let
-              $n99 =
+              $n98 =
                 prim str_append
                   "UInt64"
                   ")"
-              $n100 =
+              $n99 =
                 prim str_append
                   " : "
-                  $n99
-              $n101 =
-                prim str_append
                   $n98
-                  $n100
+              $n100 =
+                prim str_append
+                  $n97
+                  $n99
             in
               prim str_append
                 "("
-                $n101
+                $n100
     record
       .name =
         "one is what fromBits says"
@@ -813,146 +810,146 @@ results =
         "f32 1.0"
       .value =
         let
-          $n102 =
+          $n101 =
             prim f64_to_f32
               1.0f64
-          $n103 =
+          $n102 =
             prim f32_bits
-              $n102
+              $n101
         in
           let
-            $n104 =
+            $n103 =
               app
                 String.fromUInt32
-                $n103
+                $n102
           in
             let
-              $n105 =
+              $n104 =
                 prim str_append
                   "UInt32"
                   ")"
-              $n106 =
+              $n105 =
                 prim str_append
                   " : "
-                  $n105
-              $n107 =
-                prim str_append
                   $n104
-                  $n106
+              $n106 =
+                prim str_append
+                  $n103
+                  $n105
             in
               prim str_append
                 "("
-                $n107
+                $n106
     record
       .name =
         "f32 -0.0"
       .value =
         let
-          $n108 =
+          $n107 =
             prim f64_neg
               0.0f64
-          $n109 =
+          $n108 =
             prim f64_to_f32
-              $n108
-          $n110 =
+              $n107
+          $n109 =
             prim f32_bits
-              $n109
+              $n108
         in
           let
-            $n111 =
+            $n110 =
               app
                 String.fromUInt32
-                $n110
+                $n109
           in
             let
-              $n112 =
+              $n111 =
                 prim str_append
                   "UInt32"
                   ")"
-              $n113 =
+              $n112 =
                 prim str_append
                   " : "
-                  $n112
-              $n114 =
-                prim str_append
                   $n111
-                  $n113
+              $n113 =
+                prim str_append
+                  $n110
+                  $n112
             in
               prim str_append
                 "("
-                $n114
+                $n113
     record
       .name =
         "f32 smallest subnormal"
       .value =
         let
-          $n115 =
+          $n114 =
             prim f64_to_f32
               1.0e-45f64
-          $n116 =
+          $n115 =
             prim f32_bits
-              $n115
+              $n114
         in
           let
-            $n117 =
+            $n116 =
               app
                 String.fromUInt32
-                $n116
+                $n115
           in
             let
-              $n118 =
+              $n117 =
                 prim str_append
                   "UInt32"
                   ")"
-              $n119 =
+              $n118 =
                 prim str_append
                   " : "
-                  $n118
-              $n120 =
-                prim str_append
                   $n117
-                  $n119
+              $n119 =
+                prim str_append
+                  $n116
+                  $n118
             in
               prim str_append
                 "("
-                $n120
+                $n119
     record
       .name =
         "f32 infinity"
       .value =
         let
-          $n121 =
+          $n120 =
             Case.inf
-          $n122 =
+          $n121 =
             prim f64_to_f32
-              $n121
-          $n123 =
+              $n120
+          $n122 =
             prim f32_bits
-              $n122
+              $n121
         in
           let
-            $n124 =
+            $n123 =
               app
                 String.fromUInt32
-                $n123
+                $n122
           in
             let
-              $n125 =
+              $n124 =
                 prim str_append
                   "UInt32"
                   ")"
-              $n126 =
+              $n125 =
                 prim str_append
                   " : "
-                  $n125
-              $n127 =
-                prim str_append
                   $n124
-                  $n126
+              $n126 =
+                prim str_append
+                  $n123
+                  $n125
             in
               prim str_append
                 "("
-                $n127
+                $n126
     record
       .name =
         "f32 round trip"
@@ -960,45 +957,45 @@ results =
         app
           Inspect.$i$Inspect$Float$inspect
           let
-            $n128 =
+            $n127 =
               prim f32_from_bits
                 1065353216u32
           in
             prim f32_to_f64
-              $n128
+              $n127
     record
       .name =
         "f32 of a tenth"
       .value =
         let
-          $n129 =
+          $n128 =
             prim f64_to_f32
               0.1f64
-          $n130 =
+          $n129 =
             prim f32_bits
-              $n129
+              $n128
         in
           let
-            $n131 =
+            $n130 =
               app
                 String.fromUInt32
-                $n130
+                $n129
           in
             let
-              $n132 =
+              $n131 =
                 prim str_append
                   "UInt32"
                   ")"
-              $n133 =
+              $n132 =
                 prim str_append
                   " : "
-                  $n132
-              $n134 =
-                prim str_append
                   $n131
-                  $n133
+              $n133 =
+                prim str_append
+                  $n130
+                  $n132
             in
               prim str_append
                 "("
-                $n134
+                $n133
 

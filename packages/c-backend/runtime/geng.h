@@ -370,6 +370,9 @@ typedef struct geng_transient {
     int32_t live;
     uint16_t state;
     uint16_t epoch;
+    /* the ownership test last passed, and the buffer's length then (D1000) */
+    uint32_t key;
+    int32_t room;
     void *owner;
     void *link;
 } geng_transient;

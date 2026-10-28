@@ -244,58 +244,70 @@ results =
               Case.float32
               prim f64_to_f32
                 0.1f64
-          $n15 =
-            prim f64_to_f32
-              0.1f64
-          $n16 =
-            prim f32_eq
-              $n14
-              $n15
-          $n17 =
-            prim f32_isnan
-              $n14
-          $n18 =
-            prim f32_isnan
-              $n15
-          $n19 =
-            case
-              $n17
-            of
-              Basics.True#0 ->
-                $n18
-              Basics.False#1 ->
-                Basics.False#1
-
-          $n20 =
-            case
-              $n16
-            of
-              Basics.True#0 ->
-                Basics.True#0
-              Basics.False#1 ->
-                $n19
-
         in
-          case
-            $n20
-          of
-            Basics.True#0 ->
-              "True"
-            Basics.False#1 ->
-              "False"
+          let
+            $n15 =
+              prim f64_to_f32
+                0.1f64
+          in
+            let
+              $n16 =
+                prim f32_eq
+                  $n14
+                  $n15
+            in
+              let
+                $m2 =
+                  case
+                    $n16
+                  of
+                    Basics.True#0 ->
+                      Basics.True#0
+                    Basics.False#1 ->
+                      let
+                        $n17 =
+                          prim f32_isnan
+                            $n14
+                      in
+                        let
+                          $n18 =
+                            prim f32_isnan
+                              $n15
+                        in
+                          let
+                            $n19 =
+                              case
+                                $n17
+                              of
+                                Basics.True#0 ->
+                                  $n18
+                                Basics.False#1 ->
+                                  Basics.False#1
+
+                          in
+                            $n19
+
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    "True"
+                  Basics.False#1 ->
+                    "False"
 
     record
       .name =
         "Bool"
       .value =
         let
-          $n21 =
+          $m3 =
             app
               Case.bool
               Basics.False#1
         in
           case
-            $n21
+            $m3
           of
             Basics.True#0 ->
               "True"
@@ -340,7 +352,7 @@ results =
         "Bytes"
       .value =
         let
-          $n25 =
+          $m4 =
             app
               Bytes.$i$Eq$Bytes$eq
               app
@@ -353,7 +365,7 @@ results =
                 "hi"
         in
           case
-            $n25
+            $m4
           of
             Basics.True#0 ->
               "True"
@@ -409,45 +421,53 @@ results =
                   Bytes.fromString
                   "x"
                 Bytes.empty
-          $n27 =
-            array
-              app
-                Bytes.fromString
-                "x"
-              Bytes.empty
-          $n28 =
-            prim arr_length
-              $n26
-          $n29 =
-            prim arr_length
-              $n27
-          $n30 =
-            let
-              $m2 =
-                prim i32_eq
-                  $n28
-                  $n29
-            in
-              case
-                $m2
-              of
-                Basics.True#0 ->
-                  app
-                    Array.eqFrom$s950d172c
-                    0i32
-                    $n26
-                    $n27
-                Basics.False#1 ->
-                  Basics.False#1
-
         in
-          case
-            $n30
-          of
-            Basics.True#0 ->
-              "True"
-            Basics.False#1 ->
-              "False"
+          let
+            $n27 =
+              array
+                app
+                  Bytes.fromString
+                  "x"
+                Bytes.empty
+          in
+            let
+              $n28 =
+                prim arr_length
+                  $n26
+            in
+              let
+                $n29 =
+                  prim arr_length
+                    $n27
+              in
+                let
+                  $m6 =
+                    let
+                      $m5 =
+                        prim i32_eq
+                          $n28
+                          $n29
+                    in
+                      case
+                        $m5
+                      of
+                        Basics.True#0 ->
+                          app
+                            Array.eqFrom$s950d172c
+                            0i32
+                            $n26
+                            $n27
+                        Basics.False#1 ->
+                          Basics.False#1
+
+                in
+                  case
+                    $m6
+                  of
+                    Basics.True#0 ->
+                      "True"
+                    Basics.False#1 ->
+                      "False"
 
     record
       .name =
@@ -476,13 +496,13 @@ results =
                         $n33
                   in
                     let
-                      $m3 =
+                      $m7 =
                         prim i32_lt
                           $n34
                           0i32
                     in
                       case
-                        $m3
+                        $m7
                       of
                         Basics.True#0 ->
                           let

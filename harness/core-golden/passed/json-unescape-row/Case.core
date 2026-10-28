@@ -191,6 +191,1635 @@ long =
     "abc"
     ""
 
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    let
+      $n4 =
+        let
+          $m0 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""\"\\\/\b\f\n\r\t""
+        in
+          case
+            $m0
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m0
+              of
+                (Result.Ok#0 $n0) ->
+                  let
+                    $n1 =
+                      app
+                        Case.codes
+                        $n0
+                  in
+                    prim str_append
+                      "Ok "
+                      $n1
+
+            (Result.Err#1 _) ->
+              case
+                $m0
+              of
+                (Result.Err#1 $n2) ->
+                  let
+                    $n3 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n2
+                  in
+                    prim str_append
+                      "Err "
+                      $n3
+
+
+    in
+      record
+        .name =
+          "every one-character escape"
+        .value =
+          $n4
+    let
+      $n9 =
+        let
+          $m1 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""ab\ncd""
+        in
+          case
+            $m1
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m1
+              of
+                (Result.Ok#0 $n5) ->
+                  let
+                    $n6 =
+                      app
+                        Case.codes
+                        $n5
+                  in
+                    prim str_append
+                      "Ok "
+                      $n6
+
+            (Result.Err#1 _) ->
+              case
+                $m1
+              of
+                (Result.Err#1 $n7) ->
+                  let
+                    $n8 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n7
+                  in
+                    prim str_append
+                      "Err "
+                      $n8
+
+
+    in
+      record
+        .name =
+          "text, escape, text"
+        .value =
+          $n9
+    let
+      $n21 =
+        let
+          $m2 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              let
+                $n12 =
+                  Case.long
+                $n10 =
+                  Case.long
+                $n11 =
+                  prim str_append
+                    $n10
+                    """
+                $n13 =
+                  prim str_append
+                    "\t"
+                    $n11
+                $n14 =
+                  prim str_append
+                    $n12
+                    $n13
+              in
+                prim str_append
+                  """
+                  $n14
+        in
+          case
+            $m2
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m2
+              of
+                (Result.Ok#0 $n17) ->
+                  let
+                    $n18 =
+                      app
+                        Case.around
+                        $n17
+                  in
+                    prim str_append
+                      "Ok "
+                      $n18
+
+            (Result.Err#1 _) ->
+              case
+                $m2
+              of
+                (Result.Err#1 $n19) ->
+                  let
+                    $n20 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n19
+                  in
+                    prim str_append
+                      "Err "
+                      $n20
+
+
+    in
+      record
+        .name =
+          "a run longer than sixteen bytes each side: its length, around the escape and its end"
+        .value =
+          $n21
+    let
+      $n26 =
+        let
+          $m3 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""é\n€\n😀\né€😀""
+        in
+          case
+            $m3
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m3
+              of
+                (Result.Ok#0 $n22) ->
+                  let
+                    $n23 =
+                      app
+                        Case.codes
+                        $n22
+                  in
+                    prim str_append
+                      "Ok "
+                      $n23
+
+            (Result.Err#1 _) ->
+              case
+                $m3
+              of
+                (Result.Err#1 $n24) ->
+                  let
+                    $n25 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n24
+                  in
+                    prim str_append
+                      "Err "
+                      $n25
+
+
+    in
+      record
+        .name =
+          "two, three and four byte text by escapes"
+        .value =
+          $n26
+    let
+      $n31 =
+        let
+          $m4 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""\u0041\u00e9\u20AC\uFFFF""
+        in
+          case
+            $m4
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m4
+              of
+                (Result.Ok#0 $n27) ->
+                  let
+                    $n28 =
+                      app
+                        Case.codes
+                        $n27
+                  in
+                    prim str_append
+                      "Ok "
+                      $n28
+
+            (Result.Err#1 _) ->
+              case
+                $m4
+              of
+                (Result.Err#1 $n29) ->
+                  let
+                    $n30 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n29
+                  in
+                    prim str_append
+                      "Err "
+                      $n30
+
+
+    in
+      record
+        .name =
+          "\u escapes of one, two and three bytes"
+        .value =
+          $n31
+    let
+      $n36 =
+        let
+          $m5 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""a\u0000b""
+        in
+          case
+            $m5
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m5
+              of
+                (Result.Ok#0 $n32) ->
+                  let
+                    $n33 =
+                      app
+                        Case.codes
+                        $n32
+                  in
+                    prim str_append
+                      "Ok "
+                      $n33
+
+            (Result.Err#1 _) ->
+              case
+                $m5
+              of
+                (Result.Err#1 $n34) ->
+                  let
+                    $n35 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n34
+                  in
+                    prim str_append
+                      "Err "
+                      $n35
+
+
+    in
+      record
+        .name =
+          "\u0000"
+        .value =
+          $n36
+    let
+      $n41 =
+        let
+          $m6 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""x\uD83D\uDE00y""
+        in
+          case
+            $m6
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m6
+              of
+                (Result.Ok#0 $n37) ->
+                  let
+                    $n38 =
+                      app
+                        Case.codes
+                        $n37
+                  in
+                    prim str_append
+                      "Ok "
+                      $n38
+
+            (Result.Err#1 _) ->
+              case
+                $m6
+              of
+                (Result.Err#1 $n39) ->
+                  let
+                    $n40 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n39
+                  in
+                    prim str_append
+                      "Err "
+                      $n40
+
+
+    in
+      record
+        .name =
+          "a surrogate pair"
+        .value =
+          $n41
+    let
+      $n46 =
+        let
+          $m7 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""x\uD83Dy""
+        in
+          case
+            $m7
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m7
+              of
+                (Result.Ok#0 $n42) ->
+                  let
+                    $n43 =
+                      app
+                        Case.codes
+                        $n42
+                  in
+                    prim str_append
+                      "Ok "
+                      $n43
+
+            (Result.Err#1 _) ->
+              case
+                $m7
+              of
+                (Result.Err#1 $n44) ->
+                  let
+                    $n45 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n44
+                  in
+                    prim str_append
+                      "Err "
+                      $n45
+
+
+    in
+      record
+        .name =
+          "a lone high surrogate"
+        .value =
+          $n46
+    let
+      $n51 =
+        let
+          $m8 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""x\uDE00y""
+        in
+          case
+            $m8
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m8
+              of
+                (Result.Ok#0 $n47) ->
+                  let
+                    $n48 =
+                      app
+                        Case.codes
+                        $n47
+                  in
+                    prim str_append
+                      "Ok "
+                      $n48
+
+            (Result.Err#1 _) ->
+              case
+                $m8
+              of
+                (Result.Err#1 $n49) ->
+                  let
+                    $n50 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n49
+                  in
+                    prim str_append
+                      "Err "
+                      $n50
+
+
+    in
+      record
+        .name =
+          "a lone low surrogate"
+        .value =
+          $n51
+    let
+      $n56 =
+        let
+          $m9 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""\uD800\n""
+        in
+          case
+            $m9
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m9
+              of
+                (Result.Ok#0 $n52) ->
+                  let
+                    $n53 =
+                      app
+                        Case.codes
+                        $n52
+                  in
+                    prim str_append
+                      "Ok "
+                      $n53
+
+            (Result.Err#1 _) ->
+              case
+                $m9
+              of
+                (Result.Err#1 $n54) ->
+                  let
+                    $n55 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n54
+                  in
+                    prim str_append
+                      "Err "
+                      $n55
+
+
+    in
+      record
+        .name =
+          "a high surrogate then \n"
+        .value =
+          $n56
+    let
+      $n61 =
+        let
+          $m10 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""\uD800\uD800""
+        in
+          case
+            $m10
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m10
+              of
+                (Result.Ok#0 $n57) ->
+                  let
+                    $n58 =
+                      app
+                        Case.codes
+                        $n57
+                  in
+                    prim str_append
+                      "Ok "
+                      $n58
+
+            (Result.Err#1 _) ->
+              case
+                $m10
+              of
+                (Result.Err#1 $n59) ->
+                  let
+                    $n60 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n59
+                  in
+                    prim str_append
+                      "Err "
+                      $n60
+
+
+    in
+      record
+        .name =
+          "a high surrogate then a high one"
+        .value =
+          $n61
+    let
+      $n66 =
+        let
+          $m11 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""\uD800""
+        in
+          case
+            $m11
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m11
+              of
+                (Result.Ok#0 $n62) ->
+                  let
+                    $n63 =
+                      app
+                        Case.codes
+                        $n62
+                  in
+                    prim str_append
+                      "Ok "
+                      $n63
+
+            (Result.Err#1 _) ->
+              case
+                $m11
+              of
+                (Result.Err#1 $n64) ->
+                  let
+                    $n65 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n64
+                  in
+                    prim str_append
+                      "Err "
+                      $n65
+
+
+    in
+      record
+        .name =
+          "a high surrogate at the end"
+        .value =
+          $n66
+    let
+      $n71 =
+        let
+          $m12 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""\u00Ea\u00eA""
+        in
+          case
+            $m12
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m12
+              of
+                (Result.Ok#0 $n67) ->
+                  let
+                    $n68 =
+                      app
+                        Case.codes
+                        $n67
+                  in
+                    prim str_append
+                      "Ok "
+                      $n68
+
+            (Result.Err#1 _) ->
+              case
+                $m12
+              of
+                (Result.Err#1 $n69) ->
+                  let
+                    $n70 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n69
+                  in
+                    prim str_append
+                      "Err "
+                      $n70
+
+
+    in
+      record
+        .name =
+          "upper and lower case hex"
+        .value =
+          $n71
+    let
+      $n76 =
+        let
+          $m13 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""\nabc""
+        in
+          case
+            $m13
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m13
+              of
+                (Result.Ok#0 $n72) ->
+                  let
+                    $n73 =
+                      app
+                        Case.codes
+                        $n72
+                  in
+                    prim str_append
+                      "Ok "
+                      $n73
+
+            (Result.Err#1 _) ->
+              case
+                $m13
+              of
+                (Result.Err#1 $n74) ->
+                  let
+                    $n75 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n74
+                  in
+                    prim str_append
+                      "Err "
+                      $n75
+
+
+    in
+      record
+        .name =
+          "an escape first"
+        .value =
+          $n76
+    let
+      $n81 =
+        let
+          $m14 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""abc\n""
+        in
+          case
+            $m14
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m14
+              of
+                (Result.Ok#0 $n77) ->
+                  let
+                    $n78 =
+                      app
+                        Case.codes
+                        $n77
+                  in
+                    prim str_append
+                      "Ok "
+                      $n78
+
+            (Result.Err#1 _) ->
+              case
+                $m14
+              of
+                (Result.Err#1 $n79) ->
+                  let
+                    $n80 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n79
+                  in
+                    prim str_append
+                      "Err "
+                      $n80
+
+
+    in
+      record
+        .name =
+          "an escape last"
+        .value =
+          $n81
+    let
+      $n86 =
+        let
+          $m15 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""\n\n\n\n""
+        in
+          case
+            $m15
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m15
+              of
+                (Result.Ok#0 $n82) ->
+                  let
+                    $n83 =
+                      app
+                        Case.codes
+                        $n82
+                  in
+                    prim str_append
+                      "Ok "
+                      $n83
+
+            (Result.Err#1 _) ->
+              case
+                $m15
+              of
+                (Result.Err#1 $n84) ->
+                  let
+                    $n85 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n84
+                  in
+                    prim str_append
+                      "Err "
+                      $n85
+
+
+    in
+      record
+        .name =
+          "escapes only"
+        .value =
+          $n86
+    let
+      $n87 =
+        app
+          Basics.composeR
+          Dict.keys
+          app
+            Basics.composeR
+            app
+              Array.map
+              Case.codes
+            app
+              String.join
+              " "
+      $n93 =
+        let
+          $m16 =
+            app
+              Json.Decode.decodeString
+              app
+                Json.Decode.dict
+                Json.Decode.int
+              "{"a\nb": 1, "c\u00e9": 2}"
+        in
+          case
+            $m16
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m16
+              of
+                (Result.Ok#0 $n89) ->
+                  let
+                    $n90 =
+                      app
+                        $n87
+                        $n89
+                  in
+                    prim str_append
+                      "Ok "
+                      $n90
+
+            (Result.Err#1 _) ->
+              case
+                $m16
+              of
+                (Result.Err#1 $n91) ->
+                  let
+                    $n92 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n91
+                  in
+                    prim str_append
+                      "Err "
+                      $n92
+
+
+    in
+      record
+        .name =
+          "a key with an escape"
+        .value =
+          $n93
+    let
+      $n100 =
+        let
+          $m17 =
+            app
+              Json.Decode.decodeString
+              app
+                Json.Decode.field
+                "kA"
+                Json.Decode.string
+              "{"k\u0041": "v\tw"}"
+        in
+          case
+            $m17
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m17
+              of
+                (Result.Ok#0 $n96) ->
+                  let
+                    $n97 =
+                      app
+                        Case.codes
+                        $n96
+                  in
+                    prim str_append
+                      "Ok "
+                      $n97
+
+            (Result.Err#1 _) ->
+              case
+                $m17
+              of
+                (Result.Err#1 $n98) ->
+                  let
+                    $n99 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n98
+                  in
+                    prim str_append
+                      "Err "
+                      $n99
+
+
+    in
+      record
+        .name =
+          "a value under a key with an escape"
+        .value =
+          $n100
+    let
+      $n101 =
+        app
+          Basics.composeR
+          app
+            Array.map
+            Case.codes
+          app
+            String.join
+            " "
+      $n107 =
+        let
+          $m18 =
+            app
+              Json.Decode.decodeString
+              app
+                Json.Decode.array
+                Json.Decode.string
+              "["a\nb", "plain", "\u00e9"]"
+        in
+          case
+            $m18
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m18
+              of
+                (Result.Ok#0 $n103) ->
+                  let
+                    $n104 =
+                      app
+                        $n101
+                        $n103
+                  in
+                    prim str_append
+                      "Ok "
+                      $n104
+
+            (Result.Err#1 _) ->
+              case
+                $m18
+              of
+                (Result.Err#1 $n105) ->
+                  let
+                    $n106 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n105
+                  in
+                    prim str_append
+                      "Err "
+                      $n106
+
+
+    in
+      record
+        .name =
+          "strings with escapes in an array"
+        .value =
+          $n107
+    let
+      $n108 =
+        app
+          Basics.composeR
+          app
+            Array.map
+            Case.codes
+          app
+            String.join
+            " "
+      $n114 =
+        let
+          $m19 =
+            app
+              Json.Decode.decodeString
+              app
+                Json.Decode.array
+                Json.Decode.string
+              "["a\"]" , "b"]"
+        in
+          case
+            $m19
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m19
+              of
+                (Result.Ok#0 $n110) ->
+                  let
+                    $n111 =
+                      app
+                        $n108
+                        $n110
+                  in
+                    prim str_append
+                      "Ok "
+                      $n111
+
+            (Result.Err#1 _) ->
+              case
+                $m19
+              of
+                (Result.Err#1 $n112) ->
+                  let
+                    $n113 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n112
+                  in
+                    prim str_append
+                      "Err "
+                      $n113
+
+
+    in
+      record
+        .name =
+          "the text after the string is read"
+        .value =
+          $n114
+    let
+      $n119 =
+        let
+          $m20 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""ab\xcd""
+        in
+          case
+            $m20
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m20
+              of
+                (Result.Ok#0 $n115) ->
+                  let
+                    $n116 =
+                      app
+                        Case.codes
+                        $n115
+                  in
+                    prim str_append
+                      "Ok "
+                      $n116
+
+            (Result.Err#1 _) ->
+              case
+                $m20
+              of
+                (Result.Err#1 $n117) ->
+                  let
+                    $n118 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n117
+                  in
+                    prim str_append
+                      "Err "
+                      $n118
+
+
+    in
+      record
+        .name =
+          "an unknown escape"
+        .value =
+          $n119
+    let
+      $n124 =
+        let
+          $m21 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""\nab\qcd""
+        in
+          case
+            $m21
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m21
+              of
+                (Result.Ok#0 $n120) ->
+                  let
+                    $n121 =
+                      app
+                        Case.codes
+                        $n120
+                  in
+                    prim str_append
+                      "Ok "
+                      $n121
+
+            (Result.Err#1 _) ->
+              case
+                $m21
+              of
+                (Result.Err#1 $n122) ->
+                  let
+                    $n123 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n122
+                  in
+                    prim str_append
+                      "Err "
+                      $n123
+
+
+    in
+      record
+        .name =
+          "an unknown escape after a good one"
+        .value =
+          $n124
+    let
+      $n129 =
+        let
+          $m22 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""\nab	cd""
+        in
+          case
+            $m22
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m22
+              of
+                (Result.Ok#0 $n125) ->
+                  let
+                    $n126 =
+                      app
+                        Case.codes
+                        $n125
+                  in
+                    prim str_append
+                      "Ok "
+                      $n126
+
+            (Result.Err#1 _) ->
+              case
+                $m22
+              of
+                (Result.Err#1 $n127) ->
+                  let
+                    $n128 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n127
+                  in
+                    prim str_append
+                      "Err "
+                      $n128
+
+
+    in
+      record
+        .name =
+          "a control character after an escape"
+        .value =
+          $n129
+    let
+      $n134 =
+        let
+          $m23 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""\nabc"
+        in
+          case
+            $m23
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m23
+              of
+                (Result.Ok#0 $n130) ->
+                  let
+                    $n131 =
+                      app
+                        Case.codes
+                        $n130
+                  in
+                    prim str_append
+                      "Ok "
+                      $n131
+
+            (Result.Err#1 _) ->
+              case
+                $m23
+              of
+                (Result.Err#1 $n132) ->
+                  let
+                    $n133 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n132
+                  in
+                    prim str_append
+                      "Err "
+                      $n133
+
+
+    in
+      record
+        .name =
+          "unterminated after an escape"
+        .value =
+          $n134
+    let
+      $n139 =
+        let
+          $m24 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""abc\"
+        in
+          case
+            $m24
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m24
+              of
+                (Result.Ok#0 $n135) ->
+                  let
+                    $n136 =
+                      app
+                        Case.codes
+                        $n135
+                  in
+                    prim str_append
+                      "Ok "
+                      $n136
+
+            (Result.Err#1 _) ->
+              case
+                $m24
+              of
+                (Result.Err#1 $n137) ->
+                  let
+                    $n138 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n137
+                  in
+                    prim str_append
+                      "Err "
+                      $n138
+
+
+    in
+      record
+        .name =
+          "a backslash at the end"
+        .value =
+          $n139
+    let
+      $n144 =
+        let
+          $m25 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""\u00e""
+        in
+          case
+            $m25
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m25
+              of
+                (Result.Ok#0 $n140) ->
+                  let
+                    $n141 =
+                      app
+                        Case.codes
+                        $n140
+                  in
+                    prim str_append
+                      "Ok "
+                      $n141
+
+            (Result.Err#1 _) ->
+              case
+                $m25
+              of
+                (Result.Err#1 $n142) ->
+                  let
+                    $n143 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n142
+                  in
+                    prim str_append
+                      "Err "
+                      $n143
+
+
+    in
+      record
+        .name =
+          "\u with three hex digits"
+        .value =
+          $n144
+    let
+      $n149 =
+        let
+          $m26 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""\u00eg""
+        in
+          case
+            $m26
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m26
+              of
+                (Result.Ok#0 $n145) ->
+                  let
+                    $n146 =
+                      app
+                        Case.codes
+                        $n145
+                  in
+                    prim str_append
+                      "Ok "
+                      $n146
+
+            (Result.Err#1 _) ->
+              case
+                $m26
+              of
+                (Result.Err#1 $n147) ->
+                  let
+                    $n148 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n147
+                  in
+                    prim str_append
+                      "Err "
+                      $n148
+
+
+    in
+      record
+        .name =
+          "\u with a bad digit"
+        .value =
+          $n149
+    let
+      $n154 =
+        let
+          $m27 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""\u00"
+        in
+          case
+            $m27
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m27
+              of
+                (Result.Ok#0 $n150) ->
+                  let
+                    $n151 =
+                      app
+                        Case.codes
+                        $n150
+                  in
+                    prim str_append
+                      "Ok "
+                      $n151
+
+            (Result.Err#1 _) ->
+              case
+                $m27
+              of
+                (Result.Err#1 $n152) ->
+                  let
+                    $n153 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n152
+                  in
+                    prim str_append
+                      "Err "
+                      $n153
+
+
+    in
+      record
+        .name =
+          "\u at the end"
+        .value =
+          $n154
+    let
+      $n159 =
+        let
+          $m28 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.string
+              ""\uD800\u12""
+        in
+          case
+            $m28
+          of
+            (Result.Ok#0 _) ->
+              case
+                $m28
+              of
+                (Result.Ok#0 $n155) ->
+                  let
+                    $n156 =
+                      app
+                        Case.codes
+                        $n155
+                  in
+                    prim str_append
+                      "Ok "
+                      $n156
+
+            (Result.Err#1 _) ->
+              case
+                $m28
+              of
+                (Result.Err#1 $n157) ->
+                  let
+                    $n158 =
+                      app
+                        String.replace
+                        "
+"
+                        "\n"
+                        app
+                          Json.Decode.errorToString
+                          $n157
+                  in
+                    prim str_append
+                      "Err "
+                      $n158
+
+
+    in
+      record
+        .name =
+          "a high surrogate then a bad \u"
+        .value =
+          $n159
+
 row : (String.String, String.String -> { name : String.String, value : String.String })
 row =
   \name, value ->
@@ -204,18 +1833,18 @@ string : (String.String -> String.String)
 string =
   \text ->
     let
-      $n1 =
+      $m0 =
         app
           Json.Decode.decodeString
           Json.Decode.string
           text
     in
       case
-        $n1
+        $m0
       of
         (Result.Ok#0 _) ->
           case
-            $n1
+            $m0
           of
             (Result.Ok#0 $n2) ->
               let
@@ -230,7 +1859,7 @@ string =
 
         (Result.Err#1 _) ->
           case
-            $n1
+            $m0
           of
             (Result.Err#1 $n4) ->
               let
@@ -249,591 +1878,4 @@ string =
                   $n5
 
 
-
-results : Array.Array { name : String.String, value : String.String }
-results =
-  array
-    let
-      $n0 =
-        app
-          Case.string
-          ""\"\\\/\b\f\n\r\t""
-    in
-      record
-        .name =
-          "every one-character escape"
-        .value =
-          $n0
-    let
-      $n1 =
-        app
-          Case.string
-          ""ab\ncd""
-    in
-      record
-        .name =
-          "text, escape, text"
-        .value =
-          $n1
-    let
-      $n8 =
-        app
-          Json.Decode.decodeString
-          Json.Decode.string
-          let
-            $n4 =
-              Case.long
-            $n2 =
-              Case.long
-            $n3 =
-              prim str_append
-                $n2
-                """
-            $n5 =
-              prim str_append
-                "\t"
-                $n3
-            $n6 =
-              prim str_append
-                $n4
-                $n5
-          in
-            prim str_append
-              """
-              $n6
-      $n13 =
-        case
-          $n8
-        of
-          (Result.Ok#0 _) ->
-            case
-              $n8
-            of
-              (Result.Ok#0 $n9) ->
-                let
-                  $n10 =
-                    app
-                      Case.around
-                      $n9
-                in
-                  prim str_append
-                    "Ok "
-                    $n10
-
-          (Result.Err#1 _) ->
-            case
-              $n8
-            of
-              (Result.Err#1 $n11) ->
-                let
-                  $n12 =
-                    app
-                      String.replace
-                      "
-"
-                      "\n"
-                      app
-                        Json.Decode.errorToString
-                        $n11
-                in
-                  prim str_append
-                    "Err "
-                    $n12
-
-
-    in
-      record
-        .name =
-          "a run longer than sixteen bytes each side: its length, around the escape and its end"
-        .value =
-          $n13
-    let
-      $n14 =
-        app
-          Case.string
-          ""é\n€\n😀\né€😀""
-    in
-      record
-        .name =
-          "two, three and four byte text by escapes"
-        .value =
-          $n14
-    let
-      $n15 =
-        app
-          Case.string
-          ""\u0041\u00e9\u20AC\uFFFF""
-    in
-      record
-        .name =
-          "\u escapes of one, two and three bytes"
-        .value =
-          $n15
-    let
-      $n16 =
-        app
-          Case.string
-          ""a\u0000b""
-    in
-      record
-        .name =
-          "\u0000"
-        .value =
-          $n16
-    let
-      $n17 =
-        app
-          Case.string
-          ""x\uD83D\uDE00y""
-    in
-      record
-        .name =
-          "a surrogate pair"
-        .value =
-          $n17
-    let
-      $n18 =
-        app
-          Case.string
-          ""x\uD83Dy""
-    in
-      record
-        .name =
-          "a lone high surrogate"
-        .value =
-          $n18
-    let
-      $n19 =
-        app
-          Case.string
-          ""x\uDE00y""
-    in
-      record
-        .name =
-          "a lone low surrogate"
-        .value =
-          $n19
-    let
-      $n20 =
-        app
-          Case.string
-          ""\uD800\n""
-    in
-      record
-        .name =
-          "a high surrogate then \n"
-        .value =
-          $n20
-    let
-      $n21 =
-        app
-          Case.string
-          ""\uD800\uD800""
-    in
-      record
-        .name =
-          "a high surrogate then a high one"
-        .value =
-          $n21
-    let
-      $n22 =
-        app
-          Case.string
-          ""\uD800""
-    in
-      record
-        .name =
-          "a high surrogate at the end"
-        .value =
-          $n22
-    let
-      $n23 =
-        app
-          Case.string
-          ""\u00Ea\u00eA""
-    in
-      record
-        .name =
-          "upper and lower case hex"
-        .value =
-          $n23
-    let
-      $n24 =
-        app
-          Case.string
-          ""\nabc""
-    in
-      record
-        .name =
-          "an escape first"
-        .value =
-          $n24
-    let
-      $n25 =
-        app
-          Case.string
-          ""abc\n""
-    in
-      record
-        .name =
-          "an escape last"
-        .value =
-          $n25
-    let
-      $n26 =
-        app
-          Case.string
-          ""\n\n\n\n""
-    in
-      record
-        .name =
-          "escapes only"
-        .value =
-          $n26
-    let
-      $n27 =
-        app
-          Basics.composeR
-          Dict.keys
-          app
-            Basics.composeR
-            app
-              Array.map
-              Case.codes
-            app
-              String.join
-              " "
-      $n28 =
-        app
-          Json.Decode.decodeString
-          app
-            Json.Decode.dict
-            Json.Decode.int
-          "{"a\nb": 1, "c\u00e9": 2}"
-      $n33 =
-        case
-          $n28
-        of
-          (Result.Ok#0 _) ->
-            case
-              $n28
-            of
-              (Result.Ok#0 $n29) ->
-                let
-                  $n30 =
-                    app
-                      $n27
-                      $n29
-                in
-                  prim str_append
-                    "Ok "
-                    $n30
-
-          (Result.Err#1 _) ->
-            case
-              $n28
-            of
-              (Result.Err#1 $n31) ->
-                let
-                  $n32 =
-                    app
-                      String.replace
-                      "
-"
-                      "\n"
-                      app
-                        Json.Decode.errorToString
-                        $n31
-                in
-                  prim str_append
-                    "Err "
-                    $n32
-
-
-    in
-      record
-        .name =
-          "a key with an escape"
-        .value =
-          $n33
-    let
-      $n35 =
-        app
-          Json.Decode.decodeString
-          app
-            Json.Decode.field
-            "kA"
-            Json.Decode.string
-          "{"k\u0041": "v\tw"}"
-      $n40 =
-        case
-          $n35
-        of
-          (Result.Ok#0 _) ->
-            case
-              $n35
-            of
-              (Result.Ok#0 $n36) ->
-                let
-                  $n37 =
-                    app
-                      Case.codes
-                      $n36
-                in
-                  prim str_append
-                    "Ok "
-                    $n37
-
-          (Result.Err#1 _) ->
-            case
-              $n35
-            of
-              (Result.Err#1 $n38) ->
-                let
-                  $n39 =
-                    app
-                      String.replace
-                      "
-"
-                      "\n"
-                      app
-                        Json.Decode.errorToString
-                        $n38
-                in
-                  prim str_append
-                    "Err "
-                    $n39
-
-
-    in
-      record
-        .name =
-          "a value under a key with an escape"
-        .value =
-          $n40
-    let
-      $n41 =
-        app
-          Basics.composeR
-          app
-            Array.map
-            Case.codes
-          app
-            String.join
-            " "
-      $n42 =
-        app
-          Json.Decode.decodeString
-          app
-            Json.Decode.array
-            Json.Decode.string
-          "["a\nb", "plain", "\u00e9"]"
-      $n47 =
-        case
-          $n42
-        of
-          (Result.Ok#0 _) ->
-            case
-              $n42
-            of
-              (Result.Ok#0 $n43) ->
-                let
-                  $n44 =
-                    app
-                      $n41
-                      $n43
-                in
-                  prim str_append
-                    "Ok "
-                    $n44
-
-          (Result.Err#1 _) ->
-            case
-              $n42
-            of
-              (Result.Err#1 $n45) ->
-                let
-                  $n46 =
-                    app
-                      String.replace
-                      "
-"
-                      "\n"
-                      app
-                        Json.Decode.errorToString
-                        $n45
-                in
-                  prim str_append
-                    "Err "
-                    $n46
-
-
-    in
-      record
-        .name =
-          "strings with escapes in an array"
-        .value =
-          $n47
-    let
-      $n48 =
-        app
-          Basics.composeR
-          app
-            Array.map
-            Case.codes
-          app
-            String.join
-            " "
-      $n49 =
-        app
-          Json.Decode.decodeString
-          app
-            Json.Decode.array
-            Json.Decode.string
-          "["a\"]" , "b"]"
-      $n54 =
-        case
-          $n49
-        of
-          (Result.Ok#0 _) ->
-            case
-              $n49
-            of
-              (Result.Ok#0 $n50) ->
-                let
-                  $n51 =
-                    app
-                      $n48
-                      $n50
-                in
-                  prim str_append
-                    "Ok "
-                    $n51
-
-          (Result.Err#1 _) ->
-            case
-              $n49
-            of
-              (Result.Err#1 $n52) ->
-                let
-                  $n53 =
-                    app
-                      String.replace
-                      "
-"
-                      "\n"
-                      app
-                        Json.Decode.errorToString
-                        $n52
-                in
-                  prim str_append
-                    "Err "
-                    $n53
-
-
-    in
-      record
-        .name =
-          "the text after the string is read"
-        .value =
-          $n54
-    let
-      $n55 =
-        app
-          Case.string
-          ""ab\xcd""
-    in
-      record
-        .name =
-          "an unknown escape"
-        .value =
-          $n55
-    let
-      $n56 =
-        app
-          Case.string
-          ""\nab\qcd""
-    in
-      record
-        .name =
-          "an unknown escape after a good one"
-        .value =
-          $n56
-    let
-      $n57 =
-        app
-          Case.string
-          ""\nab	cd""
-    in
-      record
-        .name =
-          "a control character after an escape"
-        .value =
-          $n57
-    let
-      $n58 =
-        app
-          Case.string
-          ""\nabc"
-    in
-      record
-        .name =
-          "unterminated after an escape"
-        .value =
-          $n58
-    let
-      $n59 =
-        app
-          Case.string
-          ""abc\"
-    in
-      record
-        .name =
-          "a backslash at the end"
-        .value =
-          $n59
-    let
-      $n60 =
-        app
-          Case.string
-          ""\u00e""
-    in
-      record
-        .name =
-          "\u with three hex digits"
-        .value =
-          $n60
-    let
-      $n61 =
-        app
-          Case.string
-          ""\u00eg""
-    in
-      record
-        .name =
-          "\u with a bad digit"
-        .value =
-          $n61
-    let
-      $n62 =
-        app
-          Case.string
-          ""\u00"
-    in
-      record
-        .name =
-          "\u at the end"
-        .value =
-          $n62
-    let
-      $n63 =
-        app
-          Case.string
-          ""\uD800\u12""
-    in
-      record
-        .name =
-          "a high surrogate then a bad \u"
-        .value =
-          $n63
 

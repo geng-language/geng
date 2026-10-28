@@ -270,37 +270,39 @@ bytesView =
           app
             Case.numbers
             n
-      $n1 =
-        app
-          Bytes.Decode.decode
-          app
-            Bytes.Decode.map2
-            \$0, b ->
-              b
-            app
-              Bytes.Decode.bytes
-              40000i32
-            app
-              Bytes.Decode.bytes
-              24i32
-          $q52
     in
-      case
-        $n1
-      of
-        (Maybe.Just#0 _) ->
-          case
-            $n1
-          of
-            (Maybe.Just#0 $n2) ->
-              $n2
+      let
+        $m0 =
+          app
+            Bytes.Decode.decode
+            app
+              Bytes.Decode.map2
+              \$0, b ->
+                b
+              app
+                Bytes.Decode.bytes
+                40000i32
+              app
+                Bytes.Decode.bytes
+                24i32
+            $q52
+      in
+        case
+          $m0
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $m0
+            of
+              (Maybe.Just#0 $n2) ->
+                $n2
 
-        Maybe.Nothing#1 ->
-          let
-            $n0 =
-              Bytes.empty
-          in
-            $n0
+          Maybe.Nothing#1 ->
+            let
+              $n0 =
+                Bytes.empty
+            in
+              $n0
 
 
 stringViews : (Basics.Int -> { dropped : String.String, slice : String.String, split : Array.Array String.String })
@@ -488,34 +490,21 @@ results =
               "bytes 40000 to 40024"
             .value =
               let
-                $n2 =
-                  let
-                    $m1 =
-                      prim str_utf8_valid
-                        bytes
-                  in
-                    case
-                      $m1
-                    of
-                      Basics.True#0 ->
-                        Maybe.Just#0
-                          prim str_from_utf8
-                            bytes
-                      Basics.False#1 ->
-                        Maybe.Nothing#1
-
+                $m1 =
+                  prim str_utf8_valid
+                    bytes
               in
                 case
-                  $n2
+                  $m1
                 of
-                  (Maybe.Just#0 _) ->
-                    case
-                      $n2
-                    of
-                      (Maybe.Just#0 $n3) ->
-                        $n3
-
-                  Maybe.Nothing#1 ->
+                  Basics.True#0 ->
+                    let
+                      $n4 =
+                        prim str_from_utf8
+                          bytes
+                    in
+                      $n4
+                  Basics.False#1 ->
                     "(not UTF-8)"
 
 

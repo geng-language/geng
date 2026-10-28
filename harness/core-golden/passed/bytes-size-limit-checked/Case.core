@@ -6,11 +6,13 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Array.Transient
-  3 Basics
-  4 Bytes.Encode
-  5 Maybe
-  6 String
+  2 Array.Builder
+  3 Array.Transient
+  4 Basics
+  5 Bytes
+  6 Bytes.Encode
+  7 Maybe
+  8 String
 
 -- typed
   mb
@@ -421,7 +423,7 @@ results =
         "toHexStringChecked"
       .value =
         let
-          $n49 =
+          $m0 =
             app
               Bytes.toHexStringChecked
               record
@@ -432,11 +434,11 @@ results =
                 "Hi"
         in
           case
-            $n49
+            $m0
           of
             (Maybe.Just#0 _) ->
               case
-                $n49
+                $m0
               of
                 (Maybe.Just#0 $n50) ->
                   $n50
@@ -461,13 +463,13 @@ results =
                 $n51
           in
             let
-              $m1 =
+              $m2 =
                 prim i32_lt
                   $n52
                   715827882i32
             in
               case
-                $m1
+                $m2
               of
                 Basics.True#0 ->
                   app
@@ -478,13 +480,13 @@ results =
                     $n51
                 Basics.False#1 ->
                   let
-                    $m0 =
+                    $m1 =
                       prim i32_lt
                         715827882i32
                         $n52
                   in
                     case
-                      $m0
+                      $m1
                     of
                       Basics.True#0 ->
                         "too long"
@@ -504,22 +506,56 @@ results =
         let
           $n53 =
             app
-              Bytes.toStringLossyChecked
-              app
-                Bytes.fromString
-                "café"
+              Bytes.fromString
+              "café"
         in
-          case
-            $n53
-          of
-            (Maybe.Just#0 _) ->
-              case
+          let
+            $m4 =
+              prim str_utf8_valid
                 $n53
-              of
-                (Maybe.Just#0 $n54) ->
-                  $n54
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                let
+                  $n57 =
+                    prim str_from_utf8
+                      $n53
+                in
+                  $n57
+              Basics.False#1 ->
+                let
+                  $m3 =
+                    app
+                      Bytes.flattenChecked
+                      app
+                        Bytes.lossyFrom
+                        $n53
+                        prim bytes_length
+                          $n53
+                        0i32
+                        0i32
+                        prim tr_new
+                          8i32
+                in
+                  case
+                    $m3
+                  of
+                    (Maybe.Just#0 _) ->
+                      case
+                        $m3
+                      of
+                        (Maybe.Just#0 $n54) ->
+                          let
+                            $n58 =
+                              prim str_from_utf8
+                                $n54
+                          in
+                            $n58
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+                    Maybe.Nothing#1 ->
+                      "Nothing"
+
 
 

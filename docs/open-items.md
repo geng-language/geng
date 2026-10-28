@@ -8914,6 +8914,18 @@ every milestone piece starts (a survey that is meant to find things):
       alias's predicate rewritten the same way, or its name changed, is a
       MAJOR in the diff; an alias whose name nothing reads says "This
       signature names", where it is a type alias.
+- [ ] **Refined record fields: visiterm's `Screen` is the first case**
+      (`m4-visiterm.md` §VA25, E2; D816 deferred them "until the native
+      application has shown whether they are wanted"). The probe's five
+      hot `Builder` reads are in range, and the checker proves none:
+      nothing tells it that `phys` answers a slot below `s.size`, that
+      `s.size` is the length of `s.rows` and of `s.extent`, or that an
+      extent is at most its row's length. With those as refinements of the
+      record's fields, held at every update of it, the reads could be a
+      refined `Builder.getAt` with no test: at most 73 instructions a line
+      of `vte-scrolling` (816 → 743, built unchecked as a bound).
+      *Gilbert 2026-10-27 (§VA26): not now; come back once the probe's own
+      logic is smaller.*
 - [ ] **An exposed operator is compared by its type only** (`m4-refine.md`
       §RF29.3, §RF33.2): a `Binop` in the docs carries no names. It cannot
       arise today: only `core` declares an operator, and none of its
@@ -9003,7 +9015,7 @@ every milestone piece starts (a survey that is meant to find things):
       fix is an event, not a margin, but the rows that expect "lives on"
       have no event to wait for, so it needs a way to know every signal
       bound for a process has reached it (§EI27.4).
-- [ ] **`accept/c-post` on `geng-c --optimize` failed once under load:
+- [x] **`accept/c-post` on `geng-c --optimize` failed once under load:
       "post_thread: no thread"**, `pthread_create` refusing, in 2026-10-24's
       fifteen gates beside each other (D900's run); five runs alone pass.
       The harness runs a native program under `ulimit -v 4000000`, and the
@@ -9022,6 +9034,15 @@ every milestone piece starts (a survey that is meant to find things):
       each other with probe builds and callgrind runs alongside
       (`m4-visiterm.md` §VA24); a run alone passes on `geng-c` and
       `geng-c-gc`.*
+      *Fixed 2026-10-27 (`m4-visiterm.md` §VA26): in D1000's gates it
+      failed alone, five runs of five, and measured it fails under the cap
+      about half the time with the runtime and compiler as committed too
+      (16 of 30, UBSan as the harness builds it; 23 of 30 with D998–D1000,
+      inside the noise of 30). It is glibc's malloc arenas: on this 32-core
+      machine up to 256, each reserving 64 MB and more while it is made,
+      for the helper's mallocs on 100 threads. With `MALLOC_ARENA_MAX=8`
+      both pass 30 of 30, so the native targets' run command sets it
+      beside the `ulimit` (`harness/run.py`). The stacks were not it.*
 
 #### The native application: visiterm (D797, D888–D910, `m4-visiterm.md`)
 
@@ -9752,6 +9773,9 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `scrolling` to 739 a line and 61–64 ms (1.5×), `bottom_region` to
       76–79 (2.1×). Refined record fields (E2) would buy at most 73 more.
       §VA25.2 asks Gilbert five things.*
+      *Gilbert 2026-10-27: all five leanings. E1, E4 and E3 are D998, D999
+      and D1000 (§VA26): `scrolling` 739 a line, `bottom_region` 76–79
+      ms. Refined fields are registered; the probe's own logic is §VA27.*
 - [ ] **The probe's hot loop moves by up to 30% with code layout alone**
       (§VA21.1): U4's build ran `light_cells` 30% more cycles with fewer
       instructions, and a build with no barriers (strictly less work) ran
@@ -9769,6 +9793,9 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       and `harness/scaling/expected.tsv` holds the flag. Not traced: the
       minor collections' scanning of a deep tree that stays live is the
       first suspect.
+      *2026-10-27 (§VA26): D999 brings it back under the bound, 5.63× and
+      6.16× at 16, and `expected.tsv`'s row is gone. The growth is what it
+      was; the item stays open.*
 - [ ] **A region turn of the ring's rows pays the barrier item by item**
       (§VA20): 54 instructions a line of `bottom_region`, so the builder of
       rows is old when `rotate` writes it, which D975's copy once a

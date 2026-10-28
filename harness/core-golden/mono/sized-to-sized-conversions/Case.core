@@ -684,131 +684,109 @@ toInt64Rows =
           $n15 =
             prim i64_as_u64
               $n14
-          $n16 =
-            let
-              $m7 =
-                let
-                  $m6 =
+        in
+          let
+            $m8 =
+              let
+                $m6 =
+                  prim u64_lt
+                    $n15
+                    9223372036854775807u64
+              in
+                case
+                  $m6
+                of
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
                     prim u64_lt
-                      $n15
                       9223372036854775807u64
-                in
-                  case
-                    $m6
-                  of
-                    Basics.True#0 ->
-                      Basics.False#1
-                    Basics.False#1 ->
-                      prim u64_lt
-                        9223372036854775807u64
-                        $n15
+                      $n15
 
-            in
-              case
-                $m7
-              of
-                Basics.True#0 ->
-                  Maybe.Nothing#1
-                Basics.False#1 ->
-                  Maybe.Just#0
+          in
+            case
+              $m8
+            of
+              Basics.True#0 ->
+                "Nothing"
+              Basics.False#1 ->
+                let
+                  $n20 =
                     prim u64_as_i64
                       $n15
-
-        in
-          case
-            $n16
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n16
-              of
-                (Maybe.Just#0 $n17) ->
+                in
                   let
-                    $n19 =
+                    $n22 =
                       let
-                        $m8 =
+                        $m7 =
                           prim i64_lt
-                            $n17
+                            $n20
                             0i64
                       in
                         case
-                          $m8
+                          $m7
                         of
                           Basics.True#0 ->
                             let
-                              $n18 =
+                              $n21 =
                                 app
                                   Case.digitsInt64
-                                  $n17
+                                  $n20
                             in
                               prim str_append
                                 "-"
-                                $n18
+                                $n21
                           Basics.False#1 ->
                             app
                               Case.digitsInt64
                               prim i64_neg
-                                $n17
+                                $n20
 
                   in
                     prim str_append
                       "Just "
-                      $n19
-
-            Maybe.Nothing#1 ->
-              "Nothing"
+                      $n22
 
     record
       .name =
         "u64->i64 Int64.fromUInt64Checked (2^63 - 1)"
       .value =
         let
-          $n20 =
-            Maybe.Just#0
-              prim u64_as_i64
-                9223372036854775807u64
+          $n27 =
+            prim u64_as_i64
+              9223372036854775807u64
         in
-          case
-            $n20
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n20
-              of
-                (Maybe.Just#0 $n21) ->
-                  let
-                    $n23 =
-                      let
-                        $m9 =
-                          prim i64_lt
-                            $n21
-                            0i64
-                      in
-                        case
-                          $m9
-                        of
-                          Basics.True#0 ->
-                            let
-                              $n22 =
-                                app
-                                  Case.digitsInt64
-                                  $n21
-                            in
-                              prim str_append
-                                "-"
-                                $n22
-                          Basics.False#1 ->
-                            app
-                              Case.digitsInt64
-                              prim i64_neg
-                                $n21
+          let
+            $n29 =
+              let
+                $m9 =
+                  prim i64_lt
+                    $n27
+                    0i64
+              in
+                case
+                  $m9
+                of
+                  Basics.True#0 ->
+                    let
+                      $n28 =
+                        app
+                          Case.digitsInt64
+                          $n27
+                    in
+                      prim str_append
+                        "-"
+                        $n28
+                  Basics.False#1 ->
+                    app
+                      Case.digitsInt64
+                      prim i64_neg
+                        $n27
 
-                  in
-                    prim str_append
-                      "Just "
-                      $n23
-
-
+          in
+            prim str_append
+              "Just "
+              $n29
     record
       .name =
         "u64->i64 Int64.fromUInt64Checked 2^63"
@@ -1028,35 +1006,22 @@ toUInt32Rows =
         "i64->u32 UInt32.fromInt64Checked 4294967295"
       .value =
         let
-          $n19 =
-            Maybe.Just#0
-              let
-                $n18 =
-                  prim i64_to_i32
-                    4294967295i64
-              in
-                prim i32_as_u32
-                  $n18
+          $n18 =
+            prim i64_to_i32
+              4294967295i64
+          $n22 =
+            prim i32_as_u32
+              $n18
         in
-          case
-            $n19
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n19
-              of
-                (Maybe.Just#0 $n20) ->
-                  let
-                    $n21 =
-                      app
-                        Case.showUInt32
-                        $n20
-                  in
-                    prim str_append
-                      "Just "
-                      $n21
-
-
+          let
+            $n23 =
+              app
+                Case.showUInt32
+                $n22
+          in
+            prim str_append
+              "Just "
+              $n23
     record
       .name =
         "i64->u32 UInt32.fromInt64Checked 4294967296"
@@ -1067,78 +1032,65 @@ toUInt32Rows =
         "i64->u32 UInt32.fromInt64Checked -1"
       .value =
         let
-          $n25 =
+          $n27 =
             prim i32_to_i64
               -1i32
-          $n27 =
-            let
-              $m8 =
-                prim i64_lt
-                  $n25
-                  0i64
-            in
-              case
-                $m8
-              of
-                Basics.True#0 ->
-                  Maybe.Nothing#1
-                Basics.False#1 ->
-                  let
-                    $m7 =
-                      let
-                        $m6 =
-                          prim i64_lt
-                            $n25
-                            4294967295i64
-                      in
-                        case
-                          $m6
-                        of
-                          Basics.True#0 ->
-                            Basics.False#1
-                          Basics.False#1 ->
-                            prim i64_lt
-                              4294967295i64
-                              $n25
-
-                  in
-                    case
-                      $m7
-                    of
-                      Basics.True#0 ->
-                        Maybe.Nothing#1
-                      Basics.False#1 ->
-                        Maybe.Just#0
-                          let
-                            $n26 =
-                              prim i64_to_i32
-                                $n25
-                          in
-                            prim i32_as_u32
-                              $n26
-
-
         in
-          case
-            $n27
-          of
-            (Maybe.Just#0 _) ->
-              case
+          let
+            $m8 =
+              prim i64_lt
                 $n27
-              of
-                (Maybe.Just#0 $n28) ->
-                  let
-                    $n29 =
-                      app
-                        Case.showUInt32
-                        $n28
-                  in
-                    prim str_append
-                      "Just "
-                      $n29
+                0i64
+          in
+            case
+              $m8
+            of
+              Basics.True#0 ->
+                "Nothing"
+              Basics.False#1 ->
+                let
+                  $m7 =
+                    let
+                      $m6 =
+                        prim i64_lt
+                          $n27
+                          4294967295i64
+                    in
+                      case
+                        $m6
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          prim i64_lt
+                            4294967295i64
+                            $n27
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+                in
+                  case
+                    $m7
+                  of
+                    Basics.True#0 ->
+                      "Nothing"
+                    Basics.False#1 ->
+                      let
+                        $n28 =
+                          prim i64_to_i32
+                            $n27
+                        $n32 =
+                          prim i32_as_u32
+                            $n28
+                      in
+                        let
+                          $n33 =
+                            app
+                              Case.showUInt32
+                              $n32
+                        in
+                          prim str_append
+                            "Just "
+                            $n33
+
 
     record
       .name =
@@ -1176,30 +1128,19 @@ toUInt32Rows =
         "u64->u32 UInt32.fromUInt64Checked 4294967295"
       .value =
         let
-          $n30 =
-            Maybe.Just#0
-              prim u64_to_u32
-                4294967295u64
+          $n37 =
+            prim u64_to_u32
+              4294967295u64
         in
-          case
-            $n30
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n30
-              of
-                (Maybe.Just#0 $n31) ->
-                  let
-                    $n32 =
-                      app
-                        Case.showUInt32
-                        $n31
-                  in
-                    prim str_append
-                      "Just "
-                      $n32
-
-
+          let
+            $n38 =
+              app
+                Case.showUInt32
+                $n37
+          in
+            prim str_append
+              "Just "
+              $n38
     record
       .name =
         "u64->u32 UInt32.fromUInt64Checked 4294967296"
@@ -1339,30 +1280,19 @@ toUInt64Rows =
         "i64->u64 UInt64.fromInt64Checked maxValue"
       .value =
         let
-          $n6 =
-            Maybe.Just#0
-              prim i64_as_u64
-                9223372036854775807i64
+          $n9 =
+            prim i64_as_u64
+              9223372036854775807i64
         in
-          case
-            $n6
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n6
-              of
-                (Maybe.Just#0 $n7) ->
-                  let
-                    $n8 =
-                      app
-                        Case.showUInt64
-                        $n7
-                  in
-                    prim str_append
-                      "Just "
-                      $n8
-
-
+          let
+            $n10 =
+              app
+                Case.showUInt64
+                $n9
+          in
+            prim str_append
+              "Just "
+              $n10
     record
       .name =
         "i64->u64 UInt64.fromInt64Checked minValue"

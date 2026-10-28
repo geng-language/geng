@@ -782,92 +782,81 @@ int64Rows =
           $n47 =
             prim i32_to_i64
               -42i32
-          $n48 =
-            let
-              $m19 =
+        in
+          let
+            $m20 =
+              let
+                $m17 =
+                  prim i64_lt
+                    $n47
+                    2147483647i64
+              in
+                case
+                  $m17
+                of
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
+                    prim i64_lt
+                      2147483647i64
+                      $n47
+
+          in
+            case
+              $m20
+            of
+              Basics.True#0 ->
+                "Nothing"
+              Basics.False#1 ->
                 let
-                  $m17 =
+                  $m19 =
                     prim i64_lt
                       $n47
-                      2147483647i64
+                      -2147483648i64
                 in
                   case
-                    $m17
+                    $m19
                   of
                     Basics.True#0 ->
-                      Basics.False#1
+                      "Nothing"
                     Basics.False#1 ->
-                      prim i64_lt
-                        2147483647i64
-                        $n47
-
-            in
-              case
-                $m19
-              of
-                Basics.True#0 ->
-                  Maybe.Nothing#1
-                Basics.False#1 ->
-                  let
-                    $m18 =
-                      prim i64_lt
-                        $n47
-                        -2147483648i64
-                  in
-                    case
-                      $m18
-                    of
-                      Basics.True#0 ->
-                        Maybe.Nothing#1
-                      Basics.False#1 ->
-                        Maybe.Just#0
+                      let
+                        $n52 =
                           prim i64_to_i32
                             $n47
-
-
-        in
-          case
-            $n48
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n48
-              of
-                (Maybe.Just#0 $n49) ->
-                  let
-                    $n51 =
-                      let
-                        $m20 =
-                          prim i32_lt
-                            $n49
-                            0i32
                       in
-                        case
-                          $m20
-                        of
-                          Basics.True#0 ->
+                        let
+                          $n54 =
                             let
-                              $n50 =
-                                app
-                                  String.intDigits
-                                  $n49
+                              $m18 =
+                                prim i32_lt
+                                  $n52
+                                  0i32
                             in
-                              prim str_append
-                                "-"
-                                $n50
-                          Basics.False#1 ->
-                            app
-                              String.intDigits
-                              prim i32_neg
-                                $n49
+                              case
+                                $m18
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n53 =
+                                      app
+                                        String.intDigits
+                                        $n52
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n53
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      $n52
 
-                  in
-                    prim str_append
-                      "Just "
-                      $n51
+                        in
+                          prim str_append
+                            "Just "
+                            $n54
 
-            Maybe.Nothing#1 ->
-              "Nothing"
 
     record
       .name =
@@ -876,12 +865,12 @@ int64Rows =
         app
           String.fromFloat
           let
-            $n52 =
+            $n55 =
               prim i32_to_i64
                 42i32
           in
             prim i64_to_f64
-              $n52
+              $n55
     record
       .name =
         "i64 Int64.toFloat maxValue"

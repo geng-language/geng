@@ -3277,3 +3277,81 @@ check gone the probe's own logic and its stores are over the budget.
 5. **Then the probe's own logic**, 349 of the 683 left: `ground`'s
    dispatch and `regionUp` above all. *Leaning: the next survey, after the
    first three are built.*
+
+## VA26 · Gilbert's answers to §VA25.2: D998, D999 and D1000 (2026-10-27)
+
+Gilbert took §VA25.2's five leanings. The three sound changes are built,
+refined record fields are in the register with the probe's `Screen` as their
+first case, and the probe's own logic is the next survey (§VA27).
+
+- **D998 · `Builder.get` is `@inline`** (core). A caller that matches its
+  answer takes the branch with no `Just` built. D545's rule, that the mark
+  goes on a function only once a count shows it, is met by §VA25's.
+- **D999 · A `let` whose body is a `case` of the name it binds is that
+  `case` of the bound value** (fork, `Core.Pass.Inline`), when the name is
+  used nowhere in the branches. The value is evaluated where it was, first
+  in the body, and case-of-case then reaches the constructors it is built
+  of: what inlining `Maybe.withDefault d (Builder.get i b)` leaves. Only
+  when the value's type is the name's: a binder may say more than its value
+  (inlining refines it from the argument), and a backend reads a
+  scrutinee's shape from its type. Without that the native build of
+  `test`'s suite matched a pointer against `Bool`'s constructors.
+
+  Two more rules came with it, for what a decided `case` leaves, which the
+  BEAM's suite of `test` showed as `erlc`'s "a term is constructed, but
+  never used". A `case` whose one branch's pattern always matches and binds
+  nothing the branch reads, a wildcard or a record of them, is a `let` of
+  its scrutinee that nothing names. And a `let` nothing names whose value is
+  a record or a constructor keeps only its fields that may have an effect,
+  in order, each bound to a name made from the binding's: the structure has
+  no effect, and what is computed for it still is, when it was. Before, a
+  binding nothing named was dropped only when its whole value was free of
+  effects (§TT30.5), and a failure record holding an `inspect` is not.
+  The rule's first form asked, for every binding, which names the rest of
+  the `let` reads, which is O(N²) in a chain of N; `scaling` flagged the
+  compiler's allocation on `source/let` (10× and 13.6× a step) and
+  `source/records`' updates, and the names are now asked for only once a
+  binding is a record or constructor that could go, as for a value free of
+  effects before.
+- **D1000 · A builder's ownership test is one compare of a key and its
+  room** (the C runtime). The transient's `key` is the nursery's epoch and
+  the element's shape the full test last passed for, and its `room` the
+  buffer's length then. A write of that shape in that epoch that ends
+  within the room goes in place with no other test, and any other runs the
+  full test, the owner's among it, which sets the key when it passes. A
+  copy of the buffer and `toArray` clear it. §VA25's argument for why
+  nothing else the test reads can change within an epoch is in the comment
+  above `geng_transient_owns`.
+
+### VA26.1 · Measured
+
+The probe built by the toolchain with the three is §VA25's prototype of
+them to the instruction: `vte-scrolling` 1,969 M (739 a line),
+`bottom_region` 2,583 M, `ls` 1,373 M, `gitlog` 1,930 M, every checksum the
+same and every page the same.
+
+**`accept/c-post`.** D1000's gates failed it alone, which no gate had
+before. It was not the change: the case's C helper mallocs on 100 threads at
+once, glibc makes up to 256 arenas on 32 cores, and under the harness's 4 GB
+address-space cap the case fails about half its runs whichever runtime and
+compiler build it (16 of 30 as committed, 23 of 30 with the three). The
+native targets now run a program with `MALLOC_ARENA_MAX=8` beside the cap,
+and it passes 30 of 30 either way (open-items).
+
+On JavaScript D999 is level. `bench/js-languages`, ms a round, best of
+seven, with D998 in both:
+
+| | without D999 | with D999, two runs |
+|---|---:|---:|
+| `Fib` | 10.9 | 11.4, 11.1 |
+| `MapSum` | 34.1 | 34.2, 34.1 |
+| `SplitCount` | 6.8 | 6.2, 5.6 |
+| `WordCount` | 74.3 | 75.1, 75.0 |
+
+**The Core it moves.** core-golden's Core after the passes moves in 81
+accept cases, with only the generated names renumbered in 19 more. 45 are
+smaller and 34 larger, 0.24% more lines in all. The largest growth is
+`json-unescape-row`'s `results`, 585 → 1,628 lines: with the fold,
+`Case.string`'s body fits under the inliner's size limit, so it is opened at
+each of its twenty call sites. That is the size rule doing what it does,
+and the case's output is the same.

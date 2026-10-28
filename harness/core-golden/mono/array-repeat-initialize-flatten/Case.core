@@ -156,13 +156,13 @@ foldlHelp$q67 =
       $t0 =
         \acc, array, index, len ->
           let
-            $m0 =
+            $m1 =
               prim i32_lt
                 index
                 len
           in
             case
-              $m0
+              $m1
             of
               Basics.True#0 ->
                 let
@@ -172,23 +172,25 @@ foldlHelp$q67 =
                       index
                   $q71 =
                     acc
-                  $n0 =
-                    app
-                      String.toInt
-                      $q70
                   $n2 =
-                    case
-                      $n0
-                    of
-                      (Maybe.Just#0 _) ->
-                        case
-                          $n0
-                        of
-                          (Maybe.Just#0 $n1) ->
-                            $n1
+                    let
+                      $m0 =
+                        app
+                          String.toInt
+                          $q70
+                    in
+                      case
+                        $m0
+                      of
+                        (Maybe.Just#0 _) ->
+                          case
+                            $m0
+                          of
+                            (Maybe.Just#0 $n1) ->
+                              $n1
 
-                      Maybe.Nothing#1 ->
-                        0i32
+                        Maybe.Nothing#1 ->
+                          0i32
 
                   $q72 =
                     prim i32_add
@@ -521,7 +523,7 @@ results =
           $n47 =
             prim arr_length
               $n46
-          $n63 =
+          $n62 =
             let
               $m2 =
                 prim i32_lt
@@ -564,70 +566,61 @@ results =
             $n54 =
               prim arr_length
                 $n53
-            $n57 =
-              prim i32_lt
-                99999i32
-                $n54
-            $n58 =
-              case
-                $n57
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim arr_get
-                      $n53
-                      99999i32
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
-            $n60 =
-              case
-                $n58
-              of
-                (Maybe.Just#0 _) ->
-                  case
-                    $n58
-                  of
-                    (Maybe.Just#0 $n59) ->
-                      $n59
-
-                Maybe.Nothing#1 ->
-                  0i32
-
-            $n62 =
+            $n59 =
               let
                 $m3 =
                   prim i32_lt
-                    $n60
-                    0i32
+                    99999i32
+                    $n54
               in
                 case
                   $m3
                 of
                   Basics.True#0 ->
                     let
-                      $n61 =
+                      $n58 =
+                        prim arr_get
+                          $n53
+                          99999i32
+                    in
+                      $n58
+                  Basics.False#1 ->
+                    0i32
+
+            $n61 =
+              let
+                $m4 =
+                  prim i32_lt
+                    $n59
+                    0i32
+              in
+                case
+                  $m4
+                of
+                  Basics.True#0 ->
+                    let
+                      $n60 =
                         app
                           String.intDigits
-                          $n60
+                          $n59
                     in
                       prim str_append
                         "-"
-                        $n61
+                        $n60
                   Basics.False#1 ->
                     app
                       String.intDigits
                       prim i32_neg
-                        $n60
+                        $n59
 
-            $n64 =
+            $n63 =
               prim str_append
                 " "
-                $n62
+                $n61
           in
             prim str_append
+              $n62
               $n63
-              $n64
     record
       .name =
         "repeat of an array, each a copy that can be read alone"
@@ -636,45 +629,45 @@ results =
           String.join
           " "
           let
-            $n70 =
+            $n69 =
               Case.ints
           in
             let
-              $n65 =
+              $n64 =
                 array
                   1i32
                   2i32
-              $n68 =
+              $n67 =
                 prim tr_new
                   2i32
-              $n69 =
+              $n68 =
                 prim tr_fill
-                  $n68
+                  $n67
                   0i32
                   2i32
-                  $n65
-              $n71 =
+                  $n64
+              $n70 =
                 prim tr_to_array
-                  $n69
+                  $n68
             in
               let
-                $n72 =
+                $n71 =
                   prim arr_length
-                    $n71
+                    $n70
               in
                 let
-                  $n73 =
+                  $n72 =
                     app
                       Array.mapHelp$kPP
+                      $n69
                       $n70
-                      $n71
                       0i32
-                      $n72
+                      $n71
                       prim tr_new
-                        $n72
+                        $n71
                 in
                   prim tr_to_array
-                    $n73
+                    $n72
     record
       .name =
         "initialize with an offset"
@@ -682,22 +675,22 @@ results =
         app
           Case.ints
           let
-            $n74 =
+            $n73 =
               Basics.identity$kI4
           in
             let
-              $n77 =
+              $n76 =
                 prim tr_new
                   3i32
-              $n78 =
+              $n77 =
                 prim tr_generate
-                  $n77
+                  $n76
                   5i32
                   3i32
-                  $n74
+                  $n73
             in
               prim tr_to_array
-                $n78
+                $n77
     record
       .name =
         "initialize of nothing"
@@ -710,93 +703,93 @@ results =
         "initialize of Float and Bool"
       .value =
         let
-          $n95 =
+          $n94 =
             app
               Case.floats
               let
-                $n85 =
+                $n84 =
                   prim tr_new
                     3i32
-                $n88 =
+                $n87 =
                   prim tr_generate
-                    $n85
+                    $n84
                     1i32
                     3i32
-                    \$n86 ->
+                    \$n85 ->
                       let
-                        $n87 =
+                        $n86 =
                           app
                             Basics.toFloat
-                            $n86
+                            $n85
                       in
                         prim f64_div
-                          $n87
+                          $n86
                           4.0f64
               in
                 prim tr_to_array
-                  $n88
+                  $n87
         in
           let
-            $n94 =
+            $n93 =
               app
                 Case.bools
                 let
-                  $n91 =
+                  $n90 =
                     prim tr_new
                       4i32
-                  $n93 =
+                  $n92 =
                     prim tr_generate
-                      $n91
+                      $n90
                       0i32
                       4i32
-                      \$n92 ->
+                      \$n91 ->
                         let
-                          $m4 =
+                          $m5 =
                             prim i32_eq
-                              $n92
+                              $n91
                               0i32
                         in
                           case
-                            $m4
+                            $m5
                           of
                             Basics.True#0 ->
                               Basics.True#0
                             Basics.False#1 ->
                               prim i32_eq
-                                $n92
+                                $n91
                                 2i32
 
                 in
                   prim tr_to_array
-                    $n93
-            $n96 =
+                    $n92
+            $n95 =
               prim str_append
                 " "
-                $n94
+                $n93
           in
             prim str_append
+              $n94
               $n95
-              $n96
     record
       .name =
         "initialize of strings, enough to collect while it runs"
       .value =
         let
-          $n97 =
+          $n96 =
             String.fromInt
-          $n100 =
+          $n99 =
             prim tr_new
               2000i32
-          $n101 =
+          $n100 =
             prim tr_generate
-              $n100
+              $n99
               0i32
               2000i32
-              $n97
+              $n96
           $q65 =
             prim tr_to_array
-              $n101
-          $n102 =
+              $n100
+          $n101 =
             app
               Case.foldlHelp$q67
               0i32
@@ -806,29 +799,29 @@ results =
                 $q65
         in
           let
-            $m5 =
+            $m6 =
               prim i32_lt
-                $n102
+                $n101
                 0i32
           in
             case
-              $m5
+              $m6
             of
               Basics.True#0 ->
                 let
-                  $n104 =
+                  $n103 =
                     app
                       String.intDigits
-                      $n102
+                      $n101
                 in
                   prim str_append
                     "-"
-                    $n104
+                    $n103
               Basics.False#1 ->
                 app
                   String.intDigits
                   prim i32_neg
-                    $n102
+                    $n101
 
     record
       .name =
@@ -837,43 +830,43 @@ results =
         app
           Case.ints
           let
-            $n107 =
+            $n106 =
               prim tr_new
                 3i32
-            $n110 =
+            $n109 =
               prim tr_generate
-                $n107
+                $n106
                 0i32
                 3i32
-                \$n108, $n109 ->
+                \$n107, $n108 ->
                   prim i32_mul
+                    $n107
                     $n108
-                    $n109
-            $n111 =
+            $n110 =
               prim tr_to_array
-                $n110
+                $n109
           in
             let
-              $n112 =
+              $n111 =
                 prim arr_length
-                  $n111
+                  $n110
             in
               let
-                $n113 =
+                $n112 =
                   app
                     Array.mapHelp$kPI4
                     \f ->
                       app
                         f
                         100i32
-                    $n111
+                    $n110
                     0i32
-                    $n112
+                    $n111
                     prim tr_new
-                      $n112
+                      $n111
               in
                 prim tr_to_array
-                  $n113
+                  $n112
     record
       .name =
         "initialize of functions of two arguments, each applied after"
@@ -881,35 +874,35 @@ results =
         app
           Case.ints
           let
-            $n117 =
+            $n116 =
               prim tr_new
                 3i32
-            $n122 =
+            $n121 =
               prim tr_generate
-                $n117
+                $n116
                 0i32
                 3i32
-                \$n118, $n119, $n120 ->
+                \$n117, $n118, $n119 ->
                   let
-                    $n121 =
+                    $n120 =
                       prim i32_mul
+                        $n118
                         $n119
-                        $n120
                   in
                     prim i32_add
-                      $n118
-                      $n121
-            $n123 =
+                      $n117
+                      $n120
+            $n122 =
               prim tr_to_array
-                $n122
+                $n121
           in
             let
-              $n124 =
+              $n123 =
                 prim arr_length
-                  $n123
+                  $n122
             in
               let
-                $n125 =
+                $n124 =
                   app
                     Array.mapHelp$kPI4
                     \f ->
@@ -917,115 +910,115 @@ results =
                         f
                         10i32
                         1i32
-                    $n123
+                    $n122
                     0i32
-                    $n124
+                    $n123
                     prim tr_new
-                      $n124
+                      $n123
               in
                 prim tr_to_array
-                  $n125
+                  $n124
     record
       .name =
         "initialize of Maybe, its function reading another array"
       .value =
         let
-          $n132 =
+          $n130 =
             prim tr_new
               5i32
-          $n138 =
+          $n135 =
             prim tr_generate
-              $n132
+              $n130
               -1i32
               5i32
-              \$n133 ->
+              \$n131 ->
                 let
-                  $n134 =
+                  $n132 =
                     array
                       10i32
                       20i32
                       30i32
                 in
                   let
-                    $n135 =
+                    $n133 =
                       prim arr_length
-                        $n134
+                        $n132
                   in
                     let
-                      $n136 =
+                      $n134 =
                         let
-                          $m6 =
+                          $m7 =
                             prim i32_lt
-                              $n133
+                              $n131
                               0i32
                         in
                           case
-                            $m6
+                            $m7
                           of
                             Basics.True#0 ->
                               prim i32_add
-                                $n135
                                 $n133
+                                $n131
                             Basics.False#1 ->
-                              $n133
+                              $n131
 
                     in
                       let
-                        $m7 =
+                        $m9 =
                           prim i32_lt
-                            $n136
+                            $n134
                             0i32
                       in
                         case
-                          $m7
+                          $m9
                         of
                           Basics.True#0 ->
                             Maybe.Nothing#1
                           Basics.False#1 ->
                             let
-                              $n137 =
+                              $m8 =
                                 prim i32_lt
-                                  $n136
-                                  $n135
+                                  $n134
+                                  $n133
                             in
                               case
-                                $n137
+                                $m8
                               of
                                 Basics.True#0 ->
                                   Maybe.Just#0
                                     prim arr_get
+                                      $n132
                                       $n134
-                                      $n136
                                 Basics.False#1 ->
                                   Maybe.Nothing#1
 
 
           $q74 =
             prim tr_to_array
-              $n138
-          $n139 =
+              $n135
+          $n136 =
             app
               Maybe.withDefault$kI4
               0i32
-          $n140 =
+          $n137 =
             prim arr_length
               $q74
-          $n141 =
+          $n138 =
             app
               Array.mapHelp$kPI4
-              $n139
+              $n136
               $q74
               0i32
-              $n140
+              $n137
               prim tr_new
-                $n140
-          $n142 =
+                $n137
+          $n139 =
             prim tr_to_array
-              $n141
+              $n138
         in
           app
             Case.ints
-            $n142
+            $n139
     record
       .name =
         "initialize inside initialize"
@@ -1034,76 +1027,76 @@ results =
           String.join
           " "
           let
-            $n156 =
+            $n153 =
               Case.ints
           in
             let
-              $n149 =
+              $n146 =
                 prim tr_new
                   3i32
-              $n155 =
+              $n152 =
                 prim tr_generate
-                  $n149
+                  $n146
                   1i32
                   3i32
-                  \$n150 ->
+                  \$n147 ->
                     let
-                      $m8 =
+                      $m10 =
                         prim i32_lt
-                          $n150
+                          $n147
                           1i32
                     in
                       case
-                        $m8
+                        $m10
                       of
                         Basics.True#0 ->
                           array
                         Basics.False#1 ->
                           let
-                            $n151 =
+                            $n148 =
                               prim tr_new
-                                $n150
-                            $n154 =
+                                $n147
+                            $n151 =
                               prim tr_generate
-                                $n151
+                                $n148
                                 0i32
-                                $n150
-                                \$n152 ->
+                                $n147
+                                \$n149 ->
                                   let
-                                    $n153 =
+                                    $n150 =
                                       prim i32_mul
-                                        $n150
+                                        $n147
                                         10i32
                                   in
                                     prim i32_add
-                                      $n153
-                                      $n152
+                                      $n150
+                                      $n149
                           in
                             prim tr_to_array
-                              $n154
+                              $n151
 
-              $n157 =
+              $n154 =
                 prim tr_to_array
-                  $n155
+                  $n152
             in
               let
-                $n158 =
+                $n155 =
                   prim arr_length
-                    $n157
+                    $n154
               in
                 let
-                  $n159 =
+                  $n156 =
                     app
                       Array.mapHelp$kPP
-                      $n156
-                      $n157
+                      $n153
+                      $n154
                       0i32
-                      $n158
+                      $n155
                       prim tr_new
-                        $n158
+                        $n155
                 in
                   prim tr_to_array
-                    $n159
+                    $n156
     record
       .name =
         "flatten"
@@ -1111,7 +1104,7 @@ results =
         app
           Case.ints
           let
-            $n160 =
+            $n157 =
               array
                 array
                   1i32
@@ -1126,86 +1119,86 @@ results =
                   6i32
           in
             let
-              $n161 =
+              $n158 =
                 app
                   Array.flattenHelp$kI4
-                  $n160
+                  $n157
                   0i32
                   prim arr_length
-                    $n160
+                    $n157
                   prim tr_new
                     0i32
             in
               prim tr_to_array
-                $n161
+                $n158
     record
       .name =
         "flatten of nothing, and of empties"
       .value =
         let
-          $n167 =
+          $n164 =
             app
               Case.ints
               let
-                $n162 =
+                $n159 =
                   array
               in
                 let
-                  $n163 =
+                  $n160 =
                     app
                       Array.flattenHelp$kI4
-                      $n162
+                      $n159
                       0i32
                       prim arr_length
-                        $n162
+                        $n159
                       prim tr_new
                         0i32
                 in
                   prim tr_to_array
-                    $n163
+                    $n160
         in
           let
-            $n166 =
+            $n163 =
               app
                 Case.ints
                 let
-                  $n164 =
+                  $n161 =
                     array
                       array
                       array
                 in
                   let
-                    $n165 =
+                    $n162 =
                       app
                         Array.flattenHelp$kI4
-                        $n164
+                        $n161
                         0i32
                         prim arr_length
-                          $n164
+                          $n161
                         prim tr_new
                           0i32
                   in
                     prim tr_to_array
-                      $n165
-            $n168 =
+                      $n162
+            $n165 =
               prim str_append
                 " "
-                $n166
+                $n163
           in
             prim str_append
-              $n167
-              $n168
+              $n164
+              $n165
     record
       .name =
         "flatten of strings, and of floats"
       .value =
         let
-          $n174 =
+          $n171 =
             app
               String.join
               ","
               let
-                $n169 =
+                $n166 =
                   array
                     array
                       "a"
@@ -1214,25 +1207,25 @@ results =
                       "c"
               in
                 let
-                  $n170 =
+                  $n167 =
                     app
                       Array.flattenHelp$kP
-                      $n169
+                      $n166
                       0i32
                       prim arr_length
-                        $n169
+                        $n166
                       prim tr_new
                         0i32
                 in
                   prim tr_to_array
-                    $n170
+                    $n167
         in
           let
-            $n173 =
+            $n170 =
               app
                 Case.floats
                 let
-                  $n171 =
+                  $n168 =
                     array
                       array
                         0.5f64
@@ -1241,26 +1234,26 @@ results =
                         2.5f64
                 in
                   let
-                    $n172 =
+                    $n169 =
                       app
                         Array.flattenHelp$kF8
-                        $n171
+                        $n168
                         0i32
                         prim arr_length
-                          $n171
+                          $n168
                         prim tr_new
                           0i32
                   in
                     prim tr_to_array
-                      $n172
-            $n175 =
+                      $n169
+            $n172 =
               prim str_append
                 " "
-                $n173
+                $n170
           in
             prim str_append
-              $n174
-              $n175
+              $n171
+              $n172
     record
       .name =
         "flatten of slices"
@@ -1268,7 +1261,7 @@ results =
         app
           Case.ints
           let
-            $n177 =
+            $n174 =
               array
                 app
                   Array.slice$kI4
@@ -1287,7 +1280,7 @@ results =
                     9i32
                     8i32
                 let
-                  $n176 =
+                  $n173 =
                     array
                       5i32
                       6i32
@@ -1297,55 +1290,55 @@ results =
                     Array.slice$kI4
                     2i32
                     prim arr_length
-                      $n176
-                    $n176
+                      $n173
+                    $n173
           in
             let
-              $n178 =
+              $n175 =
                 app
                   Array.flattenHelp$kI4
-                  $n177
+                  $n174
                   0i32
                   prim arr_length
-                    $n177
+                    $n174
                   prim tr_new
                     0i32
             in
               prim tr_to_array
-                $n178
+                $n175
     record
       .name =
         "flatten of many, summed"
       .value =
         let
-          $n181 =
+          $n178 =
             prim tr_new
               1000i32
-          $n183 =
+          $n180 =
             prim tr_generate
-              $n181
+              $n178
               0i32
               1000i32
-              \$n182 ->
+              \$n179 ->
                 array
-                  $n182
+                  $n179
                   1i32
-          $n184 =
+          $n181 =
             prim tr_to_array
-              $n183
-          $n185 =
+              $n180
+          $n182 =
             app
               Array.flattenHelp$kI4
-              $n184
+              $n181
               0i32
               prim arr_length
-                $n184
+                $n181
               prim tr_new
                 0i32
           $q77 =
             prim tr_to_array
-              $n185
-          $n186 =
+              $n182
+          $n183 =
             app
               Case.foldlHelp$q79
               0i32
@@ -1355,29 +1348,29 @@ results =
                 $q77
         in
           let
-            $m9 =
+            $m11 =
               prim i32_lt
-                $n186
+                $n183
                 0i32
           in
             case
-              $m9
+              $m11
             of
               Basics.True#0 ->
                 let
-                  $n187 =
+                  $n184 =
                     app
                       String.intDigits
-                      $n186
+                      $n183
                 in
                   prim str_append
                     "-"
-                    $n187
+                    $n184
               Basics.False#1 ->
                 app
                   String.intDigits
                   prim i32_neg
-                    $n186
+                    $n183
 
     record
       .name =
@@ -1386,52 +1379,52 @@ results =
         app
           Case.ints
           let
-            $n190 =
+            $n187 =
               array
                 1i32
                 2i32
                 3i32
           in
             let
-              $n191 =
+              $n188 =
                 app
                   Array.mapAndFlattenHelp$kI4I4
                   \i ->
                     let
-                      $m10 =
+                      $m12 =
                         prim i32_lt
                           i
                           1i32
                     in
                       case
-                        $m10
+                        $m12
                       of
                         Basics.True#0 ->
                           array
                         Basics.False#1 ->
                           let
-                            $n188 =
+                            $n185 =
                               prim tr_new
                                 i
-                            $n189 =
+                            $n186 =
                               prim tr_fill
-                                $n188
+                                $n185
                                 0i32
                                 i
                                 i
                           in
                             prim tr_to_array
-                              $n189
+                              $n186
 
-                  $n190
+                  $n187
                   0i32
                   prim arr_length
-                    $n190
+                    $n187
                   prim tr_new
                     0i32
             in
               prim tr_to_array
-                $n191
+                $n188
     record
       .name =
         "flatten, then a push onto the result and onto a piece"
@@ -1446,7 +1439,7 @@ results =
                 3i32
         in
           let
-            $n208 =
+            $n204 =
               app
                 Array.flattenHelp$kI4
                 pieces
@@ -1455,90 +1448,81 @@ results =
                   pieces
                 prim tr_new
                   0i32
-            $n209 =
+            $n205 =
               prim tr_to_array
-                $n208
+                $n204
           in
             let
-              $n211 =
+              $n207 =
                 app
                   Case.ints
                   let
-                    $n210 =
+                    $n206 =
                       array
                         9i32
                   in
                     prim arr_append
-                      $n209
-                      $n210
+                      $n205
+                      $n206
             in
               let
-                $n212 =
+                $n208 =
                   app
                     Case.ints
-                    $n209
-                $n220 =
+                    $n205
+                $n214 =
                   app
                     Case.ints
                     let
-                      $n213 =
+                      $n209 =
                         array
-                      $n214 =
+                      $n210 =
                         prim arr_length
                           pieces
-                      $n215 =
-                        prim i32_lt
-                          0i32
-                          $n214
-                      $n216 =
-                        case
-                          $n215
-                        of
-                          Basics.True#0 ->
-                            Maybe.Just#0
-                              prim arr_get
-                                pieces
-                                0i32
-                          Basics.False#1 ->
-                            Maybe.Nothing#1
-
-                      $n218 =
-                        case
-                          $n216
-                        of
-                          (Maybe.Just#0 _) ->
-                            case
-                              $n216
-                            of
-                              (Maybe.Just#0 $n217) ->
-                                $n217
-
-                          Maybe.Nothing#1 ->
-                            $n213
+                      $n212 =
+                        let
+                          $m13 =
+                            prim i32_lt
+                              0i32
+                              $n210
+                        in
+                          case
+                            $m13
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n211 =
+                                  prim arr_get
+                                    pieces
+                                    0i32
+                              in
+                                $n211
+                            Basics.False#1 ->
+                              $n209
 
                     in
                       let
-                        $n219 =
+                        $n213 =
                           array
                             8i32
                       in
                         prim arr_append
-                          $n218
-                          $n219
-                $n221 =
+                          $n212
+                          $n213
+                $n215 =
                   prim str_append
                     " "
-                    $n220
-                $n222 =
+                    $n214
+                $n216 =
                   prim str_append
-                    $n212
-                    $n221
-                $n223 =
+                    $n208
+                    $n215
+                $n217 =
                   prim str_append
                     " "
-                    $n222
+                    $n216
               in
                 prim str_append
-                  $n211
-                  $n223
+                  $n207
+                  $n217
 

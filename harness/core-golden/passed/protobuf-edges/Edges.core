@@ -1600,7 +1600,7 @@ decodeEvery =
             14i32 ->
               Maybe.Just#0
                 let
-                  $n2 =
+                  $m3 =
                     app
                       Protobuf.Decode.merge
                       Edges.decodeEvery
@@ -1655,7 +1655,7 @@ decodeEvery =
 
                 in
                   case
-                    $n2
+                    $m3
                   of
                     (Protobuf.Decode.Field#0 $n3) ->
                       Protobuf.Decode.Field#0
@@ -1670,35 +1670,37 @@ decodeEvery =
                 let
                   $n4 =
                     Protobuf.Decode.sint32
-                  $n5 =
-                    app
-                      Protobuf.Decode.singular
-                      Protobuf.Decode.Implicit#0
-                      $n4
-                      \v, $1 ->
-                        case
-                          $1
-                        of
-                          (Edges.Every#0 m) ->
-                            Edges.Every#0
-                              update
-                                m
-                                .choice =
-                                  Maybe.Just#0
-                                    Edges.Every_Number#1
-                                      v
-
                 in
-                  case
-                    $n5
-                  of
-                    (Protobuf.Decode.Field#0 $n6) ->
-                      Protobuf.Decode.Field#0
-                        update
-                          $n6
-                          .kind =
-                            Protobuf.Decode.Member#2
-                              0i32
+                  let
+                    $m4 =
+                      app
+                        Protobuf.Decode.singular
+                        Protobuf.Decode.Implicit#0
+                        $n4
+                        \v, $1 ->
+                          case
+                            $1
+                          of
+                            (Edges.Every#0 m) ->
+                              Edges.Every#0
+                                update
+                                  m
+                                  .choice =
+                                    Maybe.Just#0
+                                      Edges.Every_Number#1
+                                        v
+
+                  in
+                    case
+                      $m4
+                    of
+                      (Protobuf.Decode.Field#0 $n6) ->
+                        Protobuf.Decode.Field#0
+                          update
+                            $n6
+                            .kind =
+                              Protobuf.Decode.Member#2
+                                0i32
 
             _ ->
               Maybe.Nothing#1
@@ -1817,16 +1819,16 @@ encodeEvery =
               access .names
                 m
             let
-              $n1 =
+              $m0 =
                 access .level
                   m
             in
               case
-                $n1
+                $m0
               of
                 (Maybe.Just#0 _) ->
                   case
-                    $n1
+                    $m0
                   of
                     (Maybe.Just#0 $n2) ->
                       let
@@ -1853,16 +1855,16 @@ encodeEvery =
                   Protobuf.Encode.None#1
 
             let
-              $n5 =
+              $m1 =
                 access .next
                   m
             in
               case
-                $n5
+                $m1
               of
                 (Maybe.Just#0 _) ->
                   case
-                    $n5
+                    $m1
                   of
                     (Maybe.Just#0 $n6) ->
                       let
@@ -1902,14 +1904,14 @@ encodeEvery =
                         m
                   in
                     let
-                      $m0 =
+                      $m2 =
                         app
                           access .isDefault
                             $n11
                           $n9
                     in
                       case
-                        $m0
+                        $m2
                       of
                         Basics.True#0 ->
                           Protobuf.Encode.None#1
@@ -1939,53 +1941,6 @@ encodeEvery =
               access .byString
                 m
             let
-              $m1 =
-                access .choice
-                  m
-            in
-              join
-                $j2 =
-                  Protobuf.Encode.None#1
-              in
-                case
-                  $m1
-                of
-                  (Maybe.Just#0 $m3) ->
-                    case
-                      $m3
-                    of
-                      (Edges.Every_Child#0 _) ->
-                        case
-                          $m1
-                        of
-                          (Maybe.Just#0 (Edges.Every_Child#0 v)) ->
-                            let
-                              $n13 =
-                                Edges.encodeEvery
-                            in
-                              case
-                                $n13
-                              of
-                                (Protobuf.Encode.Encoder#0 $n14) ->
-                                  Protobuf.Encode.Field#0
-                                    app
-                                      Protobuf.Encode.tagged
-                                      access .wire
-                                        $n14
-                                      14i32
-                                      app
-                                        access .write
-                                          $n14
-                                        v
-
-
-                      _ ->
-                        jump $j2
-
-                  _ ->
-                    jump $j2
-
-            let
               $m4 =
                 access .choice
                   m
@@ -2001,17 +1956,64 @@ encodeEvery =
                     case
                       $m6
                     of
-                      (Edges.Every_Number#1 _) ->
+                      (Edges.Every_Child#0 _) ->
                         case
                           $m4
                         of
+                          (Maybe.Just#0 (Edges.Every_Child#0 v)) ->
+                            let
+                              $m3 =
+                                Edges.encodeEvery
+                            in
+                              case
+                                $m3
+                              of
+                                (Protobuf.Encode.Encoder#0 $n14) ->
+                                  Protobuf.Encode.Field#0
+                                    app
+                                      Protobuf.Encode.tagged
+                                      access .wire
+                                        $n14
+                                      14i32
+                                      app
+                                        access .write
+                                          $n14
+                                        v
+
+
+                      _ ->
+                        jump $j5
+
+                  _ ->
+                    jump $j5
+
+            let
+              $m8 =
+                access .choice
+                  m
+            in
+              join
+                $j9 =
+                  Protobuf.Encode.None#1
+              in
+                case
+                  $m8
+                of
+                  (Maybe.Just#0 $m10) ->
+                    case
+                      $m10
+                    of
+                      (Edges.Every_Number#1 _) ->
+                        case
+                          $m8
+                        of
                           (Maybe.Just#0 (Edges.Every_Number#1 v)) ->
                             let
-                              $n15 =
+                              $m7 =
                                 Protobuf.Encode.sint32
                             in
                               case
-                                $n15
+                                $m7
                               of
                                 (Protobuf.Encode.Encoder#0 $n16) ->
                                   Protobuf.Encode.Field#0
@@ -2027,10 +2029,10 @@ encodeEvery =
 
 
                       _ ->
-                        jump $j5
+                        jump $j9
 
                   _ ->
-                    jump $j5
+                    jump $j9
 
             app
               Protobuf.Encode.unknown

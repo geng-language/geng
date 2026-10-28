@@ -227,28 +227,22 @@ updated : ({  } -> { apple : Basics.Int, zebra : Basics.Int })
 updated =
   \$0 ->
     let
-      $n0 =
-        record
+      $n1 =
+        app
+          Debug.log$sdc244bc4
+          "literal: zebra, written first"
+          1i32
+      $n2 =
+        app
+          Debug.log$sdc244bc4
+          "literal: apple, written second"
+          2i32
       base =
-        let
-          $n1 =
-            app
-              Debug.log$sdc244bc4
-              "literal: zebra, written first"
-              1i32
-        in
-          let
-            $n2 =
-              app
-                Debug.log$sdc244bc4
-                "literal: apple, written second"
-                2i32
-          in
-            record
-              .apple =
-                $n2
-              .zebra =
-                $n1
+        record
+          .apple =
+            $n2
+          .zebra =
+            $n1
     in
       let
         $fzebra =
@@ -279,26 +273,20 @@ results =
         "let"
       .value =
         let
-          $n0 =
-            record
+          $n1 =
+            app
+              Debug.log$sdc244bc4
+              "let: zebra, written first"
+              1i32
+          $n2 =
+            app
+              Debug.log$sdc244bc4
+              "let: apple, written second"
+              2i32
           $n3 =
-            let
-              $n1 =
-                app
-                  Debug.log$sdc244bc4
-                  "let: zebra, written first"
-                  1i32
-            in
-              let
-                $n2 =
-                  app
-                    Debug.log$sdc244bc4
-                    "let: apple, written second"
-                    2i32
-              in
-                prim i32_add
-                  $n1
-                  $n2
+            prim i32_add
+              $n1
+              $n2
         in
           let
             $m0 =
@@ -330,26 +318,20 @@ results =
         "dependency"
       .value =
         let
-          $n5 =
-            record
+          $n6 =
+            app
+              Debug.log$sdc244bc4
+              "dependency: late, written second"
+              10i32
+          $n7 =
+            app
+              Debug.log$sdc244bc4
+              "dependency: early, uses late"
+              prim i32_add
+                $n6
+                1i32
           $n8 =
-            let
-              $n6 =
-                app
-                  Debug.log$sdc244bc4
-                  "dependency: late, written second"
-                  10i32
-            in
-              let
-                $n7 =
-                  app
-                    Debug.log$sdc244bc4
-                    "dependency: early, uses late"
-                    prim i32_add
-                      $n6
-                      1i32
-              in
-                $n7
+            $n7
         in
           let
             $m1 =
@@ -381,26 +363,20 @@ results =
         "nested"
       .value =
         let
-          $n10 =
-            record
+          $n11 =
+            app
+              Debug.log$sdc244bc4
+              "nested: zebra, outer"
+              1i32
+          $n12 =
+            app
+              Debug.log$sdc244bc4
+              "nested: apple, inner"
+              2i32
           $n13 =
-            let
-              $n11 =
-                app
-                  Debug.log$sdc244bc4
-                  "nested: zebra, outer"
-                  1i32
-            in
-              let
-                $n12 =
-                  app
-                    Debug.log$sdc244bc4
-                    "nested: apple, inner"
-                    2i32
-              in
-                prim i32_add
-                  $n11
-                  $n12
+            prim i32_add
+              $n11
+              $n12
         in
           let
             $m2 =
@@ -432,8 +408,6 @@ results =
         "destructured"
       .value =
         let
-          $n15 =
-            record
           $n18 =
             let
               $m3 =
@@ -490,28 +464,22 @@ results =
         "literal"
       .value =
         let
-          $n20 =
-            record
+          $n21 =
+            app
+              Debug.log$sdc244bc4
+              "literal: zebra, written first"
+              1i32
+          $n22 =
+            app
+              Debug.log$sdc244bc4
+              "literal: apple, written second"
+              2i32
           $n23 =
-            let
-              $n21 =
-                app
-                  Debug.log$sdc244bc4
-                  "literal: zebra, written first"
-                  1i32
-            in
-              let
-                $n22 =
-                  app
-                    Debug.log$sdc244bc4
-                    "literal: apple, written second"
-                    2i32
-              in
-                record
-                  .apple =
-                    $n22
-                  .zebra =
-                    $n21
+            record
+              .apple =
+                $n22
+              .zebra =
+                $n21
           $n24 =
             access .zebra
               $n23
@@ -610,39 +578,35 @@ results =
             app
               Case.nestedDigits
               let
-                $n35 =
+                $n36 =
+                  app
+                    Debug.log$sdc244bc4
+                    "in a field: yak, written first"
+                    5i32
+                $n37 =
+                  app
+                    Debug.log$sdc244bc4
+                    "in a field: bee, written second"
+                    6i32
+                $n38 =
                   record
+                    .bee =
+                      $n37
+                    .yak =
+                      $n36
               in
                 let
-                  $n36 =
+                  $n39 =
                     app
                       Debug.log$sdc244bc4
-                      "in a field: yak, written first"
-                      5i32
-                  $n37 =
-                    app
-                      Debug.log$sdc244bc4
-                      "in a field: bee, written second"
-                      6i32
-                  $n38 =
-                    record
-                      .bee =
-                        $n37
-                      .yak =
-                        $n36
+                      "in a field: apple, written last"
+                      7i32
                 in
-                  let
-                    $n39 =
-                      app
-                        Debug.log$sdc244bc4
-                        "in a field: apple, written last"
-                        7i32
-                  in
-                    record
-                      .apple =
-                        $n39
-                      .zebra =
-                        $n38
+                  record
+                    .apple =
+                      $n39
+                    .zebra =
+                      $n38
         in
           let
             $m7 =

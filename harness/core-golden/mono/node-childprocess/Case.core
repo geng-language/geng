@@ -35,7 +35,7 @@ describe =
                     $n0 =
                       access .exitCode
                         e
-                    $n14 =
+                    $n12 =
                       let
                         $m0 =
                           prim i32_lt
@@ -64,7 +64,7 @@ describe =
                     $n2 =
                       access .stdout
                         e
-                    $n3 =
+                    $n4 =
                       let
                         $m1 =
                           prim str_utf8_valid
@@ -74,91 +74,69 @@ describe =
                           $m1
                         of
                           Basics.True#0 ->
-                            Maybe.Just#0
-                              prim str_from_utf8
-                                $n2
+                            let
+                              $n3 =
+                                prim str_from_utf8
+                                  $n2
+                            in
+                              $n3
                           Basics.False#1 ->
-                            Maybe.Nothing#1
+                            "<not UTF-8>"
 
-                    $n5 =
-                      case
-                        $n3
-                      of
-                        (Maybe.Just#0 _) ->
-                          case
-                            $n3
-                          of
-                            (Maybe.Just#0 $n4) ->
-                              $n4
-
-                        Maybe.Nothing#1 ->
-                          "<not UTF-8>"
-
-                    $n11 =
+                    $n9 =
                       app
                         String.trimRight
                         app
                           String.trimLeft
-                          $n5
-                    $n6 =
+                          $n4
+                    $n5 =
                       access .stderr
                         e
                     $n7 =
                       let
                         $m2 =
                           prim str_utf8_valid
-                            $n6
+                            $n5
                       in
                         case
                           $m2
                         of
                           Basics.True#0 ->
-                            Maybe.Just#0
-                              prim str_from_utf8
-                                $n6
+                            let
+                              $n6 =
+                                prim str_from_utf8
+                                  $n5
+                            in
+                              $n6
                           Basics.False#1 ->
-                            Maybe.Nothing#1
+                            "<not UTF-8>"
 
-                    $n9 =
-                      case
-                        $n7
-                      of
-                        (Maybe.Just#0 _) ->
-                          case
-                            $n7
-                          of
-                            (Maybe.Just#0 $n8) ->
-                              $n8
-
-                        Maybe.Nothing#1 ->
-                          "<not UTF-8>"
-
-                    $n10 =
+                    $n8 =
                       app
                         String.trimRight
                         app
                           String.trimLeft
-                          $n9
-                    $n12 =
+                          $n7
+                    $n10 =
                       prim str_append
                         ", stderr "
+                        $n8
+                    $n11 =
+                      prim str_append
+                        $n9
                         $n10
                     $n13 =
                       prim str_append
-                        $n11
-                        $n12
-                    $n15 =
-                      prim str_append
                         ", stdout "
-                        $n13
-                    $n16 =
+                        $n11
+                    $n14 =
                       prim str_append
-                        $n14
-                        $n15
+                        $n12
+                        $n13
                   in
                     prim str_append
                       "program error, exit "
-                      $n16
+                      $n14
 
             (ChildProcess.InitError#0 _) ->
               case
@@ -166,120 +144,98 @@ describe =
               of
                 (ChildProcess.InitError#0 e) ->
                   let
-                    $n18 =
+                    $n16 =
                       access .errorCode
                         e
-                    $n17 =
+                    $n15 =
                       access .program
                         e
-                    $n19 =
+                    $n17 =
                       prim str_append
                         ", program "
-                        $n17
-                    $n20 =
+                        $n15
+                    $n18 =
                       prim str_append
-                        $n18
-                        $n19
+                        $n16
+                        $n17
                   in
                     prim str_append
                       "init error "
-                      $n20
+                      $n18
 
 
       app
         Task.map$kPPP
         \ok ->
           let
-            $n21 =
+            $n19 =
               access .stdout
                 ok
-            $n22 =
+            $n21 =
               let
                 $m3 =
                   prim str_utf8_valid
-                    $n21
+                    $n19
               in
                 case
                   $m3
                 of
                   Basics.True#0 ->
-                    Maybe.Just#0
-                      prim str_from_utf8
-                        $n21
+                    let
+                      $n20 =
+                        prim str_from_utf8
+                          $n19
+                    in
+                      $n20
                   Basics.False#1 ->
-                    Maybe.Nothing#1
+                    "<not UTF-8>"
 
-            $n24 =
-              case
-                $n22
-              of
-                (Maybe.Just#0 _) ->
-                  case
-                    $n22
-                  of
-                    (Maybe.Just#0 $n23) ->
-                      $n23
-
-                Maybe.Nothing#1 ->
-                  "<not UTF-8>"
-
-            $n30 =
+            $n26 =
               app
                 String.trimRight
                 app
                   String.trimLeft
-                  $n24
-            $n25 =
+                  $n21
+            $n22 =
               access .stderr
                 ok
-            $n26 =
+            $n24 =
               let
                 $m4 =
                   prim str_utf8_valid
-                    $n25
+                    $n22
               in
                 case
                   $m4
                 of
                   Basics.True#0 ->
-                    Maybe.Just#0
-                      prim str_from_utf8
-                        $n25
+                    let
+                      $n23 =
+                        prim str_from_utf8
+                          $n22
+                    in
+                      $n23
                   Basics.False#1 ->
-                    Maybe.Nothing#1
+                    "<not UTF-8>"
 
-            $n28 =
-              case
-                $n26
-              of
-                (Maybe.Just#0 _) ->
-                  case
-                    $n26
-                  of
-                    (Maybe.Just#0 $n27) ->
-                      $n27
-
-                Maybe.Nothing#1 ->
-                  "<not UTF-8>"
-
-            $n29 =
+            $n25 =
               app
                 String.trimRight
                 app
                   String.trimLeft
-                  $n28
-            $n31 =
+                  $n24
+            $n27 =
               prim str_append
                 ", stderr "
-                $n29
-            $n32 =
+                $n25
+            $n28 =
               prim str_append
-                $n30
-                $n31
+                $n26
+                $n27
           in
             prim str_append
               "ok, stdout "
-              $n32
+              $n28
         task
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }), ChildProcess.Permission -> Task.Internal.Task Basics.Never {  })
@@ -489,34 +445,21 @@ text : (Bytes.Bytes -> String.String)
 text =
   \bytes ->
     let
-      $n0 =
-        let
-          $m0 =
-            prim str_utf8_valid
-              bytes
-        in
-          case
-            $m0
-          of
-            Basics.True#0 ->
-              Maybe.Just#0
-                prim str_from_utf8
-                  bytes
-            Basics.False#1 ->
-              Maybe.Nothing#1
-
+      $m0 =
+        prim str_utf8_valid
+          bytes
     in
       case
-        $n0
+        $m0
       of
-        (Maybe.Just#0 _) ->
-          case
-            $n0
-          of
-            (Maybe.Just#0 $n1) ->
-              $n1
-
-        Maybe.Nothing#1 ->
+        Basics.True#0 ->
+          let
+            $n2 =
+              prim str_from_utf8
+                bytes
+          in
+            $n2
+        Basics.False#1 ->
           "<not UTF-8>"
 
 

@@ -328,7 +328,7 @@ readAll =
         \chunk, acc ->
           Result.Ok#0
             let
-              $n2 =
+              $n3 =
                 let
                   $m0 =
                     prim str_utf8_valid
@@ -338,30 +338,19 @@ readAll =
                     $m0
                   of
                     Basics.True#0 ->
-                      Maybe.Just#0
-                        prim str_from_utf8
-                          chunk
+                      let
+                        $n2 =
+                          prim str_from_utf8
+                            chunk
+                      in
+                        $n2
                     Basics.False#1 ->
-                      Maybe.Nothing#1
-
-              $n4 =
-                case
-                  $n2
-                of
-                  (Maybe.Just#0 _) ->
-                    case
-                      $n2
-                    of
-                      (Maybe.Just#0 $n3) ->
-                        $n3
-
-                  Maybe.Nothing#1 ->
-                    "<not UTF-8>"
+                      "<not UTF-8>"
 
             in
               prim str_append
                 acc
-                $n4
+                $n3
         ""
         readable
 
@@ -401,7 +390,7 @@ readAll$kP =
         \chunk, acc ->
           Result.Ok#0
             let
-              $n2 =
+              $n3 =
                 let
                   $m0 =
                     prim str_utf8_valid
@@ -411,30 +400,19 @@ readAll$kP =
                     $m0
                   of
                     Basics.True#0 ->
-                      Maybe.Just#0
-                        prim str_from_utf8
-                          chunk
+                      let
+                        $n2 =
+                          prim str_from_utf8
+                            chunk
+                      in
+                        $n2
                     Basics.False#1 ->
-                      Maybe.Nothing#1
-
-              $n4 =
-                case
-                  $n2
-                of
-                  (Maybe.Just#0 _) ->
-                    case
-                      $n2
-                    of
-                      (Maybe.Just#0 $n3) ->
-                        $n3
-
-                  Maybe.Nothing#1 ->
-                    "<not UTF-8>"
+                      "<not UTF-8>"
 
             in
               prim str_append
                 acc
-                $n4
+                $n3
         ""
         readable
 
@@ -663,34 +641,21 @@ text : (Bytes.Bytes -> String.String)
 text =
   \bytes ->
     let
-      $n0 =
-        let
-          $m0 =
-            prim str_utf8_valid
-              bytes
-        in
-          case
-            $m0
-          of
-            Basics.True#0 ->
-              Maybe.Just#0
-                prim str_from_utf8
-                  bytes
-            Basics.False#1 ->
-              Maybe.Nothing#1
-
+      $m0 =
+        prim str_utf8_valid
+          bytes
     in
       case
-        $n0
+        $m0
       of
-        (Maybe.Just#0 _) ->
-          case
-            $n0
-          of
-            (Maybe.Just#0 $n1) ->
-              $n1
-
-        Maybe.Nothing#1 ->
+        Basics.True#0 ->
+          let
+            $n2 =
+              prim str_from_utf8
+                bytes
+          in
+            $n2
+        Basics.False#1 ->
           "<not UTF-8>"
 
 

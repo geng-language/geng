@@ -1089,18 +1089,20 @@ readings =
                   app
                     g
                     f
-                $n6 =
-                  prim str_eq
-                    $n4
-                    $n5
                 $n8 =
-                  case
-                    $n6
-                  of
-                    Basics.True#0 ->
-                      "yes"
-                    Basics.False#1 ->
-                      "no"
+                  let
+                    $m0 =
+                      prim str_eq
+                        $n4
+                        $n5
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        "yes"
+                      Basics.False#1 ->
+                        "no"
 
               in
                 record
@@ -1142,13 +1144,13 @@ readings =
                     s
               $n14 =
                 let
-                  $m0 =
+                  $m1 =
                     prim i32_lt
                       $n11
                       0i32
                 in
                   case
-                    $m0
+                    $m1
                   of
                     Basics.True#0 ->
                       let
@@ -1173,7 +1175,7 @@ readings =
                 .value =
                   $n14
           let
-            $n21 =
+            $n22 =
               prim str_append
                 name
                 ", through bytes and back"
@@ -1183,178 +1185,115 @@ readings =
                 app
                   Bytes.fromString
                   s
-              $n16 =
+              $n23 =
                 let
-                  $m1 =
-                    prim str_utf8_valid
-                      $n15
+                  $m3 =
+                    let
+                      $m2 =
+                        prim str_utf8_valid
+                          $n15
+                    in
+                      case
+                        $m2
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n20 =
+                              prim str_from_utf8
+                                $n15
+                          in
+                            prim str_eq
+                              $n20
+                              f
+                        Basics.False#1 ->
+                          Basics.False#1
+
                 in
                   case
-                    $m1
+                    $m3
                   of
                     Basics.True#0 ->
-                      Maybe.Just#0
-                        prim str_from_utf8
-                          $n15
+                      "yes"
                     Basics.False#1 ->
-                      Maybe.Nothing#1
-
-              $n20 =
-                case
-                  $n16
-                of
-                  (Maybe.Just#0 _) ->
-                    case
-                      $n16
-                    of
-                      (Maybe.Just#0 $n18) ->
-                        prim str_eq
-                          $n18
-                          f
-
-                  Maybe.Nothing#1 ->
-                    Basics.False#1
-
-              $n22 =
-                case
-                  $n20
-                of
-                  Basics.True#0 ->
-                    "yes"
-                  Basics.False#1 ->
-                    "no"
+                      "no"
 
             in
               record
                 .name =
-                  $n21
-                .value =
                   $n22
+                .value =
+                  $n23
           let
-            $n24 =
+            $n25 =
               prim str_append
                 name
                 ", equal to its copy"
           in
             let
-              $n23 =
-                let
-                  $m2 =
-                    prim str_eq
-                      s
-                      f
-                in
-                  case
-                    $m2
-                  of
-                    Basics.True#0 ->
-                      prim str_eq
-                        f
-                        s
-                    Basics.False#1 ->
-                      Basics.False#1
-
-              $n25 =
-                case
-                  $n23
-                of
-                  Basics.True#0 ->
-                    "yes"
-                  Basics.False#1 ->
-                    "no"
-
-            in
-              record
-                .name =
-                  $n24
-                .value =
-                  $n25
-          let
-            $n33 =
-              prim str_append
-                name
-                ", compared with its copy"
-          in
-            let
               $n26 =
-                prim str_cmp
-                  s
-                  f
-              $n27 =
                 let
                   $m5 =
-                    prim i32_lt
-                      $n26
-                      0i32
+                    let
+                      $m4 =
+                        prim str_eq
+                          s
+                          f
+                    in
+                      case
+                        $m4
+                      of
+                        Basics.True#0 ->
+                          prim str_eq
+                            f
+                            s
+                        Basics.False#1 ->
+                          Basics.False#1
+
                 in
                   case
                     $m5
                   of
                     Basics.True#0 ->
-                      Basics.LT#0
+                      "yes"
                     Basics.False#1 ->
-                      let
-                        $m4 =
-                          let
-                            $m3 =
-                              prim i32_lt
-                                $n26
-                                0i32
-                          in
-                            case
-                              $m3
-                            of
-                              Basics.True#0 ->
-                                Basics.False#1
-                              Basics.False#1 ->
-                                prim i32_lt
-                                  0i32
-                                  $n26
+                      "no"
 
-                      in
-                        case
-                          $m4
-                        of
-                          Basics.True#0 ->
-                            Basics.GT#2
-                          Basics.False#1 ->
-                            Basics.EQ#1
-
-
-              $n31 =
-                case
-                  $n27
-                of
-                  Basics.LT#0 ->
-                    "LT"
-                  Basics.EQ#1 ->
-                    "EQ"
-                  Basics.GT#2 ->
-                    "GT"
-
-              $n28 =
+            in
+              record
+                .name =
+                  $n25
+                .value =
+                  $n26
+          let
+            $n34 =
+              prim str_append
+                name
+                ", compared with its copy"
+          in
+            let
+              $n27 =
                 prim str_cmp
-                  f
                   s
-              $n29 =
+                  f
+              $n32 =
                 let
                   $m8 =
                     prim i32_lt
-                      $n28
+                      $n27
                       0i32
                 in
                   case
                     $m8
                   of
                     Basics.True#0 ->
-                      Basics.LT#0
+                      "LT"
                     Basics.False#1 ->
                       let
                         $m7 =
                           let
                             $m6 =
                               prim i32_lt
-                                $n28
+                                $n27
                                 0i32
                           in
                             case
@@ -1365,43 +1304,77 @@ readings =
                               Basics.False#1 ->
                                 prim i32_lt
                                   0i32
-                                  $n28
+                                  $n27
 
                       in
                         case
                           $m7
                         of
                           Basics.True#0 ->
-                            Basics.GT#2
+                            "GT"
                           Basics.False#1 ->
-                            Basics.EQ#1
+                            "EQ"
 
 
-              $n30 =
-                case
-                  $n29
-                of
-                  Basics.LT#0 ->
-                    "LT"
-                  Basics.EQ#1 ->
-                    "EQ"
-                  Basics.GT#2 ->
-                    "GT"
+              $n29 =
+                prim str_cmp
+                  f
+                  s
+              $n31 =
+                let
+                  $m11 =
+                    prim i32_lt
+                      $n29
+                      0i32
+                in
+                  case
+                    $m11
+                  of
+                    Basics.True#0 ->
+                      "LT"
+                    Basics.False#1 ->
+                      let
+                        $m10 =
+                          let
+                            $m9 =
+                              prim i32_lt
+                                $n29
+                                0i32
+                          in
+                            case
+                              $m9
+                            of
+                              Basics.True#0 ->
+                                Basics.False#1
+                              Basics.False#1 ->
+                                prim i32_lt
+                                  0i32
+                                  $n29
 
-              $n32 =
+                      in
+                        case
+                          $m10
+                        of
+                          Basics.True#0 ->
+                            "GT"
+                          Basics.False#1 ->
+                            "EQ"
+
+
+              $n33 =
                 prim str_append
                   " "
-                  $n30
-              $n34 =
-                prim str_append
                   $n31
+              $n35 =
+                prim str_append
                   $n32
+                  $n33
             in
               record
                 .name =
-                  $n33
-                .value =
                   $n34
+                .value =
+                  $n35
           app
             same$s0
             "every slice"
@@ -1433,76 +1406,76 @@ readings =
             "foldl"
             \x ->
               let
-                $n35 =
-                  Case.step
                 $n36 =
+                  Case.step
+                $n37 =
                   prim str_foldl
                     x
                     7i32
-                    $n35
+                    $n36
               in
                 let
-                  $m9 =
+                  $m12 =
                     prim i32_lt
-                      $n36
+                      $n37
                       0i32
                 in
                   case
-                    $m9
+                    $m12
                   of
                     Basics.True#0 ->
                       let
-                        $n37 =
+                        $n38 =
                           app
                             String.intDigits
-                            $n36
+                            $n37
                       in
                         prim str_append
                           "-"
-                          $n37
+                          $n38
                     Basics.False#1 ->
                       app
                         String.intDigits
                         prim i32_neg
-                          $n36
+                          $n37
 
           app
             same$s0
             "foldr"
             \x ->
               let
-                $n38 =
-                  Case.step
                 $n39 =
+                  Case.step
+                $n40 =
                   prim str_foldr
                     x
                     7i32
-                    $n38
+                    $n39
               in
                 let
-                  $m10 =
+                  $m13 =
                     prim i32_lt
-                      $n39
+                      $n40
                       0i32
                 in
                   case
-                    $m10
+                    $m13
                   of
                     Basics.True#0 ->
                       let
-                        $n40 =
+                        $n41 =
                           app
                             String.intDigits
-                            $n39
+                            $n40
                       in
                         prim str_append
                           "-"
-                          $n40
+                          $n41
                     Basics.False#1 ->
                       app
                         String.intDigits
                         prim i32_neg
-                          $n39
+                          $n40
 
           app
             same$s0
@@ -1542,18 +1515,18 @@ readings =
               app
                 Case.ints
                 let
-                  $n41 =
+                  $n42 =
                     prim str_end
                       "€é"
                 in
                   let
-                    $m11 =
+                    $m14 =
                       prim i32_lt
-                        $n41
+                        $n42
                         1i32
                   in
                     case
-                      $m11
+                      $m14
                     of
                       Basics.True#0 ->
                         array
@@ -1561,7 +1534,7 @@ readings =
                         app
                           String.indicesHelp
                           "€é"
-                          $n41
+                          $n42
                           x
                           String.Offset#0
                             0i32
@@ -1582,20 +1555,20 @@ readings =
                   Basics.identity
                   array
                     let
-                      $n42 =
+                      $n43 =
                         prim str_find
                           x
                           "€"
                           0i32
                     in
                       let
-                        $m12 =
+                        $m15 =
                           prim i32_lt
-                            $n42
+                            $n43
                             0i32
                       in
                         case
-                          $m12
+                          $m15
                         of
                           Basics.True#0 ->
                             Maybe.Nothing#1
@@ -1603,26 +1576,26 @@ readings =
                             Maybe.Just#0
                               prim str_offset_to_index
                                 x
-                                $n42
+                                $n43
 
                     let
-                      $n43 =
+                      $n44 =
                         prim str_end
                           x
-                      $n44 =
+                      $n45 =
                         prim str_find_last
                           x
                           "€"
-                          $n43
+                          $n44
                     in
                       let
-                        $m13 =
+                        $m16 =
                           prim i32_lt
-                            $n44
+                            $n45
                             0i32
                       in
                         case
-                          $m13
+                          $m16
                         of
                           Basics.True#0 ->
                             Maybe.Nothing#1
@@ -1630,27 +1603,27 @@ readings =
                             Maybe.Just#0
                               prim str_offset_to_index
                                 x
-                                $n44
+                                $n45
 
           let
-            $n49 =
+            $n50 =
               prim str_append
                 name
                 ", how many €é"
           in
             let
-              $n45 =
+              $n46 =
                 prim str_end
                   "€é"
-              $n46 =
+              $n47 =
                 let
-                  $m14 =
+                  $m17 =
                     prim i32_lt
-                      $n45
+                      $n46
                       1i32
                 in
                   case
-                    $m14
+                    $m17
                   of
                     Basics.True#0 ->
                       array
@@ -1658,7 +1631,7 @@ readings =
                       app
                         String.indicesHelp
                         "€é"
-                        $n45
+                        $n46
                         s
                         String.Offset#0
                           0i32
@@ -1668,210 +1641,205 @@ readings =
                         prim tr_new
                           0i32
 
-              $n47 =
+              $n48 =
                 prim arr_length
-                  $n46
-              $n50 =
+                  $n47
+              $n51 =
                 let
-                  $m15 =
+                  $m18 =
                     prim i32_lt
-                      $n47
+                      $n48
                       0i32
                 in
                   case
-                    $m15
+                    $m18
                   of
                     Basics.True#0 ->
                       let
-                        $n48 =
+                        $n49 =
                           app
                             String.intDigits
-                            $n47
+                            $n48
                       in
                         prim str_append
                           "-"
-                          $n48
+                          $n49
                     Basics.False#1 ->
                       app
                         String.intDigits
                         prim i32_neg
-                          $n47
+                          $n48
 
             in
               record
                 .name =
-                  $n49
-                .value =
                   $n50
+                .value =
+                  $n51
           let
-            $n66 =
+            $n67 =
               prim str_append
                 name
                 ", contains, starts, ends"
           in
             let
-              $n51 =
+              $n52 =
                 prim str_find
                   s
                   "😀€éa"
                   0i32
-              $n52 =
+              $n65 =
                 let
-                  $m16 =
+                  $m19 =
                     prim i32_lt
-                      $n51
+                      $n52
                       0i32
                 in
                   case
-                    $m16
+                    $m19
                   of
                     Basics.True#0 ->
-                      Basics.False#1
+                      "no"
                     Basics.False#1 ->
-                      Basics.True#0
+                      "yes"
 
-              $n64 =
-                case
-                  $n52
-                of
-                  Basics.True#0 ->
-                    "yes"
-                  Basics.False#1 ->
-                    "no"
+              $n62 =
+                let
+                  $m20 =
+                    app
+                      String.startsWith
+                      app
+                        String.slice
+                        0i32
+                        5i32
+                        f
+                      s
+                in
+                  case
+                    $m20
+                  of
+                    Basics.True#0 ->
+                      "yes"
+                    Basics.False#1 ->
+                      "no"
 
-              $n53 =
-                app
-                  String.startsWith
-                  app
-                    String.slice
-                    0i32
-                    5i32
-                    f
-                  s
-              $n61 =
-                case
-                  $n53
-                of
-                  Basics.True#0 ->
-                    "yes"
-                  Basics.False#1 ->
-                    "no"
-
-              $n54 =
+              $n55 =
                 app
                   String.slice
                   -5i32
                   prim str_length
                     f
                   f
-              $n55 =
-                prim str_end
-                  s
               $n56 =
                 prim str_end
-                  $n54
+                  s
               $n57 =
-                prim i32_sub
+                prim str_end
                   $n55
+              $n58 =
+                prim i32_sub
                   $n56
-              $n59 =
+                  $n57
+              $n61 =
                 let
-                  $m17 =
-                    prim i32_lt
-                      $n57
-                      0i32
+                  $m22 =
+                    let
+                      $m21 =
+                        prim i32_lt
+                          $n58
+                          0i32
+                    in
+                      case
+                        $m21
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          let
+                            $n59 =
+                              prim str_slice
+                                s
+                                $n58
+                                $n56
+                          in
+                            prim str_eq
+                              $n59
+                              $n55
+
                 in
                   case
-                    $m17
+                    $m22
                   of
                     Basics.True#0 ->
-                      Basics.False#1
+                      "yes"
                     Basics.False#1 ->
-                      let
-                        $n58 =
-                          prim str_slice
-                            s
-                            $n57
-                            $n55
-                      in
-                        prim str_eq
-                          $n58
-                          $n54
+                      "no"
 
-              $n60 =
-                case
-                  $n59
-                of
-                  Basics.True#0 ->
-                    "yes"
-                  Basics.False#1 ->
-                    "no"
-
-              $n62 =
-                prim str_append
-                  " "
-                  $n60
               $n63 =
                 prim str_append
+                  " "
                   $n61
+              $n64 =
+                prim str_append
                   $n62
-              $n65 =
+                  $n63
+              $n66 =
                 prim str_append
                   " "
-                  $n63
-              $n67 =
-                prim str_append
                   $n64
+              $n68 =
+                prim str_append
                   $n65
+                  $n66
             in
               record
                 .name =
-                  $n66
-                .value =
                   $n67
+                .value =
+                  $n68
           let
-            $n72 =
+            $n73 =
               prim str_append
                 name
                 ", the middle"
           in
             let
-              $n73 =
+              $n74 =
                 app
                   String.slice
                   let
-                    $n68 =
+                    $n69 =
                       app
                         String.count
                         s
-                    $n69 =
+                    $n70 =
                       prim i32_div
-                        $n68
+                        $n69
                         2i32
                   in
                     prim i32_sub
-                      $n69
+                      $n70
                       3i32
                   let
-                    $n70 =
+                    $n71 =
                       app
                         String.count
                         s
-                    $n71 =
+                    $n72 =
                       prim i32_div
-                        $n70
+                        $n71
                         2i32
                   in
                     prim i32_add
-                      $n71
+                      $n72
                       3i32
                   s
             in
               record
                 .name =
-                  $n72
-                .value =
                   $n73
+                .value =
+                  $n74
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -1995,15 +1963,15 @@ results =
                         $q98
                 in
                   let
-                    $n20 =
+                    $n19 =
                       app
                         Array.range
                         1i32
                         50i32
-                    $n21 =
+                    $n20 =
                       prim arr_length
-                        $n20
-                    $n22 =
+                        $n19
+                    $n21 =
                       app
                         Array.keepIfHelp
                         \i ->
@@ -2075,7 +2043,7 @@ results =
                                 Case.keyed
                           in
                             let
-                              $n19 =
+                              $m1 =
                                 case
                                   $n15
                                 of
@@ -2093,21 +2061,21 @@ results =
 
                             in
                               case
-                                $n19
+                                $m1
                               of
                                 Basics.True#0 ->
                                   Basics.False#1
                                 Basics.False#1 ->
                                   Basics.True#0
 
-                        $n20
+                        $n19
                         0i32
-                        $n21
+                        $n20
                         prim tr_new
-                          $n21
+                          $n20
                     missing =
                       prim tr_to_array
-                        $n22
+                        $n21
                   in
                     let
                       $n104 =
@@ -2130,259 +2098,232 @@ results =
                         $n101 =
                           array
                             let
-                              $n23 =
+                              $n22 =
                                 prim str_cmp
                                   differsFirst
                                   front
-                              $n24 =
+                              $n26 =
                                 let
-                                  $m3 =
+                                  $m4 =
                                     prim i32_lt
-                                      $n23
+                                      $n22
                                       0i32
                                 in
                                   case
-                                    $m3
+                                    $m4
                                   of
                                     Basics.True#0 ->
-                                      Basics.LT#0
+                                      "LT"
                                     Basics.False#1 ->
                                       let
-                                        $m2 =
+                                        $m3 =
                                           let
-                                            $m1 =
+                                            $m2 =
                                               prim i32_lt
-                                                $n23
+                                                $n22
                                                 0i32
                                           in
                                             case
-                                              $m1
+                                              $m2
                                             of
                                               Basics.True#0 ->
                                                 Basics.False#1
                                               Basics.False#1 ->
                                                 prim i32_lt
                                                   0i32
-                                                  $n23
+                                                  $n22
 
                                       in
                                         case
-                                          $m2
+                                          $m3
                                         of
                                           Basics.True#0 ->
-                                            Basics.GT#2
+                                            "GT"
                                           Basics.False#1 ->
-                                            Basics.EQ#1
+                                            "EQ"
 
-
-                              $n27 =
-                                case
-                                  $n24
-                                of
-                                  Basics.LT#0 ->
-                                    "LT"
-                                  Basics.EQ#1 ->
-                                    "EQ"
-                                  Basics.GT#2 ->
-                                    "GT"
 
                               $n25 =
-                                prim str_eq
-                                  differsFirst
-                                  front
-                              $n26 =
-                                case
-                                  $n25
-                                of
-                                  Basics.True#0 ->
-                                    "yes"
-                                  Basics.False#1 ->
-                                    "no"
+                                let
+                                  $m5 =
+                                    prim str_eq
+                                      differsFirst
+                                      front
+                                in
+                                  case
+                                    $m5
+                                  of
+                                    Basics.True#0 ->
+                                      "yes"
+                                    Basics.False#1 ->
+                                      "no"
 
-                              $n28 =
+                              $n27 =
                                 prim str_append
                                   " "
-                                  $n26
-                              $n29 =
+                                  $n25
+                              $n28 =
                                 prim str_append
+                                  $n26
                                   $n27
-                                  $n28
                             in
                               record
                                 .name =
                                   "a different first character"
                                 .value =
-                                  $n29
+                                  $n28
                             let
-                              $n30 =
+                              $n29 =
                                 prim str_cmp
                                   differsLast
                                   front
-                              $n31 =
+                              $n33 =
                                 let
-                                  $m6 =
+                                  $m8 =
                                     prim i32_lt
-                                      $n30
+                                      $n29
                                       0i32
                                 in
                                   case
-                                    $m6
+                                    $m8
                                   of
                                     Basics.True#0 ->
-                                      Basics.LT#0
+                                      "LT"
                                     Basics.False#1 ->
                                       let
-                                        $m5 =
+                                        $m7 =
                                           let
-                                            $m4 =
+                                            $m6 =
                                               prim i32_lt
-                                                $n30
+                                                $n29
                                                 0i32
                                           in
                                             case
-                                              $m4
+                                              $m6
                                             of
                                               Basics.True#0 ->
                                                 Basics.False#1
                                               Basics.False#1 ->
                                                 prim i32_lt
                                                   0i32
-                                                  $n30
+                                                  $n29
 
                                       in
                                         case
-                                          $m5
+                                          $m7
                                         of
                                           Basics.True#0 ->
-                                            Basics.GT#2
+                                            "GT"
                                           Basics.False#1 ->
-                                            Basics.EQ#1
+                                            "EQ"
 
-
-                              $n34 =
-                                case
-                                  $n31
-                                of
-                                  Basics.LT#0 ->
-                                    "LT"
-                                  Basics.EQ#1 ->
-                                    "EQ"
-                                  Basics.GT#2 ->
-                                    "GT"
 
                               $n32 =
-                                prim str_eq
-                                  differsLast
-                                  front
-                              $n33 =
-                                case
-                                  $n32
-                                of
-                                  Basics.True#0 ->
-                                    "yes"
-                                  Basics.False#1 ->
-                                    "no"
-
-                              $n35 =
-                                prim str_append
-                                  " "
-                                  $n33
-                              $n36 =
-                                prim str_append
-                                  $n34
-                                  $n35
-                            in
-                              record
-                                .name =
-                                  "a different last character"
-                                .value =
-                                  $n36
-                            let
-                              $n37 =
-                                prim str_cmp
-                                  longer
-                                  front
-                              $n38 =
                                 let
                                   $m9 =
-                                    prim i32_lt
-                                      $n37
-                                      0i32
+                                    prim str_eq
+                                      differsLast
+                                      front
                                 in
                                   case
                                     $m9
                                   of
                                     Basics.True#0 ->
-                                      Basics.LT#0
+                                      "yes"
+                                    Basics.False#1 ->
+                                      "no"
+
+                              $n34 =
+                                prim str_append
+                                  " "
+                                  $n32
+                              $n35 =
+                                prim str_append
+                                  $n33
+                                  $n34
+                            in
+                              record
+                                .name =
+                                  "a different last character"
+                                .value =
+                                  $n35
+                            let
+                              $n36 =
+                                prim str_cmp
+                                  longer
+                                  front
+                              $n40 =
+                                let
+                                  $m12 =
+                                    prim i32_lt
+                                      $n36
+                                      0i32
+                                in
+                                  case
+                                    $m12
+                                  of
+                                    Basics.True#0 ->
+                                      "LT"
                                     Basics.False#1 ->
                                       let
-                                        $m8 =
+                                        $m11 =
                                           let
-                                            $m7 =
+                                            $m10 =
                                               prim i32_lt
-                                                $n37
+                                                $n36
                                                 0i32
                                           in
                                             case
-                                              $m7
+                                              $m10
                                             of
                                               Basics.True#0 ->
                                                 Basics.False#1
                                               Basics.False#1 ->
                                                 prim i32_lt
                                                   0i32
-                                                  $n37
+                                                  $n36
 
                                       in
                                         case
-                                          $m8
+                                          $m11
                                         of
                                           Basics.True#0 ->
-                                            Basics.GT#2
+                                            "GT"
                                           Basics.False#1 ->
-                                            Basics.EQ#1
+                                            "EQ"
 
-
-                              $n41 =
-                                case
-                                  $n38
-                                of
-                                  Basics.LT#0 ->
-                                    "LT"
-                                  Basics.EQ#1 ->
-                                    "EQ"
-                                  Basics.GT#2 ->
-                                    "GT"
 
                               $n39 =
-                                prim str_eq
-                                  longer
-                                  front
-                              $n40 =
-                                case
-                                  $n39
-                                of
-                                  Basics.True#0 ->
-                                    "yes"
-                                  Basics.False#1 ->
-                                    "no"
+                                let
+                                  $m13 =
+                                    prim str_eq
+                                      longer
+                                      front
+                                in
+                                  case
+                                    $m13
+                                  of
+                                    Basics.True#0 ->
+                                      "yes"
+                                    Basics.False#1 ->
+                                      "no"
 
-                              $n42 =
+                              $n41 =
                                 prim str_append
                                   " "
-                                  $n40
-                              $n43 =
+                                  $n39
+                              $n42 =
                                 prim str_append
+                                  $n40
                                   $n41
-                                  $n42
                             in
                               record
                                 .name =
                                   "one character longer"
                                 .value =
-                                  $n43
+                                  $n42
                             let
-                              $n44 =
+                              $n43 =
                                 app
                                   Case.ends
                                   prim str_append
@@ -2393,9 +2334,9 @@ results =
                                 .name =
                                   "itself twice"
                                 .value =
-                                  $n44
+                                  $n43
                             let
-                              $n45 =
+                              $n44 =
                                 app
                                   Case.ends
                                   prim str_append
@@ -2406,129 +2347,137 @@ results =
                                 .name =
                                   "both ends, twice"
                                 .value =
-                                  $n45
+                                  $n44
                             let
-                              $n46 =
+                              $n45 =
                                 app
                                   Array.range
                                   1i32
                                   8i32
                               $n47 =
-                                app
-                                  Case.foldlHelp$q111
-                                  ""
-                                  $n46
-                                  0i32
-                                  prim arr_length
-                                    $n46
-                              $n48 =
-                                case
-                                  $n47
-                                of
-                                  "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij" ->
-                                    "the 80-byte literal"
-                                  "abcdefghijabcdefghijabcdefghijabcdefghij" ->
-                                    "the 40-byte literal"
-                                  _ ->
-                                    "neither"
+                                let
+                                  $m14 =
+                                    app
+                                      Case.foldlHelp$q111
+                                      ""
+                                      $n45
+                                      0i32
+                                      prim arr_length
+                                        $n45
+                                in
+                                  case
+                                    $m14
+                                  of
+                                    "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij" ->
+                                      "the 80-byte literal"
+                                    "abcdefghijabcdefghijabcdefghijabcdefghij" ->
+                                      "the 40-byte literal"
+                                    _ ->
+                                      "neither"
 
                             in
                               record
                                 .name =
                                   "80 bytes from the front"
                                 .value =
-                                  $n48
+                                  $n47
                             let
-                              $n49 =
+                              $n48 =
                                 app
                                   Array.range
                                   1i32
                                   4i32
                               $n50 =
-                                app
-                                  Case.foldlHelp$q111
-                                  ""
-                                  $n49
-                                  0i32
-                                  prim arr_length
-                                    $n49
-                              $n51 =
-                                case
-                                  $n50
-                                of
-                                  "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij" ->
-                                    "the 80-byte literal"
-                                  "abcdefghijabcdefghijabcdefghijabcdefghij" ->
-                                    "the 40-byte literal"
-                                  _ ->
-                                    "neither"
+                                let
+                                  $m15 =
+                                    app
+                                      Case.foldlHelp$q111
+                                      ""
+                                      $n48
+                                      0i32
+                                      prim arr_length
+                                        $n48
+                                in
+                                  case
+                                    $m15
+                                  of
+                                    "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij" ->
+                                      "the 80-byte literal"
+                                    "abcdefghijabcdefghijabcdefghijabcdefghij" ->
+                                      "the 40-byte literal"
+                                    _ ->
+                                      "neither"
 
                             in
                               record
                                 .name =
                                   "40 bytes from the front"
                                 .value =
-                                  $n51
+                                  $n50
                             let
-                              $n52 =
+                              $n51 =
                                 app
                                   Array.range
                                   1i32
                                   9i32
                               $n53 =
-                                app
-                                  Case.foldlHelp$q111
-                                  ""
-                                  $n52
-                                  0i32
-                                  prim arr_length
-                                    $n52
-                              $n54 =
-                                case
-                                  $n53
-                                of
-                                  "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij" ->
-                                    "the 80-byte literal"
-                                  "abcdefghijabcdefghijabcdefghijabcdefghij" ->
-                                    "the 40-byte literal"
-                                  _ ->
-                                    "neither"
+                                let
+                                  $m16 =
+                                    app
+                                      Case.foldlHelp$q111
+                                      ""
+                                      $n51
+                                      0i32
+                                      prim arr_length
+                                        $n51
+                                in
+                                  case
+                                    $m16
+                                  of
+                                    "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij" ->
+                                      "the 80-byte literal"
+                                    "abcdefghijabcdefghijabcdefghijabcdefghij" ->
+                                      "the 40-byte literal"
+                                    _ ->
+                                      "neither"
 
                             in
                               record
                                 .name =
                                   "90 bytes from the front"
                                 .value =
-                                  $n54
+                                  $n53
                             let
                               $n56 =
-                                Maybe.Just#0
-                                  let
-                                    $n55 =
-                                      app
-                                        Array.range
-                                        1i32
-                                        8i32
-                                  in
-                                    app
-                                      Case.foldlHelp$q111
-                                      ""
-                                      $n55
-                                      0i32
-                                      prim arr_length
-                                        $n55
-                              $n57 =
-                                case
-                                  $n56
-                                of
-                                  (Maybe.Just#0 $m10) ->
-                                    case
-                                      $m10
-                                    of
-                                      "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij" ->
-                                        "the 80-byte literal, inside Just"
-                                      _ ->
-                                        "another, inside Just"
+                                let
+                                  $m17 =
+                                    Maybe.Just#0
+                                      let
+                                        $n54 =
+                                          app
+                                            Array.range
+                                            1i32
+                                            8i32
+                                      in
+                                        app
+                                          Case.foldlHelp$q111
+                                          ""
+                                          $n54
+                                          0i32
+                                          prim arr_length
+                                            $n54
+                                in
+                                  case
+                                    $m17
+                                  of
+                                    (Maybe.Just#0 $m18) ->
+                                      case
+                                        $m18
+                                      of
+                                        "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij" ->
+                                          "the 80-byte literal, inside Just"
+                                        _ ->
+                                          "another, inside Just"
 
 
                             in
@@ -2536,36 +2485,38 @@ results =
                                 .name =
                                   "80 bytes, inside Just"
                                 .value =
-                                  $n57
+                                  $n56
                             let
                               $n59 =
-                                Maybe.Just#0
-                                  let
-                                    $n58 =
-                                      app
-                                        Array.range
-                                        1i32
-                                        9i32
-                                  in
-                                    app
-                                      Case.foldlHelp$q111
-                                      ""
-                                      $n58
-                                      0i32
-                                      prim arr_length
-                                        $n58
-                              $n60 =
-                                case
-                                  $n59
-                                of
-                                  (Maybe.Just#0 $m11) ->
-                                    case
-                                      $m11
-                                    of
-                                      "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij" ->
-                                        "the 80-byte literal, inside Just"
-                                      _ ->
-                                        "another, inside Just"
+                                let
+                                  $m19 =
+                                    Maybe.Just#0
+                                      let
+                                        $n57 =
+                                          app
+                                            Array.range
+                                            1i32
+                                            9i32
+                                      in
+                                        app
+                                          Case.foldlHelp$q111
+                                          ""
+                                          $n57
+                                          0i32
+                                          prim arr_length
+                                            $n57
+                                in
+                                  case
+                                    $m19
+                                  of
+                                    (Maybe.Just#0 $m20) ->
+                                      case
+                                        $m20
+                                      of
+                                        "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij" ->
+                                          "the 80-byte literal, inside Just"
+                                        _ ->
+                                          "another, inside Just"
 
 
                             in
@@ -2573,20 +2524,20 @@ results =
                                 .name =
                                   "90 bytes, inside Just"
                                 .value =
-                                  $n60
+                                  $n59
                             let
-                              $n61 =
+                              $n60 =
                                 prim arr_length
                                   missing
-                              $n62 =
+                              $n61 =
                                 let
-                                  $m12 =
+                                  $m21 =
                                     prim i32_eq
-                                      $n61
+                                      $n60
                                       0i32
                                 in
                                   case
-                                    $m12
+                                    $m21
                                   of
                                     Basics.True#0 ->
                                       "yes"
@@ -2600,315 +2551,288 @@ results =
                                 .name =
                                   "keys built from the front, all found by a copy"
                                 .value =
-                                  $n62
+                                  $n61
                             let
-                              $n89 =
+                              $n88 =
                                 app
                                   String.join
                                   " "
                                   let
-                                    $n85 =
+                                    $n84 =
                                       app
                                         String.takeFirst
                                         4i32
                                   in
                                     let
-                                      $n80 =
+                                      $n79 =
                                         Case.keyed
-                                      $n81 =
+                                      $n80 =
                                         app
                                           Dict.foldl$q200
                                           prim tr_new
                                             0i32
+                                          $n79
+                                      $n81 =
+                                        prim tr_to_array
                                           $n80
                                       $n82 =
-                                        prim tr_to_array
+                                        prim arr_length
                                           $n81
                                       $n83 =
-                                        prim arr_length
-                                          $n82
-                                      $n84 =
                                         app
                                           Array.keepIfHelp
                                           \k ->
                                             let
-                                              $n63 =
+                                              $n62 =
                                                 Case.keyed
-                                              $n64 =
+                                              $n63 =
                                                 app
                                                   Dict.foldl$q200
                                                   prim tr_new
                                                     0i32
+                                                  $n62
+                                              $n64 =
+                                                prim tr_to_array
                                                   $n63
                                               $n65 =
-                                                prim tr_to_array
-                                                  $n64
-                                              $n66 =
                                                 prim arr_length
-                                                  $n65
-                                              $n67 =
-                                                prim i32_lt
-                                                  0i32
-                                                  $n66
-                                              $n68 =
-                                                case
-                                                  $n67
-                                                of
-                                                  Basics.True#0 ->
-                                                    Maybe.Just#0
-                                                      prim arr_get
-                                                        $n65
-                                                        0i32
-                                                  Basics.False#1 ->
-                                                    Maybe.Nothing#1
-
-                                              $n70 =
-                                                case
-                                                  $n68
-                                                of
-                                                  (Maybe.Just#0 _) ->
-                                                    case
-                                                      $n68
-                                                    of
-                                                      (Maybe.Just#0 $n69) ->
-                                                        $n69
-
-                                                  Maybe.Nothing#1 ->
-                                                    ""
+                                                  $n64
+                                              $n69 =
+                                                let
+                                                  $m22 =
+                                                    prim i32_lt
+                                                      0i32
+                                                      $n65
+                                                in
+                                                  case
+                                                    $m22
+                                                  of
+                                                    Basics.True#0 ->
+                                                      let
+                                                        $n68 =
+                                                          prim arr_get
+                                                            $n64
+                                                            0i32
+                                                      in
+                                                        $n68
+                                                    Basics.False#1 ->
+                                                      ""
 
                                             in
                                               let
-                                                $m14 =
+                                                $m25 =
                                                   prim str_eq
                                                     k
-                                                    $n70
+                                                    $n69
                                               in
                                                 case
-                                                  $m14
+                                                  $m25
                                                 of
                                                   Basics.True#0 ->
                                                     Basics.True#0
                                                   Basics.False#1 ->
                                                     let
-                                                      $n71 =
+                                                      $n70 =
                                                         Case.keyed
-                                                      $n72 =
+                                                      $n71 =
                                                         app
                                                           Dict.foldl$q200
                                                           prim tr_new
                                                             0i32
+                                                          $n70
+                                                      $n72 =
+                                                        prim tr_to_array
                                                           $n71
                                                       $n73 =
-                                                        prim tr_to_array
+                                                        prim arr_length
                                                           $n72
                                                       $n74 =
-                                                        prim arr_length
-                                                          $n73
-                                                      $n75 =
                                                         prim i32_add
-                                                          $n74
+                                                          $n73
                                                           -1i32
-                                                      $n77 =
+                                                      $n78 =
                                                         let
-                                                          $m13 =
+                                                          $m24 =
                                                             prim i32_lt
-                                                              $n75
+                                                              $n74
                                                               0i32
                                                         in
                                                           case
-                                                            $m13
+                                                            $m24
                                                           of
                                                             Basics.True#0 ->
-                                                              Maybe.Nothing#1
+                                                              ""
                                                             Basics.False#1 ->
                                                               let
-                                                                $n76 =
+                                                                $m23 =
                                                                   prim i32_lt
-                                                                    $n75
                                                                     $n74
+                                                                    $n73
                                                               in
                                                                 case
-                                                                  $n76
+                                                                  $m23
                                                                 of
                                                                   Basics.True#0 ->
-                                                                    Maybe.Just#0
-                                                                      prim arr_get
-                                                                        $n73
-                                                                        $n75
+                                                                    let
+                                                                      $n77 =
+                                                                        prim arr_get
+                                                                          $n72
+                                                                          $n74
+                                                                    in
+                                                                      $n77
                                                                   Basics.False#1 ->
-                                                                    Maybe.Nothing#1
+                                                                    ""
 
-
-                                                      $n79 =
-                                                        case
-                                                          $n77
-                                                        of
-                                                          (Maybe.Just#0 _) ->
-                                                            case
-                                                              $n77
-                                                            of
-                                                              (Maybe.Just#0 $n78) ->
-                                                                $n78
-
-                                                          Maybe.Nothing#1 ->
-                                                            ""
 
                                                     in
                                                       prim str_eq
                                                         k
-                                                        $n79
+                                                        $n78
 
-                                          $n82
+                                          $n81
                                           0i32
-                                          $n83
+                                          $n82
                                           prim tr_new
-                                            $n83
-                                      $n86 =
+                                            $n82
+                                      $n85 =
                                         prim tr_to_array
-                                          $n84
+                                          $n83
                                     in
                                       let
-                                        $n87 =
+                                        $n86 =
                                           prim arr_length
-                                            $n86
+                                            $n85
                                       in
                                         let
-                                          $n88 =
+                                          $n87 =
                                             app
                                               Array.mapHelp
+                                              $n84
                                               $n85
-                                              $n86
                                               0i32
-                                              $n87
+                                              $n86
                                               prim tr_new
-                                                $n87
+                                                $n86
                                         in
                                           prim tr_to_array
-                                            $n88
+                                            $n87
                             in
                               record
                                 .name =
                                   "keys built from the front, first and last"
                                 .value =
-                                  $n89
+                                  $n88
                             let
                               $n91 =
-                                app
-                                  Maybe.$i$Eq$Maybe$eq$s66c50f39
-                                  let
-                                    $n90 =
-                                      prim str_append
-                                        "0."
-                                        digits
-                                  in
-                                    let
-                                      $m16 =
-                                        prim str_eq
-                                          $n90
-                                          "NaN"
-                                    in
-                                      case
-                                        $m16
-                                      of
-                                        Basics.True#0 ->
-                                          Maybe.Just#0
-                                            prim f64_div
-                                              0.0f64
-                                              0.0f64
-                                        Basics.False#1 ->
-                                          let
-                                            $m15 =
-                                              app
-                                                String.isDecimal
-                                                $n90
-                                          in
-                                            case
-                                              $m15
-                                            of
-                                              Basics.True#0 ->
-                                                Maybe.Just#0
-                                                  prim f64_from_decimal
-                                                    $n90
-                                              Basics.False#1 ->
-                                                Maybe.Nothing#1
+                                let
+                                  $m28 =
+                                    app
+                                      Maybe.$i$Eq$Maybe$eq$s66c50f39
+                                      let
+                                        $n89 =
+                                          prim str_append
+                                            "0."
+                                            digits
+                                      in
+                                        let
+                                          $m27 =
+                                            prim str_eq
+                                              $n89
+                                              "NaN"
+                                        in
+                                          case
+                                            $m27
+                                          of
+                                            Basics.True#0 ->
+                                              Maybe.Just#0
+                                                prim f64_div
+                                                  0.0f64
+                                                  0.0f64
+                                            Basics.False#1 ->
+                                              let
+                                                $m26 =
+                                                  app
+                                                    String.isDecimal
+                                                    $n89
+                                              in
+                                                case
+                                                  $m26
+                                                of
+                                                  Basics.True#0 ->
+                                                    Maybe.Just#0
+                                                      prim f64_from_decimal
+                                                        $n89
+                                                  Basics.False#1 ->
+                                                    Maybe.Nothing#1
 
 
-                                  Maybe.Just#0
-                                    1.0e-81f64
-                              $n92 =
-                                case
-                                  $n91
-                                of
-                                  Basics.True#0 ->
-                                    "yes"
-                                  Basics.False#1 ->
-                                    "no"
+                                      Maybe.Just#0
+                                        1.0e-81f64
+                                in
+                                  case
+                                    $m28
+                                  of
+                                    Basics.True#0 ->
+                                      "yes"
+                                    Basics.False#1 ->
+                                      "no"
 
                             in
                               record
                                 .name =
                                   "a number built from the front"
                                 .value =
-                                  $n92
+                                  $n91
                             let
-                              $n94 =
-                                app
-                                  String.toInt
-                                  prim str_append
-                                    "-"
-                                    zeros
-                              $n96 =
-                                case
-                                  $n94
-                                of
-                                  (Maybe.Just#0 _) ->
-                                    case
-                                      $n94
-                                    of
-                                      (Maybe.Just#0 $n95) ->
-                                        Maybe.Just#0
+                              $n99 =
+                                let
+                                  $m30 =
+                                    app
+                                      String.toInt
+                                      prim str_append
+                                        "-"
+                                        zeros
+                                in
+                                  case
+                                    $m30
+                                  of
+                                    (Maybe.Just#0 _) ->
+                                      case
+                                        $m30
+                                      of
+                                        (Maybe.Just#0 $n94) ->
                                           let
-                                            $m17 =
-                                              prim i32_lt
-                                                $n95
-                                                0i32
-                                          in
-                                            case
-                                              $m17
-                                            of
-                                              Basics.True#0 ->
-                                                let
-                                                  $n98 =
+                                            $n98 =
+                                              let
+                                                $m29 =
+                                                  prim i32_lt
+                                                    $n94
+                                                    0i32
+                                              in
+                                                case
+                                                  $m29
+                                                of
+                                                  Basics.True#0 ->
+                                                    let
+                                                      $n97 =
+                                                        app
+                                                          String.intDigits
+                                                          $n94
+                                                    in
+                                                      prim str_append
+                                                        "-"
+                                                        $n97
+                                                  Basics.False#1 ->
                                                     app
                                                       String.intDigits
-                                                      $n95
-                                                in
-                                                  prim str_append
-                                                    "-"
-                                                    $n98
-                                              Basics.False#1 ->
-                                                app
-                                                  String.intDigits
-                                                  prim i32_neg
-                                                    $n95
+                                                      prim i32_neg
+                                                        $n94
 
+                                          in
+                                            $n98
 
-                                  Maybe.Nothing#1 ->
-                                    Maybe.Nothing#1
-
-                              $n99 =
-                                case
-                                  $n96
-                                of
-                                  (Maybe.Just#0 _) ->
-                                    case
-                                      $n96
-                                    of
-                                      (Maybe.Just#0 $n97) ->
-                                        $n97
-
-                                  Maybe.Nothing#1 ->
-                                    "-"
+                                    Maybe.Nothing#1 ->
+                                      "-"
 
                             in
                               record

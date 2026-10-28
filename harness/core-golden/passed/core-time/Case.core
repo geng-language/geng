@@ -32,27 +32,18 @@ run =
                   of
                     (Time.Name#0 n) ->
                       let
-                        $n0 =
+                        $m0 =
                           prim str_eq
                             n
                             ""
-                        $n1 =
-                          case
-                            $n0
-                          of
-                            Basics.True#0 ->
-                              Basics.False#1
-                            Basics.False#1 ->
-                              Basics.True#0
-
                       in
                         case
-                          $n1
+                          $m0
                         of
                           Basics.True#0 ->
-                            "yes"
-                          Basics.False#1 ->
                             "no"
+                          Basics.False#1 ->
+                            "yes"
 
 
                 (Time.Offset#1 _) ->
@@ -102,14 +93,14 @@ run =
                   60i32
               $n10 =
                 let
-                  $m0 =
+                  $m1 =
                     app
                       Basics.signsDisagree
                       $n8
                       60i32
                 in
                   case
-                    $m0
+                    $m1
                   of
                     Basics.True#0 ->
                       prim i32_add
@@ -134,18 +125,20 @@ run =
                     prim i32_mul
                       $n11
                       15i32
-                  $n13 =
-                    prim i32_eq
-                      $n12
-                      offset
                   $n14 =
-                    case
-                      $n13
-                    of
-                      Basics.True#0 ->
-                        "yes"
-                      Basics.False#1 ->
-                        "no"
+                    let
+                      $m2 =
+                        prim i32_eq
+                          $n12
+                          offset
+                    in
+                      case
+                        $m2
+                      of
+                        Basics.True#0 ->
+                          "yes"
+                        Basics.False#1 ->
+                          "no"
 
                 in
                   prim str_append
@@ -182,29 +175,20 @@ run =
                           prim i64_sub
                             $n17
                             $n18
-                        $n20 =
+                        $n21 =
                           let
-                            $m1 =
+                            $m3 =
                               prim i64_lt
                                 $n19
                                 15i64
                           in
                             case
-                              $m1
+                              $m3
                             of
                               Basics.True#0 ->
-                                Basics.False#1
+                                "no"
                               Basics.False#1 ->
-                                Basics.True#0
-
-                        $n21 =
-                          case
-                            $n20
-                          of
-                            Basics.True#0 ->
-                              "yes"
-                            Basics.False#1 ->
-                              "no"
+                                "yes"
 
                       in
                         prim str_append
@@ -230,31 +214,33 @@ run =
                               (Time.Posix#0 $n22) ->
                                 $n22
 
-                          $n24 =
+                          $n25 =
                             let
-                              $m2 =
-                                prim i64_lt
-                                  $n23
-                                  1789430400000i64
+                              $m5 =
+                                let
+                                  $m4 =
+                                    prim i64_lt
+                                      $n23
+                                      1789430400000i64
+                                in
+                                  case
+                                    $m4
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.False#1
+                                    Basics.False#1 ->
+                                      prim i64_lt
+                                        1789430400000i64
+                                        $n23
+
                             in
                               case
-                                $m2
+                                $m5
                               of
                                 Basics.True#0 ->
-                                  Basics.False#1
+                                  "yes"
                                 Basics.False#1 ->
-                                  prim i64_lt
-                                    1789430400000i64
-                                    $n23
-
-                          $n25 =
-                            case
-                              $n24
-                            of
-                              Basics.True#0 ->
-                                "yes"
-                              Basics.False#1 ->
-                                "no"
+                                  "no"
 
                         in
                           prim str_append

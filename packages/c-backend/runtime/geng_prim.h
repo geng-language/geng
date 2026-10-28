@@ -795,6 +795,8 @@ static inline geng_transient *geng_transient_new(int32_t live, int32_t state, vo
 #else
     it->epoch = geng_nursery_epoch;
 #endif
+    it->key = 0;
+    it->room = 0;
     it->owner = &geng_main_thread;
     it->link = link;
     return it;
@@ -815,15 +817,46 @@ static inline void *geng_prim_tr_from_array(void *a) {
 /* Whether a write that ends at `end` of items of `size` bytes goes into `t`'s
  * buffer as it is: `t` owns it on this thread, it has room and holds items of
  * the shape, and it holds no pointers, is young, was copied this epoch or is
- * too large to copy once a collection (D975). */
+ * too large to copy once a collection (D975).
+ *
+ * The test passed is remembered in `t` as a key, the epoch and the shape it
+ * passed for, and `room`, the buffer's length then, so that a later write of
+ * the shape in the same epoch that ends within the room is one compare of
+ * each (m4-visiterm.md §VA26, D1000). Nothing else the test reads changes
+ * within the epoch: `state` and `link` change only where the key is cleared
+ * (`geng_transient_copy`, `tr_to_array`), the owner never, and a young buffer
+ * stays young until the next minor collection, which moves the epoch. A key
+ * is never 0, since an item's size is at least 1, so a cleared key matches
+ * nothing; the size is at most 16, so the shape fits in the key's low byte.
+ * The full test is the slow path, the owner's among it. */
+#ifdef GENG_NO_NURSERY
+#define GENG_TR_KEY(size, pointers) ((uint32_t) ((size) << 1 | (pointers)))
+#else
+#define GENG_TR_KEY(size, pointers) (((uint32_t) geng_nursery_epoch << 8) | (uint32_t) ((size) << 1 | (pointers)))
+#endif
+
+static GENG_UNUSED int geng_transient_owns_slow(geng_transient *t, int32_t end, size_t size, int pointers);
+
 GENG_TR_INLINE int geng_transient_owns(geng_transient *t, int32_t end, size_t size, int pointers) {
+    if (__builtin_expect(t->key == GENG_TR_KEY(size, pointers) && end <= t->room, 1)) return 1;
+    return geng_transient_owns_slow(t, end, size, pointers);
+}
+
+static GENG_UNUSED int geng_transient_owns_slow(geng_transient *t, int32_t end, size_t size, int pointers) {
     if (t->state != GENG_TR_OWNER || t->owner != &geng_main_thread) return 0;
     geng_array *own = t->link;
     if (own->size != size || own->pointers != pointers || own->length < end) return 0;
 #ifdef GENG_NO_NURSERY
+    t->key = GENG_TR_KEY(size, pointers);
+    t->room = own->length;
     return 1;
 #else
-    return !pointers || t->epoch == geng_nursery_epoch || geng_young(own) || (size_t) own->length * size > GENG_TR_COPY_SEEN;
+    if (!pointers || t->epoch == geng_nursery_epoch || geng_young(own) || (size_t) own->length * size > GENG_TR_COPY_SEEN) {
+        t->key = GENG_TR_KEY(size, pointers);
+        t->room = own->length;
+        return 1;
+    }
+    return 0;
 #endif
 }
 
@@ -848,6 +881,7 @@ static GENG_UNUSED geng_array *geng_transient_copy(geng_transient *t, int32_t en
     if (pointers) memset(GENG_ITEMS(fresh) + (size_t) keep * size, 0, (size_t) (capacity - keep) * size);
     t->link = fresh;
     geng_write_barrier(t, &t->link, fresh);
+    t->key = 0;
     t->state = GENG_TR_OWNER;
     t->owner = &geng_main_thread;
 #ifndef GENG_NO_NURSERY
@@ -991,6 +1025,7 @@ static inline void *geng_prim_tr_to_array(void *transient) {
     geng_transient *t = transient;
     if (t->state == GENG_TR_OWNER && t->owner == &geng_main_thread) {
         t->state = GENG_TR_FROZEN;
+        t->key = 0;
         geng_array_shrink(t->link, t->live);
         return t->link;
     }

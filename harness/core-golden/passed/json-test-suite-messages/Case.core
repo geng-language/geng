@@ -321,83 +321,79 @@ results =
         $n0 =
           access .text
             c
-        $n4 =
-          let
-            $m0 =
-              app
-                Json.Decode.decodeString
-                Json.Decode.value
-                $n0
-          in
-            case
-              $m0
-            of
-              (Result.Ok#0 _) ->
-                Maybe.Nothing#1
-              (Result.Err#1 $m1) ->
-                case
-                  $m1
-                of
-                  (Json.Decode.Failure#3 _) ->
-                    case
-                      $m0
-                    of
-                      (Result.Err#1 (Json.Decode.Failure#3 $n1)) ->
-                        Maybe.Just#0
+      in
+        let
+          $m0 =
+            app
+              Json.Decode.decodeString
+              Json.Decode.value
+              $n0
+        in
+          case
+            $m0
+          of
+            (Result.Ok#0 _) ->
+              Maybe.Nothing#1
+            (Result.Err#1 $m1) ->
+              case
+                $m1
+              of
+                (Json.Decode.Failure#3 _) ->
+                  case
+                    $m0
+                  of
+                    (Result.Err#1 (Json.Decode.Failure#3 $n1)) ->
+                      let
+                        $n6 =
                           app
                             Case.flat
                             access .message
                               $n1
-
-                  _ ->
-                    case
-                      $m0
-                    of
-                      (Result.Err#1 $n2) ->
+                      in
                         Maybe.Just#0
-                          let
-                            $n3 =
-                              app
-                                Case.flat
-                                app
-                                  Json.Decode.errorToString
-                                  $n2
-                          in
-                            prim str_append
-                              "another error: "
-                              $n3
+                          record
+                            .name =
+                              access .name
+                                c
+                            .value =
+                              $n6
+
+                _ ->
+                  case
+                    $m0
+                  of
+                    (Result.Err#1 $n2) ->
+                      let
+                        $n3 =
+                          app
+                            Case.flat
+                            app
+                              Json.Decode.errorToString
+                              $n2
+                        $n7 =
+                          prim str_append
+                            "another error: "
+                            $n3
+                      in
+                        Maybe.Just#0
+                          record
+                            .name =
+                              access .name
+                                c
+                            .value =
+                              $n7
 
 
-
-      in
-        case
-          $n4
-        of
-          (Maybe.Just#0 _) ->
-            case
-              $n4
-            of
-              (Maybe.Just#0 $n5) ->
-                Maybe.Just#0
-                  record
-                    .name =
-                      access .name
-                        c
-                    .value =
-                      $n5
-
-          Maybe.Nothing#1 ->
-            Maybe.Nothing#1
 
     let
-      $n6 =
+      $n8 =
         Suite.cases
     in
       let
-        $n7 =
+        $n9 =
           Case.extra
       in
         prim arr_append
-          $n6
-          $n7
+          $n8
+          $n9
 

@@ -21,19 +21,19 @@ allSame =
             items
       in
         let
-          $n1 =
-            prim i32_lt
-              0i32
-              $n0
-        in
-          let
-            $m1 =
+          $m2 =
+            let
+              $m0 =
+                prim i32_lt
+                  0i32
+                  $n0
+            in
               case
-                $n1
+                $m0
               of
                 Basics.True#0 ->
                   let
-                    $n2 =
+                    $n1 =
                       prim arr_get
                         items
                         0i32
@@ -41,7 +41,7 @@ allSame =
                     Maybe.Just#0
                       record
                         .first =
-                          $n2
+                          $n1
                         .rest =
                           app
                             Array.slice
@@ -51,90 +51,6 @@ allSame =
                             items
                 Basics.False#1 ->
                   Maybe.Nothing#1
-
-          in
-            case
-              $m1
-            of
-              Maybe.Nothing#1 ->
-                Basics.True#0
-              (Maybe.Just#0 _) ->
-                case
-                  $m1
-                of
-                  (Maybe.Just#0 { first = first, rest = rest }) ->
-                    let
-                      $n3 =
-                        app
-                          Basics.composeL
-                          Basics.not
-                          \item ->
-                            app
-                              access .eq
-                                $w0
-                              item
-                              first
-                    in
-                      let
-                        $m0 =
-                          app
-                            Array.findFirstHelp
-                            $n3
-                            rest
-                            0i32
-                            prim arr_length
-                              rest
-                      in
-                        case
-                          $m0
-                        of
-                          (Maybe.Just#0 _) ->
-                            Basics.False#1
-                          Maybe.Nothing#1 ->
-                            Basics.True#0
-
-
-
-
-allSame$s7983b196 : (Array.Array { x : Basics.Int, y : Basics.Int } -> Basics.Bool)
-allSame$s7983b196 =
-  \items ->
-    let
-      $n0 =
-        prim arr_length
-          items
-    in
-      let
-        $n1 =
-          prim i32_lt
-            0i32
-            $n0
-      in
-        let
-          $m2 =
-            case
-              $n1
-            of
-              Basics.True#0 ->
-                let
-                  $n2 =
-                    prim arr_get
-                      items
-                      0i32
-                in
-                  Maybe.Just#0
-                    record
-                      .first =
-                        $n2
-                      .rest =
-                        app
-                          Array.slice$kP
-                          1i32
-                          prim arr_length
-                            items
-                          items
-              Basics.False#1 ->
-                Maybe.Nothing#1
 
         in
           case
@@ -148,53 +64,22 @@ allSame$s7983b196 =
               of
                 (Maybe.Just#0 { first = first, rest = rest }) ->
                   let
-                    $n11 =
+                    $n2 =
                       app
-                        Basics.composeL$kPI4I4
+                        Basics.composeL
                         Basics.not
                         \item ->
-                          let
-                            $n7 =
-                              access .x
-                                item
-                          in
-                            let
-                              $n8 =
-                                access .x
-                                  first
-                            in
-                              let
-                                $m0 =
-                                  prim i32_eq
-                                    $n7
-                                    $n8
-                              in
-                                case
-                                  $m0
-                                of
-                                  Basics.True#0 ->
-                                    let
-                                      $n9 =
-                                        access .y
-                                          item
-                                    in
-                                      let
-                                        $n10 =
-                                          access .y
-                                            first
-                                      in
-                                        prim i32_eq
-                                          $n9
-                                          $n10
-                                  Basics.False#1 ->
-                                    Basics.False#1
-
+                          app
+                            access .eq
+                              $w0
+                            item
+                            first
                   in
                     let
                       $m1 =
                         app
-                          Array.findFirstHelp$kP
-                          $n11
+                          Array.findFirstHelp
+                          $n2
                           rest
                           0i32
                           prim arr_length
@@ -207,6 +92,121 @@ allSame$s7983b196 =
                           Basics.False#1
                         Maybe.Nothing#1 ->
                           Basics.True#0
+
+
+
+
+allSame$s7983b196 : (Array.Array { x : Basics.Int, y : Basics.Int } -> Basics.Bool)
+allSame$s7983b196 =
+  \items ->
+    let
+      $n0 =
+        prim arr_length
+          items
+    in
+      let
+        $m3 =
+          let
+            $m0 =
+              prim i32_lt
+                0i32
+                $n0
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    prim arr_get
+                      items
+                      0i32
+                in
+                  Maybe.Just#0
+                    record
+                      .first =
+                        $n1
+                      .rest =
+                        app
+                          Array.slice$kP
+                          1i32
+                          prim arr_length
+                            items
+                          items
+              Basics.False#1 ->
+                Maybe.Nothing#1
+
+      in
+        case
+          $m3
+        of
+          Maybe.Nothing#1 ->
+            Basics.True#0
+          (Maybe.Just#0 _) ->
+            case
+              $m3
+            of
+              (Maybe.Just#0 { first = first, rest = rest }) ->
+                let
+                  $n10 =
+                    app
+                      Basics.composeL$kPI4I4
+                      Basics.not
+                      \item ->
+                        let
+                          $n6 =
+                            access .x
+                              item
+                        in
+                          let
+                            $n7 =
+                              access .x
+                                first
+                          in
+                            let
+                              $m1 =
+                                prim i32_eq
+                                  $n6
+                                  $n7
+                            in
+                              case
+                                $m1
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n8 =
+                                      access .y
+                                        item
+                                  in
+                                    let
+                                      $n9 =
+                                        access .y
+                                          first
+                                    in
+                                      prim i32_eq
+                                        $n8
+                                        $n9
+                                Basics.False#1 ->
+                                  Basics.False#1
+
+                in
+                  let
+                    $m2 =
+                      app
+                        Array.findFirstHelp$kP
+                        $n10
+                        rest
+                        0i32
+                        prim arr_length
+                          rest
+                  in
+                    case
+                      $m2
+                    of
+                      (Maybe.Just#0 _) ->
+                        Basics.False#1
+                      Maybe.Nothing#1 ->
+                        Basics.True#0
 
 
 

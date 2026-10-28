@@ -1435,7 +1435,13 @@ class GengC(GengHaskell):
     def run_cmd(self, output: str) -> list[str]:
         # Capped, as every built program's run is on this machine. What a
         # caller appends is the program's arguments, through the shell's "$@".
-        return ["sh", "-c", f'ulimit -v 4000000; exec ./{output} "$@"', "sh"]
+        # glibc's malloc arenas capped too: on 32 cores it makes up to 256,
+        # each reserving 64 MB of address space and more while it is made, and
+        # accept/c-post's C helper mallocs on 100 threads at once, which ran
+        # into the 4 GB cap on about half its runs (open-items, D1000's
+        # gates). Eight is glibc's own default for 1 core; nothing a Geng
+        # program does reads the count.
+        return ["sh", "-c", f'ulimit -v 4000000; MALLOC_ARENA_MAX=8 exec ./{output} "$@"', "sh"]
 
     GATE = "-- EXTERNS DO NOT SERVE THE TARGET"
 

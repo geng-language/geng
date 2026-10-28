@@ -112,17 +112,17 @@ fromHex : (Basics.Int, String.String -> Bytes.Bytes)
 fromHex =
   \count, digits ->
     let
-      $n16 =
+      $n14 =
         app
           Array.range
           0i32
           prim i32_sub
             count
             1i32
-      $n17 =
+      $n15 =
         prim arr_length
-          $n16
-      $n18 =
+          $n14
+      $n16 =
         app
           Array.mapHelp$kI4P
           \i ->
@@ -148,7 +148,7 @@ fromHex =
                   "0123456789abcdef"
                   $n1
                   0i32
-              $n3 =
+              $n4 =
                 let
                   $m0 =
                     prim i32_lt
@@ -159,34 +159,32 @@ fromHex =
                     $m0
                   of
                     Basics.True#0 ->
-                      Maybe.Nothing#1
+                      0i32
                     Basics.False#1 ->
-                      Maybe.Just#0
-                        prim str_offset_to_index
-                          "0123456789abcdef"
-                          $n2
+                      let
+                        $n3 =
+                          prim str_offset_to_index
+                            "0123456789abcdef"
+                            $n2
+                      in
+                        $n3
 
-              $n5 =
-                case
-                  $n3
-                of
-                  (Maybe.Just#0 _) ->
-                    case
-                      $n3
-                    of
-                      (Maybe.Just#0 $n4) ->
-                        $n4
-
-                  Maybe.Nothing#1 ->
-                    0i32
-
-              $n12 =
+              $n10 =
                 prim i32_mul
-                  $n5
+                  $n4
                   16i32
-              $n8 =
+              $n7 =
                 app
                   String.slice
+                  let
+                    $n5 =
+                      prim i32_mul
+                        2i32
+                        i
+                  in
+                    prim i32_add
+                      $n5
+                      1i32
                   let
                     $n6 =
                       prim i32_mul
@@ -195,126 +193,106 @@ fromHex =
                   in
                     prim i32_add
                       $n6
-                      1i32
-                  let
-                    $n7 =
-                      prim i32_mul
-                        2i32
-                        i
-                  in
-                    prim i32_add
-                      $n7
                       2i32
                   digits
-              $n9 =
+              $n8 =
                 prim str_find
                   "0123456789abcdef"
-                  $n8
+                  $n7
                   0i32
-              $n10 =
+              $n11 =
                 let
                   $m1 =
                     prim i32_lt
-                      $n9
+                      $n8
                       0i32
                 in
                   case
                     $m1
                   of
                     Basics.True#0 ->
-                      Maybe.Nothing#1
+                      0i32
                     Basics.False#1 ->
-                      Maybe.Just#0
-                        prim str_offset_to_index
-                          "0123456789abcdef"
-                          $n9
+                      let
+                        $n9 =
+                          prim str_offset_to_index
+                            "0123456789abcdef"
+                            $n8
+                      in
+                        $n9
 
-              $n13 =
-                case
-                  $n10
-                of
-                  (Maybe.Just#0 _) ->
-                    case
-                      $n10
-                    of
-                      (Maybe.Just#0 $n11) ->
-                        $n11
-
-                  Maybe.Nothing#1 ->
-                    0i32
-
-              $n14 =
+              $n12 =
                 prim i32_add
-                  $n12
-                  $n13
-              $n15 =
+                  $n10
+                  $n11
+              $n13 =
                 prim i32_to_u8
-                  $n14
+                  $n12
             in
               Bytes.Encode.U8#3
                 prim u8_to_i32
-                  $n15
-          $n16
+                  $n13
+          $n14
           0i32
-          $n17
+          $n15
           prim tr_new
-            $n17
-      $n19 =
+            $n15
+      $n17 =
         prim tr_to_array
-          $n18
-      $n23 =
+          $n16
+      $n21 =
         Bytes.Encode.Seq#8
           let
-            $n21 =
+            $n19 =
               app
                 Bytes.Encode.foldlHelp$q28
                 0i32
-                $n19
+                $n17
                 0i32
                 prim arr_length
-                  $n19
+                  $n17
           in
             let
-              $n22 =
-                $n19
+              $n20 =
+                $n17
             in
               record
                 .items =
-                  $n22
+                  $n20
                 .width =
-                  $n21
+                  $n19
     in
       let
-        $n28 =
+        $n26 =
           app
             Bytes.Encode.write
-            $n23
+            $n21
             let
-              $n27 =
+              $n25 =
                 case
-                  $n23
+                  $n21
                 of
                   (Bytes.Encode.Seq#8 _) ->
                     case
-                      $n23
+                      $n21
                     of
-                      (Bytes.Encode.Seq#8 { width = $n25 }) ->
-                        $n25
+                      (Bytes.Encode.Seq#8 { width = $n23 }) ->
+                        $n23
 
 
             in
               prim bt_new
-                $n27
+                $n25
             0i32
       in
         prim bt_to_bytes
-          $n28
+          $n26
 
 hex : (Bytes.Bytes -> String.String)
 hex =
   \bytes ->
     let
-      $n8 =
+      $m1 =
         app
           Bytes.Decode.decode$kP
           let
@@ -417,11 +395,11 @@ hex =
           bytes
     in
       case
-        $n8
+        $m1
       of
         (Maybe.Just#0 _) ->
           case
-            $n8
+            $m1
           of
             (Maybe.Just#0 $n9) ->
               $n9
@@ -473,7 +451,7 @@ ed25519 =
                     signature
                     Bytes.empty
             let
-              $n2 =
+              $n3 =
                 app
                   Crypto.importEd25519PublicKeyFromRaw
                   context
@@ -489,7 +467,7 @@ ed25519 =
                   Task.fail$kPP
                   \$0 ->
                     "import the public key"
-                $n2
+                $n3
       app
         Task.andThen$kPPP
         \key ->
@@ -498,7 +476,7 @@ ed25519 =
             key
             Bytes.empty
         let
-          $n3 =
+          $n4 =
             app
               Crypto.importEd25519PrivateKeyFromPkcs8
               context
@@ -517,7 +495,7 @@ ed25519 =
               Task.fail$kPP
               \$0 ->
                 "import the private key"
-            $n3
+            $n4
 
 hexDigit : (Basics.Int -> String.String)
 hexDigit =
@@ -539,37 +517,26 @@ hexValue =
           "0123456789abcdef"
           digit
           0i32
-      $n1 =
-        let
-          $m0 =
-            prim i32_lt
-              $n0
-              0i32
-        in
-          case
-            $m0
-          of
-            Basics.True#0 ->
-              Maybe.Nothing#1
-            Basics.False#1 ->
-              Maybe.Just#0
+    in
+      let
+        $m0 =
+          prim i32_lt
+            $n0
+            0i32
+      in
+        case
+          $m0
+        of
+          Basics.True#0 ->
+            0i32
+          Basics.False#1 ->
+            let
+              $n3 =
                 prim str_offset_to_index
                   "0123456789abcdef"
                   $n0
-
-    in
-      case
-        $n1
-      of
-        (Maybe.Just#0 _) ->
-          case
-            $n1
-          of
-            (Maybe.Just#0 $n2) ->
-              $n2
-
-        Maybe.Nothing#1 ->
-          0i32
+            in
+              $n3
 
 
 pbkdf2Error : (Crypto.Pbkdf2DeriveBitsError -> String.String)

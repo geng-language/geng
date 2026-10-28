@@ -320,57 +320,107 @@ gets =
     app
       Case.ints
       let
-        $n3 =
+        $n7 =
           app
             Array.range
             0i32
             let
-              $n2 =
+              $n6 =
                 prim tr_length
                   b
             in
               prim i32_sub
-                $n2
+                $n6
                 1i32
       in
         let
-          $n4 =
+          $n8 =
             prim arr_length
-              $n3
+              $n7
         in
           let
-            $n5 =
+            $n9 =
               app
                 Array.mapHelp
                 \i ->
                   let
                     $n0 =
-                      app
-                        Array.Builder.get
-                        i
+                      prim tr_length
                         b
-                  in
-                    case
-                      $n0
-                    of
-                      (Maybe.Just#0 _) ->
+                    $n1 =
+                      let
+                        $m0 =
+                          prim i32_lt
+                            i
+                            0i32
+                      in
                         case
-                          $n0
+                          $m0
                         of
-                          (Maybe.Just#0 $n1) ->
+                          Basics.True#0 ->
+                            prim i32_add
+                              $n0
+                              i
+                          Basics.False#1 ->
+                            i
+
+                    $n2 =
+                      let
+                        $m2 =
+                          prim i32_lt
                             $n1
+                            0i32
+                      in
+                        case
+                          $m2
+                        of
+                          Basics.True#0 ->
+                            -1i32
+                          Basics.False#1 ->
+                            let
+                              $m1 =
+                                prim i32_lt
+                                  $n1
+                                  $n0
+                            in
+                              case
+                                $m1
+                              of
+                                Basics.True#0 ->
+                                  $n1
+                                Basics.False#1 ->
+                                  -1i32
 
-                      Maybe.Nothing#1 ->
-                        -1i32
 
-                $n3
+                  in
+                    let
+                      $m3 =
+                        prim i32_lt
+                          $n2
+                          0i32
+                    in
+                      case
+                        $m3
+                      of
+                        Basics.True#0 ->
+                          -1i32
+                        Basics.False#1 ->
+                          let
+                            $n5 =
+                              prim tr_get
+                                b
+                                $n2
+                          in
+                            $n5
+
+                $n7
                 0i32
-                $n4
+                $n8
                 prim tr_new
-                  $n4
+                  $n8
           in
             prim tr_to_array
-              $n5
+              $n9
 
 pushed : (Basics.Int -> Array.Transient.Transient Basics.Int)
 pushed =
@@ -1788,29 +1838,25 @@ results =
         "strings, each run read back through the older"
       .value =
         let
-          $n318 =
-            record
+          $n319 =
+            prim tr_new
+              6i32
+          $n320 =
+            array
+              "a"
+              "b"
+              "c"
+              "d"
+              "e"
+              "f"
           $n321 =
-            let
-              $n319 =
-                prim tr_new
-                  6i32
-              $n320 =
-                array
-                  "a"
-                  "b"
-                  "c"
-                  "d"
-                  "e"
-                  "f"
-            in
-              app
-                Case.foldlHelp$q66
-                $n319
+            app
+              Case.foldlHelp$q66
+              $n319
+              $n320
+              0i32
+              prim arr_length
                 $n320
-                0i32
-                prim arr_length
-                  $n320
         in
           app
             String.join
