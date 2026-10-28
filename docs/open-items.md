@@ -9927,6 +9927,10 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *First used 2026-10-28 (§PF10, §VA27): the profile shows only the
       in-place reasons that bear on a copy (D1008), and a `bench/compare`
       variant can take its own check patch.*
+      *2026-10-28 (§PF11): a line's runs, how many of its instructions ran
+      how many times (D1010), and an `else if`'s test on its own row
+      (D1009), after Gilbert read 25 instructions on an ASCII test that
+      takes 3 a byte.*
 
 ### M7 — before the public release (D439)
 

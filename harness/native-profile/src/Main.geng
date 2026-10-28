@@ -2,7 +2,8 @@ module Main exposing (main)
 
 {-| `geng profile`'s program (geng-lang `m4-profile.md` T2, D1004): a loop that
 writes a builder a cell at a time, so that its profile has the program's own
-code and an ownership check at each write, on the lines `native.py` names.
+code and an ownership check at each write, on the lines `native.py` names,
+and an `else if` whose test the C has to put on its own row (§PF11).
 -}
 
 import Array.Builder as Builder exposing (Builder)
@@ -12,11 +13,14 @@ import Task exposing (Task)
 
 fill : Int -> Int -> (moved row : Builder Int) -> Builder Int
 fill i n row =
-    if i < n then
-        fill (i + 1) n (Builder.set (modBy 64 i) (i * 3) row)
+    if i >= n then
+        row
+
+    else if i < 0 then
+        row
 
     else
-        row
+        fill (i + 1) n (Builder.set (modBy 64 i) (i * 3) row)
 
 
 main : Task Never {}

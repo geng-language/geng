@@ -355,3 +355,48 @@ change.
   the spec's patch after the variant's. A variant that changes what the
   patch reads, the pages held in a `Builder` (§VA27's P4), takes its own
   `check_patch`.
+
+## PF11 · How often a line ran, and an `else if` on its own row (D1009, D1010)
+
+Gilbert read `vte-scrolling`'s page (§VA30) and asked whether
+`if b >= 0x20 && b < 0x7F` took 25 instructions. It took 9: three a byte,
+for the three bytes of `y\r\n`. The other 16 were the rest of `ground`'s
+`if … else if` chain, the tests for `\r` and `\n`, which the page put on the
+first `if`'s row. Nothing on the page said a line's cost is all its runs
+together, nor which of it ran how often.
+
+- **D1009 · An `else if` is a `case` of its own condition, at the
+  condition's place** (fork, `Core.Lower.Expression.ifChain`). The chain
+  `if c1 then a else if c2 then b else d` is Core's `case c1` with a
+  `case c2` in its `False` branch, and that inner `case` carried the span of
+  the whole chain, so every test after the first was printed under the
+  first `if`'s `#line` (the C backend gives a node its own `#line` only
+  where its row is not its parent's, and the test of a `case` made by the
+  Case pass binds its scrutinee at the `case`'s span). It now carries the
+  span of its condition. On the probe the dispatch of `\r` and `\n` is on
+  `else if b == 0x1B` (12, six instructions run twice a line), and the
+  first `if` is the 9 it costs. The spans are Core's, so the JavaScript and
+  BEAM backends are given them too.
+- **D1010 · A line's runs.** Callgrind's count of an instruction is how
+  many times it ran, so the profile keeps, for each line, how many of its
+  instructions ran how many times, and says it under the line, in the page's
+  table and its tooltips, and as `runs` in the JSON (each line's run counts
+  to how many instructions ran so often). Counts that print alike are one
+  group, so a loop's last turn does not split it, and an instruction run
+  less than once in 10,000 operations is "rarely". A line of one piece of
+  code shows one group; a line charged with code that runs apart from it
+  shows each piece:
+
+  ```
+  26.0  Hot.geng:747  when Bytes.get i bytes is
+        runs, instructions × times an operation: 7 × 3.0, 5 × 1.0
+  ```
+
+  is the byte read's index check and load, seven instructions for each of
+  the three bytes, and five run once, the scan's read of `\r` inlined from
+  the same function.
+
+**How they are held.** `native.py`'s profile program has an `else if`, and
+the check fails unless the C's test of it carries the condition's row (and
+fails, asked for another row); and the write's line has to report
+instructions that ran once a write.

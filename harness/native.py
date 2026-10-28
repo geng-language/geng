@@ -495,8 +495,10 @@ def check_lines() -> str | None:
 
 
 PROFILE = HERE / "native-profile"
-# The line `fill`'s write is on, which the profile has to rank first.
-PROFILE_ROW = 16
+# The line `fill`'s write is on, which the profile has to rank first, and the
+# row of its `else if`, which the C's test of `i < 0` has to carry (§PF11).
+PROFILE_ROW = 23
+PROFILE_ELSE_IF_ROW = 19
 
 
 def check_profile() -> str | None:
@@ -538,7 +540,17 @@ def check_profile() -> str | None:
     notes = report.get("notes", {}).get(lines[0][0], [])
     if not any(n.startswith("Array.Builder.set is a call:") and "limit" in n for n in notes):
         return f"the profile does not say why Builder.set on Main.geng:{PROFILE_ROW} is a call: {notes}"
+    # How many times each line's instructions ran (§PF11): the write's line
+    # has instructions that ran once a write.
+    runs = report.get("runs", {}).get(lines[0][0], {})
+    if not any(abs(int(times) - 200000) <= 2 for times in runs):
+        return f"the profile's runs of Main.geng:{PROFILE_ROW} have no instructions run once a write: {runs}"
     build = project / ".gren" / "app.native-build"
+    # An `else if`'s test is on its own row, not the chain's first `if`'s.
+    c = (build / "program.c").read_text().split("\n")
+    rows = [c[k - 1].strip() for k, text in enumerate(c) if "geng_prim_i32_lt(" in text and "INT32_C(0))" in text and k > 0]
+    if f'#line {PROFILE_ELSE_IF_ROW} "app/Main.geng"' not in rows:
+        return f"the C's test of the else if is not on Main.geng:{PROFILE_ELSE_IF_ROW}: {rows}"
     again = sh(["sh", str(build / "compile.sh"), str(project / "again")], project, env)
     if again.returncode != 0:
         return "compile.sh failed:\n" + indent(again.stdout + again.stderr)
@@ -546,7 +558,7 @@ def check_profile() -> str | None:
     rerun = sh(capped([str(project / "again")]), project, env)
     if rerun.stdout.strip() != first.strip():
         return f"compile.sh's program printed {rerun.stdout.strip()!r}, the profiled one {first.strip()!r}"
-    print(f"[  ok  ] geng profile: {report['total'] / 200000:.0f} instructions a write, its line first, and why Builder.set is a call; compile.sh compiles the kept C again")
+    print(f"[  ok  ] geng profile: {report['total'] / 200000:.0f} instructions a write, its line first with its runs, why Builder.set is a call, and the else if on its own row; compile.sh compiles the kept C again")
     return None
 
 

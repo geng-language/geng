@@ -66,6 +66,27 @@ By line of the program (50.3% of the instructions are on one; ...):
               program 35.0
 ```
 
+**A line's cost is all its runs together.** With `--ops`, a line run three
+times an operation shows three runs' worth. Under each line the report says
+how many of its instructions ran how many times:
+
+```
+         9.0  Hot.geng:810  if b >= 0x20 && b < 0x7F then
+              program 9.0
+              runs, instructions × times an operation: 3 × 3.0
+        12.0  Hot.geng:816  else if b == 0x1B then
+              program 12.0
+              runs, instructions × times an operation: 6 × 2.0
+```
+
+The test for printable ASCII is three instructions, run for each of a
+line's three bytes; the bytes that fail it, `\r` and `\n`, go on through the
+`else if`s, six instructions each. A line whose instructions ran different
+numbers of times holds pieces of code that run apart, such as a function
+inlined into it, or a loop and what comes before it. An instruction that
+ran less than once in 10,000 operations is counted as "rarely". The JSON
+has them as `runs`.
+
 **Not every instruction has a line.** The C compiler's debug information
 names no line for some instructions it moved or merged, and for code the
 compiler made that you did not write. Those are still in the totals by kind
