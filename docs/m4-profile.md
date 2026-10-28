@@ -1,7 +1,8 @@
 # M4 · Profiling tools: what the visiterm surveys did by hand
 
-Status: **surveyed 2026-10-27 (D1001), with questions for Gilbert (§PF6).**
-Nothing here is built.
+Status: **surveyed 2026-10-27 (D1001), with questions for Gilbert (§PF6), who
+took every leaning the same day, and text, JSON and a self-contained page as
+the outputs; T1 built (§PF7, D1002, D1003).**
 
 `m4-visiterm.md` §VA15 to §VA25 took visiterm's core from 220 ms to 61–64 ms
 on `vte-scrolling` by measuring before each change: building variants of the
@@ -181,3 +182,44 @@ are later than native, which is where the budget work is.
    pages over T1's and T2's reports; the flame graph after. *Leaning: yes,
    the waterfall with T1, the annotated source with T2.*
 6. **JavaScript and the BEAM later?** *Leaning: yes, after native.*
+
+*Answered 2026-10-27 (Gilbert): all six leanings. Each tool reports as text
+in the terminal by default, as JSON for what reads it, and as one
+self-contained HTML page with inline SVG for people, opened from the file
+with no server: PNG needs a raster library and is not searchable, and a
+server is a port and a process for a report that is a file. The page's
+hover is SVG's `<title>`, with no script; the flame graph's zoom, when it
+comes, a small viewer written in Gren and embedded.*
+
+## PF7 · T1 built: `bench/compare`, and `compile.sh`
+
+- **D1002 · `--debug-info` keeps the C compiler's command.** The build
+  directory it keeps (D512) has `compile.sh`: `sh compile.sh [OUTPUT
+  [FLAG...]]` compiles the directory's C again, into OUTPUT or where the
+  build put it, with any FLAGs after the build's own, from wherever the
+  directory is: a path in it is written as one in the directory the script
+  is in (`Terminal.Native.keepCommand`). A copy of the directory edited by a
+  script compiles as the build did, which is what PF2's hand compiles
+  approximated with a command written out again. Its code is the build's
+  byte for byte; the debug sections differ, since they name the directory
+  the compiler ran in. `docs/user/native.md` says so.
+- **D1003 · `bench/compare`** (its README): a spec of variants, each built
+  once by content, held to the base's output and to a second check build,
+  measured by `perf stat` (instructions, cycles, the task's clock, least and
+  most of five runs) and by the clock of its aligned build, and reported as
+  a table, the documents' markdown, JSON and a page with the waterfall.
+  `visiterm.toml` is the probe's, with §VA25's E2 as its second variant: 8 s
+  with both built, every input held to the probe's and its pages to the
+  probe's, and its numbers the hand-measured ones (`vte-scrolling` 1,969 M,
+  738 a line; E2 1,806 M, −8.3%). A variant whose output differs is
+  reported and not measured, and the tool exits 1.
+
+**A finding on the way: the input's path moves the count.** The tool first
+gave the probe's `bottom_region` 2,548.8 M instructions, where every hand
+measurement had 2,582.6 M, for the same binary. The difference was the input's
+path, absolute against relative: the arguments' length moves the stack, and
+what runs moves with it (where, not traced; `ls` moves 0.4%). 1.3% on one input, from nothing the program does differently, which
+is the size of a change §VA25 reported. So each program now runs from its
+input's directory, by the input's name, in a fixed environment, and every
+build's path is as long as every other's; the noise PF2 measured between
+runs of one binary is what is left.

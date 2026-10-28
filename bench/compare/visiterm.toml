@@ -1,0 +1,46 @@
+# visiterm's builder probe, as m4-visiterm.md §VA15–§VA26 measured it.
+# python3 -I bench/compare/compare.py bench/compare/visiterm.toml
+
+[build]
+project = "~/prj/visiterm/probes/geng/core"
+main = "Hot"
+# The probe's own build (its build-hot.sh), with the in-place pass.
+passes = "specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace"
+
+[run]
+# README.md says how they are made.
+inputs = "../../.harness-work/compare/inputs/visiterm"
+# The probe prints its time; the rest of its line is its checksum.
+strip = " in [0-9]+ ms"
+repeat = 3
+runs = 5
+# Lines, for the instructions a line.
+ops = { "vte-scrolling" = 2666667, "vte-scrolling_bottom_region" = 2666662 }
+# D902's budget, ms (§VA10's table), and in instructions a line (§VA21).
+budget = { "vte-scrolling" = 480, "vte-scrolling_bottom_region" = 450 }
+
+# A second build of each variant whose checksum folds every page of the
+# scrollback in too (§VA21.1), held to the base's.
+[check]
+patch = "visiterm-pages.patch"
+
+[[reference]]
+name = "Alacritty"
+input = "vte-scrolling"
+value = 431
+
+[waterfall]
+input = "vte-scrolling"
+title = "visiterm's probe: a line of vte-scrolling"
+note = "Instructions a line of vte-scrolling, each variant against the probe as it is."
+
+[[variant]]
+name = "probe"
+note = "the probe and the compiler as they are"
+
+[[variant]]
+name = "E2"
+note = "§VA25's bound: the five bounds checks gone, unproved"
+core_patch = "../core-survey/variants/e2-core-get-at.patch"
+probe_patch = "../core-survey/variants/e2-probe-get-at.patch"
+env = { GENG_UNCHECKED_REFINEMENTS = "1" }

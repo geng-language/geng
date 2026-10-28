@@ -85,7 +85,12 @@ limit (a cgroup's) does not count reservations.
 
 **Debugging.** `--debug-info` compiles with `-g` and keeps the C, and every
 build carries `#line`s from the Geng source, so gdb, perf and gcov report Geng
-files and rows (D511–D513, [`m3-native.md` §NA30]).
+files and rows (D511–D513, [`m3-native.md` §NA30]). The kept directory has
+`compile.sh` in it, the C compiler's command as the build ran it: `sh
+compile.sh [OUTPUT [FLAG...]]` compiles the directory's C again, into OUTPUT
+or where the build put it, with any extra FLAGs after the build's own, so a
+copy of the directory edited by hand compiles as the build did (D1002,
+[`m4-profile.md` §PF7]).
 
 ## How a native program ends
 
@@ -355,3 +360,4 @@ computed once for each natively, since the program is copied per type, so a
 [`m3-memory.md` §MM12]: ../m3-memory.md
 [`warts.md` §9.4]: ../warts.md
 [Keeping Geng programs linear]: performance.md
+[`m4-profile.md` §PF7]: ../m4-profile.md

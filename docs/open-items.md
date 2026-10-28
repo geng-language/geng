@@ -9891,6 +9891,10 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       refinement checker, and pages over their reports (a survey's
       waterfall, the annotated source, a flame graph, scaling plots).
       Surveyed 2026-10-27; §PF6 asks Gilbert six things.
+      *Gilbert 2026-10-27: all six leanings, with text, JSON and a
+      self-contained page as the outputs. T1 is built (§PF7, D1002,
+      D1003): `bench/compare`, and `--debug-info` keeps `compile.sh`. T2
+      next.*
 
 ### M7 — before the public release (D439)
 
