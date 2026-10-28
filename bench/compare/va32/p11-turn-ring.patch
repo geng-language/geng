@@ -1,0 +1,26 @@
+diff --git a/src/Hot.geng b/src/Hot.geng
+index 57d1a55..80de7af 100644
+--- a/src/Hot.geng
++++ b/src/Hot.geng
+@@ -321,6 +321,12 @@ screenUp keep top bottom screen =
+     let
+         whole =
+             top == 0 && bottom == lines - 1
++
++        -- with no scrollback in the ring, a region that leaves fewer rows
++        -- outside it than in it scrolls by turning the ring and moving those
++        -- back, below (geng-lang m4-visiterm.md §VA32)
++        fewerOutside =
++            screen.hist == 0 && ((top == 0 && lines - 1 - bottom < bottom - top) || (bottom == lines - 1 && top < bottom - top))
+     in
+     if keep then
+         if whole then
+@@ -329,7 +335,7 @@ screenUp keep top bottom screen =
+         else
+             { screen | base = phys screen 1, hist = screen.hist + 1 } |> downFrom (lines - 1) bottom |> setRow bottom (blankRow {}) 0
+ 
+-    else if not whole && phys screen top <= phys screen bottom then
++    else if not whole && not fewerOutside && phys screen top <= phys screen bottom then
+         -- the region in one stretch of the ring: its rows turned, the one
+         -- that left coming in at the bottom, cleared (D991)
+         turnRegion top bottom 1 screen |> clearRowAt bottom

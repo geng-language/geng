@@ -9797,6 +9797,20 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       the probe runs at 5.6 instructions a cycle, and `vte-scrolling`'s
       time is a third memory, five L1 misses a line in the paging and the
       incoming row. §VA31.1 asks Gilbert two things.*
+      *Gilbert 2026-10-28: the survey turns to the cycles; SAME, NOIDX and
+      the hoisted test are registered below. Surveyed (§VA32, D1012):
+      `bottom_region`'s time is 65% the turn of its region (`rotate`'s
+      `idiv` and its `memmove` at an offset; RB, no `modBy` of a turn in
+      range, is 6% of it); `vte-scrolling`'s misses are met by the L2;
+      both are latency, a chain of eight loads to a cell and stores
+      loaded back. §VA32.4 asks Gilbert four things.*
+- [ ] **The checks at each write cost instructions, not time, on Zen 5**
+      (§VA31): SAME (a set of the pointer a builder already holds makes no
+      test) is 15 instructions a line of `vte-scrolling`, NOIDX (no index
+      checks, a bound) 68, and the ownership test is not hoisted by the C
+      compiler; none moves the cycles at 5.6 instructions a cycle.
+      Revisit on a narrower machine (an ARM core) or JavaScript's engines,
+      where instructions are nearer time.
 - [ ] **`tr_fill` inlined buys nothing on a fill of one cell** (§VA27, R1):
       the probe's 49 instructions to clear one cell are the same with the
       fill always inlined, as `tr_set` is. Since P7 the probe clears no row

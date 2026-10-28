@@ -1,0 +1,72 @@
+# m4-visiterm.md §VA32: the cycles, against visiterm 1fbe568.
+# python3 -I bench/compare/compare.py bench/compare/va32/va32.toml
+
+[build]
+project = "~/prj/visiterm/probes/geng/core"
+main = "Hot"
+passes = "specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace"
+
+[run]
+inputs = "../../../.harness-work/compare/inputs/visiterm"
+strip = " in [0-9]+ ms"
+repeat = 3
+runs = 5
+ops = { "vte-scrolling" = 2666667, "vte-scrolling_bottom_region" = 2666662 }
+budget = { "vte-scrolling" = 480, "vte-scrolling_bottom_region" = 450 }
+
+[check]
+patch = "../visiterm-pages.patch"
+
+[[reference]]
+name = "Alacritty"
+input = "vte-scrolling"
+value = 431
+
+[waterfall]
+input = "vte-scrolling"
+title = "visiterm's probe: a line of vte-scrolling, §VA32"
+note = "Instructions a line of vte-scrolling: the cycles: the turn of a region."
+
+[[variant]]
+name = "probe"
+note = "the probe as it is (visiterm 1fbe568)"
+
+[[variant]]
+name = "RA"
+note = "tr_rotate by one, of pointers, a loop of word moves and no memmove"
+script = "rotate-loop.py"
+
+[[variant]]
+name = "RB"
+note = "Builder.rotate makes no modBy of a turn already in range"
+core_patch = "rotate-nomod-core.patch"
+
+[[variant]]
+name = "RA+RB"
+script = "rotate-loop.py"
+core_patch = "rotate-nomod-core.patch"
+
+[[variant]]
+name = "RC"
+note = "an exact array's items found from its address by a predicted branch, not a load"
+script = "items-inline.py"
+
+[[variant]]
+name = "RB+RC"
+script = "items-inline.py"
+core_patch = "rotate-nomod-core.patch"
+
+[[variant]]
+name = "P11"
+note = "a region with fewer rows outside it than in it, and no scrollback in the ring, scrolls by turning the ring"
+probe_patch = "p11-turn-ring.patch"
+
+[[variant]]
+name = "P11+RB"
+probe_patch = "p11-turn-ring.patch"
+core_patch = "rotate-nomod-core.patch"
+
+[[variant]]
+name = "RING1"
+note = "the ring holds one page of scrollback, not two"
+probe_patch = "ring1.patch"

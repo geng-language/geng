@@ -3757,3 +3757,97 @@ line:
    measurement, with the hoisted ownership test and NOIDX's bound beside
    it, to revisit on a narrower machine (an ARM core, or JavaScript's
    engines), where instructions are closer to time.*
+
+## VA32 · What the two scrolls' cycles wait on (D1012, 2026-10-28)
+
+Gilbert took §VA31.1's two leanings: the survey turns to the cycles, and
+SAME, NOIDX's bound and the hoisted ownership test go to the register,
+measured, to revisit on a narrower machine. Against visiterm 1fbe568
+(`bench/compare/va32/`, and `perf stat` and `perf record` of the probe's
+build on the Ryzen 9 9950X):
+
+| per line | `vte-scrolling` | `bottom_region` |
+|---|---:|---:|
+| cycles | 98 | 91 |
+| instructions | 535 | 582 |
+| L1 misses | 5.2 | 0.07 |
+| demand fills from the L2 / the L3 / DRAM | 1.0 / 0.17 / 0.01 | ~0 |
+| loads that had to wait for a store that overlapped them | 0.9 | 1.7 |
+| loads that crossed a cache line | 0.4 | 8.6 |
+
+### VA32.1 · `bottom_region`: the region's turn
+
+**65% of `bottom_region`'s cycles are the turn of the region's 49 rows**
+(`Builder.rotate` 41%, its `memmove` 18%, the call to it 5%), for 205 of
+its 582 instructions. The turn by one holds the leaving row's pointer on
+the stack, moves the other 48 up with a `memmove` of 384 bytes at an
+8-byte offset, which is the 8.6 cache-line-crossing loads, and puts the
+pointer back; and core's `rotate` first takes `by` modulo the run's
+length, an `idiv`. The store-to-load conflicts are in `rotate` and
+`memmove` (61% of them) and in `screenUp` and `regionUp` (28%), loads of
+what was just stored.
+
+| variant | the change | cycles | ms |
+|---|---|---:|---:|
+| the probe | | 241 M | 46–48 |
+| RA | the turn by one a loop of word moves, no `memmove` | 259 M | 49–51 |
+| **RB** | **core's `rotate` makes no `modBy` of a turn already in range** | **226 M** | **43–45** |
+| RC | an exact array's items found from its address by a predicted branch, not a load | 247 M | 47–51 |
+| P11 | a region with fewer rows outside it than in it, and no scrollback, scrolls by turning the ring | 2,646 M instructions | 77–78 |
+
+RB is sound and level everywhere else (`top_region` 46–47 → 43–46,
+`bottom_small_region` 44–45 → 41–44). P11 uses the probe's own branch
+that turns the ring and moves the rows outside the region back, which
+swaps each row out with a new empty builder as its hole, an allocation a
+line; the region inputs run on the alternate screen, whose ring is the
+screen.
+
+### VA32.2 · `vte-scrolling`: the misses do not cost much
+
+The five L1 misses a line are nearly all met by the L2 (1.0 demand fill a
+line) or the prefetchers; 0.17 come from the L3 and almost none from DRAM.
+Neither a smaller ring nor smaller pages move them (measured; both change
+the pages, so neither can be held to the probe's page check):
+
+| variant | cycles a line | L1 misses a line |
+|---|---:|---:|
+| the probe | 97.8 | 5.2 |
+| RING1, a ring of one page of scrollback, 307 rows | 97.1 | 4.9 |
+| pages of 16 rows, a ring of 83 | 115.5 | 4.8 |
+
+RC, one load fewer at each builder, is 5% fewer cycles here (257 M →
+245 M).
+
+### VA32.3 · What the cycles are
+
+Neither scroll is bound by its instructions (§VA31) or by misses. What is
+left is latency: a load waiting on the one before it, and on stores. A cell
+of a row is the end of a chain of eight loads, each the address of the
+next: the term, its screen, the rows' builder, its buffer, the buffer's
+items, the row's builder, its buffer, its items. A builder is three
+objects deep, the handle, its buffer and the items pointer, where
+Alacritty's grid reaches a cell in two: the pointer to its rows, and a
+row's pointer to its cells. And the term's and screen's fields, updated in place, are stored at
+one step and loaded at the next, which is where `screenUp`'s and
+`regionUp`'s conflicts are. RC, which removes one link at each builder,
+shows the chain is part of it, and is not all of it (`bottom_region`
+gains nothing).
+
+### VA32.4 · For Gilbert
+
+1. **RB into core?** `Builder.rotate` skips the `modBy` when the turn is
+   already within the run: 6% of a region scroll's cycles, 2–3 ms, the same
+   answers. *Leaning: yes, with core's suite on every target.*
+2. **A builder whose items are one load from its handle?** The handle would
+   keep its buffer's items pointer beside its buffer, updated wherever the
+   buffer changes, and the nursery's collector would have to move that
+   interior pointer with the buffer, which it does not do for any field
+   today. RC's 5% is a part of what it could buy. *Leaning: survey it as a
+   runtime design, the collector's part first, before building anything.*
+3. **The turn of a region without a `memmove` at an offset?** The probe's
+   other way, turning the ring, costs more as it is (P11); a region turned
+   by swapping rows into a hole it keeps, rather than one made each line,
+   might not. *Leaning: measure it as the next probe change.*
+4. **The store-to-load conflicts in `screenUp` and `regionUp`.** Not
+   located to the store yet. *Leaning: locate them, with the C beside the
+   samples, as part of question 3's work.*
