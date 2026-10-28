@@ -9786,6 +9786,10 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *Gilbert 2026-10-28: all three leanings (§VA28). The five are in the
       probe (visiterm d462226): `scrolling` 556 a line, 51–53 ms. P8, a
       print that reads each byte once, is next.*
+      *Surveyed 2026-10-28 (§VA29): P8d (the run's first byte read once)
+      is 535 a line; a single pass costs a round trip through the row,
+      37 a run, and pays only on long runs. What a byte of a run costs is
+      the builder's checks, 16 of 42. §VA29.1 asks Gilbert two things.*
 - [ ] **`tr_fill` inlined buys nothing on a fill of one cell** (§VA27, R1):
       the probe's 49 instructions to clear one cell are the same with the
       fill always inlined, as `tr_set` is. Since P7 the probe clears no row

@@ -1,0 +1,54 @@
+# m4-visiterm.md §VA29: P8, the print reading each byte once, against visiterm d462226.
+# python3 -I bench/compare/compare.py bench/compare/va29/va29.toml
+
+[build]
+project = "~/prj/visiterm/probes/geng/core"
+main = "Hot"
+# The probe's own build (its build-hot.sh), with the in-place pass.
+passes = "specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace"
+
+[run]
+# README.md says how they are made.
+inputs = "../../../.harness-work/compare/inputs/visiterm"
+# The probe prints its time; the rest of its line is its checksum.
+strip = " in [0-9]+ ms"
+repeat = 3
+runs = 5
+# Lines, for the instructions a line.
+ops = { "vte-scrolling" = 2666667, "vte-scrolling_bottom_region" = 2666662 }
+# D902's budget, ms (§VA10's table), and in instructions a line (§VA21).
+budget = { "vte-scrolling" = 480, "vte-scrolling_bottom_region" = 450 }
+
+# A second build of each variant whose checksum folds every page of the
+# scrollback in too (§VA21.1), held to the base's.
+[check]
+patch = "../visiterm-pages.patch"
+
+[[reference]]
+name = "Alacritty"
+input = "vte-scrolling"
+value = 431
+
+[waterfall]
+input = "vte-scrolling"
+title = "visiterm's probe: a line of vte-scrolling, §VA29"
+note = "Instructions a line of vte-scrolling, each variant against the probe as it is."
+
+[[variant]]
+name = "probe"
+note = "the probe as it is (visiterm d462226)"
+
+[[variant]]
+name = "P8d"
+note = "the run's first byte read once, by ground"
+probe_patch = "p8d.patch"
+
+[[variant]]
+name = "P8d+P8b"
+note = "and the run written as it is scanned, its end left in a cell past the row's extent"
+probe_patch = "p8db.patch"
+
+[[variant]]
+name = "P8e"
+note = "the run's first byte read once, by ground, and handed to writeAscii's loop, which reads each next byte once"
+probe_patch = "p8e.patch"

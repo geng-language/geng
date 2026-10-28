@@ -3507,3 +3507,70 @@ Gilbert took §VA27.4's three leanings.
   survey's patches and the old page check, against 51a1ec3.
 - **R1 and P6 are not taken.** R1 is in the register.
 - **P8, a print that reads each byte once,** is next (§VA29).
+
+## VA29 · P8, the print reading each byte once (2026-10-28)
+
+§VA27.2 found the print reading each byte of a run twice: `asciiEnd` to
+find where the run ends, then `writeAscii` to write it, each read an index
+check and a `Maybe`, and `ground` reads the first byte before either. One
+pass has to give back two things, the row and where the run ended, and
+`Builder.update` takes a function from the row to the row. Three shapes,
+against visiterm d462226 (`bench/compare/va29/`):
+
+| | the change |
+|---|---|
+| P8d | `ground` hands `printAscii` the byte it read; the scan starts after it, and `asciiRow` writes it with a `Builder.set` of its own |
+| P8e | as P8d, with the byte handed into `writeAscii`'s loop, which reads each next byte once, so the loop keeps one write |
+| P8b | on P8d, one loop that writes as it scans and leaves the run's end in a cell past the row's extent, read back after the update |
+
+The fourth shape, the row taken out with `Builder.swap` and a record
+returned, as `printUnicode` does, needs a new empty builder as the hole at
+every run, which allocates (§VA16 measured it costing more than the
+closure it replaced). It was not built.
+
+Instructions, millions, and the change against the probe; every output and
+page the probe's:
+
+| variant | `vte-scrolling` | a line | `bottom_region` | `ls` | `gitlog` | `light_cells` | `fullscreen` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| the probe | 1,482 | 556 | 1,607 | 1,282 | 1,779 | 334 | 368 |
+| P8d | 1,426 | 535 | 1,551 | 1,314 (+2.5%) | 1,803 (+1.4%) | 349 (+4.5%) | 383 (+4.0%) |
+| P8e | 1,426 | 535 | 1,551 | 1,331 (+3.9%) | 1,818 (+2.2%) | 357 (+6.9%) | 390 (+6.1%) |
+| P8d + P8b | 1,524 | 572 | 1,649 | 1,208 (−5.8%) | 1,717 (−3.5%) | 303 (−9.4%) | 337 (−8.3%) |
+
+In time, five runs, only P8b's scrolls move by more than a run's spread,
+slower: `vte-scrolling` 51–53 ms for the probe, 50–52 with P8d and 54–57
+with P8b; `ls` 52–55, 50–55 and 49–53.
+
+- **A run of one byte, a line of `y\r\n`, pays for P8b.** Its round trip
+  through the row, a write of the end and two reads of it back, is about
+  37 instructions a run; a run of one saves one read for it. A long run
+  saves a read a byte.
+- **P8d's loss on long runs is not the logic**, which does strictly less.
+  `geng profile` of `light_cells` (8.1 M bytes, nearly all in runs) shows
+  the same ownership checks (65.9 M) and `core` bounds checks (65 M) in
+  the probe and P8e, the C compiler's code for the loop different around
+  them.
+- **What a byte of a run costs**, from that profile, 42 instructions in
+  all: the scan's read, 9; the ownership test at each `Builder.set`, 8;
+  `core`'s index checks, the read's and the write's, 8; and the write and
+  the loop. The scan is the only one of
+  these the probe can remove, and only by giving back a second value from
+  the loop.
+
+### VA29.1 · For Gilbert
+
+1. **P8d into the probe?** 21 a line on the scrolls, which are the inputs
+   over their budget, at 1.4–4.5% more instructions on inputs under theirs,
+   and level in time everywhere. *Leaning: yes; P8e and P8b not.*
+2. **The checks at each write of a run, as a compiler question?**
+   `writeAscii`'s loop writes one builder it owns and allocates nothing,
+   so nothing in it can change what the ownership test reads (the
+   nursery's epoch and the buffer, D1000's argument): the test could be
+   made once before the loop. And a loop that gives back two values, a
+   row and an index, would let the probe scan once with no round trip
+   through the row. Neither is built anywhere today. *Leaning: survey them
+   as one (`m4-own.md`'s and the C backend's), with this loop and
+   `physRows`' as the cases, rather than more probe changes: at 535 the
+   scrolls are 55 over 480, and what is left in the probe's own logic is
+   its line feed (128) and the paging (84), each a few small calls.*
