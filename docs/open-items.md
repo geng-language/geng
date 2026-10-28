@@ -9807,6 +9807,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *Gilbert 2026-10-28: all four leanings (§VA33). RB is in core
       (D1013, core's suite on every target); next, a builder's items one
       load from its handle, surveyed as a runtime design (§VA34).*
+      *Surveyed 2026-10-28 (§VA34): the handle's size decides it, a
+      32-byte body in Boehm's 32-byte class, and 8 bytes more costs 6–15%
+      of a scroll; with the items in `owner`'s place and the collector
+      moving them (RG+W), `vte-scrolling` is 9.5% fewer cycles, 46–49 ms.
+      §VA34.3 asks Gilbert two things.*
 - [ ] **The checks at each write cost instructions, not time, on Zen 5**
       (§VA31): SAME (a set of the pointer a builder already holds makes no
       test) is 15 instructions a line of `vte-scrolling`, NOIDX (no index

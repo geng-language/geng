@@ -3878,3 +3878,106 @@ samples, as part of that work.
   change three lines further down; and the wire reports grow by 169
   encoded bytes, the test and branch added. The other thirteen pass as
   they were.
+
+## VA34 · A builder's items one load from its handle (2026-10-28)
+
+§VA32.4's second question, surveyed as a runtime design, the collector's
+part first. A read of a builder's element today loads the handle's `link`
+(its buffer) and then the buffer's `data` (its items): two links of
+§VA32.3's chain of eight. The handle would keep the items pointer beside
+`link`. Against visiterm 1fbe568 and core with D1013
+(`bench/compare/va34/`), every variant's output and pages the same as the
+probe's.
+
+### VA34.1 · What the collector would have to do
+
+§VA32.4 said the nursery's collector moves no interior pointer for any
+field. That was wrong: a view's `data`, inside its block, and a string's
+bytes, inside its buffer or block, are rebased when what they point into
+moves (`scan`, `geng.c`). What it does not have is a way to say that a
+field of a `WORDS` object is one, and the handle is a `WORDS` object (a
+map of its pointer words). All eight of the header's three-bit kinds are
+taken. The design that fits:
+
+- **The handle a `LAYOUT` object.** A `LAYOUT` table lists its pointer
+  fields by offset, and an offset's low bit already marks a `geng_slot`;
+  offsets are multiples of 8, so bit 2 can mark an interior pointer of the
+  field before it. `scan`, once it has forwarded `link`, takes the items
+  again from the moved buffer: an exact array's or a buffer's `data` is set
+  when it is copied, and a view's is rebased against its block, since the
+  view's copy may not be scanned yet (and D703 may have made it an exact
+  array of its own).
+- **An old handle remembered whole.** `geng_transient_copy` gives an old
+  handle a young buffer, and the barrier remembers the slot `&t->link`,
+  which a collection forwards alone, leaving `items` behind. It must
+  remember the handle as an object instead, as a large object is, so that
+  `scan` reads it.
+- Nothing else moves the pointer: Boehm does not move, the two places that
+  write `link` (`geng_transient_new`, `geng_transient_copy`) set `items`
+  with it, a pinned handle and a promoted one are scanned, and a build
+  without the nursery needs nothing. JavaScript and the BEAM have no such
+  handle.
+
+That the collector's part is needed was shown the hard way: the handle
+keeping the pointer with no check, its reads and sets through it, and an
+unchanged collector crashes the probe on its first input (`cup`, a
+segmentation fault).
+
+The other way is no change to the collector: the handle keeps the items
+with the count of minor collections it took them in, 64 bits so that it
+cannot wrap, and a read trusts them while the count is current, since
+nothing moves between two collections (RD).
+
+### VA34.2 · The handle's size is what decides it
+
+| variant | the change | `vte-scrolling` | `bottom_region` |
+|---|---|---:|---:|
+| PAD | the handle 16 bytes longer, nothing reads them | +14.8% | +10.5% |
+| PAD8 | the handle 8 bytes longer | +12.6% | +6.1% |
+| NOOWN | the handle without `owner`, 8 bytes shorter | +1.0% | −1.0% |
+| RD | items and a count of collections, checked at a read | +5.1% | +9.8% |
+| RD+W | RD, and a set takes the items from the handle | −6.2% | +17.8% |
+| RF | items, 8 bytes, moved by the collector (§VA34.1); reads | +5.3% | +5.0% |
+| RF+W | RF, and sets | −7.8% | +6.2% |
+| RG | RF with `items` in `owner`'s place, 32 bytes as today | −4.3% | −2.7% |
+| **RG+W** | **RG, and sets** | **−9.5%** | **−3.1%** |
+| RC | §VA32's: an exact array's items by its address | −4.2% | +2.4% |
+
+Cycles against the probe built in the same run (260–263 M for
+`vte-scrolling`, 226–231 M for `bottom_region`). A handle's body is 32
+bytes, and a promoted copy goes into Boehm without its header, so it is in
+the 32-byte class, two to a cache line; 8 bytes more puts it in the 48-byte
+class and costs 6–15% of a scroll by itself. That some 48-byte handles
+straddle two lines is the likely reason, not measured apart. Against the pad of their own size the items pay (RF+W is 18% under
+PAD8 on `vte-scrolling`), but only a handle that stays 32 bytes keeps the
+gain. The count RD needs makes 16 bytes, so it is out.
+
+`owner` is what can go: it is `&geng_main_thread` in every handle today,
+read only on the ownership test's slow path, and kept for §N7.1's threads.
+A thread's number would fit in `state`'s spare bits (one bit of sixteen
+is used), and RG and RG+W drop it.
+
+**RG+W is 238 M cycles to the probe's 263 M on `vte-scrolling`, 46–49 ms
+to 51–53**, 88.6 cycles a line to 96.8, at about the same instructions
+(532 a line to 535): its store-to-load conflicts fall from 0.89 a line to 0.26, since a
+set no longer loads the buffer's `data` that the last write may have just
+stored near. Three of the four region scrolls are 1.6–3.4% fewer cycles
+and `bottom_small_region` level, and the rest level in time; `light_cells` runs 2 cycles a line more at the same
+instructions, which the aligned build does not (10.6–11.2 ms, the same
+as the probe's), the layout effect of §VA21.1.
+
+### VA34.3 · For Gilbert
+
+1. **Build RG+W?** The handle keeps its items pointer in `owner`'s place,
+   32 bytes as now; the owner becomes a thread's number in `state`; the
+   handle's header a `LAYOUT` whose table marks the items as interior to
+   `link`, which `scan` takes again; an old handle given a young buffer
+   remembered whole; reads and sets through it. *Leaning: yes, held to
+   `GENG_GC_STRESS`, `native.py`, `embed.py`'s threads and `fork`, and
+   core's suite natively, beside the gates.*
+2. **The handle's 32 bytes as a rule.** *Leaning: a `_Static_assert` in
+   `geng.h` naming this measurement, with RG+W, so that a field added
+   later has to answer for the 6–15%.*
+
+§VA32.4's third and fourth questions, a region turned through a hole it
+keeps and `screenUp`'s and `regionUp`'s conflicts, are next as agreed.
