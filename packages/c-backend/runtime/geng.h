@@ -9,6 +9,22 @@
  * `geng.c` is Boehm and D489's thread, and `geng_rt.c` is §E18's scheduler.
  */
 
+/* PROFILE KINDS (geng-lang m4-profile.md T2, D1004). `geng profile` charges
+ * an instruction to the kind of the first of these functions (or macros) its
+ * inline chain passes through, or whose lines in this file or `geng_prim.h`
+ * one of its frames is on, since the line table drops some inline frames; it
+ * reads this table from the build's own copy. A name ending in `*` is a
+ * prefix. native.py holds every name to a function
+ * of the runtime, so a rename fails a gate instead of moving a cost.
+ *
+ * geng-kind ownership: geng_transient_owns geng_transient_owns_slow geng_transient_writable
+ * geng-kind ownership: geng_transient_run geng_transient_copy
+ * geng-kind barrier: geng_young geng_write_barrier geng_remember geng_array_written
+ * geng-kind alloc: geng_alloc geng_alloc_atomic geng_alloc_slow geng_alloc_old GENG_ALLOC_INLINE
+ * geng-kind alloc: geng_array_alloc geng_array_alloc_unset geng_array_shrink
+ * geng-kind collect: minor minor_scan forward scan consider copy_alloc GC_*
+ */
+
 #ifndef GENG_H
 #define GENG_H
 

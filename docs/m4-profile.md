@@ -2,7 +2,7 @@
 
 Status: **surveyed 2026-10-27 (D1001), with questions for Gilbert (§PF6), who
 took every leaning the same day, and text, JSON and a self-contained page as
-the outputs; T1 built (§PF7, D1002, D1003).**
+the outputs; T1 built (§PF7, D1002, D1003), and T2 (§PF8, D1004).**
 
 `m4-visiterm.md` §VA15 to §VA25 took visiterm's core from 220 ms to 61–64 ms
 on `vte-scrolling` by measuring before each change: building variants of the
@@ -223,3 +223,58 @@ is the size of a change §VA25 reported. So each program now runs from its
 input's directory, by the input's name, in a fixed environment, and every
 build's path is as long as every other's; the noise PF2 measured between
 runs of one binary is what is left.
+
+## PF8 · T2 built: `geng profile`
+
+- **D1004 · `geng profile MODULE [--ops N] [--top N] [--json FILE] [--html
+  FILE] -- ARGUMENTS`**, a subcommand of the CLI (`Terminal.Profile`, its
+  user guide `docs/user/profile.md`). It builds a native project as `geng
+  make` does, at `-O2` with `--debug-info`, runs the program under callgrind
+  (`--dump-instr=yes`, positions and names uncompressed, so that an address
+  is text the report matches and never arithmetic in a 32-bit `Int`), asks
+  `addr2line -f -i -a` for every address's inline chain, and charges each
+  instruction to a kind, a function and a line. `valgrind` and `addr2line`
+  are the subcommand's dependencies, not the compiler's; when one is missing
+  it says so and names `GENG_VALGRIND` or `GENG_ADDR2LINE`. The arguments
+  after `--` reach the program through a new `Cli.Parser.oneArgThenRest` in
+  `compiler-node`.
+- **The kinds are the runtime's.** `geng.h` carries the table (`geng-kind`
+  lines: ownership, barrier, alloc, collect, a name ending in `*` a
+  prefix), the profile reads it from the build's own copy, and
+  `native.py` holds every name in it to a function or macro of the
+  runtime: a rename fails a gate, where `costs.py`'s list of names moved a
+  cost to another kind with nothing failing. A frame the line table names
+  by its line alone, with the function dropped, is charged by the line's
+  place in a table function's definition, read from the same headers, as
+  `costs.py` did. An instruction with no frame of the table's and none on a
+  Geng line is a primitive's own body (`prim`, in `geng_prim.h`), the glue
+  of a Geng function (its function's kind), or the runtime's.
+- **Out-of-line calls into the runtime** are charged, with all they call,
+  to the line of the program that made them, from callgrind's call records,
+  in a table of their own; the totals by kind stay each instruction's own.
+- **Text, JSON and a page**, as §PF6 settled: the page is the kinds as a bar,
+  the costliest lines linked to their place, and each file of the program
+  with its lines' costs in the margin, shaded, and their kinds in a
+  tooltip, with no script.
+
+**Held to `costs.py`.** Over the same callgrind run of visiterm's probe (2 M
+lines of `y\r\n`) the two agree to within a few instructions a line in every
+kind: ownership 79.6 against 79.1, collection 73.6 against 74.5, allocation
+11.2 and `core` 56.3 the same, the program 413.5 against 405.4, the 8 more
+being a Geng function's glue that `costs.py` called a primitive's. The run
+takes 9 s, the build included.
+
+**What it cannot place.** 50.3% of that run's instructions are on a line of
+the program and 96.8% in a function: clang's line table names no line for
+the rest, and no inline frame for many of the runtime's. The report says
+how much its lines cover, so a table that leaves out half is read as one.
+
+**How it is held.** `native.py` profiles `harness/native-profile/`, a loop
+of `Builder.set`, with `--ops`: the report and the page are written, the JSON
+charges the program's code and ownership checks, the write's line is the
+costliest, and `compile.sh` (D1002) compiles the kept C again into a program
+that prints what the profiled one did. It is skipped where valgrind or
+addr2line is missing.
+
+T3, the compiler's account of what it did not inline, fold or write in
+place, is next, and joins this report by span.

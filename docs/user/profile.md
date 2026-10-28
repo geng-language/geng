@@ -1,0 +1,102 @@
+# Profiling a native program
+
+*First draft, 2026-10-27, with `geng profile` (D1004, [`m4-profile.md`
+§PF8]). For people writing Geng for the native target. Every number here was
+measured.*
+
+`geng profile` tells you where a native program's instructions go: how many
+are your program's own code, how many are checks the language makes for you,
+how many build things in memory or collect them, and which lines of your
+program they come from.
+
+```
+geng profile Main -- input.txt
+```
+
+It builds `src/Main.geng` the way `geng make` does for the native target, at
+`-O2` and with `--debug-info`, runs it under valgrind's callgrind with what
+comes after `--`, and prints a report. The program's own output comes first,
+as it would from `geng run`. Under callgrind a program runs about 45 times
+slower than on its own.
+
+It needs **valgrind** and **addr2line** (binutils). If they are not on your
+`PATH`, `GENG_VALGRIND` and `GENG_ADDR2LINE` name the ones to run.
+
+## What it says
+
+```
+PROFILE: 741.5 instructions an operation, of 2000000
+
+By kind:
+  program          413.5   55.8%
+  library           56.3    7.6%
+  ownership         79.6   10.7%
+  barrier            4.3    0.6%
+  alloc             11.2    1.5%
+  collect           73.6    9.9%
+  prim              78.5   10.6%
+  runtime            1.0    0.1%
+  memory            23.5    3.2%
+```
+
+That is visiterm's terminal core scrolling a line, run with `--ops 2000000`
+since its input was two million lines, so every figure is per line. Without
+`--ops` the figures are millions of instructions in all.
+
+| kind | what it is |
+|---|---|
+| `program` | your program's own code |
+| `library` | a package's Geng code inlined into yours: `core`'s bounds checks are most of it |
+| `ownership` | the test a write to a `Builder` makes that the builder owns its buffer (see [affine.md](affine.md)) |
+| `barrier` | what a write of a pointer into an older object tells the collector |
+| `alloc` | making objects |
+| `collect` | the collector |
+| `prim` | a primitive's own load or store |
+| `runtime` | the rest of the runtime |
+| `memory` | the C library: `memcpy`, `memmove`, `memset`, and start-up |
+
+Then the costliest functions, each split the same way, and the costliest
+lines of your program with their source:
+
+```
+By line of the program (50.3% of the instructions are on one; ...):
+        36.0  Hot.geng:375  { s | rows = Builder.update p (Builder.fill 0 ext blank) s.r
+              program 29.0, library 7.0
+        35.0  Hot.geng:239  Maybe.withDefault 0 (Builder.get (phys s y) s.extent)
+              program 35.0
+```
+
+**Not every instruction has a line.** The C compiler's debug information
+names no line for some instructions it moved or merged, and for code the
+compiler made that you did not write. Those are still in the totals by kind
+and under their function, which covers nearly all of a run (96.8% of the
+one above); the line table covers what it can, and the report says how much.
+
+A call your program makes into the runtime out of line, an allocation that
+went to the collector for instance, is listed under the line that made it,
+with everything it cost.
+
+## The page
+
+`--html profile.html` writes the report as one page you open in a browser,
+with nothing outside it and no script: the kinds as a bar, the costliest
+lines, each a link to its place, and each file of your program with its
+lines' costs in the margin, shaded by cost. A line's kinds are in its
+tooltip. `--json profile.json` writes the same figures for a program to
+read. `--top 40` lists more of each table.
+
+## Reading it
+
+- **Checks are a cost you can see.** Above, ownership checks and `core`'s
+  bounds checks are 18% of the line. A `Builder.get` whose index you know is
+  in range still tests it; [refinements.md](refinements.md) says how an
+  index the compiler can prove in range needs no test (`Array.getAt`).
+- **A function call is not always a call.** Most of `core`'s small
+  functions are copied into the line that calls them, so their cost is that
+  line's, as `library`.
+- **Instructions are not time.** A profile counts instructions, and two
+  versions of a program can run the same number at different speeds: where
+  the code lands in memory alone moved visiterm's hottest loop by up to 30%.
+  Time a change as well as profiling it.
+
+[`m4-profile.md` §PF8]: ../m4-profile.md

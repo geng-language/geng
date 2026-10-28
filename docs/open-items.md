@@ -9895,6 +9895,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       self-contained page as the outputs. T1 is built (§PF7, D1002,
       D1003): `bench/compare`, and `--debug-info` keeps `compile.sh`. T2
       next.*
+      *T2 built 2026-10-27 (§PF8, D1004): `geng profile`, kinds from
+      `geng.h`'s table held by `native.py`, agreeing with `costs.py`
+      within a few instructions a line in every kind; half a run's
+      instructions have a line of the program, which the report says. T3
+      next.*
 
 ### M7 — before the public release (D439)
 

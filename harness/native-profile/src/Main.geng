@@ -1,0 +1,28 @@
+module Main exposing (main)
+
+{-| `geng profile`'s program (geng-lang `m4-profile.md` T2, D1004): a loop that
+writes a builder a cell at a time, so that its profile has the program's own
+code and an ownership check at each write, on the lines `native.py` names.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+fill : Int -> Int -> (moved row : Builder Int) -> Builder Int
+fill i n row =
+    if i < n then
+        fill (i + 1) n (Builder.set (modBy 64 i) (i * 3) row)
+
+    else
+        row
+
+
+main : Task Never {}
+main =
+    let
+        row =
+            fill 0 200000 (Builder.fromArray (Array.repeat 64 0))
+    in
+    Console.write (String.fromInt (Array.foldl (+) 0 (Builder.toArray row)) ++ "\n")

@@ -67,7 +67,9 @@ claim that the passes kept the call site.
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -342,6 +344,24 @@ def check_embedded(write: bool) -> str | None:
     return None
 
 
+def check_kinds() -> str | None:
+    """`geng.h`'s profile kinds (m4-profile.md T2, D1004) name functions of the
+    runtime: a name the runtime no longer defines would move its cost to
+    another kind with nothing failing. A prefix (`GC_*`) is Boehm's and is
+    not looked up."""
+    head = (run.C_RUNTIME / "geng.h").read_text(encoding="utf-8")
+    names = [n for line in re.findall(r"^ \* geng-kind \w+: (.*)$", head, re.M) for n in line.split()]
+    if not names:
+        return "geng.h has no geng-kind lines"
+    code = "".join((run.C_RUNTIME / f).read_text(encoding="utf-8") for f in ("geng.h", "geng_prim.h", "geng.c", "geng_rt.c"))
+    code = re.sub(r"/\*.*?\*/", "", code, flags=re.S)
+    missing = [n for n in names if not n.endswith("*") and not re.search(r"\b" + re.escape(n) + r"\s*\(", code)]
+    if missing:
+        return "geng.h's profile kinds name functions the runtime does not have: " + ", ".join(missing)
+    print(f"[  ok  ] the profile kinds: {len(names)} names, each a function of the runtime")
+    return None
+
+
 PRIM_GEN = HERE / "beam-prim-diff" / "gen.js"
 PRIM_CHECK = HERE / "c-prim-diff" / "check.c"
 PRIM_RULES = HERE / "c-prim-diff" / "rules.c"
@@ -474,6 +494,57 @@ def check_lines() -> str | None:
     return None
 
 
+PROFILE = HERE / "native-profile"
+# The line `fill`'s write is on, which the profile has to rank first.
+PROFILE_ROW = 16
+
+
+def check_profile() -> str | None:
+    """`geng profile` (m4-profile.md T2, D1004) over `native-profile/`'s loop:
+    it runs, says it profiled, and its JSON charges the program's own code and
+    the builder's ownership checks, ranks the write's line first, and names
+    nearly every instruction's line; and `--debug-info`'s `compile.sh`
+    (D1002) compiles the kept C again into a program that prints the same.
+    Skipped where valgrind or addr2line is missing. Returns the failure, or
+    None."""
+    for tool in ("valgrind", "addr2line"):
+        if not shutil.which(tool):
+            print(f"[ skip ] geng profile: no {tool}")
+            return None
+    target = run.TARGETS["geng-c"]
+    project = WORK / "profile"
+    shutil.rmtree(project, ignore_errors=True)
+    shutil.copytree(PROFILE / "src", project / "src")
+    target.write_manifest(project)
+    env = target.env()
+    env.pop("GENG_CFLAGS", None)
+    done = sh(capped(target.gren() + ["profile", "Main", "--json", "profile.json", "--html", "profile.html", "--ops", "200000"]), project, env)
+    if done.returncode != 0:
+        return "geng profile failed:\n" + indent(done.stdout + done.stderr)
+    if "PROFILE:" not in done.stdout or "By kind:" not in done.stdout:
+        return "geng profile printed no report:\n" + indent(done.stdout)
+    if not (project / "profile.html").read_text().startswith("<!doctype html>"):
+        return "geng profile wrote no page"
+    report = json.loads((project / "profile.json").read_text())
+    kinds = report["kinds"]
+    for kind in ("program", "ownership"):
+        if kinds.get(kind, 0) <= 0:
+            return f"the profile charges nothing to {kind}: {kinds}"
+    lines = sorted(report["lines"].items(), key=lambda kv: -sum(kv[1].values()))
+    if not lines or not lines[0][0].endswith(f"Main.geng:{PROFILE_ROW}"):
+        return f"the costliest line is {lines[0][0] if lines else 'none'}, not Main.geng:{PROFILE_ROW}"
+    build = project / ".gren" / "app.native-build"
+    again = sh(["sh", str(build / "compile.sh"), str(project / "again")], project, env)
+    if again.returncode != 0:
+        return "compile.sh failed:\n" + indent(again.stdout + again.stderr)
+    first = done.stdout.split("\n")[0]
+    rerun = sh(capped([str(project / "again")]), project, env)
+    if rerun.stdout.strip() != first.strip():
+        return f"compile.sh's program printed {rerun.stdout.strip()!r}, the profiled one {first.strip()!r}"
+    print(f"[  ok  ] geng profile: {report['total'] / 200000:.0f} instructions a write, its line first; compile.sh compiles the kept C again")
+    return None
+
+
 # `prim-coverage` is the corpus's largest program; `os-exit-status` ends with a
 # status of its own (D509), which `geng run` has to hand on.
 RUN_CASES = ["prim-coverage", "os-exit-status"]
@@ -539,6 +610,10 @@ def main() -> int:
     if drifted:
         failures += 1
         print("[ FAIL ] " + drifted)
+    unkind = check_kinds()
+    if unkind:
+        failures += 1
+        print("[ FAIL ] " + unkind)
     if not args.filter:
         failure = prim_diff()
         if failure:
@@ -576,6 +651,11 @@ def main() -> int:
             print(indent(failure))
         else:
             print(f"[  ok  ] geng run agrees with geng make and ./app on {', '.join(RUN_CASES)}")
+        failure = check_profile()
+        if failure:
+            failures += 1
+            print("[ FAIL ] geng profile")
+            print(indent(failure))
         failure = check_lines()
         if failure:
             failures += 1
