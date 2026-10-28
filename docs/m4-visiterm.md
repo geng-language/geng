@@ -3851,3 +3851,30 @@ gains nothing).
 4. **The store-to-load conflicts in `screenUp` and `regionUp`.** Not
    located to the store yet. *Leaning: locate them, with the C beside the
    samples, as part of question 3's work.*
+
+## VA33 · Gilbert's answers to §VA32.4, and RB in core (D1013, 2026-10-28)
+
+Gilbert took all four of §VA32.4's leanings: RB goes into core with
+core's suite on every target; a builder whose items are one load from its
+handle is surveyed as a runtime design, the collector's part first,
+before anything is built; a region turned by swapping rows into a hole it
+keeps is measured as the next change to the probe; and the store-to-load
+conflicts in `screenUp` and `regionUp` are located, with the C beside the
+samples, as part of that work.
+
+- **D1013 · `Builder.rotate` takes a turn already within its run as it
+  is, and takes `by` modulo the run only otherwise.** A `by` with
+  `0 <= by && by < count` is the places itself; the turn's answers are
+  the same, and the `idiv` a region scroll paid each line is gone. The
+  refinement checker proves `tr_rotate`'s `by` from the guard as before.
+  Core's 991 tests pass on JavaScript, the BEAM and natively. They take
+  both ways: a turn of none, and a run of 38 by six turns that take each
+  of the C's three paths, are now the places as given; a turn toward the
+  end, of more than the run and of the whole run still take the `modBy`;
+  and the fuzz of chains of writes turns by -10 to 10.
+  Three gates move with it, and only as they must: `core-golden` pins
+  `core.Array.Builder`'s new Core (its 26 hashes, nothing else);
+  `refine`'s `core` case names every goal it named before, each below the
+  change three lines further down; and the wire reports grow by 169
+  encoded bytes, the test and branch added. The other thirteen pass as
+  they were.

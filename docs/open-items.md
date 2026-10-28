@@ -9804,6 +9804,9 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       range, is 6% of it); `vte-scrolling`'s misses are met by the L2;
       both are latency, a chain of eight loads to a cell and stores
       loaded back. §VA32.4 asks Gilbert four things.*
+      *Gilbert 2026-10-28: all four leanings (§VA33). RB is in core
+      (D1013, core's suite on every target); next, a builder's items one
+      load from its handle, surveyed as a runtime design (§VA34).*
 - [ ] **The checks at each write cost instructions, not time, on Zen 5**
       (§VA31): SAME (a set of the pointer a builder already holds makes no
       test) is 15 instructions a line of `vte-scrolling`, NOIDX (no index
