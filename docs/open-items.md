@@ -9783,6 +9783,14 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       take `scrolling` to 556 a line and 51–53 ms (1.2×), `bottom_region`
       to 47–49 (1.3×), every output and page the same. §VA27.4 asks
       Gilbert three things.*
+      *Gilbert 2026-10-28: all three leanings (§VA28). The five are in the
+      probe (visiterm d462226): `scrolling` 556 a line, 51–53 ms. P8, a
+      print that reads each byte once, is next.*
+- [ ] **`tr_fill` inlined buys nothing on a fill of one cell** (§VA27, R1):
+      the probe's 49 instructions to clear one cell are the same with the
+      fill always inlined, as `tr_set` is. Since P7 the probe clears no row
+      at a scroll, so nothing measured now pays for a faster short fill;
+      revisit against a program whose fills are short runs.
 - [ ] **The probe's hot loop moves by up to 30% with code layout alone**
       (§VA21.1): U4's build ran `light_cells` 30% more cycles with fewer
       instructions, and a build with no barriers (strictly less work) ran

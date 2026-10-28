@@ -1,15 +1,15 @@
---- a/src/Hot.geng	2026-10-27 16:29:52.265628403 -0500
-+++ b/src/Hot.geng	2026-10-27 16:29:52.266890253 -0500
-@@ -1459,7 +1459,7 @@
+--- a/src/Hot.geng	2026-10-28 04:46:39.315846976 -0500
++++ b/src/Hot.geng	2026-10-28 04:46:39.317346676 -0500
+@@ -1516,7 +1516,7 @@
              in
-             Array.foldl (\c s -> Bitwise.xor (s * 31) c) sum (Builder.slice 0 (Builder.length row) row)
+             Array.foldl (\c s -> Bitwise.xor (s * 31) c) sum (Array.append (Array.repeat (cols - extentOf row) blank) (Builder.slice 0 (extentOf row) row))
          )
 -        (pageCount t)
-+        (Array.foldl pageSum (pageCount t) t.back.pages)
++        (Array.foldl pageSum (pageCount t) (Builder.slice 0 (Builder.length t.back.pages) t.back.pages))
          (Array.range 0 (lines - 1))
  
  
-@@ -1535,3 +1535,13 @@
+@@ -1592,3 +1592,13 @@
                          )
                      |> Task.onError (\_ -> Console.write "cannot read the file\n")
              )

@@ -3491,3 +3491,19 @@ output first, which is where to look.
    not the probe's. *Leaning: P8 as the next probe change, measured the
    same way, and then a look at what the line costs against Alacritty's
    by function, before any more work on the checks.*
+
+## VA28 · Gilbert's answers to §VA27.4 (2026-10-28)
+
+Gilbert took §VA27.4's three leanings.
+
+- **P1, P2, P4, P5 and P7 are in the probe** (visiterm d462226, its §18),
+  with the head of `Hot.geng` saying what a row's cells past its extent
+  are. `bench/compare/visiterm.toml` measures it as P7's sum did:
+  `vte-scrolling` 1,482 M (556 a line), 51–53 ms; `bottom_region` 1,607 M,
+  48–49 ms; and a spec holding it to visiterm 51a1ec3's probe gives the
+  same output and pages on all thirteen inputs. Its page check now reads the
+  pages from their builder, and §VA25's E2 variant, which patched the
+  extents builder, is out of the spec; `bench/compare/va27/` keeps the
+  survey's patches and the old page check, against 51a1ec3.
+- **R1 and P6 are not taken.** R1 is in the register.
+- **P8, a print that reads each byte once,** is next (§VA29).

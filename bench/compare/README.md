@@ -82,4 +82,5 @@ BENCHMARKS DIR`, vtebench's benchmarks captured from a pty
 `bench/core-survey/ops.py`'s, for callgrind.
 
 `va27/va27.toml` is `m4-visiterm.md` §VA27's: six changes to the probe's own
-logic and one to the runtime, alone and together, its patches beside it.
+logic and one to the runtime, alone and together, its patches beside it,
+against visiterm 51a1ec3's probe.
