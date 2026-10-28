@@ -533,6 +533,11 @@ def check_profile() -> str | None:
     lines = sorted(report["lines"].items(), key=lambda kv: -sum(kv[1].values()))
     if not lines or not lines[0][0].endswith(f"Main.geng:{PROFILE_ROW}"):
         return f"the costliest line is {lines[0][0] if lines else 'none'}, not Main.geng:{PROFILE_ROW}"
+    # The Inline pass's account (D1005): the loop's `Builder.set` is a call,
+    # its body over the size limit, and the profile says so on its line.
+    notes = report.get("notes", {}).get(lines[0][0], [])
+    if not any(n["callee"].startswith("Array.Builder.set") and "limit" in n["why"] for n in notes):
+        return f"the profile does not say why Builder.set on Main.geng:{PROFILE_ROW} is a call: {notes}"
     build = project / ".gren" / "app.native-build"
     again = sh(["sh", str(build / "compile.sh"), str(project / "again")], project, env)
     if again.returncode != 0:
@@ -541,7 +546,7 @@ def check_profile() -> str | None:
     rerun = sh(capped([str(project / "again")]), project, env)
     if rerun.stdout.strip() != first.strip():
         return f"compile.sh's program printed {rerun.stdout.strip()!r}, the profiled one {first.strip()!r}"
-    print(f"[  ok  ] geng profile: {report['total'] / 200000:.0f} instructions a write, its line first; compile.sh compiles the kept C again")
+    print(f"[  ok  ] geng profile: {report['total'] / 200000:.0f} instructions a write, its line first, and why Builder.set is a call; compile.sh compiles the kept C again")
     return None
 
 

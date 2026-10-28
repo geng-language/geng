@@ -90,7 +90,9 @@ files and rows (D511–D513, [`m3-native.md` §NA30]). The kept directory has
 compile.sh [OUTPUT [FLAG...]]` compiles the directory's C again, into OUTPUT
 or where the build put it, with any extra FLAGs after the build's own, so a
 copy of the directory edited by hand compiles as the build did (D1002,
-[`m4-profile.md` §PF7]).
+[`m4-profile.md` §PF7]). Beside it, `inline.tsv` is the compiler's account of
+the calls it did not copy into their caller, and why, a line a call (D1005);
+[profile.md](profile.md) reads it.
 
 ## How a native program ends
 

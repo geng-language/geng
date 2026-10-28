@@ -72,6 +72,21 @@ compiler made that you did not write. Those are still in the totals by kind
 and under their function, which covers nearly all of a run (96.8% of the
 one above); the line table covers what it can, and the report says how much.
 
+**Why a call is a call.** The compiler copies a small function into the line
+that calls it, and leaves a larger one a call. Under a costly line the report
+says which calls on it were left calls, and why:
+
+```
+        35.0  Hot.geng:239  Maybe.withDefault 0 (Builder.get (phys s y) s.extent)
+              program 35.0
+              Hot.phys is a call: its body is 31 nodes, and the limit is 24
+```
+
+A function over the limit, a recursive one, or one whose body holds a lambda
+is not copied; a smaller `phys`, or its work written where it is used, would
+be. Any `--debug-info` build keeps this account beside its C, as
+`inline.tsv` (D1005).
+
 A call your program makes into the runtime out of line, an allocation that
 went to the collector for instance, is listed under the line that made it,
 with everything it cost.

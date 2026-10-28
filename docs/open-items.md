@@ -9900,6 +9900,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       within a few instructions a line in every kind; half a run's
       instructions have a line of the program, which the report says. T3
       next.*
+      *T3's first part built 2026-10-27 (§PF9, D1005): the Inline pass's
+      account of the calls it left calls, kept as `inline.tsv` by
+      `--debug-info` and joined to the profile's lines. Left of T3: the
+      partial applications not folded and the updates not written in
+      place.*
 
 ### M7 — before the public release (D439)
 

@@ -2,7 +2,7 @@
 
 Status: **surveyed 2026-10-27 (D1001), with questions for Gilbert (§PF6), who
 took every leaning the same day, and text, JSON and a self-contained page as
-the outputs; T1 built (§PF7, D1002, D1003), and T2 (§PF8, D1004).**
+the outputs; T1 built (§PF7, D1002, D1003), T2 (§PF8, D1004), and T3's first part, the Inline pass's account (§PF9, D1005).**
 
 `m4-visiterm.md` §VA15 to §VA25 took visiterm's core from 220 ms to 61–64 ms
 on `vte-scrolling` by measuring before each change: building variants of the
@@ -278,3 +278,42 @@ addr2line is missing.
 
 T3, the compiler's account of what it did not inline, fold or write in
 place, is next, and joins this report by span.
+
+## PF9 · T3 begun: the Inline pass's account
+
+- **D1005 · The Inline pass accounts for the calls it left calls.**
+  `Core.Pass.Inline.account`, over the pass's output, finds every call to a
+  top-level function and says why it is still a call, by the pass's own
+  rules asked again of the bodies as the pass left them, which are the
+  optimized bodies it judged: an extern; recursive, in a group that can
+  reach itself; a body with what `inlinable` refuses, named (a lambda, a
+  recursive let, a join point, a task primitive, a reference to an extern);
+  a body over the size limit, with its size; and, for a function the pass
+  would open, the call's shape (JavaScript's narrow set, more or fewer
+  arguments than it takes, the definition's fuel). `Core.Pass.runAccounted`
+  returns it beside the Core, computed only when read, and
+  `GENG_INLINE_REPORT=FILE` has `Generate` write it, a line a call: module,
+  row, column, the function called, why. A `--debug-info` build keeps it
+  beside the C as `inline.tsv`.
+- **`geng profile` joins it** to its lines, by module and row: a costly line
+  says what on it is a call and why, in the text, the JSON and the page.
+
+On visiterm's probe the second costliest line of a scroll is
+
+```
+35.0  Hot.geng:239  Maybe.withDefault 0 (Builder.get (phys s y) s.extent)
+      program 35.0
+      Hot.phys is a call: its body is 31 nodes, and the limit is 24
+```
+
+which the surveys found by reading `program.c` (§VA21's "`phys`, 39, out of
+line and called four or five times a line"), and the costliest says
+`Array.Builder.set` is a call for the same reason, at 33 nodes. The account
+has 2,830 calls in all for the probe; 37 of the program's calls to `phys`
+are among them.
+
+`native.py` holds it: the profiled loop's `Builder.set` is reported on its
+line, with the size limit as its reason. What the account does not yet say,
+which T3 also asked: the partial applications D982 and D994 did not fold,
+and the updates `Core.Pass.InPlace` did not write in place. They are the
+next of it.
