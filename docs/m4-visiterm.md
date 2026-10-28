@@ -3574,3 +3574,100 @@ with P8b; `ls` 52–55, 50–55 and 49–53.
    `physRows`' as the cases, rather than more probe changes: at 535 the
    scrolls are 55 over 480, and what is left in the probe's own logic is
    its line feed (128) and the paging (84), each a few small calls.*
+
+## VA30 · Where a line of the two scrolls goes, by what it does (2026-10-28)
+
+Gilbert took §VA29.1's first leaning, P8d (visiterm 1fbe568, its §19), and
+asked, before the compiler survey, for the two scrolls' profiles in terms of
+the work done. Each line of both inputs is `y\r\n`: print `y`, return the
+cursor, feed a line. `vte-scrolling` feeds it on the full screen, so the
+top row goes to the scrollback; `bottom_region` sets a scroll region of
+rows 1–49 first (`ESC [ 1 ; 49 r`), so the line feed turns those 49 rows and
+nothing goes to the scrollback. The figures are callgrind's, per line, each
+instruction of `geng profile`'s run read in the machine code with its source
+line (`objdump -d -l`) and put with the work it does. A "check" is an
+index check (a negative index wrapped, then the bound) or a builder's
+ownership test (D1000's key and room), with the clamping of a slice's
+bounds to the builder; "entry and exit" is a call's
+saving and restoring of registers.
+
+**`vte-scrolling`, 536 a line** (the hardware counter says 535):
+
+| work | a line | of it, checks | of it, entry and exit |
+|---|---:|---:|---:|
+| **Reading the three bytes and choosing what each is** (`ground`) | 60 | 12 | |
+| **Printing `y`** (`printAscii`, `asciiRow`, inlined into `ground`) | 151 | 49 | |
+| · where the run ends (`asciiEnd`: its limit, a scan of `\r`) | 29 | 2 | |
+| · the cursor row's slot (`phys`) | 11 | | |
+| · the row taken from the screen (`Builder.update`'s get) | 19 | 10 | |
+| · the row's extent read, and the gap past it (`extentOf`, `reach`) | 13 | 2 | |
+| · `y` written (`Builder.set`) | 24 | 15 | |
+| · the extent written (`Builder.set` of the last cell) | 17 | 11 | |
+| · the row put back (`Builder.update`'s set; the barrier skipped, the same pointer) | 17 | 9 | |
+| · the cursor and the records (`x`, `wrapNext`; `screen`, `rows` in place) | 21 | | |
+| **The carriage return** (`x = 0`) | 2 | | |
+| **The line feed** | 316 | 70 | 55 |
+| · into it from `ground` (`lineFeed`: at the bottom?) | 11 | | |
+| · deciding what it does (`regionUp`: the region, keep the row, page now?) | 63 | | 17 |
+| · the ring turned (`screenUp`: `base`, `hist`) | 44 | | 20 |
+| · the new bottom row blanked (`clearRowAt`: its slot, its extent set to 0) | 74 | 26 | 18 |
+| · paged rows: copying each row that leaves into its page (`physRows`, a 256th of a page a line) | 84 | 44 | |
+| · `memcpy` of a row's cells into its page | 16 | | |
+| · the collector (the pages: `GC_mark_from` 10, allocation and the minor collection) | 21 | | |
+| · the rest of the C library (`memset` of a page's new buffers) | 3 | | |
+| **The rest**: the runtime's small calls (the ownership test's slow path, the collector's locks) and start-up | 7 | | |
+
+**`bottom_region`, 615 a line** (the hardware counter says 582; the 33
+between them is not yet explained, so the shares are callgrind's):
+
+| work | a line | of it, checks | of it, entry and exit |
+|---|---:|---:|---:|
+| Reading the three bytes, printing `y`, the carriage return (`ground`) | 222 | 61 | |
+| deciding what the line feed does (`regionUp`) | 52 | | 17 |
+| the region turned (`screenUp`, with `turnRegion`'s two slots) | 58 | | 20 |
+| · `Builder.rotate` of the region's 49 rows by one: its bounds, a `modBy`, the ownership test, the barrier's record of the run written | 114 | 26 | 17 |
+| · `memcpy`: the leaving row's pointer out, the other 48 moved up, the pointer put back at the bottom | 91 | | |
+| the region's new bottom row blanked (`clearRowAt`) | 74 | 26 | 18 |
+| the rest | 4 | | |
+
+What the two tables say:
+
+- **Printing one cell is 151 instructions, a third of them checks.** The
+  row is a builder inside a builder, so the cell's write is a get of the
+  row (an index check), a write of the cell (an index check and an
+  ownership test), a write of the extent (both again), and a set of the
+  row back (an ownership test). Alacritty's write of a cell is a store.
+- **A line feed is three calls.** `regionUp`, `screenUp` and
+  `clearRowAt` are each over the inliner's limit (`screenUp`'s body is 440
+  nodes, `clearRowAt`'s 67; `regionUp` is recursive), and their entries and
+  exits are 55 a line by themselves.
+- **Every row that scrolls off is copied out**, 84 a line plus its
+  `memcpy` and the collector's 21: the cost of keeping the scrollback as
+  packed pages (D901), where Alacritty keeps the rows themselves.
+- **A region scroll moves 49 pointers**, 205 a line in `rotate` and its
+  `memcpy`, where the full-screen scroll moves `base`.
+
+### VA30.1 · A byte of a long run
+
+`vte-light_cells` writes 8.1 M bytes, nearly all in runs of `A` of a row's
+width; a byte of a run is 40 instructions in `ground`, read the same way
+(the probe at d462226, before P8d, which changes only a run's first byte):
+
+| work | a byte | of it, checks |
+|---|---:|---:|
+| the scan for the run's end (`asciiEnd`): the bound, the load, printable?, the loop | 10 | 2 |
+| the byte read again to write it (`byteAt`: its `Maybe`'s −1, the bound, the load) | 5 | 3 |
+| the write's index (`Builder.set`: the builder's length read again, a negative index wrapped, the bound) | 8 | 7 |
+| the builder's ownership test (the nursery's epoch, the key, the room) | 7 | 7 |
+| the store: the style joined to the byte, the buffer's address read, the store | 5 | |
+| the write loop | 5 | |
+| **in all** | **40** | **19** |
+
+The ownership test and the write's index checks are 15 of the 40: the two
+things every `Builder.set` does before it stores. They are made at every
+byte of the run though the loop writes one builder it owns, allocates
+nothing and stays inside the row, so nothing they read changes between one
+byte and the next. The builder's length is read again at each byte because
+the C compiler cannot know that the store does not change it. The scan and
+the second read are a further 15, the price of finding the run's end before
+writing it (§VA29). What is left, the store and the loop, is 10.
