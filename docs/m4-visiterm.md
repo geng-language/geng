@@ -4308,3 +4308,57 @@ or a little slower. It was not taken.
 
 H1, a region that keeps its own turn, is next for `bottom_region`. It does
 not touch `vte-scrolling`, whose remaining choices are §VA40's H3 and H4.
+
+## VA42 · H1 built: a region keeps its own turn (2026-10-29)
+
+After H2 both scrolls were at their budget, not under it (§VA41), so H1
+was built as Gilbert asked (visiterm, its `phase1-core.md` §21).
+
+**The change.** A `Screen` keeps its region (`top`, `height`) and a
+`turn`. `phys` maps a row inside the region through the turn, as `base`
+maps the screen into the ring, and `slot` is `phys` as it was. A line feed
+at the bottom of a region (`feedRegion`, H2's) counts the turn on by one
+and blanks the row that left, where it turned 49 row pointers. `settle`
+puts the region's rows where the turn says they are and sets the turn
+back to 0. It runs before anything that works on runs of slots
+(`screenUp`, `turnRegion`, `rotate`, `moveRows`, `blankRows`,
+`regionDown`), and wherever the region or the screen changes
+(`withScroll`). A turn is only made while the region is one stretch of the
+ring, and nothing moves `base` without settling first, so `settle`'s one
+`rotate` is always one stretch.
+
+Against the probe with H2 (`bench/compare/va42/va42.toml`, two runs of
+it), every input's output and pages are the same:
+
+| input | instructions a line | cycles | ms | budget |
+|---|---:|---:|---:|---:|
+| `bottom_region` | 461 → **373** | 191–196 M → **155 M** | 36–38 → **30–32** | 37 |
+| `bottom_small_region` | −17.7% | 177–182 M → 157 M | 34–36 → 30–32 | 132 |
+| `top_region` | −19.0% | 186–187 M → 155–156 M | 35–37 → 30–31 | 223 |
+| `top_small_region` | −17.7% | 173–174 M → 156–157 M | 33–35 → 30–32 | 125 |
+| `vte-scrolling` | 464 → 477 | 212–219 M → 214–220 M | 42–44 → 42–45 | 42 |
+
+The other inputs are level in time: `cup` and `cursor_motion` have 1.2%
+more instructions, and `ls` and `light_cells` 1.2% and 2.2% fewer.
+
+**`bottom_region` meets the budget.** It is 30–32 ms against 37, where
+§VA40's ceiling for H1 was about 28. **`vte-scrolling` does not.** It
+never takes a region's path, and it pays 13 instructions a line for the
+turn's test in `phys`, which is level in time. Taking the whole screen's
+feed through `slot`, since its turn is always 0, saves 5 of the 13 and no
+time, and was not taken.
+
+**How it was held.** The thirteen inputs only scroll regions, while
+`settle` matters when other operations meet a turned region.
+`bench/compare/va42/fuzz.py` writes random mixes of every sequence the
+probe handles: regions set and reset, line feeds in runs, `S`, `T`, `L`,
+`M`, reverse index, cursor moves, erases, the alternate screen, SGR, and
+ASCII and UTF-8 runs. On 800 such inputs (200 of 3,000 operations, 600 of
+2,000), the probe and H1, built with and without the pages patch, print
+the same line. A mutant whose `settle` drops its `rotate` differs on 17 of
+the first 200.
+
+`vte-scrolling` is left at 42–45 ms against 42. Its remaining choices are
+§VA40's H3 (scrollback kept another way, 30 cycles of its 89 before H2)
+and H4 (a cell written through one builder), which are Gilbert's to
+decide.

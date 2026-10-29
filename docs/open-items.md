@@ -9732,7 +9732,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       text. A print is 83 instructions cheaper, `cup` 60 → 45 ms, and ten
       of the probe's thirteen inputs meet the budget.*
 - [ ] **The three scrolls are still over the budget** (`m4-visiterm.md`
-      §VA19): `scrolling` 2.1×, `bottom_region` 2.6×, `top_small_region`
+      §VA19; since §VA42 only `vte-scrolling` is): `scrolling` 2.1×, `bottom_region` 2.6×, `top_small_region`
       1.4× with the probe changes F1 and F2. A scroll's own work is small;
       what costs is each `Builder` call's checks around it, paid per row
       moved, and the placeholders (`holeRow {}`, two allocations) and
@@ -9843,6 +9843,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       visiterm §20): `vte-scrolling` 464 instructions a line, 42–44 ms
       against 42; `bottom_region` 461, 36–38 against 37. At the budget,
       not under. H1 next.*
+      *H1 built (§VA42, visiterm §21): a region keeps its own turn;
+      `bottom_region` 373 instructions a line, 30–32 ms against 37, every
+      region scroll 18–19% fewer. Twelve inputs of thirteen meet the
+      budget. `vte-scrolling` is left, 477 a line and 42–45 ms against 42;
+      §VA40's H3 and H4 are Gilbert's to choose.*
 - [ ] **A minor collection takes Boehm's lock once for each object it
       promotes** (§VA38): `old_alloc` → `GC_malloc_explicitly_typed` →
       `GC_malloc_kind_global`, since Boehm's thread-local free lists serve

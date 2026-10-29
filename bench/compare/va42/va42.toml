@@ -1,0 +1,44 @@
+# m4-visiterm.md §VA42: H1 of m4-visiterm-scrolls.md, a region that keeps
+# its own turn. Against visiterm 7cbcff3 (§20, H2), core and the runtime
+# with D1013-D1015.
+# python3 -I bench/compare/compare.py bench/compare/va42/va42.toml
+
+[build]
+project = "~/prj/visiterm/probes/geng/core"
+main = "Hot"
+passes = "specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace"
+
+[run]
+inputs = "../../../.harness-work/compare/inputs/visiterm"
+strip = " in [0-9]+ ms"
+repeat = 3
+runs = 5
+ops = { "vte-scrolling" = 2666667, "vte-scrolling_bottom_region" = 2666662 }
+budget = { "vte-scrolling" = 480, "vte-scrolling_bottom_region" = 450 }
+
+[check]
+patch = "../visiterm-pages.patch"
+
+[[reference]]
+name = "Alacritty"
+input = "vte-scrolling"
+value = 431
+
+[waterfall]
+input = "vte-scrolling_bottom_region"
+title = "visiterm's probe: a line of bottom_region, §VA42"
+note = "Instructions a line of vte-scrolling_bottom_region: the region's turn kept, not made."
+
+[[variant]]
+name = "probe"
+note = "the probe with H2"
+
+[[variant]]
+name = "H1"
+note = "the screen keeps its region's turn; phys maps through it; settle before any run of rows"
+probe_patch = "h1-region-turn.patch"
+
+[[variant]]
+name = "H1+S"
+note = "H1, and feedFull by slot, the whole screen's turn always 0"
+probe_patch = "h1-full-by-slot.patch"
