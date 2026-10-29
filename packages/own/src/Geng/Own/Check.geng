@@ -3026,8 +3026,14 @@ prim env sp whole op args =
         -- `Builder.slice` is refused at an affine element (D932,
         -- m4-visiterm.md §VA16). `tr_append_slice` copies them onto another,
         -- and `Builder.appendSlice` is refused as `slice` is (D996, §VA24).
+        -- `tr_fill` stores its one value in every slot of the run, and
+        -- `tr_copy_within` copies elements over others and leaves them
+        -- where they were, so `Array.repeat`, `Builder.fill`, `copyWithin`
+        -- and `moveWithin` keep a value twice and are refused there too: a
+        -- builder filled into many slots was one buffer written through
+        -- each (m4-own.md §OW14, m4-visiterm.md §VA43).
         copies =
-            if n == "tr_slice" || n == "tr_append_slice" then
+            if Array.member n [ "tr_slice", "tr_append_slice", "tr_fill", "tr_copy_within" ] then
                 [ { uses = Dict.empty, out = { noOut | dups = dataVars whole.type_ } } ]
 
             else
@@ -3221,7 +3227,12 @@ summarize us =
 while it holds it taken, under the borrow rule, as written below it, as a
 primitive is (D928, D939): each takes its arguments at most once, answers no
 borrow, lends its callback nothing (`update`'s is handed the element it takes
-out, D936), and is refused nothing. Their tests hold them.
+out, D936), and is refused nothing. Their tests hold them. `moveWithin` keeps
+what it keeps twice, as any function does: it copies elements over others
+(`tr_copy_within`) and stores its filler in every slot it vacates
+(`tr_fill`), and is refused at an affine element as `copyWithin` and `fill`
+are (m4-visiterm.md §VA43). `update`'s and `swap`'s reads of the element
+they take out stay trusted, which is their exchange (D913).
 -}
 defn : Env -> Core.Bind -> Defined
 defn env b =
@@ -3251,7 +3262,16 @@ defn env b =
                 found.summary
         , takenAt = found.takenAt
         , rsum = []
-        , out = { noOut | writes = found.out.writes }
+        , out =
+            { noOut
+                | writes = found.out.writes
+                , dups =
+                    if b.binder.name == "moveWithin" then
+                        found.out.dups
+
+                    else
+                        []
+            }
         }
 
     else

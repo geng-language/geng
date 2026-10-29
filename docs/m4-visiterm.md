@@ -4533,3 +4533,45 @@ every input):
    next, since the C is the same and only clang's choice differs. The
    guide's lesson for Geng programs: a grid written in place is one
    builder with offsets, not a builder of builders.*
+
+## VA44 · Gilbert's answers to §VA43.4: D1016, H4 in the probe (2026-10-29)
+
+Gilbert took all three of §VA43.4's leanings.
+
+1. **B1 is closed by D1016** (`m4-own.md` §OW37).
+   - `tr_fill` and `tr_copy_within` keep their element twice, and
+     `moveWithin` keeps what its body keeps.
+   - So `Array.repeat`, `Builder.fill`, `copyWithin` and `moveWithin` are
+     refused at an affine element.
+   - Run first on every backend: JavaScript printed `7 7 7` as native did,
+     and only the BEAM, whose builders are persistent, printed `7 0 0`.
+   - `corpus/own/fill-rows` holds it, and `docs/user/affine.md` lists the
+     four functions.
+   - The probe as it was is refused for its `fill`, its `moveWithin`s and
+     the `swap`s through D913's hole rows.
+2. **`probe-fixes.patch` was not needed.** H4 replaces both functions it
+   fixed.
+3. **H4 is in the probe** (visiterm, its `phase1-core.md` §22). It is
+   `va43/h4-flat-screen.patch`, with the row builders' leftover helpers
+   (`blankRow`, `holeRow`, `reach`, `reached`, `cleared`, `withExtentOf`,
+   `setExtent`, `downTo`) taken out and the module's comment written for
+   the flat screen. It builds under D1016, and its output on the fourteen
+   inputs is the surveyed H4 build's. The thirteen inputs' times are
+   §VA43.3's.
+
+**The per-byte loop.** H4's loop runs 46 instructions a byte where the
+probe's ran 40, from the same C.
+- *C1* writes it with one counter, the column, and reads the byte at a
+  fixed offset from it (`bench/compare/va44/one-counter.patch`). That is
+  2.2% fewer instructions on `light_cells`, 1.8% on `ls`, and 1.1–1.4% more
+  on the scrolls. It was not taken.
+- What remains is `Builder.set`'s index check. In the probe's loop clang
+  made it a branch on the sign and a compare. In the flat screen's it makes
+  it seven instructions with no branch (`setns`, `setl`, `and`, `cmp`).
+- The fix belongs in `core`'s `Builder.set`, an unsigned compare of the
+  wrapped index, or in the C backend. Either reaches every builder write,
+  so it is registered, not built.
+
+**Where it ends.** All thirteen of D902's inputs meet the budget.
+`vte-scrolling`, over it since §VA14, is 39–42 ms against 42.
+`bottom_region` is 28–29 against 37.

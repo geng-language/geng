@@ -9731,7 +9731,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `musttail` call under clang and the trampoline elsewhere, from one
       text. A print is 83 instructions cheaper, `cup` 60 → 45 ms, and ten
       of the probe's thirteen inputs meet the budget.*
-- [ ] **The three scrolls are still over the budget** (`m4-visiterm.md`
+- [x] **The three scrolls are still over the budget** (`m4-visiterm.md`
       §VA19; since §VA42 only `vte-scrolling` is): `scrolling` 2.1×, `bottom_region` 2.6×, `top_small_region`
       1.4× with the probe changes F1 and F2. A scroll's own work is small;
       what costs is each `Builder` call's checks around it, paid per row
@@ -9853,7 +9853,10 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       42; long runs pay 6 instructions a byte (clang's codegen), an edit
       0.2 µs. The survey found two bugs in the probe, one a hole in the
       ownership checker (below). §VA43.4 asks Gilbert three things.*
-- [ ] **A primitive that stores its argument many times is read as using
+      *Gilbert 2026-10-29: all three. D1016 closes the hole; H4 is in the
+      probe (§VA44, visiterm §22). **All thirteen inputs meet the budget;
+      this entry closes.***
+- [x] **A primitive that stores its argument many times is read as using
       it once** (`m4-visiterm.md` §VA43.2, B1; §OW14 predicted it):
       `Geng.Own.Check.primModes` gives `tr_fill`'s value (and
       `tr_move_within`'s filler) the mode `Consume`, so D935 never marks
@@ -9863,6 +9866,17 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `bench/compare/va43/fill-aliases.geng` prints `7 7 7` for `7 0 0`.
       JavaScript and the BEAM not yet run. **A soundness hole; the
       leaning is to fix it before the next probe change.**
+      *Fixed 2026-10-29 (D1016, `m4-own.md` §OW37): `tr_fill` and
+      `tr_copy_within` keep their element twice and `moveWithin` keeps
+      what its body keeps, so `repeat`, `fill`, `copyWithin` and
+      `moveWithin` are refused at an affine element. JavaScript printed
+      `7 7 7` too; the BEAM `7 0 0`. Held by `corpus/own/fill-rows`.*
+- [ ] **`Builder.set`'s index check costs a byte of a run 6 instructions in
+      a large builder** (`m4-visiterm.md` §VA44): from the same C, clang
+      makes the flat screen's check seven branch-free instructions where
+      the row's was a sign branch and a compare. An unsigned compare of the
+      wrapped index in `core`'s `Builder.set`, or the C backend's form of
+      it, would reach every builder write. Not measured beyond the probe.
 - [ ] **A minor collection takes Boehm's lock once for each object it
       promotes** (§VA38): `old_alloc` → `GC_malloc_explicitly_typed` →
       `GC_malloc_kind_global`, since Boehm's thread-local free lists serve

@@ -3611,3 +3611,68 @@ refuses it with the errors a build of it would get (`refuseNewVersion`).
 one builder twice: `diff` says MINOR, `bump` 1.1.0, and `validate` gives
 the `OWNERSHIP` error a build would and exits non-zero. `own` holds 20
 cases.
+
+## OW37 · A primitive that stores a value many times (D1016, 2026-10-29)
+
+`m4-visiterm.md` §VA43's survey found a builder of builders whose rows were
+one buffer. The probe's erase was `Builder.fill pf (pf + run) (blankRow {})
+s.rows`, and a character printed after it showed in every erased row. The
+checker accepted it. §OW14 had named the case: `Array.repeat` and
+`Builder.fill` reach `tr_fill`, "which the census reads as using its value
+once and which stores it n times", and a checker would have to read a
+primitive's duplication from the primitive. D935's inference was built, and
+it reads `tr_slice` and `tr_append_slice` as keeping their element twice
+(§VA16, D996). `tr_fill` was not among them, so the inference saw one use.
+
+A program that fills three slots with one row, then writes through slot 0
+and reads all three (`bench/compare/va43/fill-aliases.geng`), measured on
+each backend:
+
+| backend | `fill` | `repeat` |
+|---|---|---|
+| native (`geng-c`) | `7 7 7` | `7 7 7` |
+| JavaScript (`geng-hs`) | `7 7 7` | `7 7 7` |
+| the BEAM (`geng-beam`) | `7 0 0` | `7 0 0` |
+
+So the program meant `7 0 0`, two backends answered something else, and
+they disagreed with the third.
+
+- **D1016 · `tr_fill` and `tr_copy_within` keep their element twice, and
+  `moveWithin` keeps what it keeps.** `Geng.Own.Check.prim` adds each
+  primitive's element type variables to what its function keeps twice:
+  - `tr_fill`, since it stores one value in every slot of its run;
+  - `tr_copy_within`, since it copies elements over others and leaves them
+    where they were.
+
+  `Builder.moveWithin`, one of the three definitions written below the
+  borrow rule (D928, D939), keeps what its body keeps twice. Before, the
+  trusted path dropped it with everything but its writes. `update`'s and
+  `swap`'s reads of the element they take out stay trusted: that is the
+  exchange D913 built them for.
+
+  So `Array.repeat`, `Builder.fill`, `Builder.copyWithin` and
+  `Builder.moveWithin` are refused at an affine element type. The refusal
+  is D935's, at the call, and names the function. `Array.initialize`, which
+  makes each element, and `swap` and `rotate`, which move elements without
+  copying them, are not refused.
+
+`corpus/own/fill-rows` holds it. Its program uses all four functions on a
+builder of builders, each refused, and `swap` accepted beside them.
+
+**What it takes from programs.** visiterm's probe filled rows with one
+blank row, and it moved them with `moveWithin`, leaving D913's hole rows,
+which are made fresh at each use but stored in every vacated slot. Both are
+refused now. The probe no longer does either: H4 (`m4-visiterm.md` §VA43)
+keeps its cells in one builder of `Int`s, where `fill` and `copyWithin` are
+what they look like. `docs/user/affine.md`'s table of refusals has the four
+functions, and its advice for moving rows names `rotate` and `swap`.
+
+**The gates.** The other fifteen pass unchanged. In `own`, two cases move,
+each as D1016 says:
+- `own/d903-runs`, the record of what the checker refuses in D903's
+  stale-read program, has one refusal more. Its row of row builders moves
+  rows with `copyWithin`, which leaves the rows it copied where they were.
+  Its comment says so, and the comment's two lines move the rest of its
+  record.
+- `own/semver/refused`'s `Refined.filled`, which fills an array with a value
+  of its type parameter, now says `keeps-twice: a` in `geng docs`.

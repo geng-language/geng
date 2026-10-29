@@ -1,0 +1,39 @@
+# m4-visiterm.md §VA44: the flat screen's per-byte loop with one counter.
+# Against visiterm with H4 (§22), core and the runtime with D1013-D1015;
+# the inputs are va43's fourteen.
+# python3 -I bench/compare/compare.py bench/compare/va44/va44.toml
+
+[build]
+project = "~/prj/visiterm/probes/geng/core"
+main = "Hot"
+passes = "specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace"
+
+[run]
+inputs = "../../../.harness-work/compare/inputs/visiterm-va43"
+strip = " in [0-9]+ ms"
+repeat = 3
+runs = 5
+ops = { "vte-scrolling" = 2666667, "vte-scrolling_bottom_region" = 2666662 }
+budget = { "vte-scrolling" = 480, "vte-scrolling_bottom_region" = 450 }
+
+[check]
+patch = "../visiterm-pages.patch"
+
+[[reference]]
+name = "Alacritty"
+input = "vte-scrolling"
+value = 431
+
+[waterfall]
+input = "vte-light_cells"
+title = "visiterm's probe: vte-light_cells, §VA44"
+note = "Instructions of vte-light_cells: the per-byte loop with one counter."
+
+[[variant]]
+name = "probe"
+note = "the probe with H4"
+
+[[variant]]
+name = "C1"
+note = "writeAscii counts the column alone and reads the byte at a fixed offset from it"
+probe_patch = "one-counter.patch"

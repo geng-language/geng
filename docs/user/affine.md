@@ -289,7 +289,8 @@ Each of these is a shape the census found in real code
 | `holeRow = Builder.empty 0` used from many places | a top-level builder is shared by every use | make it at each use: `holeRow {}` |
 | `pair b` where `pair v = { x = v, y = v }` | generic code keeps the value twice | a function that keeps it once |
 | `Array.sortWith compare rows` on an `Array (Builder Int)` | the sort keeps an element in two places while it merges (D932) | sort the indexes instead, comparing the rows they point at, and read the rows in that order |
-| `Array.remove 2 rows` on an `Array (Builder Int)` | it takes the array once for each part it keeps, and the compiler cannot prove the parts do not overlap (D937); so are `splice`, `popLast` and the other splitters | keep the rows in a `Builder`, and move them with `Builder.rotate` or `Builder.moveWithin` |
+| `Array.remove 2 rows` on an `Array (Builder Int)` | it takes the array once for each part it keeps, and the compiler cannot prove the parts do not overlap (D937); so are `splice`, `popLast` and the other splitters | keep the rows in a `Builder`, and move them with `Builder.rotate` or `Builder.swap` |
+| `Builder.fill 0 50 (blankRow {}) rows`, `Array.repeat 50 (blankRow {})` | one row stored in every slot: a write through one would be read back from all of them (D1016); so are `Builder.copyWithin`, which leaves what it copied where it was, and `Builder.moveWithin`, which fills the slots it leaves | make each row: `Array.initialize 50 0 (\_ -> blankRow {})`; move rows with `Builder.rotate` or `Builder.swap`; or keep a grid's cells in one builder, a row at an offset, where `fill` and `copyWithin` of `Int`s are what they look like ([`m4-visiterm.md` §VA43]) |
 
 ## Borrowing
 
@@ -527,6 +528,7 @@ refused on the BEAM too.
 | borrowing | borrowed elements and closures, escape and borrowed results inferred and not written | decided (D928–D930, [`m4-own.md` §OW11, §OW12]), checked ([`m4-own.md` §OW22, §OW27]) |
 | copying reads | `Builder.slice`, `Builder.copy`, `Builder.appendSlice` | built in `core` (D931, [`m4-own.md` §OW13]; D996, [`m4-visiterm.md` §VA24]) |
 | sorting builders | `Array.sortWith` refused at an affine element type | decided (D932) |
+| filling with a builder | `Array.repeat`, `Builder.fill`, `copyWithin` and `moveWithin` refused at an affine element type | built (D1016, [`m4-own.md` §OW37]) |
 | patterns | a pattern's names are paths into what it matched, a constructor's fields parts of their own (D966–D968) | built ([`m4-own.md` §OW29, §OW30]) |
 | open rules | a plain field readable after a move (D933); fields evaluated as written (D934), a `let`'s bindings too (D941); duplication inferred and not written (D935); a callback given a borrow when the function keeps the value (D936); splitters refused at affine elements (D937) | decided ([`m4-own.md` §OW14, §OW15]); the evaluation order built (D934, D941, §OW20), the rest with the checker |
 | `once` callbacks | a callback a function runs at most once may capture a builder (`Task.andThen`) | built (D952, D960, [`m4-own.md` §OW27]): the task primitives' callbacks run once, and a task or record holding a builder's closure is used once |
@@ -540,6 +542,7 @@ build of 39 programs and says which of its findings the change moves
 [`m4-own.md`]: ../m4-own.md
 [`m4-own.md` §OW31]: ../m4-own.md#ow31--the-census-goes-2026-10-26
 [`m4-own.md` §OW33]: ../m4-own.md#ow33--the-facts-in-the-docs-and-the-diff-built-2026-10-26
+[`m4-own.md` §OW37]: ../m4-own.md#ow37--a-primitive-that-stores-a-value-many-times-d1016-2026-10-29
 [`m4-own.md` §OW1–§OW7]: ../m4-own.md#ow1--what-is-asked
 [`m4-own.md` §OW4, §OW10]: ../m4-own.md#ow4--the-census-an-affine-rule-over-the-code-there-is-2026-10-25
 [`m4-own.md` §OW4.2]: ../m4-own.md#ow42--what-it-found
@@ -564,3 +567,4 @@ build of 39 programs and says which of its findings the change moves
 [`m4-visiterm.md` D903]: ../m4-visiterm.md
 [`m4-visiterm.md` §VA10]: ../m4-visiterm.md
 [`m4-visiterm.md` §VA24]: ../m4-visiterm.md
+[`m4-visiterm.md` §VA43]: ../m4-visiterm.md

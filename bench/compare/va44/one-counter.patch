@@ -1,0 +1,28 @@
+--- a/src/Hot.geng	2026-10-29 04:59:37.859201687 -0500
++++ b/src/Hot.geng	2026-10-29 04:59:37.865545110 -0500
+@@ -832,10 +832,13 @@
+     }
+ 
+ 
++{-| Cells `x` up to `stop` written from the bytes `d` places on, one counter
++for both, so that the C compiler keeps the index in a register (geng-lang
++`m4-visiterm.md` §VA44). -}
+ writeAscii : Bytes -> Int -> Int -> Int -> Int -> (moved row : Builder Int) -> Builder Int
+-writeAscii bytes i end style x row =
+-    if i < end then
+-        writeAscii bytes (i + 1) end style (x + 1) (Builder.set x (Bitwise.or style (byteAt bytes i)) row)
++writeAscii bytes d stop style x row =
++    if x < stop then
++        writeAscii bytes d stop style (x + 1) (Builder.set x (Bitwise.or style (byteAt bytes (x + d))) row)
+ 
+     else
+         row
+@@ -849,7 +852,7 @@
+         old =
+             Maybe.withDefault 0 (Builder.get (o + cols) cells)
+     in
+-    Builder.set (o + cols) (max xEnd old) (writeAscii bytes (i + 1) end style (o + x + 1) (Builder.set (o + x) (Bitwise.or style first) (reachAt o old x cells)))
++    Builder.set (o + cols) (max xEnd old) (writeAscii bytes (i - o - x) (o + x + end - i) style (o + x + 1) (Builder.set (o + x) (Bitwise.or style first) (reachAt o old x cells)))
+ 
+ 
+ {-| A run of printable ASCII. `written`'s work is written out here, so that

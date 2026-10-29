@@ -1,0 +1,48 @@
+module Main exposing (main)
+
+{-| `Builder.fill`, `Array.repeat` and `Builder.moveWithin` store one value in
+every slot of a run, through the primitive `tr_fill`, and `Builder.copyWithin`
+copies elements over others and leaves them where they were
+(`tr_copy_within`), so each keeps a value of its element twice (D935) and is
+refused at a builder of builders. Before m4-visiterm.md §VA43 the checker
+read both primitives as using a value once, and a row builder filled into
+three slots was one buffer: a write through slot 0 was read back from slots
+1 and 2, natively and on JavaScript (m4-own.md §OW14 had named `repeat` and
+`fill`). `swap`, the exchange the others are refused for (D913), is
+accepted.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+row : {} -> Builder Int
+row {} =
+    Builder.fromArray [ 0, 0 ]
+
+
+slots : {} -> Builder (Builder Int)
+slots {} =
+    Builder.fromArray [ Builder.empty 0, Builder.empty 0, Builder.empty 0 ]
+
+
+main : Task Never {}
+main =
+    let
+        filled =
+            Builder.fill 0 3 (row {}) (slots {})
+
+        repeated =
+            Array.repeat 3 (row {})
+
+        moved =
+            Builder.moveWithin 0 1 3 (row {}) (slots {})
+
+        copied =
+            Builder.copyWithin 0 1 3 (slots {})
+
+        swapped =
+            Builder.swap 0 (row {}) (slots {})
+    in
+    Console.write (String.fromInt (Builder.length filled + Array.length repeated + Builder.length moved + Builder.length copied + Builder.length swapped.builder) ++ "\n")
