@@ -1,0 +1,161 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Screen = { base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int }
+  Case.Term = { hist : Basics.Int, screen : { base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int } }
+
+-- files
+  0 Case
+
+-- typed
+  slot
+  phys
+  cellAt
+  rows
+  term
+  show
+  results
+
+cellAt : (Basics.Int, { hist : Basics.Int, screen : { base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int } } -> Basics.Int)
+cellAt =
+  \p, t ->
+    app
+      Maybe.withDefault
+      -1i32
+      app
+        Array.Builder.get
+        p
+        access .cells
+          access .screen
+            t
+
+show : (Array.Array Basics.Int -> String.String)
+show =
+  \xs ->
+    app
+      String.join
+      ","
+      app
+        Array.map
+        String.fromInt
+        xs
+
+slot : ({ base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int }, Basics.Int -> Basics.Int)
+slot =
+  \s, y ->
+    app
+      Basics.$i$Integral$Int$modBy
+      access .size
+        s
+      app
+        Basics.$i$Num$Int$add
+        access .base
+          s
+        y
+
+phys : ({ base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int }, Basics.Int -> Basics.Int)
+phys =
+  \s, y ->
+    case
+      app
+        Basics.$i$Eq$Int$eq
+        access .turn
+          s
+        0i32
+    of
+      Basics.True#0 ->
+        app
+          Case.slot
+          s
+          y
+      Basics.False#1 ->
+        app
+          Case.slot
+          s
+          app
+            Basics.$i$Num$Int$add
+            y
+            access .turn
+              s
+
+
+rows : ({ hist : Basics.Int, screen : { base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int } } -> Array.Array Basics.Int)
+rows =
+  \t ->
+    app
+      Array.map
+      \y ->
+        app
+          Case.cellAt
+          app
+            Basics.$i$Num$Int$mul
+            app
+              Case.phys
+              access .screen
+                t
+              y
+            access .base
+              access .screen
+                t
+          t
+      app
+        Array.range
+        app
+          Basics.$i$Num$Int$sub
+          0i32
+          access .hist
+            t
+        -1i32
+
+term : (Basics.Int -> { hist : Basics.Int, screen : { base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int } })
+term =
+  \turn ->
+    record
+      .hist =
+        2i32
+      .screen =
+        record
+          .base =
+            1i32
+          .cells =
+            app
+              Array.Builder.fromArray
+              array
+                10i32
+                11i32
+                12i32
+                13i32
+          .size =
+            4i32
+          .turn =
+            turn
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a closure reads turn through a let-bound alias of the record it captures"
+      .value =
+        app
+          Case.show
+          app
+            Case.rows
+            app
+              Case.term
+              0i32
+    record
+      .name =
+        "the same with the other branch of phys"
+      .value =
+        app
+          Case.show
+          app
+            Case.rows
+            app
+              Case.term
+              1i32
+

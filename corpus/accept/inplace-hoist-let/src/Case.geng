@@ -1,0 +1,63 @@
+module Case exposing (results)
+
+{-| `Core.Pass.InPlace` makes a closure's read of a number from an affine
+record it captures when the closure is made (D986). Inlining `phys` into
+the closure below makes one `let` whose first binding is the captured
+record's field `t.screen` and whose second reads `turn` from that binding;
+the pass made that second read outside the closure, naming a local bound
+only inside it, and the C backend refused the program (D1019, found by
+visiterm's core). Each row is the same read in a closure, the alias and the
+read in one `let`.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+
+
+type alias Screen =
+    { cells : Builder Int, base : Int, turn : Int, size : Int }
+
+
+type alias Term =
+    { screen : Screen, hist : Int }
+
+
+slot : Screen -> Int -> Int
+slot s y =
+    modBy s.size (s.base + y)
+
+
+phys : Screen -> Int -> Int
+phys s y =
+    if s.turn == 0 then
+        slot s y
+
+    else
+        slot s (y + s.turn)
+
+
+cellAt : Int -> Term -> Int
+cellAt p t =
+    Maybe.withDefault -1 (Builder.get p t.screen.cells)
+
+
+{-| The alias and the read of `turn` in one `let`, inside the closure. -}
+rows : Term -> Array Int
+rows t =
+    Array.map (\y -> cellAt (phys t.screen y * t.screen.base) t) (Array.range (0 - t.hist) -1)
+
+
+term : Int -> Term
+term turn =
+    { screen = { cells = Builder.fromArray [ 10, 11, 12, 13 ], base = 1, turn = turn, size = 4 }, hist = 2 }
+
+
+show : Array Int -> String
+show xs =
+    String.join "," (Array.map String.fromInt xs)
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "a closure reads turn through a let-bound alias of the record it captures", value = show (rows (term 0)) }
+    , { name = "the same with the other branch of phys", value = show (rows (term 1)) }
+    ]

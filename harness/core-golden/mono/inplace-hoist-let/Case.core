@@ -1,0 +1,404 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Screen = { base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int }
+  Case.Term = { hist : Basics.Int, screen : { base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int } }
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Builder
+  3 Basics
+  4 Maybe
+
+-- typed
+  slot
+  phys
+  cellAt
+  rows
+  term
+  show
+  results
+
+cellAt : (Basics.Int, { hist : Basics.Int, screen : { base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int } } -> Basics.Int)
+cellAt =
+  \p, t ->
+    let
+      $n0 =
+        access .cells
+          access .screen
+            t
+    in
+      let
+        $n1 =
+          prim tr_length
+            $n0
+        $n3 =
+          let
+            $m2 =
+              prim i32_lt
+                p
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n2 =
+                    prim i32_add
+                      $n1
+                      p
+                in
+                  let
+                    $m0 =
+                      prim i32_lt
+                        $n2
+                        0i32
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        -1i32
+                      Basics.False#1 ->
+                        $n2
+
+              Basics.False#1 ->
+                let
+                  $m1 =
+                    prim i32_lt
+                      p
+                      $n1
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      p
+                    Basics.False#1 ->
+                      -1i32
+
+
+      in
+        let
+          $m3 =
+            prim i32_lt
+              $n3
+              0i32
+        in
+          case
+            $m3
+          of
+            Basics.True#0 ->
+              -1i32
+            Basics.False#1 ->
+              let
+                $n6 =
+                  prim tr_get
+                    $n0
+                    $n3
+              in
+                $n6
+
+
+show : (Array.Array Basics.Int -> String.String)
+show =
+  \xs ->
+    app
+      String.join
+      ","
+      let
+        $n0 =
+          String.fromInt
+      in
+        let
+          $n1 =
+            prim arr_length
+              xs
+        in
+          let
+            $n2 =
+              app
+                Array.mapHelp$kI4P
+                $n0
+                xs
+                0i32
+                $n1
+                prim tr_new
+                  $n1
+          in
+            prim tr_to_array
+              $n2
+
+slot : ({ base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int }, Basics.Int -> Basics.Int)
+slot =
+  \s, y ->
+    let
+      $n1 =
+        access .size
+          s
+    in
+      let
+        $n0 =
+          access .base
+            s
+        $n2 =
+          prim i32_add
+            $n0
+            y
+      in
+        let
+          $m1 =
+            prim i32_eq
+              $n1
+              0i32
+        in
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              $n2
+            Basics.False#1 ->
+              let
+                $n3 =
+                  prim i32_rem
+                    $n2
+                    $n1
+              in
+                let
+                  $m0 =
+                    app
+                      Basics.signsDisagree
+                      $n3
+                      $n1
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      prim i32_add
+                        $n3
+                        $n1
+                    Basics.False#1 ->
+                      $n3
+
+
+
+phys : ({ base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int }, Basics.Int -> Basics.Int)
+phys =
+  \s, y ->
+    let
+      $n0 =
+        access .turn
+          s
+    in
+      let
+        $m0 =
+          prim i32_eq
+            $n0
+            0i32
+      in
+        case
+          $m0
+        of
+          Basics.True#0 ->
+            app
+              Case.slot
+              s
+              y
+          Basics.False#1 ->
+            app
+              Case.slot
+              s
+              let
+                $n1 =
+                  access .turn
+                    s
+              in
+                prim i32_add
+                  y
+                  $n1
+
+
+rows : ({ hist : Basics.Int, screen : { base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int } } -> Array.Array Basics.Int)
+rows =
+  \t ->
+    let
+      $n6 =
+        app
+          Array.range
+          let
+            $n5 =
+              access .hist
+                t
+          in
+            prim i32_sub
+              0i32
+              $n5
+          -1i32
+    in
+      let
+        $n7 =
+          prim arr_length
+            $n6
+      in
+        let
+          $n8 =
+            app
+              Array.mapHelp$kI4I4
+              let
+                $hoisted0 =
+                  access .base
+                    access .screen
+                      t
+              in
+                \y ->
+                  app
+                    Case.cellAt
+                    let
+                      $n0 =
+                        access .screen
+                          t
+                      $n1 =
+                        access .turn
+                          $n0
+                      $n3 =
+                        let
+                          $m0 =
+                            prim i32_eq
+                              $n1
+                              0i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              app
+                                Case.slot
+                                $n0
+                                y
+                            Basics.False#1 ->
+                              app
+                                Case.slot
+                                $n0
+                                let
+                                  $n2 =
+                                    access .turn
+                                      $n0
+                                in
+                                  prim i32_add
+                                    y
+                                    $n2
+
+                    in
+                      let
+                        $n4 =
+                          $hoisted0
+                      in
+                        prim i32_mul
+                          $n3
+                          $n4
+                    t
+              $n6
+              0i32
+              $n7
+              prim tr_new
+                $n7
+        in
+          prim tr_to_array
+            $n8
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a closure reads turn through a let-bound alias of the record it captures"
+      .value =
+        app
+          Case.show
+          app
+            Case.rows
+            record
+              .hist =
+                2i32
+              .screen =
+                record
+                  .base =
+                    1i32
+                  .cells =
+                    let
+                      $n0 =
+                        array
+                          10i32
+                          11i32
+                          12i32
+                          13i32
+                    in
+                      prim tr_from_array
+                        $n0
+                  .size =
+                    4i32
+                  .turn =
+                    0i32
+    record
+      .name =
+        "the same with the other branch of phys"
+      .value =
+        app
+          Case.show
+          app
+            Case.rows
+            record
+              .hist =
+                2i32
+              .screen =
+                record
+                  .base =
+                    1i32
+                  .cells =
+                    let
+                      $n1 =
+                        array
+                          10i32
+                          11i32
+                          12i32
+                          13i32
+                    in
+                      prim tr_from_array
+                        $n1
+                  .size =
+                    4i32
+                  .turn =
+                    1i32
+
+term : (Basics.Int -> { hist : Basics.Int, screen : { base : Basics.Int, cells : Array.Transient.Transient Basics.Int, size : Basics.Int, turn : Basics.Int } })
+term =
+  \turn ->
+    record
+      .hist =
+        2i32
+      .screen =
+        record
+          .base =
+            1i32
+          .cells =
+            let
+              $n0 =
+                array
+                  10i32
+                  11i32
+                  12i32
+                  13i32
+            in
+              prim tr_from_array
+                $n0
+          .size =
+            4i32
+          .turn =
+            turn
+

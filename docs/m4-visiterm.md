@@ -1596,3 +1596,46 @@ move; `harness/wire`'s two reports; `suites.py`'s count for `core` (995);
 and `beam.py`'s count of dead clauses `dialyzer` finds in `prim-coverage`,
 12 where it was 11: the new row (`Case.geng:315`) reaches one more of
 D449's kind, the catch-all clause after a flat `Dict` node.
+
+## VA49 · D1019: `inplace`'s hoist and a `let`'s own bindings; visiterm's core begun (2026-10-29)
+
+visiterm's phase 1 core is begun (visiterm `docs/vt-core.md`): a package,
+`vt/`, built from the builder probe, with a whole parser, modes, replies and
+D901's pages, and held from its first day to libghostty-vt on a replay
+corpus. Building it found one defect in the fork.
+
+**What failed.** The core's dump maps a closure over the scrollback's rows
+that calls `phys t.screen y`, `t` the term the closure captures. Inlined,
+that is one `let` whose first binding is `t.screen` and whose second reads
+`turn` from the first:
+
+```
+\y -> … let $n54 = t.screen
+            $n55 = $n54.turn
+        in …
+```
+
+`Core.Pass.InPlace`'s hoist (D986) makes a closure's read of a number from
+an affine record it captures when the closure is made. It gathered
+`$n54.turn` from the `let`'s values and dropped only what the `let`'s
+*body* read of the `let`'s own names, so the read was made outside the
+closure, naming `$n54`, which is bound only inside it. The C backend
+refused the program: "the local `$n54` is not in scope". Without `inplace`, or without the
+`inline` or `float` passes that make the `let`, the program builds.
+
+- **D1019 · A `let`'s names screen what its values read as well as what its
+  body reads** (`InPlace.hs`, `hoist`'s `ELet` case). A binding's value may
+  read the bindings before it in the same `let`, so a read rooted at any of
+  the `let`'s names stays where it is. It is the conservative fix: a value
+  that reads an outer local of the same name as a later binding is not
+  hoisted either, which costs a record a copy at most.
+
+**What holds it.** `corpus/accept/inplace-hoist-let`, two rows, the shape
+above in forty lines, which failed to build on `geng-c` before the fix and
+answers on every target after it.
+
+**What the gates re-record.** Only the new case: its Core, passed Core,
+mono Core and link under `harness/core-golden/`, its name in
+`mono/deps.sha256`, and one module more in `harness/wire`'s two reports. No
+other case's Core moved, so no program in the corpus had a read the fix now
+keeps inside its `let`. All sixteen gates pass.

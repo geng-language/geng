@@ -10042,6 +10042,13 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       cell; the probe core on immutable rows takes `cup` in 264 ms against
       85. G4's item carries it on.*
 
+- [x] **`inplace`'s hoist made a closure's read outside the `let` that
+      bound what it read** (§VA49): a read of `$n.turn` in `let $n =
+      t.screen; $m = $n.turn in …` inside a closure was made when the
+      closure was, naming `$n`; the C backend refused visiterm's core.
+      *D1019 built 2026-10-29: a `let`'s names screen its values' reads too
+      (`corpus/accept/inplace-hoist-let`).*
+
 #### Profiling tools (D1001, `m4-profile.md`)
 
 - [ ] **The visiterm surveys' profiling as tools** (`m4-profile.md`,
