@@ -243,10 +243,10 @@ H1 had already made the one thing that suffered, moving rows, rare.
 
 ## What is left
 
-- Long printed runs pay 6 instructions a byte in the flat screen, from how
-  clang compiles `Builder.set`'s index check in a large builder (§VA44). The
-  fix belongs in `core` or the C backend, where it would reach every
-  builder write. Registered.
+- Long printed runs paid 6 instructions a byte in the flat screen, from how
+  clang compiled `Builder.set`'s index check (§VA44). Built the same day in
+  `core` (D1017, §VA45): the index's sign is tested first, and
+  `vte-scrolling` is 36–38 ms.
 - Packing scrollback is still about a third of a scroll line's time (H3,
   §VA40), the price of keeping 100,000 lines a pane in little memory.
   Registered with its options.

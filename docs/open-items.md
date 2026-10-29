@@ -9871,12 +9871,24 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       what its body keeps, so `repeat`, `fill`, `copyWithin` and
       `moveWithin` are refused at an affine element. JavaScript printed
       `7 7 7` too; the BEAM `7 0 0`. Held by `corpus/own/fill-rows`.*
-- [ ] **`Builder.set`'s index check costs a byte of a run 6 instructions in
+- [x] **`Builder.set`'s index check costs a byte of a run 6 instructions in
       a large builder** (`m4-visiterm.md` §VA44): from the same C, clang
       makes the flat screen's check seven branch-free instructions where
       the row's was a sign branch and a compare. An unsigned compare of the
       wrapped index in `core`'s `Builder.set`, or the C backend's form of
       it, would reach every builder write. Not measured beyond the probe.
+      *Built 2026-10-29, D1017 (`m4-visiterm.md` §VA45): `actualIndex`
+      tests the index's sign first. Telling clang the length is not
+      negative did not drop the sign test. 1–6.6% fewer instructions on
+      every probe input; `vte-scrolling` 36–38 ms against 42.*
+- [ ] **`Array.get` and `Array.set` keep the index check D1017 took out of
+      the builder** (`m4-visiterm.md` §VA45): the wrapped index tested at
+      both ends, which clang makes branch-free flags. Written sign first
+      they are 7 Core nodes larger once inlined, and `Array.popFirst` falls
+      over the inline pass's 24-node limit; written with four leaves,
+      D998's match through `get` builds a `Just` again. No measured program
+      pays for the check. Revisit with one that reads arrays by index in a
+      hot loop, or if the inline limit counts differently.
 - [ ] **A minor collection takes Boehm's lock once for each object it
       promotes** (§VA38): `old_alloc` → `GC_malloc_explicitly_typed` →
       `GC_malloc_kind_global`, since Boehm's thread-local free lists serve

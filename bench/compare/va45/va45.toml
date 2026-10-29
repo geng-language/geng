@@ -1,0 +1,40 @@
+# m4-visiterm.md §VA45: Builder.set's index check, the sign tested first.
+# Against visiterm b99e31b (H4, §22), core and the runtime with D1013-D1015;
+# the inputs are va43's fourteen.
+# python3 -I bench/compare/compare.py bench/compare/va45/va45.toml
+
+[build]
+project = "~/prj/visiterm/probes/geng/core"
+main = "Hot"
+passes = "specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace"
+
+[run]
+inputs = "../../../.harness-work/compare/inputs/visiterm-va43"
+strip = " in [0-9]+ ms"
+repeat = 3
+runs = 5
+ops = { "vte-scrolling" = 2666667, "vte-scrolling_bottom_region" = 2666662 }
+budget = { "vte-scrolling" = 480, "vte-scrolling_bottom_region" = 450 }
+
+[check]
+patch = "../visiterm-pages.patch"
+
+[[reference]]
+name = "Alacritty"
+input = "vte-scrolling"
+value = 431
+
+[waterfall]
+input = "vte-light_cells"
+title = "visiterm's probe: vte-light_cells, §VA45"
+note = "Instructions of vte-light_cells: the index check with the sign tested first."
+
+
+[[variant]]
+name = "probe"
+note = "the probe as it is (visiterm b99e31b), core 2fa25b9, before D1017"
+
+[[variant]]
+name = "SF"
+note = "core 26f87e5 (D1017): actualIndex tests the index's sign first, one compare either way"
+core_patch = "sign-first.patch"
