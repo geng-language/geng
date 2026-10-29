@@ -1319,3 +1319,136 @@ measured cost, so it was not taken; it is registered.
 two new branches' goals, both proved, and its later lines move.
 `core-golden`'s Core moves in the two cases that reach the builder's index
 (`builder-runs`, `partial-application-holds-a-call`); no link golden moves.
+
+## VA46 · H3 surveyed: what keeping scrollback costs, and D901's pages (2026-10-29)
+
+Gilbert asked for H3's survey after D1017. H3 (`m4-visiterm-scrolls.md`)
+was written against the probe before H4, at 30 cycles a line of
+`vte-scrolling`. This measures it again on the probe as it is (visiterm
+b99e31b, `core` with D1017) and finds that the question is not the one H3
+asked.
+
+**The finding.** Every figure of the builder probe (`Hot.geng`) was taken
+with `PACK=cells`, its default since it was written (visiterm b3513d4): a
+page is its rows' cells, 4 bytes each, trimmed to their extents, in one
+`Array Int`. D901 decided on pages joined into one `Bytes`
+of text and one of attribute runs, about a byte a character, and the probe
+does not run that way. In D901's form (`PACK=points`, D905's encoder) the
+probe takes 5.6× as long on `vte-scrolling`, 3.5× on `gitlog` and 4.2× on
+`ls`. All thirteen inputs meet D902 only with pages that hold 2.3–3.6× the
+memory D901 promised.
+
+D901 was made for the collector's pauses, a few large atomic objects in
+place of a row each (§VA7.7). A cells page is one atomic `Array Int`, so it
+keeps that reason; what it gives up is the memory.
+
+### VA46.1 · How it was measured
+
+The probe's own times (`in N ms`, least to most of three), cycles and
+instructions the least of five `perf stat` runs, and the heap the
+collector reports at its last full collection (`GENG_GC_PAUSES`, D899).
+Each input keeps up to 100,000 lines (390 pages of 256); `gitlog` (542,103
+lines) and `ls` (200,000) fill it, and `vte-scrolling` (2,666,667 lines of
+one character) fills it many times over.
+
+- `bench/compare/va46/ablate.sh` builds variants that each take out one
+  piece of the scrollback's work. Their output is wrong by design; only
+  their cost is read.
+- `bench/compare/va46/packs.sh` times each `PACK`, builds `onepass` (below)
+  and holds its pages to `PACK=points`' with a check build whose summary
+  sums every page's bytes: the same on all six inputs it was run on.
+
+### VA46.2 · What the cells pages cost
+
+| ms | `vte-scrolling` | `gitlog` | `ls` |
+|---|---:|---:|---:|
+| budget (D902) | 42 | 132 | 124 |
+| the probe (`PACK=cells`) | 35–36 | 64–68 | 51–53 |
+| `nopage`: the oldest rows leave the ring with no page made | 21–22 | 47–48 | 32–33 |
+| `nopush`: the page is made and not kept | 30 | 60–62 | 40–42 |
+| `whole`: a page is the rows' cells untrimmed, two `appendSlice`s | 220–225 | 103–107 | 59–63 |
+| `nokeep`: `SCROLLBACK=0` | 30–31 | 48–49 | 32 |
+
+- **Making cells pages is 24 cycles a line of `vte-scrolling`** (36% of
+  its cycles), 120 of `gitlog`'s and 227 of `ls`'s: a `get` of the extent,
+  an `appendSlice` and a `pushLast` a row, and two `toArray`s a page.
+- **Keeping rows untrimmed is far worse**, 6× on `vte-scrolling`: 644
+  bytes a line copied and promoted where a trimmed row of one character is
+  4. H3's "rows kept unpacked" is out.
+- `nokeep` is slower than `nopage`: with no scrollback, a full-screen
+  scroll is not `feedFull`'s path (§VA41).
+
+### VA46.3 · D901's pages
+
+| ms | `vte-scrolling` | `gitlog` | `ls` |
+|---|---:|---:|---:|
+| cells | 35–36 | 64–68 | 51–53 |
+| `points`: D905's `fromCodePoints` over the flattened rows | 199–200 | 230–233 | 216–219 |
+| `string`: `String.fromArray`, then `Bytes.fromString` | 235–238 | 323–326 | 304–306 |
+| `onepass`: `points`' bytes made in one pass | 77–80 | 107–110 | 89–90 |
+| `onepass7`: `onepass` with the run bytes through `fromCodePoints` too | 52–54 | 101–102 | 80–83 |
+
+| heap at the last full collection | `vte-scrolling` | `gitlog` | `ls` |
+|---|---:|---:|---:|
+| `nopage` (no pages kept) | 8 MB | 26 MB | 24 MB |
+| cells | 16 | 85 | 125 |
+| `points`, `onepass` | 16 | 48–51 | 52–54 |
+
+So the pages hold 59 MB of `gitlog` and 101 MB of `ls` as cells, and 22–25
+and 28–30 MB in D901's form.
+
+- **`onepass`** (`bench/compare/va46/onepass.py`) walks the ring's slots
+  as the cells pages do, pushes each cell's code point into one
+  `Builder Int` and each row's extent and style runs into another, then
+  makes the text with one `fromCodePoints` and the attributes with one
+  `Bytes.Encode` of the run bytes. Its pages are `points`' byte for byte,
+  and it is 2.4–2.6× faster than `points`. `gitlog` and `ls` meet the budget
+  in D901's form; `vte-scrolling` is 77–80 against 42.
+- **Where `onepass` spends**, by `geng profile`:
+  - On `ls`, about 70 instructions a cell. Building the code point array is
+    about 38 (a `get` with its index check, a `pushLast` with its ownership
+    test, `textPoint`), and `fromCodePoints` reading it twice is about 29.
+    Copying cells costs about 2 cycles a cell.
+  - On `vte-scrolling`, 480 of a line's 1,024 instructions are the run
+    bytes: an `Encoder` for each byte, `mapHelp`, `Encode.write`.
+- **`onepass7`** sends the run bytes through `fromCodePoints` as well,
+  masked to 7 bits so that each is one byte (wrong attributes, by design).
+  It bounds what writing them straight into bytes would save: 62 cycles a
+  line of `vte-scrolling` where `onepass` takes 114 and cells 24, and still
+  52–54 ms.
+
+**What Geng lacks for D901's form** is a way to write `Bytes` a piece at a
+time. `Bytes.Transient` is `core`'s own, and a public bytes builder over it
+is already registered as a candidate (§OW6.6). With one, a page would be
+written straight from the screen's cells: each code point as UTF-8 into the
+text and each run into the attributes, with no array of code points, no
+second pass and no `Encoder` a byte. That removes most of `onepass`' 70
+instructions a cell on `ls`. It is not measured; what it would do to
+`vte-scrolling`, whose rows are one cell and where a row's fixed cost is
+what remains, is the open number.
+
+For scale: Alacritty at 100,000 lines takes 119 ms of `vte-scrolling`,
+261 of `gitlog` and 202 of `ls` (`geng-plan.md` §1.4), so `onepass` is
+already faster than Alacritty at visiterm's own scrollback. D902's bar is
+Alacritty at its default 10,000.
+
+### VA46.4 · For Gilbert
+
+1. **D901's pages or cells pages?**
+   - *Cells* is what meets the budget today, with room (`vte-scrolling`
+     35–36 against 42). It holds 2.3–3.6× the memory: about 100 MB for a
+     pane of 100,000 lines of `ls`, against 30.
+   - *D901* meets the budget on `gitlog` and `ls` already, with `onepass`
+     and no change to Geng. On `vte-scrolling` it is 77–80 ms, and a bytes
+     builder is the only measured way to close that gap.
+
+   **Leaning: keep D901, and survey a public bytes builder next**, built
+   first as a probe patch to `core` and measured on `vte-scrolling` before
+   anything is exposed. It is a general piece (any program making `Bytes`
+   a piece at a time), already registered, and §OW6.6's ownership rules
+   cover it. If it cannot bring `vte-scrolling` under 42, the choice
+   comes back here, with that number.
+2. **Packing off the line's path** (H3's second option) moves the work but
+   does not shrink it. A burst still has to pack at the rate it scrolls,
+   unless another thread does it. Not surveyed. **Leaning: leave it
+   registered** until visiterm's threads are designed.

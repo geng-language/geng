@@ -9881,6 +9881,14 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       tests the index's sign first. Telling clang the length is not
       negative did not drop the sign test. 1–6.6% fewer instructions on
       every probe input; `vte-scrolling` 36–38 ms against 42.*
+- [ ] **visiterm meets D902 only with scrollback pages of cells, not
+      D901's bytes** (`m4-visiterm.md` §VA46, H3): in D901's form the
+      probe takes 199 ms of `vte-scrolling` (`points`), 77–80 made in one
+      pass (`onepass`), against 42 and 35–36 as cells; cells hold 2.3–3.6×
+      the memory (about 100 MB a pane of `ls` against 30). `gitlog` and
+      `ls` meet the budget in D901's form with `onepass`. A public bytes
+      builder (§OW6.6) is what Geng lacks to write a page straight from
+      the cells; not measured. §VA46.4 asks Gilbert.
 - [ ] **`Array.get` and `Array.set` keep the index check D1017 took out of
       the builder** (`m4-visiterm.md` §VA45): the wrapped index tested at
       both ends, which clang makes branch-free flags. Written sign first
