@@ -142,7 +142,7 @@ static void *geng_typed(size_t bytes, geng_header header, int atomic) {
         table = (const uint32_t *) (uintptr_t) (header & ~(geng_header) 7);
         /* A slot's word is named whatever its shape: Boehm is told it may be
          * a pointer, which an integer read as one only keeps alive. */
-        for (uint32_t i = 0; i < table[1]; i++) GC_set_bit(map, (table[2 + i] & ~(uint32_t) 1) / 8);
+        for (uint32_t i = 0; i < table[1]; i++) GC_set_bit(map, (table[2 + i] & ~(uint32_t) 7) / 8);
         break;
     case GENG_KIND_RAW:
         return GC_MALLOC_ATOMIC(bytes);
@@ -576,6 +576,11 @@ void *geng_alloc_old(size_t bytes, geng_header header) {
 
 void geng_remember(void *object, void *slot) { PUSH(N.slots, ((old_slot) {object, slot})); }
 
+/* An old object scanned whole at the next collection, as a large one is: for
+ * a field the barrier's slot would forward alone, as a transient's `link`,
+ * whose `items` moves with it (D1014). */
+void geng_remember_object(void *object, geng_header header) { PUSH(N.remembered, ((old_object) {object, header})); }
+
 void geng_array_shrink(geng_array *array, int32_t length) {
     if (geng_young(array)) {
         char *object = (char *) array;
@@ -958,6 +963,24 @@ static int scan(char *object, geng_header h, int old) {
         const uint32_t *table = (const uint32_t *) (uintptr_t) (h & ~(geng_header) 7);
         for (uint32_t i = 0; i < table[1]; i++) {
             uint32_t at = table[2 + i];
+            if (at & 4) {
+                /* A pointer into what the field before it points at, which
+                 * that field's entry has forwarded (D1014): taken again from
+                 * it, an exact array's or a buffer's `data` being set when it
+                 * is copied, and a view's rebased against its block, since
+                 * the view's copy may not be scanned yet. */
+                geng_array *link = *(geng_array **) (object + (at & ~(uint32_t) 7) - 8);
+                char *items = (char *) link->data;
+                if (link->form == GENG_ARRAY_VIEW) {
+                    geng_array_view *v = (geng_array_view *) link;
+                    if (geng_young(v->block)) {
+                        char *was = (char *) v->block;
+                        items = (char *) forward(was) + ((char *) v->a.data - was);
+                    }
+                }
+                *(char **) (object + (at & ~(uint32_t) 7)) = items;
+                continue;
+            }
             if (at & 1) {
                 geng_slot *slot = (geng_slot *) (object + (at & ~(uint32_t) 1));
                 if (slot->shape == GENG_P) FORWARD(slot->v.p);
@@ -1760,7 +1783,10 @@ GENG_HANDLE_OPEN(P)
 
 /* ARRAYS */
 
-char geng_main_thread;
+/* The transient's `LAYOUT` (geng.h, D1014): `link`, and `items` interior to
+ * it. A header holds the table's address in its upper bits. */
+const uint32_t geng_transient_layout[] __attribute__((aligned(8))) = {
+    sizeof(geng_transient), 2, offsetof(geng_transient, link), GENG_LAYOUT_INTERIOR(geng_transient, items)};
 
 void *geng_array_alloc_unset(int32_t length, size_t size, int atomic) {
     size_t bytes = sizeof(geng_array) + (size_t) length * size;

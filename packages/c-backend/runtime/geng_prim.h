@@ -786,8 +786,7 @@ static inline void *geng_prim_arr_remove(void *array, int32_t i) {
  * size from the first write, since `tr_new` is not told it. */
 
 static inline geng_transient *geng_transient_new(int32_t live, int32_t state, void *link) {
-    geng_transient *it = geng_alloc(sizeof *it, GENG_HEADER_WORDS(geng_transient) | GENG_HEADER_POINTER(geng_transient, owner) |
-                                                    GENG_HEADER_POINTER(geng_transient, link));
+    geng_transient *it = geng_alloc(sizeof *it, GENG_HEADER_LAYOUT(geng_transient_layout));
     it->live = live;
     it->state = (uint16_t) state;
 #ifdef GENG_NO_NURSERY
@@ -797,13 +796,13 @@ static inline geng_transient *geng_transient_new(int32_t live, int32_t state, vo
 #endif
     it->key = 0;
     it->room = 0;
-    it->owner = &geng_main_thread;
     it->link = link;
+    it->items = (char *) GENG_ITEMS(link);
     return it;
 }
 
 static inline void *geng_prim_tr_new(int32_t capacity) {
-    return geng_transient_new(0, GENG_TR_OWNER, geng_array_alloc(capacity < 0 ? 0 : capacity, 0, 1));
+    return geng_transient_new(0, GENG_TR_MINE, geng_array_alloc(capacity < 0 ? 0 : capacity, 0, 1));
 }
 
 static inline void *geng_prim_tr_from_array(void *a) {
@@ -823,11 +822,12 @@ static inline void *geng_prim_tr_from_array(void *a) {
  * passed for, and `room`, the buffer's length then, so that a later write of
  * the shape in the same epoch that ends within the room is one compare of
  * each (m4-visiterm.md §VA26, D1000). Nothing else the test reads changes
- * within the epoch: `state` and `link` change only where the key is cleared
- * (`geng_transient_copy`, `tr_to_array`), the owner never, and a young buffer
- * stays young until the next minor collection, which moves the epoch. A key
- * is never 0, since an item's size is at least 1, so a cleared key matches
- * nothing; the size is at most 16, so the shape fits in the key's low byte.
+ * within the epoch: `state`, the owner's number with it, and `link` change
+ * only where the key is cleared (`geng_transient_copy`, `tr_to_array`), and
+ * a young buffer stays young until the next minor collection, which moves
+ * the epoch. A key is never 0, since an item's size is at least 1, so a
+ * cleared key matches nothing; the size is at most 16, so the shape fits in
+ * the key's low byte.
  * The full test is the slow path, the owner's among it. */
 #ifdef GENG_NO_NURSERY
 #define GENG_TR_KEY(size, pointers) ((uint32_t) ((size) << 1 | (pointers)))
@@ -843,7 +843,7 @@ GENG_TR_INLINE int geng_transient_owns(geng_transient *t, int32_t end, size_t si
 }
 
 static GENG_UNUSED int geng_transient_owns_slow(geng_transient *t, int32_t end, size_t size, int pointers) {
-    if (t->state != GENG_TR_OWNER || t->owner != &geng_main_thread) return 0;
+    if (t->state != GENG_TR_MINE) return 0;
     geng_array *own = t->link;
     if (own->size != size || own->pointers != pointers || own->length < end) return 0;
 #ifdef GENG_NO_NURSERY
@@ -865,7 +865,7 @@ static GENG_UNUSED int geng_transient_owns_slow(geng_transient *t, int32_t end, 
  * `t` then owns it, this epoch. */
 static GENG_UNUSED geng_array *geng_transient_copy(geng_transient *t, int32_t end, size_t size, int pointers) {
     geng_array *old = t->link;
-    int32_t capacity = t->state == GENG_TR_OWNER && old->length > t->live ? old->length : t->live;
+    int32_t capacity = (t->state & 1) == GENG_TR_OWNER && old->length > t->live ? old->length : t->live;
     if (capacity < end) {
         /* Doubled in 64 bits: past 2^30 elements `capacity * 2` overflows. */
         int64_t doubled = (int64_t) capacity * 2;
@@ -880,10 +880,14 @@ static GENG_UNUSED geng_array *geng_transient_copy(geng_transient *t, int32_t en
     /* What it does not hold yet a collection must not read as pointers. */
     if (pointers) memset(GENG_ITEMS(fresh) + (size_t) keep * size, 0, (size_t) (capacity - keep) * size);
     t->link = fresh;
-    geng_write_barrier(t, &t->link, fresh);
+    t->items = (char *) GENG_ITEMS(fresh);
+#ifndef GENG_NO_NURSERY
+    /* Remembered whole, not by `&t->link`, so that a collection moves
+     * `items` with the buffer (geng.h, D1014). */
+    if (geng_young(fresh) && !geng_young(t)) geng_remember_object(t, GENG_HEADER_LAYOUT(geng_transient_layout));
+#endif
     t->key = 0;
-    t->state = GENG_TR_OWNER;
-    t->owner = &geng_main_thread;
+    t->state = GENG_TR_MINE;
 #ifndef GENG_NO_NURSERY
     t->epoch = geng_nursery_epoch;
 #endif
@@ -1023,7 +1027,7 @@ static inline void *geng_prim_tr_slice(void *transient, int32_t from, int32_t to
  * on it; a frozen handle answers a copy. */
 static inline void *geng_prim_tr_to_array(void *transient) {
     geng_transient *t = transient;
-    if (t->state == GENG_TR_OWNER && t->owner == &geng_main_thread) {
+    if (t->state == GENG_TR_MINE) {
         t->state = GENG_TR_FROZEN;
         t->key = 0;
         geng_array_shrink(t->link, t->live);
@@ -1089,10 +1093,10 @@ static inline void *geng_prim_tr_to_array(void *transient) {
      * start, so the first write does not copy it (m4-visiterm.md §VA16).                                   \
      * Plain `tr_new` is the one for an element no shape is known for. */                                   \
     static inline void *geng_prim_tr_new_##S(int32_t capacity) {                                             \
-        return geng_transient_new(0, GENG_TR_OWNER, geng_array_alloc(capacity < 0 ? 0 : capacity, sizeof(T), !(POINTERS))); \
+        return geng_transient_new(0, GENG_TR_MINE, geng_array_alloc(capacity < 0 ? 0 : capacity, sizeof(T), !(POINTERS)));  \
     }                                                                                                        \
     GENG_TR_INLINE T geng_prim_tr_get_##S(void *transient, int32_t i) {                                      \
-        return ((T *) GENG_ITEMS((geng_array *) ((geng_transient *) transient)->link))[i];                   \
+        return ((T *) ((geng_transient *) transient)->items)[i];                                             \
     }                                                                                                        \
     GENG_TR_INLINE void *geng_prim_tr_push_##S(void *transient, T v) {                                       \
         geng_transient *t = transient;                                                                       \
@@ -1106,7 +1110,10 @@ static inline void *geng_prim_tr_to_array(void *transient) {
     GENG_TR_INLINE void *geng_prim_tr_set_##S(void *transient, int32_t i, T v) {                             \
         geng_transient *t = transient;                                                                       \
         geng_array *buffer = geng_transient_writable(t, t->live, sizeof(T), POINTERS);                       \
-        T *slot = (T *) GENG_ITEMS(buffer) + i;                                                              \
+        /* the items in one load from the handle (D1014); the buffer for the                                 \
+         * barrier of a pointer's shape */                                                                   \
+        T *slot = (T *) t->items + i;                                                                        \
+        (void) buffer;                                                                                       \
         GENG_STORE_##S(buffer, slot, v);                                                                     \
         return t;                                                                                            \
     }                                                                                                        \

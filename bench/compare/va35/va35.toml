@@ -1,0 +1,38 @@
+# m4-visiterm.md §VA35: D1014 (RG+W) as built, against the runtime before it,
+# visiterm 1fbe568 and core with D1013.
+# python3 -I bench/compare/compare.py bench/compare/va35/va35.toml
+
+[build]
+project = "~/prj/visiterm/probes/geng/core"
+main = "Hot"
+passes = "specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace"
+
+[run]
+inputs = "../../../.harness-work/compare/inputs/visiterm"
+strip = " in [0-9]+ ms"
+repeat = 3
+runs = 5
+ops = { "vte-scrolling" = 2666667, "vte-scrolling_bottom_region" = 2666662 }
+budget = { "vte-scrolling" = 480, "vte-scrolling_bottom_region" = 450 }
+
+[check]
+patch = "../visiterm-pages.patch"
+
+[[reference]]
+name = "Alacritty"
+input = "vte-scrolling"
+value = 431
+
+[waterfall]
+input = "vte-scrolling"
+title = "visiterm's probe: a line of vte-scrolling, §VA35"
+note = "Instructions a line of vte-scrolling: D1014 as built."
+
+[[variant]]
+name = "probe"
+note = "the probe with D1014: a builder's items one load from its handle (visiterm 1fbe568, core with D1013)"
+
+[[variant]]
+name = "before"
+note = "the runtime before D1014 (geng-lang 6973dce1)"
+script = "before.py"

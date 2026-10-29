@@ -4005,3 +4005,58 @@ to two threads is not checked. Until it is, the check stays.
 
 §VA32.4's third and fourth questions, a region turned through a hole it
 keeps and `screenUp`'s and `regionUp`'s conflicts, are next as agreed.
+
+## VA35 · Gilbert's answers to §VA34.3, and RG+W built (D1014, 2026-10-28)
+
+Gilbert took both of §VA34.3's leanings, once it was settled that the
+handle still tracks its builder's thread.
+
+- **D1014 · A builder's handle keeps its items, and its owner as a
+  thread's number.** `geng_transient` is `live`, `state`, `epoch`, `key`,
+  `room`, `link` and `items`, 32 bytes as before: `items` is `link`'s
+  items, where `tr_get` and `tr_set` find them in one load, and it takes
+  `owner`'s place. `state`'s low bit is `OWNER` or `FROZEN` as before, and
+  an owner's other fifteen bits are its thread's number; the ownership
+  test's slow path and `tr_to_array` compare `state` with
+  `GENG_TR_MINE`, the running thread's (`GENG_TR_THREAD`, one global, 1,
+  as the pointer was one global), so §N7.1's rule holds as it did. The
+  handle's header is a `LAYOUT` (`geng_transient_layout`) whose table
+  gives `link` and then `items` with bit 2 set, a new entry: a pointer
+  into what the field before it points at. `scan`, at that entry, takes
+  the items again from the forwarded `link`, an exact array's or a
+  buffer's `data`, or a view's rebased against its block. Boehm is told
+  the word may be a pointer, as every table entry's is. When
+  `geng_transient_copy` gives an old handle a young buffer it remembers
+  the handle whole (`geng_remember_object`), not `&t->link`, since a
+  remembered slot is forwarded alone. The two places that write `link`
+  write `items` with it. A `_Static_assert` in `geng.h` holds the handle
+  to 32 bytes and names §VA34.2, so that a field added later has to
+  answer for the 6–15%.
+
+Held, beside the gates: `native.py`'s twelve programs under its three
+compiles; `embed.py`'s 157 pure cases as libraries, 150 pass and 7 skip as
+before, with its host threads, `fork` and `GENG_GC_STRESS`; and core's
+991 tests natively, plain and with `-DGENG_GC_STRESS=1000` (the nursery
+collected every 250 allocations), which `suites.py` does not build and
+was run by hand.
+
+Against the runtime before it (`bench/compare/va35/`, `before.py` writes
+6973dce1's runtime over a kept build), every input's output and pages the
+same:
+
+| input | instructions | cycles | ms | aligned ms |
+|---|---:|---:|---:|---:|
+| `vte-scrolling` | 1,412 M (1,426 M) | 235–240 M (256–265 M) | 46–49 (50–52) | 46–49 (50–54) |
+| `vte-scrolling_bottom_region` | 1,516 M (1,532 M) | 226 M (226–229 M) | 43–44 (43–46) | 43–44 (43–45) |
+| `vte-light_cells` | 341 M (349 M) | 54 M (48–50 M) | 12–13 (11–13) | 11–12 (11–12) |
+
+Before D1014 in brackets. `vte-scrolling` is 530 instructions a line to
+535 and 9% fewer cycles, as RG+W was in §VA34.2. `bottom_region` is level
+in cycles, where RG+W measured 3.1% fewer; the other region scrolls are
+1.1% fewer instructions and level in time. `light_cells` runs 8% more
+cycles at 2.5% fewer instructions and its aligned build is level in time,
+§VA34.2's layout effect again. Every other input is 1–4% fewer
+instructions and level or faster in time.
+
+§VA32.4's third and fourth questions, a region turned through a hole it
+keeps and `screenUp`'s and `regionUp`'s conflicts, are next as agreed.

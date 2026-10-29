@@ -19,7 +19,7 @@
  *
  * geng-kind ownership: geng_transient_owns geng_transient_owns_slow geng_transient_writable
  * geng-kind ownership: geng_transient_run geng_transient_copy
- * geng-kind barrier: geng_young geng_write_barrier geng_remember geng_array_written
+ * geng-kind barrier: geng_young geng_write_barrier geng_remember geng_remember_object geng_array_written
  * geng-kind alloc: geng_alloc geng_alloc_atomic geng_alloc_slow geng_alloc_old GENG_ALLOC_INLINE
  * geng-kind alloc: geng_array_alloc geng_array_alloc_unset geng_array_shrink
  * geng-kind collect: minor minor_scan forward scan consider copy_alloc GC_*
@@ -103,7 +103,10 @@ typedef struct geng_closure {
  *           rest of the word is the address of a static table, its size in
  *           bytes, the number of its pointers and their offsets, an offset
  *           with its low bit set being a `geng_slot`'s, a pointer when its
- *           shape is `GENG_P` (D565).
+ *           shape is `GENG_P` (D565). An offset with bit 2 set is a pointer
+ *           into the object the field before it points at, which a
+ *           collection takes again from that object once it is forwarded:
+ *           the transient's items (D1014).
  *   ANY     a row's whose words no header describes, any of which may be a
  *           pointer: bits 3-63 its size in bytes. Allocated old and scanned
  *           whole at every minor collection; nothing in the tree hands one in
@@ -145,6 +148,9 @@ typedef uint64_t geng_header;
 
 /* A LAYOUT table's entry for a slot member (D565). */
 #define GENG_LAYOUT_SLOT(T, member) (offsetof(T, member) | 1)
+/* And for a pointer into what the member before it points at, its items
+ * (D1014): it must follow that member's entry. */
+#define GENG_LAYOUT_INTERIOR(T, member) (offsetof(T, member) | 4)
 
 /* THE NURSERY (D561, m3-memory.md §MM12). An allocation is a pointer bump
  * into the current chunk of the nursery, the header word stored before the
@@ -181,6 +187,7 @@ extern uintptr_t geng_nursery_span;
 extern uint16_t geng_nursery_epoch;
 void *geng_alloc_slow(size_t bytes, geng_header header, int atomic);
 void geng_remember(void *object, void *slot);
+void geng_remember_object(void *object, geng_header header);
 
 /* What an object takes in the nursery past its header: at least a word, so
  * that a forwarded one has room for its size. */
@@ -377,11 +384,27 @@ static inline void *geng_array_items(void *array) { return GENG_ITEMS(array); }
  * its next write, once a collection (D975, D903's rule): the barrier
  * remembers every young pointer written into an old object and does not
  * merge them, and a screen of rows written in place would otherwise be
- * remembered a slot a write (m4-unique.md §UQ5, m4-own.md §OW34.3). `owner`
- * is §N7.1's: the thread that may write in place, from the first line
- * (§NA13), which on one thread always matches. */
+ * remembered a slot a write (m4-unique.md §UQ5, m4-own.md §OW34.3).
+ *
+ * `state`'s low bit says `OWNER` or `FROZEN`, and an owner's other fifteen
+ * bits are §N7.1's thread, the one that may write in place, by its number
+ * (D1014): a write from another takes the copy path. On one thread the number
+ * is always `GENG_TR_THREAD`'s, so the test always passes, and a thread that
+ * has no number of its own would be 0, which no owner holds, and always
+ * copy.
+ *
+ * `items` is `link`'s items, where a read or a set finds them in one load
+ * rather than two (m4-visiterm.md §VA34, D1014). It is written wherever
+ * `link` is, and the nursery's collector takes it again when it moves the
+ * buffer: the handle is a `LAYOUT` whose table marks it interior to `link`,
+ * and an old handle given a young buffer is remembered whole, not by its
+ * slot. */
 #define GENG_TR_OWNER 0
 #define GENG_TR_FROZEN 1
+/* The running thread's number; one global, as the scheduler is one thread
+ * (m3-inplace.md §IP7), until §N7.1 makes it each thread's. */
+#define GENG_TR_THREAD 1
+#define GENG_TR_MINE (GENG_TR_THREAD << 1 | GENG_TR_OWNER)
 typedef struct geng_transient {
     int32_t live;
     uint16_t state;
@@ -389,11 +412,17 @@ typedef struct geng_transient {
     /* the ownership test last passed, and the buffer's length then (D1000) */
     uint32_t key;
     int32_t room;
-    void *owner;
     void *link;
+    char *items;
 } geng_transient;
 
-extern char geng_main_thread;
+/* A handle's body is 32 bytes, which a promoted copy (stored without its
+ * header) keeps in Boehm's 32-byte class, two to a cache line. 8 bytes more,
+ * read by nothing, cost visiterm's probe 6-15% of a scroll's cycles
+ * (m4-visiterm.md §VA34.2): a field added here has to answer for that. */
+_Static_assert(sizeof(geng_transient) == 32, "geng_transient grew past 32 bytes (m4-visiterm.md §VA34.2)");
+
+extern const uint32_t geng_transient_layout[];
 
 /* TASKS (§E18, D495, D507; docs/m3-native.md §NA24).
  *

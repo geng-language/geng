@@ -9812,6 +9812,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       of a scroll; with the items in `owner`'s place and the collector
       moving them (RG+W), `vte-scrolling` is 9.5% fewer cycles, 46–49 ms.
       §VA34.3 asks Gilbert two things.*
+      *Gilbert 2026-10-28: both leanings. Built (§VA35, D1014): the
+      handle keeps its items in `owner`'s place and its owner as a
+      thread's number in `state`, held to 32 bytes by a `_Static_assert`;
+      `vte-scrolling` 530 instructions a line, 9% fewer cycles, 46–49 ms.
+      Next, §VA32.4's region turned through a kept hole.*
 - [ ] **The checks at each write cost instructions, not time, on Zen 5**
       (§VA31): SAME (a set of the pointer a builder already holds makes no
       test) is 15 instructions a line of `vte-scrolling`, NOIDX (no index
