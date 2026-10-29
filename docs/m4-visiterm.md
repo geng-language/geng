@@ -4236,3 +4236,18 @@ and on `ls` 0.4%.
    object; 2.3% of `vte-scrolling` is the most it could buy. *Leaning:
    register it with its number and design, and measure it only if a scroll
    that pages needs 2%.*
+
+## VA39 · Gilbert's answers to §VA38.1 (2026-10-29)
+
+Gilbert took both of §VA38.1's leanings.
+
+1. **The conflicts in `screenUp` and `regionUp` stay as they are.** 0.03–0.05
+   a line, under 1% of `vte-scrolling`'s cycles; §VA32.4's fourth question
+   is answered, and with it all four of §VA32.4's.
+2. **Promotion under one lock is registered, not built.** The register's
+   entry keeps its number, 2.3% of `vte-scrolling`, and its design, an entry
+   in `geng_gc.c` over Boehm's inner allocator taken once a collection; it
+   is measured only if a scroll that pages needs 2%.
+
+The two scrolls are still over their budget: `vte-scrolling` 46–49 ms to
+42, `bottom_region` 42–43 ms to 37 (§VA35, §VA37).

@@ -9831,6 +9831,10 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       cycles, on the register saves around calls and the screen's fields
       read back. A promoted object takes Boehm's lock (2.3% of
       `vte-scrolling`). §VA38.1 asks Gilbert two things.*
+      *Gilbert 2026-10-29: both leanings (§VA39). The conflicts stay;
+      §VA32.4's four questions are answered. Promotion under one lock is
+      registered below. `vte-scrolling` 46–49 ms to a budget of 42,
+      `bottom_region` 42–43 to 37.*
 - [ ] **A minor collection takes Boehm's lock once for each object it
       promotes** (§VA38): `old_alloc` → `GC_malloc_explicitly_typed` →
       `GC_malloc_kind_global`, since Boehm's thread-local free lists serve
@@ -9839,6 +9843,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       collector takes the lock once and allocates each promoted object
       inside it, through an entry in `geng_gc.c` over Boehm's inner
       allocator. Revisit if a scroll that pages needs 2%.
+      *Gilbert 2026-10-29: register only (§VA39).*
 - [ ] **A kept hole and a turned ring do not pay for a region's scroll**
       (§VA36): a `swap` is about 90 instructions, an answer of a record and
       a `Just`, both allocated, and a store tested and barriered, so a
