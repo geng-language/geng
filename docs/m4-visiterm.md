@@ -4251,3 +4251,20 @@ Gilbert took both of §VA38.1's leanings.
 
 The two scrolls are still over their budget: `vte-scrolling` 46–49 ms to
 42, `bottom_region` 42–43 ms to 37 (§VA35, §VA37).
+
+## VA40 · Where a scrolled line goes, for stepping back (2026-10-29)
+
+Gilbert asked for the two scrolls' time and instructions mapped to Geng
+code, to judge whether the next changes should be higher-level. The report
+is its own document, `m4-visiterm-scrolls.md`. Its time comes from
+variants with one piece of a line's work taken out
+(`bench/compare/va40/ablate.sh`), since sampling here lands on stalls, not
+work: an instruction-count sample gives `memmove` 61% of
+`bottom_region`'s instructions, where the count is about 10%.
+
+The line feed is two thirds of both lines (60 of 89 cycles, 52 of 81).
+Keeping scrollback as pages is 30 cycles of `vte-scrolling`, the region's
+turn 24 of `bottom_region`, and deciding each line what kind of scroll it
+is 18–19 of both. Each is a design choice. The report gives four
+higher-level changes (H1–H4) with a measured ceiling for three of them, and
+leans to H2, the scroll's kind decided once, first.

@@ -9835,6 +9835,10 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       §VA32.4's four questions are answered. Promotion under one lock is
       registered below. `vte-scrolling` 46–49 ms to a budget of 42,
       `bottom_region` 42–43 to 37.*
+      *Reported 2026-10-29 (§VA40, `m4-visiterm-scrolls.md`): 44–45 ms
+      and 39–40 today, 89 and 81 cycles a line against about 83 and 73;
+      the line feed is two thirds of both, and four higher-level changes
+      are set out with their ceilings for Gilbert.*
 - [ ] **A minor collection takes Boehm's lock once for each object it
       promotes** (§VA38): `old_alloc` → `GC_malloc_explicitly_typed` →
       `GC_malloc_kind_global`, since Boehm's thread-local free lists serve
