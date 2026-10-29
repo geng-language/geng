@@ -9823,6 +9823,17 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       libc calls, not its length; RW, `tr_rotate` holding one item in a
       word, is 4–6% fewer cycles on every region scroll. §VA36.1 asks
       Gilbert two things.*
+      *Gilbert 2026-10-28: both leanings. RW built (§VA37, D1015):
+      `bottom_region` 524 instructions a line, 216 M cycles, 42–43 ms.
+      Next, `screenUp`'s and `regionUp`'s store-to-load conflicts.*
+- [ ] **A kept hole and a turned ring do not pay for a region's scroll**
+      (§VA36): a `swap` is about 90 instructions, an answer of a record and
+      a `Just`, both allocated, and a store tested and barriered, so a
+      region walked through a hole the screen keeps is 38% more cycles on
+      `bottom_region` and 5× on `top_small_region`; turning the ring and
+      the outside rows back with a two-row `rotate` is 7% more. Revisit if
+      `swap` stops allocating its answer, which a probe that moves rows one
+      at a time pays as well.
 - [ ] **The checks at each write cost instructions, not time, on Zen 5**
       (§VA31): SAME (a set of the pointer a builder already holds makes no
       test) is 15 instructions a line of `vte-scrolling`, NOIDX (no index

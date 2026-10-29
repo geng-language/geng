@@ -4125,3 +4125,39 @@ loses to RW alone.
 
 §VA32.4's fourth question, `screenUp`'s and `regionUp`'s store-to-load
 conflicts, is next.
+
+## VA37 · Gilbert's answers to §VA36.1, and RW built (D1015, 2026-10-28)
+
+Gilbert took both of §VA36.1's leanings: RW goes into the runtime, and the
+kept hole and the turned ring go no further.
+
+- **D1015 · `tr_rotate` holds a side of one 8-byte item in a word.** When
+  the turn is by one item toward the start (`by == 1`) or toward the end
+  (`n - by == 1`) and an item is 8 bytes, the item is a `uint64_t` while
+  the `memmove` moves the rest, and the turn makes one libc call where it
+  made three. Any other turn is as before. Nothing else changes: the same
+  `geng_transient_run` before and `geng_array_written` after.
+
+Core's tests turned only `Int`s, 4 bytes natively, so none reached the
+word; a test turns 38 `String`s and 38 `Float`s by 1, by 37 and by -1, and
+a build whose word went back to the wrong end fails it, and only it. Core's
+992 pass on JavaScript, the BEAM and natively, natively with
+`-DGENG_GC_STRESS=1000` too, and `native.py`'s twelve programs and its
+primitives against the JavaScript pass.
+
+Against `tr_rotate` before it (`bench/compare/va36/built.toml`,
+`without-rw.py`), every input's output and pages the same:
+
+| input | instructions | cycles | ms |
+|---|---:|---:|---:|
+| `vte-scrolling_bottom_region` | 1,396 M (1,516 M) | 216–217 M (226 M) | 42–43 (43–44) |
+| `vte-scrolling_top_region` | 1,372 M (1,492 M) | 214–215 M (224 M) | 41–42 (42–44) |
+| `vte-scrolling_bottom_small_region` | 1,375 M (1,495 M) | 202–203 M (215–216 M) | 39–41 (42–44) |
+| `vte-scrolling_top_small_region` | 1,351 M (1,471 M) | 200–201 M (213–214 M) | 38–41 (41–42) |
+
+Before D1015 in brackets: 45 instructions a line fewer and 4–6% fewer
+cycles on each region scroll; every other input the same instructions and
+level in time. `bottom_region` is 524 instructions a line.
+
+§VA32.4's fourth question, `screenUp`'s and `regionUp`'s store-to-load
+conflicts, is next.

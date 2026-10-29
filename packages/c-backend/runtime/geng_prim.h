@@ -957,8 +957,11 @@ static GENG_UNUSED void geng_tr_reverse(char *items, size_t size, int32_t a, int
  * D991). The smaller side is held on the C stack while a `memmove` moves the
  * other, or, when neither side fits in 64 bytes, three reversals in place: no
  * allocation either way, so nothing collects while the items are out of the
- * buffer. The items are the buffer's own, moved and none added, so a write
- * of them is barriered as `tr_copy_within`'s is. */
+ * buffer. A side of one 8-byte item, a region's scroll by a line, is held in
+ * a word, so the `memmove` is the turn's one call, where two `memcpy`s of a
+ * size known only at run time were two more (m4-visiterm.md §VA36, D1015).
+ * The items are the buffer's own, moved and none added, so a write of them
+ * is barriered as `tr_copy_within`'s is. */
 static inline void *geng_prim_tr_rotate(void *transient, int32_t from, int32_t n, int32_t by) {
     geng_transient *t = transient;
     if (by <= 0 || by >= n) return t;
@@ -968,7 +971,17 @@ static inline void *geng_prim_tr_rotate(void *transient, int32_t from, int32_t n
     char *run = GENG_ITEMS(buffer) + (size_t) from * size;
     size_t front = (size_t) by * size, back = (size_t) (n - by) * size;
     char held[64];
-    if (front <= sizeof held) {
+    if (size == 8 && by == 1) {
+        uint64_t word;
+        memcpy(&word, run, 8);
+        memmove(run, run + 8, back);
+        memcpy(run + back, &word, 8);
+    } else if (size == 8 && n - by == 1) {
+        uint64_t word;
+        memcpy(&word, run + front, 8);
+        memmove(run + 8, run, front);
+        memcpy(run, &word, 8);
+    } else if (front <= sizeof held) {
         memcpy(held, run, front);
         memmove(run, run + front, back);
         memcpy(run + back, held, front);
