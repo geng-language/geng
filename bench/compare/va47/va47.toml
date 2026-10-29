@@ -1,0 +1,44 @@
+# m4-visiterm.md §VA47: D901's pages written through Builder UInt8 and Bytes.fromUInt8s.
+# Against visiterm b99e31b (H4, §22), core with D1017;
+# the inputs are va43's fourteen. Its base is PACK=points, so that u8's
+# pages are held to D901's byte for byte; cells is va47-cells.toml.
+# python3 -I bench/compare/compare.py bench/compare/va47/va47.toml
+
+[build]
+project = "~/prj/visiterm/probes/geng/core"
+main = "Hot"
+passes = "specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace"
+
+[run]
+inputs = "../../../.harness-work/compare/inputs/visiterm-va43"
+strip = " in [0-9]+ ms"
+repeat = 3
+runs = 5
+ops = { "vte-scrolling" = 2666667, "vte-scrolling_bottom_region" = 2666662 }
+budget = { "vte-scrolling" = 480, "vte-scrolling_bottom_region" = 450 }
+
+[check]
+# Every page summed, a joined one by its bytes too.
+patch = "joined-pages.patch"
+
+[[reference]]
+name = "Alacritty"
+input = "vte-scrolling"
+value = 431
+
+[waterfall]
+input = "vte-scrolling"
+title = "visiterm's probe: vte-scrolling, §VA47"
+note = "Instructions a line of vte-scrolling: D901's pages through a byte builder."
+
+
+[[variant]]
+name = "points"
+note = "D901's pages as the probe makes them today (PACK=points by default)"
+probe_patch = "points-default.patch"
+
+[[variant]]
+name = "u8"
+note = "D901's pages written from the cells into two Builder UInt8, made Bytes by core's new Bytes.fromUInt8s"
+probe_patch = "d901-pages.patch"
+core_patch = "from-uint8s.patch"

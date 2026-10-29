@@ -9889,6 +9889,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `ls` meet the budget in D901's form with `onepass`. A public bytes
       builder (§OW6.6) is what Geng lacks to write a page straight from
       the cells; not measured. §VA46.4 asks Gilbert.
+      *Gilbert 2026-10-29: keep D901; survey the bytes builder (§VA47).
+      `Bytes.fromUInt8s : Array UInt8 -> Bytes` over an `Array.Builder
+      UInt8` makes D901's pages at 42–43 ms of `vte-scrolling` (budget
+      42), every other input under; its byte loop is 2.8 ms of that, a
+      `memcpy` as a primitive. §VA47.2 asks Gilbert three things.*
 - [ ] **`Array.get` and `Array.set` keep the index check D1017 took out of
       the builder** (`m4-visiterm.md` §VA45): the wrapped index tested at
       both ends, which clang makes branch-free flags. Written sign first

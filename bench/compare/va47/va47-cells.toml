@@ -1,0 +1,36 @@
+# m4-visiterm.md §VA47: D901's pages written through Builder UInt8 and Bytes.fromUInt8s.
+# Against visiterm b99e31b (H4, §22), core with D1017;
+# the inputs are va43's fourteen.
+# python3 -I bench/compare/compare.py bench/compare/va47/va47-cells.toml
+# The probe as it is, for va47.toml's variants to be read against.
+
+[build]
+project = "~/prj/visiterm/probes/geng/core"
+main = "Hot"
+passes = "specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace"
+
+[run]
+inputs = "../../../.harness-work/compare/inputs/visiterm-va43"
+strip = " in [0-9]+ ms"
+repeat = 3
+runs = 5
+ops = { "vte-scrolling" = 2666667, "vte-scrolling_bottom_region" = 2666662 }
+budget = { "vte-scrolling" = 480, "vte-scrolling_bottom_region" = 450 }
+
+[check]
+patch = "../visiterm-pages.patch"
+
+[[reference]]
+name = "Alacritty"
+input = "vte-scrolling"
+value = 431
+
+[waterfall]
+input = "vte-scrolling"
+title = "visiterm's probe: vte-scrolling, §VA47"
+note = "Instructions a line of vte-scrolling: D901's pages through a byte builder."
+
+
+[[variant]]
+name = "cells"
+note = "the probe as it is (visiterm b99e31b): scrollback pages of cells (PACK=cells)"

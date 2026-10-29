@@ -1,0 +1,34 @@
+--- a/src/Hot.geng	2026-10-29 10:21:41.457583335 -0500
++++ b/src/Hot.geng	2026-10-29 10:21:41.465209104 -0500
+@@ -1581,7 +1581,7 @@
+             in
+             Array.foldl (\c s -> Bitwise.xor (s * 31) c) sum (Array.append (Array.repeat (cols - extentOf row) blank) (Builder.slice 0 (extentOf row) row))
+         )
+-        (pageCount t)
++        (Array.foldl pageSum (pageCount t) (Builder.slice 0 (Builder.length t.back.pages) t.back.pages))
+         (Array.range 0 (lines - 1))
+ 
+ 
+@@ -1657,3 +1657,22 @@
+                         )
+                     |> Task.onError (\_ -> Console.write "cannot read the file\n")
+             )
++
++
++pageSum : Page -> Int -> Int
++pageSum page sum =
++    when page is
++        Flat f ->
++            Array.foldl (\c s -> Bitwise.xor (s * 31) c) (Array.foldl (\c s -> Bitwise.xor (s * 37) c) sum f.ends) f.cells
++
++        Joined j ->
++            bytesSum j.text 0 (bytesSum j.attrs 0 sum)
++
++
++bytesSum : Bytes -> Int -> Int -> Int
++bytesSum b i sum =
++    if i < Bytes.length b then
++        bytesSum b (i + 1) (Bitwise.xor (sum * 31) (byteAt b i))
++
++    else
++        sum

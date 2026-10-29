@@ -1452,3 +1452,78 @@ Alacritty at its default 10,000.
    does not shrink it. A burst still has to pack at the rate it scrolls,
    unless another thread does it. Not surveyed. **Leaning: leave it
    registered** until visiterm's threads are designed.
+
+## VA47 · Gilbert's answers to §VA46.4, and D901's pages through a byte builder (2026-10-29)
+
+Gilbert took both of §VA46.4's leanings: **D901 stays**, and a way to
+write `Bytes` a piece at a time is surveyed next; **packing off the line's
+path stays registered** until visiterm's threads are designed.
+
+**What was tried first is smaller than a new builder.** Natively a bytes
+transient is a `geng_bytes` of fixed length, with no count of what is
+written; a growable builder over it, written in Geng, would carry that count
+in a value of its own and answer a new one at each push. `Array.Builder`
+already grows and writes in place, and an `Array.Builder UInt8` stores a
+byte an item natively (`GENG_ELEMENT(I1, int8_t, 0)`; its pushes are
+`geng_prim_tr_push_I1`). What it lacks is the step to `Bytes`. So the patch
+(`bench/compare/va47/from-uint8s.patch`) adds one function to `core`:
+
+    fromUInt8s : Array UInt8 -> Bytes
+
+a loop over the bytes transient whose indexes the refinement checker
+proves, as `fromCodePoints`' are. The probe (`va47/u8.py`, as a patch
+`d901-pages.patch`) writes each page's text as UTF-8 and its extents and
+style runs straight from the ring's cells into two `Builder UInt8`, then
+makes each `Bytes` with one `fromUInt8s`. No array of code points, no
+second pass, no `Encoder` a byte.
+
+### VA47.1 · What it measures
+
+`bench/compare/va47/va47.toml` has `PACK=points` as its base, with a check
+build that sums every joined page's bytes (`joined-pages.patch`), so `u8`
+is held to D901's pages byte for byte: the same on all fourteen inputs.
+`va47-cells.toml` is the probe as it is, timed in the same session.
+
+| ms | budget | cells | `points` | `u8` |
+|---|---:|---:|---:|---:|
+| `vte-scrolling` | 42 | 37–39 | 201–204 | **42–43** |
+| `vte-scrolling_fullscreen` | 45 | 19–20 | 76–80 | 23–25 |
+| `gitlog` | 132 | 72–74 | 235–243 | 86–88 |
+| `ls` | 124 | 56–58 | 220–223 | 71–73 |
+| the other ten | | | | as cells, ±0.0% instructions |
+
+- `vte-scrolling` is 518 instructions a line where cells is 429 and
+  `points` 2,182. **It is at the budget, not under it**: the probe's own
+  timer says 38–40 ms, the whole run 42–43.
+- The heap at the last full collection is D901's: 43 MB for `gitlog` and 50
+  MB for `ls`, against 85 and 125 as cells (§VA46.3).
+- **What is left over cells**, 25 M cycles of `vte-scrolling` (9.5 a line):
+  - **`fromUInt8s`' loop**, 4.5 instructions a byte by `geng profile`. A
+    build whose `fromUInt8s` allocates the bytes and writes none
+    (`core-nocopy`, wrong output by design) runs 14.6 M cycles fewer on
+    `vte-scrolling` (5.5 a line, about 2.8 ms), 12 M on `ls`, and level on
+    `gitlog`. That bounds `fromUInt8s` as a primitive, which natively is
+    one `memcpy`.
+  - The rest is the cell walk: a `get` of the extent and of the cell, and
+    four pushes a one-cell row (a byte of text, the extent, a run's style
+    and count), each with its ownership test.
+
+### VA47.2 · For Gilbert
+
+1. **`Bytes.fromUInt8s` in `core`, as a primitive.** It is one function,
+   general (any program that makes `Bytes` a piece at a time, with the
+   builder it already has), and it covers what §OW6.6 registered a bytes
+   builder for. As a primitive, a copy natively, a `Uint8Array` on node
+   and `list_to_binary` on the BEAM, it takes back the 2.8 ms that leave
+   `vte-scrolling` at the budget. Written in Geng over the transient, as
+   surveyed, it works on every backend with no new row but costs that loop.
+   **Leaning: the primitive**, with a D number, a corpus case on every
+   backend and its row in each kernel. A new `Bytes.Builder` type is not
+   needed for this, and is not proposed.
+2. **Its name.** `fromUInt8s` pairs with `fromCodePoints` and names its
+   element; `fromArray` is shorter and reads as `Array.Builder`'s
+   `fromArray`. **Leaning: `fromUInt8s`.**
+3. **The probe** (visiterm §23) makes D901's pages this way by default,
+   and `PACK=cells` stays as an option for measuring. **Leaning: yes**,
+   once the primitive is built, so that the budget figures are taken in
+   D901's form from then on.
