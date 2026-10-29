@@ -9839,6 +9839,10 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       and 39–40 today, 89 and 81 cycles a line against about 83 and 73;
       the line feed is two thirds of both, and four higher-level changes
       are set out with their ceilings for Gilbert.*
+      *Gilbert 2026-10-29: H2, then H1 if still over. H2 built (§VA41,
+      visiterm §20): `vte-scrolling` 464 instructions a line, 42–44 ms
+      against 42; `bottom_region` 461, 36–38 against 37. At the budget,
+      not under. H1 next.*
 - [ ] **A minor collection takes Boehm's lock once for each object it
       promotes** (§VA38): `old_alloc` → `GC_malloc_explicitly_typed` →
       `GC_malloc_kind_global`, since Boehm's thread-local free lists serve

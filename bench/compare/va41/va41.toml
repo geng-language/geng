@@ -1,0 +1,45 @@
+# m4-visiterm.md §VA41: H2 of m4-visiterm-scrolls.md, the kind of a line
+# feed decided where the region and the screen change, not at each feed.
+# Against visiterm 1fbe568 (before its §20, which is H2), core and the
+# runtime with D1013-D1015.
+# python3 -I bench/compare/compare.py bench/compare/va41/va41.toml
+
+[build]
+project = "~/prj/visiterm/probes/geng/core"
+main = "Hot"
+passes = "specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace"
+
+[run]
+inputs = "../../../.harness-work/compare/inputs/visiterm"
+strip = " in [0-9]+ ms"
+repeat = 3
+runs = 5
+ops = { "vte-scrolling" = 2666667, "vte-scrolling_bottom_region" = 2666662 }
+budget = { "vte-scrolling" = 480, "vte-scrolling_bottom_region" = 450 }
+
+[check]
+patch = "../visiterm-pages.patch"
+
+[[reference]]
+name = "Alacritty"
+input = "vte-scrolling"
+value = 431
+
+[waterfall]
+input = "vte-scrolling"
+title = "visiterm's probe: a line of vte-scrolling, §VA41"
+note = "Instructions a line of vte-scrolling: the line feed's kind decided once."
+
+[[variant]]
+name = "probe"
+note = "the probe as it is"
+
+[[variant]]
+name = "H2"
+note = "a scroll kind in Term, set by withScroll; lineFeed goes straight to feedFull or feedRegion"
+probe_patch = "h2-scroll-once.patch"
+
+[[variant]]
+name = "H2+R"
+note = "H2, and physRow, phys of a screen row in one test, inlined where phys is a call"
+probe_patch = "h2-phys-row.patch"

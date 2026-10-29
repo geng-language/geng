@@ -4268,3 +4268,43 @@ turn 24 of `bottom_region`, and deciding each line what kind of scroll it
 is 18–19 of both. Each is a design choice. The report gives four
 higher-level changes (H1–H4) with a measured ceiling for three of them, and
 leans to H2, the scroll's kind decided once, first.
+
+## VA41 · Gilbert's answer to §VA40: H2 built, the line feed's kind decided once (2026-10-29)
+
+Gilbert took the report's leaning: H2 first, then H1 if the scrolls are
+still over.
+
+**H2** (visiterm, its `phase1-core.md` §20): `Term` keeps a `scroll`
+kind, which `withScroll` sets where the region (DECSTBM), the screen
+(1049) or the scrollback limit change. A line feed at the region's bottom
+goes straight to one of two functions. `feedFull` handles the whole main
+screen with scrollback kept; it is `screenUp`'s first branch, after
+`pageOut` when the ring is full. `feedRegion` handles a region with none
+kept; it is `screenUp`'s region branch, and it falls back to `regionUp`
+when the region crosses the ring's end. Every other kind still takes
+`regionUp`.
+
+Against the probe (`bench/compare/va41/va41.toml`, two runs of it), every
+input's output and pages are the same:
+
+| input | instructions a line | cycles | ms | budget |
+|---|---:|---:|---:|---:|
+| `vte-scrolling` | 530 → **464** | 238–240 M → **214–217 M** | 46–48 → **42–44** | 42 |
+| `bottom_region` | 524 → **461** | 216–217 M → **191 M** | 41–43 → **36–38** | 37 |
+| `bottom_small_region` | | 202 M → 177 M | 38–39 → 34–35 | 132 |
+| `top_region` | | 214 M → 186–188 M | 40–42 → 36–37 | 223 |
+| `top_small_region` | | 200–201 M → 173–174 M | 38–40 → 34–35 | 125 |
+
+The region scrolls have 10–12% fewer instructions and 12–13% fewer
+cycles. `gitlog` has 1.6–1.8% fewer instructions and `ls` 0.9%, and
+every other input is level. The ceiling in §VA40 was 82–98 instructions;
+H2 takes 63–66 of them.
+
+**The two scrolls are at their budget, not under it.** Each one's range
+straddles it. A `physRow` of a screen row in one test, which the inliner
+copies where `phys` is a call (31 nodes against 24), takes `vte-scrolling`
+to 453 instructions a line and no time off; the region scrolls are level
+or a little slower. It was not taken.
+
+H1, a region that keeps its own turn, is next for `bottom_region`. It does
+not touch `vte-scrolling`, whose remaining choices are §VA40's H3 and H4.
