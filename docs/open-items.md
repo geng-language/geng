@@ -9826,6 +9826,19 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *Gilbert 2026-10-28: both leanings. RW built (§VA37, D1015):
       `bottom_region` 524 instructions a line, 216 M cycles, 42–43 ms.
       Next, `screenUp`'s and `regionUp`'s store-to-load conflicts.*
+      *Surveyed 2026-10-29 (§VA38): D1014 removed most of them; 0.03–0.05
+      a line are left in the two functions, under 1% of `vte-scrolling`'s
+      cycles, on the register saves around calls and the screen's fields
+      read back. A promoted object takes Boehm's lock (2.3% of
+      `vte-scrolling`). §VA38.1 asks Gilbert two things.*
+- [ ] **A minor collection takes Boehm's lock once for each object it
+      promotes** (§VA38): `old_alloc` → `GC_malloc_explicitly_typed` →
+      `GC_malloc_kind_global`, since Boehm's thread-local free lists serve
+      only its first kinds and a typed object is not one; the lock is 2.3%
+      of `vte-scrolling`'s cycles, 0.6% of `gitlog`'s. The design: the
+      collector takes the lock once and allocates each promoted object
+      inside it, through an entry in `geng_gc.c` over Boehm's inner
+      allocator. Revisit if a scroll that pages needs 2%.
 - [ ] **A kept hole and a turned ring do not pay for a region's scroll**
       (§VA36): a `swap` is about 90 instructions, an answer of a record and
       a `Just`, both allocated, and a store tested and barriered, so a

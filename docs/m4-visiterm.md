@@ -4161,3 +4161,78 @@ level in time. `bottom_region` is 524 instructions a line.
 
 §VA32.4's fourth question, `screenUp`'s and `regionUp`'s store-to-load
 conflicts, is next.
+
+## VA38 · `screenUp`'s and `regionUp`'s store-to-load conflicts (2026-10-29)
+
+§VA32.4's fourth question: where in `screenUp` and `regionUp` are the
+loads that wait on a store they cannot take their value from? **D1014 has
+removed most of them, and what is left is under 1% of a scroll's cycles.**
+
+Measured on the probe as built (visiterm 1fbe568, D1013–D1015), and on the
+same C with the runtime from before D1014 (`bench/compare/va35/before.py`)
+or without RW (`bench/compare/va36/without-rw.py`), clang `-O2 -g`, Zen 5,
+best of three, a line of 2,666,667:
+
+| build | input | cycles a line | conflicts a line | in `screenUp` and `regionUp` |
+|---|---|---:|---:|---:|
+| before D1014 | `vte-scrolling` | 97.4 | 0.85 | 0.30 |
+| without RW | `vte-scrolling` | 88.4 | 0.18 | |
+| the probe | `vte-scrolling` | 88.2–89.3 | 0.18–0.19 | 0.03–0.05 |
+| before D1014 | `bottom_region` | 85.0 | 0.01 | |
+| without RW | `bottom_region` | 84.8 | 0.08 | |
+| the probe | `bottom_region` | 81.1–81.2 | 0.03 | 0.005 |
+
+§VA32 counted 1.7 conflicts a line of `bottom_region`, 28% of them in the
+two functions; D1013's `rotate` without its `modBy` took the rest of the
+turn's away before D1014 was built, which is why the build before D1014
+has 0.01.
+
+**A fixed sample period aliases.** `perf record -c` with one period puts a
+different function first at each period, its total the same: `ground` 64%
+of the conflicts at 1,499 and 20% at 1,009, `regionUp` 32% at 499. The
+program is deterministic and its lines alike, so a period lands on the
+same few loads each time. `bench/compare/va38/stli.py` sums eight prime
+periods, weighting each sample by its period, and still differs between
+two runs by a few points a function; the table gives the range.
+
+**Where they are.** Before D1014, a third of `vte-scrolling`'s conflicts
+were in the two functions and another third in `clearRowAt`, which
+reached a row's items through its handle's `link` and its owner through
+`owner`. With the handle keeping its items
+and its owner as a number, what is left in `screenUp` falls on its entry
+and exit (`Hot.geng:321`, the pushes and pops of the registers it saves
+around `clearRowAt`), on `if whole` (326), and on its reads of the screen's
+`base`, `hist` and `size` for `phys screen 1` (`incl 0xc(%rbx)`, `hist`
+counted up in place, 327); in `regionUp`, on its entry and `count <= 0`
+(1407), on `top == 0` (1413), `top` reloaded from the stack where the loop
+its tail call became keeps it across the call to `screenUp`, and on that
+call (1429). The event is not precise on this machine: its sample lands a few
+instructions past the load, and IBS, which would name the load, needs root
+here. So no one load is named, and none is worth a change: the build
+before D1014 had 0.66 more conflicts a line and 8–9 more cycles, along
+with the loads D1014 removed, so a conflict costs at most 13 cycles, and
+0.05 of them under 0.7 cycles of 88.
+
+**What else the samples show.** 10–12% of `vte-scrolling`'s remaining
+conflicts are in `pthread_mutex_trylock` and `pthread_mutex_unlock`, and
+the two are 2.3% of its cycles (`perf record -g`): the minor collection
+promoting the ring's pages, `forward` → `old_alloc` →
+`GC_malloc_explicitly_typed` → `GC_malloc_kind_global`, which takes
+Boehm's lock for each object. Boehm's thread-local free lists serve only
+its first kinds (`THREAD_FREELISTS_KINDS`), and an explicitly typed object
+is not one of them, so `THREAD_LOCAL_ALLOC` does nothing for a promotion.
+On `bottom_region` the lock is 0.02% (it pages nothing), on `gitlog` 0.6%
+and on `ls` 0.4%.
+
+### VA38.1 · For Gilbert
+
+1. **The conflicts in `screenUp` and `regionUp`?** 0.03–0.05 a line,
+   under 1% of `vte-scrolling`'s cycles. *Leaning: nothing to change;
+   §VA32.4's fourth question is answered, and the register's entry
+   closes.*
+2. **Promotion under one lock?** The minor collection could take Boehm's
+   lock once and allocate each promoted object inside it (an entry in
+   `geng_gc.c` over Boehm's inner allocator), where it takes it once an
+   object; 2.3% of `vte-scrolling` is the most it could buy. *Leaning:
+   register it with its number and design, and measure it only if a scroll
+   that pages needs 2%.*
