@@ -1,0 +1,22 @@
+diff --git a/src/Hot.geng b/src/Hot.geng
+index 57d1a55..1d07d03 100644
+--- a/src/Hot.geng
++++ b/src/Hot.geng
+@@ -329,6 +329,17 @@ screenUp keep top bottom screen =
+         else
+             { screen | base = phys screen 1, hist = screen.hist + 1 } |> downFrom (lines - 1) bottom |> setRow bottom (blankRow {}) 0
+ 
++    else if screen.hist == 0 && top == 0 && lines - 1 - bottom < bottom - top && phys screen (bottom + 1) <= phys screen lines then
++        -- the ring turned, and the rows below the region turned back down
++        -- with the free row that comes in as the region's bottom
++        -- (geng-lang m4-visiterm.md §VA36)
++        turnRegion bottom (lines - 1) (lines - 1 - bottom) (rotate screen) |> clearRowAt bottom
++
++    else if screen.hist == 0 && bottom == lines - 1 && top < bottom - top && phys screen 0 <= phys screen top then
++        -- the ring turned, and the rows above the region turned back up,
++        -- the row that left the region going to the free slot
++        turnRegion -1 (top - 1) top (rotate screen) |> clearRowAt (lines - 1)
++
+     else if not whole && phys screen top <= phys screen bottom then
+         -- the region in one stretch of the ring: its rows turned, the one
+         -- that left coming in at the bottom, cleared (D991)

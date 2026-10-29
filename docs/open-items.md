@@ -9817,6 +9817,12 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       thread's number in `state`, held to 32 bytes by a `_Static_assert`;
       `vte-scrolling` 530 instructions a line, 9% fewer cycles, 46–49 ms.
       Next, §VA32.4's region turned through a kept hole.*
+      *Surveyed 2026-10-28 (§VA36): a kept hole costs more (a `swap` is
+      about 90 instructions), and turning the ring with a two-row
+      `rotate` 7% more cycles, since the region's turn costs its three
+      libc calls, not its length; RW, `tr_rotate` holding one item in a
+      word, is 4–6% fewer cycles on every region scroll. §VA36.1 asks
+      Gilbert two things.*
 - [ ] **The checks at each write cost instructions, not time, on Zen 5**
       (§VA31): SAME (a set of the pointer a builder already holds makes no
       test) is 15 instructions a line of `vte-scrolling`, NOIDX (no index

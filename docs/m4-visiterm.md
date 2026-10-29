@@ -4060,3 +4060,68 @@ instructions and level or faster in time.
 
 §VA32.4's third and fourth questions, a region turned through a hole it
 keeps and `screenUp`'s and `regionUp`'s conflicts, are next as agreed.
+
+## VA36 · A region turned through a hole it keeps (2026-10-28)
+
+§VA32.4's third question, measured as a probe change: does a region turned
+by turning the ring, with the rows outside it put back through a hole the
+screen keeps, cost less than the `Builder.rotate` of its rows? Against
+visiterm 1fbe568, core with D1013 and the runtime with D1014
+(`bench/compare/va36/`), every variant's output and pages the same as the
+probe's.
+
+| variant | the change |
+|---|---|
+| P11 | §VA32's: the ring turned and the rows outside moved back, a new hole row made at each move |
+| KH | the ring turned; the screen keeps one hole row (`hole`, a field of `Screen`), the row that must move lifted out with it by `swap`, and the rows outside walked into place by `swap`s, the hole coming back at the last; nothing allocated |
+| KR | the ring turned, and the rows outside the region turned back with the free row by one `rotate` of them: two rows for `bottom_region` and `top_region`, not 49; no hole at all |
+| RW | `tr_rotate` holds a held side of one 8-byte item in a word, where two `memcpy` calls of a size known only at run time held it on the C stack; the `memmove` stays |
+
+| variant | `bottom_region` | `top_region` | `bottom_small_region` | `top_small_region` |
+|---|---:|---:|---:|---:|
+| the probe | 226 M, 43–45 ms | 224 M, 43–44 | 216 M, 41–43 | 213 M, 41–42 |
+| P11 | 405 M, 76–79 | 418 M, 78–84 | 219 M, 42–44 | 668 M, 123–125 |
+| KH | 311 M, 59–62 | 309 M, 58–61 | 220 M, 42–43 | 1,140 M, 211–215 |
+| KR | 242 M, 46–47 | 235 M, 45–48 | 220 M, 43–44 | 226 M, 43–45 |
+| **RW** | **216 M, 41–43** | **214 M, 40–44** | **201 M, 39** | **200 M, 38–39** |
+| KR+RW | 233 M, 44–47 | 227 M, 43–46 | 208 M, 39–42 | 213 M, 41–43 |
+
+Cycles, least of five, and the clock. On every other input each variant is
+level with the probe, inside its spread.
+
+**A kept hole costs more than the turn it replaces.** A `swap` is about 90
+instructions: it answers a record and a `Just`, both allocated, and its
+store is tested for ownership and barriered. KH's `bottom_region` is three
+`swap`s a line, 751 instructions to the probe's 569; `top_small_region`,
+whose region leaves 24 rows above it, walks 26 and is 2,960 a line. What
+P11 lost was not only the hole it made at each move.
+
+**Nor does turning the ring pay without one.** KR moves two row pointers
+where the probe moves 48, and is 7% more cycles: the turn of the ring, the
+second branch and the `rotate`'s setup cost more than the bytes. Under
+callgrind the probe's `rotate` and KR's make the same three libc calls a
+line (799,839 in a tenth of `bottom_region`, the same count of
+instructions in them), so what the region's turn costs is its calls, not
+its length: the 384-byte `memmove` at an offset that §VA32.1 named is a
+few AVX-512 instructions.
+
+**RW removes two of the three calls**: the held row pointer is a word in
+a register, and only the `memmove` is a call. It is 45 instructions a
+line fewer on every region scroll (569 → 524 on `bottom_region`), 4–6%
+fewer cycles, and 1–3 ms; `vte-scrolling` and every other input level.
+It is sound as it stands: the same items in the same places, through the
+same `geng_transient_run` and `geng_array_written`. Under KR it still
+loses to RW alone.
+
+### VA36.1 · For Gilbert
+
+1. **RW into the runtime?** `tr_rotate` holds one 8-byte item in a word
+   when the turn is by one item either way, the case of every region
+   scroll by a line. *Leaning: yes, with `native.py`'s primitive
+   differential and core's suite natively, beside the gates.*
+2. **The kept hole and the turned ring?** *Leaning: neither; the
+   region keeps its one `rotate`. Recorded in the register with what a
+   `swap` costs, which a probe that moves rows one at a time pays too.*
+
+§VA32.4's fourth question, `screenUp`'s and `regionUp`'s store-to-load
+conflicts, is next.
