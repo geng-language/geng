@@ -10048,6 +10048,17 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       closure was, naming `$n`; the C backend refused visiterm's core.
       *D1019 built 2026-10-29: a `let`'s names screen its values' reads too
       (`corpus/accept/inplace-hoist-let`).*
+- [ ] **A hot path's speed turns on clang inlining a function called once**
+      (§VA50): visiterm's `Vt.dispatch`, 602 Core nodes, was inlined into
+      the parser's loop only by LLVM's bonus for a static function with one
+      caller; additions elsewhere in it took it past the bonus, and an
+      out-of-line call for every CSI cost `cup` 12% of its time on 3% more
+      instructions. visiterm keeps the rare sequences in a function called
+      from two places. What `inline.tsv` says stops at Geng's own pass; what
+      clang inlined is not reported, and a program has no way to say a call
+      is hot. Look again if another program's time moves without its Core
+      doing so: the profile could carry clang's inlining remarks, or the C
+      backend could say something of the call sites it knows are a loop's.
 
 #### Profiling tools (D1001, `m4-profile.md`)
 

@@ -1639,3 +1639,38 @@ mono Core and link under `harness/core-golden/`, its name in
 `mono/deps.sha256`, and one module more in `harness/wire`'s two reports. No
 other case's Core moved, so no program in the corpus had a read the fix now
 keeps inside its `let`. All sixteen gates pass.
+
+## VA50 · A hot path's speed turned on clang inlining a function called once (2026-10-29)
+
+visiterm's core now runs esctest2 headless (visiterm `vt-core.md` §VC10).
+The replies that took — DECRQCRA, CSI 18 t, DECSCUSR's report, XTSAVE —
+and three more fields in the core's `Term` are each off the hot path and
+each free alone, and together they took `cup` from 49–54 ms to 56–58
+against its budget of 56: 3% more instructions and an IPC of 5.5 where it
+was 5.9, 15 cycles more for each of its two million CSI sequences. Nothing
+in Geng's output moved but its size: the in-place report has the same
+updates in place and no new copy.
+
+**What it was.** `Vt.dispatch`, a CSI's action, is 602 Core nodes, far
+over the Inline pass's limit of 24, and is called from one place, the
+parser's `csi` loop. clang inlined it there anyway, by the bonus LLVM's
+inliner gives a static function with a single caller (15,000 against its
+cost). The whole of it had grown to about 19,000, and past the bonus it is
+an out-of-line call for every sequence, with `csi`'s live values saved
+around it. Splitting a smaller part off did not help: clang inlines that
+part back into its one caller first, and the joined function is over again
+(`-Rpass-missed=inline` on the build's `compile.sh`, D1002, says so at each
+step). Raising clang's threshold for a cold call site changed nothing.
+
+**What visiterm did.** `dispatch` takes SGR and CUP itself and hands the
+rest to `dispatchRest`, called from two places, so clang never treats it as
+called once and keeps it out of line while `dispatch` stays small and
+inlined. Instructions are level or fewer on all thirteen inputs and the
+times are §VC7's again.
+
+**What it says about Geng.** A program's speed on its hottest path depended
+on a heuristic of the C compiler that the program cannot see, that Geng has
+no word for, and that a change elsewhere in the same function moved. The
+Inline pass's account (`inline.tsv`, D1005) says why Geng left a call; it
+does not say what clang then did with it. Nothing is changed here, and it is
+registered (`open-items.md`).
