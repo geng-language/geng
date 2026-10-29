@@ -479,6 +479,13 @@ for (const h of BYTES) {
   for (const g of BYTES) row("bytes_eq", ["s" + h, "s" + g], b(h === g));
 }
 
+// D1018's `bytes_from_array`: an `Array UInt8`'s bytes, the values at the
+// ends of the range and one long enough to be a tree on the BEAM.
+const BYTE_ARRAYS = [[], [0], [255], [1, 2, 3], [0xde, 0xad, 0xbe, 0xef], [255, 0, 255, 0], Array.from({ length: 70 }, (_, k) => (k * 37) & 255)];
+for (const a of BYTE_ARRAYS) {
+  row("bytes_from_array", [A(a.map(i))], "s" + a.map((v) => v.toString(16).padStart(2, "0")).join(""));
+}
+
 // `bt_new(size)`, a run of `{offset, bytes}` writes, `bt_to_bytes`. The write
 // plans are the one `core` makes — ascending and contiguous from 0 — and the
 // three it does not: a gap, an overwrite, and a write that ends past what has

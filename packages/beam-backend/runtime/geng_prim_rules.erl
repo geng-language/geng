@@ -879,6 +879,15 @@ bytes_rows() ->
         end),
     row("bytes_eq: different lengths", false,
         fun() -> geng_prim:bytes_eq(<<1, 2>>, <<1, 2, 3>>) end),
+    row("bytes_from_array: a tuple's bytes, in order (D1018)", <<0, 1, 255>>,
+        fun() -> geng_prim:bytes_from_array({0, 1, 255}) end),
+    row("bytes_from_array: the empty array", <<>>,
+        fun() -> geng_prim:bytes_from_array({}) end),
+    row("bytes_from_array: a builder's array, past a tuple's length", list_to_binary(lists:seq(0, 199)),
+        fun() ->
+            T = lists:foldl(fun(V, Acc) -> geng_prim:tr_push(Acc, V) end, geng_prim:tr_new(0), lists:seq(0, 199)),
+            geng_prim:bytes_from_array(geng_prim:tr_to_array(T))
+        end),
 
     %% `bt_new` is a zero-filled buffer on JavaScript; here the zeroes arrive
     %% at `bt_to_bytes` instead, which is the same `Bytes` and one allocation

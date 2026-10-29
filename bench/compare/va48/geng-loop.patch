@@ -1,0 +1,31 @@
+--- a/src/Bytes.geng	2026-10-29 10:33:48.102054204 -0500
++++ b/src/Bytes.geng	2026-10-29 10:33:48.110379255 -0500
+@@ -408,7 +408,27 @@
+ -}
+ fromUInt8s : Array UInt8 -> Bytes
+ fromUInt8s bytes =
+-  primFromArray bytes
++  let
++    count =
++      Array.length bytes
++
++    transient =
++      Bytes.Transient.new count
++  in
++  primToBytes (fromUInt8sFrom bytes count 0 transient count)
++
++
++fromUInt8sFrom : (bytes : Array UInt8) -> (count : Int where count == Array.length bytes) -> (index : Nat) -> (moved transient : Transient) -> (size : Int where size == Bytes.Transient.length transient && size == count) -> (r : Transient where Bytes.Transient.length r == Bytes.Transient.length transient)
++fromUInt8sFrom bytes count index transient size =
++  if index < count then
++    fromUInt8sFrom bytes count (index + 1) (Bytes.Transient.setU8 transient index (primU8ToI32 (primU8At bytes index))) size
++
++  else
++    transient
++
++
++@prim("arr_get")
++primU8At : (arr : Array UInt8) -> (i : Int where 0 <= i && i < Array.length arr) -> UInt8
+ 
+ 
+ {-| The UTF-8 length of the code points from `index` on added to `sum`; -1

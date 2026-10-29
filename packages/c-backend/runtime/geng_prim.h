@@ -651,6 +651,16 @@ static inline void *geng_prim_bt_to_bytes(void *t) { return t; }
  * `Bytes.Transient.length` (geng-lang m4-refine.md §RF32). */
 static inline int32_t geng_prim_bt_length(void *t) { return ((geng_bytes *) t)->length; }
 
+/* D1018: an `Array UInt8`'s bytes, one copy. The type says its items are one
+ * byte each (`GENG_ELEMENT(I1, ...)`), whatever form the array is in
+ * (geng-lang m4-visiterm.md §VA47). */
+static inline void *geng_prim_bytes_from_array(void *a) {
+    int32_t n = ((geng_array *) a)->length;
+    geng_bytes *it = geng_bytes_new(n);
+    if (n > 0) memcpy(it->data, GENG_ITEMS(a), (size_t) n);
+    return it;
+}
+
 /* ---- ArrOp (D236) ---------------------------------------------------------- *
  *
  * A slice (geng.h, D703): `arr_append` writes in place where it can and

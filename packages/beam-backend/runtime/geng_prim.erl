@@ -97,7 +97,7 @@
 %% §PL20: an `Array` as a list, for the runtime and `Outbound`'s walk, and a
 %% list as an `Array`, for the runtime and the externs (D717).
 -export([arr_to_list/1, arr_from_list/1]).
--export([bytes_length/1, bytes_get_u8/2, bytes_slice/3, bytes_eq/2,
+-export([bytes_length/1, bytes_get_u8/2, bytes_slice/3, bytes_eq/2, bytes_from_array/1,
          bt_new/1, bt_set_u8/3, bt_set_bytes/3, bt_to_bytes/1, bt_length/1]).
 
 %% TransientOp, all 14: D904's and D905's four (geng-lang m4-visiterm.md
@@ -1550,9 +1550,10 @@ ga_chunk(L) -> {H, T} = lists:split(?W, L), [erlang:list_to_tuple(H) | ga_chunk(
 %% `=:=` compares two sub-binaries of different buffers by their bytes, and
 %% JavaScript has to write the loop (core#137).
 %%
-%% Four of the twelve codes are retired with no type -- `bytes_append`,
-%% `bytes_cmp`, `bytes_to_array`, `bytes_from_array` -- so no `core` declares
-%% them and there is nothing here to call.
+%% Three of the twelve codes are retired with no type -- `bytes_append`,
+%% `bytes_cmp`, `bytes_to_array` -- so no `core` declares them and there is
+%% nothing here to call. `bytes_from_array` was the fourth until D1018 gave it
+%% a type again (geng-lang m4-visiterm.md §VA47).
 
 bytes_length(B) -> erlang:byte_size(B).
 
@@ -1563,6 +1564,9 @@ bytes_get_u8(B, I) -> binary:at(B, I).
 bytes_slice(B, From, To) -> binary:part(B, From, To - From).
 
 bytes_eq(A, B) -> A =:= B.
+
+%% D1018: an `Array UInt8`'s bytes, a tuple or a tree, each element 0..255.
+bytes_from_array(A) -> erlang:list_to_binary(arr_to_list(A)).
 
 %% THE BYTES TRANSIENT.
 %%

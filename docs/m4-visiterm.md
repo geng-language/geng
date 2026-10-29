@@ -1527,3 +1527,72 @@ is held to D901's pages byte for byte: the same on all fourteen inputs.
    and `PACK=cells` stays as an option for measuring. **Leaning: yes**,
    once the primitive is built, so that the budget figures are taken in
    D901's form from then on.
+
+## VA48 · D1018 built: `Bytes.fromUInt8s`, and the probe pages in D901's form (2026-10-29)
+
+Gilbert took all three of §VA47.2's leanings: the primitive, the name
+`fromUInt8s`, and the probe paging in D901's form by default.
+
+- **D1018 · `core` gains `Bytes.fromUInt8s : Array UInt8 -> Bytes`, the
+  primitive `bytes_from_array`, typed again.** D233 retired the code and
+  kept it (128), so no wire code moves and `Core.Prim` stays 198
+  primitives; three of the bytes group stay retired. With `Array.Builder
+  UInt8`, which writes a byte an item in place natively, it is how a
+  program makes `Bytes` a piece at a time, and it stands in for the bytes
+  builder §OW6.6 registered.
+  - **Natively** one `memcpy` from the array's items into a new atomic
+    `geng_bytes` (`geng_prim.h`). The type says the items are a byte each.
+  - **On node** a `Uint8Array` filled from the array or the `_Slice` it is
+    (`_BytesPrim_fromArray`, emitted with the bytes group's helpers and
+    reading both forms itself, since a program reaching it need not have
+    the array helpers).
+  - **On the BEAM** `list_to_binary` of `arr_to_list`, a tuple's or a
+    tree's.
+  - Its arguments are borrowed, as every `bytes_` primitive's are, and an
+    `Array UInt8` holds nothing affine.
+
+**What holds it.**
+- `corpus/accept/prim-coverage` calls it, from a literal, a builder's array
+  and an empty one, so every target reaches it: it passes on all eleven
+  that run the case, `geng-c` under UBSan and `geng-c-gc` under the
+  collector's stress among them.
+- `harness/beam-prim-diff/gen.js` gives it seven rows, the empty array, 0,
+  255 and one of seventy values among them, which `check.c` (narrowing the
+  row's `Int` array to bytes first) and `check.erl` hold the C and the
+  Erlang to; `geng_prim_rules.erl` adds three rows, a builder's array of
+  200 (a tree on the BEAM) among them.
+- `core`'s suite gains three tests (995, `suites.py`): against
+  `Bytes.Encode` a byte at a time, of a builder's array and a slice of one,
+  and at the edges. They pass on node, the BEAM and natively.
+- The compiler's `PrimSpec` names it typed and the other three retired.
+
+**The probe** (visiterm §23) writes D901's pages by default: `pageOut`
+writes each page's text as UTF-8, and each row's extent and style runs,
+straight from the ring's cells into two `Builder UInt8` (`va47/u8.py`), and
+`PACK=cells` stays for measuring. Its pages are `PACK=points`' byte for
+byte on the six inputs §VA46 checked.
+
+`bench/compare/va48/va48.toml`, the probe against `fromUInt8s` as §VA47's
+Geng loop (`geng-loop.patch`), every output the same:
+
+| ms | budget | cells (§VA47) | loop | **D1018** |
+|---|---:|---:|---:|---:|
+| `vte-scrolling` | 42 | 37–39 | 41–43 | **39–41** |
+| `vte-scrolling_fullscreen` | 45 | 19–20 | 23–25 | 22–24 |
+| `gitlog` | 132 | 72–74 | 84–89 | 81–86 |
+| `ls` | 124 | 56–58 | 71–73 | 68–70 |
+| the other ten | | | as D1018 | as cells |
+
+- **All thirteen of D902's inputs meet the budget with D901's pages**, at
+  D901's memory (§VA47.1: 43 and 50 MB for `gitlog` and `ls` against 85 and
+  125 as cells). `vte-scrolling` is 499 instructions a line, 1–3 ms under.
+- The primitive is 3.8–5.0% fewer instructions than the loop on every input
+  that pages.
+
+**What the gates re-record.** `core-golden`'s `prim-coverage` (its Core
+and its link, which `beam.py`'s link check reads too) and the dependency
+hashes `core` moves; `corpus/refine/core`, whose lines past `fromUInt8s`
+move; `harness/wire`'s two reports; `suites.py`'s count for `core` (995);
+and `beam.py`'s count of dead clauses `dialyzer` finds in `prim-coverage`,
+12 where it was 11: the new row (`Case.geng:315`) reaches one more of
+D449's kind, the catch-all clause after a flat `Dict` node.

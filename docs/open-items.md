@@ -9614,6 +9614,9 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `Bytes.Transient`, a `Dict` builder, and Q7's mutable buffer in C
       behind a pure extern (`m4-unique-questions.md`). Look at them once
       §OW7 is answered.
+      *The bytes builder is not needed for writing bytes a piece at a
+      time: `Array.Builder UInt8` and D1018's `Bytes.fromUInt8s` do it
+      (`m4-visiterm.md` §VA47, §VA48).*
 - [ ] **How many allocations never leave their function is not measured**
       (`m4-own.md` §OW5): stack allocation, OxCaml's locality, can win only
       inside Q0's column (`m4-unique-questions.md`), within 0.1 s of an
@@ -9881,7 +9884,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       tests the index's sign first. Telling clang the length is not
       negative did not drop the sign test. 1–6.6% fewer instructions on
       every probe input; `vte-scrolling` 36–38 ms against 42.*
-- [ ] **visiterm meets D902 only with scrollback pages of cells, not
+- [x] **visiterm meets D902 only with scrollback pages of cells, not
       D901's bytes** (`m4-visiterm.md` §VA46, H3): in D901's form the
       probe takes 199 ms of `vte-scrolling` (`points`), 77–80 made in one
       pass (`onepass`), against 42 and 35–36 as cells; cells hold 2.3–3.6×
@@ -9894,6 +9897,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       UInt8` makes D901's pages at 42–43 ms of `vte-scrolling` (budget
       42), every other input under; its byte loop is 2.8 ms of that, a
       `memcpy` as a primitive. §VA47.2 asks Gilbert three things.*
+      *Gilbert 2026-10-29: all three. D1018 built (§VA48): `fromUInt8s` is
+      the `bytes_from_array` primitive on every backend, and the probe
+      pages in D901's form by default (visiterm §23). **All thirteen
+      inputs meet the budget at D901's memory**, `vte-scrolling` 39–41 ms
+      against 42; this entry closes.*
 - [ ] **`Array.get` and `Array.set` keep the index check D1017 took out of
       the builder** (`m4-visiterm.md` §VA45): the wrapped index tested at
       both ends, which clang makes branch-free flags. Written sign first

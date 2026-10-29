@@ -200,6 +200,15 @@ static void call_tr_generate_run(val *a, val *o) {
     o->p = both(geng_prim_tr_generate_I4(t, a[1].i32, a[2].i32, NULL, &thrice), t);
 }
 
+/* D1018's `bytes_from_array` takes an `Array UInt8`, a byte an item, where
+ * the table's arrays hold `Int`s: the row's array is narrowed first. */
+static void call_bytes_from_array(val *a, val *o) {
+    geng_array *in = a[0].p;
+    geng_array *narrow = geng_array_alloc(in->length, 1, 1);
+    for (int32_t k = 0; k < in->length; k++) ((uint8_t *) GENG_ITEMS(narrow))[k] = (uint8_t) ((int32_t *) GENG_ITEMS(in))[k];
+    o->p = geng_prim_bytes_from_array(narrow);
+}
+
 typedef struct {
     const char *name;
     int arity;
@@ -228,6 +237,7 @@ static const entry table[] = {
     {"tr_slice_frozen", 3, {T_A, T_I32, T_I32}, T_A, call_tr_slice_frozen},
     {"tr_append_slice_run", 3, {T_A, T_I32, T_I32}, T_A, call_tr_append_slice_run},
     {"tr_append_slice_frozen", 3, {T_A, T_I32, T_I32}, T_A, call_tr_append_slice_frozen},
+    {"bytes_from_array", 1, {T_A, T_I32, T_I32}, T_S, call_bytes_from_array},
 };
 #define TABLE_SIZE (sizeof table / sizeof table[0])
 

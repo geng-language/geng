@@ -10,7 +10,7 @@ program to the compiler's own table: it asks the backend, through
 live one must be reached except those `case.json` lists as unreachable from
 outside `core`, which `core` declares nowhere. `tr_length` was one until
 `Array.Builder.append` wrote its array at the builder's length in one call
-(geng-lang `m4-visiterm.md` D904); `tr_slice` is `Builder.slice` (D983); `tr_rotate` is `Builder.rotate` (D991); `tr_append_slice` is `Builder.appendSlice` (D996). A primitive
+(geng-lang `m4-visiterm.md` D904); `tr_slice` is `Builder.slice` (D983); `tr_rotate` is `Builder.rotate` (D991); `tr_append_slice` is `Builder.appendSlice` (D996); `bytes_from_array` is `Bytes.fromUInt8s` (D1018). A primitive
 appended to `Core.Prim` therefore fails this case until a row here calls it.
 
 The rows are grouped by width and by primitive group. Each prints `inspect` of
@@ -312,6 +312,7 @@ bytes =
     , row "Bytes strings" (inspect (Bytes.toString (Bytes.fromString "hé 😃")) ++ " " ++ inspect (Bytes.flatten [ Bytes.fromString "a", Bytes.fromString "b" ] |> Bytes.length))
     , row "Bytes ==" (inspect [ Bytes.fromString "a" == Bytes.fromString "a" ])
     , row "Bytes decode bytes" (inspect (Decode.decode (Decode.bytes 2) (Bytes.fromString "abc") |> Maybe.map Bytes.toString))
+    , row "Bytes fromUInt8s" (inspect (Bytes.toString (Bytes.fromUInt8s (Array.map UInt8.fromInt [ 0x68, 0xC3, 0xA9 ]))) ++ " " ++ inspect (Bytes.toString (Bytes.fromUInt8s (Builder.empty 2 |> Builder.pushLast (UInt8.fromInt 0x6F) |> Builder.pushLast (UInt8.fromInt 0x6B) |> Builder.toArray))) ++ " " ++ inspect (Bytes.length (Bytes.fromUInt8s [])))
     ]
 
 

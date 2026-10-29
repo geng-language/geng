@@ -1,0 +1,41 @@
+# m4-visiterm.md §VA48: D1018 built, the probe paging in D901's form by default (visiterm §23).
+# Against the probe with §23, core with D1018;
+# the inputs are va43's fourteen. Cells pages are va47-cells.toml's.
+# python3 -I bench/compare/compare.py bench/compare/va48/va48.toml
+
+[build]
+project = "~/prj/visiterm/probes/geng/core"
+main = "Hot"
+passes = "specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace"
+
+[run]
+inputs = "../../../.harness-work/compare/inputs/visiterm-va43"
+strip = " in [0-9]+ ms"
+repeat = 3
+runs = 5
+ops = { "vte-scrolling" = 2666667, "vte-scrolling_bottom_region" = 2666662 }
+budget = { "vte-scrolling" = 480, "vte-scrolling_bottom_region" = 450 }
+
+[check]
+# Every page summed, a joined one by its bytes too.
+patch = "../va47/joined-pages.patch"
+
+[[reference]]
+name = "Alacritty"
+input = "vte-scrolling"
+value = 431
+
+[waterfall]
+input = "vte-scrolling"
+title = "visiterm's probe: vte-scrolling, §VA48"
+note = "Instructions a line of vte-scrolling: D901's pages through Bytes.fromUInt8s."
+
+
+[[variant]]
+name = "probe"
+note = "the probe with §23: D901's pages by default, Bytes.fromUInt8s the bytes_from_array primitive (D1018)"
+
+[[variant]]
+name = "loop"
+note = "Bytes.fromUInt8s as §VA47's Geng loop over the bytes transient"
+core_patch = "geng-loop.patch"

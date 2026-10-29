@@ -208,8 +208,10 @@ def plt_path() -> Path:
 # an `Array.length` against 0, the clause `Decode.geng` was named for. 11 since
 # D777 (m3-closeout.md §CL18): `Json.Value.repeatsKey`'s body, which the BEAM
 # compiles, folds an array of keys into a `Dict String {}`, and the catch-all
-# clause D449's kind leaves is reached once more, in that `Array.foldl`.
-DEAD_CLAUSES = 11
+# clause D449's kind leaves is reached once more, in that `Array.foldl`. 12
+# since D1018 (m4-visiterm.md §VA48): the case's `Bytes fromUInt8s` row
+# (Case.geng:315) reaches one more clause of D449's kind.
+DEAD_CLAUSES = 12
 
 
 def on_a_deep_stack(app: Path) -> list[str]:

@@ -551,6 +551,156 @@ bytes =
               prim str_append
                 "Bytes decode bytes"
                 $n51
+          let
+            $n71 =
+              app
+                Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
+                let
+                  $n52 =
+                    UInt8.fromInt
+                  $n53 =
+                    array
+                      104i32
+                      195i32
+                      169i32
+                  $n54 =
+                    prim arr_length
+                      $n53
+                  $n55 =
+                    app
+                      Array.mapHelp
+                      $n52
+                      $n53
+                      0i32
+                      $n54
+                      prim tr_new
+                        $n54
+                  $n56 =
+                    prim tr_to_array
+                      $n55
+                  $n57 =
+                    prim bytes_from_array
+                      $n56
+                in
+                  let
+                    $m6 =
+                      prim str_utf8_valid
+                        $n57
+                  in
+                    case
+                      $m6
+                    of
+                      Basics.True#0 ->
+                        Maybe.Just#0
+                          prim str_from_utf8
+                            $n57
+                      Basics.False#1 ->
+                        Maybe.Nothing#1
+
+            $n68 =
+              app
+                Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
+                let
+                  $q71 =
+                    prim tr_new
+                      2i32
+                  $n59 =
+                    prim i32_to_u8
+                      111i32
+                  $q70 =
+                    prim tr_push
+                      $q71
+                      $n59
+                  $n60 =
+                    prim i32_to_u8
+                      107i32
+                  $n61 =
+                    prim tr_push
+                      $q70
+                      $n60
+                  $n62 =
+                    prim tr_to_array
+                      $n61
+                  $n63 =
+                    prim bytes_from_array
+                      $n62
+                in
+                  let
+                    $m7 =
+                      prim str_utf8_valid
+                        $n63
+                  in
+                    case
+                      $m7
+                    of
+                      Basics.True#0 ->
+                        Maybe.Just#0
+                          prim str_from_utf8
+                            $n63
+                      Basics.False#1 ->
+                        Maybe.Nothing#1
+
+            $n65 =
+              app
+                Bytes.length
+                let
+                  $n64 =
+                    array
+                in
+                  prim bytes_from_array
+                    $n64
+            $n67 =
+              let
+                $m8 =
+                  prim i32_lt
+                    $n65
+                    0i32
+              in
+                case
+                  $m8
+                of
+                  Basics.True#0 ->
+                    let
+                      $n66 =
+                        app
+                          String.intDigits
+                          $n65
+                    in
+                      prim str_append
+                        "-"
+                        $n66
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        $n65
+
+            $n69 =
+              prim str_append
+                " "
+                $n67
+            $n70 =
+              prim str_append
+                $n68
+                $n69
+            $n72 =
+              prim str_append
+                " "
+                $n70
+            $n73 =
+              prim str_append
+                $n71
+                $n72
+          in
+            let
+              $n74 =
+                prim str_append
+                  " = "
+                  $n73
+            in
+              prim str_append
+                "Bytes fromUInt8s"
+                $n74
 
 chars : Array.Array String.String
 chars =
@@ -1460,12 +1610,12 @@ foldlHelp$q56 =
         index
         len
 
-foldlHelp$q75 : ((String.String -> Task.Internal.Task Basics.Never {  }), Task.Internal.Task Basics.Never {  }, Array.Array String.String, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
-foldlHelp$q75 =
-  \$q76, acc, array, index, len ->
+foldlHelp$q77 : ((String.String -> Task.Internal.Task Basics.Never {  }), Task.Internal.Task Basics.Never {  }, Array.Array String.String, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
+foldlHelp$q77 =
+  \$q78, acc, array, index, len ->
     join
       $t0 =
-        \$q76, acc, array, index, len ->
+        \$q78, acc, array, index, len ->
           let
             $m0 =
               prim i32_lt
@@ -1477,37 +1627,37 @@ foldlHelp$q75 =
             of
               Basics.True#0 ->
                 let
-                  $q80 =
+                  $q82 =
                     prim arr_get
                       array
                       index
-                  $q81 =
-                    acc
                   $q83 =
+                    acc
+                  $q85 =
                     app
                       Task.andThen
-                      \$q82 ->
+                      \$q84 ->
                         app
-                          $q76
-                          $q80
-                      $q81
-                  $q84 =
+                          $q78
+                          $q82
+                      $q83
+                  $q86 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q76
-                    $q83
+                    $q78
+                    $q85
                     array
-                    $q84
+                    $q86
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q76
+        $q78
         acc
         array
         index
@@ -2606,7 +2756,7 @@ arrays =
               let
                 $n154 =
                   app
-                    Dict.foldl$q156
+                    Dict.foldl$q158
                     prim tr_new
                       0i32
                     $n153
@@ -5850,15 +6000,15 @@ run =
             Case.tasks
             write
         let
-          $q72 =
+          $q74 =
             app
               Task.succeed
               record
         in
           app
-            Case.foldlHelp$q75
+            Case.foldlHelp$q77
             write
-            $q72
+            $q74
             rows
             0i32
             prim arr_length
