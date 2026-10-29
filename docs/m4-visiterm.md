@@ -4362,3 +4362,174 @@ the first 200.
 §VA40's H3 (scrollback kept another way, 30 cycles of its 89 before H2)
 and H4 (a cell written through one builder), which are Gilbert's to
 decide.
+
+## VA43 · H4 surveyed: the screen's cells in one builder (2026-10-29)
+
+Gilbert asked for H4 of `m4-visiterm-scrolls.md` as a survey: the probe
+with its screen as one builder of cells, measured on the thirteen inputs
+and on one that moves rows as an editor does, and held to the probe. The
+survey found **two bugs in the probe, one of which is a hole in Geng's
+ownership checker** (§VA43.2). H4 itself is correct, and it differs from
+the probe only where the probe is wrong.
+
+### VA43.1 · The flat screen
+
+`Screen.cells` is one `Builder Int` of `stride = cols + 1` cells a slot:
+a row's cells, then its extent, as before. Slot `p`'s row starts at
+`p * stride`, and H1's `phys`, turn and `settle` are unchanged. Every row
+function takes the row's offset `o`, so there is no row to take out and
+put back:
+
+- a print is `Builder.set (o + x)` on the screen's builder;
+- blanking a row sets its extent;
+- a row moved by `moveRows` is a `copyWithin` of its 644 bytes, where the
+  probe moves an 8-byte pointer;
+- a region turned by one (`turnRegion`, the line feed's general path, `ESC
+  M`, `CSI T`) is a `copyWithin` of its rows, since the row that leaves is
+  blanked;
+- paging reads a row with `appendSlice o (o + ext)`.
+
+The two `screenUp` branches that lifted a row out through a hole become a
+turn of the ring and a `moveRows`. The patch is
+`bench/compare/va43/h4-flat-screen.patch`, against visiterm 48501ac.
+
+**Three shape problems, fixed in the patch.** Each is what a first
+writing of a flat screen meets:
+
+1. A region turned by `Builder.rotate` by a whole row of cells went to
+   `tr_rotate`'s three-reversal path, item by item, because both sides are
+   over its 64-byte buffer: 191,000 instructions an edit. `copyWithin`
+   replaced it.
+2. `blankRows` looping through `clearRowAt` left the in-place pass unable
+   to prove `clearRowAt`'s screen exclusive at every call, so every line
+   feed copied the screen record: 11 instructions of allocation a line.
+3. `extentIn`, `Builder.get (o + cols)` with its `Maybe`, is 38 nodes
+   against the inliner's 24, so it became a call. It is written out by
+   hand in `asciiRow` and `physRows`.
+
+### VA43.2 · Two bugs in the probe
+
+**B1 · A builder stored in many slots, written through one (Geng's
+checker).** The probe's `blankRows` erased with
+`Builder.fill pf (pf + run) (blankRow {}) s.rows`, which stores one row
+builder in every slot. Natively a write through any slot is in place, so
+it writes them all. After `CSI 2 J`, one printed character lands in every
+erased row: `ESC[2J` then `y` gives a different checksum from `y` alone.
+
+The ownership checker accepts this. `bench/compare/va43/fill-aliases.geng`,
+30 lines, prints `7 7 7` where value semantics give `7 0 0`:
+
+| how the three slots are filled | the checker | prints |
+|---|---|---|
+| `Builder.fill 0 3 (Builder.fromArray [0, 0]) …` | accepts | `7 7 7` |
+| `Builder.fromArray (Array.repeat 3 (Builder.fromArray [0, 0]))` | accepts | `7 7 7` |
+| `let r = … in Builder.fromArray [ r, r, … ]` | refuses: used twice | |
+| `Builder.fromArray (Array.initialize 3 0 (\_ -> …))` | accepts | `7 0 0` |
+
+§OW14 measured exactly this. `Array.repeat` and `Builder.fill`, "through
+`tr_fill`, which the census reads as using its value once and which stores
+it n times", were among the five real second owners the census missed. It
+said "a checker reads a primitive's duplication from the primitive's
+declaration". D935's inference was built, but `Geng.Own.Check.primModes`
+gives `tr_fill`'s value the mode `Consume`, so the inference sees one use,
+and `repeat` and `fill` are not marked as keeping their value twice.
+`Builder.moveWithin`'s filler goes the same way, which is how D913's hole
+rows are stored in several slots; they are overwritten before they are
+read. Only the native backend was run; JavaScript and the BEAM were not.
+None of the thirteen inputs erases and then prints into the erased rows,
+so no recorded checksum was wrong.
+
+**B2 · A hole above the screen becomes a row (the probe's logic).**
+`screenUp`'s branch for a region reaching the bottom with few rows above
+it swaps row 0 out, turns the ring, and puts row 0 back. The hole the swap
+left stays in the slot just above the screen. On the alternate screen,
+whose ring is 51 slots, the next turn of the ring makes that slot the free
+row, and the turn after makes it the screen's bottom row. A write past an
+empty builder's end is a no-op, so whatever is printed there is lost. The
+smallest case is 80 bytes: the alternate screen scrolled twice, so the
+region crosses the ring's end, then `CSI M` at row 3, a scroll, and a
+print. With the print and without it, the checksum is the same.
+
+H1's fuzz (§VA42) compared two builds with both bugs, so it saw neither.
+The flat screen has no holes, and its erase blanks each row, so H4's fuzz
+found them. **`probe-fixes.patch` fixes both**: `blankRows` blanks each
+row in place, and the hole's slot gets a row of its own. It is level on
+every input, and it is the base H4 is held to.
+
+**How H4 was held.** On all fourteen inputs every output and page is the
+probe's. `va42/fuzz.py`'s mixes are 800 earlier ones and 600 new ones of
+4,000 operations each, run through the main and the pages-check builds.
+H4 and the fixed probe agree on all 1,400. H4 and the probe as it is
+differ on 1,244 of 1,600 runs, each traced to B1 or B2.
+
+### VA43.3 · What it measures
+
+The fourteenth input, `editing.txt` (`va43/gen-editing.py`), is 200,000
+edits on the alternate screen with a status line:
+
+- lines inserted (`CSI L`) and deleted (`CSI M`) at random rows, each
+  with a line of text written;
+- reverse index at the top;
+- scrolls up and down (`CSI S` and `CSI T`);
+- lines typed at the cursor.
+
+None of D902's thirteen inputs moves a row this way.
+
+Against the probe (`va43/va43.toml`; the fixed probe is level with it on
+every input):
+
+| input | instructions, M | cycles, M | ms | budget |
+|---|---:|---:|---:|---:|
+| `vte-scrolling` | 1,271 → **1,223** (477 → 459 a line) | 214–221 → **201–208** | 42–45 → **39–42** | 42 |
+| `bottom_region` | 995 → 940 | 155–156 → 143–144 | 30–31 → 28–29 | 37 |
+| the other three region scrolls | −5.6% | 155–157 → 143–145 | 30–32 → 28–30 | 125–223 |
+| `cup` | −2.0% | level | 45–47 | 56 |
+| `cursor_motion` | −3.0% | level | 22–23 | 28 |
+| `unicode` | −2.9% | level | 13–15 → 14 | 25 |
+| `dense_cells` | level | 79–80 → 81–82 | 17–18 → 18–19 | 28 |
+| `gitlog` | +4.9% | 314–317 → 332–337 | 70–73 → 71–73 | 132 |
+| `ls` | +9.6% | 206–229 → 219–226 | 50–55 → 55–58 | 124 |
+| `fullscreen` | +11.9% | 63–67 → 72–76 | 18–20 → 20–21 | 45 |
+| `light_cells` | +14.8% | 46–48 → 55–56 | 10–11 → 12 | 24 |
+| `editing` | +53% | 109–116 → 214–216 | 22–24 → 41–43 | |
+
+- **All thirteen inputs meet D902's budget, `vte-scrolling` included.**
+  It is 39–42 ms against 42, the first time it has been under.
+  - A print no longer takes its row out and puts it back. Ownership tests
+    fall from 74 to 53 instructions a line, and the barrier from 8 to 2.
+  - Blanking a row is one store.
+- **The inputs that print long runs pay 6 instructions a byte.** The
+  per-byte loop is 46 instructions where it was 40, from identical C. In
+  the flat build clang holds the write's index as a constant on the stack
+  plus the byte counter, so each byte loads two values from the stack, and
+  it compiles the bound check without a branch. All four inputs stay far
+  inside their budgets. The cause is the C compiler's register allocation,
+  not the design. It has not been taken further.
+- **A moved row costs its cells.** An edit is 0.2 µs where it was 0.1
+  (41–43 ms for 200,000). The bulk is `memmove` of up to 48 rows, about
+  31 KB. At the rate a person types or scrolls, that is hundreds of
+  microseconds a second at most.
+
+### VA43.4 · For Gilbert
+
+1. **B1, the checker.** Should a primitive's argument that it stores more
+   than once (`tr_fill`'s value, `tr_move_within`'s filler) have its own
+   mode in `primModes`, so that D935 marks `Array.repeat`, `Builder.fill`
+   and `Builder.moveWithin` as keeping their value twice and refuses them
+   at an affine element type? The refusal would take with it the probe's
+   hole rows (D913) and anything else that fills with a builder.
+   - A corpus case, `fill-aliases.geng` as an `own` case with its error,
+     would hold it.
+   - JavaScript and the BEAM should be run on it first.
+   - *Leaning: yes, and before the next probe change. Correctness comes
+     first, and §OW14 already decided it.*
+2. **`probe-fixes.patch` into the probe?** It has no cost, and it is what
+   H4 was held to. *Leaning: yes, if H4 is not taken. H4 replaces both
+   functions.*
+3. **H4 into the probe?** It brings all thirteen inputs under the budget,
+   has no holes, and needs no `fill` of builders. It costs 6 instructions
+   a byte of a long run, from the C compiler, and an edit twice as dear,
+   at 0.2 µs. *Leaning: yes, with the per-byte loop's codegen looked at
+   next, since the C is the same and only clang's choice differs. The
+   guide's lesson for Geng programs: a grid written in place is one
+   builder with offsets, not a builder of builders.*

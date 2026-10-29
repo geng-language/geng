@@ -1,0 +1,49 @@
+--- a/src/Hot.geng	2026-10-29 04:30:08.441556317 -0500
++++ fix/src/Hot.geng	2026-10-29 04:45:33.594131093 -0500
+@@ -475,7 +475,11 @@
+                     Nothing ->
+                         blankRow {}
+         in
+-        { turned | rows = leaving.builder } |> setRow (lines - 1) row 0 |> downTo (top - 1) |> setRow 0 row0 ext0
++        -- row 0's slot, above the screen now, held the hole its swap left;
++        -- the next turn of the ring makes it the free row, and then a row of
++        -- the screen, so it is given a row of its own (geng-lang
++        -- `m4-visiterm.md` §VA43)
++        { turned | rows = leaving.builder } |> setRow (lines - 1) row 0 |> downTo (top - 1) |> setRow 0 row0 ext0 |> setRow -1 (blankRow {}) 0
+ 
+     else
+         shiftUp top bottom screen |> setRow bottom (blankRow {}) 0
+@@ -599,8 +603,10 @@
+         { s | rows = Builder.moveWithin pt pf (pf + run) (holeRow {}) s.rows }
+ 
+ 
+-{-| Logical rows `from` up to `to` made blank, one `fill` of the rows for
+-each stretch of the ring they cover, which is one or two. -}
++{-| Logical rows `from` up to `to` made blank, each in place, its extent 0.
++One `fill` of the slots with one blank row put the same row builder in each,
++and a write through one of them then wrote them all (geng-lang
++`m4-visiterm.md` §VA43). -}
+ blankRows : Int -> Int -> (moved s0 : Screen) -> Screen
+ blankRows from to s0 =
+     let
+@@ -611,19 +617,7 @@
+         s
+ 
+     else
+-        let
+-            pf =
+-                phys s from
+-
+-            run =
+-                min (to - from) (s.size - pf)
+-
+-            row =
+-                blankRow {}
+-        in
+-        blankRows (from + run)
+-            to
+-            { s | rows = Builder.fill pf (pf + run) row s.rows }
++        blankRows (from + 1) to { s | rows = Builder.update (phys s from) cleared s.rows }
+ 
+ 
+ -- THE SCROLLBACK

@@ -1,0 +1,41 @@
+module Main exposing (main)
+
+{-| m4-visiterm.md §VA43: one row builder stored in three slots by
+`Builder.fill`, then a write through slot 0. Slots 1 and 2 must still read
+0; natively (2026-10-29) the program prints `7 7 7`, and the ownership
+checker accepts it. `Array.repeat` does the same; `Array.initialize`, which
+makes a builder for each slot, prints `7 0 0`. Built as a native
+`runtime = "os"` application, as visiterm's probe is. -}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+rows : {} -> Builder (Builder Int)
+rows {} =
+    Builder.fill 0 3 (Builder.fromArray [ 0, 0 ]) (Builder.fromArray [ Builder.empty 0, Builder.empty 0, Builder.empty 0 ])
+
+
+written : {} -> Builder (Builder Int)
+written {} =
+    Builder.update 0 (Builder.set 0 7) (rows {})
+
+
+cellAt : Int -> Builder (Builder Int) -> String
+cellAt i b =
+    when Builder.get i b is
+        Just r ->
+            String.fromInt (Maybe.withDefault -1 (Builder.get 0 r))
+
+        Nothing ->
+            "none"
+
+
+main : Task Never {}
+main =
+    let
+        w =
+            written {}
+    in
+    Console.write (cellAt 0 w ++ " " ++ cellAt 1 w ++ " " ++ cellAt 2 w ++ "\n")

@@ -9848,6 +9848,21 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       region scroll 18–19% fewer. Twelve inputs of thirteen meet the
       budget. `vte-scrolling` is left, 477 a line and 42–45 ms against 42;
       §VA40's H3 and H4 are Gilbert's to choose.*
+      *H4 surveyed (§VA43): the screen as one builder of cells brings all
+      thirteen inputs under the budget, `vte-scrolling` 39–42 ms against
+      42; long runs pay 6 instructions a byte (clang's codegen), an edit
+      0.2 µs. The survey found two bugs in the probe, one a hole in the
+      ownership checker (below). §VA43.4 asks Gilbert three things.*
+- [ ] **A primitive that stores its argument many times is read as using
+      it once** (`m4-visiterm.md` §VA43.2, B1; §OW14 predicted it):
+      `Geng.Own.Check.primModes` gives `tr_fill`'s value (and
+      `tr_move_within`'s filler) the mode `Consume`, so D935 never marks
+      `Array.repeat`, `Builder.fill` or `Builder.moveWithin` as keeping
+      their value twice, and a builder filled into many slots is accepted.
+      Natively a write through one slot writes them all:
+      `bench/compare/va43/fill-aliases.geng` prints `7 7 7` for `7 0 0`.
+      JavaScript and the BEAM not yet run. **A soundness hole; the
+      leaning is to fix it before the next probe change.**
 - [ ] **A minor collection takes Boehm's lock once for each object it
       promotes** (§VA38): `old_alloc` → `GC_malloc_explicitly_typed` →
       `GC_malloc_kind_global`, since Boehm's thread-local free lists serve
