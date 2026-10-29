@@ -1526,3 +1526,34 @@ library. The gate's hosts (§EM19) read each borrow after a call in between,
 under `GENG_GC_STRESS` too, which is the case D635 was built for. `native` and
 `embed` pass, the gates a library-only runtime change moves: `embed`'s 127
 pure cases, 121 passing and 6 skipped as before, in 1,074 s.
+
+## EM22 · `bytes_from` built (D1020), for visiterm's fuzzer (2026-10-29)
+
+`ffi.md` F5 lists `geng_bytes_from` in layer 0, and D628 reserved the name,
+but it was never built: a library's header had `string_from_utf8` and no way
+to hand an export `Bytes`. `m4-visiterm.md` §VA9.1 said layer 0 had it,
+from the reserved list, and G9 (visiterm's fuzzer) went ahead on that; the
+first library visiterm built for it showed there was none (§VA51).
+
+- **D1020 · `Bytes` is the runtime's handle type 2, and `<lib>_bytes_from`
+  makes one**, a copy of the host's bytes, any bytes, into a young `Bytes`:
+  `string_from_utf8` without D209's check. A `Bytes` and a `String` are the
+  same struct natively, so only the handle's type tells them apart, and a
+  `String` handed where `Bytes` are asked for, or the other way, answers
+  `GENG_TYPE_ERROR`. `GENG_HANDLE_BYTES` is 2 in `geng_embed.h`, and a
+  library's own types are numbered from 3 (`GENG_HANDLE_FIRST_GENERATED`);
+  `Low.crossOf` answers 2 for `core:Bytes.Bytes` as it answers 1 for
+  `String`, and the header declares no opaque type for it. A length past
+  `INT32_MAX` answers `GENG_TYPE_ERROR`, since a `Bytes` is that long at
+  most.
+
+**Not built:** reading a `Bytes` an export answers (a `bytes_to`, lent as
+`string_to_utf8` lends). Nothing asks for it yet; visiterm's fuzzer answers
+a `String`.
+
+**What holds it.** `bench/embed/generated/`'s library gains `byteSum : Bytes
+-> Int`, and `host.c` hands it a NUL, a lone continuation byte, 0xFF and a
+lead byte with nothing after it, and no bytes at all, and hands a `String`
+where `Bytes` are asked for and `Bytes` where a `String` is: every check
+passes (`embed.py generated`). visiterm's fuzzer calls it for every input,
+millions a run (visiterm `vt-core.md` §VC11).

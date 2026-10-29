@@ -9190,6 +9190,10 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       takes and answers `Bytes` without a copy it need not make.
       *2026-10-24 (§VA9.1): layer 0 has `bytes_from`, and devbox's clang
       links `-fsanitize=fuzzer`; the copy is still to be measured.*
+      *2026-10-29 (§VA51): it had not; the name was reserved and never
+      built. D1020 builds it (`m3-embed.md` §EM22), a copy, which is the
+      one F5 meant. visiterm's fuzzer is built on it; the copy's share of
+      an input's time is not measured.*
 - [ ] **A mutable byte buffer for programs** (G4): only if visiterm's real
       core, measured, is too slow on immutable rows. Not before.
       *Measured 2026-10-24 (`m4-visiterm.md` §VA9; visiterm

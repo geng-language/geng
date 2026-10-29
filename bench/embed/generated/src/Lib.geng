@@ -8,6 +8,7 @@ module Lib exposing
     , applyTwice
     , area
     , build
+    , byteSum
     , circle
     , compareInts
     , countIf
@@ -40,9 +41,11 @@ one export of each shape that crosses, as `host.c` and `gohost/` call them.
 `Item` with them, so it can.
 -}
 
+import Bytes exposing (Bytes)
 import Dict exposing (Dict)
 import Int64
 import UInt32
+import UInt8
 
 
 type Color
@@ -87,6 +90,23 @@ fib n =
 greet : String -> String
 greet name =
     "Hello, " ++ name ++ "!"
+
+
+{-| Bytes from the host, by `bytes_from`: their sum, and 1000 times their
+length, so that a byte lost and a byte changed both show. -}
+byteSum : Bytes -> Int
+byteSum bytes =
+    1000 * Bytes.length bytes + sumFrom bytes 0 0
+
+
+sumFrom : Bytes -> Int -> Int -> Int
+sumFrom bytes i sum =
+    when Bytes.get i bytes is
+        Just b ->
+            sumFrom bytes (i + 1) (sum + UInt8.toInt b)
+
+        Nothing ->
+            sum
 
 
 applyTwice : (Int -> Int) -> Int -> Int

@@ -774,6 +774,10 @@ geng_status geng_string_to_utf8(geng_handle s, const uint8_t **p, size_t *n);
 geng_status geng_bytes_from(const uint8_t *p, size_t n, geng_handle *out);
 ```
 
+*Built 2026-10-29 as D1020 (`m3-embed.md` §EM22): `Bytes` is the runtime's
+handle type 2, `<lib>_bytes_from` copies any bytes in, and a `String` and a
+`Bytes` handed for each other answer `GENG_TYPE_ERROR`. No `bytes_to` yet.*
+
 Pointers returned by `geng_string_to_utf8` are **borrowed** and valid only until
 the next call into the library or `geng_release` on that handle, whichever comes
 first. A host that needs the bytes longer copies them. This is the Lua rule and

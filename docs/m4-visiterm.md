@@ -1674,3 +1674,29 @@ no word for, and that a change elsewhere in the same function moved. The
 Inline pass's account (`inline.tsv`, D1005) says why Geng left a call; it
 does not say what clang then did with it. Nothing is changed here, and it is
 registered (`open-items.md`).
+
+## VA51 · G9: the fuzzer, and `bytes_from` built for it (D1020) (2026-10-29)
+
+visiterm's core is fuzzed (visiterm `vt-core.md` §VC11), as G9 planned: the
+core built as a `runtime = "host"` library, one export, `Fuzz.dump : Int ->
+Int -> Int -> Bytes -> String`, and libFuzzer in C calling it.
+
+**What Geng lacked.** §VA9.1 said the embed ABI's layer 0 had `bytes_from`.
+It had the name, in D628's reserved list, and `ffi.md` F5 specifies it, but
+no header declared it and no runtime defined it, so a host could make a
+`String`, which must be UTF-8, and no `Bytes`. D1020 builds it
+(`m3-embed.md` §EM22): `Bytes` is the runtime's handle type 2, beside
+`String`'s 1, and `<lib>_bytes_from` copies the host's bytes in.
+
+**What else it took, all visiterm's side.** `geng make` compiles a library's
+C with no flags of the host's, and keeps no `compile.sh` for a library as
+it does for a program (D1002), so the fuzzer's build compiles the kept
+directory's C again with `-fsanitize=fuzzer-no-link` into one program,
+Boehm's object as the build made it. The library loads in no Python here:
+it needs the glibc of devbox's clang, which neither the system's Python nor
+devbox's own has (§EM20 met the same), so the minimizer is C too.
+
+**What it found.** One defect of the core's, in its first minute, a byte
+cut between reads: a row cleared by its extent alone keeps its old cells
+past the extent, and `splitWide` read one there as a wide character's
+spacer and blanked the cell before it in the old style. Nothing in Geng.

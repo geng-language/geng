@@ -35,10 +35,11 @@ typedef uint64_t geng_handle;
 #define GENG_EXPORT(name) GENG_EMBED_CAT(GENG_LIBRARY, name)
 #define GENG_API __attribute__((visibility("default")))
 
-/* The handle type every library has; a generated one numbers its own types
- * after it. */
+/* The handle types every library has; a generated one numbers its own types
+ * after them. */
 #define GENG_HANDLE_STRING 1u
-#define GENG_HANDLE_FIRST_GENERATED 2u
+#define GENG_HANDLE_BYTES 2u
+#define GENG_HANDLE_FIRST_GENERATED 3u
 
 /* LAYER 1's side: each export is a job, run on the library's stack behind
  * D20's lock, its crash the call's status (D21). */

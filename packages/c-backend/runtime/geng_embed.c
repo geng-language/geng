@@ -507,6 +507,30 @@ GENG_API geng_status GENG_EXPORT(string_from_utf8)(const uint8_t *bytes, size_t 
     return a.status;
 }
 
+/* BYTES: copied in as they are (ffi.md F5's `bytes_from`). A Bytes and a
+ * String are the same struct; only the handle's type tells them apart. */
+
+typedef struct {
+    const uint8_t *bytes;
+    size_t length;
+    geng_handle out;
+} bytes_from_args;
+
+static void bytes_from_job(void *arg) {
+    bytes_from_args *a = arg;
+    geng_bytes *b = geng_bytes_new((int32_t) a->length);
+    memcpy(b->data, a->bytes, a->length);
+    a->out = geng_embed_handle_new(b, GENG_HANDLE_BYTES);
+}
+
+GENG_API geng_status GENG_EXPORT(bytes_from)(const uint8_t *bytes, size_t length, geng_handle *out) {
+    if (length > INT32_MAX) return GENG_TYPE_ERROR;
+    bytes_from_args a = {bytes, length, 0};
+    geng_status status = geng_embed_enter(bytes_from_job, &a);
+    if (status == GENG_OK) *out = a.out;
+    return status;
+}
+
 /* The bytes lent stay good until the handle's release whatever another thread
  * calls meanwhile (ffi.md F5). An old String's are lent in place, since no
  * collection moves them. A String in the nursery, or over bytes there, would

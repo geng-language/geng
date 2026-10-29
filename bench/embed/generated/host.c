@@ -156,6 +156,16 @@ int main(void) {
     size_t length;
     CHECK(gen_string_to_utf8(greeting, &bytes, &length) == GENG_OK && length == 9 && memcmp(bytes, "Hello, C!", 9) == 0, "greet's answer");
 
+    /* Bytes, which need not be UTF-8: a NUL, a lone continuation, 0xFF. */
+    static const uint8_t raw[] = {0x00, 0x80, 0xFF, 'a', 0xC3};
+    geng_handle blob, none, wrong;
+    CHECK(gen_bytes_from(raw, sizeof raw, &blob) == GENG_OK, "bytes_from");
+    CHECK(gen_byteSum(blob, &i) == GENG_OK && i == 5000 + 0x80 + 0xFF + 'a' + 0xC3, "byteSum");
+    CHECK(gen_bytes_from(raw, 0, &none) == GENG_OK && gen_byteSum(none, &i) == GENG_OK && i == 0, "bytes_from, empty");
+    CHECK(gen_byteSum(name, &i) == GENG_TYPE_ERROR, "a String where Bytes are asked for");
+    CHECK(gen_greet(blob, &wrong) == GENG_TYPE_ERROR, "Bytes where a String is asked for");
+    CHECK(gen_release(blob) == GENG_OK && gen_release(none) == GENG_OK, "release Bytes");
+
     int calls = 0;
     geng_handle f;
     CHECK(gen_fn1_Int_Int_new(times3, &calls, &f) == GENG_OK, "fn1_Int_Int_new");
