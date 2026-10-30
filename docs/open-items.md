@@ -10092,6 +10092,18 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       doing so: the profile could carry clang's inlining remarks, or the C
       backend could say something of the call sites it knows are a loop's.
 
+- [ ] **A top-level value made of literals is computed on first use**
+      (§VA54): the inliner's `fold` computes `+`, `-`, `*`, negation, `==`
+      and `<` of two literals, not the bitwise primitives or the shifts, so
+      `packSpecial = Bitwise.or 0xE00000 (Bitwise.or bgBit protectBit)`
+      stays a value the program fills on first use, with a flag tested at
+      every read. In visiterm's page-packing loop it cost 17 instructions a
+      cell, 331 M (10%) on `gitlog`; visiterm writes the literal. `fold`
+      taking `IAnd`, `IOr`, `IXor`, `INot`, `IShl`, `IShr` and `IUshr` at
+      each width would make such a value a literal, which the inliner then
+      substitutes; it moves `core-golden`'s pins wherever a library writes
+      a mask so.
+
 #### Profiling tools (D1001, `m4-profile.md`)
 
 - [ ] **The visiterm surveys' profiling as tools** (`m4-profile.md`,

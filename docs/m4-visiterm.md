@@ -1802,3 +1802,53 @@ visiterm's core, its thirteen bench inputs: 0.0 to −0.7% instructions
 corpus holds it: `corpus/own/passes-field`, `readThenWrite` from
 `accept/float-in-field` checked over the passes' Core, its builder proved
 `moved` and the write in place. All sixteen gates pass.
+
+
+## VA54 · A top-level value of literals is computed on first use, in a loop too (2026-10-30)
+
+visiterm's core packs the oldest scrollback into pages (`vt-core.md`
+§VC6), a loop over every cell that leaves the screen. Its fifth sample of
+the differential fuzzer (§VC19) needed a cell's protection kept there, and
+the loop's commonest case became one test, a plain cell found by a mask of
+four constants:
+
+```
+packSpecial : Int64
+packSpecial =
+    Bitwise.or 0xE00000 (Bitwise.or bgBit protectBit)
+```
+
+`bgBit` and `protectBit` are top-level literals. Written so, the core took
+331 M more instructions on `gitlog` (3,441 M against 3,109 M), 365 M more
+on `ls`, 133 M more on `vte-scrolling_fullscreen`, than with the same mask
+written `0x3E00000`. Nothing else differed between the two builds.
+
+**What the C is.** The inliner replaces a top-level binding that is a
+literal by the literal, and folds a primitive of two literals into its
+answer, for `+`, `-`, `*`, negation, `==` and `<`
+(`Core/Pass/Inline.hs`, `fold`). `Bitwise.or` is `IOr`, which `fold` does
+not compute, so `packSpecial`'s optimized body stays a primitive call, not
+a literal, and the backend makes it what it makes any top-level value it
+computes: a `geng_done_…` flag, a `geng_slot_…` and a function that fills
+the slot the first time. clang inlines that function into `packRows`,
+where `packCells` is inlined too, and shrinks the slot to a byte, since it
+holds 0 or the one value; `packRows` is five bytes larger.
+
+**Where the instructions go.** callgrind on `ls`: `packRows`'s own
+instructions are 287 M with the literal and 653 M without, over 21.4 M
+cells, about 17 a cell. 128 M of them it puts on `packSpecial`'s line, six
+a cell; the rest it puts on no line of the source. Which instructions the
+flag's branch made clang keep in the loop was not looked into.
+
+**What visiterm did.** Writes the literal, with a comment naming the bits
+it is made of. Its core has ten other top-level values the backend computes
+on first use; nine are records, arrays and dictionaries, which have to be,
+and `highMask = Bitwise.complement 0xFFFFFFFF` is read in three places, none
+of them a loop measured here.
+
+**What it says about Geng.** A constant a program names, to say what its
+bits are, costs a test on every read when it is made of operators `fold`
+does not compute, and in a loop much more than a test. `fold` computing the
+bitwise primitives and the shifts of two literals would make `packSpecial`
+a literal, since the inliner's constants are read from the optimized bodies
+(`constantOf`). It is registered (`open-items.md`).
