@@ -1725,9 +1725,16 @@ pass moved it there, past `decodeRun`, which writes `s.cells` in place, and
 `first` read the run's character: `run-over-wide-tail` lost the head the
 read was there to cut. D976's rule refuses to move a binding that names an
 affine local a later binding or the body names, and both name `s`. But the
-inliner had expanded `Builder.get` and bound its builder argument, read
-twice (its length and the element), to a local, `$n0 = access .cells s`;
+inliner had expanded `Builder.get` and bound its builder argument to a
+local, `$n0 = access .cells s`, as it binds every argument that is not
+atomic (a variable, a literal, a constructor without fields; `bindAll`);
 `first` then named `$n0`, and the write named `s`. The rule compared names.
+The name is not special: neither the pass nor the checker treats a `$` name
+apart, and any second name would have hidden the write. Nor is the shape
+rare: any inlined reader of a builder handed a field makes it. D976's case,
+`passes-order`, names its builder by a local, which the inliner
+substitutes, so it could not make the alias; the oracle's corpus had no
+builder in a field, and `run.py`'s no read in one branch past a write.
 `accept/float-in-field` is the shape in twenty lines: `99` natively, on
 `geng-c` and `geng-c-gc`, where `2` is right.
 

@@ -9198,8 +9198,8 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       core's and, through the fix of one, a miscompile in `FloatIn` (next
       item).*
 - [x] **`FloatIn` moved a read of a builder past a write through a local
-      that aliased it** (`m4-visiterm.md` §VA52): the inliner binds a
-      builder argument it reads twice to a local, `$n0 = s.cells`, and
+      that aliased it** (`m4-visiterm.md` §VA52): the inliner binds every
+      argument that is not atomic to a local, `$n0 = s.cells`, and
       D976's rule compared names, so a read through `$n0` crossed a write
       of `s.cells` and saw it in place (`99` for `2` natively).
       *Fixed 2026-10-29, D1021: the rule compares what names alias, a local
@@ -9215,7 +9215,9 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `accept/float-in-field` holds instead. To decide: the inliner
       substitutes a field of a local as it does a local, or the checker
       takes a binding of a field read only by reads as a borrow, as it
-      does a local's.
+      does a local's. The first would also leave `FloatIn` no such alias
+      to see, and moves pinned Core across the corpus, so it is measured
+      before it is chosen.
 - [ ] **A mutable byte buffer for programs** (G4): only if visiterm's real
       core, measured, is too slow on immutable rows. Not before.
       *Measured 2026-10-24 (`m4-visiterm.md` §VA9; visiterm

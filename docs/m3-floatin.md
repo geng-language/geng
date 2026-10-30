@@ -152,8 +152,9 @@ with D976 (`m4-own.md` §OW35): a binding that names an affine local which a
 later binding or the body names, since a builder is written in place. It now
 compares what the names alias, not the names: a local bound to a field of
 one, or to a call on one, and a pattern's binder, share with what they read.
-The inliner binds a builder argument it reads twice to such a local, and a
-read through it once moved past a write of the field.
+The inliner binds every argument that is not atomic (a variable, a literal,
+a constructor without fields) to such a local, a field among them, and a
+read through one once moved past a write of the field.
 
 C2 makes `debug_log` a barrier no pass may eliminate. A binding whose
 evaluation writes a line is not pure, and moving it into a branch not taken
