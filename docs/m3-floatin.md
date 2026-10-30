@@ -147,6 +147,14 @@ binding evaluated later inside it is not observable.
 
 ## FI4 · `Debug.log`, and what else cannot move
 
+*Amended 2026-10-29 — `m4-visiterm.md` §VA52, D1021.* A fourth refusal came
+with D976 (`m4-own.md` §OW35): a binding that names an affine local which a
+later binding or the body names, since a builder is written in place. It now
+compares what the names alias, not the names: a local bound to a field of
+one, or to a call on one, and a pattern's binder, share with what they read.
+The inliner binds a builder argument it reads twice to such a local, and a
+read through it once moved past a write of the field.
+
 C2 makes `debug_log` a barrier no pass may eliminate. A binding whose
 evaluation writes a line is not pure, and moving it into a branch not taken
 would eliminate the line. The prototype refuses a binding when evaluating

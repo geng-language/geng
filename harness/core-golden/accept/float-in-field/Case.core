@@ -1,0 +1,150 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Screen = { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int }
+  Case.Term = { screen : { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int }, x : Basics.Int }
+
+-- files
+  0 Case
+
+-- typed
+  readThenWrite
+  nestedThenWrite
+  results
+
+signature readThenWrite at 21:1 : (Basics.Int, { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int } -> Basics.Int)
+  arg 1 moved s : { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int }
+
+signature nestedThenWrite at 44:1 : ({ screen : { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int }, x : Basics.Int } -> Basics.Int)
+  arg 0 moved t : { screen : { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int }, x : Basics.Int }
+
+
+nestedThenWrite : ({ screen : { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int }, x : Basics.Int } -> Basics.Int)
+nestedThenWrite =
+  \t ->
+    let
+      s =
+        access .screen
+          t
+    in
+      let
+        first =
+          app
+            Maybe.withDefault
+            0i32
+            app
+              Array.Builder.get
+              access .x
+                t
+              access .cells
+                s
+      in
+        let
+          written =
+            app
+              Array.Builder.set
+              access .x
+                t
+              99i32
+              access .cells
+                s
+        in
+          case
+            app
+              Basics.$i$Eq$Int$eq
+              app
+                Array.Builder.length
+                written
+              0i32
+          of
+            Basics.True#0 ->
+              -1i32
+            Basics.False#1 ->
+              first
+
+
+readThenWrite : (Basics.Int, { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int } -> Basics.Int)
+readThenWrite =
+  \x, s ->
+    let
+      first =
+        app
+          Maybe.withDefault
+          0i32
+          app
+            Array.Builder.get
+            x
+            access .cells
+              s
+    in
+      let
+        written =
+          app
+            Array.Builder.set
+            x
+            99i32
+            access .cells
+              s
+      in
+        case
+          app
+            Basics.$i$Eq$Int$eq
+            app
+              Array.Builder.length
+              written
+            0i32
+        of
+          Basics.True#0 ->
+            -1i32
+          Basics.False#1 ->
+            first
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a field"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.readThenWrite
+            1i32
+            record
+              .cells =
+                app
+                  Array.Builder.fromArray
+                  array
+                    1i32
+                    2i32
+                    3i32
+              .cols =
+                3i32
+    record
+      .name =
+        "a field of a field"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.nestedThenWrite
+            record
+              .screen =
+                record
+                  .cells =
+                    app
+                      Array.Builder.fromArray
+                      array
+                        1i32
+                        2i32
+                        3i32
+                  .cols =
+                    3i32
+              .x =
+                2i32
+

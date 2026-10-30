@@ -1700,3 +1700,56 @@ devbox's own has (§EM20 met the same), so the minimizer is C too.
 cut between reads: a row cleared by its extent alone keeps its old cells
 past the extent, and `splitWide` read one there as a wide character's
 spacer and blanked the cell before it in the old style. Nothing in Geng.
+
+
+## VA52 · `FloatIn` and a builder reached through a local the inliner made (D1021) (2026-10-29)
+
+visiterm's fuzzer ran two hours on eight jobs (visiterm `vt-core.md`
+§VC11): 1.8 million inputs, five splits and a time limit, all the core's.
+The fix of one of them met a miscompile.
+
+**What the core did.** `printUnicode`, the core's fast path for UTF-8, cut
+a wide character the cursor stood on before its run wrote anything, so a
+combining mark, which stops the run at once, found the character's head
+gone. The fix reads the cell under the cursor first and cuts the head only
+once the run has written:
+
+```
+first = Maybe.withDefault 0 (Builder.get (o + t.x) s.cells)
+r     = decodeRun ... (reachAt o ext t.x s.cells)
+in if r.next == i then ... else (... uses first ...)
+```
+
+**What `FloatIn` did with it.** `first` is read only in the `else`, so the
+pass moved it there, past `decodeRun`, which writes `s.cells` in place, and
+`first` read the run's character: `run-over-wide-tail` lost the head the
+read was there to cut. D976's rule refuses to move a binding that names an
+affine local a later binding or the body names, and both name `s`. But the
+inliner had expanded `Builder.get` and bound its builder argument, read
+twice (its length and the element), to a local, `$n0 = access .cells s`;
+`first` then named `$n0`, and the write named `s`. The rule compared names.
+`accept/float-in-field` is the shape in twenty lines: `99` natively, on
+`geng-c` and `geng-c-gc`, where `2` is right.
+
+**D1021 · `FloatIn` compares what names alias, not the names.** For each
+local in scope that can hold an affine value, the pass keeps the locals it
+may share one with: a `let`'s binding with every such local its right-hand
+side reads (a field of one, a call on one), and a pattern's binder with
+those its scrutinee reads, transitively. A binding moves only if what it
+reads and what the code it would cross reads share none, its own name left
+out of the second, since it is read where it moves to. It is a superset: a
+binding that reads only a builder's length is taken as sharing the builder.
+
+**What it cost.** Nothing measured: `core-golden`'s pinned Core moved
+nowhere but the new case's. A first cut that counted the binding's own name
+moved the Core of `Json.Value` and of protobuf's `Decode`; the census showed
+`Json.Value.run`'s `more = Builder.pushLast v elements` kept out of the
+branch that reads it, which is how the own name was found. visiterm's core is at the same instructions (§VC11).
+
+**What the ownership oracle says.** `own.py` runs the checker over the
+passes' Core (D976), and it refuses this program with or without the fix,
+and with `inline` alone: the checker counts `$n0 = s.cells` as taking the
+field, as it does in source, where binding a builder to a name is a take.
+So the ownership corpus cannot hold the case; `run.py` does, on every
+target. The register has the choice, the inliner's or the checker's.
+

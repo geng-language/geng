@@ -9194,6 +9194,28 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       built. D1020 builds it (`m3-embed.md` §EM22), a copy, which is the
       one F5 meant. visiterm's fuzzer is built on it; the copy's share of
       an input's time is not measured.*
+      *2026-10-29 (§VA52): its first two-hour run found two defects of the
+      core's and, through the fix of one, a miscompile in `FloatIn` (next
+      item).*
+- [x] **`FloatIn` moved a read of a builder past a write through a local
+      that aliased it** (`m4-visiterm.md` §VA52): the inliner binds a
+      builder argument it reads twice to a local, `$n0 = s.cells`, and
+      D976's rule compared names, so a read through `$n0` crossed a write
+      of `s.cells` and saw it in place (`99` for `2` natively).
+      *Fixed 2026-10-29, D1021: the rule compares what names alias, a local
+      bound to one or to a call on one, and a pattern's binder to its
+      scrutinee (`accept/float-in-field`). No pinned Core moved.*
+- [ ] **`own.py`'s oracle refuses the inliner's local of a field**
+      (`m4-visiterm.md` §VA52): after `inline` alone, `Builder.get x
+      s.cells` followed by `Builder.set x 99 s.cells` is `$n0 = s.cells`,
+      two reads of `$n0`, then the write, and the checker counts the
+      binding as taking `s.cells`, as it does in source, and so the write
+      as a second take. The order is right; the report is about the shape.
+      So the ownership corpus cannot hold D1021's case, which
+      `accept/float-in-field` holds instead. To decide: the inliner
+      substitutes a field of a local as it does a local, or the checker
+      takes a binding of a field read only by reads as a borrow, as it
+      does a local's.
 - [ ] **A mutable byte buffer for programs** (G4): only if visiterm's real
       core, measured, is too slow on immutable rows. Not before.
       *Measured 2026-10-24 (`m4-visiterm.md` §VA9; visiterm

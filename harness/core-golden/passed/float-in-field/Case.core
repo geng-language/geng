@@ -1,0 +1,356 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Screen = { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int }
+  Case.Term = { screen : { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int }, x : Basics.Int }
+
+-- files
+  0 Case
+  1 Array.Builder
+  2 Basics
+  3 Maybe
+  4 String
+
+-- typed
+  readThenWrite
+  nestedThenWrite
+  results
+
+signature readThenWrite at 21:1 : (Basics.Int, { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int } -> Basics.Int)
+  arg 1 moved s : { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int }
+
+signature nestedThenWrite at 44:1 : ({ screen : { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int }, x : Basics.Int } -> Basics.Int)
+  arg 0 moved t : { screen : { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int }, x : Basics.Int }
+
+
+nestedThenWrite : ({ screen : { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int }, x : Basics.Int } -> Basics.Int)
+nestedThenWrite =
+  \t ->
+    let
+      s =
+        access .screen
+          t
+    in
+      let
+        $n0 =
+          access .x
+            t
+        $n1 =
+          access .cells
+            s
+        $n2 =
+          prim tr_length
+            $n1
+        $n4 =
+          let
+            $m2 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    prim i32_add
+                      $n2
+                      $n0
+                in
+                  let
+                    $m0 =
+                      prim i32_lt
+                        $n3
+                        0i32
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        -1i32
+                      Basics.False#1 ->
+                        $n3
+
+              Basics.False#1 ->
+                let
+                  $m1 =
+                    prim i32_lt
+                      $n0
+                      $n2
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      $n0
+                    Basics.False#1 ->
+                      -1i32
+
+
+        first =
+          let
+            $m3 =
+              prim i32_lt
+                $n4
+                0i32
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                0i32
+              Basics.False#1 ->
+                let
+                  $n7 =
+                    prim tr_get
+                      $n1
+                      $n4
+                in
+                  $n7
+
+      in
+        let
+          written =
+            app
+              Array.Builder.set
+              access .x
+                t
+              99i32
+              access .cells
+                s
+        in
+          let
+            $n8 =
+              prim tr_length
+                written
+          in
+            let
+              $m4 =
+                prim i32_eq
+                  $n8
+                  0i32
+            in
+              case
+                $m4
+              of
+                Basics.True#0 ->
+                  -1i32
+                Basics.False#1 ->
+                  first
+
+
+readThenWrite : (Basics.Int, { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int } -> Basics.Int)
+readThenWrite =
+  \x, s ->
+    let
+      $n0 =
+        access .cells
+          s
+      $n1 =
+        prim tr_length
+          $n0
+      $n3 =
+        let
+          $m2 =
+            prim i32_lt
+              x
+              0i32
+        in
+          case
+            $m2
+          of
+            Basics.True#0 ->
+              let
+                $n2 =
+                  prim i32_add
+                    $n1
+                    x
+              in
+                let
+                  $m0 =
+                    prim i32_lt
+                      $n2
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      -1i32
+                    Basics.False#1 ->
+                      $n2
+
+            Basics.False#1 ->
+              let
+                $m1 =
+                  prim i32_lt
+                    x
+                    $n1
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    x
+                  Basics.False#1 ->
+                    -1i32
+
+
+      first =
+        let
+          $m3 =
+            prim i32_lt
+              $n3
+              0i32
+        in
+          case
+            $m3
+          of
+            Basics.True#0 ->
+              0i32
+            Basics.False#1 ->
+              let
+                $n6 =
+                  prim tr_get
+                    $n0
+                    $n3
+              in
+                $n6
+
+    in
+      let
+        written =
+          app
+            Array.Builder.set
+            x
+            99i32
+            access .cells
+              s
+      in
+        let
+          $n7 =
+            prim tr_length
+              written
+        in
+          let
+            $m4 =
+              prim i32_eq
+                $n7
+                0i32
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                -1i32
+              Basics.False#1 ->
+                first
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a field"
+      .value =
+        let
+          $n1 =
+            app
+              Case.readThenWrite
+              1i32
+              record
+                .cells =
+                  let
+                    $n0 =
+                      array
+                        1i32
+                        2i32
+                        3i32
+                  in
+                    prim tr_from_array
+                      $n0
+                .cols =
+                  3i32
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n1
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n2 =
+                    app
+                      String.intDigits
+                      $n1
+                in
+                  prim str_append
+                    "-"
+                    $n2
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n1
+
+    record
+      .name =
+        "a field of a field"
+      .value =
+        let
+          $n4 =
+            app
+              Case.nestedThenWrite
+              record
+                .screen =
+                  record
+                    .cells =
+                      let
+                        $n3 =
+                          array
+                            1i32
+                            2i32
+                            3i32
+                      in
+                        prim tr_from_array
+                          $n3
+                    .cols =
+                      3i32
+                .x =
+                  2i32
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n4
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n5 =
+                    app
+                      String.intDigits
+                      $n4
+                in
+                  prim str_append
+                    "-"
+                    $n5
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n4
+
+
