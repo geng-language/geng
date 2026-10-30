@@ -10,6 +10,7 @@ module Case
   0 Case
   1 Array
   2 Basics
+  3 Maybe
 
 -- typed
   origin
@@ -42,45 +43,37 @@ results =
         "through an alias"
       .value =
         let
-          $n24 =
+          $n4 =
             Case.origin
         in
           let
-            $n26 =
-              access .x
-                $n24
-          in
-            let
-              $m1 =
-                let
-                  $m0 =
+            $m1 =
+              let
+                $m0 =
+                  prim i32_eq
+                    access .x
+                      $n4
+                    0i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
                     prim i32_eq
-                      $n26
+                      access .y
+                        $n4
                       0i32
-                in
-                  case
-                    $m0
-                  of
-                    Basics.True#0 ->
-                      let
-                        $n28 =
-                          access .y
-                            $n24
-                      in
-                        prim i32_eq
-                          $n28
-                          0i32
-                    Basics.False#1 ->
-                      Basics.False#1
+                  Basics.False#1 ->
+                    Basics.False#1
 
-            in
-              case
-                $m1
-              of
-                Basics.True#0 ->
-                  "True"
-                Basics.False#1 ->
-                  "False"
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                "True"
+              Basics.False#1 ->
+                "False"
 
     record
       .name =
@@ -92,38 +85,84 @@ results =
         "inside a Maybe"
       .value =
         let
-          $m2 =
-            app
-              Maybe.$i$Eq$Maybe$eq$s02fe7432
-              Maybe.Just#0
-                Case.origin
-              Maybe.Just#0
-                record
-                  .x =
-                    0i32
-                  .y =
-                    0i32
+          $n9 =
+            Maybe.Just#0
+              Case.origin
         in
-          case
-            $m2
-          of
-            Basics.True#0 ->
-              "True"
-            Basics.False#1 ->
-              "False"
+          let
+            $m3 =
+              case
+                $n9
+              of
+                (Maybe.Just#0 _) ->
+                  case
+                    $n9
+                  of
+                    (Maybe.Just#0 $n11) ->
+                      let
+                        $n10 =
+                          Maybe.Just#0
+                            record
+                              .x =
+                                0i32
+                              .y =
+                                0i32
+                      in
+                        case
+                          $n10
+                        of
+                          (Maybe.Just#0 _) ->
+                            case
+                              $n10
+                            of
+                              (Maybe.Just#0 $n12) ->
+                                let
+                                  $m2 =
+                                    prim i32_eq
+                                      access .x
+                                        $n11
+                                      access .x
+                                        $n12
+                                in
+                                  case
+                                    $m2
+                                  of
+                                    Basics.True#0 ->
+                                      prim i32_eq
+                                        access .y
+                                          $n11
+                                        access .y
+                                          $n12
+                                    Basics.False#1 ->
+                                      Basics.False#1
+
+
+                          _ ->
+                            Basics.False#1
+
+
+
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                "True"
+              Basics.False#1 ->
+                "False"
 
     record
       .name =
         "inside an Array"
       .value =
         let
-          $n46 =
+          $n14 =
             array
               Case.origin
               Case.origin
         in
           let
-            $n47 =
+            $n15 =
               array
                 record
                   .x =
@@ -133,38 +172,38 @@ results =
                 Case.origin
           in
             let
-              $n48 =
+              $n16 =
                 prim arr_length
-                  $n46
+                  $n14
             in
               let
-                $n49 =
+                $n17 =
                   prim arr_length
-                    $n47
+                    $n15
               in
                 let
-                  $m4 =
+                  $m5 =
                     let
-                      $m3 =
+                      $m4 =
                         prim i32_eq
-                          $n48
-                          $n49
+                          $n16
+                          $n17
                     in
                       case
-                        $m3
+                        $m4
                       of
                         Basics.True#0 ->
                           app
                             Array.eqFrom$sd41060bb
                             0i32
-                            $n46
-                            $n47
+                            $n14
+                            $n15
                         Basics.False#1 ->
                           Basics.False#1
 
                 in
                   case
-                    $m4
+                    $m5
                   of
                     Basics.True#0 ->
                       "True"
@@ -176,12 +215,12 @@ results =
         "array of records, different"
       .value =
         let
-          $n51 =
+          $n19 =
             array
               Case.origin
         in
           let
-            $n52 =
+            $n20 =
               array
                 record
                   .x =
@@ -190,38 +229,38 @@ results =
                     0i32
           in
             let
-              $n53 =
+              $n21 =
                 prim arr_length
-                  $n51
+                  $n19
             in
               let
-                $n54 =
+                $n22 =
                   prim arr_length
-                    $n52
+                    $n20
               in
                 let
-                  $m6 =
+                  $m7 =
                     let
-                      $m5 =
+                      $m6 =
                         prim i32_eq
-                          $n53
-                          $n54
+                          $n21
+                          $n22
                     in
                       case
-                        $m5
+                        $m6
                       of
                         Basics.True#0 ->
                           app
                             Array.eqFrom$sd41060bb
                             0i32
-                            $n51
-                            $n52
+                            $n19
+                            $n20
                         Basics.False#1 ->
                           Basics.False#1
 
                 in
                   case
-                    $m6
+                    $m7
                   of
                     Basics.True#0 ->
                       "True"
@@ -233,7 +272,7 @@ results =
         "nested record"
       .value =
         let
-          $n68 =
+          $n24 =
             record
               .at =
                 Case.origin
@@ -241,7 +280,7 @@ results =
                 "o"
         in
           let
-            $n69 =
+            $n25 =
               record
                 .at =
                   record
@@ -253,68 +292,46 @@ results =
                   "o"
           in
             let
-              $n70 =
-                access .at
-                  $n68
-            in
-              let
-                $n71 =
-                  access .at
-                    $n69
-              in
+              $m9 =
                 let
-                  $n72 =
-                    access .x
-                      $n70
-                in
-                  let
-                    $n73 =
+                  $m8 =
+                    prim i32_eq
                       access .x
-                        $n71
-                  in
-                    let
-                      $m8 =
-                        let
-                          $m7 =
-                            prim i32_eq
-                              $n72
-                              $n73
-                        in
-                          case
-                            $m7
-                          of
-                            Basics.True#0 ->
-                              let
-                                $n74 =
-                                  access .y
-                                    $n70
-                              in
-                                let
-                                  $n75 =
-                                    access .y
-                                      $n71
-                                in
-                                  prim i32_eq
-                                    $n74
-                                    $n75
-                            Basics.False#1 ->
-                              Basics.False#1
+                        access .at
+                          $n24
+                      access .x
+                        access .at
+                          $n25
+                in
+                  case
+                    $m8
+                  of
+                    Basics.True#0 ->
+                      prim i32_eq
+                        access .y
+                          access .at
+                            $n24
+                        access .y
+                          access .at
+                            $n25
+                    Basics.False#1 ->
+                      Basics.False#1
 
-                    in
-                      case
-                        $m8
-                      of
-                        Basics.True#0 ->
-                          "True"
-                        Basics.False#1 ->
-                          "False"
+            in
+              case
+                $m9
+              of
+                Basics.True#0 ->
+                  "True"
+                Basics.False#1 ->
+                  "False"
 
     record
       .name =
         "nested, different"
       .value =
         let
-          $n91 =
+          $n27 =
             record
               .at =
                 Case.origin
@@ -322,7 +339,7 @@ results =
                 "o"
         in
           let
-            $n92 =
+            $n28 =
               record
                 .at =
                   record
@@ -334,61 +351,39 @@ results =
                   "o"
           in
             let
-              $n93 =
-                access .at
-                  $n91
-            in
-              let
-                $n94 =
-                  access .at
-                    $n92
-              in
+              $m11 =
                 let
-                  $n95 =
-                    access .x
-                      $n93
-                in
-                  let
-                    $n96 =
+                  $m10 =
+                    prim i32_eq
                       access .x
-                        $n94
-                  in
-                    let
-                      $m10 =
-                        let
-                          $m9 =
-                            prim i32_eq
-                              $n95
-                              $n96
-                        in
-                          case
-                            $m9
-                          of
-                            Basics.True#0 ->
-                              let
-                                $n97 =
-                                  access .y
-                                    $n93
-                              in
-                                let
-                                  $n98 =
-                                    access .y
-                                      $n94
-                                in
-                                  prim i32_eq
-                                    $n97
-                                    $n98
-                            Basics.False#1 ->
-                              Basics.False#1
+                        access .at
+                          $n27
+                      access .x
+                        access .at
+                          $n28
+                in
+                  case
+                    $m10
+                  of
+                    Basics.True#0 ->
+                      prim i32_eq
+                        access .y
+                          access .at
+                            $n27
+                        access .y
+                          access .at
+                            $n28
+                    Basics.False#1 ->
+                      Basics.False#1
 
-                    in
-                      case
-                        $m10
-                      of
-                        Basics.True#0 ->
-                          "True"
-                        Basics.False#1 ->
-                          "False"
+            in
+              case
+                $m11
+              of
+                Basics.True#0 ->
+                  "True"
+                Basics.False#1 ->
+                  "False"
 
     record
       .name =
@@ -400,30 +395,6 @@ results =
         "passed as a witness"
       .value =
         let
-          $m11 =
-            app
-              Helper.allSame$s7983b196
-              array
-                Case.origin
-                record
-                  .x =
-                    0i32
-                  .y =
-                    0i32
-        in
-          case
-            $m11
-          of
-            Basics.True#0 ->
-              "True"
-            Basics.False#1 ->
-              "False"
-
-    record
-      .name =
-        "passed, different"
-      .value =
-        let
           $m12 =
             app
               Helper.allSame$s7983b196
@@ -431,7 +402,7 @@ results =
                 Case.origin
                 record
                   .x =
-                    1i32
+                    0i32
                   .y =
                     0i32
         in
@@ -445,48 +416,64 @@ results =
 
     record
       .name =
+        "passed, different"
+      .value =
+        let
+          $m13 =
+            app
+              Helper.allSame$s7983b196
+              array
+                Case.origin
+                record
+                  .x =
+                    1i32
+                  .y =
+                    0i32
+        in
+          case
+            $m13
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
         "/= at a record"
       .value =
         let
-          $n106 =
+          $n34 =
             Case.origin
         in
           let
-            $n108 =
-              access .x
-                $n106
-          in
-            let
-              $m14 =
-                let
-                  $m13 =
+            $m15 =
+              let
+                $m14 =
+                  prim i32_eq
+                    access .x
+                      $n34
+                    1i32
+              in
+                case
+                  $m14
+                of
+                  Basics.True#0 ->
                     prim i32_eq
-                      $n108
-                      1i32
-                in
-                  case
-                    $m13
-                  of
-                    Basics.True#0 ->
-                      let
-                        $n110 =
-                          access .y
-                            $n106
-                      in
-                        prim i32_eq
-                          $n110
-                          0i32
-                    Basics.False#1 ->
-                      Basics.False#1
+                      access .y
+                        $n34
+                      0i32
+                  Basics.False#1 ->
+                    Basics.False#1
 
-            in
-              case
-                $m14
-              of
-                Basics.True#0 ->
-                  "False"
-                Basics.False#1 ->
-                  "True"
+          in
+            case
+              $m15
+            of
+              Basics.True#0 ->
+                "False"
+              Basics.False#1 ->
+                "True"
 
 
 yes : (Basics.Bool -> String.String)

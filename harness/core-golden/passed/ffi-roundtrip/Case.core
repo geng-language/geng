@@ -474,7 +474,7 @@ results =
         "a type variable at a record"
       .value =
         let
-          $n33 =
+          $n32 =
             app
               Case.anything
               record
@@ -491,34 +491,32 @@ results =
                   "x"
                 .value =
                   let
-                    $n34 =
-                      access .x
-                        $n33
+                    $m7 =
+                      prim i32_lt
+                        access .x
+                          $n32
+                        0i32
                   in
-                    let
-                      $m7 =
-                        prim i32_lt
-                          $n34
-                          0i32
-                    in
-                      case
-                        $m7
-                      of
-                        Basics.True#0 ->
-                          let
-                            $n35 =
-                              app
-                                String.intDigits
-                                $n34
-                          in
-                            prim str_append
-                              "-"
-                              $n35
-                        Basics.False#1 ->
-                          app
-                            String.intDigits
-                            prim i32_neg
-                              $n34
+                    case
+                      $m7
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n33 =
+                            app
+                              String.intDigits
+                              access .x
+                                $n32
+                        in
+                          prim str_append
+                            "-"
+                            $n33
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            access .x
+                              $n32
 
               record
                 .name =
@@ -527,7 +525,7 @@ results =
                   app
                     Inspect.$i$Inspect$String$inspect
                     access .y
-                      $n33
+                      $n32
     record
       .name =
         "a handle"

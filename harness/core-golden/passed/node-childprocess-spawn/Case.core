@@ -417,24 +417,20 @@ row =
           app
             Task.succeed
             let
-              $n2 =
-                access .program
-                  e
               $n1 =
-                access .errorCode
-                  e
-              $n3 =
                 prim str_append
                   ": "
-                  $n1
-              $n4 =
+                  access .errorCode
+                    e
+              $n2 =
                 prim str_append
-                  $n2
-                  $n3
+                  access .program
+                    e
+                  $n1
             in
               prim str_append
                 "could not start "
-                $n4
+                $n2
         task
 
 talk : (ChildProcess.Permission -> Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String)

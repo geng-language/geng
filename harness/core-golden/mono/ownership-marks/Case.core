@@ -115,41 +115,36 @@ render =
     of
       (Case.Lines#0 r) ->
         let
-          $n4 =
-            access .title
-              r
-        in
-          let
-            $n3 =
-              app
-                String.join
-                ", "
-                let
-                  $n0 =
+          $n2 =
+            app
+              String.join
+              ", "
+              let
+                $n0 =
+                  prim tr_length
                     access .body
                       r
-                  $n1 =
-                    prim tr_length
+                $n1 =
+                  app
+                    Array.Builder.copyRange$kP
+                    access .body
+                      r
+                    0i32
+                    $n0
+                    prim tr_new
                       $n0
-                  $n2 =
-                    app
-                      Array.Builder.copyRange$kP
-                      $n0
-                      0i32
-                      $n1
-                      prim tr_new
-                        $n1
-                in
-                  prim tr_to_array
-                    $n2
-            $n5 =
-              prim str_append
-                ": "
-                $n3
-          in
+              in
+                prim tr_to_array
+                  $n1
+          $n3 =
             prim str_append
-              $n4
-              $n5
+              ": "
+              $n2
+        in
+          prim str_append
+            access .title
+              r
+            $n3
 
 
 setAt : (Basics.Int, String.String, Array.Transient.Transient String.String -> Array.Transient.Transient String.String)

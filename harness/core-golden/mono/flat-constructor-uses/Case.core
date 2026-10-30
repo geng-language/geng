@@ -75,34 +75,26 @@ $i$Eq$Box$eq =
           of
             (Case.Box#0 $r0) ->
               let
-                $n0 =
-                  access .count
-                    $l0
-              in
-                let
-                  $n1 =
+                $m0 =
+                  prim i32_eq
+                    access .count
+                      $l0
                     access .count
                       $r0
-                in
-                  let
-                    $m0 =
-                      prim i32_eq
-                        $n0
-                        $n1
-                  in
-                    case
-                      $m0
-                    of
-                      Basics.True#0 ->
-                        app
-                          access .eq
-                            $w0
-                          access .item
-                            $l0
-                          access .item
-                            $r0
-                      Basics.False#1 ->
-                        Basics.False#1
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    app
+                      access .eq
+                        $w0
+                      access .item
+                        $l0
+                      access .item
+                        $r0
+                  Basics.False#1 ->
+                    Basics.False#1
 
 
 
@@ -135,19 +127,11 @@ $i$Eq$Shape$eq =
                   $1
                 of
                   (Case.Circle#0 $r0) ->
-                    let
-                      $n0 =
-                        access .r
-                          $l0
-                    in
-                      let
-                        $n1 =
-                          access .r
-                            $r0
-                      in
-                        prim i32_eq
-                          $n0
-                          $n1
+                    prim i32_eq
+                      access .r
+                        $l0
+                      access .r
+                        $r0
 
               _ ->
                 Basics.False#1
@@ -167,40 +151,24 @@ $i$Eq$Shape$eq =
                 of
                   (Case.Rect#1 $r0) ->
                     let
-                      $n2 =
-                        access .h
-                          $l0
-                    in
-                      let
-                        $n3 =
+                      $m0 =
+                        prim i32_eq
+                          access .h
+                            $l0
                           access .h
                             $r0
-                      in
-                        let
-                          $m0 =
-                            prim i32_eq
-                              $n2
-                              $n3
-                        in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              let
-                                $n4 =
-                                  access .w
-                                    $l0
-                              in
-                                let
-                                  $n5 =
-                                    access .w
-                                      $r0
-                                in
-                                  prim i32_eq
-                                    $n4
-                                    $n5
-                            Basics.False#1 ->
-                              Basics.False#1
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          prim i32_eq
+                            access .w
+                              $l0
+                            access .w
+                              $r0
+                        Basics.False#1 ->
+                          Basics.False#1
 
 
               _ ->
@@ -237,7 +205,7 @@ $i$Inspect$Box$inspect =
             "Box"
             array
               let
-                $n2 =
+                $n1 =
                   app
                     Inspect.record
                     array
@@ -246,34 +214,32 @@ $i$Inspect$Box$inspect =
                           "count"
                         .value =
                           let
-                            $n0 =
-                              access .count
-                                $c0
+                            $m0 =
+                              prim i32_lt
+                                access .count
+                                  $c0
+                                0i32
                           in
-                            let
-                              $m0 =
-                                prim i32_lt
-                                  $n0
-                                  0i32
-                            in
-                              case
-                                $m0
-                              of
-                                Basics.True#0 ->
-                                  let
-                                    $n1 =
-                                      app
-                                        String.intDigits
-                                        $n0
-                                  in
-                                    prim str_append
-                                      "-"
-                                      $n1
-                                Basics.False#1 ->
-                                  app
-                                    String.intDigits
-                                    prim i32_neg
-                                      $n0
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n0 =
+                                    app
+                                      String.intDigits
+                                      access .count
+                                        $c0
+                                in
+                                  prim str_append
+                                    "-"
+                                    $n0
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
+                                    access .count
+                                      $c0
 
                       record
                         .name =
@@ -291,23 +257,23 @@ $i$Inspect$Box$inspect =
                       Inspect.hasTopLevelSpace
                       0i32
                       Maybe.Nothing#1
-                      $n2
+                      $n1
                 in
                   case
                     $m1
                   of
                     Basics.True#0 ->
                       let
-                        $n3 =
+                        $n2 =
                           prim str_append
-                            $n2
+                            $n1
                             ")"
                       in
                         prim str_append
                           "("
-                          $n3
+                          $n2
                     Basics.False#1 ->
-                      $n2
+                      $n1
 
 
 
@@ -346,7 +312,7 @@ $i$Inspect$Shape$inspect =
               "Circle"
               array
                 let
-                  $n2 =
+                  $n1 =
                     app
                       Inspect.record
                       array
@@ -355,34 +321,32 @@ $i$Inspect$Shape$inspect =
                             "r"
                           .value =
                             let
-                              $n0 =
-                                access .r
-                                  $c0
+                              $m0 =
+                                prim i32_lt
+                                  access .r
+                                    $c0
+                                  0i32
                             in
-                              let
-                                $m0 =
-                                  prim i32_lt
-                                    $n0
-                                    0i32
-                              in
-                                case
-                                  $m0
-                                of
-                                  Basics.True#0 ->
-                                    let
-                                      $n1 =
-                                        app
-                                          String.intDigits
-                                          $n0
-                                    in
-                                      prim str_append
-                                        "-"
-                                        $n1
-                                  Basics.False#1 ->
-                                    app
-                                      String.intDigits
-                                      prim i32_neg
-                                        $n0
+                              case
+                                $m0
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n0 =
+                                      app
+                                        String.intDigits
+                                        access .r
+                                          $c0
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n0
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      access .r
+                                        $c0
 
                 in
                   let
@@ -391,23 +355,23 @@ $i$Inspect$Shape$inspect =
                         Inspect.hasTopLevelSpace
                         0i32
                         Maybe.Nothing#1
-                        $n2
+                        $n1
                   in
                     case
                       $m1
                     of
                       Basics.True#0 ->
                         let
-                          $n3 =
+                          $n2 =
                             prim str_append
-                              $n2
+                              $n1
                               ")"
                         in
                           prim str_append
                             "("
-                            $n3
+                            $n2
                       Basics.False#1 ->
-                        $n2
+                        $n1
 
 
       (Case.Rect#1 _) ->
@@ -420,7 +384,7 @@ $i$Inspect$Shape$inspect =
               "Rect"
               array
                 let
-                  $n8 =
+                  $n5 =
                     app
                       Inspect.record
                       array
@@ -429,68 +393,64 @@ $i$Inspect$Shape$inspect =
                             "h"
                           .value =
                             let
-                              $n4 =
-                                access .h
-                                  $c0
+                              $m2 =
+                                prim i32_lt
+                                  access .h
+                                    $c0
+                                  0i32
                             in
-                              let
-                                $m2 =
-                                  prim i32_lt
-                                    $n4
-                                    0i32
-                              in
-                                case
-                                  $m2
-                                of
-                                  Basics.True#0 ->
-                                    let
-                                      $n5 =
-                                        app
-                                          String.intDigits
-                                          $n4
-                                    in
-                                      prim str_append
-                                        "-"
-                                        $n5
-                                  Basics.False#1 ->
-                                    app
-                                      String.intDigits
-                                      prim i32_neg
-                                        $n4
+                              case
+                                $m2
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n3 =
+                                      app
+                                        String.intDigits
+                                        access .h
+                                          $c0
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n3
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      access .h
+                                        $c0
 
                         record
                           .name =
                             "w"
                           .value =
                             let
-                              $n6 =
-                                access .w
-                                  $c0
+                              $m3 =
+                                prim i32_lt
+                                  access .w
+                                    $c0
+                                  0i32
                             in
-                              let
-                                $m3 =
-                                  prim i32_lt
-                                    $n6
-                                    0i32
-                              in
-                                case
-                                  $m3
-                                of
-                                  Basics.True#0 ->
-                                    let
-                                      $n7 =
-                                        app
-                                          String.intDigits
-                                          $n6
-                                    in
-                                      prim str_append
-                                        "-"
-                                        $n7
-                                  Basics.False#1 ->
-                                    app
-                                      String.intDigits
-                                      prim i32_neg
-                                        $n6
+                              case
+                                $m3
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n4 =
+                                      app
+                                        String.intDigits
+                                        access .w
+                                          $c0
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n4
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      access .w
+                                        $c0
 
                 in
                   let
@@ -499,23 +459,23 @@ $i$Inspect$Shape$inspect =
                         Inspect.hasTopLevelSpace
                         0i32
                         Maybe.Nothing#1
-                        $n8
+                        $n5
                   in
                     case
                       $m4
                     of
                       Basics.True#0 ->
                         let
-                          $n9 =
+                          $n6 =
                             prim str_append
-                              $n8
+                              $n5
                               ")"
                         in
                           prim str_append
                             "("
-                            $n9
+                            $n6
                       Basics.False#1 ->
-                        $n8
+                        $n5
 
 
       Case.Dot#2 ->
@@ -551,46 +511,40 @@ $i$Ord$Box$compare =
           of
             (Case.Box#0 $r0) ->
               let
-                $n0 =
-                  access .count
-                    $l0
-              in
-                let
-                  $n1 =
+                $m1 =
+                  prim i32_lt
+                    access .count
+                      $l0
                     access .count
                       $r0
-                in
-                  let
-                    $m1 =
-                      prim i32_lt
-                        $n0
-                        $n1
-                  in
-                    case
-                      $m1
-                    of
-                      Basics.True#0 ->
-                        Basics.LT#0
-                      Basics.False#1 ->
-                        let
-                          $m0 =
-                            prim i32_lt
-                              $n1
-                              $n0
-                        in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              Basics.GT#2
-                            Basics.False#1 ->
-                              app
-                                access .compare
-                                  $w1
-                                access .item
-                                  $l0
-                                access .item
-                                  $r0
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    Basics.LT#0
+                  Basics.False#1 ->
+                    let
+                      $m0 =
+                        prim i32_lt
+                          access .count
+                            $r0
+                          access .count
+                            $l0
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.GT#2
+                        Basics.False#1 ->
+                          app
+                            access .compare
+                              $w1
+                            access .item
+                              $l0
+                            access .item
+                              $r0
 
 
 
@@ -625,40 +579,34 @@ $i$Ord$Shape$compare =
                 of
                   (Case.Circle#0 $r0) ->
                     let
-                      $n0 =
-                        access .r
-                          $l0
-                    in
-                      let
-                        $n1 =
+                      $m1 =
+                        prim i32_lt
+                          access .r
+                            $l0
                           access .r
                             $r0
-                      in
-                        let
-                          $m1 =
-                            prim i32_lt
-                              $n0
-                              $n1
-                        in
-                          case
-                            $m1
-                          of
-                            Basics.True#0 ->
-                              Basics.LT#0
-                            Basics.False#1 ->
-                              let
-                                $m0 =
-                                  prim i32_lt
-                                    $n1
-                                    $n0
-                              in
-                                case
-                                  $m0
-                                of
-                                  Basics.True#0 ->
-                                    Basics.GT#2
-                                  Basics.False#1 ->
-                                    Basics.EQ#1
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          Basics.LT#0
+                        Basics.False#1 ->
+                          let
+                            $m0 =
+                              prim i32_lt
+                                access .r
+                                  $r0
+                                access .r
+                                  $l0
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                Basics.GT#2
+                              Basics.False#1 ->
+                                Basics.EQ#1
 
 
 
@@ -680,74 +628,62 @@ $i$Ord$Shape$compare =
                 of
                   (Case.Rect#1 $r0) ->
                     let
-                      $n2 =
-                        access .h
-                          $l0
-                    in
-                      let
-                        $n3 =
+                      $m5 =
+                        prim i32_lt
+                          access .h
+                            $l0
                           access .h
                             $r0
-                      in
-                        let
-                          $m5 =
-                            prim i32_lt
-                              $n2
-                              $n3
-                        in
-                          case
-                            $m5
-                          of
-                            Basics.True#0 ->
-                              Basics.LT#0
-                            Basics.False#1 ->
-                              let
-                                $m4 =
-                                  prim i32_lt
-                                    $n3
-                                    $n2
-                              in
-                                case
-                                  $m4
-                                of
-                                  Basics.True#0 ->
-                                    Basics.GT#2
-                                  Basics.False#1 ->
-                                    let
-                                      $n6 =
-                                        access .w
-                                          $l0
-                                    in
+                    in
+                      case
+                        $m5
+                      of
+                        Basics.True#0 ->
+                          Basics.LT#0
+                        Basics.False#1 ->
+                          let
+                            $m4 =
+                              prim i32_lt
+                                access .h
+                                  $r0
+                                access .h
+                                  $l0
+                          in
+                            case
+                              $m4
+                            of
+                              Basics.True#0 ->
+                                Basics.GT#2
+                              Basics.False#1 ->
+                                let
+                                  $m3 =
+                                    prim i32_lt
+                                      access .w
+                                        $l0
+                                      access .w
+                                        $r0
+                                in
+                                  case
+                                    $m3
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.LT#0
+                                    Basics.False#1 ->
                                       let
-                                        $n7 =
-                                          access .w
-                                            $r0
+                                        $m2 =
+                                          prim i32_lt
+                                            access .w
+                                              $r0
+                                            access .w
+                                              $l0
                                       in
-                                        let
-                                          $m3 =
-                                            prim i32_lt
-                                              $n6
-                                              $n7
-                                        in
-                                          case
-                                            $m3
-                                          of
-                                            Basics.True#0 ->
-                                              Basics.LT#0
-                                            Basics.False#1 ->
-                                              let
-                                                $m2 =
-                                                  prim i32_lt
-                                                    $n7
-                                                    $n6
-                                              in
-                                                case
-                                                  $m2
-                                                of
-                                                  Basics.True#0 ->
-                                                    Basics.GT#2
-                                                  Basics.False#1 ->
-                                                    Basics.EQ#1
+                                        case
+                                          $m2
+                                        of
+                                          Basics.True#0 ->
+                                            Basics.GT#2
+                                          Basics.False#1 ->
+                                            Basics.EQ#1
 
 
 
@@ -829,14 +765,10 @@ asPattern =
                   w
                   100i32
             in
-              let
-                $n1 =
-                  access .h
-                    r
-              in
-                prim i32_add
-                  $n0
-                  $n1
+              prim i32_add
+                $n0
+                access .h
+                  r
 
       _ ->
         -1i32
@@ -1034,19 +966,15 @@ perimeter =
           (Case.Rect#1 r) ->
             let
               $n0 =
-                access .w
-                  r
-              $n1 =
-                access .h
-                  r
-              $n2 =
                 prim i32_add
-                  $n0
-                  $n1
+                  access .w
+                    r
+                  access .h
+                    r
             in
               prim i32_mul
                 2i32
-                $n2
+                $n0
 
       _ ->
         0i32
@@ -1066,21 +994,15 @@ scaler =
             \k ->
               let
                 $n0 =
-                  access .w
-                    r
-                $n1 =
                   prim i32_mul
-                    $n0
+                    access .w
+                      r
                     k
               in
-                let
-                  $n2 =
-                    access .h
-                      r
-                in
-                  prim i32_add
-                    $n1
-                    $n2
+                prim i32_add
+                  $n0
+                  access .h
+                    r
 
       _ ->
         \$0 ->
@@ -1216,7 +1138,7 @@ results =
             "bound whole"
           .value =
             let
-              $n22 =
+              $n20 =
                 case
                   rect
                 of
@@ -1236,14 +1158,12 @@ results =
 
             in
               let
-                $n23 =
-                  access .w
-                    $n22
-                $n25 =
+                $n22 =
                   let
                     $m0 =
                       prim i32_lt
-                        $n23
+                        access .w
+                          $n20
                         0i32
                   in
                     case
@@ -1251,30 +1171,30 @@ results =
                     of
                       Basics.True#0 ->
                         let
-                          $n24 =
+                          $n21 =
                             app
                               String.intDigits
-                              $n23
+                              access .w
+                                $n20
                         in
                           prim str_append
                             "-"
-                            $n24
+                            $n21
                       Basics.False#1 ->
                         app
                           String.intDigits
                           prim i32_neg
-                            $n23
+                            access .w
+                              $n20
 
               in
                 let
-                  $n26 =
-                    access .h
-                      $n22
-                  $n28 =
+                  $n24 =
                     let
                       $m1 =
                         prim i32_lt
-                          $n26
+                          access .h
+                            $n20
                           0i32
                     in
                       case
@@ -1282,34 +1202,36 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n27 =
+                            $n23 =
                               app
                                 String.intDigits
-                                $n26
+                                access .h
+                                  $n20
                           in
                             prim str_append
                               "-"
-                              $n27
+                              $n23
                         Basics.False#1 ->
                           app
                             String.intDigits
                             prim i32_neg
-                              $n26
+                              access .h
+                                $n20
 
-                  $n29 =
+                  $n25 =
                     prim str_append
                       ","
-                      $n28
+                      $n24
                 in
                   prim str_append
+                    $n22
                     $n25
-                    $n29
         record
           .name =
             "as"
           .value =
             let
-              $n34 =
+              $n29 =
                 case
                   rect
                 of
@@ -1317,21 +1239,17 @@ results =
                     case
                       rect
                     of
-                      (Case.Rect#1 ({ w = $n31 } as $n30)) ->
+                      (Case.Rect#1 ({ w = $n27 } as $n26)) ->
                         let
-                          $n32 =
+                          $n28 =
                             prim i32_mul
-                              $n31
+                              $n27
                               100i32
                         in
-                          let
-                            $n33 =
-                              access .h
-                                $n30
-                          in
-                            prim i32_add
-                              $n32
-                              $n33
+                          prim i32_add
+                            $n28
+                            access .h
+                              $n26
 
                   _ ->
                     -1i32
@@ -1340,7 +1258,7 @@ results =
               let
                 $m2 =
                   prim i32_lt
-                    $n34
+                    $n29
                     0i32
               in
                 case
@@ -1348,26 +1266,26 @@ results =
                 of
                   Basics.True#0 ->
                     let
-                      $n35 =
+                      $n30 =
                         app
                           String.intDigits
-                          $n34
+                          $n29
                     in
                       prim str_append
                         "-"
-                        $n35
+                        $n30
                   Basics.False#1 ->
                     app
                       String.intDigits
                       prim i32_neg
-                        $n34
+                        $n29
 
         record
           .name =
             "captured"
           .value =
             let
-              $n36 =
+              $n31 =
                 app
                   Case.scaler
                   rect
@@ -1376,7 +1294,7 @@ results =
               let
                 $m3 =
                   prim i32_lt
-                    $n36
+                    $n31
                     0i32
               in
                 case
@@ -1384,19 +1302,19 @@ results =
                 of
                   Basics.True#0 ->
                     let
-                      $n37 =
+                      $n32 =
                         app
                           String.intDigits
-                          $n36
+                          $n31
                     in
                       prim str_append
                         "-"
-                        $n37
+                        $n32
                   Basics.False#1 ->
                     app
                       String.intDigits
                       prim i32_neg
-                        $n36
+                        $n31
 
         record
           .name =
@@ -1411,26 +1329,22 @@ results =
                   case
                     rect
                   of
-                    (Case.Rect#1 $n38) ->
+                    (Case.Rect#1 $n33) ->
                       Case.Rect#1
                         update
-                          $n38
+                          $n33
                           .w =
-                            let
-                              $n39 =
-                                access .w
-                                  $n38
-                            in
-                              prim i32_add
-                                $n39
-                                10i32
+                            prim i32_add
+                              access .w
+                                $n33
+                              10i32
 
                 _ ->
                   case
                     rect
                   of
-                    $n40 ->
-                      $n40
+                    $n34 ->
+                      $n34
 
 
         record
@@ -1438,7 +1352,7 @@ results =
             "read by field"
           .value =
             let
-              $n45 =
+              $n37 =
                 case
                   rect
                 of
@@ -1446,22 +1360,18 @@ results =
                     case
                       rect
                     of
-                      (Case.Rect#1 $n41) ->
+                      (Case.Rect#1 $n35) ->
                         let
-                          $n42 =
-                            access .w
-                              $n41
-                          $n43 =
-                            access .h
-                              $n41
-                          $n44 =
+                          $n36 =
                             prim i32_add
-                              $n42
-                              $n43
+                              access .w
+                                $n35
+                              access .h
+                                $n35
                         in
                           prim i32_mul
                             2i32
-                            $n44
+                            $n36
 
                   _ ->
                     0i32
@@ -1470,7 +1380,7 @@ results =
               let
                 $m4 =
                   prim i32_lt
-                    $n45
+                    $n37
                     0i32
               in
                 case
@@ -1478,19 +1388,19 @@ results =
                 of
                   Basics.True#0 ->
                     let
-                      $n46 =
+                      $n38 =
                         app
                           String.intDigits
-                          $n45
+                          $n37
                     in
                       prim str_append
                         "-"
-                        $n46
+                        $n38
                   Basics.False#1 ->
                     app
                       String.intDigits
                       prim i32_neg
-                        $n45
+                        $n37
 
         record
           .name =
@@ -1502,7 +1412,7 @@ results =
                   Case.$i$Eq$Shape$eq
                   rect
                   let
-                    $n47 =
+                    $n39 =
                       record
                         .h =
                           4i32
@@ -1510,7 +1420,7 @@ results =
                           3i32
                   in
                     Case.Rect#1
-                      $n47
+                      $n39
             in
               case
                 $m5
@@ -1535,26 +1445,22 @@ results =
                       case
                         rect
                       of
-                        (Case.Rect#1 $n48) ->
+                        (Case.Rect#1 $n40) ->
                           Case.Rect#1
                             update
-                              $n48
+                              $n40
                               .w =
-                                let
-                                  $n49 =
-                                    access .w
-                                      $n48
-                                in
-                                  prim i32_add
-                                    $n49
-                                    10i32
+                                prim i32_add
+                                  access .w
+                                    $n40
+                                  10i32
 
                     _ ->
                       case
                         rect
                       of
-                        $n50 ->
-                          $n50
+                        $n41 ->
+                          $n41
 
 
                   rect
@@ -1572,12 +1478,12 @@ results =
             "Rect held in an array"
           .value =
             let
-              $n51 =
+              $n42 =
                 Case.makers
-              $n52 =
+              $n43 =
                 prim arr_length
-                  $n51
-              $n53 =
+                  $n42
+              $n44 =
                 app
                   Array.mapHelp$kPP
                   \make ->
@@ -1590,47 +1496,47 @@ results =
                             1i32
                           .w =
                             9i32
-                  $n51
+                  $n42
                   0i32
-                  $n52
+                  $n43
                   prim tr_new
-                    $n52
-              $n54 =
+                    $n43
+              $n45 =
                 prim tr_to_array
-                  $n53
+                  $n44
             in
               app
                 String.join
                 ", "
-                $n54
+                $n45
         record
           .name =
             "boxes of Float"
           .value =
             let
-              $n63 =
+              $n54 =
                 Case.boxes
-              $n64 =
+              $n55 =
                 prim arr_length
-                  $n63
-              $n65 =
+                  $n54
+              $n56 =
                 app
                   Array.mapHelp$kPP
                   \b ->
                     let
-                      $n57 =
+                      $n48 =
                         access .count
                           case
                             b
                           of
-                            (Case.Box#0 $n56) ->
-                              $n56
+                            (Case.Box#0 $n47) ->
+                              $n47
 
-                      $n61 =
+                      $n52 =
                         let
                           $m7 =
                             prim i32_lt
-                              $n57
+                              $n48
                               0i32
                         in
                           case
@@ -1638,59 +1544,59 @@ results =
                           of
                             Basics.True#0 ->
                               let
-                                $n58 =
+                                $n49 =
                                   app
                                     String.intDigits
-                                    $n57
+                                    $n48
                               in
                                 prim str_append
                                   "-"
-                                  $n58
+                                  $n49
                             Basics.False#1 ->
                               app
                                 String.intDigits
                                 prim i32_neg
-                                  $n57
+                                  $n48
 
                     in
                       let
-                        $n60 =
+                        $n51 =
                           app
                             String.fromFloat
                             access .item
                               case
                                 b
                               of
-                                (Case.Box#0 $n59) ->
-                                  $n59
+                                (Case.Box#0 $n50) ->
+                                  $n50
 
-                        $n62 =
+                        $n53 =
                           prim str_append
                             ":"
-                            $n60
+                            $n51
                       in
                         prim str_append
-                          $n61
-                          $n62
-                  $n63
+                          $n52
+                          $n53
+                  $n54
                   0i32
-                  $n64
+                  $n55
                   prim tr_new
-                    $n64
-              $n66 =
+                    $n55
+              $n57 =
                 prim tr_to_array
-                  $n65
+                  $n56
             in
               app
                 String.join
                 " "
-                $n66
+                $n57
         record
           .name =
             "boxes of String"
           .value =
             let
-              $n68 =
+              $n59 =
                 array
                   Case.Box#0
                     record
@@ -1698,10 +1604,10 @@ results =
                         1i32
                       .item =
                         "one"
-              $n69 =
+              $n60 =
                 prim arr_length
-                  $n68
-              $n70 =
+                  $n59
+              $n61 =
                 app
                   Array.mapHelp$kPP
                   \$0 ->
@@ -1711,19 +1617,19 @@ results =
                       (Case.Box#0 { item = item }) ->
                         item
 
-                  $n68
+                  $n59
                   0i32
-                  $n69
+                  $n60
                   prim tr_new
-                    $n69
-              $n71 =
+                    $n60
+              $n62 =
                 prim tr_to_array
-                  $n70
+                  $n61
             in
               app
                 String.join
                 ""
-                $n71
+                $n62
 
 unbox : (Case.Box a -> { count : Basics.Int, item : a })
 unbox =
@@ -1781,14 +1687,10 @@ widen =
               update
                 r
                 .w =
-                  let
-                    $n0 =
-                      access .w
-                        r
-                  in
-                    prim i32_add
-                      $n0
-                      10i32
+                  prim i32_add
+                    access .w
+                      r
+                    10i32
 
       _ ->
         case

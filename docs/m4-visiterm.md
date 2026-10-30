@@ -1760,3 +1760,45 @@ field, as it does in source, where binding a builder to a name is a take.
 So the ownership corpus cannot hold the case; `run.py` does, on every
 target. The register has the choice, the inliner's or the checker's.
 
+
+## VA53 · The inliner substitutes a field of a local (D1022) (2026-10-30)
+
+§VA52 left a choice: the inliner's `$n0 = access .cells s`, which the
+ownership checker counts as a take of the field and so refuses the program
+`accept/float-in-field` holds, is either not made, or the checker reads a
+binding of a field that only reads follow as a borrow. The first was
+measured.
+
+**D1022 · `bindAll` substitutes a field of a local, or a field of one of
+its fields, at each use, as it substitutes the local.** An argument such as
+`s.cells` or `s.a.cells` is no longer bound to a local of its own, so it
+makes no second name for what the field holds. `fieldOfLocal` in
+`Core/Pass/Inline.hs`. D1021 stays: a local bound to a call on a local, and
+a pattern's binder, still alias.
+
+**What it moved.** No Core before the passes. After them, the case's own
+module in 66 cases, and `Harness.Runner`, which every case links: 172 of
+`core-golden`'s 212 items, re-pinned. The change in each is the one in
+`accessor-through-shape-copy`: `let $n0 = access .name f in prim str_eq
+$n0 "b"` is `prim str_eq (access .name f) "b"`; where the argument was read
+more than once, the access is now at each read. `wire`'s census has 1,332
+fewer `var` and 1,326 fewer `let` nodes after the passes, 1,732 more
+`access`. `beam`'s link differs from the compiler's in five pins
+(`derive-implicit`, `derive-parameterized`, `eq-at-a-record`,
+`evaluation-order-as-written`, `record-witness-per-copy`), re-pinned with
+the rest.
+
+**What it cost, natively.** The 55 changed cases that build natively
+(eleven more are node's or FFI's, and do not), instructions by `perf stat`:
+53 within ±0.25%; `gc-leftover-words` −2.2% and
+`remembered-pinned-copies` +3.2%, each within the collector's run-to-run
+spread, three runs under each compiler overlapping. 52 of the 55 binaries
+are smaller, by up to 0.33%; `record-witness-deep` is 0.53% larger.
+visiterm's core, its thirteen bench inputs: 0.0 to −0.7% instructions
+(`vte-scrolling` 1,400 M to 1,390 M), the binary 240 bytes smaller, the
+125 replay cases passing.
+
+**What the oracle says now.** `own.py` accepts the shape, so the ownership
+corpus holds it: `corpus/own/passes-field`, `readThenWrite` from
+`accept/float-in-field` checked over the passes' Core, its builder proved
+`moved` and the write in place. All sixteen gates pass.

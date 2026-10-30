@@ -16,47 +16,39 @@ parts : ({ directory : Array.Array String.String, extension : String.String, fil
 parts =
   \path ->
     let
-      $n7 =
-        access .root
-          path
-    in
-      let
-        $n4 =
-          app
-            String.join
-            ","
-            access .directory
-              path
-        $n1 =
-          access .filename
+      $n2 =
+        app
+          String.join
+          ","
+          access .directory
             path
-        $n0 =
+      $n0 =
+        prim str_append
+          "|"
           access .extension
             path
-        $n2 =
-          prim str_append
-            "|"
-            $n0
-        $n3 =
-          prim str_append
-            $n1
-            $n2
-        $n5 =
-          prim str_append
-            "|"
-            $n3
-        $n6 =
-          prim str_append
-            $n4
-            $n5
-        $n8 =
-          prim str_append
-            "|"
-            $n6
-      in
+      $n1 =
         prim str_append
-          $n7
-          $n8
+          access .filename
+            path
+          $n0
+      $n3 =
+        prim str_append
+          "|"
+          $n1
+      $n4 =
+        prim str_append
+          $n2
+          $n3
+      $n5 =
+        prim str_append
+          "|"
+          $n4
+    in
+      prim str_append
+        access .root
+          path
+        $n5
 
 results : Array.Array { name : String.String, value : String.String }
 results =

@@ -434,7 +434,7 @@ results =
         "records holding equal bytes"
       .value =
         let
-          $n16 =
+          $n14 =
             record
               .name =
                 "a"
@@ -442,7 +442,7 @@ results =
                 Case.first
         in
           let
-            $n17 =
+            $n15 =
               record
                 .name =
                   "a"
@@ -459,9 +459,9 @@ results =
                 app
                   Bytes.$i$Eq$Bytes$eq
                   access .payload
-                    $n16
+                    $n14
                   access .payload
-                    $n17
+                    $n15
             in
               case
                 $m10
@@ -476,13 +476,13 @@ results =
         "arrays of bytes"
       .value =
         let
-          $n21 =
+          $n17 =
             array
               Case.first
               Bytes.empty
         in
           let
-            $n22 =
+            $n18 =
               array
                 Case.second
                 app
@@ -490,22 +490,22 @@ results =
                   array
           in
             let
-              $n23 =
+              $n19 =
                 prim arr_length
-                  $n21
+                  $n17
             in
               let
-                $n24 =
+                $n20 =
                   prim arr_length
-                    $n22
+                    $n18
               in
                 let
                   $m12 =
                     let
                       $m11 =
                         prim i32_eq
-                          $n23
-                          $n24
+                          $n19
+                          $n20
                     in
                       case
                         $m11
@@ -514,8 +514,8 @@ results =
                           app
                             Array.eqFrom$s950d172c
                             0i32
-                            $n21
-                            $n22
+                            $n17
+                            $n18
                         Basics.False#1 ->
                           Basics.False#1
 
@@ -533,7 +533,7 @@ results =
         "inspect a slice"
       .value =
         let
-          $n26 =
+          $n22 =
             Case.second
         in
           app
@@ -544,13 +544,13 @@ results =
                 Inspect.$i$Inspect$Array$inspect$s481937b7
                 app
                   Bytes.toArray
-                  $n26
+                  $n22
     record
       .name =
         "inspect empty"
       .value =
         let
-          $n27 =
+          $n23 =
             Bytes.empty
         in
           app
@@ -561,7 +561,7 @@ results =
                 Inspect.$i$Inspect$Array$inspect$s481937b7
                 app
                   Bytes.toArray
-                  $n27
+                  $n23
     record
       .name =
         "inspect Just"
@@ -575,7 +575,7 @@ results =
         "inspect a record"
       .value =
         let
-          $n29 =
+          $n24 =
             Case.holder
         in
           app
@@ -588,23 +588,19 @@ results =
                   app
                     Inspect.$i$Inspect$String$inspect
                     access .name
-                      $n29
+                      $n24
               record
                 .name =
                   "payload"
                 .value =
-                  let
-                    $n30 =
-                      access .payload
-                        $n29
-                  in
-                    app
-                      Inspect.ctor
-                      "Bytes"
-                      array
+                  app
+                    Inspect.ctor
+                    "Bytes"
+                    array
+                      app
+                        Inspect.$i$Inspect$Array$inspect$s481937b7
                         app
-                          Inspect.$i$Inspect$Array$inspect$s481937b7
-                          app
-                            Bytes.toArray
-                            $n30
+                          Bytes.toArray
+                          access .payload
+                            $n24
 

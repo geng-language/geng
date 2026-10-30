@@ -329,40 +329,24 @@ $i$Eq$Many$eq =
                 of
                   (Case.C19#19 $r0) ->
                     let
-                      $n0 =
-                        access .n
-                          $l0
-                    in
-                      let
-                        $n1 =
+                      $m0 =
+                        prim i32_eq
+                          access .n
+                            $l0
                           access .n
                             $r0
-                      in
-                        let
-                          $m0 =
-                            prim i32_eq
-                              $n0
-                              $n1
-                        in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              let
-                                $n2 =
-                                  access .s
-                                    $l0
-                              in
-                                let
-                                  $n3 =
-                                    access .s
-                                      $r0
-                                in
-                                  prim str_eq
-                                    $n2
-                                    $n3
-                            Basics.False#1 ->
-                              Basics.False#1
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          prim str_eq
+                            access .s
+                              $l0
+                            access .s
+                              $r0
+                        Basics.False#1 ->
+                          Basics.False#1
 
 
               _ ->
@@ -638,7 +622,7 @@ $i$Inspect$Many$inspect =
               "C19"
               array
                 let
-                  $n5 =
+                  $n4 =
                     app
                       Inspect.record
                       array
@@ -647,34 +631,32 @@ $i$Inspect$Many$inspect =
                             "n"
                           .value =
                             let
-                              $n3 =
-                                access .n
-                                  $c0
+                              $m2 =
+                                prim i32_lt
+                                  access .n
+                                    $c0
+                                  0i32
                             in
-                              let
-                                $m2 =
-                                  prim i32_lt
-                                    $n3
-                                    0i32
-                              in
-                                case
-                                  $m2
-                                of
-                                  Basics.True#0 ->
-                                    let
-                                      $n4 =
-                                        app
-                                          String.intDigits
-                                          $n3
-                                    in
-                                      prim str_append
-                                        "-"
-                                        $n4
-                                  Basics.False#1 ->
-                                    app
-                                      String.intDigits
-                                      prim i32_neg
-                                        $n3
+                              case
+                                $m2
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n3 =
+                                      app
+                                        String.intDigits
+                                        access .n
+                                          $c0
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n3
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      access .n
+                                        $c0
 
                         record
                           .name =
@@ -691,23 +673,23 @@ $i$Inspect$Many$inspect =
                         Inspect.hasTopLevelSpace
                         0i32
                         Maybe.Nothing#1
-                        $n5
+                        $n4
                   in
                     case
                       $m3
                     of
                       Basics.True#0 ->
                         let
-                          $n6 =
+                          $n5 =
                             prim str_append
-                              $n5
+                              $n4
                               ")"
                         in
                           prim str_append
                             "("
-                            $n6
+                            $n5
                       Basics.False#1 ->
-                        $n5
+                        $n4
 
 
 
@@ -1803,93 +1785,79 @@ $i$Ord$Many$compare =
                   of
                     (Case.C19#19 $r0) ->
                       let
-                        $n38 =
-                          access .n
-                            $l0
-                      in
-                        let
-                          $n39 =
+                        $m44 =
+                          prim i32_lt
+                            access .n
+                              $l0
                             access .n
                               $r0
-                        in
-                          let
-                            $m44 =
-                              prim i32_lt
-                                $n38
-                                $n39
-                          in
-                            case
-                              $m44
-                            of
-                              Basics.True#0 ->
-                                Basics.LT#0
-                              Basics.False#1 ->
-                                let
-                                  $m43 =
-                                    prim i32_lt
-                                      $n39
-                                      $n38
-                                in
-                                  case
-                                    $m43
-                                  of
-                                    Basics.True#0 ->
-                                      Basics.GT#2
-                                    Basics.False#1 ->
-                                      let
-                                        $n43 =
-                                          access .s
-                                            $l0
-                                      in
-                                        let
-                                          $n44 =
-                                            access .s
-                                              $r0
-                                        in
+                      in
+                        case
+                          $m44
+                        of
+                          Basics.True#0 ->
+                            Basics.LT#0
+                          Basics.False#1 ->
+                            let
+                              $m43 =
+                                prim i32_lt
+                                  access .n
+                                    $r0
+                                  access .n
+                                    $l0
+                            in
+                              case
+                                $m43
+                              of
+                                Basics.True#0 ->
+                                  Basics.GT#2
+                                Basics.False#1 ->
+                                  let
+                                    $n39 =
+                                      prim str_cmp
+                                        access .s
+                                          $l0
+                                        access .s
+                                          $r0
+                                  in
+                                    let
+                                      $m42 =
+                                        prim i32_lt
+                                          $n39
+                                          0i32
+                                    in
+                                      case
+                                        $m42
+                                      of
+                                        Basics.True#0 ->
+                                          Basics.LT#0
+                                        Basics.False#1 ->
                                           let
-                                            $n45 =
-                                              prim str_cmp
-                                                $n43
-                                                $n44
-                                          in
-                                            let
-                                              $m42 =
-                                                prim i32_lt
-                                                  $n45
-                                                  0i32
-                                            in
-                                              case
-                                                $m42
-                                              of
-                                                Basics.True#0 ->
-                                                  Basics.LT#0
-                                                Basics.False#1 ->
-                                                  let
-                                                    $m41 =
-                                                      let
-                                                        $m40 =
-                                                          prim i32_lt
-                                                            $n45
-                                                            0i32
-                                                      in
-                                                        case
-                                                          $m40
-                                                        of
-                                                          Basics.True#0 ->
-                                                            Basics.False#1
-                                                          Basics.False#1 ->
-                                                            prim i32_lt
-                                                              0i32
-                                                              $n45
+                                            $m41 =
+                                              let
+                                                $m40 =
+                                                  prim i32_lt
+                                                    $n39
+                                                    0i32
+                                              in
+                                                case
+                                                  $m40
+                                                of
+                                                  Basics.True#0 ->
+                                                    Basics.False#1
+                                                  Basics.False#1 ->
+                                                    prim i32_lt
+                                                      0i32
+                                                      $n39
 
-                                                  in
-                                                    case
-                                                      $m41
-                                                    of
-                                                      Basics.True#0 ->
-                                                        Basics.GT#2
-                                                      Basics.False#1 ->
-                                                        Basics.EQ#1
+                                          in
+                                            case
+                                              $m41
+                                            of
+                                              Basics.True#0 ->
+                                                Basics.GT#2
+                                              Basics.False#1 ->
+                                                Basics.EQ#1
 
 
 
@@ -1897,13 +1865,13 @@ $i$Ord$Many$compare =
 
                 _ ->
                   let
-                    $n46 =
+                    $n40 =
                       app
                         $index
                         $0
                   in
                     let
-                      $n47 =
+                      $n41 =
                         app
                           $index
                           $1
@@ -1911,8 +1879,8 @@ $i$Ord$Many$compare =
                       let
                         $m46 =
                           prim i32_lt
-                            $n46
-                            $n47
+                            $n40
+                            $n41
                       in
                         case
                           $m46
@@ -1923,8 +1891,8 @@ $i$Ord$Many$compare =
                             let
                               $m45 =
                                 prim i32_lt
-                                  $n47
-                                  $n46
+                                  $n41
+                                  $n40
                             in
                               case
                                 $m45
@@ -2051,17 +2019,12 @@ name =
         of
           (Case.C19#19 r) ->
             let
-              $n4 =
-                access .s
-                  r
-              $n2 =
-                access .n
-                  r
-              $n5 =
+              $n3 =
                 let
                   $m1 =
                     prim i32_lt
-                      $n2
+                      access .n
+                        r
                       0i32
                 in
                   case
@@ -2069,28 +2032,31 @@ name =
                   of
                     Basics.True#0 ->
                       let
-                        $n3 =
+                        $n2 =
                           app
                             String.intDigits
-                            $n2
+                            access .n
+                              r
                       in
                         prim str_append
                           "-"
-                          $n3
+                          $n2
                     Basics.False#1 ->
                       app
                         String.intDigits
                         prim i32_neg
-                          $n2
+                          access .n
+                            r
 
-              $n6 =
+              $n4 =
                 prim str_append
-                  $n4
-                  $n5
+                  access .s
+                    r
+                  $n3
             in
               prim str_append
                 "C19:"
-                $n6
+                $n4
 
       _ ->
         "?"

@@ -71,32 +71,24 @@ $i$Eq$Chain$eq =
                       of
                         (Case.Link#1 $r0) ->
                           let
-                            $n0 =
-                              access .key
-                                $l0
-                          in
-                            let
-                              $n1 =
+                            $m0 =
+                              prim i32_eq
+                                access .key
+                                  $l0
                                 access .key
                                   $r0
-                            in
-                              let
-                                $m0 =
-                                  prim i32_eq
-                                    $n0
-                                    $n1
-                              in
-                                case
-                                  $m0
-                                of
-                                  Basics.True#0 ->
-                                    jump $t0
-                                      access .rest
-                                        $l0
-                                      access .rest
-                                        $r0
-                                  Basics.False#1 ->
-                                    Basics.False#1
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                jump $t0
+                                  access .rest
+                                    $l0
+                                  access .rest
+                                    $r0
+                              Basics.False#1 ->
+                                Basics.False#1
 
 
                     _ ->
@@ -136,7 +128,7 @@ $i$Inspect$Chain$inspect =
               "Link"
               array
                 let
-                  $n2 =
+                  $n1 =
                     app
                       Inspect.record
                       array
@@ -145,34 +137,32 @@ $i$Inspect$Chain$inspect =
                             "key"
                           .value =
                             let
-                              $n0 =
-                                access .key
-                                  $c0
+                              $m0 =
+                                prim i32_lt
+                                  access .key
+                                    $c0
+                                  0i32
                             in
-                              let
-                                $m0 =
-                                  prim i32_lt
-                                    $n0
-                                    0i32
-                              in
-                                case
-                                  $m0
-                                of
-                                  Basics.True#0 ->
-                                    let
-                                      $n1 =
-                                        app
-                                          String.intDigits
-                                          $n0
-                                    in
-                                      prim str_append
-                                        "-"
-                                        $n1
-                                  Basics.False#1 ->
-                                    app
-                                      String.intDigits
-                                      prim i32_neg
-                                        $n0
+                              case
+                                $m0
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n0 =
+                                      app
+                                        String.intDigits
+                                        access .key
+                                          $c0
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n0
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      access .key
+                                        $c0
 
                         record
                           .name =
@@ -189,23 +179,23 @@ $i$Inspect$Chain$inspect =
                         Inspect.hasTopLevelSpace
                         0i32
                         Maybe.Nothing#1
-                        $n2
+                        $n1
                   in
                     case
                       $m1
                     of
                       Basics.True#0 ->
                         let
-                          $n3 =
+                          $n2 =
                             prim str_append
-                              $n2
+                              $n1
                               ")"
                         in
                           prim str_append
                             "("
-                            $n3
+                            $n2
                       Basics.False#1 ->
-                        $n2
+                        $n1
 
 
 
@@ -255,44 +245,38 @@ $i$Ord$Chain$compare =
                       of
                         (Case.Link#1 $r0) ->
                           let
-                            $n0 =
-                              access .key
-                                $l0
-                          in
-                            let
-                              $n1 =
+                            $m1 =
+                              prim i32_lt
+                                access .key
+                                  $l0
                                 access .key
                                   $r0
-                            in
-                              let
-                                $m1 =
-                                  prim i32_lt
-                                    $n0
-                                    $n1
-                              in
-                                case
-                                  $m1
-                                of
-                                  Basics.True#0 ->
-                                    Basics.LT#0
-                                  Basics.False#1 ->
-                                    let
-                                      $m0 =
-                                        prim i32_lt
-                                          $n1
-                                          $n0
-                                    in
-                                      case
-                                        $m0
-                                      of
-                                        Basics.True#0 ->
-                                          Basics.GT#2
-                                        Basics.False#1 ->
-                                          jump $t0
-                                            access .rest
-                                              $l0
-                                            access .rest
-                                              $r0
+                          in
+                            case
+                              $m1
+                            of
+                              Basics.True#0 ->
+                                Basics.LT#0
+                              Basics.False#1 ->
+                                let
+                                  $m0 =
+                                    prim i32_lt
+                                      access .key
+                                        $r0
+                                      access .key
+                                        $l0
+                                in
+                                  case
+                                    $m0
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.GT#2
+                                    Basics.False#1 ->
+                                      jump $t0
+                                        access .rest
+                                          $l0
+                                        access .rest
+                                          $r0
 
 
 

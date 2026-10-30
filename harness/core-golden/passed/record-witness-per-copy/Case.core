@@ -56,25 +56,25 @@ results =
                 "v"
               .value =
                 let
-                  $n3 =
+                  $n1 =
                     app
                       Inspect.escape
                       char#39
                       char#99
-                  $n4 =
+                  $n2 =
                     prim str_append
-                      $n3
+                      $n1
                       "'"
                 in
                   prim str_append
                     "'"
-                    $n4
+                    $n2
     record
       .name =
         "Pair"
       .value =
         let
-          $n5 =
+          $n3 =
             Helper.Pair#0
               record
                 .x =
@@ -91,7 +91,7 @@ results =
                 .value =
                   app
                     Helper.$i$Inspect$Pair$inspect
-                    $n5
+                    $n3
     record
       .name =
         "nested, Int"
@@ -121,7 +121,7 @@ results =
         "Eq, Pair"
       .value =
         let
-          $n10 =
+          $n4 =
             Helper.Pair#0
               record
                 .x =
@@ -130,32 +130,54 @@ results =
                   2i32
         in
           let
-            $n11 =
-              Helper.Pair#0
-                record
-                  .x =
-                    1i32
-                  .y =
-                    2i32
-          in
-            let
-              $m0 =
-                app
-                  Helper.same$s863160fa
-                  record
-                    .v =
-                      $n10
-                  record
-                    .v =
-                      $n11
-            in
+            $m1 =
               case
-                $m0
+                $n4
               of
-                Basics.True#0 ->
-                  "True"
-                Basics.False#1 ->
-                  "False"
+                (Helper.Pair#0 $n6) ->
+                  let
+                    $n5 =
+                      Helper.Pair#0
+                        record
+                          .x =
+                            1i32
+                          .y =
+                            2i32
+                  in
+                    case
+                      $n5
+                    of
+                      (Helper.Pair#0 $n7) ->
+                        let
+                          $m0 =
+                            prim i32_eq
+                              access .x
+                                $n6
+                              access .x
+                                $n7
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              prim i32_eq
+                                access .y
+                                  $n6
+                                access .y
+                                  $n7
+                            Basics.False#1 ->
+                              Basics.False#1
+
+
+
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                "True"
+              Basics.False#1 ->
+                "False"
 
 
 show : (Basics.Bool -> String.String)

@@ -74,21 +74,15 @@ digits =
   \r ->
     let
       $n0 =
-        access .zebra
-          r
-      $n1 =
         prim i32_mul
-          $n0
+          access .zebra
+            r
           10i32
     in
-      let
-        $n2 =
-          access .apple
-            r
-      in
-        prim i32_add
-          $n1
-          $n2
+      prim i32_add
+        $n0
+        access .apple
+          r
 
 inField : ({  } -> { apple : Basics.Int, zebra : { bee : Basics.Int, yak : Basics.Int } })
 inField =
@@ -194,34 +188,26 @@ nestedDigits =
   \r ->
     let
       $n0 =
-        access .yak
-          access .zebra
-            r
-      $n2 =
         prim i32_mul
-          $n0
+          access .yak
+            access .zebra
+              r
           100i32
       $n1 =
-        access .bee
-          access .zebra
-            r
-      $n3 =
         prim i32_mul
-          $n1
+          access .bee
+            access .zebra
+              r
           10i32
-      $n4 =
+      $n2 =
         prim i32_add
-          $n2
-          $n3
+          $n0
+          $n1
     in
-      let
-        $n5 =
-          access .apple
-            r
-      in
-        prim i32_add
-          $n4
-          $n5
+      prim i32_add
+        $n2
+        access .apple
+          r
 
 updated : ({  } -> { apple : Basics.Int, zebra : Basics.Int })
 updated =
@@ -481,24 +467,20 @@ results =
               .zebra =
                 $n21
           $n24 =
-            access .zebra
-              $n23
-          $n25 =
             prim i32_mul
-              $n24
+              access .zebra
+                $n23
               10i32
-          $n26 =
-            access .apple
-              $n23
-          $n27 =
+          $n25 =
             prim i32_add
-              $n25
-              $n26
+              $n24
+              access .apple
+                $n23
         in
           let
             $m5 =
               prim i32_lt
-                $n27
+                $n25
                 0i32
           in
             case
@@ -506,48 +488,44 @@ results =
             of
               Basics.True#0 ->
                 let
-                  $n28 =
+                  $n26 =
                     app
                       String.intDigits
-                      $n27
+                      $n25
                 in
                   prim str_append
                     "-"
-                    $n28
+                    $n26
               Basics.False#1 ->
                 app
                   String.intDigits
                   prim i32_neg
-                    $n27
+                    $n25
 
     record
       .name =
         "update"
       .value =
         let
-          $n29 =
+          $n27 =
             app
               Case.updated
               record
-          $n30 =
-            access .zebra
-              $n29
-          $n31 =
+          $n28 =
             prim i32_mul
-              $n30
+              access .zebra
+                $n27
               10i32
-          $n32 =
-            access .apple
-              $n29
-          $n33 =
+          $n29 =
             prim i32_add
-              $n31
-              $n32
+              $n28
+              access .apple
+                $n27
         in
           let
             $m6 =
               prim i32_lt
-                $n33
+                $n29
                 0i32
           in
             case
@@ -555,58 +533,73 @@ results =
             of
               Basics.True#0 ->
                 let
-                  $n34 =
+                  $n30 =
                     app
                       String.intDigits
-                      $n33
+                      $n29
                 in
                   prim str_append
                     "-"
-                    $n34
+                    $n30
               Basics.False#1 ->
                 app
                   String.intDigits
                   prim i32_neg
-                    $n33
+                    $n29
 
     record
       .name =
         "in a field"
       .value =
         let
-          $n40 =
+          $n32 =
             app
-              Case.nestedDigits
-              let
-                $n36 =
-                  app
-                    Debug.log$sdc244bc4
-                    "in a field: yak, written first"
-                    5i32
-                $n37 =
-                  app
-                    Debug.log$sdc244bc4
-                    "in a field: bee, written second"
-                    6i32
-                $n38 =
-                  record
-                    .bee =
-                      $n37
-                    .yak =
-                      $n36
-              in
-                let
-                  $n39 =
-                    app
-                      Debug.log$sdc244bc4
-                      "in a field: apple, written last"
-                      7i32
-                in
-                  record
-                    .apple =
-                      $n39
-                    .zebra =
-                      $n38
+              Debug.log$sdc244bc4
+              "in a field: yak, written first"
+              5i32
+          $n33 =
+            app
+              Debug.log$sdc244bc4
+              "in a field: bee, written second"
+              6i32
+          $n34 =
+            record
+              .bee =
+                $n33
+              .yak =
+                $n32
+          $n35 =
+            app
+              Debug.log$sdc244bc4
+              "in a field: apple, written last"
+              7i32
+          $n36 =
+            record
+              .apple =
+                $n35
+              .zebra =
+                $n34
+          $n37 =
+            prim i32_mul
+              access .yak
+                access .zebra
+                  $n36
+              100i32
+          $n38 =
+            prim i32_mul
+              access .bee
+                access .zebra
+                  $n36
+              10i32
+          $n39 =
+            prim i32_add
+              $n37
+              $n38
+          $n40 =
+            prim i32_add
+              $n39
+              access .apple
+                $n36
         in
           let
             $m7 =

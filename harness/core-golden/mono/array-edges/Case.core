@@ -4819,14 +4819,12 @@ results =
                 of
                   (Maybe.Just#0 found) ->
                     let
-                      $n177 =
-                        access .index
-                          found
-                      $n182 =
+                      $n180 =
                         let
                           $m32 =
                             prim i32_lt
-                              $n177
+                              access .index
+                                found
                               0i32
                         in
                           case
@@ -4834,30 +4832,30 @@ results =
                           of
                             Basics.True#0 ->
                               let
-                                $n178 =
+                                $n177 =
                                   app
                                     String.intDigits
-                                    $n177
+                                    access .index
+                                      found
                               in
                                 prim str_append
                                   "-"
-                                  $n178
+                                  $n177
                             Basics.False#1 ->
                               app
                                 String.intDigits
                                 prim i32_neg
-                                  $n177
+                                  access .index
+                                    found
 
                     in
                       let
                         $n179 =
-                          access .value
-                            found
-                        $n181 =
                           let
                             $m33 =
                               prim i32_lt
-                                $n179
+                                access .value
+                                  found
                                 0i32
                           in
                             case
@@ -4865,28 +4863,30 @@ results =
                             of
                               Basics.True#0 ->
                                 let
-                                  $n180 =
+                                  $n178 =
                                     app
                                       String.intDigits
-                                      $n179
+                                      access .value
+                                        found
                                 in
                                   prim str_append
                                     "-"
-                                    $n180
+                                    $n178
                               Basics.False#1 ->
                                 app
                                   String.intDigits
                                   prim i32_neg
-                                    $n179
+                                    access .value
+                                      found
 
-                        $n183 =
+                        $n181 =
                           prim str_append
                             ":"
-                            $n181
+                            $n179
                       in
                         prim str_append
-                          $n182
-                          $n183
+                          $n180
+                          $n181
 
               Maybe.Nothing#1 ->
                 "-"
@@ -4898,7 +4898,7 @@ results =
         app
           Case.show
           let
-            $n184 =
+            $n182 =
               array
                 array
                 array
@@ -4907,18 +4907,18 @@ results =
                 array
           in
             let
-              $n185 =
+              $n183 =
                 app
                   Array.flattenHelp$kI4
-                  $n184
+                  $n182
                   0i32
                   prim arr_length
-                    $n184
+                    $n182
                   prim tr_new
                     0i32
             in
               prim tr_to_array
-                $n185
+                $n183
     record
       .name =
         "intersperse of one"
@@ -4966,13 +4966,13 @@ results =
             Array.map3$kI4I4I4I4
             \a, b, c ->
               let
-                $n186 =
+                $n184 =
                   prim i32_add
                     a
                     b
               in
                 prim i32_add
-                  $n186
+                  $n184
                   c
             array
               1i32
@@ -4993,6 +4993,25 @@ results =
         app
           Case.show
           let
+            $n185 =
+              array
+                1i32
+          in
+            let
+              $n186 =
+                array
+                  2i32
+            in
+              prim arr_append
+                $n185
+                $n186
+    record
+      .name =
+        "append"
+      .value =
+        app
+          Case.show
+          let
             $n187 =
               array
                 1i32
@@ -5003,27 +5022,8 @@ results =
                   2i32
             in
               prim arr_append
-                $n187
                 $n188
-    record
-      .name =
-        "append"
-      .value =
-        app
-          Case.show
-          let
-            $n189 =
-              array
-                1i32
-          in
-            let
-              $n190 =
-                array
-                  2i32
-            in
-              prim arr_append
-                $n190
-                $n189
+                $n187
     record
       .name =
         "range 3 6"
@@ -5061,22 +5061,22 @@ results =
         app
           Case.show
           let
-            $n191 =
+            $n189 =
               Basics.identity$kI4
           in
             let
-              $n194 =
+              $n192 =
                 prim tr_new
                   3i32
-              $n195 =
+              $n193 =
                 prim tr_generate
-                  $n194
+                  $n192
                   5i32
                   3i32
-                  $n191
+                  $n189
             in
               prim tr_to_array
-                $n195
+                $n193
     record
       .name =
         "repeat 3"
@@ -5084,18 +5084,18 @@ results =
         app
           Case.show
           let
-            $n198 =
+            $n196 =
               prim tr_new
                 3i32
-            $n199 =
+            $n197 =
               prim tr_fill
-                $n198
+                $n196
                 0i32
                 3i32
                 7i32
           in
             prim tr_to_array
-              $n199
+              $n197
     record
       .name =
         "sortWith keeps the order of equal keys"
@@ -5103,49 +5103,43 @@ results =
         app
           Case.show
           let
-            $n205 =
+            $n201 =
               app
                 Array.sortWith$kP
                 \a, b ->
                   let
-                    $n200 =
-                      access .key
-                        a
-                  in
-                    let
-                      $n201 =
+                    $m36 =
+                      prim i32_lt
+                        access .key
+                          a
                         access .key
                           b
-                    in
-                      let
-                        $m36 =
-                          prim i32_lt
-                            $n200
-                            $n201
-                      in
-                        case
-                          $m36
-                        of
-                          Basics.True#0 ->
-                            Basics.LT#0
-                          Basics.False#1 ->
-                            let
-                              $m35 =
-                                prim i32_lt
-                                  $n201
-                                  $n200
-                            in
-                              case
-                                $m35
-                              of
-                                Basics.True#0 ->
-                                  Basics.GT#2
-                                Basics.False#1 ->
-                                  Basics.EQ#1
+                  in
+                    case
+                      $m36
+                    of
+                      Basics.True#0 ->
+                        Basics.LT#0
+                      Basics.False#1 ->
+                        let
+                          $m35 =
+                            prim i32_lt
+                              access .key
+                                b
+                              access .key
+                                a
+                        in
+                          case
+                            $m35
+                          of
+                            Basics.True#0 ->
+                              Basics.GT#2
+                            Basics.False#1 ->
+                              Basics.EQ#1
 
 
                 let
-                  $n202 =
+                  $n198 =
                     array
                       5i32
                       4i32
@@ -5158,12 +5152,12 @@ results =
                       6i32
                 in
                   let
-                    $n203 =
+                    $n199 =
                       prim arr_length
-                        $n202
+                        $n198
                   in
                     let
-                      $n204 =
+                      $n200 =
                         app
                           Array.indexedMapHelp$kI4P
                           \i, x ->
@@ -5174,35 +5168,35 @@ results =
                                   3i32
                               .tag =
                                 i
-                          $n202
+                          $n198
                           0i32
-                          $n203
+                          $n199
                           prim tr_new
-                            $n203
+                            $n199
                     in
                       prim tr_to_array
-                        $n204
+                        $n200
           in
             let
-              $n206 =
+              $n202 =
                 prim arr_length
-                  $n205
+                  $n201
             in
               let
-                $n207 =
+                $n203 =
                   app
                     Array.mapHelp$kPI4
                     \r ->
                       access .tag
                         r
-                    $n205
+                    $n201
                     0i32
-                    $n206
+                    $n202
                     prim tr_new
-                      $n206
+                      $n202
               in
                 prim tr_to_array
-                  $n207
+                  $n203
     record
       .name =
         "sort of duplicates"
@@ -5210,7 +5204,7 @@ results =
         app
           Case.show
           let
-            $n208 =
+            $n204 =
               array
                 3i32
                 1i32
@@ -5221,7 +5215,7 @@ results =
             app
               Array.sortWith$kI4
               Basics.$i$Ord$Int$compare
-              $n208
+              $n204
     record
       .name =
         "sortBy a key with ties"
@@ -5248,7 +5242,7 @@ results =
         app
           Case.show
           let
-            $n209 =
+            $n205 =
               array
                 1i32
                 2i32
@@ -5260,7 +5254,7 @@ results =
             app
               Array.sortWith$kI4
               Basics.$i$Ord$Int$compare
-              $n209
+              $n205
     record
       .name =
         "sort of an ordered array but its last"
@@ -5268,7 +5262,7 @@ results =
         app
           Case.show
           let
-            $n210 =
+            $n206 =
               array
                 1i32
                 2i32
@@ -5279,7 +5273,7 @@ results =
             app
               Array.sortWith$kI4
               Basics.$i$Ord$Int$compare
-              $n210
+              $n206
     record
       .name =
         "sortBy on input already ordered by the key"

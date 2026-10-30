@@ -37,8 +37,8 @@ results =
                   {Basics.Int} case
                     {Maybe.Maybe Basics.Int} $m0
                   of
-                    (Maybe.Just#0 $n1 : Basics.Int) ->
-                      {Basics.Int} $n1
+                    (Maybe.Just#0 $n0 : Basics.Int) ->
+                      {Basics.Int} $n0
 
                 Maybe.Nothing#1 ->
                   {Basics.Int} 7i32
@@ -56,8 +56,8 @@ results =
                   {String.String} case
                     {Maybe.Maybe String.String} $m1
                   of
-                    (Maybe.Just#0 $n3 : String.String) ->
-                      {String.String} $n3
+                    (Maybe.Just#0 $n1 : String.String) ->
+                      {String.String} $n1
 
                 Maybe.Nothing#1 ->
                   {String.String} "none"
@@ -69,34 +69,32 @@ results =
             {String.String} "first"
           .value =
             {String.String} let
-              $n4 : Basics.Int =
-                {Basics.Int} access .first
-                  {{ first : Basics.Int, second : String.String }} filled
+              $m2 : Basics.Bool =
+                {Basics.Bool} prim i32_lt
+                  {Basics.Int} access .first
+                    {{ first : Basics.Int, second : String.String }} filled
+                  {Basics.Int} 0i32
             in
-              {String.String} let
-                $m2 : Basics.Bool =
-                  {Basics.Bool} prim i32_lt
-                    {Basics.Int} $n4
-                    {Basics.Int} 0i32
-              in
-                {String.String} case
-                  {Basics.Bool} $m2
-                of
-                  Basics.True#0 ->
-                    {String.String} let
-                      $n5 : String.String =
-                        {String.String} app
-                          {(Basics.Int -> String.String)} String.intDigits
-                          {Basics.Int} $n4
-                    in
-                      {String.String} prim str_append
-                        {String.String} "-"
-                        {String.String} $n5
-                  Basics.False#1 ->
-                    {String.String} app
-                      {(Basics.Int -> String.String)} String.intDigits
-                      {Basics.Int} prim i32_neg
-                        {Basics.Int} $n4
+              {String.String} case
+                {Basics.Bool} $m2
+              of
+                Basics.True#0 ->
+                  {String.String} let
+                    $n2 : String.String =
+                      {String.String} app
+                        {(Basics.Int -> String.String)} String.intDigits
+                        {Basics.Int} access .first
+                          {{ first : Basics.Int, second : String.String }} filled
+                  in
+                    {String.String} prim str_append
+                      {String.String} "-"
+                      {String.String} $n2
+                Basics.False#1 ->
+                  {String.String} app
+                    {(Basics.Int -> String.String)} String.intDigits
+                    {Basics.Int} prim i32_neg
+                      {Basics.Int} access .first
+                        {{ first : Basics.Int, second : String.String }} filled
 
         {{ name : String.String, value : String.String }} record
           .name =

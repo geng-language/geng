@@ -9,8 +9,7 @@ module Case
   2 Basics
   3 Bytes.Decode
   4 Bytes.Encode
-  5 Inspect
-  6 String
+  5 String
 
 -- typed
   input
@@ -122,34 +121,32 @@ inSlice =
                                   "offset"
                                 .value =
                                   let
-                                    $n0 =
-                                      access .offset
-                                        $el
+                                    $m0 =
+                                      prim i32_lt
+                                        access .offset
+                                          $el
+                                        0i32
                                   in
-                                    let
-                                      $m0 =
-                                        prim i32_lt
-                                          $n0
-                                          0i32
-                                    in
-                                      case
-                                        $m0
-                                      of
-                                        Basics.True#0 ->
-                                          let
-                                            $n1 =
-                                              app
-                                                String.intDigits
-                                                $n0
-                                          in
-                                            prim str_append
-                                              "-"
-                                              $n1
-                                        Basics.False#1 ->
-                                          app
-                                            String.intDigits
-                                            prim i32_neg
-                                              $n0
+                                    case
+                                      $m0
+                                    of
+                                      Basics.True#0 ->
+                                        let
+                                          $n0 =
+                                            app
+                                              String.intDigits
+                                              access .offset
+                                                $el
+                                        in
+                                          prim str_append
+                                            "-"
+                                            $n0
+                                      Basics.False#1 ->
+                                        app
+                                          String.intDigits
+                                          prim i32_neg
+                                            access .offset
+                                              $el
 
                               record
                                 .name =

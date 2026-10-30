@@ -189,25 +189,23 @@ push =
   \line, back ->
     let
       $n0 =
-        access .page
-          back
-      $n1 =
         array
           line
       page =
         prim arr_append
+          access .page
+            back
           $n0
-          $n1
     in
       let
-        $n2 =
+        $n1 =
           prim arr_length
             page
       in
         let
           $m2 =
             prim i32_lt
-              $n2
+              $n1
               256i32
         in
           case
@@ -220,17 +218,15 @@ push =
                   page
             Basics.False#1 ->
               let
-                $n3 =
-                  access .ring
-                    back
-                $n4 =
+                $n2 =
                   prim arr_length
-                    $n3
+                    access .ring
+                      back
               in
                 let
                   $m1 =
                     prim i32_lt
-                      $n4
+                      $n2
                       400i32
                 in
                   case
@@ -238,16 +234,14 @@ push =
                   of
                     Basics.True#0 ->
                       let
-                        $n5 =
-                          access .ring
-                            back
-                        $n6 =
+                        $n3 =
                           array
                             page
                         $fring =
                           prim arr_append
-                            $n5
-                            $n6
+                            access .ring
+                              back
+                            $n3
                       in
                         let
                           $fpage =
@@ -271,23 +265,21 @@ push =
                               back
                       in
                         let
-                          $n7 =
-                            access .head
-                              back
-                          $n8 =
+                          $n4 =
                             prim i32_add
-                              $n7
+                              access .head
+                                back
                               1i32
-                          $n10 =
+                          $n6 =
                             prim i32_rem
-                              $n8
+                              $n4
                               400i32
                           $fhead =
                             let
                               $m0 =
                                 app
                                   Basics.signsDisagree
-                                  $n10
+                                  $n6
                                   400i32
                             in
                               case
@@ -295,10 +287,10 @@ push =
                               of
                                 Basics.True#0 ->
                                   prim i32_add
-                                    $n10
+                                    $n6
                                     400i32
                                 Basics.False#1 ->
-                                  $n10
+                                  $n6
 
                         in
                           let

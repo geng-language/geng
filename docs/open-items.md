@@ -9205,7 +9205,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *Fixed 2026-10-29, D1021: the rule compares what names alias, a local
       bound to one or to a call on one, and a pattern's binder to its
       scrutinee (`accept/float-in-field`). No pinned Core moved.*
-- [ ] **`own.py`'s oracle refuses the inliner's local of a field**
+- [x] **`own.py`'s oracle refuses the inliner's local of a field**
       (`m4-visiterm.md` §VA52): after `inline` alone, `Builder.get x
       s.cells` followed by `Builder.set x 99 s.cells` is `$n0 = s.cells`,
       two reads of `$n0`, then the write, and the checker counts the
@@ -9218,6 +9218,10 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       does a local's. The first would also leave `FloatIn` no such alias
       to see, and moves pinned Core across the corpus, so it is measured
       before it is chosen.
+      *Done 2026-10-30, D1022 (`m4-visiterm.md` §VA53): the inliner
+      substitutes a field of a local as it does the local. Natively within
+      noise, binaries a little smaller; 172 pinned items re-pinned; the
+      corpus holds the case as `own/passes-field`.*
 - [ ] **A mutable byte buffer for programs** (G4): only if visiterm's real
       core, measured, is too slow on immutable rows. Not before.
       *Measured 2026-10-24 (`m4-visiterm.md` §VA9; visiterm

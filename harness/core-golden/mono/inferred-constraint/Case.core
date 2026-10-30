@@ -41,16 +41,14 @@ foldlHelp$q56 =
                       index
                   $q62 =
                     acc
-                  $n0 =
-                    access .found
-                      $q62
                   $q65 =
                     let
                       $m1 =
                         let
                           $m0 =
                             prim i32_lt
-                              $n0
+                              access .found
+                                $q62
                               0i32
                         in
                           case
@@ -71,22 +69,16 @@ foldlHelp$q56 =
                           update
                             $q62
                             .i =
-                              let
-                                $n1 =
-                                  access .i
-                                    $q62
-                              in
-                                prim i32_add
-                                  $n1
-                                  1i32
+                              prim i32_add
+                                access .i
+                                  $q62
+                                1i32
                         Basics.False#1 ->
                           let
-                            $n2 =
-                              access .i
-                                $q62
                             $q63 =
                               prim i32_add
-                                $n2
+                                access .i
+                                  $q62
                                 1i32
                           in
                             let
@@ -135,7 +127,7 @@ firstOver =
         5i32
         9i32
         2i32
-    $n1 =
+    $n0 =
       app
         Case.foldlHelp$q56
         $q53
@@ -145,25 +137,21 @@ firstOver =
           $q54
   in
     let
-      $n2 =
-        access .found
-          $n1
+      $m0 =
+        prim i32_lt
+          access .found
+            $n0
+          0i32
     in
-      let
-        $m0 =
-          prim i32_lt
-            $n2
-            0i32
-      in
-        case
-          $m0
-        of
-          Basics.True#0 ->
-            access .i
-              $n1
-          Basics.False#1 ->
-            access .found
-              $n1
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          access .i
+            $n0
+        Basics.False#1 ->
+          access .found
+            $n0
 
 
 show : (Array.Array Basics.Int -> String.String)

@@ -36,19 +36,15 @@ nestedThenWrite =
     in
       let
         $n0 =
-          access .x
-            t
-        $n1 =
-          access .cells
-            s
-        $n2 =
           prim tr_length
-            $n1
-        $n4 =
+            access .cells
+              s
+        $n2 =
           let
             $m2 =
               prim i32_lt
-                $n0
+                access .x
+                  t
                 0i32
           in
             case
@@ -56,15 +52,16 @@ nestedThenWrite =
             of
               Basics.True#0 ->
                 let
-                  $n3 =
+                  $n1 =
                     prim i32_add
-                      $n2
                       $n0
+                      access .x
+                        t
                 in
                   let
                     $m0 =
                       prim i32_lt
-                        $n3
+                        $n1
                         0i32
                   in
                     case
@@ -73,20 +70,22 @@ nestedThenWrite =
                       Basics.True#0 ->
                         -1i32
                       Basics.False#1 ->
-                        $n3
+                        $n1
 
               Basics.False#1 ->
                 let
                   $m1 =
                     prim i32_lt
+                      access .x
+                        t
                       $n0
-                      $n2
                 in
                   case
                     $m1
                   of
                     Basics.True#0 ->
-                      $n0
+                      access .x
+                        t
                     Basics.False#1 ->
                       -1i32
 
@@ -95,7 +94,7 @@ nestedThenWrite =
           let
             $m3 =
               prim i32_lt
-                $n4
+                $n2
                 0i32
           in
             case
@@ -105,12 +104,13 @@ nestedThenWrite =
                 0i32
               Basics.False#1 ->
                 let
-                  $n7 =
+                  $n5 =
                     prim tr_get
-                      $n1
-                      $n4
+                      access .cells
+                        s
+                      $n2
                 in
-                  $n7
+                  $n5
 
       in
         let
@@ -124,14 +124,14 @@ nestedThenWrite =
                 s
         in
           let
-            $n8 =
+            $n6 =
               prim tr_length
                 written
           in
             let
               $m4 =
                 prim i32_eq
-                  $n8
+                  $n6
                   0i32
             in
               case
@@ -148,12 +148,10 @@ readThenWrite =
   \x, s ->
     let
       $n0 =
-        access .cells
-          s
-      $n1 =
         prim tr_length
-          $n0
-      $n3 =
+          access .cells
+            s
+      $n2 =
         let
           $m2 =
             prim i32_lt
@@ -165,15 +163,15 @@ readThenWrite =
           of
             Basics.True#0 ->
               let
-                $n2 =
+                $n1 =
                   prim i32_add
-                    $n1
+                    $n0
                     x
               in
                 let
                   $m0 =
                     prim i32_lt
-                      $n2
+                      $n1
                       0i32
                 in
                   case
@@ -182,14 +180,14 @@ readThenWrite =
                     Basics.True#0 ->
                       -1i32
                     Basics.False#1 ->
-                      $n2
+                      $n1
 
             Basics.False#1 ->
               let
                 $m1 =
                   prim i32_lt
                     x
-                    $n1
+                    $n0
               in
                 case
                   $m1
@@ -204,7 +202,7 @@ readThenWrite =
         let
           $m3 =
             prim i32_lt
-              $n3
+              $n2
               0i32
         in
           case
@@ -214,12 +212,13 @@ readThenWrite =
               0i32
             Basics.False#1 ->
               let
-                $n6 =
+                $n5 =
                   prim tr_get
-                    $n0
-                    $n3
+                    access .cells
+                      s
+                    $n2
               in
-                $n6
+                $n5
 
     in
       let
@@ -232,14 +231,14 @@ readThenWrite =
               s
       in
         let
-          $n7 =
+          $n6 =
             prim tr_length
               written
         in
           let
             $m4 =
               prim i32_eq
-                $n7
+                $n6
                 0i32
           in
             case

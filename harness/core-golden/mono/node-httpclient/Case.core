@@ -39,14 +39,12 @@ describe =
         of
           (HttpClient.BadStatus#2 response) ->
             let
-              $n0 =
-                access .statusCode
-                  response
-              $n2 =
+              $n1 =
                 let
                   $m0 =
                     prim i32_lt
-                      $n0
+                      access .statusCode
+                        response
                       0i32
                 in
                   case
@@ -54,24 +52,26 @@ describe =
                   of
                     Basics.True#0 ->
                       let
-                        $n1 =
+                        $n0 =
                           app
                             String.intDigits
-                            $n0
+                            access .statusCode
+                              response
                       in
                         prim str_append
                           "-"
-                          $n1
+                          $n0
                     Basics.False#1 ->
                       app
                         String.intDigits
                         prim i32_neg
-                          $n0
+                          access .statusCode
+                            response
 
             in
               prim str_append
                 "bad status "
-                $n2
+                $n1
 
       (HttpClient.UnexpectedResponseBody#3 _) ->
         "unexpected response body"
@@ -242,41 +242,37 @@ run =
                           app
                             Task.succeed$kPP
                             "<stream failed>"
-                        let
-                          $n13 =
-                            access .data
-                              r
-                        in
-                          app
-                            Stream.readUntilClosedHelper$kPP
-                            \chunk, acc ->
-                              Result.Ok#0
-                                let
-                                  $n12 =
-                                    let
-                                      $m1 =
-                                        prim str_utf8_valid
-                                          chunk
-                                    in
-                                      case
-                                        $m1
-                                      of
-                                        Basics.True#0 ->
-                                          let
-                                            $n11 =
-                                              prim str_from_utf8
-                                                chunk
-                                          in
-                                            $n11
-                                        Basics.False#1 ->
-                                          "?"
+                        app
+                          Stream.readUntilClosedHelper$kPP
+                          \chunk, acc ->
+                            Result.Ok#0
+                              let
+                                $n12 =
+                                  let
+                                    $m1 =
+                                      prim str_utf8_valid
+                                        chunk
+                                  in
+                                    case
+                                      $m1
+                                    of
+                                      Basics.True#0 ->
+                                        let
+                                          $n11 =
+                                            prim str_from_utf8
+                                              chunk
+                                        in
+                                          $n11
+                                      Basics.False#1 ->
+                                        "?"
 
-                                in
-                                  prim str_append
-                                    acc
-                                    $n12
-                            ""
-                            $n13
+                              in
+                                prim str_append
+                                  acc
+                                  $n12
+                          ""
+                          access .data
+                            r
                     app
                       HttpClient.send$kI4
                       http
@@ -303,34 +299,32 @@ run =
                       Task.map$kPPP
                       \r ->
                         let
-                          $n22 =
-                            access .statusCode
-                              r
+                          $m2 =
+                            prim i32_lt
+                              access .statusCode
+                                r
+                              0i32
                         in
-                          let
-                            $m2 =
-                              prim i32_lt
-                                $n22
-                                0i32
-                          in
-                            case
-                              $m2
-                            of
-                              Basics.True#0 ->
-                                let
-                                  $n23 =
-                                    app
-                                      String.intDigits
-                                      $n22
-                                in
-                                  prim str_append
-                                    "-"
-                                    $n23
-                              Basics.False#1 ->
-                                app
-                                  String.intDigits
-                                  prim i32_neg
-                                    $n22
+                          case
+                            $m2
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n21 =
+                                  app
+                                    String.intDigits
+                                    access .statusCode
+                                      r
+                              in
+                                prim str_append
+                                  "-"
+                                  $n21
+                            Basics.False#1 ->
+                              app
+                                String.intDigits
+                                prim i32_neg
+                                  access .statusCode
+                                    r
 
                       app
                         HttpClient.send$kU
@@ -358,34 +352,32 @@ run =
                         Task.map$kPPP
                         \r ->
                           let
-                            $n32 =
-                              access .statusCode
-                                r
+                            $m3 =
+                              prim i32_lt
+                                access .statusCode
+                                  r
+                                0i32
                           in
-                            let
-                              $m3 =
-                                prim i32_lt
-                                  $n32
-                                  0i32
-                            in
-                              case
-                                $m3
-                              of
-                                Basics.True#0 ->
-                                  let
-                                    $n33 =
-                                      app
-                                        String.intDigits
-                                        $n32
-                                  in
-                                    prim str_append
-                                      "-"
-                                      $n33
-                                Basics.False#1 ->
-                                  app
-                                    String.intDigits
-                                    prim i32_neg
-                                      $n32
+                            case
+                              $m3
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n30 =
+                                    app
+                                      String.intDigits
+                                      access .statusCode
+                                        r
+                                in
+                                  prim str_append
+                                    "-"
+                                    $n30
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
+                                    access .statusCode
+                                      r
 
                         app
                           HttpClient.send$kU
@@ -413,34 +405,32 @@ run =
                           Task.map$kPPP
                           \r ->
                             let
-                              $n42 =
-                                access .statusCode
-                                  r
+                              $m4 =
+                                prim i32_lt
+                                  access .statusCode
+                                    r
+                                  0i32
                             in
-                              let
-                                $m4 =
-                                  prim i32_lt
-                                    $n42
-                                    0i32
-                              in
-                                case
-                                  $m4
-                                of
-                                  Basics.True#0 ->
-                                    let
-                                      $n43 =
-                                        app
-                                          String.intDigits
-                                          $n42
-                                    in
-                                      prim str_append
-                                        "-"
-                                        $n43
-                                  Basics.False#1 ->
-                                    app
-                                      String.intDigits
-                                      prim i32_neg
-                                        $n42
+                              case
+                                $m4
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n39 =
+                                      app
+                                        String.intDigits
+                                        access .statusCode
+                                          r
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n39
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      access .statusCode
+                                        r
 
                           app
                             HttpClient.send$kU
@@ -468,16 +458,16 @@ run =
                             Task.map$kPPP
                             \r ->
                               let
-                                $n52 =
+                                $n48 =
                                   app
                                     Bytes.length
                                     access .data
                                       r
-                                $n54 =
+                                $n50 =
                                   let
                                     $m5 =
                                       prim i32_lt
-                                        $n52
+                                        $n48
                                         0i32
                                   in
                                     case
@@ -485,23 +475,23 @@ run =
                                     of
                                       Basics.True#0 ->
                                         let
-                                          $n53 =
+                                          $n49 =
                                             app
                                               String.intDigits
-                                              $n52
+                                              $n48
                                         in
                                           prim str_append
                                             "-"
-                                            $n53
+                                            $n49
                                       Basics.False#1 ->
                                         app
                                           String.intDigits
                                           prim i32_neg
-                                            $n52
+                                            $n48
 
                               in
                                 prim str_append
-                                  $n54
+                                  $n50
                                   " bytes"
                             app
                               HttpClient.send$kP
@@ -594,34 +584,32 @@ run =
                                   Task.map$kPPP
                                   \r ->
                                     let
-                                      $n65 =
-                                        access .data
-                                          r
+                                      $m6 =
+                                        prim i32_lt
+                                          access .data
+                                            r
+                                          0i32
                                     in
-                                      let
-                                        $m6 =
-                                          prim i32_lt
-                                            $n65
-                                            0i32
-                                      in
-                                        case
-                                          $m6
-                                        of
-                                          Basics.True#0 ->
-                                            let
-                                              $n66 =
-                                                app
-                                                  String.intDigits
-                                                  $n65
-                                            in
-                                              prim str_append
-                                                "-"
-                                                $n66
-                                          Basics.False#1 ->
-                                            app
-                                              String.intDigits
-                                              prim i32_neg
-                                                $n65
+                                      case
+                                        $m6
+                                      of
+                                        Basics.True#0 ->
+                                          let
+                                            $n61 =
+                                              app
+                                                String.intDigits
+                                                access .data
+                                                  r
+                                          in
+                                            prim str_append
+                                              "-"
+                                              $n61
+                                        Basics.False#1 ->
+                                          app
+                                            String.intDigits
+                                            prim i32_neg
+                                              access .data
+                                                r
 
                                   app
                                     HttpClient.send$kI4
@@ -656,14 +644,12 @@ run =
                                 Task.map$kPPP
                                 \r ->
                                   let
-                                    $n68 =
-                                      access .statusCode
-                                        r
-                                    $n74 =
+                                    $n66 =
                                       let
                                         $m7 =
                                           prim i32_lt
-                                            $n68
+                                            access .statusCode
+                                              r
                                             0i32
                                       in
                                         case
@@ -671,44 +657,42 @@ run =
                                         of
                                           Basics.True#0 ->
                                             let
-                                              $n69 =
+                                              $n63 =
                                                 app
                                                   String.intDigits
-                                                  $n68
+                                                  access .statusCode
+                                                    r
                                             in
                                               prim str_append
                                                 "-"
-                                                $n69
+                                                $n63
                                           Basics.False#1 ->
                                             app
                                               String.intDigits
                                               prim i32_neg
-                                                $n68
+                                                access .statusCode
+                                                  r
 
                                   in
                                     let
-                                      $n71 =
-                                        access .statusText
-                                          r
-                                      $n70 =
-                                        access .data
-                                          r
-                                      $n72 =
+                                      $n64 =
                                         prim str_append
                                           " "
-                                          $n70
-                                      $n73 =
+                                          access .data
+                                            r
+                                      $n65 =
                                         prim str_append
-                                          $n71
-                                          $n72
-                                      $n75 =
+                                          access .statusText
+                                            r
+                                          $n64
+                                      $n67 =
                                         prim str_append
                                           " "
-                                          $n73
+                                          $n65
                                     in
                                       prim str_append
-                                        $n74
-                                        $n75
+                                        $n66
+                                        $n67
                                 app
                                   HttpClient.send$kP
                                   http

@@ -318,82 +318,78 @@ results =
     Array.mapAndKeepJust
     \c ->
       let
-        $n0 =
-          access .text
-            c
+        $m0 =
+          app
+            Json.Decode.decodeString
+            Json.Decode.value
+            access .text
+              c
       in
-        let
-          $m0 =
-            app
-              Json.Decode.decodeString
-              Json.Decode.value
-              $n0
-        in
-          case
-            $m0
-          of
-            (Result.Ok#0 _) ->
-              Maybe.Nothing#1
-            (Result.Err#1 $m1) ->
-              case
-                $m1
-              of
-                (Json.Decode.Failure#3 _) ->
-                  case
-                    $m0
-                  of
-                    (Result.Err#1 (Json.Decode.Failure#3 $n1)) ->
-                      let
-                        $n6 =
-                          app
-                            Case.flat
-                            access .message
-                              $n1
-                      in
-                        Maybe.Just#0
-                          record
-                            .name =
-                              access .name
-                                c
-                            .value =
-                              $n6
+        case
+          $m0
+        of
+          (Result.Ok#0 _) ->
+            Maybe.Nothing#1
+          (Result.Err#1 $m1) ->
+            case
+              $m1
+            of
+              (Json.Decode.Failure#3 _) ->
+                case
+                  $m0
+                of
+                  (Result.Err#1 (Json.Decode.Failure#3 $n0)) ->
+                    let
+                      $n5 =
+                        app
+                          Case.flat
+                          access .message
+                            $n0
+                    in
+                      Maybe.Just#0
+                        record
+                          .name =
+                            access .name
+                              c
+                          .value =
+                            $n5
 
-                _ ->
-                  case
-                    $m0
-                  of
-                    (Result.Err#1 $n2) ->
-                      let
-                        $n3 =
+              _ ->
+                case
+                  $m0
+                of
+                  (Result.Err#1 $n1) ->
+                    let
+                      $n2 =
+                        app
+                          Case.flat
                           app
-                            Case.flat
-                            app
-                              Json.Decode.errorToString
-                              $n2
-                        $n7 =
-                          prim str_append
-                            "another error: "
-                            $n3
-                      in
-                        Maybe.Just#0
-                          record
-                            .name =
-                              access .name
-                                c
-                            .value =
-                              $n7
+                            Json.Decode.errorToString
+                            $n1
+                      $n6 =
+                        prim str_append
+                          "another error: "
+                          $n2
+                    in
+                      Maybe.Just#0
+                        record
+                          .name =
+                            access .name
+                              c
+                          .value =
+                            $n6
 
 
 
     let
-      $n8 =
+      $n7 =
         Suite.cases
     in
       let
-        $n9 =
+        $n8 =
           Case.extra
       in
         prim arr_append
+          $n7
           $n8
-          $n9
 

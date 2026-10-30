@@ -1,0 +1,32 @@
+module Main exposing (main)
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+type alias Screen =
+    { cells : Builder Int
+    , cols : Int
+    }
+
+
+readThenWrite : Int -> (moved s : Screen) -> Int
+readThenWrite x s =
+    let
+        first =
+            Maybe.withDefault 0 (Builder.get x s.cells)
+
+        written =
+            Builder.set x 99 s.cells
+    in
+    if Builder.length written == 0 then
+        -1
+
+    else
+        first
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (readThenWrite 1 { cells = Builder.fromArray [ 1, 2, 3 ], cols = 3 }) ++ "\n")

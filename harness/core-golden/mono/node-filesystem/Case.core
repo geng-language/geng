@@ -47,7 +47,7 @@ failure : (FileSystem.Error -> String.String)
 failure =
   \error ->
     let
-      $n8 =
+      $n5 =
         case
           error
         of
@@ -61,14 +61,12 @@ failure =
           (FileSystem.Error#0 { path = $n1 }) ->
             $n1
 
-      $n3 =
-        access .extension
-          $n2
-      $n7 =
+      $n4 =
         let
           $m0 =
             prim str_eq
-              $n3
+              access .extension
+                $n2
               ""
         in
           case
@@ -79,35 +77,29 @@ failure =
                 $n2
             Basics.False#1 ->
               let
-                $n4 =
-                  access .filename
-                    $n2
-              in
-                let
-                  $n5 =
+                $n3 =
+                  prim str_append
+                    "."
                     access .extension
                       $n2
-                  $n6 =
-                    prim str_append
-                      "."
-                      $n5
-                in
-                  prim str_append
-                    $n4
-                    $n6
+              in
+                prim str_append
+                  access .filename
+                    $n2
+                  $n3
 
-      $n9 =
+      $n6 =
         prim str_append
           " at "
-          $n7
-      $n10 =
+          $n4
+      $n7 =
         prim str_append
-          $n8
-          $n9
+          $n5
+          $n6
     in
       prim str_append
         "failed "
-        $n10
+        $n7
 
 text : (Bytes.Bytes -> String.String)
 text =
@@ -317,50 +309,38 @@ run =
                                       app
                                         Task.succeed$kPP
                                         let
+                                          $n4 =
+                                            app
+                                              Case.failure
+                                              e
                                           $n5 =
+                                            prim str_append
+                                              ", read after close "
+                                              $n4
+                                        in
+                                          prim str_append
                                             access .answer
                                               r
-                                        in
-                                          let
-                                            $n4 =
-                                              app
-                                                Case.failure
-                                                e
-                                            $n6 =
-                                              prim str_append
-                                                ", read after close "
-                                                $n4
-                                          in
-                                            prim str_append
-                                              $n5
-                                              $n6
+                                            $n5
                                     app
                                       Task.map$kPPP
                                       \$0 ->
-                                        let
-                                          $n7 =
-                                            access .answer
-                                              r
-                                        in
-                                          prim str_append
-                                            $n7
-                                            ", read after close worked"
+                                        prim str_append
+                                          access .answer
+                                            r
+                                          ", read after close worked"
                                       app
                                         Task.andThen$kUPP
                                         \$0 ->
-                                          let
-                                            $n8 =
-                                              access .fh
-                                                r
-                                          in
-                                            app
-                                              FileSystem.FileHandle.readFromOffset$kI4
-                                              $n8
-                                              record
-                                                .length =
-                                                  -1i32
-                                                .offset =
-                                                  0i64
+                                          app
+                                            FileSystem.FileHandle.readFromOffset$kI4
+                                            access .fh
+                                              r
+                                            record
+                                              .length =
+                                                -1i32
+                                              .offset =
+                                                0i64
                                         app
                                           FileSystem.FileHandle.close$kI4I4
                                           access .fh
@@ -377,10 +357,7 @@ run =
                                               r
                                         in
                                           let
-                                            $n11 =
-                                              access .first
-                                                r
-                                            $n10 =
+                                            $n7 =
                                               let
                                                 $m1 =
                                                   prim str_utf8_valid
@@ -391,41 +368,38 @@ run =
                                                 of
                                                   Basics.True#0 ->
                                                     let
-                                                      $n9 =
+                                                      $n6 =
                                                         prim str_from_utf8
                                                           bytes
                                                     in
-                                                      $n9
+                                                      $n6
                                                   Basics.False#1 ->
                                                     "<not UTF-8>"
 
-                                            $n12 =
+                                            $n8 =
                                               prim str_append
                                                 " then "
-                                                $n10
+                                                $n7
                                             $fanswer =
                                               prim str_append
-                                                $n11
-                                                $n12
+                                                access .first
+                                                  r
+                                                $n8
                                           in
                                             record
                                               .answer =
                                                 $fanswer
                                               .fh =
                                                 $ffh
-                                      let
-                                        $n13 =
-                                          access .fh
-                                            r
-                                      in
-                                        app
-                                          FileSystem.FileHandle.readFromOffset$kI4
-                                          $n13
-                                          record
-                                            .length =
-                                              -1i32
-                                            .offset =
-                                              0i64
+                                      app
+                                        FileSystem.FileHandle.readFromOffset$kI4
+                                        access .fh
+                                          r
+                                        record
+                                          .length =
+                                            -1i32
+                                          .offset =
+                                            0i64
                                   app
                                     Task.andThen$kPPP
                                     \r ->
@@ -463,11 +437,11 @@ run =
                                                   of
                                                     Basics.True#0 ->
                                                       let
-                                                        $n14 =
+                                                        $n9 =
                                                           prim str_from_utf8
                                                             bytes
                                                       in
-                                                        $n14
+                                                        $n9
                                                     Basics.False#1 ->
                                                       "<not UTF-8>"
 
@@ -490,7 +464,7 @@ run =
                                               Bytes.fromString
                                               "WORLD"
                                         let
-                                          $n15 =
+                                          $n10 =
                                             app
                                               at
                                               "b.txt"
@@ -498,7 +472,7 @@ run =
                                           app
                                             FileSystem.FileHandle.openImpl$kI4I4
                                             "r+"
-                                            $n15
+                                            $n10
                           app
                             Task.andThen$kUUP
                             \$0 ->
@@ -690,25 +664,21 @@ run =
                                                   Task.map$kPPP
                                                   \entries ->
                                                     let
-                                                      $n27 =
+                                                      $n16 =
                                                         prim arr_length
                                                           entries
-                                                      $n28 =
+                                                      $n17 =
                                                         app
                                                           Array.mapHelp$kPP
                                                           \e ->
                                                             let
-                                                              $n18 =
-                                                                access .path
-                                                                  e
-                                                              $n19 =
-                                                                access .extension
-                                                                  $n18
-                                                              $n25 =
+                                                              $n14 =
                                                                 let
                                                                   $m4 =
                                                                     prim str_eq
-                                                                      $n19
+                                                                      access .extension
+                                                                        access .path
+                                                                          e
                                                                       ""
                                                                 in
                                                                   case
@@ -716,29 +686,26 @@ run =
                                                                   of
                                                                     Basics.True#0 ->
                                                                       access .filename
-                                                                        $n18
+                                                                        access .path
+                                                                          e
                                                                     Basics.False#1 ->
                                                                       let
-                                                                        $n20 =
-                                                                          access .filename
-                                                                            $n18
-                                                                      in
-                                                                        let
-                                                                          $n21 =
-                                                                            access .extension
-                                                                              $n18
-                                                                          $n22 =
-                                                                            prim str_append
-                                                                              "."
-                                                                              $n21
-                                                                        in
+                                                                        $n12 =
                                                                           prim str_append
-                                                                            $n20
-                                                                            $n22
+                                                                            "."
+                                                                            access .extension
+                                                                              access .path
+                                                                                e
+                                                                      in
+                                                                        prim str_append
+                                                                          access .filename
+                                                                            access .path
+                                                                              e
+                                                                          $n12
 
                                                             in
                                                               let
-                                                                $n24 =
+                                                                $n13 =
                                                                   let
                                                                     $m5 =
                                                                       access .entityType
@@ -760,32 +727,32 @@ run =
                                                                       FileSystem.Pipe#5 ->
                                                                         "pipe"
 
-                                                                $n26 =
+                                                                $n15 =
                                                                   prim str_append
                                                                     " "
-                                                                    $n24
+                                                                    $n13
                                                               in
                                                                 prim str_append
-                                                                  $n25
-                                                                  $n26
+                                                                  $n14
+                                                                  $n15
                                                           entries
                                                           0i32
-                                                          $n27
+                                                          $n16
                                                           prim tr_new
-                                                            $n27
-                                                      $n29 =
+                                                            $n16
+                                                      $n18 =
                                                         prim tr_to_array
-                                                          $n28
-                                                      $n31 =
+                                                          $n17
+                                                      $n20 =
                                                         app
                                                           Array.sortWith$kP
                                                           String.$i$Ord$String$compare
-                                                          $n29
+                                                          $n18
                                                     in
                                                       app
                                                         String.join
                                                         ", "
-                                                        $n31
+                                                        $n20
                                                   app
                                                     FileSystem.listDirectory
                                                     fs
@@ -852,7 +819,7 @@ run =
                                                           Task.map$kPPP
                                                           \m ->
                                                             let
-                                                              $n36 =
+                                                              $n23 =
                                                                 let
                                                                   $m6 =
                                                                     access .entityType
@@ -876,14 +843,12 @@ run =
 
                                                             in
                                                               let
-                                                                $n34 =
-                                                                  access .byteSize
-                                                                    m
-                                                                $n35 =
+                                                                $n22 =
                                                                   let
                                                                     $m7 =
                                                                       prim i64_eq
-                                                                        $n34
+                                                                        access .byteSize
+                                                                          m
                                                                         11i64
                                                                   in
                                                                     case
@@ -894,14 +859,14 @@ run =
                                                                       Basics.False#1 ->
                                                                         "False"
 
-                                                                $n37 =
+                                                                $n24 =
                                                                   prim str_append
                                                                     ", 11 bytes: "
-                                                                    $n35
+                                                                    $n22
                                                               in
                                                                 prim str_append
-                                                                  $n36
-                                                                  $n37
+                                                                  $n23
+                                                                  $n24
                                                           app
                                                             FileSystem.metadata
                                                             fs
@@ -975,14 +940,14 @@ run =
                 app
                   write
                   let
-                    $n38 =
+                    $n25 =
                       app
                         Case.failure
                         error
                   in
                     prim str_append
                       "no temporary directory: "
-                      $n38
+                      $n25
             app
               Task.map$kPPP
               steps

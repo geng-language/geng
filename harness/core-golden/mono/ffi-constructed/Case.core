@@ -62,40 +62,24 @@ $i$Eq$Entry$eq =
                 of
                   (Case.File#0 $r0) ->
                     let
-                      $n0 =
-                        access .name
-                          $l0
-                    in
-                      let
-                        $n1 =
+                      $m0 =
+                        prim str_eq
+                          access .name
+                            $l0
                           access .name
                             $r0
-                      in
-                        let
-                          $m0 =
-                            prim str_eq
-                              $n0
-                              $n1
-                        in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              let
-                                $n2 =
-                                  access .size
-                                    $l0
-                              in
-                                let
-                                  $n3 =
-                                    access .size
-                                      $r0
-                                in
-                                  prim i64_eq
-                                    $n2
-                                    $n3
-                            Basics.False#1 ->
-                              Basics.False#1
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          prim i64_eq
+                            access .size
+                              $l0
+                            access .size
+                              $r0
+                        Basics.False#1 ->
+                          Basics.False#1
 
 
               _ ->
@@ -269,92 +253,78 @@ $i$Ord$Entry$compare =
                   (Case.File#0 $r0) ->
                     let
                       $n0 =
-                        access .name
-                          $l0
-                    in
-                      let
-                        $n1 =
+                        prim str_cmp
+                          access .name
+                            $l0
                           access .name
                             $r0
+                    in
+                      let
+                        $m4 =
+                          prim i32_lt
+                            $n0
+                            0i32
                       in
-                        let
-                          $n2 =
-                            prim str_cmp
-                              $n0
-                              $n1
-                        in
-                          let
-                            $m4 =
-                              prim i32_lt
-                                $n2
-                                0i32
-                          in
-                            case
-                              $m4
-                            of
-                              Basics.True#0 ->
-                                Basics.LT#0
-                              Basics.False#1 ->
+                        case
+                          $m4
+                        of
+                          Basics.True#0 ->
+                            Basics.LT#0
+                          Basics.False#1 ->
+                            let
+                              $m3 =
                                 let
-                                  $m3 =
-                                    let
-                                      $m0 =
-                                        prim i32_lt
-                                          $n2
-                                          0i32
-                                    in
-                                      case
-                                        $m0
-                                      of
-                                        Basics.True#0 ->
-                                          Basics.False#1
-                                        Basics.False#1 ->
-                                          prim i32_lt
-                                            0i32
-                                            $n2
-
+                                  $m0 =
+                                    prim i32_lt
+                                      $n0
+                                      0i32
                                 in
                                   case
-                                    $m3
+                                    $m0
                                   of
                                     Basics.True#0 ->
-                                      Basics.GT#2
+                                      Basics.False#1
                                     Basics.False#1 ->
-                                      let
-                                        $n5 =
-                                          access .size
-                                            $l0
-                                      in
+                                      prim i32_lt
+                                        0i32
+                                        $n0
+
+                            in
+                              case
+                                $m3
+                              of
+                                Basics.True#0 ->
+                                  Basics.GT#2
+                                Basics.False#1 ->
+                                  let
+                                    $m2 =
+                                      prim i64_lt
+                                        access .size
+                                          $l0
+                                        access .size
+                                          $r0
+                                  in
+                                    case
+                                      $m2
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.LT#0
+                                      Basics.False#1 ->
                                         let
-                                          $n6 =
-                                            access .size
-                                              $r0
+                                          $m1 =
+                                            prim i64_lt
+                                              access .size
+                                                $r0
+                                              access .size
+                                                $l0
                                         in
-                                          let
-                                            $m2 =
-                                              prim i64_lt
-                                                $n5
-                                                $n6
-                                          in
-                                            case
-                                              $m2
-                                            of
-                                              Basics.True#0 ->
-                                                Basics.LT#0
-                                              Basics.False#1 ->
-                                                let
-                                                  $m1 =
-                                                    prim i64_lt
-                                                      $n6
-                                                      $n5
-                                                in
-                                                  case
-                                                    $m1
-                                                  of
-                                                    Basics.True#0 ->
-                                                      Basics.GT#2
-                                                    Basics.False#1 ->
-                                                      Basics.EQ#1
+                                          case
+                                            $m1
+                                          of
+                                            Basics.True#0 ->
+                                              Basics.GT#2
+                                            Basics.False#1 ->
+                                              Basics.EQ#1
 
 
 
@@ -378,7 +348,7 @@ $i$Ord$Entry$compare =
                 of
                   (Case.Missing#1 $r0) ->
                     let
-                      $n7 =
+                      $n1 =
                         prim str_cmp
                           $l0
                           $r0
@@ -386,7 +356,7 @@ $i$Ord$Entry$compare =
                       let
                         $m7 =
                           prim i32_lt
-                            $n7
+                            $n1
                             0i32
                       in
                         case
@@ -400,7 +370,7 @@ $i$Ord$Entry$compare =
                                 let
                                   $m5 =
                                     prim i32_lt
-                                      $n7
+                                      $n1
                                       0i32
                                 in
                                   case
@@ -411,7 +381,7 @@ $i$Ord$Entry$compare =
                                     Basics.False#1 ->
                                       prim i32_lt
                                         0i32
-                                        $n7
+                                        $n1
 
                             in
                               case

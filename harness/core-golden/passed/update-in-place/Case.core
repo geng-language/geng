@@ -12,8 +12,7 @@ module Case
   1 Array
   2 Array.Builder
   3 Array.Transient
-  4 Basics
-  5 String
+  4 String
 
 -- typed
   new
@@ -61,14 +60,10 @@ bump =
     update
       t
       .n =
-        let
-          $n0 =
-            access .n
-              t
-        in
-          prim i32_add
-            $n0
-            1i32
+        prim i32_add
+          access .n
+            t
+          1i32
 
 count : (Basics.Int, { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int })
 count =
@@ -93,21 +88,17 @@ count =
                     k
                     1i32
                   let
-                    $n0 =
-                      access .n
-                        t
                     $fn =
                       prim i32_add
-                        $n0
+                        access .n
+                          t
                         1i32
                   in
                     let
-                      $n1 =
-                        access .cells
-                          t
                       $fcells =
                         prim tr_push
-                          $n1
+                          access .cells
+                            t
                           k
                     in
                       update
@@ -215,14 +206,12 @@ show : ({ cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.
 show =
   \t ->
     let
-      $n0 =
-        access .n
-          t
-      $n16 =
+      $n12 =
         let
           $m0 =
             prim i32_lt
-              $n0
+              access .n
+                t
               0i32
         in
           case
@@ -230,30 +219,30 @@ show =
           of
             Basics.True#0 ->
               let
-                $n1 =
+                $n0 =
                   app
                     String.intDigits
-                    $n0
+                    access .n
+                      t
               in
                 prim str_append
                   "-"
-                  $n1
+                  $n0
             Basics.False#1 ->
               app
                 String.intDigits
                 prim i32_neg
-                  $n0
+                  access .n
+                    t
 
     in
       let
-        $n2 =
-          access .m
-            t
-        $n13 =
+        $n9 =
           let
             $m1 =
               prim i32_lt
-                $n2
+                access .m
+                  t
                 0i32
           in
             case
@@ -261,138 +250,11 @@ show =
             of
               Basics.True#0 ->
                 let
-                  $n3 =
-                    app
-                      String.intDigits
-                      $n2
-                in
-                  prim str_append
-                    "-"
-                    $n3
-              Basics.False#1 ->
-                app
-                  String.intDigits
-                  prim i32_neg
-                    $n2
-
-        $n4 =
-          access .y
-            access .inner
-              t
-        $n10 =
-          let
-            $m2 =
-              prim i32_lt
-                $n4
-                0i32
-          in
-            case
-              $m2
-            of
-              Basics.True#0 ->
-                let
-                  $n5 =
-                    app
-                      String.intDigits
-                      $n4
-                in
-                  prim str_append
-                    "-"
-                    $n5
-              Basics.False#1 ->
-                app
-                  String.intDigits
-                  prim i32_neg
-                    $n4
-
-        $n6 =
-          access .cells
-            t
-        $n7 =
-          prim tr_length
-            $n6
-        $n9 =
-          let
-            $m3 =
-              prim i32_lt
-                $n7
-                0i32
-          in
-            case
-              $m3
-            of
-              Basics.True#0 ->
-                let
-                  $n8 =
-                    app
-                      String.intDigits
-                      $n7
-                in
-                  prim str_append
-                    "-"
-                    $n8
-              Basics.False#1 ->
-                app
-                  String.intDigits
-                  prim i32_neg
-                    $n7
-
-        $n11 =
-          prim str_append
-            "/"
-            $n9
-        $n12 =
-          prim str_append
-            $n10
-            $n11
-        $n14 =
-          prim str_append
-            "/"
-            $n12
-        $n15 =
-          prim str_append
-            $n13
-            $n14
-        $n17 =
-          prim str_append
-            "/"
-            $n15
-      in
-        prim str_append
-          $n16
-          $n17
-
-applied : (({ cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int }), { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> String.String)
-applied =
-  \f, t ->
-    let
-      $n3 =
-        app
-          Case.show
-          app
-            f
-            t
-    in
-      let
-        $n0 =
-          access .n
-            t
-        $n2 =
-          let
-            $m0 =
-              prim i32_lt
-                $n0
-                0i32
-          in
-            case
-              $m0
-            of
-              Basics.True#0 ->
-                let
                   $n1 =
                     app
                       String.intDigits
-                      $n0
+                      access .m
+                        t
                 in
                   prim str_append
                     "-"
@@ -401,16 +263,145 @@ applied =
                 app
                   String.intDigits
                   prim i32_neg
-                    $n0
+                    access .m
+                      t
 
-        $n4 =
+        $n6 =
+          let
+            $m2 =
+              prim i32_lt
+                access .y
+                  access .inner
+                    t
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n2 =
+                    app
+                      String.intDigits
+                      access .y
+                        access .inner
+                          t
+                in
+                  prim str_append
+                    "-"
+                    $n2
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    access .y
+                      access .inner
+                        t
+
+        $n3 =
+          prim tr_length
+            access .cells
+              t
+        $n5 =
+          let
+            $m3 =
+              prim i32_lt
+                $n3
+                0i32
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                let
+                  $n4 =
+                    app
+                      String.intDigits
+                      $n3
+                in
+                  prim str_append
+                    "-"
+                    $n4
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n3
+
+        $n7 =
           prim str_append
-            " "
-            $n2
+            "/"
+            $n5
+        $n8 =
+          prim str_append
+            $n6
+            $n7
+        $n10 =
+          prim str_append
+            "/"
+            $n8
+        $n11 =
+          prim str_append
+            $n9
+            $n10
+        $n13 =
+          prim str_append
+            "/"
+            $n11
       in
         prim str_append
+          $n12
+          $n13
+
+applied : (({ cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int }), { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> String.String)
+applied =
+  \f, t ->
+    let
+      $n2 =
+        app
+          Case.show
+          app
+            f
+            t
+    in
+      let
+        $n1 =
+          let
+            $m0 =
+              prim i32_lt
+                access .n
+                  t
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n0 =
+                    app
+                      String.intDigits
+                      access .n
+                        t
+                in
+                  prim str_append
+                    "-"
+                    $n0
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    access .n
+                      t
+
+        $n3 =
+          prim str_append
+            " "
+            $n1
+      in
+        prim str_append
+          $n2
           $n3
-          $n4
 
 chosen : (Basics.Bool, { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int } -> String.String)
 chosen =
@@ -430,20 +421,18 @@ chosen =
 
     in
       let
-        $n3 =
+        $n2 =
           app
             Case.show
             u
       in
         let
-          $n0 =
-            access .n
-              t
-          $n2 =
+          $n1 =
             let
               $m0 =
                 prim i32_lt
-                  $n0
+                  access .n
+                    t
                   0i32
             in
               case
@@ -451,28 +440,30 @@ chosen =
               of
                 Basics.True#0 ->
                   let
-                    $n1 =
+                    $n0 =
                       app
                         String.intDigits
-                        $n0
+                        access .n
+                          t
                   in
                     prim str_append
                       "-"
-                      $n1
+                      $n0
                 Basics.False#1 ->
                   app
                     String.intDigits
                     prim i32_neg
-                      $n0
+                      access .n
+                        t
 
-          $n4 =
+          $n3 =
             prim str_append
               " "
-              $n2
+              $n1
         in
           prim str_append
+            $n2
             $n3
-            $n4
 
 history : (Basics.Int, { cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int }, Array.Array Basics.Int -> String.String)
 history =
@@ -517,27 +508,19 @@ history =
                   update
                     t
                     .n =
-                      let
-                        $n3 =
-                          access .n
-                            t
-                      in
-                        prim i32_add
-                          $n3
-                          1i32
+                      prim i32_add
+                        access .n
+                          t
+                        1i32
                   let
-                    $n4 =
-                      access .n
-                        t
+                    $n3 =
+                      array
+                        access .n
+                          t
                   in
-                    let
-                      $n5 =
-                        array
-                          $n4
-                    in
-                      prim arr_append
-                        seen
-                        $n5
+                    prim arr_append
+                      seen
+                      $n3
 
     in
       jump $t0
@@ -614,35 +597,35 @@ laterInner =
       f =
         \$0 ->
           let
-            $n0 =
-              access .y
-                access .inner
-                  t
+            $m0 =
+              prim i32_lt
+                access .y
+                  access .inner
+                    t
+                0i32
           in
-            let
-              $m0 =
-                prim i32_lt
-                  $n0
-                  0i32
-            in
-              case
-                $m0
-              of
-                Basics.True#0 ->
-                  let
-                    $n1 =
-                      app
-                        String.intDigits
-                        $n0
-                  in
-                    prim str_append
-                      "-"
-                      $n1
-                Basics.False#1 ->
-                  app
-                    String.intDigits
-                    prim i32_neg
-                      $n0
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n0 =
+                    app
+                      String.intDigits
+                      access .y
+                        access .inner
+                          t
+                in
+                  prim str_append
+                    "-"
+                    $n0
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    access .y
+                      access .inner
+                        t
 
     in
       let
@@ -658,24 +641,24 @@ laterInner =
                   6i32
       in
         let
-          $n5 =
+          $n4 =
             app
               f
               record
         in
           let
-            $n4 =
+            $n3 =
               app
                 Case.show
                 u
-            $n6 =
+            $n5 =
               prim str_append
                 " "
-                $n4
+                $n3
           in
             prim str_append
+              $n4
               $n5
-              $n6
 
 pair : ({ cells : Array.Transient.Transient Basics.Int, inner : { cells : Array.Transient.Transient Basics.Int, y : Basics.Int }, m : Basics.Int, n : Basics.Int }, Basics.Int -> String.String)
 pair =
@@ -755,57 +738,55 @@ results =
         in
           let
             $n4 =
-              access .n
+              update
                 t
+                .n =
+                  9i32
           in
             let
               $n5 =
-                update
-                  t
-                  .n =
-                    9i32
+                app
+                  Case.show
+                  $n4
             in
               let
-                $n6 =
-                  app
-                    Case.show
-                    $n5
-              in
-                let
-                  $n8 =
-                    let
-                      $m0 =
-                        prim i32_lt
-                          $n4
-                          0i32
-                    in
-                      case
-                        $m0
-                      of
-                        Basics.True#0 ->
-                          let
-                            $n7 =
-                              app
-                                String.intDigits
-                                $n4
-                          in
-                            prim str_append
-                              "-"
-                              $n7
-                        Basics.False#1 ->
-                          app
-                            String.intDigits
-                            prim i32_neg
-                              $n4
+                $n7 =
+                  let
+                    $m0 =
+                      prim i32_lt
+                        access .n
+                          t
+                        0i32
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n6 =
+                            app
+                              String.intDigits
+                              access .n
+                                t
+                        in
+                          prim str_append
+                            "-"
+                            $n6
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            access .n
+                              t
 
-                  $n9 =
-                    prim str_append
-                      " "
-                      $n8
-                in
+                $n8 =
                   prim str_append
-                    $n6
-                    $n9
+                    " "
+                    $n7
+              in
+                prim str_append
+                  $n5
+                  $n8
     record
       .name =
         "a caller reads the record it handed to a function that updates it"
@@ -821,30 +802,24 @@ results =
               update
                 t
                 .n =
-                  let
-                    $n10 =
-                      access .n
-                        t
-                  in
-                    prim i32_add
-                      $n10
-                      1i32
+                  prim i32_add
+                    access .n
+                      t
+                    1i32
           in
             let
-              $n14 =
+              $n11 =
                 app
                   Case.show
                   u
             in
               let
-                $n11 =
-                  access .n
-                    t
-                $n13 =
+                $n10 =
                   let
                     $m1 =
                       prim i32_lt
-                        $n11
+                        access .n
+                          t
                         0i32
                   in
                     case
@@ -852,28 +827,30 @@ results =
                     of
                       Basics.True#0 ->
                         let
-                          $n12 =
+                          $n9 =
                             app
                               String.intDigits
-                              $n11
+                              access .n
+                                t
                         in
                           prim str_append
                             "-"
-                            $n12
+                            $n9
                       Basics.False#1 ->
                         app
                           String.intDigits
                           prim i32_neg
-                            $n11
+                            access .n
+                              t
 
-                $n15 =
+                $n12 =
                   prim str_append
                     " "
-                    $n13
+                    $n10
               in
                 prim str_append
-                  $n14
-                  $n15
+                  $n11
+                  $n12
     record
       .name =
         "the same function handed a record read after and one nothing reads"
@@ -889,52 +866,42 @@ results =
               update
                 a
                 .n =
-                  let
-                    $n16 =
-                      access .n
-                        a
-                  in
-                    prim i32_add
-                      $n16
-                      1i32
+                  prim i32_add
+                    access .n
+                      a
+                    1i32
           in
             let
-              $n17 =
+              $n13 =
                 app
                   Case.new
                   5i32
               c =
                 update
-                  $n17
+                  $n13
                   .n =
-                    let
-                      $n18 =
-                        access .n
-                          $n17
-                    in
-                      prim i32_add
-                        $n18
-                        1i32
+                    prim i32_add
+                      access .n
+                        $n13
+                      1i32
             in
               let
-                $n25 =
+                $n19 =
                   app
                     Case.show
                     b
               in
                 let
-                  $n22 =
+                  $n16 =
                     app
                       Case.show
                       c
-                  $n19 =
-                    access .n
-                      a
-                  $n21 =
+                  $n15 =
                     let
                       $m2 =
                         prim i32_lt
-                          $n19
+                          access .n
+                            a
                           0i32
                     in
                       case
@@ -942,36 +909,38 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n20 =
+                            $n14 =
                               app
                                 String.intDigits
-                                $n19
+                                access .n
+                                  a
                           in
                             prim str_append
                               "-"
-                              $n20
+                              $n14
                         Basics.False#1 ->
                           app
                             String.intDigits
                             prim i32_neg
-                              $n19
+                              access .n
+                                a
 
-                  $n23 =
+                  $n17 =
                     prim str_append
                       " "
-                      $n21
-                  $n24 =
+                      $n15
+                  $n18 =
                     prim str_append
-                      $n22
-                      $n23
-                  $n26 =
+                      $n16
+                      $n17
+                  $n20 =
                     prim str_append
                       " "
-                      $n24
+                      $n18
                 in
                   prim str_append
-                    $n25
-                    $n26
+                    $n19
+                    $n20
     record
       .name =
         "an identity's result updated, and the record handed to it read after"
@@ -994,20 +963,18 @@ results =
                     7i32
             in
               let
-                $n30 =
+                $n23 =
                   app
                     Case.show
                     v
               in
                 let
-                  $n27 =
-                    access .n
-                      t
-                  $n29 =
+                  $n22 =
                     let
                       $m3 =
                         prim i32_lt
-                          $n27
+                          access .n
+                            t
                           0i32
                     in
                       case
@@ -1015,28 +982,30 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n28 =
+                            $n21 =
                               app
                                 String.intDigits
-                                $n27
+                                access .n
+                                  t
                           in
                             prim str_append
                               "-"
-                              $n28
+                              $n21
                         Basics.False#1 ->
                           app
                             String.intDigits
                             prim i32_neg
-                              $n27
+                              access .n
+                                t
 
-                  $n31 =
+                  $n24 =
                     prim str_append
                       " "
-                      $n29
+                      $n22
                 in
                   prim str_append
-                    $n30
-                    $n31
+                    $n23
+                    $n24
     record
       .name =
         "a field bound by a let, updated, and read again through the record"
@@ -1060,14 +1029,12 @@ results =
                     8i32
             in
               let
-                $n32 =
-                  access .y
-                    j
-                $n37 =
+                $n28 =
                   let
                     $m4 =
                       prim i32_lt
-                        $n32
+                        access .y
+                          j
                         0i32
                   in
                     case
@@ -1075,31 +1042,31 @@ results =
                     of
                       Basics.True#0 ->
                         let
-                          $n33 =
+                          $n25 =
                             app
                               String.intDigits
-                              $n32
+                              access .y
+                                j
                         in
                           prim str_append
                             "-"
-                            $n33
+                            $n25
                       Basics.False#1 ->
                         app
                           String.intDigits
                           prim i32_neg
-                            $n32
+                            access .y
+                              j
 
               in
                 let
-                  $n34 =
-                    access .y
-                      access .inner
-                        t
-                  $n36 =
+                  $n27 =
                     let
                       $m5 =
                         prim i32_lt
-                          $n34
+                          access .y
+                            access .inner
+                              t
                           0i32
                     in
                       case
@@ -1107,28 +1074,32 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n35 =
+                            $n26 =
                               app
                                 String.intDigits
-                                $n34
+                                access .y
+                                  access .inner
+                                    t
                           in
                             prim str_append
                               "-"
-                              $n35
+                              $n26
                         Basics.False#1 ->
                           app
                             String.intDigits
                             prim i32_neg
-                              $n34
+                              access .y
+                                access .inner
+                                  t
 
-                  $n38 =
+                  $n29 =
                     prim str_append
                       " "
-                      $n36
+                      $n27
                 in
                   prim str_append
-                    $n37
-                    $n38
+                    $n28
+                    $n29
     record
       .name =
         "a pattern's binder updated, and what it matched read after"
@@ -1151,14 +1122,12 @@ results =
                       8i32
               in
                 let
-                  $n39 =
-                    access .y
-                      j
-                  $n44 =
+                  $n33 =
                     let
                       $m6 =
                         prim i32_lt
-                          $n39
+                          access .y
+                            j
                           0i32
                     in
                       case
@@ -1166,31 +1135,31 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n40 =
+                            $n30 =
                               app
                                 String.intDigits
-                                $n39
+                                access .y
+                                  j
                           in
                             prim str_append
                               "-"
-                              $n40
+                              $n30
                         Basics.False#1 ->
                           app
                             String.intDigits
                             prim i32_neg
-                              $n39
+                              access .y
+                                j
 
                 in
                   let
-                    $n41 =
-                      access .y
-                        access .inner
-                          t
-                    $n43 =
+                    $n32 =
                       let
                         $m7 =
                           prim i32_lt
-                            $n41
+                            access .y
+                              access .inner
+                                t
                             0i32
                       in
                         case
@@ -1198,28 +1167,32 @@ results =
                         of
                           Basics.True#0 ->
                             let
-                              $n42 =
+                              $n31 =
                                 app
                                   String.intDigits
-                                  $n41
+                                  access .y
+                                    access .inner
+                                      t
                             in
                               prim str_append
                                 "-"
-                                $n42
+                                $n31
                           Basics.False#1 ->
                             app
                               String.intDigits
                               prim i32_neg
-                                $n41
+                                access .y
+                                  access .inner
+                                    t
 
-                    $n45 =
+                    $n34 =
                       prim str_append
                         " "
-                        $n43
+                        $n32
                   in
                     prim str_append
-                      $n44
-                      $n45
+                      $n33
+                      $n34
 
     record
       .name =
@@ -1246,21 +1219,19 @@ results =
                     4i32
             in
               let
-                $n49 =
+                $n37 =
                   app
                     Case.show
                     u
               in
                 let
-                  $n46 =
-                    access .n
-                      access .held
-                        box
-                  $n48 =
+                  $n36 =
                     let
                       $m8 =
                         prim i32_lt
-                          $n46
+                          access .n
+                            access .held
+                              box
                           0i32
                     in
                       case
@@ -1268,28 +1239,32 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n47 =
+                            $n35 =
                               app
                                 String.intDigits
-                                $n46
+                                access .n
+                                  access .held
+                                    box
                           in
                             prim str_append
                               "-"
-                              $n47
+                              $n35
                         Basics.False#1 ->
                           app
                             String.intDigits
                             prim i32_neg
-                              $n46
+                              access .n
+                                access .held
+                                  box
 
-                  $n50 =
+                  $n38 =
                     prim str_append
                       " "
-                      $n48
+                      $n36
                 in
                   prim str_append
-                    $n49
-                    $n50
+                    $n37
+                    $n38
     record
       .name =
         "the record's inner record updated in a field, and read again through the record"
@@ -1316,21 +1291,19 @@ results =
                         5i32
           in
             let
-              $n54 =
+              $n41 =
                 app
                   Case.show
                   u
             in
               let
-                $n51 =
-                  access .y
-                    access .inner
-                      t
-                $n53 =
+                $n40 =
                   let
                     $m9 =
                       prim i32_lt
-                        $n51
+                        access .y
+                          access .inner
+                            t
                         0i32
                   in
                     case
@@ -1338,28 +1311,32 @@ results =
                     of
                       Basics.True#0 ->
                         let
-                          $n52 =
+                          $n39 =
                             app
                               String.intDigits
-                              $n51
+                              access .y
+                                access .inner
+                                  t
                         in
                           prim str_append
                             "-"
-                            $n52
+                            $n39
                       Basics.False#1 ->
                         app
                           String.intDigits
                           prim i32_neg
-                            $n51
+                            access .y
+                              access .inner
+                                t
 
-                $n55 =
+                $n42 =
                   prim str_append
                     " "
-                    $n53
+                    $n40
               in
                 prim str_append
-                  $n54
-                  $n55
+                  $n41
+                  $n42
     record
       .name =
         "a loop that keeps a field of every record it made, updating the newest"
@@ -1398,7 +1375,7 @@ results =
         "updated in one branch and handed on as it was in the other, and read after"
       .value =
         let
-          $n57 =
+          $n44 =
             app
               Case.chosen
               Basics.True#0
@@ -1407,21 +1384,21 @@ results =
                 1i32
         in
           let
-            $n56 =
+            $n43 =
               app
                 Case.chosen
                 Basics.False#1
                 app
                   Case.new
                   3i32
-            $n58 =
+            $n45 =
               prim str_append
                 " "
-                $n56
+                $n43
           in
             prim str_append
-              $n57
-              $n58
+              $n44
+              $n45
     record
       .name =
         "a closure made before the update reads a number from the record, and is called after"
