@@ -1,0 +1,352 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  bitA
+  bitB
+  maskInt
+  bgBit
+  protectBit
+  packSpecial
+  highMask
+  results
+
+bgBit : Basics.Int64
+bgBit =
+  33554432i64
+
+bitA : Basics.Int
+bitA =
+  512i32
+
+bitB : Basics.Int
+bitB =
+  256i32
+
+highMask : Basics.Int64
+highMask =
+  app
+    Bitwise.$i$Bits$Int64$complement
+    4294967295i64
+
+maskInt : Basics.Int
+maskInt =
+  app
+    Bitwise.$i$Bits$Int$or
+    224i32
+    app
+      Bitwise.$i$Bits$Int$or
+      Case.bitA
+      Case.bitB
+
+protectBit : Basics.Int64
+protectBit =
+  16777216i64
+
+packSpecial : Basics.Int64
+packSpecial =
+  app
+    Bitwise.$i$Bits$Int64$or
+    14680064i64
+    app
+      Bitwise.$i$Bits$Int64$or
+      Case.bgBit
+      Case.protectBit
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int mask of top-level constants"
+      .value =
+        app
+          String.fromInt
+          Case.maskInt
+    record
+      .name =
+        "and 12 10"
+      .value =
+        app
+          String.fromInt
+          app
+            Bitwise.$i$Bits$Int$and
+            12i32
+            10i32
+    record
+      .name =
+        "or 12 10"
+      .value =
+        app
+          String.fromInt
+          app
+            Bitwise.$i$Bits$Int$or
+            12i32
+            10i32
+    record
+      .name =
+        "xor 12 10"
+      .value =
+        app
+          String.fromInt
+          app
+            Bitwise.$i$Bits$Int$xor
+            12i32
+            10i32
+    record
+      .name =
+        "complement 5"
+      .value =
+        app
+          String.fromInt
+          app
+            Bitwise.$i$Bits$Int$complement
+            5i32
+    record
+      .name =
+        "and -1 0x7F"
+      .value =
+        app
+          String.fromInt
+          app
+            Bitwise.$i$Bits$Int$and
+            -1i32
+            127i32
+    record
+      .name =
+        "shiftLeftBy 31 1"
+      .value =
+        app
+          String.fromInt
+          app
+            Bitwise.$i$Bits$Int$shiftLeftBy
+            31i32
+            1i32
+    record
+      .name =
+        "shiftLeftBy 4 0x7FFFFFFF"
+      .value =
+        app
+          String.fromInt
+          app
+            Bitwise.$i$Bits$Int$shiftLeftBy
+            4i32
+            2147483647i32
+    record
+      .name =
+        "shiftLeftBy 32 1"
+      .value =
+        app
+          String.fromInt
+          app
+            Bitwise.$i$Bits$Int$shiftLeftBy
+            32i32
+            1i32
+    record
+      .name =
+        "shiftRightBy 1 -32"
+      .value =
+        app
+          String.fromInt
+          app
+            Bitwise.$i$Bits$Int$shiftRightBy
+            1i32
+            -32i32
+    record
+      .name =
+        "shiftRightBy 31 -1"
+      .value =
+        app
+          String.fromInt
+          app
+            Bitwise.$i$Bits$Int$shiftRightBy
+            31i32
+            -1i32
+    record
+      .name =
+        "shiftRightBy 40 -8"
+      .value =
+        app
+          String.fromInt
+          app
+            Bitwise.$i$Bits$Int$shiftRightBy
+            40i32
+            -8i32
+    record
+      .name =
+        "shiftRightZfBy 1 -32"
+      .value =
+        app
+          String.fromInt
+          app
+            Bitwise.$i$Bits$Int$shiftRightZfBy
+            1i32
+            -32i32
+    record
+      .name =
+        "shiftRightZfBy 31 -1"
+      .value =
+        app
+          String.fromInt
+          app
+            Bitwise.$i$Bits$Int$shiftRightZfBy
+            31i32
+            -1i32
+    record
+      .name =
+        "shiftRightZfBy 0 -1"
+      .value =
+        app
+          String.fromInt
+          app
+            Bitwise.$i$Bits$Int$shiftRightZfBy
+            0i32
+            -1i32
+    record
+      .name =
+        "Int64 mask of top-level constants"
+      .value =
+        app
+          String.fromInt64
+          Case.packSpecial
+    record
+      .name =
+        "Int64 complement 0xFFFFFFFF"
+      .value =
+        app
+          String.fromInt64
+          Case.highMask
+    record
+      .name =
+        "Int64 shiftLeftBy 63 1"
+      .value =
+        app
+          String.fromInt64
+          app
+            Bitwise.$i$Bits$Int64$shiftLeftBy
+            63i32
+            1i64
+    record
+      .name =
+        "Int64 shiftRightZfBy 1 -2"
+      .value =
+        app
+          String.fromInt64
+          app
+            Bitwise.$i$Bits$Int64$shiftRightZfBy
+            1i32
+            -2i64
+    record
+      .name =
+        "Int64 shiftRightZfBy 32 -1"
+      .value =
+        app
+          String.fromInt64
+          app
+            Bitwise.$i$Bits$Int64$shiftRightZfBy
+            32i32
+            -1i64
+    record
+      .name =
+        "Int64 shiftRightBy 63 -5"
+      .value =
+        app
+          String.fromInt64
+          app
+            Bitwise.$i$Bits$Int64$shiftRightBy
+            63i32
+            -5i64
+    record
+      .name =
+        "Int64 xor 0x0F0F0F0F0F0F0F0F -1"
+      .value =
+        app
+          String.fromInt64
+          app
+            Bitwise.$i$Bits$Int64$xor
+            1085102592571150095i64
+            -1i64
+    record
+      .name =
+        "UInt32 complement 0"
+      .value =
+        app
+          String.fromUInt32
+          app
+            Bitwise.$i$Bits$UInt32$complement
+            0u32
+    record
+      .name =
+        "UInt32 shiftLeftBy 31 3"
+      .value =
+        app
+          String.fromUInt32
+          app
+            Bitwise.$i$Bits$UInt32$shiftLeftBy
+            31i32
+            3u32
+    record
+      .name =
+        "UInt32 shiftRightBy 4 0xF0000000"
+      .value =
+        app
+          String.fromUInt32
+          app
+            Bitwise.$i$Bits$UInt32$shiftRightBy
+            4i32
+            4026531840u32
+    record
+      .name =
+        "UInt32 or 0x80000000 1"
+      .value =
+        app
+          String.fromUInt32
+          app
+            Bitwise.$i$Bits$UInt32$or
+            2147483648u32
+            1u32
+    record
+      .name =
+        "UInt64 complement 0"
+      .value =
+        app
+          String.fromUInt64
+          app
+            Bitwise.$i$Bits$UInt64$complement
+            0u64
+    record
+      .name =
+        "UInt64 shiftLeftBy 63 3"
+      .value =
+        app
+          String.fromUInt64
+          app
+            Bitwise.$i$Bits$UInt64$shiftLeftBy
+            63i32
+            3u64
+    record
+      .name =
+        "UInt64 shiftRightZfBy 60 0xF000000000000000"
+      .value =
+        app
+          String.fromUInt64
+          app
+            Bitwise.$i$Bits$UInt64$shiftRightZfBy
+            60i32
+            17293822569102704640u64
+    record
+      .name =
+        "UInt64 and 0xFFFF0000FFFF0000 0x0F0F0F0F0F0F0F0F"
+      .value =
+        app
+          String.fromUInt64
+          app
+            Bitwise.$i$Bits$UInt64$and
+            18446462603027742720u64
+            1085102592571150095u64
+

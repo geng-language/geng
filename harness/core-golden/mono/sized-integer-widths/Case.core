@@ -520,36 +520,14 @@ int64Rows =
         "i64 shiftLeftBy 63 1"
       .value =
         let
-          $n27 =
-            prim i64_shl
-              1i64
-              63i32
+          $n28 =
+            app
+              Case.digitsInt64
+              -9223372036854775808i64
         in
-          let
-            $m9 =
-              prim i64_lt
-                $n27
-                0i64
-          in
-            case
-              $m9
-            of
-              Basics.True#0 ->
-                let
-                  $n28 =
-                    app
-                      Case.digitsInt64
-                      $n27
-                in
-                  prim str_append
-                    "-"
-                    $n28
-              Basics.False#1 ->
-                app
-                  Case.digitsInt64
-                  prim i64_neg
-                    $n27
-
+          prim str_append
+            "-"
+            $n28
     record
       .name =
         "i64 shiftLeftBy 64 1"
@@ -574,71 +552,22 @@ int64Rows =
       .name =
         "i64 shiftRightZfBy 1 -1"
       .value =
-        let
-          $n32 =
-            prim i64_ushr
-              -1i64
-              1i32
-        in
-          let
-            $m10 =
-              prim i64_lt
-                $n32
-                0i64
-          in
-            case
-              $m10
-            of
-              Basics.True#0 ->
-                let
-                  $n33 =
-                    app
-                      Case.digitsInt64
-                      $n32
-                in
-                  prim str_append
-                    "-"
-                    $n33
-              Basics.False#1 ->
-                app
-                  Case.digitsInt64
-                  prim i64_neg
-                    $n32
-
+        app
+          Case.digitsInt64
+          -9223372036854775807i64
     record
       .name =
         "i64 complement 0"
       .value =
         let
           $n34 =
-            prim i64_not
-              0i64
+            app
+              Case.digitsInt64
+              -1i64
         in
-          let
-            $m11 =
-              prim i64_lt
-                $n34
-                0i64
-          in
-            case
-              $m11
-            of
-              Basics.True#0 ->
-                let
-                  $n35 =
-                    app
-                      Case.digitsInt64
-                      $n34
-                in
-                  prim str_append
-                    "-"
-                    $n35
-              Basics.False#1 ->
-                app
-                  Case.digitsInt64
-                  prim i64_neg
-                    $n34
-
+          prim str_append
+            "-"
+            $n34
     record
       .name =
         "i64 Int64.toInt maxValue"
@@ -651,123 +580,123 @@ int64Rows =
         "i64 Int64.toInt minValue"
       .value =
         let
-          $n38 =
+          $n37 =
             app
               String.intDigits
               -2147483648i32
         in
           prim str_append
             "-"
-            $n38
+            $n37
     record
       .name =
         "i64 Int64.toInt (fromInt -42)"
       .value =
         let
-          $n39 =
+          $n38 =
             prim i32_to_i64
               -42i32
-          $n40 =
+          $n39 =
             let
-              $m14 =
+              $m11 =
                 let
-                  $m12 =
+                  $m9 =
                     prim i64_lt
-                      $n39
+                      $n38
                       2147483647i64
                 in
                   case
-                    $m12
+                    $m9
                   of
                     Basics.True#0 ->
                       Basics.False#1
                     Basics.False#1 ->
                       prim i64_lt
                         2147483647i64
-                        $n39
+                        $n38
 
             in
               case
-                $m14
+                $m11
               of
                 Basics.True#0 ->
                   2147483647i32
                 Basics.False#1 ->
                   let
-                    $m13 =
+                    $m10 =
                       prim i64_lt
-                        $n39
+                        $n38
                         -2147483648i64
                   in
                     case
-                      $m13
+                      $m10
                     of
                       Basics.True#0 ->
                         -2147483648i32
                       Basics.False#1 ->
                         prim i64_to_i32
-                          $n39
+                          $n38
 
 
         in
           let
-            $m15 =
+            $m12 =
               prim i32_lt
-                $n40
+                $n39
                 0i32
           in
             case
-              $m15
+              $m12
             of
               Basics.True#0 ->
                 let
-                  $n41 =
+                  $n40 =
                     app
                       String.intDigits
-                      $n40
+                      $n39
                 in
                   prim str_append
                     "-"
-                    $n41
+                    $n40
               Basics.False#1 ->
                 app
                   String.intDigits
                   prim i32_neg
-                    $n40
+                    $n39
 
     record
       .name =
         "i64 Int64.toIntWrap maxValue"
       .value =
         let
-          $n42 =
+          $n41 =
             prim i64_to_i32
               9223372036854775807i64
         in
           let
-            $m16 =
+            $m13 =
               prim i32_lt
-                $n42
+                $n41
                 0i32
           in
             case
-              $m16
+              $m13
             of
               Basics.True#0 ->
                 let
-                  $n43 =
+                  $n42 =
                     app
                       String.intDigits
-                      $n42
+                      $n41
                 in
                   prim str_append
                     "-"
-                    $n43
+                    $n42
               Basics.False#1 ->
                 app
                   String.intDigits
                   prim i32_neg
-                    $n42
+                    $n41
 
     record
       .name =
@@ -779,83 +708,83 @@ int64Rows =
         "i64 Int64.toIntChecked (fromInt -42)"
       .value =
         let
-          $n47 =
+          $n46 =
             prim i32_to_i64
               -42i32
         in
           let
-            $m20 =
+            $m17 =
               let
-                $m17 =
+                $m14 =
                   prim i64_lt
-                    $n47
+                    $n46
                     2147483647i64
               in
                 case
-                  $m17
+                  $m14
                 of
                   Basics.True#0 ->
                     Basics.False#1
                   Basics.False#1 ->
                     prim i64_lt
                       2147483647i64
-                      $n47
+                      $n46
 
           in
             case
-              $m20
+              $m17
             of
               Basics.True#0 ->
                 "Nothing"
               Basics.False#1 ->
                 let
-                  $m19 =
+                  $m16 =
                     prim i64_lt
-                      $n47
+                      $n46
                       -2147483648i64
                 in
                   case
-                    $m19
+                    $m16
                   of
                     Basics.True#0 ->
                       "Nothing"
                     Basics.False#1 ->
                       let
-                        $n52 =
+                        $n51 =
                           prim i64_to_i32
-                            $n47
+                            $n46
                       in
                         let
-                          $n54 =
+                          $n53 =
                             let
-                              $m18 =
+                              $m15 =
                                 prim i32_lt
-                                  $n52
+                                  $n51
                                   0i32
                             in
                               case
-                                $m18
+                                $m15
                               of
                                 Basics.True#0 ->
                                   let
-                                    $n53 =
+                                    $n52 =
                                       app
                                         String.intDigits
-                                        $n52
+                                        $n51
                                   in
                                     prim str_append
                                       "-"
-                                      $n53
+                                      $n52
                                 Basics.False#1 ->
                                   app
                                     String.intDigits
                                     prim i32_neg
-                                      $n52
+                                      $n51
 
                         in
                           prim str_append
                             "Just "
-                            $n54
+                            $n53
 
 
     record
@@ -865,12 +794,12 @@ int64Rows =
         app
           String.fromFloat
           let
-            $n55 =
+            $n54 =
               prim i32_to_i64
                 42i32
           in
             prim i64_to_f64
-              $n55
+              $n54
     record
       .name =
         "i64 Int64.toFloat maxValue"
@@ -1283,26 +1212,21 @@ uint32Rows =
       .value =
         app
           Case.showUInt32
-          prim u32_ushr
-            4294967295u32
-            1i32
+          2147483647u32
     record
       .name =
         "u32 shiftRightZfBy 1 maxValue"
       .value =
         app
           Case.showUInt32
-          prim u32_ushr
-            4294967295u32
-            1i32
+          2147483647u32
     record
       .name =
         "u32 complement 0"
       .value =
         app
           Case.showUInt32
-          prim u32_not
-            0u32
+          4294967295u32
     record
       .name =
         "u32 UInt32.fromIntWrap -1"
@@ -1431,9 +1355,7 @@ uint64Rows =
       .value =
         app
           Case.showUInt64
-          prim u64_ushr
-            18446744073709551615u64
-            1i32
+          9223372036854775807u64
     record
       .name =
         "u64 UInt64.fromIntWrap -1"

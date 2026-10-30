@@ -1,0 +1,89 @@
+module Case exposing (results)
+
+{-| D1023: the inliner computes `and`, `or`, `xor`, `complement` and the three
+shifts of literals at each width, as it computed `+`, `-`, `*`, `==` and `<`,
+so a constant written as a mask of other constants is a literal
+(`m4-visiterm.md` §VA54). Every argument here is a literal, the opposite of
+`bitwise-primitives` and `shift-count-saturates`, whose arguments come through
+a function so that nothing folds; the rows are what those primitives compute,
+so a target that folds and one that does not print the same.
+
+The rows worth having are the ones a fold at the wrong width or signedness
+would get wrong: a left shift into and past the sign bit, a logical right
+shift of a negative `Int` and `Int64`, whose answer is an `Int` (A10), an
+arithmetic one, the complement of an unsigned zero, and the counts A4 clamps
+in Geng before any primitive is reached (0 and the width).
+
+-}
+
+import Bitwise
+
+
+bitA : Int
+bitA =
+    0x200
+
+
+bitB : Int
+bitB =
+    0x100
+
+
+maskInt : Int
+maskInt =
+    Bitwise.or 0xE0 (Bitwise.or bitA bitB)
+
+
+bgBit : Int64
+bgBit =
+    0x2000000
+
+
+protectBit : Int64
+protectBit =
+    0x1000000
+
+
+packSpecial : Int64
+packSpecial =
+    Bitwise.or 0xE00000 (Bitwise.or bgBit protectBit)
+
+
+highMask : Int64
+highMask =
+    Bitwise.complement 0xFFFFFFFF
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Int mask of top-level constants", value = String.fromInt maskInt }
+    , { name = "and 12 10", value = String.fromInt (Bitwise.and 12 10) }
+    , { name = "or 12 10", value = String.fromInt (Bitwise.or 12 10) }
+    , { name = "xor 12 10", value = String.fromInt (Bitwise.xor 12 10) }
+    , { name = "complement 5", value = String.fromInt (Bitwise.complement 5) }
+    , { name = "and -1 0x7F", value = String.fromInt (Bitwise.and -1 0x7F) }
+    , { name = "shiftLeftBy 31 1", value = String.fromInt (Bitwise.shiftLeftBy 31 1) }
+    , { name = "shiftLeftBy 4 0x7FFFFFFF", value = String.fromInt (Bitwise.shiftLeftBy 4 0x7FFFFFFF) }
+    , { name = "shiftLeftBy 32 1", value = String.fromInt (Bitwise.shiftLeftBy 32 1) }
+    , { name = "shiftRightBy 1 -32", value = String.fromInt (Bitwise.shiftRightBy 1 -32) }
+    , { name = "shiftRightBy 31 -1", value = String.fromInt (Bitwise.shiftRightBy 31 -1) }
+    , { name = "shiftRightBy 40 -8", value = String.fromInt (Bitwise.shiftRightBy 40 -8) }
+    , { name = "shiftRightZfBy 1 -32", value = String.fromInt (Bitwise.shiftRightZfBy 1 -32) }
+    , { name = "shiftRightZfBy 31 -1", value = String.fromInt (Bitwise.shiftRightZfBy 31 -1) }
+    , { name = "shiftRightZfBy 0 -1", value = String.fromInt (Bitwise.shiftRightZfBy 0 -1) }
+    , { name = "Int64 mask of top-level constants", value = String.fromInt64 packSpecial }
+    , { name = "Int64 complement 0xFFFFFFFF", value = String.fromInt64 highMask }
+    , { name = "Int64 shiftLeftBy 63 1", value = String.fromInt64 (Bitwise.shiftLeftBy 63 (1 : Int64)) }
+    , { name = "Int64 shiftRightZfBy 1 -2", value = String.fromInt64 (Bitwise.shiftRightZfBy 1 (-2 : Int64)) }
+    , { name = "Int64 shiftRightZfBy 32 -1", value = String.fromInt64 (Bitwise.shiftRightZfBy 32 (-1 : Int64)) }
+    , { name = "Int64 shiftRightBy 63 -5", value = String.fromInt64 (Bitwise.shiftRightBy 63 (-5 : Int64)) }
+    , { name = "Int64 xor 0x0F0F0F0F0F0F0F0F -1", value = String.fromInt64 (Bitwise.xor (0x0F0F0F0F0F0F0F0F : Int64) -1) }
+    , { name = "UInt32 complement 0", value = String.fromUInt32 (Bitwise.complement (0 : UInt32)) }
+    , { name = "UInt32 shiftLeftBy 31 3", value = String.fromUInt32 (Bitwise.shiftLeftBy 31 (3 : UInt32)) }
+    , { name = "UInt32 shiftRightBy 4 0xF0000000", value = String.fromUInt32 (Bitwise.shiftRightBy 4 (0xF0000000 : UInt32)) }
+    , { name = "UInt32 or 0x80000000 1", value = String.fromUInt32 (Bitwise.or (0x80000000 : UInt32) 1) }
+    , { name = "UInt64 complement 0", value = String.fromUInt64 (Bitwise.complement (0 : UInt64)) }
+    , { name = "UInt64 shiftLeftBy 63 3", value = String.fromUInt64 (Bitwise.shiftLeftBy 63 (3 : UInt64)) }
+    , { name = "UInt64 shiftRightZfBy 60 0xF000000000000000", value = String.fromUInt64 (Bitwise.shiftRightZfBy 60 (0xF000000000000000 : UInt64)) }
+    , { name = "UInt64 and 0xFFFF0000FFFF0000 0x0F0F0F0F0F0F0F0F", value = String.fromUInt64 (Bitwise.and (0xFFFF0000FFFF0000 : UInt64) 0x0F0F0F0F0F0F0F0F) }
+    ]

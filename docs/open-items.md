@@ -10092,7 +10092,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       doing so: the profile could carry clang's inlining remarks, or the C
       backend could say something of the call sites it knows are a loop's.
 
-- [ ] **A top-level value made of literals is computed on first use**
+- [x] **A top-level value made of literals is computed on first use**
       (§VA54): the inliner's `fold` computes `+`, `-`, `*`, negation, `==`
       and `<` of two literals, not the bitwise primitives or the shifts, so
       `packSpecial = Bitwise.or 0xE00000 (Bitwise.or bgBit protectBit)`
@@ -10103,6 +10103,9 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       each width would make such a value a literal, which the inliner then
       substitutes; it moves `core-golden`'s pins wherever a library writes
       a mask so.
+      *Done 2026-10-30, D1023 (`m4-visiterm.md` §VA55): `fold` computes the
+      bitwise primitives and the shifts of literals at every width, a shift
+      only by a count in `[0, width)` (`accept/bitwise-fold-literals`).*
 
 #### Profiling tools (D1001, `m4-profile.md`)
 

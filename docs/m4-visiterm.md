@@ -1852,3 +1852,46 @@ does not compute, and in a loop much more than a test. `fold` computing the
 bitwise primitives and the shifts of two literals would make `packSpecial`
 a literal, since the inliner's constants are read from the optimized bodies
 (`constantOf`). It is registered (`open-items.md`).
+
+
+## VA55 · The inliner folds the bitwise primitives and the shifts (D1023) (2026-10-30)
+
+§VA54 registered the fix; it is built.
+
+**D1023 · `fold` computes `and`, `or`, `xor`, `not`, `shl`, `shr` and `ushr`
+of literals at each of the four widths**, in two's complement at the
+literal's own width, as every backend computes them (`Core/Pass/Inline.hs`,
+`fold`, `logical` and `shifted`). A shift is computed only when its count is
+in `[0, width)`, the raw primitive's precondition (A4); `Bitwise` clamps a
+count to it in Geng before it calls one, so a count outside it is never
+reached and the call is left as it is. `ushr` of a signed value shifts its
+unsigned reading, so `ushr 1 -32` at `Int` is `2147483632` and an `Int`
+(A10). Since the inliner's constants are read from the optimized bodies
+(`constantOf`), a top-level value that folds to a literal is that literal at
+every use: §VA54's `packSpecial` is `65011712i64` in the Core after the
+passes, and the program has no `geng_done_…` for it.
+
+**The case.** `accept/bitwise-fold-literals`: every argument a literal, the
+opposite of `bitwise-primitives` and `shift-count-saturates`, which keep
+theirs from folding; thirty rows over the four widths, with a left shift into
+and past the sign bit, logical and arithmetic right shifts of negative
+values, unsigned complements, the counts A4 clamps, and the two masks of
+§VA54. Its expected output was computed apart from Geng, in Python's
+arbitrary-precision integers wrapped to each width, and every Geng target
+prints it, `geng-hs-nopasses` (which folds nothing) and `--optimize` on
+`geng-c` among them. Its pinned Core after the passes holds no bitwise
+primitive.
+
+**What it moved.** `core-golden`: the new case, and two cases' Core after
+the passes and monomorphized, re-pinned: `bitwise-primitives`, whose rows
+are literals, now has each answer in place of its primitive, and
+`sized-integer-widths` has `1 << 63` as `-9223372036854775808i64`, whose
+sign test then folds too. `wire`'s census: the new module, and 15 fewer
+`prim` nodes after the passes over the corpus. All sixteen gates pass
+(`fmt-fuzz` not run: no syntax changed).
+
+**What it did for visiterm.** Its core built with the `Bitwise.or` form of
+`packSpecial` is at the literal's instructions on all thirteen bench inputs
+(`gitlog` 3,107 M against 3,109 M, where §VA54 measured 3,441 M), each dump
+the same, and the core writes the mask so again (visiterm `vt-core.md`
+§VC19). `highMask = Bitwise.complement 0xFFFFFFFF` folds too.
