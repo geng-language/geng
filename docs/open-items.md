@@ -10107,6 +10107,24 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       bitwise primitives and the shifts of literals at every width, a shift
       only by a count in `[0, width)` (`accept/bitwise-fold-literals`).*
 
+- [ ] **A pty: in `os`, or a package of visiterm's** (`m4-visiterm.md`
+      §VA56, visiterm `phase2-window.md` §4, §8 item 1). visiterm's probe
+      starts a program on a pty with `posix_spawnp`, `POSIX_SPAWN_SETSID`
+      and the slave opened as fd 0, and reads the master through
+      `geng_io_wait`: `os`'s spawn with one flag and one file action, and
+      its pipe handle with `TIOCSWINSZ` beside it. The leaning is a
+      terminal `Connection` in `Os.Process` and a resize, so that the
+      pidfd, reaping and signal-mask logic (D527, D531, D774) has one copy.
+      For Gilbert.
+- [ ] **A renderer's reads of the core are refused in two shapes**
+      (`m4-visiterm.md` §VA56): `let s = t.screen` then `t.screen` again
+      (the binding takes the builder in it; D1022 substituted such a
+      binding in the inliner, so source still refuses it), and a lambda
+      that only reads the screen handed to `Array.initialize` ("may call
+      it more than once"). Both written as loops in the probe; neither
+      blocks. Look again when the renderer is built, if they are the shapes
+      it keeps writing.
+
 #### Profiling tools (D1001, `m4-profile.md`)
 
 - [ ] **The visiterm surveys' profiling as tools** (`m4-profile.md`,

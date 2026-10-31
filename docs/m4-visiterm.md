@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25), and done another way by `m4-own.md` §OW35 (2026-10-26); §VA15, where visiterm's core spends its time on that runtime, surveyed 2026-10-26, with five questions for Gilbert; §VA16 his answers built the same day (D978–D983): the screen's ring holds recent scrollback, six inputs of thirteen meet the budget, and in-place updates of affine records surveyed, with two questions; §VA17 his answers: `Core.Pass.InPlace` writes 80 of the probe's 84 updates of affine records in place (D984–D988), and eight inputs of thirteen meet the budget; §VA18 D14's tail calls made `musttail` calls under clang (D989), and ten inputs of thirteen meet it; §VA19, the three scrolls still over, surveyed, with two changes to the probe and three questions; §VA20 his answers: the two changes and `Builder.rotate` (D990–D992), and eleven inputs of thirteen meet the budget.** visiterm is D797's difficult native
+Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25), and done another way by `m4-own.md` §OW35 (2026-10-26); §VA15, where visiterm's core spends its time on that runtime, surveyed 2026-10-26, with five questions for Gilbert; §VA16 his answers built the same day (D978–D983): the screen's ring holds recent scrollback, six inputs of thirteen meet the budget, and in-place updates of affine records surveyed, with two questions; §VA17 his answers: `Core.Pass.InPlace` writes 80 of the probe's 84 updates of affine records in place (D984–D988), and eight inputs of thirteen meet the budget; §VA18 D14's tail calls made `musttail` calls under clang (D989), and ten inputs of thirteen meet it; §VA19, the three scrolls still over, surveyed, with two changes to the probe and three questions; §VA20 his answers: the two changes and `Builder.rotate` (D990–D992), and eleven inputs of thirteen meet the budget; §VA56, what phase 2's survey asks of Geng, 2026-10-30.** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -1895,3 +1895,29 @@ sign test then folds too. `wire`'s census: the new module, and 15 fewer
 (`gitlog` 3,107 M against 3,109 M, where §VA54 measured 3,441 M), each dump
 the same, and the core writes the mask so again (visiterm `vt-core.md`
 §VC19). `highMask = Bitwise.complement 0xFFFFFFFF` folds too.
+
+---
+
+## VA56 · What phase 2's survey asks of Geng (2026-10-30)
+
+visiterm's phase 2, a window on X11, began as a survey the same day
+(`~/prj/visiterm/docs/phase2-window.md`). What it measured of Geng:
+
+- **The renderer reads the core's screen and keeps its own copy.** The
+  screen is one `Array.Builder` written in place and used once (D963), so a
+  renderer cannot keep last frame's handle; it diffs the screen against a
+  shadow of what it drew, about 80 µs a frame when every one of 8,000 cells
+  changed, and finds scrolls by hashing rows, since the core's ring slots
+  are not a row's identity once a region is settled. The core records no
+  damage. Nothing in Geng changes.
+- **A pty fits the one loop** with no new runtime: `posix_spawnp` with
+  `POSIX_SPAWN_SETSID` and the slave as fd 0, the master read through
+  `geng_io_wait`. `cat` of `ls` through the pty into the core takes
+  150–161 ms on a loaded machine, against Alacritty's 236–268 in a window.
+  Where it lives, `os` or visiterm, is a question for Gilbert (register,
+  "A pty").
+- **C rows built against devbox's libxcb, xcb-render-util, FreeType and
+  fontconfig** through `[native] pkg-config` (D890) with no flags by hand.
+- **Two ownership shapes a renderer writes first were refused** though they
+  only read: a field bound to a local and read again, and a reading lambda
+  handed to `Array.initialize`. Registered; neither blocks.
