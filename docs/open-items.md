@@ -10115,7 +10115,9 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       its pipe handle with `TIOCSWINSZ` beside it. The leaning is a
       terminal `Connection` in `Os.Process` and a resize, so that the
       pidfd, reaping and signal-mask logic (D527, D531, D774) has one copy.
-      For Gilbert.
+      *Decided 2026-10-30, D1024 (`m4-visiterm.md` §VA57): in `os`, a
+      terminal `Connection` and a resize. To build: a design section in
+      `m3-os.md` first.*
 - [ ] **A renderer's reads of the core are refused in two shapes**
       (`m4-visiterm.md` §VA56): `let s = t.screen` then `t.screen` again
       (the binding takes the builder in it; D1022 substituted such a
