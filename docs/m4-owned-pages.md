@@ -1,6 +1,7 @@
 # M4 · visiterm's pages held affinely (survey for D1027, 2026-11-01)
 
-Status: **survey, 2026-11-01; waits on Gilbert's §OP9.** Measured against
+Status: **survey, answered 2026-11-01 (§OP10, D1031–D1035): all five
+leanings taken; §OP11 explains D1034.** Measured against
 visiterm 60a4d07, geng-lang 83114c9a and the compiler 60bf73b8. The census
 is `bench/owned-pages/census.sh`, which needs nothing built beyond the
 compiler.
@@ -288,3 +289,82 @@ the first 20 resizes and the cost of each after them.
    fuzzer and the dump hashes. Then measured with §FR4's matrix, D1029's
    two numbers, and the heap after a feed at the default limit (OP5).
    *Leaning: yes.*
+
+## OP10 · Gilbert's answers (2026-11-01)
+
+All five leanings of §OP9, as asked.
+
+- **D1031 · `core` gains `Bytes.Owned`, an affine read-only bytes type
+  laid out as `Bytes`** on every backend (§OP6 B): `fromBuilder`,
+  `length`, `get`, `getAt`, `appendTo`, `takeFirst` and `toBytes`.
+  Natively a `geng_bytes`, on node a `Uint8Array`, on the BEAM a binary.
+  No `Bytes` view can be taken out of it without a copy.
+- **D1032 · A value of an affine type dropped is dropped through its
+  containers, natively**: an `Array` or `Builder` of affine records dropped
+  drops each element's owned fields, and a `Bytes.Owned` dropped gives its
+  block back under D1026's tests (old, the start of its block). Its corpus
+  cases are §OP7's three.
+- **D1033 · What `Array.takeFirst` leaves, and the containers' own
+  buffers, are left to the collector**, as D1026 leaves buffers of
+  pointers. To revisit if a measurement shows them.
+- **D1034 · `Maybe.map` over a borrow is registered as the checker's
+  imprecision** (§OP11), not built. visiterm writes `when`.
+- **D1035 · The order**: D1031 and D1032 in geng-lang with their corpus
+  cases; then visiterm's rewrite (§OP3's five shapes, §OP4's three views),
+  held by replay, esctest2, the differential fuzzer and the dump hashes;
+  then measured with §FR4's matrix, D1029's two numbers, and the heap after
+  a feed at the default limit (§OP5).
+
+## OP11 · Why `Maybe.map` over a borrow is refused, and why it need not be
+
+Gilbert asked why §OP3's shape e is an imprecision and not a rule.
+
+**What the checker knows about `Maybe.map`.** It summarizes each function
+once, a fact a parameter (`Geng.Own.Check`'s `Param`): only looked at
+(`PBorrow`), used once (`POnce`), or used more than once. `Maybe.map f
+maybe` takes `maybe` apart and hands `value` to `f`, and never touches it
+again, so under D936 `f` is *given* `value`, not lent it. Given away is a
+use, so `maybe` is `POnce`: the summary says `map` consumes its `Maybe`.
+That summary is made without knowing `f`, so it is the worst case over
+every `f`, `Maybe.map Builder.toArray` among them, which really does
+consume.
+
+**What happens at the call.** `Array.last pages` answers a borrow of
+`pages` when its elements are affine (D930). The borrow goes to a `POnce`
+parameter, and a borrow may not be consumed, so the call is refused as
+"keeps a borrow" (`borrow-escapes`). The callback is not looked at.
+
+**Why accepting it is sound.** All `map` does with `value` is hand it to
+`f`. So `value` is used exactly as `f` uses its argument, and nothing
+else. At `Maybe.map lastWrapped (Array.last pages)`:
+
+- `lastWrapped`'s parameter is `PBorrow`: it only reads `page.heads`;
+- its result is a `Bool`, which holds nothing affine and is not a borrow of
+  its parameter (D930's fact for `lastWrapped` says so).
+
+So no part of the page leaves the call, and the borrow ends with it. The
+same holds for `Maybe.map .text (Array.get i pages)` today, since `.text`
+is a `Bytes` and only read. Under D1031, `.text` would be a `Bytes.Owned`,
+the accessor would answer a borrow of the page, and `Just` would hold it:
+that case must stay refused, and is, by the same rule (the callback answers
+a borrow of its argument).
+
+**What a precise checker would record.** A parameter whose only use is to
+be handed to a callback, as `maybe`'s `value` is handed to `f`, would have
+the fact "used as callback `k` uses its argument `j`" instead of `POnce`.
+The call would then read that fact off the callback it is given, a
+lambda's own walk or a global's summary, as the checker already does in
+the other direction for a callback it lends (`handedLent`). `Maybe.map`,
+`Maybe.andThen`, `Result.map` and `Result.andThen` would all have it.
+Rust gets the same result another way: `Option<&T>` is an ordinary value,
+and `map` over it hands on a reference whose lifetime the type carries.
+
+**Measured.** `census.sh`'s copy with the three sites written as `when
+Array.get i pages is Just p -> p.text` (two in `fastLine`, one in
+`resizeScreen`) gives 12 refusals where it gave 16: all four of shape e.
+The fold closure at Recut:608 and `anyLine`'s double use at 229 go with
+the sites at 611, as §OP3 said, and nothing new appears. So the workaround costs three `when`s
+in visiterm, and the precise rule is a change to every summary. That is
+why it is registered (D1034) rather than built: worth weighing before the
+public release (M7), where users will meet `Maybe.map` over `Array.get`
+more often than visiterm does.

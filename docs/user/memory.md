@@ -290,8 +290,11 @@ values (numbers, characters), not one of pointers.
 In visiterm it frees each screen a resize leaves (20 resizes of a
 10,000-row line, 15 ms to 12). Most of what a resize leaves is the pages'
 text, which is `Bytes`, a shared type, so the compiler cannot free it;
-visiterm will hold its pages through an owned bytes type from `core` so
-that dropping them is provable too (D1027). Freed by hand, the two
+visiterm will hold its pages through `Bytes.Owned`, an owned bytes type
+`core` is gaining, so that dropping them is provable too (D1027, D1031).
+A `Bytes.Owned` is read like `Bytes`, is only ever held in one place, and
+is given back where it is dropped, natively; on JavaScript and the BEAM it
+is bytes as `Bytes` are, and the collector frees it. Freed by hand, the two
 together took the same resizes to 11 ms.
 
 ### How it compares

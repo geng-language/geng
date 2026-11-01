@@ -2,7 +2,7 @@
 
 Status: **survey, answered 2026-11-01 (§FR9, D1026–D1030): all five
 leanings taken. D1026 built the same day (§FR11)**; D1027 surveyed in
-`m4-owned-pages.md`, waiting on Gilbert's §OP9. The
+`m4-owned-pages.md` and answered (D1031–D1035). The
 survey's measurements are a hand-patched build of visiterm's `core-bench`
 (`bench/owned-free/`), whose frees stand in for a proof. §FR10 answers
 whether Geng should map memory ahead as Ghostty is thought to.
