@@ -10165,6 +10165,18 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       how many times (D1010), and an `else if`'s test on its own row
       (D1009), after Gilbert read 25 instructions on an ASCII test that
       takes 3 a byte.*
+- [ ] **A resize leaves its buffers for the collector to find**
+      (`m4-free.md`): visiterm's resize builds a new ring and new pages
+      and drops the old, 2.1 MB a resize on a line of 10,000 rows and 23
+      MB on `gitlog`, and the heap grows from 8 to 33 MB over the first 20
+      resizes, which is most of §VC35's 1.35 against Ghostty. Freed by hand
+      where a proof would free them (`bench/owned-free/`), 20 resizes 16
+      → 11 ms (Ghostty 10.4) and 100 46 → 33 (Ghostty 42), the dumps the
+      same; with them freed the collector costs a resize nothing
+      measurable. The ring's free is provable from the affine checker
+      today; the pages' `Bytes` are three quarters of it and are not.
+      Surveyed 2026-11-01; §FR8 asks Gilbert five things, among them
+      giving up the collector (leaning no).
 
 ### M7 — before the public release (D439)
 

@@ -1,0 +1,323 @@
+# M4 · Freeing what ownership proves dead (survey, 2026-11-01)
+
+Status: **survey, for Gilbert's review.** Nothing built. The measurements
+are a hand-patched build of visiterm's `core-bench` (`bench/owned-free/`),
+whose frees stand in for a proof. Questions in §FR8.
+
+Governing decisions: **D5**/**D47** (Boehm is the native collector,
+revisitable for performance), **D554**–**D566** (the nursery in front of
+it), **D590** (a full collection scans the nursery's chunks in use as
+roots), **D914** (reference counting in place of the collector: no, on
+`m4-unique.md` §UQ4's measurement), **D915** (a precise collector:
+registered, not now), **D918**–**D922** (affine builders, `m4-own.md`),
+**D963** (every build is checked).
+
+visiterm's §VC35 left the core 1.35 times Ghostty's time on one input, a
+line of 10,000 rows resized 20 times (`vt-core.md` §VC32's method). Gilbert
+asked why. The answer was memory (§FR2), and Gilbert asked two more
+questions: whether Geng should give up the collector, and what to think of
+memory handling here. Visiterm is an exercise of Geng, so Geng's design may
+change. This survey measures what freeing the resize's dead buffers would
+buy, at the point an ownership proof would free them. It then asks what a
+proof needs, and what would be left for giving up the collector to win.
+
+## FR1 · What was asked, and what was found
+
+| found | § |
+|---|---|
+| **The core's resize is not slower than Ghostty's. Its first resizes are.** After about 20 resizes the core takes 0.31 ms of user time a resize against Ghostty's 0.35, and at 100 resizes the totals are level. In the first 20 the user time is within 7% (8.0 ms against 7.5), and the gap is system time, 4.2 ms against 0.8: 7,400 page faults as the collector's heap grows from 8 to 33 MB | FR2 |
+| **Ghostty does not size its memory ahead.** Its pages come from a pool as the scrollback fills, and its reflow hands each old page straight to the next new one (`recycle_node`), so a resize runs in the memory the history already has | FR2 |
+| **A resize leaves 2.1 MB dead on the 10,000-row line, 17 MB on the 100,000-row line and 23 MB on `gitlog`**, none of it shared with what it built: the old ring's buffer and the old pages' text, row headers and style runs | FR3 |
+| **Freeing them at the resize** takes the 10,000-row line's 20 resizes from 16 ms to 11 (Ghostty 10.4) and its 100 from 46 to 33 (Ghostty 42). Page faults fall by a third and full collections from 10 to 7. The 100,000-row line goes from 59 ms to 43, with 3 full collections where it had 20. The dump after the drag is the same byte for byte in every mode, on all five inputs | FR4 |
+| **The ring alone, the half a proof has today, is the smaller half**: 16 to 13 ms, and nothing on the larger inputs. Three quarters of the bytes are the pages' `Bytes`, which are persistent and not affine | FR4, FR6 |
+| **With those frees the collector costs a resize nothing measurable.** Freeing with no collector at all (`GC_DONT_GC`) is 10 ms and 34 against 11 and 33 with it. What is left is the resize's own work | FR4 |
+| **`gitlog` does not move** (1,467 ms to 1,448 for 20 resizes of 542,000 rows). Its time is the cutting of lines that are not plain, not memory | FR5 |
+| **While output is fed, the collector already costs little**: 3 to 6 full collections over 8 to 26 MB of input, the longest 1.2 ms, and 86 minor ones for `gitlog`. G7's pauses were the marking of live scrollback over many panes, which freeing does not shorten. D900 and D901 answered those | FR5 |
+| **The ring's free is provable now.** `Array.Builder` is affine (D921), and the checker knows where one is dropped. The pages' free needs the pages held affinely, an inference over persistent values, or a count on large blocks | FR6 |
+| **Giving up the collector would win nothing more here than freeing at an affine drop.** The case against it stands on D914's reason, now measured on visiterm too | FR7 |
+
+## FR2 · Why the first resizes are slow, and how Ghostty avoids it
+
+`core-bench FILE resizes N 80 50 2000000000` and Ghostty's `gdrag FILE N 80
+50 0 0`, the 10,000-row line, neither with a limit. Times are perf's
+`user_time` and `system_time` with the feeding (N = 0) taken off, the mean
+of 10 runs:
+
+| | core, user | core, system | Ghostty, user | Ghostty, system |
+|---|---:|---:|---:|---:|
+| the first 20 resizes | 8.0 ms | 4.2 ms | 7.5 ms | 0.8 ms |
+| each of the next 80 | 0.31 ms | 0.02 ms | 0.35 ms | 0.07 ms |
+
+At 100 resizes each takes 41 ms, by its own clock, and at 200 the core takes 77–88 against
+Ghostty's 82–86. §VC35's 1.35 is the start of a run.
+
+**The system time is page faults.** In the first 20 resizes the core faults
+7,400 pages, about 29 MB, and in the next 80 about 500 more. The collector's
+heap grows from 8 MB after the feeding to 33 MB (`GENG_NURSERY_STATS`'s
+`heap_bytes`), while the live data, the pages' text and the ring, is about
+5 MB. Over the 20 resizes the core allocates 63 MB of large arrays straight
+into Boehm, and the nursery promotes 22 MB more into it. Boehm sizes its
+heap to what is allocated between collections (D590 sets its floor to the
+nursery's 4 MB budget), so the heap grows until a collection frees enough
+for the next resize. Ghostty faults 3,100 pages in its first 20 resizes, and
+6,400 while the file is fed against the core's 2,400.
+
+**Ghostty's pages.** `PageList.zig` preheats its page pool with 4 pages,
+which on Linux are address space only. A page is a fixed grid, 215 by 215
+cells as `std_capacity`, and the pool hands one out as the scrollback fills.
+That is the 6,400 faults of its feeding. A column reflow destroys an old
+page for about every new page it makes. It keeps the old one in
+`recycle_node` and gives it to the next new page, skipping the pool, since
+returning a page to the pool decommits it and taking one back recommits it,
+"a significant part of reflow cost". A resize therefore needs about the memory the
+history already holds. It does not size anything ahead. It frees each page
+at the moment it knows the page is dead.
+
+**The core never says so.** A resize builds a new ring (`newScreen`), new
+pages (`recut`) and rows between them, and leaves the old ones for the
+collector to find. A full collection follows about every other resize, and
+each scans the nursery's chunks in use as roots (D590), about 9.5 M
+instructions, more than a resize's own work. With `GC_DONT_GC=1`, 20
+resizes take 38 M user cycles where they took 53 M. The collector is about
+28% of a resize's user time on this input, early and late alike.
+
+Two more things make the first resize cost more than the later ones. It moves the
+ring's 513 rows of history into pages a cell at a time (`packRows`,
+`pushUtf8`, 2.7 M instructions), and it decides which pages are plain
+(`settlePlain`, 0.56 M). Later resizes begin with the history already in
+plain pages. A smaller nursery, `GENG_NURSERY=1048576`, takes the 20 resizes
+from about 14 ms to 10.5 and the 100 from 40 to 33.5. It lowers Boehm's floor
+with the nursery's budget, so the heap grows less. It is a setting for every
+program, and D561 chose 4 MB on other measurements.
+
+## FR3 · The experiment
+
+`core-bench` is built with `--debug-info`, which keeps its C and a
+`compile.sh` (D1002), and `bench/owned-free/apply.py` puts one call after
+`resizeScreen` calls `rebuild`. That is the point where the old screen and
+the old pages have been read for the last time, and the new ones are built.
+`GENG_EXP_FREE` says what the call frees:
+
+- **1, the ring.** The old `Screen.cells`, a `Builder Int64`, is a
+  transient handle on one exact array in Boehm (a buffer of 563 rows of 161
+  or 81 cells, 725 or 365 KB). Its rows were copied out by
+  `Builder.slice`, which copies (`geng_prim_tr_slice`). The call frees the
+  buffer with `GC_free` when it is old and is not the new ring's.
+- **2, and the pages.** For each old page, the blocks its `text`, `heads`
+  and `runs` are in: a `Bytes`'s `buffer`, else its `block`, else the
+  struct itself when the bytes are inside it. Each block is freed unless a
+  new page's `Bytes` names it or holds data inside it, a set built first
+  from every new page. The set stands in for the proof. It found no block
+  shared on any input, so V22's slices are copied into new pages by
+  `Bytes.flatten`, as §VC33 says.
+
+**Freed, over 20 resizes** (`GENG_EXP_STATS=1`):
+
+| input | blocks | bytes | of which the ring |
+|---|---:|---:|---:|
+| one line, 10,000 rows | 2,298 | 42.7 MB | 10.9 MB |
+| 10,000 short lines | 1,500 | 21.8 MB | 10.9 MB |
+| one line, 100,000 rows | 23,418 | 337 MB | 10.9 MB |
+| 100,000 short lines | 15,580 | 125 MB | 10.9 MB |
+| `gitlog.txt` | 129,770 | 451 MB | 10.9 MB |
+
+**It stays right.** After `drag 20 80 50 2000000000` the dump's hash is the
+same in modes 0, 1 and 2 on all five inputs, so the screen, every row of
+the history and its widths are unchanged.
+
+**A trap on the way.** The first version kept its set in two static arrays
+of 8 MB. The nursery scans the program's static data for pointers at every
+minor collection (§MM12 step 1). The run got slower, and the set's words pinned young
+objects, so fewer were old and only 920 blocks were freed where 2,298
+were. The set is now `malloc`ed, which nothing scans. Anything a runtime
+keeps in static data costs every collection.
+
+## FR4 · What it buys
+
+`bench/owned-free/matrix.sh`: the median of seven of `core-bench`'s own
+times, and user and system time, page faults and full collections with the
+feeding taken off. Ghostty is `gdrag`, the median of seven:
+
+| input, resizes | none | the ring | ring and pages | none, no collector | ring and pages, no collector | Ghostty |
+|---|---:|---:|---:|---:|---:|---:|
+| one line of 10,000 rows, 20 | 16 ms | 13 | 11 | 15 | 10 | 10.4 |
+| one line of 10,000 rows, 100 | 46 | 38 | 33 | 60 | 34 | 42.1 |
+| 10,000 short lines, 20 | 12 | 13 | 10 | 13 | 10 | 15.9 |
+| 10,000 short lines, 100 | 53 | 50 | 48 | 57 | 46 | 75.6 |
+| one line of 100,000 rows, 20 | 59 | 57 | 43 | | | 172 |
+| 100,000 short lines, 20 | 81 | 82 | 68 | | | 365 |
+| `gitlog.txt`, 20 | 1,467 | 1,478 | 1,448 | | | 2,186 |
+
+The 10,000-row line, 20 resizes, in detail:
+
+| mode | user | system | faults | full collections | heap after |
+|---|---:|---:|---:|---:|---:|
+| none | 10.6 ms | 5.2 ms | 7,345 | 10 | 33.6 MB |
+| the ring | 10.3 | 3.7 | 7,029 | 10 | |
+| ring and pages | 7.6 | 3.1 | 4,833 | 7 | 25.2 MB |
+| none, no collector | 5.1 | 12.8 | 19,859 | 0 | |
+| ring and pages, no collector | 6.1 | 5.4 | 9,653 | 0 | |
+
+On the 100,000-row line, full collections fall from 20 to 3 and faults from
+18,324 to 6,346. On 10,000 short lines the heap after 20 resizes falls from
+17.7 MB to 8.9.
+
+What the tables say:
+
+- **The pages are most of it.** The ring alone moves only the 10,000-row
+  line, and not the inputs whose scrollback is large, since it is 545 KB a
+  resize however long the history is.
+- **The collector has nothing left to cost a resize** once the dead buffers
+  are freed: the no-collector columns are level with the freeing ones.
+  The collector's cost on a resize was what it was not told.
+- **With no collector and no frees, the time is worse**: 60 ms against 46
+  for 100 resizes, all of it page faults (82,000) for memory never reused.
+  Not collecting is not the same as freeing.
+- **The first 20 resizes reach Ghostty's time** (11 ms against 10.4), and
+  over 100 the core is 22% under it (33 against 42).
+
+The experiment's build is the harness's with `-g` added. Its mode 0 is
+`core-bench`'s time to within the runs' spread, 13–16 ms for the 20.
+
+## FR5 · What freeing does not reach
+
+- **`gitlog`'s resize is work.** Of its 1.45 s for 20 resizes, freeing 451
+  MB saves 19 ms. Its lines have colour, so they are cut on their bytes
+  (§VC31), not by V22's arithmetic. §VC34 left that open, and it is a
+  visiterm question.
+- **The rows between the old ring and the new.** `flowFrom` makes an array
+  a row (`ringRowOf`), `splitLine` makes them again at the new width, and
+  `rebuild` copies them into the new ring. They are young, but a resize
+  allocates 2.5 MB young and they live across it, so the nursery promotes
+  22 MB of them in 20 resizes. That is most of what the heap still grows by in mode 2
+  (4,833 faults). Rows written straight from the old ring into the new one
+  would not be allocated at all. That too is visiterm's code.
+- **Output.** While a file is fed the nursery already does the work:
+  `gitlog`'s 25.8 MB allocate 345 MB young, promote 6.5% of it, and run 3
+  full collections, the longest 1.2 ms. `ls` runs 6, the longest 0.6 ms.
+  Little dies old during output, so freeing has little to free there.
+- **Pauses (G7).** `m4-visiterm.md` §VA7 measured 16 to 62 ms pauses over
+  4 to 8 panes, every one a full collection marking live scrollback.
+  Freeing makes full collections rarer on resizes. It does not shorten the
+  marking of what is live. D901 (cold pages as one `Bytes`, which Boehm does
+  not read) and D900 (atomic strings) answered that.
+
+## FR6 · What a proof needs
+
+**The runtime piece is small.** A primitive that gives a block back to
+Boehm (`GC_free`), called only on a block that is:
+
+- **old.** A large array or bytes is always old, since it is too large for a
+  chunk. A young one is reclaimed by the next minor collection anyway, and
+  freeing it is not allowed.
+- **the start of its object**, which a transient's `link` and a `Bytes`'s
+  `buffer` or `block` are.
+- **referenced by nothing**, which is the proof's half.
+
+A word on the stack that still holds the address is harmless. Boehm's
+conservative scan only keeps blocks alive, and a freed block is reused
+like any other. What would break is a real reference, which is what the
+proof rules out.
+
+**The ring: provable now.** `Screen` holds a `Builder`, so it is affine
+(D921, D922). `resizeScreen`'s `s` is not marked `moved`, so it only looks
+(D920), and its caller `Vt.resize` drops the old screen after the call: it
+takes the term `moved` and builds the new one. The checker already knows
+every point where an affine value is dropped, used for the last time
+without being moved on. At such a point the compiler can emit the free of
+each builder buffer the value holds, with one test at run time: the handle
+is `OWNER`. A `FROZEN` handle's buffer may be an `Array` that `toArray`
+handed out, which is persistent, so it is left to the collector. This is
+Rust's drop and OxCaml's region exit, on the types Geng already checks.
+JavaScript and the BEAM do nothing at the same point.
+
+**The pages: not provable today.** A `Page` is a record of three `Bytes`
+and two `Int`s. `Bytes` is persistent: it may be shared freely, and a slice
+is a view into another's block, kept alive by the interior pointer
+(D488). The checker says nothing about it. The experiment found no
+sharing, but a dump, the alternate screen or a host holding a row could
+have kept a view, and nothing in the types forbids one. Three ways to
+prove it:
+
+- **a. The pages hold their bytes affinely.** If a cold page's text were an
+  affine buffer, a `Bytes` builder or an owned `Bytes` type, then `Back`,
+  whose `pages` is already a `Builder Page`, would own them, and `recut`
+  consuming the old pages would drop them. The proof is the ring's. Reads
+  of a page (the dump, a search, the renderer) borrow. A row handed out as
+  a `Bytes` is a copy or a view whose lifetime the checker bounds. This is
+  a change to visiterm's types and needs an owned bytes type in `core`.
+- **b. Inference over persistent values.** D913's analysis (`m4-unique.md`
+  §UQ9 A) widened from builders to any value whose only reference dies at
+  a known point. It is fragile across modules (§UQ9 B), and views make
+  `Bytes` the hard case: a slice shares its block, so the analysis must
+  follow every slice to know the block is dead.
+- **c. A count on large blocks only.** Count references to a `Bytes` block
+  over some size, and leave everything small to the collector, as Swift's
+  copy-on-write buffers count. It needs an increment and decrement at
+  every copy of a `Bytes` to such a block, which is D557's and D914's cost
+  on one type. It needs no proof, and it is the only one of the three that would also free a
+  persistent buffer nobody owns.
+
+a is the one whose cost is visible in the program and whose failure is a
+compile error, which fits D918's reason ("fragility becomes an error
+rather than a silent slowdown").
+
+## FR7 · Giving up the collector
+
+Gilbert's question was whether Geng should abandon the collector. On
+visiterm's measurements:
+
+- **Freeing what is owned gets what giving up the collector would.** With
+  the dead buffers freed, a resize with no collector at all is level with
+  one with it (§FR4). During output the collector already costs a few
+  milliseconds per 25 MB (§FR5).
+- **What the collector does that nothing else would** is the persistent
+  sharing: rows, `Dict` nodes, closures, views into `Bytes`. Freeing that
+  without it is reference counting everywhere, which D914 turned down
+  because the collector is within 0.1 s of an arena that never frees on
+  six programs of eight (`m4-unique.md` §UQ4). Visiterm adds a seventh: once the owned
+  buffers are freed, nothing is left for counting to win.
+- **JavaScript and the BEAM keep their collectors.** Geng's semantics stay
+  collector-shaped whatever the native runtime does, so giving it up
+  natively is a runtime rewrite, not a simpler language.
+- **What a terminal needs from memory** is short pauses and a heap that
+  does not grow for nothing. Freeing at affine drops serves the second. A
+  precise collector (D915), or an old generation of Geng's own
+  (`m4-visiterm.md` §VA7.6 I), is where the first goes if pauses come back
+  in a shape D901 does not answer.
+
+So my reading is a hybrid. Owned values (builders, and whatever holds
+them) are freed where the checker sees them dropped, and shared,
+persistent values are collected. That is the split D918 already draws for
+writing in place, applied to freeing. It turns D918's guarantee into
+memory as well: what is written in place is also freed in place.
+
+One more runtime question, unmeasured, whatever is chosen: a full
+collection scans the nursery's chunks in use as roots (D590), about 9.5 M
+instructions each on these runs. A minor collection run first would leave
+the nursery empty for it.
+
+## FR8 · For Gilbert
+
+1. **Free at an affine drop, natively.** The compiler emits the free of an
+   `OWNER` builder's buffer at each point the ownership checker sees the
+   builder dropped, and does nothing on JavaScript or the BEAM.
+   *Leaning: yes.* It is provable today. On its own it moves visiterm only
+   a little (the ring, §FR4), but every builder in `core` and every program
+   gets it. Its corpus cases would be a dropped builder, a frozen one that
+   must not be freed, and a builder dropped inside a fold.
+2. **Visiterm's pages, held affinely (§FR6 a).** *Leaning: yes, after 1,
+   as visiterm's change with an owned bytes type in `core`.* It is
+   three quarters of the bytes and the whole of the win on large histories.
+   b is fragile and c is counting. Its survey would start with what reads a
+   page and whether each read can borrow.
+3. **Giving up the collector.** *Leaning: no, with §FR4's no-collector
+   columns as the measurement.* The hybrid of §FR7 is the design to
+   pursue, and D915 stays registered for pauses.
+4. **How the comparison with Ghostty is made.** §VC32's 20 resizes in a
+   fresh process count the core's start-up. *Leaning: report the first 20
+   and the cost a resize after them, both, from now on.*
+5. **The two visiterm costs this found** (§FR5): rows copied through
+   arrays between the old ring and the new, and `gitlog`'s cut of coloured
+   lines. *Leaning: registered in visiterm, after 1 and 2, since what is
+   allocated changes once the pages are owned.*
