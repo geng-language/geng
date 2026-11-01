@@ -1,0 +1,43 @@
+diff -ru a/vt/src/Vt/Pages.geng b/vt/src/Vt/Pages.geng
+--- a/vt/src/Vt/Pages.geng	2026-11-01 10:24:25.572502382 -0600
++++ b/vt/src/Vt/Pages.geng	2026-11-01 10:24:25.573608195 -0600
+@@ -76,6 +76,7 @@
+             , runs = Bytes.fromUInt8s (Builder.toArray both.runs)
+             , cols = s.cols
+             , plain = Unsure
++            , own = Builder.empty 0
+             }
+ 
+         -- the ring takes `pageRows` rows more before the next page goes
+@@ -295,7 +296,7 @@
+             Just oldest ->
+                 dropOver
+                     { back
+-                        | pages = Builder.set back.head { text = Bytes.empty, heads = Bytes.empty, runs = Bytes.empty, cols = 0, plain = NotPlain } back.pages
++                        | pages = Builder.set back.head { text = Bytes.empty, heads = Bytes.empty, runs = Bytes.empty, cols = 0, plain = NotPlain, own = Builder.empty 0 } back.pages
+                         , head = back.head + 1
+                         , bytes = back.bytes - pageBytes oldest
+                         , rows = back.rows - Bytes.length oldest.heads // 2
+diff -ru a/vt/src/Vt/Recut.geng b/vt/src/Vt/Recut.geng
+--- a/vt/src/Vt/Recut.geng	2026-11-01 10:24:25.572515881 -0600
++++ b/vt/src/Vt/Recut.geng	2026-11-01 10:24:25.573547235 -0600
+@@ -131,6 +131,7 @@
+ 
+                 else
+                     NotPlain
++            , own = Builder.empty 0
+             }
+             f.done
+ 
+diff -ru a/vt/src/Vt/Term.geng b/vt/src/Vt/Term.geng
+--- a/vt/src/Vt/Term.geng	2026-11-01 10:24:25.572447162 -0600
++++ b/vt/src/Vt/Term.geng	2026-11-01 10:24:25.573620785 -0600
+@@ -70,7 +70,7 @@
+ (or an empty cell's 0), so that a row's text is as long as its extent and
+ a cut needs only the headers (§VC33). -}
+ type alias Page =
+-    { text : Bytes, heads : Bytes, runs : Bytes, cols : Int, plain : Plainness }
++    { text : Bytes, heads : Bytes, runs : Bytes, cols : Int, plain : Plainness, own : Builder UInt8 }
+ 
+ 
+ {-| `Unsure` until a resize first cuts the page (`Vt.Pages.settlePlain`),

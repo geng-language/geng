@@ -1,7 +1,8 @@
 # M4 · Freeing what ownership proves dead (survey, 2026-11-01)
 
 Status: **survey, answered 2026-11-01 (§FR9, D1026–D1030): all five
-leanings taken. D1026 built the same day (§FR11)**; D1027 is next. The
+leanings taken. D1026 built the same day (§FR11)**; D1027 surveyed in
+`m4-owned-pages.md`, waiting on Gilbert's §OP9. The
 survey's measurements are a hand-patched build of visiterm's `core-bench`
 (`bench/owned-free/`), whose frees stand in for a proof. §FR10 answers
 whether Geng should map memory ahead as Ghostty is thought to.
@@ -508,7 +509,7 @@ This is §FR4's "the ring" column: the ring is the smaller half.
   follows it, but a drop is made only for a record's fields.
 - **A buffer of pointers**, such as `Back.pages`, a `Builder Page`: the
   runtime declines it, since the nursery may remember a slot in it.
-- **Persistent `Bytes`**: D1027.
+- **Persistent `Bytes`**: D1027 (`m4-owned-pages.md`).
 - **A local the walk cannot show is its own** where the program never wrote
   `moved`: `results`' rows in `accept/drop-builder` that read a record through
   an inlined function are refused as "handed on while still read".

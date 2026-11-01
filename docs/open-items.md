@@ -10188,6 +10188,14 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       visiterm `resizeTo` frees each screen it reflows: 20 resizes of the
       10,000-row line 15 → 12 ms, the dumps the same. `accept/drop-builder`.
       D1027 is next.*
+      *D1027 surveyed 2026-11-01 (`m4-owned-pages.md`): every read of a
+      page can borrow; a page made affine gets 16 refusals in five shapes,
+      each with a rewrite under today's rules, and three `Bytes` views in
+      `Recut` become page indexes. A new affine read-only bytes type in
+      `core` (B), laid out as `Bytes`, keeps pages small on node and the
+      BEAM where `Builder UInt8` would not; the compiler also needs drops
+      through an array or builder of affine records. §OP9 asks Gilbert
+      five things.*
 - [ ] **A builder held in a local of its own is not dropped** (`m4-free.md`
       §FR11): the drop pass makes a drop only for a closed record's
       builder fields. A bare `Builder` local the walk follows, and could

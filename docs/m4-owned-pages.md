@@ -1,0 +1,290 @@
+# M4 · visiterm's pages held affinely (survey for D1027, 2026-11-01)
+
+Status: **survey, 2026-11-01; waits on Gilbert's §OP9.** Measured against
+visiterm 60a4d07, geng-lang 83114c9a and the compiler 60bf73b8. The census
+is `bench/owned-pages/census.sh`, which needs nothing built beyond the
+compiler.
+
+Governing decisions: **D901** (cold scrollback as pages of `Bytes`),
+**D918**–**D922** (affine builders; a record holding one is affine),
+**D928**–**D937** (borrows, lends, splitters refused at an affine element),
+**D996**/**D1016** (primitives that keep an element twice), **D1018**
+(`Bytes.fromUInt8s`), **D1026** (a builder's buffer freed where the checker
+sees it dropped), **D1027** (this), **D1028** (the collector stays).
+
+D1027 says: visiterm's pages hold their bytes affinely, with an owned bytes
+type in `core` (`m4-free.md` §FR6 a), so that the resize that consumes the
+old pages drops them and D1026's pass frees them. It starts as a survey of
+what reads a page and whether each read can borrow. The pages are three
+quarters of what a resize leaves dead, and all of the gain on large
+histories (§FR4).
+
+## OP1 · What was asked, and what was found
+
+| found | § |
+|---|---|
+| **Every read of a page can borrow.** 40 functions read one; none keeps a page or a view of one past the resize or dump it serves, except `Recut`'s three records that hold a `Bytes` view while new pages are written | OP2, OP4 |
+| **A page made affine, with nothing else changed, gives 16 refusals in three modules**, in five shapes: a record update that reads a page after moving it (3), a copy of the pages' builder (2), a function that answers a page it was only lent (4), an array of pages split and read again (3), and a lent page handed to `Maybe.map` (4) | OP3 |
+| **Each shape has a rewrite in visiterm under today's rules.** No new checker rule is needed. One refusal is the checker being less exact than it could be (`Maybe.map` over a borrow whose callback only looks), and `when` gets around it | OP3, OP7 |
+| **What a page holds makes three more sites the census cannot show**: `Recut`'s `Out.pend`, `Span.text` and its chunk source each store a `Bytes` view of an old page's text. Under an owned type they hold the page's index instead, and the copy reads the page at that point | OP4 |
+| **Pages die in six places**: a resize's old pages after they are cut again, the pages a resize takes back into the ring, the oldest page over the byte limit (`dropOver`, during output as well as at a resize), and the whole scrollback at ED 3 and at RIS | OP5 |
+| **Dropping pages during output saves memory, not collections.** Feeding `gitlog` at the default 4 MB limit runs 3 full collections, the same as with no limit, and the heap ends at 49 MB against about 5 MB live | OP5 |
+| **`Builder UInt8` as the owned type works natively, and costs memory everywhere else.** Natively it holds a byte an item. On node it is an array of numbers and on the BEAM a tuple or tree, so a page would take several times its bytes there. That loses D901's point | OP6 |
+| **A new affine `Bytes` type in `core`, read-only and laid out as `Bytes` is, fits all three backends.** Natively it is a `geng_bytes`, the struct a `Bytes.Transient` already is, and its drop is one `GC_free`. On node it is a `Uint8Array` and on the BEAM a binary, and its drop does nothing there | OP6 |
+| **The compiler needs two things D1026 does not do**: the new type's drop, and dropping through an `Array` or `Builder` of affine records, element by element. D1026 drops only a record's own fields | OP7 |
+| **What it buys is §FR4's measurement**: the pages column against the ring column, for example 57 ms to 43 for 20 resizes of the 100,000-row line. Nothing more is copied than today: a resize copies each old byte once either way | OP8 |
+
+## OP2 · What reads a page
+
+Read from the code. A page is `{ text : Bytes, heads : Bytes, runs : Bytes,
+cols : Int, plain : Plainness }` (`Vt.Term`). The scrollback, `Back`, holds
+them in `pages : Builder Page` from slot `head` on, so `Back` is already
+affine through the builder (D921). `Page` is not affine today.
+
+| reader | module | what it does with a page | can it borrow |
+|---|---|---|---|
+| `pagesOf` | `Pages` | copies the live slots into an `Array Page` (`Builder.slice`) | it is the copy. Under an affine page it goes, and its callers read the slots in place |
+| `pageBytes`, `lastWrapped`, `plainHeads`, `pageRowsOf`, `unpackPage`, `unpackRows` | `Pages` | read lengths, headers, text and runs, and answer fresh arrays of cells | yes: they only look |
+| `u16At`, `unpackRuns`, `unpackText`, `startsMark`, `decodeAt` | `Pages` | read a `Bytes` handed to them (a page's field) | yes. Retyped to the owned type |
+| `settlePlain` | `Pages` | answers the page with `plain` decided | no: it answers the page. A resize settles the pages in place first (OP3 c) |
+| `pushPage`, `backOf`, `dropOver`, `compact` | `Pages` | move pages into or within `back.pages`, and read their lengths | they take pages, as they should; three read a page after moving it (OP3 a) |
+| `readPages` | `Resize` | `pageRowsOf` each page, reflowed to the screen's width | yes |
+| `resizeScreen`, `pullUntil`, `lineStart` | `Resize` | read the last page's header, split the array to read the newest `k` pages (`Array.dropFirst`), and keep the oldest (`Array.takeFirst`) | the reads can, with ranges for the splits (OP3 d). The kept pages are moved |
+| `recut`, `lines`, `anyLine`, `gather`, `lastSource`, `plainSpans`, `fastLine`, `slowLine`, `rowAt` | `Recut` | read headers, text and runs, and write new pages | yes, apart from three records that store a view of a page's text (OP4) |
+| `scan`, `runsEnd`, `zeros`, `skipCells`, `copyRange`, `styleCells` | `Recut` | read a `Bytes` handed to them | yes. Retyped |
+| `popLast` | `Recut` | takes the last new page's last row off it, as slices of the page | no: it answers the page. It takes the last page moved and shortens it (OP3 c) |
+| `historyRows` | `Dump` | `readPages` of `pagesOf` | yes, over the slots in place |
+| `recutHolds` | `Vt` | `readPages` and `recut` of `pagesOf`, for the fuzzer | yes, as `historyRows` |
+| `byteAt` | `Cell` | one byte of a `Bytes` | yes. It also reads the parser's input, which stays `Bytes`, so the owned type needs its own |
+
+That is 40 functions, counting `byteAt`. None outside the core reads a page: the harness, the fuzzer and the probes see
+the scrollback only through `Vt.dump`, `historyBound` and `recutHolds`. The
+`gcpause` and `core` probes have pages of their own.
+
+## OP3 · What the checker refuses
+
+`bench/owned-pages/census.sh` copies visiterm's `vt` and `core-bench`, adds
+one field to `Page`, `own : Builder UInt8`, set to `Builder.empty 0`
+wherever a page is made (`affine-page.diff`, three lines), and builds with
+the checker on. The builder makes the page affine (D922) and changes
+nothing a page holds, so each refusal is a place that copies, splits or
+keeps a page. 16 refusals (`refusals.txt`):
+
+| shape | where | the refusal | the rewrite |
+|---|---|---|---|
+| **a. read after a move** | `pushPage` (Pages:252), `backOf` (274), `dropOver` (299) | `{ back \| pages = Builder.pushLast page …, bytes = … pageBytes page }` moves the page, then reads it (D934's order) | read the lengths first, in a `let` |
+| **b. a copy of the builder** | `compact` (313), `pagesOf` (370) | `Builder.slice` keeps its element twice (D996) | `compact` moves: `Builder.fromArray (Array.dropFirst head (Builder.toArray pages))`, each step taking what the last answered. `pagesOf` goes: its readers fold over slots `head` to the end with `Builder.get`, which lends |
+| **c. a lent page answered** | `settlePlain` (Pages:327), `blank` (Recut:99), `popLast` (358), `recut`'s `Array.map settlePlain` (92) | a parameter that only looks is answered or stored (D920); `Array.map` lends each element (D956) | `blank` and `popLast` take theirs `moved`. `settlePlain` is run by the resize over its own pages with `Builder.update` before it lends them to `recut`, so `recut` only reads. `popLast` takes the last page out with `Builder.swap` and shortens it |
+| **d. a split read again** | `pullUntil` (Resize:382, twice), `resizeScreen` (200) | `Array.dropFirst (count - k) pages` takes the array, which is then read again, and `pullUntil`, `recut` and `Array.takeFirst` each take it in turn | `readPages` and `recut` take a range of indexes and lend the array. The one branch that keeps old pages as they are (no change of width) moves them with `Array.takeFirst` as its last use |
+| **e. a lent page to `Maybe.map`** | `fastLine` (Recut:611, and the fold's closure at 608), `anyLine` (229, which follows from 611), `resizeScreen` (Resize:168) | `Maybe.map .text (Array.get i pages)` and `Maybe.map lastWrapped (Array.last pages)`: `Maybe.map` hands its contents over (D936), and a borrow cannot be handed over | `when Array.get i pages is Just p -> p.text`. The callback only looks, and the result holds nothing affine, so a checker could accept it (OP7) |
+
+The census stops at the refusals it finds. The rewrites were read, not built. So
+a second round, after them, may find more. `Dump` and `Vt` gave none,
+since they reach the pages only through `pagesOf`, whose result is a fresh
+array.
+
+## OP4 · What the census cannot show: views of a page's text
+
+The census leaves `text`, `heads` and `runs` as `Bytes`, so it says nothing
+about where a page's bytes are held apart from the page. Under an owned
+type, a value read out of a page's field is a borrow (D928). It may be
+read and handed to what only looks. It may not be stored. Three records in
+`Recut` store one:
+
+- **`Out.pend`** (Recut:53), the slice of a source page's text that the
+  next slice of the same page extends (`sliceIn`), flushed into
+  `Out.pieces` as a `Bytes.slice`, a view.
+- **`Span.text`** (Recut:480), each page's part of a plain line
+  (`plainSpans`, `pushSpan`, `takeSpans`).
+- **the chunk source** (Recut:770), `{ text, runs, styled, pi, plain }`,
+  made a row at a time in `fastLine`'s fold.
+
+Each already carries the page's index (`pendPi`, `Span.pi`, `src.pi`), so
+the change is to drop the `Bytes` and look the page up where the bytes are
+copied. Today the copy is `Bytes.flatten` of the pieces in `finish`. Under
+an owned type it is a range copied from the borrowed page straight into
+the new page's `Builder UInt8`, so `Out.pieces`, `pend` and `flatten` go,
+with no extra copy (OP8).
+
+`popLast` makes the new last page out of `Bytes.slice`s of itself (Recut:375). Those are views
+of a page that is new, not old, and the old block stays alive through
+them. Under an owned type they become one function that shortens an owned
+value it takes.
+
+The readers that only look (OP2's helpers that take a `Bytes`, 12 functions in `Pages`,
+`Recut` and `Cell`) change only their parameter's type.
+
+## OP5 · Where a page dies
+
+| where | when | what dies |
+|---|---|---|
+| `resizeScreen`, after `recut` | a change of width | every old page: `recut` writes new ones. The old array dies at the end of the resize |
+| `resizeScreen`, the pages taken back | any resize that takes rows back into the ring | the newest `k` pages, read into rows by `readPages` |
+| `popLast` | a line the pages run on into the ring | the last new page when it had one row; otherwise it is shortened |
+| `dropOver` | each `pushPage` past the byte limit (V21), during output and at a resize | the oldest page, replaced by an empty one. `Builder.set` drops it silently today. Taken out with `Builder.swap`, it is a local that D1026's pass can drop |
+| `clearScrollback` | ED 3 | the whole scrollback: `{ b \| pages = Builder.empty 0 }` |
+| `reset` | RIS | the whole term, scrollback with it |
+
+`compact`'s emptied slots hold empty pages, which have nothing to free.
+
+**During output.** At the default limit (4 MB, 25,000 rows of 160
+columns), every page pushed after the first 4 MB drops one. Feeding
+`gitlog.txt` (25.8 MB) with `GC_PRINT_STATS=1`, `core-bench FILE resizes 0
+80 50`:
+
+| limit | full collections | the heap's last growth |
+|---|---:|---:|
+| default, 4 MB | 3 | 49,968 KB |
+| none | 3 | 58,160 KB |
+
+So output already runs few full collections (§FR5), and freeing the pages
+`dropOver` drops will not make fewer. Whether it keeps the heap near what
+is live is measured with the build. The heap is ten times the 4 MB of pages
+here, which matters to a terminal of many panes.
+
+## OP6 · The owned bytes type
+
+What a page needs from it: written once (`pageOut` from the ring, `finish`
+from `recut`), read many times by index, a range copied out into a new
+page's builder, shortened once (`popLast`), and dropped. Nothing writes a
+page's bytes after it is made.
+
+**A. `Builder UInt8` in the page.** It exists, is affine, and D1026 frees
+it today. `pageOut` would keep the builders it fills instead of freezing
+and copying them (D1018's `fromUInt8s`), which saves a copy natively. But:
+
+- **On node and the BEAM it is not bytes.** D1018 says natively a
+  `Builder UInt8` is a byte an item. On node it is an array of numbers,
+  and on the BEAM a tuple or tree. D901 put cold scrollback in `Bytes` to
+  make it small and keep the collector from reading it. A page as a
+  builder there would be several times its bytes and all scanned. visiterm's core is
+  `runtime = "any"`.
+- **A builder grows by doubling**, so a page's text would carry its slack
+  unless each builder were made at its exact size. `finish` knows the size,
+  but `pageOut` does not.
+- **Reads go through `Builder.get`**, which answers a `Maybe` and tests
+  the index. The readers today use `Bytes.getAt`, whose index the
+  refinement checker proves (D863). A refined `Builder.getAt` would be new
+  in `core` too.
+
+**B. A new affine type in `core`, read-only, laid out as `Bytes`.**
+`@affine` and opaque, as `Bytes.Transient` is, with primitives of its own:
+
+| function | what it does |
+|---|---|
+| `fromBuilder : (moved b : Builder UInt8) -> Owned` | its bytes, one copy at their exact size. The builder's buffer goes back at once, since it is taken |
+| `length`, `get`, `getAt` | `getAt`'s index proved, as `Bytes.getAt`'s is |
+| `appendTo : Int -> Int -> Owned -> (moved b : Builder UInt8) -> Builder UInt8` | a range copied onto a builder, the page only lent. `recut`'s copy |
+| `takeFirst : Int -> (moved o : Owned) -> Owned` | the first `n` bytes, in place. `popLast` |
+| `toBytes : Owned -> Bytes` | a copy, for anything that wants a `Bytes` to keep |
+
+Natively it is a `geng_bytes` made by `geng_bytes_new`, which is what a
+`Bytes.Transient` already is (`geng_prim.h`, `bt_new`). The data is inside the
+block, so dropping it is D1026's test on one block (old, the start of its
+block) and one `GC_free`. On node it is a `Uint8Array` and on the BEAM a
+binary, as `Bytes` is, and dropping it does nothing. No view can be taken
+out of it as a `Bytes` without a copy. A `Bytes` view is persistent and could be stored, which
+would make the free unsafe. So reads are its own functions, not `Bytes`'.
+
+**C. `Bytes.Transient` made public, with reads.** It is affine already, a
+`geng_bytes` natively, and §OW6.6 registered a bytes builder over it. But
+it has a fixed length set at `new`, and the pages are written a byte at a
+time to a length found as they go. So its writers would still go through a
+`Builder UInt8` and copy, as with B, and it would add a write API that no
+page wants.
+
+B is the one that keeps D901's pages bytes on every backend and adds the
+least to `core`. Its name is Gilbert's: `Bytes.Owned` says what it is.
+`appendTo` and `takeFirst` are what the pages need, and nothing in it is
+specific to a terminal.
+
+## OP7 · What the compiler needs
+
+1. **The type and its primitives** (a small group like `bt_`), with rows in
+   each kernel and the beam-prim-diff tables, as D1018's `fromUInt8s`
+   had.
+2. **Its drop.** D1026's `tr_drop` takes a transient handle, tests that it
+   is `OWNER`, and freezes it on an empty array. An owned value is not a
+   transient: it is the bytes, with no handle and no second state. Its drop
+   is a sibling primitive that frees the block when it is old and its own
+   start, and does nothing otherwise. The proof is the same walk
+   (`InPlace.runDrops`), with the new type counted where it counts a
+   builder.
+3. **Dropping through a container.** A resize's old pages die as an `Array
+   Page`, and the scrollback at ED 3 as a `Builder Page`. D1026 drops a
+   record's builder fields, not the elements of an array or builder of
+   such records. Dropping a container of affine records means looping over its
+   elements and dropping each one's fields. The container's own buffer is
+   a buffer of pointers, which `geng_tr_drop` already declines (§FR11),
+   and it is small: one word a page. The element loop is new code in the
+   drop pass and the C backend, with corpus cases: an array of records
+   dropped whole, one dropped after `Array.takeFirst` (its tail is left to
+   the collector, below), and one that must not be dropped because a
+   borrow of an element is read after.
+4. **A value taken out by `Builder.swap` and dropped** is a `let` local of
+   a record, which D1026 already drops once its fields are of a type it
+   counts.
+
+**What is left to the collector, on purpose.** `Array.takeFirst n pages`,
+as the last use of an array it takes, answers the first `n` and leaves the
+rest. Natively the rest may share the old buffer, and the drop pass sees
+the array consumed, not dropped. The rest is the pages a resize took back
+into the ring, a screen's rows or a few pages. They are collected as they
+are today. A `takeFirst` that dropped what it leaves would be D937's B,
+and nothing measured asks for it.
+
+**The checker's one imprecision**, OP3 e: `Maybe.map f m`, where `m` is a
+borrow and `f` only looks and answers nothing affine, is refused because
+`Maybe.map` hands its contents over (D936). It is sound to accept, since
+nothing affine leaves the call. visiterm can write `when`. It is a
+register entry, not part of D1027.
+
+## OP8 · What it costs and what it buys
+
+**Copies.** A resize that changes the width copies each old byte once
+today: as a slice into `Out.pieces`, then by `Bytes.flatten` into the new
+page. Under B it copies each old byte once, by `appendTo` into the new
+page's builder, then once more by `fromBuilder` at the page's end. That
+second copy is the one `finish` already makes for `heads` and `runs`
+(`fromUInt8s`), and for text written byte by byte. For text copied as slices it is
+new. §VC33's plain pages copy their text as slices, so this is the case
+to measure. If it shows, `fromBuilder` can adopt the builder's buffer when
+it is within some slack of its length, rather than copy it.
+
+**Gain.** §FR4 measured both halves by hand. §FR11 measured the ring
+half as built. The pages column is what D1027 adds:
+
+| input, resizes | the ring (D1026, §FR11) | ring and pages (§FR4) | Ghostty |
+|---|---:|---:|---:|
+| one line of 10,000 rows, 20 | 12 ms | 11 | 10.4 |
+| one line of 10,000 rows, 100 | 40 | 33 | 42 |
+| 10,000 short lines, 100 | 49 | 48 | 75.6 |
+| one line of 100,000 rows, 20 | 57 | 43 | 172 |
+| 100,000 short lines, 20 | 82 | 68 | 365 |
+
+The columns come from two sessions' runs, so read them to a millisecond
+or two. The build is measured with §FR4's matrix and D1029's two numbers,
+the first 20 resizes and the cost of each after them.
+
+## OP9 · For Gilbert
+
+1. **The owned type: B, a new affine read-only bytes type in `core`**
+   (OP6), with `fromBuilder`, `length`, `get`, `getAt`, `appendTo`,
+   `takeFirst` and `toBytes`, laid out as `Bytes` on every backend.
+   *Leaning: yes.* A keeps the pages small only natively, and C adds a
+   write API the pages do not use. **Its name**: *leaning `Bytes.Owned`.*
+2. **Dropping through a container** (OP7 3), an `Array` or `Builder` of
+   affine records dropped element by element, natively. *Leaning: yes, as
+   part of D1027*, since the resize's old pages die as an array. Its
+   corpus cases are OP7's three.
+3. **What is left to the collector**: the tail `Array.takeFirst` leaves,
+   and the container buffers. *Leaning: yes*, as D1026 leaves pointer
+   buffers. Revisit if a measurement shows them.
+4. **`Maybe.map` over a borrow** (OP7). *Leaning: register it as checker
+   precision.* visiterm writes `when`, and D1027 does not wait on it.
+5. **The order**: the type, its drop and the container drop in geng-lang
+   with their corpus cases. Then visiterm's rewrite (OP3's five shapes and
+   OP4's three views), checked by replay, esctest2, the differential
+   fuzzer and the dump hashes. Then measured with §FR4's matrix, D1029's
+   two numbers, and the heap after a feed at the default limit (OP5).
+   *Leaning: yes.*

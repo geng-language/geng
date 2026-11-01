@@ -1,0 +1,420 @@
+Compiling ...Compiling (1)             -- OWNERSHIP ------------------------------------------- ../vt/src/Vt/Pages.geng
+
+`Array.Builder.slice` may keep a value of its type parameter twice, and it is
+given one written in place here:
+
+313| ...lder.fromArray (Builder.slice back.head (Builder.length back.pages) b...
+                        ^^^^^^^^^^^^^
+
+A value written in place can be used once, so code that may keep a value twice
+cannot be given one. `geng docs` says which of a function's type parameters it
+may keep twice.
+
+This is in github.com/gilramir/visiterm-vt 0.1.0, a dependency, and this project
+cannot fix it. Its author can, or another version of
+github.com/gilramir/visiterm-vt may prove it.
+
+
+-- OWNERSHIP ------------------------------------------- ../vt/src/Vt/Pages.geng
+
+`back.pages` is a Builder, which is written in place, so it can be used once. It
+is used here:
+
+299| ...es.empty, cols = 0, plain = NotPlain, own = Builder.empty 0 } back.pa...
+                                                                      ^^^^^^^^^^
+
+and read again after that, here:
+
+301|                         , bytes = back.bytes - pageBytes oldest
+                                                              ^^^^^^
+
+It may be looked at only before it is used. Read it first, or read what the use
+answered.
+
+This is in github.com/gilramir/visiterm-vt 0.1.0, a dependency, and this project
+cannot fix it. Its author can, or another version of
+github.com/gilramir/visiterm-vt may prove it.
+
+
+-- OWNERSHIP ------------------------------------------- ../vt/src/Vt/Pages.geng
+
+`pages.own` is a Builder, which is written in place, so it can be used once. It
+is used here:
+
+274|                 | pages = Builder.fromArray pages
+                                                 ^^^^^
+
+and read again after that, here:
+
+276|                 , bytes = Array.foldl (\p n -> n + pageBytes p) 0 pages
+                                                                       ^^^^^
+
+It may be looked at only before it is used. Read it first, or read what the use
+answered.
+
+This is in github.com/gilramir/visiterm-vt 0.1.0, a dependency, and this project
+cannot fix it. Its author can, or another version of
+github.com/gilramir/visiterm-vt may prove it.
+
+
+-- OWNERSHIP ------------------------------------------- ../vt/src/Vt/Pages.geng
+
+`Array.Builder.slice` may keep a value of its type parameter twice, and it is
+given one written in place here:
+
+370|     Builder.slice back.head (Builder.length back.pages) back.pages
+         ^^^^^^^^^^^^^
+
+A value written in place can be used once, so code that may keep a value twice
+cannot be given one. `geng docs` says which of a function's type parameters it
+may keep twice.
+
+This is in github.com/gilramir/visiterm-vt 0.1.0, a dependency, and this project
+cannot fix it. Its author can, or another version of
+github.com/gilramir/visiterm-vt may prove it.
+
+
+-- OWNERSHIP ------------------------------------------- ../vt/src/Vt/Pages.geng
+
+`page.own` is a Builder, which is written in place, so it can be used once. It is
+used here:
+
+252|                 | pages = Builder.pushLast page back.pages
+                                                ^^^^
+
+and read again after that, here:
+
+253|                 , bytes = back.bytes + pageBytes page
+                                                      ^^^^
+
+It may be looked at only before it is used. Read it first, or read what the use
+answered.
+
+This is in github.com/gilramir/visiterm-vt 0.1.0, a dependency, and this project
+cannot fix it. Its author can, or another version of
+github.com/gilramir/visiterm-vt may prove it.
+
+
+-- OWNERSHIP ------------------------------------------- ../vt/src/Vt/Pages.geng
+
+`page` is a record that holds a Builder, which is written in place, so it can be
+used once. This function's signature does not mark it `moved`, so the function
+may only look at it:
+
+327| settlePlain page =
+                 ^^^^
+
+and it takes it here:
+
+329|         page
+             ^^^^
+
+332|         { page | plain = Plain }
+             ^^^^^^^^^^^^^^^^^^^^^^^^
+
+335|         { page | plain = NotPlain }
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A caller may use a value again after handing it to a parameter that only looks,
+so a function that writes, stores or answers it must say so.
+
+Hint: write `moved` before its name in the signature, `(moved page : …)`, or only
+look at it.
+
+This is in github.com/gilramir/visiterm-vt 0.1.0, a dependency, and this project
+cannot fix it. Its author can, or another version of
+github.com/gilramir/visiterm-vt may prove it.
+
+
+-- OWNERSHIP ------------------------------------------- ../vt/src/Vt/Recut.geng
+
+`done` is an Array, which holds a Builder written in place, so it can be used
+once. This function's signature does not mark it `moved`, so the function may
+only look at it:
+
+99| blank done =
+          ^^^^
+
+and it takes it here:
+
+100|     { done = done
+                  ^^^^
+
+A caller may use a value again after handing it to a parameter that only looks,
+so a function that writes, stores or answers it must say so.
+
+Hint: write `moved` before its name in the signature, `(moved done : …)`, or only
+look at it.
+
+This is in github.com/gilramir/visiterm-vt 0.1.0, a dependency, and this project
+cannot fix it. Its author can, or another version of
+github.com/gilramir/visiterm-vt may prove it.
+
+
+-- OWNERSHIP ------------------------------------------- ../vt/src/Vt/Recut.geng
+
+`pages` is an Array, which holds a Builder written in place, so it can be used
+once. This function's signature does not mark it `moved`, so the function may
+only look at it:
+
+358| popLast clusters pages =
+                      ^^^^^
+
+and it takes it here:
+
+361| ...      { pages = pages, prefix = { cells = [], wrapped = False, prompt...
+                        ^^^^^
+
+383|                     Array.dropLast 1 pages
+                                          ^^^^^
+
+386|                     Array.set (Array.length pages - 1) rest pages
+                                                                 ^^^^^
+
+A caller may use a value again after handing it to a parameter that only looks,
+so a function that writes, stores or answers it must say so.
+
+Hint: write `moved` before its name in the signature, `(moved pages : …)`, or
+only look at it.
+
+This is in github.com/gilramir/visiterm-vt 0.1.0, a dependency, and this project
+cannot fix it. Its author can, or another version of
+github.com/gilramir/visiterm-vt may prove it.
+
+
+-- OWNERSHIP ------------------------------------------- ../vt/src/Vt/Recut.geng
+
+This keeps a borrow of `pages.own`: a value read out of it while it still holds
+that value.
+
+611| ...Maybe.withDefault Bytes.empty (Maybe.map .text (Array.get row.pi page...
+                                                       ^^^^^^^^^^^^^^^^^^^^^^^^
+
+A borrow may be looked at, and not stored, answered or written, since what it was
+read out of still holds it.
+
+Hint: copy it out (`Builder.slice`, `Builder.copy`), or take it out of what holds
+it (`Builder.swap`, `Builder.update`).
+
+This is in github.com/gilramir/visiterm-vt 0.1.0, a dependency, and this project
+cannot fix it. Its author can, or another version of
+github.com/gilramir/visiterm-vt may prove it.
+
+
+-- OWNERSHIP ------------------------------------------- ../vt/src/Vt/Recut.geng
+
+A function that captures `pages.own` is handed to `Array.foldl` here, which may
+call it more than once:
+
+608|>                (\row acc ->
+609|>                    let
+610|>                        text =
+611|>                            Maybe.withDefault Bytes.empty (Maybe.map .te...
+612|>
+613|>                        runs =
+614|>                            Maybe.withDefault Bytes.empty (Maybe.map .ru...
+615|>
+616|>                        ext =
+617|>                            Bitwise.and 0x3FF row.header
+618|>
+619|>                        wrapped =
+620|>                            Bitwise.and 0x8000 row.header /= 0
+621|>
+622|>                        mark =
+623|>                            Bitwise.and 3 (Bitwise.shiftRightZfBy 10 row...
+624|>
+625|>                        trailing =
+626|>                            if wrapped then
+627|>                                0
+628|>
+629|>                            else
+630|>                                zeros text (row.tEnd - 1) row.ti 0
+631|>
+632|>                        own =
+633|>                            if wrapped then
+634|>                                ext
+635|>
+636|>                            else if ext - trailing == 0 && mark /= 0 then
+637|>                                min 1 ext
+638|>
+639|>                            else
+640|>                                ext - trailing
+641|>
+642|>                        pad =
+643|>                            if wrapped then
+644|>                                max 0 (old - ext)
+645|>
+646|>                            else if ext - trailing == 0 && mark /= 0 && ...
+647|>                                1
+648|>
+649|>                            else
+650|>                                0
+651|>
+652|>                        pen0 =
+653|>                            acc.pen
+654|>
+655|>                        pen =
+656|>                            if own + pad > 0 then
+657|>                                { pen0 | mark = mark }
+658|>
+659|>                            else
+660|>                                pen0
+661|>
+662|>                        -- a byte a cell and no style: copied as slices
+663|>                        src =
+664|>                            { text = text
+665|>                            , runs = runs
+666|>                            , styled = Bitwise.and 0x4000 row.header == 0
+667|>                            , pi = row.pi
+668|>                            , plain = Bitwise.and 0x4000 row.header /= 0...
+669|>                            }
+670|>
+671|>                        cells =
+672|>                            chunks cols src row.ti own { at = row.r, lef...
+673|>
+674|>                        padded =
+675|>                            chunks cols { src | styled = False, plain = ...
+676|>                    in
+677|>                    { out = padded.out, pen = padded.pen, any = acc.any ...
+678|>                )
+
+`pages.own` is a Builder, which is written in place, so it can be used once. Each
+call would use it again.
+
+Hint: hand it through instead, as the accumulator of a fold or an argument of the
+function.
+
+This is in github.com/gilramir/visiterm-vt 0.1.0, a dependency, and this project
+cannot fix it. Its author can, or another version of
+github.com/gilramir/visiterm-vt may prove it.
+
+
+-- OWNERSHIP ------------------------------------------- ../vt/src/Vt/Recut.geng
+
+`pages.own` is a Builder, which is written in place, so it can be used once. Here
+it is used twice:
+
+229| ... line.pi line.h line.ti line.r clusters (fastLine old cols pages rows...
+                                                                   ^^^^^
+
+236| ...reflow old cols pages line.pi line.h line.ti line.r slow.clusters slo...
+                        ^^^^^
+
+Each of these writes it, stores it, answers it, or hands it to a function that
+does.
+
+Hint: use what the first of them answered. Where two are wanted, copy it first:
+`Builder.copy` makes a second builder with a buffer of its own.
+
+This is in github.com/gilramir/visiterm-vt 0.1.0, a dependency, and this project
+cannot fix it. Its author can, or another version of
+github.com/gilramir/visiterm-vt may prove it.
+
+
+-- OWNERSHIP ------------------------------------------- ../vt/src/Vt/Recut.geng
+
+`Array.map` lends each value it hands `Vt.Pages.settlePlain`, since it uses the
+value again, and `Vt.Pages.settlePlain` keeps it:
+
+92| ...reflow old cols (Array.map settlePlain pages) 0 0 0 0 clusters (blank ...
+                                  ^^^^^^^^^^^
+
+A value lent may be looked at, and not stored, answered or written.
+
+Hint: keep the values in a `Builder`, and take each out with `Builder.update` or
+`Builder.swap`; or copy each out with `Builder.slice`.
+
+This is in github.com/gilramir/visiterm-vt 0.1.0, a dependency, and this project
+cannot fix it. Its author can, or another version of
+github.com/gilramir/visiterm-vt may prove it.
+
+
+-- OWNERSHIP ------------------------------------------ ../vt/src/Vt/Resize.geng
+
+`pages.own` is a Builder, which is written in place, so it can be used once. It
+is used here:
+
+382|             readPages s.cols clusters (Array.dropFirst (count - k) pages)
+                                                                        ^^^^^
+
+and read again after that, here:
+
+388| ... cols rows cursor saved clusters s pages (lineStart pages count (k + ...
+                                                            ^^^^^
+
+It may be looked at only before it is used. Read it first, or read what the use
+answered.
+
+This is in github.com/gilramir/visiterm-vt 0.1.0, a dependency, and this project
+cannot fix it. Its author can, or another version of
+github.com/gilramir/visiterm-vt may prove it.
+
+
+-- OWNERSHIP ------------------------------------------ ../vt/src/Vt/Resize.geng
+
+`pages.own` is a Builder, which is written in place, so it can be used once. Here
+it is used twice:
+
+382|             readPages s.cols clusters (Array.dropFirst (count - k) pages)
+                                                                        ^^^^^
+
+388| ... cols rows cursor saved clusters s pages (lineStart pages count (k + ...
+                                           ^^^^^
+
+Each of these writes it, stores it, answers it, or hands it to a function that
+does.
+
+Hint: use what the first of them answered. Where two are wanted, copy it first:
+`Builder.copy` makes a second builder with a buffer of its own.
+
+This is in github.com/gilramir/visiterm-vt 0.1.0, a dependency, and this project
+cannot fix it. Its author can, or another version of
+github.com/gilramir/visiterm-vt may prove it.
+
+
+-- OWNERSHIP ------------------------------------------ ../vt/src/Vt/Resize.geng
+
+This keeps a borrow of `pages.own`: a value read out of it while it still holds
+that value.
+
+168| ... Maybe.withDefault False (Maybe.map lastWrapped (Array.last pages)) t...
+                                                        ^^^^^^^^^^^^^^^^^^
+
+A borrow may be looked at, and not stored, answered or written, since what it was
+read out of still holds it.
+
+Hint: copy it out (`Builder.slice`, `Builder.copy`), or take it out of what holds
+it (`Builder.swap`, `Builder.update`).
+
+This is in github.com/gilramir/visiterm-vt 0.1.0, a dependency, and this project
+cannot fix it. Its author can, or another version of
+github.com/gilramir/visiterm-vt may prove it.
+
+
+-- OWNERSHIP ------------------------------------------ ../vt/src/Vt/Resize.geng
+
+`pages.own` is a Builder, which is written in place, so it can be used once. Here
+it is used twice:
+
+200| ...           pullUntil reflow keep cols rows cursor saved clusters s pa...
+                                                                           ^^^^^
+
+212| ...     pullUntil reflow keep cols rows cursor saved clusters s pages co...
+                                                                     ^^^^^
+
+222| ...eflowed s.cols cols r.clusters (Array.takeFirst (count - r.taken) pag...
+                                                                          ^^^^^
+
+225| ...pages = Array.takeFirst (count - r.taken) pages, clusters = r.cluster...
+                                                  ^^^^^
+
+Each of these writes it, stores it, answers it, or hands it to a function that
+does.
+
+Hint: use what the first of them answered. Where two are wanted, copy it first:
+`Builder.copy` makes a second builder with a buffer of its own.
+
+This is in github.com/gilramir/visiterm-vt 0.1.0, a dependency, and this project
+cannot fix it. Its author can, or another version of
+github.com/gilramir/visiterm-vt may prove it.
+
