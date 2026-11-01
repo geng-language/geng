@@ -10217,6 +10217,10 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       result as holding all it reads, so `recut`'s new pages "may hold" the
       old ones and only RIS gives pages back. Both are compiler work;
       §OP16 asks Gilbert. `bench/owned-pages/rewrite.sh` rebuilds it.*
+      *Answered 2026-11-01 (§OP17): D1036 survey the marks over a builder
+      of affine records; D1037 the drops link a loop's result through its
+      jumps; D1038 that order, then the rewrite lands; D1039 visiterm's
+      ED 3 fix, done (visiterm 9db8e51, §VC38). D1036 is next.*
 - [x] **`Maybe.map` over a borrow is refused** (`m4-owned-pages.md`
       §OP11, D1034): `map`'s `Maybe` was summarized as consumed, the worst
       case over every callback, so a borrow handed to it was refused even

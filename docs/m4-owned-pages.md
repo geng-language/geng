@@ -5,7 +5,8 @@ leanings taken; §OP11 explains D1034, which Gilbert then asked built
 first, and §OP12 builds it. §OP13 builds D1031 and D1032. §OP15 builds
 visiterm's rewrite (D1035) and finds two things in the compiler it needs
 first, the marks over a builder of affine records and the drops through a
-loop; §OP16 asks Gilbert about them.** Measured against
+loop; §OP16 asks Gilbert about them, and §OP17 has his answers (D1036–D1039):
+the marks are surveyed next.** Measured against
 visiterm 60a4d07, geng-lang 83114c9a and the compiler 60bf73b8. The census
 is `bench/owned-pages/census.sh`, which needs nothing built beyond the
 compiler.
@@ -765,3 +766,25 @@ leave 1,500.
 4. **`clearScrollback`** is visiterm's bug, apart from D1027. *Leaning:
    fix it in visiterm now, with a replay case of ED 3 and then more output
    under a limit.*
+
+## OP17 · Gilbert's answers (2026-11-01)
+
+All four leanings of §OP16, as asked.
+
+- **D1036 · The marks over a builder of affine records are surveyed** as
+  §OP3 surveyed the checker: the rewrite built (`rewrite.sh`), and each
+  update the marks copy that 60a4d07 put in place chased to its shape,
+  with a corpus case for each. Primitive results counted by `primHolds`,
+  as the drops count them, is the first step measured (§OP15).
+- **D1037 · The drops link a loop's result to what its jumps hand each of
+  its parameters**, worked out over the loop's group, instead of to
+  everything the loop reads. The pass proves it for itself (D984); the
+  checker's facts are not carried into the Haskell passes.
+- **D1038 · The order**: D1036, then D1037, in geng-lang with their corpus
+  cases; then the rewrite lands in visiterm, held and measured as D1035
+  says.
+- **D1039 · visiterm's `clearScrollback` is fixed now**, apart from D1027.
+  *Done the same day: visiterm 9db8e51, `vt-core.md` §VC38. ED 3 sets
+  `Back.bytes` and `rows` to 0; the replay case
+  `scrollback-erase-3-limit`, seeded from Ghostty, failed before it (464
+  rows of 2,000 kept) and passes after. Replay 325, esctest2 392.*
