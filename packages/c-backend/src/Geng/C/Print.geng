@@ -2499,7 +2499,8 @@ value ctx ind expr =
         -- first, so a call's arguments run left to right, as they do on
         -- JavaScript and the BEAM, and a log or a crash in two of them is
         -- seen in the same order. A primitive is a value here and not a call,
-        -- but for `debug_log`: nothing else one does can be seen.
+        -- but for `debug_log` and `tr_drop` (`Low.ordered`): nothing else one
+        -- does can be seen.
         all items =
             let
                 vs =
@@ -2731,7 +2732,7 @@ callId expr =
             Just c.id
 
         Low.XPrim p ->
-            if String.startsWith "debug_log" p.name then
+            if Low.ordered p.name then
                 Just p.id
 
             else

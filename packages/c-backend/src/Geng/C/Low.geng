@@ -19,6 +19,7 @@ module Geng.C.Low exposing
     , Shape(..)
     , cannots
     , lower
+    , ordered
     , recordName
     , shapeCode
     , shapeOfExpr
@@ -64,7 +65,7 @@ backend refuses one holding what it has no Erlang for.
 
 @docs Shape, shapeCode, Field, Ctor, Lit, Expr, Arm, Crash, Param, Fun, Group
 @docs Entry, Library, Inside, Gate, HostFn, Cross, Program, lower, shapeOfExpr
-@docs recordName, Cannot, cannots
+@docs recordName, Cannot, cannots, ordered
 
 -}
 
@@ -2171,10 +2172,19 @@ ownTemp expr =
             True
 
         XPrim p ->
-            String.startsWith "debug_log" p.name
+            ordered p.name
 
         _ ->
             False
+
+
+{-| A primitive that does something besides answer, and so runs where it is
+written and once: `debug_log`, whose line is seen, and D1026's `tr_drop`,
+which frees a buffer that nothing may read after it (`m4-free.md`).
+-}
+ordered : String -> Bool
+ordered name =
+    String.startsWith "debug_log" name || String.startsWith "tr_drop" name
 
 
 {-| A node that prints nothing before itself and does nothing when it is
@@ -3840,6 +3850,9 @@ primSuffix name args result =
             argAt 3
 
         "debug_log" ->
+            argAt 1
+
+        "tr_drop" ->
             argAt 1
 
         "str_foldl" ->

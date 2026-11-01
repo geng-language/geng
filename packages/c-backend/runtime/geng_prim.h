@@ -1227,6 +1227,31 @@ GENG_DEBUG_LOG(F8, double)
 GENG_DEBUG_LOG(U, geng_unit)
 GENG_DEBUG_LOG(P, void *)
 
+/* ---- tr_drop (D1026, geng-lang m4-free.md) -------------------------------
+ *
+ * The value, and then the transient's buffer given back (`geng_tr_drop`,
+ * geng.c, says when it is). Only the drop pass makes one, as the value of the
+ * binding that reads the transient last; `Print` computes it into a
+ * temporary where it is written, as it does a log (`Low.ordered`), so it is
+ * never moved before a read. */
+
+void geng_tr_drop(void *transient);
+
+#define GENG_TR_DROP(S, T)                                                       \
+    static inline T geng_prim_tr_drop_##S(void *t, T v) {                         \
+        geng_tr_drop(t);                                                         \
+        return v;                                                                \
+    }
+
+GENG_TR_DROP(I1, int8_t)
+GENG_TR_DROP(I2, int16_t)
+GENG_TR_DROP(I4, int32_t)
+GENG_TR_DROP(I8, int64_t)
+GENG_TR_DROP(F4, float)
+GENG_TR_DROP(F8, double)
+GENG_TR_DROP(U, geng_unit)
+GENG_TR_DROP(P, void *)
+
 static inline void *geng_prim_task_and_then(void *k, void *t, void *adapter) { return geng_task_and_then(k, adapter, t); }
 static inline void *geng_prim_task_on_error(void *k, void *t, void *adapter) { return geng_task_on_error(k, adapter, t); }
 static inline void *geng_prim_task_map(void *f, void *t, void *adapter) { return geng_task_map(f, adapter, t); }

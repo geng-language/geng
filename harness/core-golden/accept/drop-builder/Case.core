@@ -1,0 +1,436 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Grid = { cells : Array.Transient.Transient Basics.Int, width : Basics.Int }
+  Case.Rows = { n : Basics.Int, rows : Array.Transient.Transient (Array.Transient.Transient Basics.Int) }
+
+-- files
+  0 Case
+
+-- typed
+  grid
+  total
+  sum
+  wider
+  rowAt
+  rowsOf
+  loop
+  results
+
+signature wider at 50:1 : ({ cells : Array.Transient.Transient Basics.Int, width : Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, width : Basics.Int })
+  arg 0 moved g : { cells : Array.Transient.Transient Basics.Int, width : Basics.Int }
+
+
+grid : (Basics.Int, Basics.Int -> { cells : Array.Transient.Transient Basics.Int, width : Basics.Int })
+grid =
+  \width, seed ->
+    record
+      .cells =
+        app
+          Array.Builder.append
+          app
+            Array.initialize
+            app
+              Basics.$i$Num$Int$mul
+              width
+              64i32
+            seed
+            Basics.identity
+          app
+            Array.Builder.empty
+            app
+              Basics.$i$Num$Int$mul
+              width
+              64i32
+      .width =
+        width
+
+rowAt : (Basics.Int, { n : Basics.Int, rows : Array.Transient.Transient (Array.Transient.Transient Basics.Int) } -> Array.Transient.Transient Basics.Int)
+rowAt =
+  \y, r ->
+    case
+      app
+        Array.Builder.get
+        y
+        access .rows
+          r
+    of
+      (Maybe.Just#0 row) ->
+        row
+      Maybe.Nothing#1 ->
+        app
+          Array.Builder.empty
+          1i32
+
+
+rowsOf : (Basics.Int -> { n : Basics.Int, rows : Array.Transient.Transient (Array.Transient.Transient Basics.Int) })
+rowsOf =
+  \n ->
+    let
+      $frows =
+        app
+          Array.Builder.pushLast
+          app
+            Array.Builder.append
+            app
+              Array.initialize
+              n
+              1i32
+              Basics.identity
+            app
+              Array.Builder.empty
+              n
+          app
+            Array.Builder.empty
+            1i32
+    in
+      let
+        $fn =
+          n
+      in
+        record
+          .n =
+            $fn
+          .rows =
+            $frows
+
+sum : (Array.Transient.Transient Basics.Int -> Basics.Int)
+sum =
+  \b ->
+    app
+      Array.foldl
+      Basics.$i$Num$Int$add
+      0i32
+      app
+        Array.Builder.slice
+        0i32
+        app
+          Array.Builder.length
+          b
+        b
+
+total : ({ cells : Array.Transient.Transient Basics.Int, width : Basics.Int } -> Basics.Int)
+total =
+  \g ->
+    app
+      Case.sum
+      access .cells
+        g
+
+loop : (Basics.Int, Basics.Int -> Basics.Int)
+loop =
+  \i, acc ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        50i32
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        let
+          g =
+            app
+              Case.grid
+              4i32
+              i
+        in
+          let
+            t =
+              app
+                Case.total
+                g
+          in
+            app
+              Case.loop
+              app
+                Basics.$i$Num$Int$add
+                i
+                1i32
+              app
+                Basics.$i$Num$Int$add
+                acc
+                t
+
+
+wider : ({ cells : Array.Transient.Transient Basics.Int, width : Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, width : Basics.Int })
+wider =
+  \g ->
+    update
+      g
+      .width =
+        app
+          Basics.$i$Num$Int$add
+          access .width
+            g
+          1i32
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a record looked at and dropped, then another made over it"
+      .value =
+        let
+          g =
+            app
+              Case.grid
+              16i32
+              1i32
+        in
+          let
+            t =
+              app
+                Case.total
+                g
+          in
+            let
+              h =
+                app
+                  Case.grid
+                  16i32
+                  2i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  t
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.fromInt
+                    app
+                      Case.total
+                      h
+    record
+      .name =
+        "a borrow of an element read after the record's last mention"
+      .value =
+        let
+          r =
+            app
+              Case.rowsOf
+              5i32
+        in
+          let
+            b =
+              app
+                Case.rowAt
+                0i32
+                r
+          in
+            let
+              g =
+                app
+                  Case.grid
+                  16i32
+                  3i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  app
+                    Case.sum
+                    b
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.fromInt
+                    app
+                      Case.total
+                      g
+    record
+      .name =
+        "a builder frozen into an array, the array read after"
+      .value =
+        let
+          g =
+            app
+              Case.grid
+              8i32
+              4i32
+        in
+          let
+            a =
+              app
+                Array.Builder.toArray
+                access .cells
+                  g
+          in
+            let
+              h =
+                app
+                  Case.grid
+                  8i32
+                  5i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  app
+                    Array.foldl
+                    Basics.$i$Num$Int$add
+                    0i32
+                    a
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.fromInt
+                    app
+                      Case.total
+                      h
+    record
+      .name =
+        "a record a closure captures, the closure run after"
+      .value =
+        let
+          g =
+            app
+              Case.grid
+              8i32
+              6i32
+        in
+          let
+            f =
+              \k ->
+                app
+                  Basics.$i$Num$Int$add
+                  k
+                  app
+                    Case.total
+                    g
+          in
+            let
+              h =
+                app
+                  Case.grid
+                  8i32
+                  7i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  app
+                    f
+                    1i32
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.fromInt
+                    app
+                      Case.total
+                      h
+    record
+      .name =
+        "a record handed moved to a function, its result read"
+      .value =
+        let
+          g =
+            app
+              Case.grid
+              8i32
+              8i32
+        in
+          let
+            w =
+              app
+                Case.wider
+                g
+          in
+            let
+              h =
+                app
+                  Case.grid
+                  8i32
+                  9i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  app
+                    Case.total
+                    w
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      String.fromInt
+                      access .width
+                        w
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.fromInt
+                        app
+                          Case.total
+                          h
+    record
+      .name =
+        "a record dropped each time round a loop"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.loop
+            0i32
+            0i32
+    record
+      .name =
+        "a record replaced by a new one"
+      .value =
+        let
+          g =
+            app
+              Case.grid
+              8i32
+              10i32
+        in
+          let
+            t =
+              app
+                Case.total
+                g
+          in
+            let
+              g2 =
+                app
+                  Case.grid
+                  8i32
+                  app
+                    Basics.$i$Integral$Int$idiv
+                    t
+                    1000i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  t
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.fromInt
+                    app
+                      Case.total
+                      g2
+

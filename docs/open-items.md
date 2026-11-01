@@ -10181,6 +10181,22 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       builder's buffer where the checker sees it dropped, natively; D1027
       holds visiterm's pages affinely, after it; D1028 keeps the collector;
       D1029 and D1030 are visiterm's. Not built.*
+      *D1026 built 2026-11-01 (§FR11): native's last pass, `drop`
+      (`InPlace.runDrops`), wraps the binding that reads a record holding
+      builders last in `tr_drop`, where nothing after reads or shares them;
+      a `moved` parameter is the function's own on the checker's word. In
+      visiterm `resizeTo` frees each screen it reflows: 20 resizes of the
+      10,000-row line 15 → 12 ms, the dumps the same. `accept/drop-builder`.
+      D1027 is next.*
+- [ ] **A builder held in a local of its own is not dropped** (`m4-free.md`
+      §FR11): the drop pass makes a drop only for a closed record's
+      builder fields. A bare `Builder` local the walk follows, and could
+      drop the same way; none of visiterm's resize needs it.
+- [ ] **A buffer of pointers is not given back** (`m4-free.md` §FR11):
+      `geng_tr_drop` declines one, since the nursery may have remembered a
+      slot in it (`m3-remset.md`). visiterm's `Back.pages`, a `Builder
+      Page`, is one. Giving one back would need its remembered slots
+      dropped first.
 - [ ] **An application may ask for a heap at start** (`m4-free.md`
       §FR10): `GC_INITIAL_HEAP_SIZE=32M` takes the 10,000-row line's 20
       resizes from 14 ms to 11 by halving the full collections, with the

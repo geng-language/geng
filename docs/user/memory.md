@@ -26,9 +26,9 @@ guide to the rules a builder follows; this page is the picture they fit in.*
    counting**: a nursery of Geng's own for young values, in front of the
    Boehm collector for the ones that live. JavaScript uses V8's collector
    and the BEAM its own. The collector stays (D1028).
-5. **What you own is freed when you drop it** (D1026, decided 2026-11-01,
-   not yet built). Natively, a builder's buffer goes back to the allocator
-   at the point the compiler sees the builder used for the last time,
+5. **What you own is freed when you drop it** (D1026, built 2026-11-01).
+   Natively, a builder a record holds gives its buffer back to the
+   allocator where the compiler sees the record read for the last time,
    instead of waiting for the collector. Owned values are freed; shared
    ones are collected.
 
@@ -247,39 +247,52 @@ On the BEAM a builder stays the persistent tree it is, which is correct
 whatever the checker says, so the BEAM gains nothing from the rule and pays
 nothing for it.
 
-### Freed where it is dropped (D1026, decided, not yet built)
+### Freed where it is dropped (D1026)
 
-The checker knows more than that a builder is used once. It knows the
-point where each one is used for the last time without being handed on,
-which is where it is *dropped*:
+A value of an affine type that is used for the last time without being
+handed on is *dropped*. Natively, the compiler gives a dropped record's
+builders back to the allocator there, so that the next allocation of that
+size reuses the memory at once rather than leaving it for the collector to
+find. This is visiterm's resize ([`m4-free.md` §FR11]):
 
 ```gren
-resize : Int -> Int -> (moved t : Term) -> Term
-resize cols rows t =
+resizeTo : Int -> Int -> (moved t : Term) -> Term
+resizeTo cols rows t =
     let
-        fresh = rebuild cols rows t.screen   -- reads the old screen
+        old = settle t.screen              -- takes the screen out of t
+        made = resizeScreen cols rows old  -- only looks at it
     in
-    { t | screen = fresh }                   -- the old screen is dropped here
+    { t | screen = made.screen }
 ```
 
-The old screen holds a builder, so it is affine, and after the record
-update nothing can reach it. Natively the compiler will emit a free of its
-buffer there, so that the next allocation of that size reuses the memory at
-once, rather than leaving it for the collector to find. That is what
-Ghostty does by hand when it reflows its pages, and Rust does with drop.
-JavaScript and the BEAM do nothing at that point.
+`old` is read for the last time by `made`'s value, so the old screen's
+buffer is freed once `made` is computed. That is what Ghostty does by hand
+when it reflows its pages, and what Rust does with drop. JavaScript and the
+BEAM do nothing there.
 
-Only a buffer the builder still owns is freed. A builder that has handed
-its buffer out with `toArray` is frozen, and the buffer is now an `Array`
-anyone may share, so it is left to the collector.
+A buffer is freed only where nothing can still reach it:
 
-What it buys was measured by freeing the buffers by hand in visiterm's
-resize, at the points the compiler would free them ([`m4-free.md`]): 20
-resizes of a 10,000-row line went from 16 ms to 11, 100 resizes from 46 to
-33, and the heap after 20 resizes was 25 MB where it had been 34. Most of that
-came from the pages' text, which is `Bytes`, a shared type, so the compiler
-cannot free it. visiterm will hold its pages through an owned bytes type
-from `core` so that dropping them is provable too (D1027).
+- nothing after the binding reads the record, or anything that may share
+  its builders, such as a borrow of one of its rows;
+- the binding's own value does not hold them (`made` holds new rows, not
+  `old`'s), which the compiler reads off each function's body;
+- the record was its own: made in this function, handed over by every
+  caller as their last use of it, or taken by a `moved` parameter, which
+  the checker guarantees no caller uses again;
+- the builder still owns its buffer: one that handed it out with `toArray`
+  is frozen, and the buffer is now an `Array` anyone may share.
+
+Where the compiler cannot show all four, the collector frees the buffer,
+as it did before. Two more limits for now: only a builder a record holds
+is freed, not one held in a local of its own, and only a buffer of plain
+values (numbers, characters), not one of pointers.
+
+In visiterm it frees each screen a resize leaves (20 resizes of a
+10,000-row line, 15 ms to 12). Most of what a resize leaves is the pages'
+text, which is `Bytes`, a shared type, so the compiler cannot free it;
+visiterm will hold its pages through an owned bytes type from `core` so
+that dropping them is provable too (D1027). Freed by hand, the two
+together took the same resizes to 11 ms.
 
 ### How it compares
 
@@ -366,7 +379,7 @@ and while it is small it collects more often. A heap given ahead
 (`GC_INITIAL_HEAP_SIZE`) saves collections on some programs and touches
 more memory on others; freeing what is dropped did as well on both,
 without guessing a size ([`m4-free.md` §FR10]). Whether an application
-may ask for a heap at start is registered, to be measured once D1026 is
+may ask for a heap at start is registered, to be measured once D1027 is
 built.
 
 **Where native stands.** On six of seven programs of `bench/memory` native
@@ -401,9 +414,11 @@ written after it is made (D518), a builder is a persistent tree, and the
 - **Use each builder once**, hand on what each write answered, mark a
   function `moved` when it takes one, and `Builder.copy` when you mean two.
   The compiler tells you when you do not.
-- **Keep large buffers you replace in something you own.** A builder, or a
-  record holding one, that you drop is freed at once natively (D1026, once
-  built). A large `Array` or `Bytes` you replace waits for the collector.
+- **Keep large buffers you replace in something you own.** A record holding
+  a builder of plain values, dropped, is freed at once natively (D1026),
+  and marking a function's parameter `moved` when it takes one helps the
+  compiler see it. A large `Array` or `Bytes` you replace waits for the
+  collector.
 - **Copy a small slice of a large array** that you keep, if the large one
   should be freed ([`performance.md`], "What a slice costs").
 - Natively, **few large objects mark faster than many small ones**: one
@@ -423,5 +438,6 @@ written after it is made (D518), a builder is a persistent tree, and the
 [`m4-free.md`]: ../m4-free.md
 [`m4-free.md` §FR4]: ../m4-free.md
 [`m4-free.md` §FR10]: ../m4-free.md
+[`m4-free.md` §FR11]: ../m4-free.md
 [`m4-unique-questions.md` Q3]: ../m4-unique-questions.md
 [`performance.md`]: performance.md

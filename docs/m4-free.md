@@ -1,10 +1,10 @@
 # M4 · Freeing what ownership proves dead (survey, 2026-11-01)
 
 Status: **survey, answered 2026-11-01 (§FR9, D1026–D1030): all five
-leanings taken.** Nothing built yet. The measurements are a hand-patched
-build of visiterm's `core-bench` (`bench/owned-free/`), whose frees stand
-in for a proof. §FR10 answers whether Geng should map memory ahead as
-Ghostty is thought to.
+leanings taken. D1026 built the same day (§FR11)**; D1027 is next. The
+survey's measurements are a hand-patched build of visiterm's `core-bench`
+(`bench/owned-free/`), whose frees stand in for a proof. §FR10 answers
+whether Geng should map memory ahead as Ghostty is thought to.
 
 Governing decisions: **D5**/**D47** (Boehm is the native collector,
 revisitable for performance), **D554**–**D566** (the nursery in front of
@@ -416,4 +416,122 @@ in `$v` set one variable to the rest of the string, and a first run of
 this table measured nothing it claimed to. `heap.sh` is `bash`. And the
 kernel's user and system times are a sample at the tick (§FR2), so the
 faults and the collections are the numbers to read, not the split.
+
+## FR11 · D1026 built: a builder's buffer freed where it is dropped
+
+**Where it runs.** D1026 says "where the ownership checker sees the builder
+dropped". The checker is a held run over Core that answers errors and
+facts, and hands nothing to the backends, which is why D984 put the marks in
+a pass of their own (`Core.Pass.InPlace`) that proves for itself what it
+needs. The drops are the same: `drop`, native's last pass, is
+`InPlace.runDrops`, the marks' walk run again with another question. It
+answers one thing the checker does know, though, and takes it from the
+checker: a parameter its written signature marks `moved` is the function's
+own (below).
+
+**What it does.** Where a binding's value reads a local for the last time,
+and the local is a closed record holding builders through its fields, it
+wraps that value in `tr_drop` for each builder: `tr_drop t v` answers `v`
+and gives `t`'s buffer back once `v` is made (`core.md` C13). The local must
+be a `let`'s or a parameter of the function, loop body or lambda being
+walked, and each of its builders must be:
+
+- **its own**: its value was nothing else's when it was bound, or it is a
+  parameter every caller hands over, or one marked `moved`;
+- **never handed on while still read** (the marks' taint);
+- **read by nothing after**, and nothing that may share it either;
+- **not held by the binding's value**, and not by anything that may share it.
+
+What may share a builder is the marks' links, with two changes toward
+safety. A call's result shares only the arguments whose parameter its result
+may hold, which a second fixed point over the program answers (`answers`):
+read off each body, any loop's parameters and any closure's captures taken
+as holding everything they name, a value whose type holds no transient
+holding nothing. And the walk follows every value whose type can hold a
+transient (`canHoldTransient`), where the marks follow those that can hold an
+affine record, because a borrow of a builder is a bare transient.
+
+**Why `moved` is enough** (D920, D963). Every build is checked, and the checker
+refuses a caller that uses an argument after handing it to a `moved`
+parameter, or that uses a borrow taken from it after that: tried, it says
+"`s.rows` is a Builder … used here … and read again after that". An affine
+value is never held twice. So a `moved` affine parameter has no other holder
+and no borrow outliving the call, which is what the walk's own facts could
+not show in visiterm: the term reaches `Vt.resize` through `Task.andThen`'s
+closures, which the walk takes as sharing whatever they capture. Without the
+marks, no drop in the core fired; with them, `resizeTo` drops each screen it
+reflows. A parameter is matched to its mark by name and the signature to the
+definition by name and span, so a specialized copy, whose binder differs, is
+not given a mark that is not its own.
+
+**What the runtime adds.** `geng_tr_drop` gives the buffer back only when
+the handle owns it on this thread (a `FROZEN` one's may be an array
+`toArray` handed out), the buffer holds no pointers (no remembered slot can be
+in it), it is old (a young one is the nursery's) and it is the start of a
+Boehm block. It then freezes the handle on an empty array of its element's
+size, so a second drop does nothing and a read through it, which the proof
+rules out, finds no items rather than freed memory. The minor collector
+reads a handle's `link` without a test, so the empty array is a real object,
+not `NULL`. `GENG_NURSERY_STATS` reports `dropped_buffers` and `dropped_bytes`.
+
+**The C backend** runs a `tr_drop` where it is written, as it does a
+`debug_log` (`Low.ordered`), so that it is never moved ahead of a read. The
+value it wraps is computed into a temporary first.
+
+**`GENG_DROP_REPORT=<file>`** writes each drop, each local of such a type a
+binding reads for the last time and why it is not dropped, and each
+function's facts.
+
+**What it found in visiterm** (`core-bench`, with `drop` in its passes):
+four drops in `resizeTo` (`active`, `main`, `alt`), ten in `reset`, whose old
+term goes whole, and drops in eleven functions the inliner had already
+inlined everywhere, whose parameters are their own because nothing calls
+them and whose code the backend leaves out. Over 20 resizes each input gives
+back 20 buffers and 10.9 MB, which is §FR3's ring, and the dump after the
+drag is the same byte for byte on all five. The pages are D1027's.
+
+| input, resizes | before | with `drop` |
+|---|---:|---:|
+| one line of 10,000 rows, 20 | 15 ms | 12 |
+| one line of 10,000 rows, 100 | 41 | 40 |
+| 10,000 short lines, 20 | 12 | 12 |
+| 10,000 short lines, 100 | 52 | 49 |
+| one line of 100,000 rows, 20 | 57 | 57 |
+| 100,000 short lines, 20 | 81 | 82 |
+
+The median of nine (five for the large inputs), the two builds interleaved.
+This is §FR4's "the ring" column: the ring is the smaller half.
+
+**What it does not reach yet**:
+
+- **A builder that is a local of its own**, not in a record. The walk
+  follows it, but a drop is made only for a record's fields.
+- **A buffer of pointers**, such as `Back.pages`, a `Builder Page`: the
+  runtime declines it, since the nursery may remember a slot in it.
+- **Persistent `Bytes`**: D1027.
+- **A local the walk cannot show is its own** where the program never wrote
+  `moved`: `results`' rows in `accept/drop-builder` that read a record through
+  an inlined function are refused as "handed on while still read".
+
+**The corpus.** `accept/drop-builder`, seven rows, each a record holding a
+builder that is dropped where it is read last and then more allocated over
+it, in a loop, or in a function every caller hands it to last; or that must
+not be: a borrow of an element read after, a builder frozen into an array
+read after, a record a closure captures, a record handed `moved` on. It
+answers the same on every target, `geng-c-gc` among them. `prim-coverage`
+lists `tr_drop` with the primitives no program outside `core` reaches.
+`core-golden`'s `mono/update-in-place` moves by drops alone, 26 `tr_drop`s
+where a record is read last; its `deps` move by the new case's lines.
+
+**After it.** The sixteen gates pass (not `fmt-fuzz`: no syntax changed).
+`wire`'s malformed module `no-such-prim` named code 198, one past the table,
+which is now `tr_drop`'s; it names 199. `suites` failed once on node's
+`geng-test` scaling row ("a quadratic scan passed as linear"), a timed test
+the drops cannot reach, and passed alone. The fork's unit tests pass, 436.
+In visiterm: replay 324 of 324, esctest2 392 (Ghostty 388), the thirteen
+throughput counts level and inside their budgets, and the differential
+fuzzer 86,018 inputs in 20 minutes with no finding. The self-fuzzer's 20
+minutes went to running its 59,905 saved inputs once, which it merged to
+7,845 with no crash, timeout or OOM; at 19.2 s for 600 of them, with or
+without `drop`, that is the whole run (`vt-core.md` §VC37).
 

@@ -1,0 +1,176 @@
+module Case exposing (results)
+
+{-| A record that holds a builder is dropped natively where it is read for
+the last time and nothing else holds the builder (`m4-free.md` D1026): the
+drop pass wraps the binding that reads it last in `tr_drop`, and the runtime
+gives the buffer back. Every row reads something the pass has to see before
+it may drop, or makes a drop and then allocates, and answers what it answers
+with no drop at all: JavaScript and the BEAM drop nothing.
+
+Each row: a record looked at and dropped, then more allocated over it; a
+borrow of an element kept after the record's last mention; a builder frozen
+by `toArray` and the array read after; a record a closure captures; a record
+handed `moved` to a function and the result read; a record dropped each time
+round a loop; and a record replaced by a new one.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+
+
+type alias Grid =
+    { cells : Builder Int
+    , width : Int
+    }
+
+
+type alias Rows =
+    { rows : Builder (Builder Int)
+    , n : Int
+    }
+
+
+grid : Int -> Int -> Grid
+grid width seed =
+    { cells = Builder.append (Array.initialize (width * 64) seed identity) (Builder.empty (width * 64))
+    , width = width
+    }
+
+
+total : Grid -> Int
+total g =
+    sum g.cells
+
+
+sum : Builder Int -> Int
+sum b =
+    Array.foldl (+) 0 (Builder.slice 0 (Builder.length b) b)
+
+
+wider : (moved g : Grid) -> Grid
+wider g =
+    { g | width = g.width + 1 }
+
+
+rowAt : Int -> Rows -> Builder Int
+rowAt y r =
+    when Builder.get y r.rows is
+        Just row ->
+            row
+
+        Nothing ->
+            Builder.empty 1
+
+
+rowsOf : Int -> Rows
+rowsOf n =
+    { rows = Builder.pushLast (Builder.append (Array.initialize n 1 identity) (Builder.empty n)) (Builder.empty 1)
+    , n = n
+    }
+
+
+loop : Int -> Int -> Int
+loop i acc =
+    if i >= 50 then
+        acc
+
+    else
+        let
+            g =
+                grid 4 i
+
+            t =
+                total g
+        in
+        loop (i + 1) (acc + t)
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "a record looked at and dropped, then another made over it"
+      , value =
+            let
+                g =
+                    grid 16 1
+
+                t =
+                    total g
+
+                h =
+                    grid 16 2
+            in
+            String.fromInt t ++ " " ++ String.fromInt (total h)
+      }
+    , { name = "a borrow of an element read after the record's last mention"
+      , value =
+            let
+                r =
+                    rowsOf 5
+
+                b =
+                    rowAt 0 r
+
+                g =
+                    grid 16 3
+            in
+            String.fromInt (sum b) ++ " " ++ String.fromInt (total g)
+      }
+    , { name = "a builder frozen into an array, the array read after"
+      , value =
+            let
+                g =
+                    grid 8 4
+
+                a =
+                    Builder.toArray g.cells
+
+                h =
+                    grid 8 5
+            in
+            String.fromInt (Array.foldl (+) 0 a) ++ " " ++ String.fromInt (total h)
+      }
+    , { name = "a record a closure captures, the closure run after"
+      , value =
+            let
+                g =
+                    grid 8 6
+
+                f =
+                    \k -> k + total g
+
+                h =
+                    grid 8 7
+            in
+            String.fromInt (f 1) ++ " " ++ String.fromInt (total h)
+      }
+    , { name = "a record handed moved to a function, its result read"
+      , value =
+            let
+                g =
+                    grid 8 8
+
+                w =
+                    wider g
+
+                h =
+                    grid 8 9
+            in
+            String.fromInt (total w) ++ " " ++ String.fromInt w.width ++ " " ++ String.fromInt (total h)
+      }
+    , { name = "a record dropped each time round a loop"
+      , value = String.fromInt (loop 0 0)
+      }
+    , { name = "a record replaced by a new one"
+      , value =
+            let
+                g =
+                    grid 8 10
+
+                t =
+                    total g
+
+                g2 =
+                    grid 8 (t // 1000)
+            in
+            String.fromInt t ++ " " ++ String.fromInt (total g2)
+      }
+    ]

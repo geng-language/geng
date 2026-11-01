@@ -102,11 +102,11 @@
 
 %% TransientOp, all 14: D904's and D905's four (geng-lang m4-visiterm.md
 %% §VA11), §VA16's tr_slice, §VA20's tr_rotate and §VA24's tr_append_slice
-%% last.
+%% last, and D1026's tr_drop after them.
 -export([tr_new/1, tr_from_array/1, tr_push/2, tr_set/3, tr_get/2,
          tr_length/1, tr_to_array/1,
          tr_fill/4, tr_set_array/3, tr_copy_within/4, tr_generate/4, tr_slice/3,
-         tr_rotate/4, tr_append_slice/4]).
+         tr_rotate/4, tr_append_slice/4, tr_drop/2]).
 
 %% DictOp, all 4 (D582, geng-lang m3-fold.md §FL10).
 -export([dict_owner/1, dict_node/6, dict_edit/5, dict_edit_value/3]).
@@ -1789,6 +1789,10 @@ tr_append_slice(T, _S, From, To) when To =< From -> T;
 tr_append_slice({geng_tr, Live, G, F}, S, From, To) ->
     Run = [tr_get(S, K) || K <- lists:seq(From, To - 1)],
     tr_write_list(Live + To - From, G, F, Live, Run).
+
+%% D1026 (m4-free.md): the value, the transient left to the collector. Only
+%% the native drop pass makes one; a tree has no buffer to give back.
+tr_drop(_T, V) -> V.
 
 %% `F(First)` onward, `First + K` wrapping as an `Int` does.
 tr_generate(T, _First, N, _Fun) when N =< 0 -> T;

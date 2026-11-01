@@ -52,6 +52,10 @@
 #include <string.h>
 #include <unistd.h>
 
+/* D1026's drops so far (geng-lang m4-free.md): the buffers given back and
+ * their bytes, for GENG_NURSERY_STATS. */
+static unsigned long long dropped_buffers, dropped_bytes;
+
 /* ONE ASCII CHARACTER (D779, m3-closeout.md §CL18): a string for each, which
  * `str_slice` and `str_from_codepoints` return for one, as literals are made
  * (geng.h), its count already known. */
@@ -1455,6 +1459,7 @@ static void write_stats(void) {
     fprintf(out, "minors %llu\nold_minors %llu\npromoted_bytes %llu\npinned %llu\nchunks %zu\ncollections %lu\nheap_bytes %lu\nlarge_bytes %llu\nany_bytes %llu\n", N.minors, N.old_minors, N.promoted,
             N.pinned_total, N.active, (unsigned long) GC_get_gc_no(), (unsigned long) GC_get_heap_size(), N.large, N.any_bytes);
     fprintf(out, "weak_dropped %llu\ncells_most %llu\n", N.weak_dropped, N.cells_most);
+    fprintf(out, "dropped_buffers %llu\ndropped_bytes %llu\n", dropped_buffers, dropped_bytes);
     fprintf(out, "young_bytes %llu\nold_bytes %llu\nallocated_bytes %llu\nboehm_total_bytes %lu\n", young, N.old_bytes, young + N.large + N.any_bytes + N.old_bytes, (unsigned long) GC_get_total_bytes());
     fclose(out);
 }
@@ -1787,6 +1792,49 @@ GENG_HANDLE_OPEN(P)
  * it. A header holds the table's address in its upper bits. */
 const uint32_t geng_transient_layout[] __attribute__((aligned(8))) = {
     sizeof(geng_transient), 2, offsetof(geng_transient, link), GENG_LAYOUT_INTERIOR(geng_transient, items)};
+
+/* D1026 (geng-lang m4-free.md): the buffer of a builder the drop pass has
+ * proved nothing reads again, given back to Boehm, so that the next block of
+ * its size is this one rather than more heap. The proof is the compiler's;
+ * these are the conditions under which giving it back is safe whatever the
+ * proof is about:
+ *
+ *   - the handle owns its buffer, on this thread: a `FROZEN` one's may be an
+ *     `Array` that `toArray` handed out, and one already dropped is frozen;
+ *   - the buffer holds no pointers, so that no remembered slot of the
+ *     nursery's is in it (m3-remset.md);
+ *   - it is old, since a young one is the nursery's to reclaim, and it is the
+ *     start of a block of Boehm's.
+ *
+ * Otherwise nothing is done and the collector frees it, as before. A dropped
+ * handle is frozen on an empty array of its element's size, so a second drop
+ * does nothing and a read through it, which the proof rules out, finds no
+ * items rather than freed memory. */
+static geng_array dropped_buffers_of[4] = {
+    {0, 1, 0, GENG_ARRAY_EXACT, (char *) &dropped_buffers_of[1]},
+    {0, 2, 0, GENG_ARRAY_EXACT, (char *) &dropped_buffers_of[2]},
+    {0, 4, 0, GENG_ARRAY_EXACT, (char *) &dropped_buffers_of[3]},
+    {0, 8, 0, GENG_ARRAY_EXACT, (char *) &dropped_buffers_of[3] + sizeof(geng_array)},
+};
+
+void geng_tr_drop(void *transient) {
+    geng_transient *t = transient;
+    if (t->state != GENG_TR_MINE) return;
+    geng_array *buffer = t->link;
+    if (buffer == NULL || buffer->pointers != 0 || geng_young(buffer)) return;
+    int which = buffer->size == 1 ? 0 : buffer->size == 2 ? 1 : buffer->size == 4 ? 2 : buffer->size == 8 ? 3 : -1;
+    if (which < 0 || GC_base(buffer) != (void *) buffer) return;
+    size_t bytes = GC_size(buffer);
+    t->state = GENG_TR_FROZEN;
+    t->key = 0;
+    t->live = 0;
+    t->room = 0;
+    t->link = &dropped_buffers_of[which];
+    t->items = dropped_buffers_of[which].data;
+    GC_free(buffer);
+    dropped_buffers++;
+    dropped_bytes += bytes;
+}
 
 void *geng_array_alloc_unset(int32_t length, size_t size, int atomic) {
     size_t bytes = sizeof(geng_array) + (size_t) length * size;
