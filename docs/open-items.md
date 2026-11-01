@@ -10228,7 +10228,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       number) lands on the other. It only ever refuses a drop or a mark;
       `accept/drop-owned`'s rows met it until a read of an element stopped
       tainting. Numbering each item from past the last one's would remove it.
-- [ ] **The marks read `Mono`'s pointer shape as holding no affine record**
+- [x] **The marks read `Mono`'s pointer shape as holding no affine record**
       (`m4-owned-pages.md` §OP13): D1032 found the drops reading
       `Basics.$P`, the type `Mono` gives a value whose type it erased, as
       plain, which lost the link between a borrow `arr_get` answered and its
@@ -10236,6 +10236,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       for D984's marks. Not shown wrong for a mark: the checker refuses most
       of the shapes that would need it. To be looked at as the drops were,
       with what moves in `core-golden`'s `mono/` and in visiterm.
+      *Done 2026-11-01 (§OP14), at Gilbert's asking, before visiterm's
+      rewrite: `$P` can hold an affine record for the marks too. No mark
+      moves in `core-golden` or visiterm (the same 302 in place, the same
+      `core-bench` binary); the checker had covered it, since an update
+      writes a base it owns.*
 - [ ] **A buffer of pointers is not given back** (`m4-free.md` §FR11):
       `geng_tr_drop` declines one, since the nursery may have remembered a
       slot in it (`m3-remset.md`). visiterm's `Back.pages`, a `Builder

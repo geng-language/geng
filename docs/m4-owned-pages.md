@@ -568,3 +568,34 @@ drops elsewhere, `mono/update-in-place`'s and `drop-builder`'s, are what they
 were, so the walk's three fixes took no drop away. The fork's unit tests pass,
 438. Upstream drift: nothing past either fork's base. Fork commits: core
 e89ee0a, compiler 6643a223.
+
+## OP14 · The marks read `$P` as the drops now do (2026-11-01)
+
+Gilbert asked whether the in-place pass should be looked at before visiterm's
+rewrite, since §OP13 left it reading `Mono`'s pointer shape as holding no
+affine record, the reading that made a wrong drop, and the rewrite makes
+visiterm's pages affine records whose `Owned` fields `Mono` types `$P`.
+
+**What was changed.** `holdsRecAffineNode` and `declHolds` take `$P` as able to
+hold an affine record, as a type variable is, and not as affine itself, so it
+makes no record eligible for a mark that was not.
+
+**What it moved.** No mark. `core-golden`'s 215 items, its `mono/` among them,
+are byte for byte what they were. In visiterm's `core-bench`, built with
+`GENG_INPLACE_REPORT` by the binary before and after, every update's decision
+is the same, 302 in place of 630, and the only lines that differ are three
+explanations in `Json.Value`; the two `core-bench` binaries are identical, so
+its dumps and throughput cannot move. The facts the walk keeps of `$P` copies
+of `core`'s functions change (most are no longer fresh), and decide nothing
+that was not already decided.
+
+**Why no mark was wrong before it.** An update in place writes its base, so the
+base must be the update's own. For a value whose type `Mono` erased to hold
+that same record, the record would have had to be handed to it, which the
+checker counts as taking it (a later update is a use after the move), or a
+borrow of it written, which the checker refuses. So the checker covered what
+the walk did not see. The change is taken anyway: D984 says the pass proves
+for itself what it marks and does not rest on the checker, and with `$P` read
+as plain it did, the same day the same reading was found unsound in the drops.
+
+**After it.** The sixteen gates pass (not `fmt-fuzz`).
