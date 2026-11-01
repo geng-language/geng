@@ -10208,6 +10208,15 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       of such elements by a loop it writes. Three fixes to the walk that
       `accept/drop-owned` found, one of them a wrong drop (`$P` read as
       plain). visiterm's rewrite is next (D1035).*
+      *D1035's rewrite built 2026-11-01 (§OP15), not landed: it answers
+      as 60a4d07 does (replay 324, esctest2 392, 153 dumps the same), but
+      a page made an affine record makes the marks follow `Builder Page`,
+      and the marks take every primitive's result as not its own, so the
+      term copies at each write (21 updates in place of 302; vte-scrolling
+      +92%, the scrolling regions +126%). And the drop pass takes a loop's
+      result as holding all it reads, so `recut`'s new pages "may hold" the
+      old ones and only RIS gives pages back. Both are compiler work;
+      §OP16 asks Gilbert. `bench/owned-pages/rewrite.sh` rebuilds it.*
 - [x] **`Maybe.map` over a borrow is refused** (`m4-owned-pages.md`
       §OP11, D1034): `map`'s `Maybe` was summarized as consumed, the worst
       case over every callback, so a borrow handed to it was refused even

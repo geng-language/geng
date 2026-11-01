@@ -2,8 +2,10 @@
 
 Status: **survey, answered 2026-11-01 (§OP10, D1031–D1035): all five
 leanings taken; §OP11 explains D1034, which Gilbert then asked built
-first, and §OP12 builds it. §OP13 builds D1031 and D1032; visiterm's
-rewrite is next (D1035).** Measured against
+first, and §OP12 builds it. §OP13 builds D1031 and D1032. §OP15 builds
+visiterm's rewrite (D1035) and finds two things in the compiler it needs
+first, the marks over a builder of affine records and the drops through a
+loop; §OP16 asks Gilbert about them.** Measured against
 visiterm 60a4d07, geng-lang 83114c9a and the compiler 60bf73b8. The census
 is `bench/owned-pages/census.sh`, which needs nothing built beyond the
 compiler.
@@ -599,3 +601,167 @@ for itself what it marks and does not rest on the checker, and with `$P` read
 as plain it did, the same day the same reading was found unsound in the drops.
 
 **After it.** The sixteen gates pass (not `fmt-fuzz`).
+
+## OP15 · D1035's rewrite built, and two things in the compiler it needs first (2026-11-01)
+
+visiterm's core was rewritten as §OP3 and §OP4 say, against visiterm 60a4d07,
+geng-lang 72ebe71f and the compiler 44b2fc24. It is not committed in
+visiterm: it fails `harness/perf.py` by up to 126%, for a reason in the
+marks, and the drops it was written for do not fire, for a reason in the
+drop pass. The diff is `bench/owned-pages/rewrite.diff`, and
+`bench/owned-pages/rewrite.sh DIR` builds it and prints the two numbers
+below.
+
+**The rewrite.** A page is `{ text, heads, runs : Bytes.Owned, cols, plain }`.
+
+- `pageOut` makes each field with `Owned.fromBuilder`, one copy, as
+  `Bytes.fromUInt8s` made one, and the builder's buffer goes back.
+- **Shape a** (a read after a move): `pushPage`, `backOf` and `dropOver` read
+  a page's sizes in a `let` before it is moved.
+- **Shape b** (a copy of the builder): `compact` moves the slots with
+  `Builder.toArray`, `Array.dropFirst` and `Builder.fromArray`. `pagesOf` is
+  gone. A resize takes the pages out of the scrollback (`takePages`), and
+  `Dump` reads them in place with a loop over the slots (`readBack`). It is
+  a loop, not a fold with a function: visiterm found earlier that a part
+  of the term handed to a function value is taken as kept for every
+  in-place update in the program.
+- **Shape c** (a lent page answered): `settlePlain` became a question,
+  `plainPage : Page -> Bool`. A page's settled plainness lived only as long
+  as the resize that cut it, since the pages a resize writes carry their
+  own, so `recut` works it out once a page into an `Array Bool` and
+  nothing rewrites an old page. `popLast` takes the array, swaps the last
+  page out (`Array.popLast` may keep an element twice, D996, and is
+  refused) and shortens it with `Owned.takeFirst`.
+- **Shape d** (a split read again): `readPages` takes a first index, and
+  `recut` a count. `resizeScreen` is split by whether the width changes. If
+  it does, `recutPages` only reads the pages, and the `let` that binds its
+  result is the pages' last use. If not, `keepPages` takes them and keeps
+  all but the ones taken back.
+- **Shape e** needed nothing, since D1034 accepts it.
+- **§OP4's three views are gone.** `Out.pieces`, `pend` and `Bytes.flatten`
+  are gone, and `Span` and the chunk source hold a page's index. A range is
+  copied from the lent page into the new page's builder with
+  `Owned.appendTo`, whether the row is plain or not, so `copyRange`'s loop
+  of one byte at a time went too.
+
+The checker accepts it with no refusal.
+
+**It answers what 60a4d07 answers.** Both were built with the same compiler:
+
+- replay: 324 of 324;
+- esctest2: 392, as before;
+- dumps: 153 of 153 the same hash. That is the 17 perf inputs, each fed and
+  then resized nine ways: `dump`; drags of 20 and 21 to 80×50; 7 to 37×20;
+  5 to 211×60; 3 to one column; 4 to 160×20; 20 with no limit; and one
+  resize to 100×30.
+
+The fuzzers were not run, since the rewrite cannot land as it is.
+
+**What fails: the marks** (`InPlace`, D984). The marks put 21 record updates
+in place where 60a4d07 has 302 (`GENG_INPLACE_REPORT`).
+
+Why:
+
+- A page is now an affine record, so the marks follow every `Builder Page`.
+- The marks take a primitive's result as never its own. §OP13 gave the drops
+  a per-primitive rule (`primHolds`), and the marks kept the old one.
+- So `Builder.empty`, `pushLast`, `set`, `toArray` and `fromArray`, and
+  `Array.dropFirst`, are not fresh to the marks, and neither are
+  `pushPage`, `pageOut`, `dropOver` and `compact`, which call them.
+- So the term handed to `lineFeed` and every function above it is not its
+  own, and each write to the screen copies the term.
+
+Before the rewrite none of this showed: `Page` held `Bytes`, so a
+`Builder Page` held nothing the marks follow.
+
+`perf.py`'s instruction counts, against its record, which 60a4d07 built
+with this compiler matches (cup 1,619.8 M, vte-scrolling 1,428.6 M):
+
+| case | rewrite | against the record |
+|---|---:|---:|
+| vte-scrolling | 2,744.1 M | +92% |
+| the four scrolling-region cases | 2,254–2,256 M | +126% |
+| cup, vte-cursor_motion | 2,021.3 M, 1,052.0 M | +25% |
+| vte-light_cells | 383.6 M | +17% |
+| gitlog | 3,458.2 M | +13% |
+| the other four | | +7% to +10% |
+| resize, 10,000 short lines and the 10,000-row line | 231.9 M, 166.8 M | −11%, −12% |
+| resize, gitlog | 5,389.6 M | −18% |
+| resize, 100,000 short lines | 1,465.7 M | +8% (+3% unlimited) |
+| resize, the 100,000-row line | 212.2 M | −2% (+7% unlimited) |
+
+The resize counts mix the rewrite's own copies with the copies the marks
+now make, so they say nothing yet about §OP8.
+
+**A try at the marks, not kept.** The marks were given the drops' rule for
+a primitive's result: own when every argument it may hold is handed over
+by nothing else. A read of an element (`readsPart`) stayed not its own.
+With it:
+
+- 25 updates go in place;
+- the builder functions above are fresh, all but `Builder.swap`, whose
+  taken element is such a read;
+- `dropOver`, once back on `Builder.set`, is still refused. It is a loop,
+  and the marks cannot show that its parameter, written as
+  `{ back | pages = Builder.set head … back.pages }` with `back.pages` a
+  `Builder Page`, is its own at each jump. The report names
+  `set$kP`'s argument.
+
+So the marks over a builder of affine records are more than one rule: no
+program the gates build has had one before. The compiler was put back as
+it was, and the build's `geng` is byte for byte the one before.
+
+**What fails: the drops** (D1026, D1032). The only drop of a page that runs
+is `reset`'s, at RIS, which gives back the whole scrollback. The pass also
+drops pages in thirteen functions that the inliner has already inlined
+everywhere, whose code is not in the binary (§FR11; `nm` finds only
+`reset`). Of the six places
+§OP5 lists:
+
+- **A resize's old pages are not dropped.** The pass reports `recutPages`'
+  result as one that "may hold" them. `recut` cuts them in loops (`lines`,
+  `takeSpans`, after `tailcall`), and the drop pass takes a loop's result
+  as holding everything the loop reads, not what its jumps hand it
+  (`joins`, `loopCo`). Its facts say `recut` answers its `pages`.
+- **`dropOver`'s page is not dropped.** It comes out of a loop's builder,
+  so it is not its own to the pass, for the same reason.
+- **ED 3** makes no drop. `clearScrollback` replaces the builder in a
+  record update, and the report has no line for it.
+
+The ownership checker already proves that `recut` cannot answer a page it
+was lent (D920), but its facts are a Geng package's (`Geng.Own.Check`) and do
+not reach the Haskell pass, which takes only the `moved` marks from the
+signatures (D1026).
+
+**Found on the way, apart from D1027.** visiterm's `clearScrollback`
+(ED 3) empties the pages but leaves `Back.bytes` and `rows`. Each page
+pushed after it is then taken as over the limit and dropped. Measured on
+60a4d07's `core-dump`, 20×5 with a 12,000-byte limit: 3,000 lines, ED 3,
+then 1,500 more leaves 476 rows of scrollback, where the 1,500 lines alone
+leave 1,500.
+
+## OP16 · For Gilbert
+
+1. **The marks over a builder of affine records** (§OP15). Without it, the
+   rewrite costs up to 126% of throughput and cannot land. *Leaning:
+   survey it as §OP3 surveyed the checker. Build the rewrite (`rewrite.sh`)
+   and chase each update the marks copy that 60a4d07 put in place, with a
+   corpus case for each shape. The first step is measured: a primitive's
+   result counted as its own by `primHolds`, as the drops count it. That
+   is not enough alone, since `dropOver`'s loop stays refused.*
+2. **The drops through a loop** (§OP15). Without it, the rewrite gives back
+   pages only at RIS. *Leaning: link a loop's result to what its jumps
+   hand each of its parameters, worked out over the loop's group, in place
+   of everything it reads. The pass then proves it for itself (D984).
+   Taking the ownership checker's word that a lent parameter is not in a
+   function's result would be shorter, but it would need the checker's
+   facts carried into the Haskell passes, and it would rest the drops on
+   the checker beyond the `moved` marks.*
+3. **The order.** *Leaning: 1, then 2, in geng-lang with their corpus
+   cases. Then the rewrite lands in visiterm, held by replay, esctest2, the
+   fuzzers and the dumps as D1035 says, and is measured.* Both items are
+   compiler work that D1035 took D1031 and D1032 to cover. They did not:
+   the census (§OP3) asked the checker, not the marks or the drop pass.
+4. **`clearScrollback`** is visiterm's bug, apart from D1027. *Leaning:
+   fix it in visiterm now, with a replay case of ED 3 and then more output
+   under a limit.*

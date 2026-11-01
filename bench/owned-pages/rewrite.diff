@@ -1,0 +1,1583 @@
+diff --git a/vt/src/Vt.geng b/vt/src/Vt.geng
+index fc80a73..9c65189 100644
+--- a/vt/src/Vt.geng
++++ b/vt/src/Vt.geng
+@@ -124,20 +124,21 @@ wrapped flag and prompt mark. For the fuzzer (§VC31). -}
+ recutHolds : Int -> Term -> Bool
+ recutHolds cols t =
+     let
+-        pages =
+-            pagesOf t.back
+-
+         read =
+-            readPages t.cols t.clusters pages
++            readBack t.cols t.clusters t.back
+ 
+         want =
+             reflowed t.cols cols read.rows
+ 
++        -- copies, since the term is only lent
++        pages =
++            copyPages t.back
++
+         cut =
+-            recut reflowed t.cols cols read.clusters pages
++            recut reflowed t.cols cols read.clusters (Array.length pages) pages
+ 
+         got =
+-            readPages cols cut.clusters cut.pages
++            readPages cols cut.clusters cut.pages 0
+ 
+         key clusters row =
+             { cells = Array.map (\c -> { points = cellPoints c clusters, rest = Bitwise.and c (Bitwise.complement 0x9FFFFF) }) row.cells, wrapped = row.wrapped, prompt = row.prompt }
+diff --git a/vt/src/Vt/Dump.geng b/vt/src/Vt/Dump.geng
+index cca51c4..00dbd22 100644
+--- a/vt/src/Vt/Dump.geng
++++ b/vt/src/Vt/Dump.geng
+@@ -83,7 +83,7 @@ historyRows t =
+     else
+         let
+             paged =
+-                readPages t.cols t.clusters (pagesOf t.back)
++                readBack t.cols t.clusters t.back
+ 
+             pages =
+                 Array.map
+diff --git a/vt/src/Vt/Pages.geng b/vt/src/Vt/Pages.geng
+index 5e7c614..0d0deb5 100644
+--- a/vt/src/Vt/Pages.geng
++++ b/vt/src/Vt/Pages.geng
+@@ -7,7 +7,7 @@ module Vt.Pages exposing
+     , pushU16
+     , pushUtf8
+     , pushPage
+-    , settlePlain
++    , plainPage
+     , backOf
+     , emptyBack
+     , Row
+@@ -19,7 +19,12 @@ module Vt.Pages exposing
+     , unpackText
+     , startsMark
+     , decodeAt
+-    , pagesOf
++    , takePages
++    , copyPages
++    , emptyPage
++    , withoutPages
++    , copyPage
++    , ownedAt
+     , pagedCell
+     , pageRowsOf
+     , lastWrapped
+@@ -30,6 +35,7 @@ module Vt.Pages exposing
+ import Array.Builder as Builder exposing (Builder)
+ import Bitwise
+ import Bytes exposing (Bytes)
++import Bytes.Owned as Owned exposing (Owned)
+ import Dict exposing (Dict)
+ import Int64
+ import Math
+@@ -71,9 +77,9 @@ pageOut clusters s back =
+             packRows clusters 0 rest s older.text older.heads older.runs
+ 
+         page =
+-            { text = Bytes.fromUInt8s (Builder.toArray both.text)
+-            , heads = Bytes.fromUInt8s (Builder.toArray both.heads)
+-            , runs = Bytes.fromUInt8s (Builder.toArray both.runs)
++            { text = Owned.fromBuilder both.text
++            , heads = Owned.fromBuilder both.heads
++            , runs = Owned.fromBuilder both.runs
+             , cols = s.cols
+             , plain = Unsure
+             }
+@@ -240,17 +246,25 @@ pushUtf8 cp b =
+             |> Builder.pushLast (UInt8.fromInt (Bitwise.or 0x80 (Bitwise.and 0x3F cp)))
+ 
+ 
+-pushPage : Page -> (moved back : Back) -> Back
++pushPage : (moved page : Page) -> (moved back : Back) -> Back
+ pushPage page back =
+     if back.limit == 0 then
+         back
+ 
+     else
++        let
++            -- read before the page is moved into the builder
++            bytes =
++                pageBytes page
++
++            rows =
++                pageRowCount page
++        in
+         dropOver
+             { back
+                 | pages = Builder.pushLast page back.pages
+-                , bytes = back.bytes + pageBytes page
+-                , rows = back.rows + Bytes.length page.heads // 2
++                , bytes = back.bytes + bytes
++                , rows = back.rows + rows
+             }
+ 
+ 
+@@ -261,25 +275,105 @@ emptyBack limit =
+ 
+ 
+ {-| `back` holding `pages`, oldest first, instead of its own: a resize's,
+-which cut them again (§VC31), its limit applied. -}
+-backOf : Array Page -> Back -> Back
++which cut them again (§VC31), its limit applied. `back`'s own pages are
++taken out first (`takePages`). -}
++backOf : (moved pages : Array Page) -> Back -> Back
+ backOf pages back =
+     if back.limit == 0 then
+         { back | pages = Builder.empty 0, head = 0, bytes = 0, rows = 0 }
+ 
+     else
++        let
++            bytes =
++                Array.foldl (\p n -> n + pageBytes p) 0 pages
++
++            rows =
++                Array.foldl (\p n -> n + pageRowCount p) 0 pages
++        in
+         dropOver
+             { back
+                 | pages = Builder.fromArray pages
+                 , head = 0
+-                , bytes = Array.foldl (\p n -> n + pageBytes p) 0 pages
+-                , rows = Array.foldl (\p n -> n + Bytes.length p.heads // 2) 0 pages
++                , bytes = bytes
++                , rows = rows
+             }
+ 
+ 
++{-| The scrollback's pages taken out of it, oldest first, for a resize to
++cut again or take back into the ring. -}
++takePages : (moved back : Back) -> Array Page
++takePages back =
++    let
++        head =
++            back.head
++    in
++    Array.dropFirst head (Builder.toArray back.pages)
++
++
++{-| The scrollback with no pages, its limit and its notes kept, for
++`backOf` to put a resize's pages in. Made new, so that it holds nothing of
++`back`'s. -}
++withoutPages : Back -> Back
++withoutPages back =
++    { pages = Builder.empty 0, head = 0, limit = back.limit, bytes = 0, rows = 0, peak = back.peak, dropped = back.dropped }
++
++
++{-| Copies of the scrollback's pages, oldest first, held apart from them:
++for a check that cuts the scrollback again without taking it
++(`Vt.recutHolds`). A loop, not a fold with a function: a part of the term
++handed to a function value is kept for all the program's in-place updates
++(§VC38). -}
++copyPages : Back -> Array Page
++copyPages back =
++    copySlots back back.head []
++
++
++copySlots : Back -> Int -> (moved acc : Array Page) -> Array Page
++copySlots back i acc =
++    when Builder.get i back.pages is
++        Just page ->
++            copySlots back (i + 1) (Array.pushLast (copyPage page) acc)
++
++        Nothing ->
++            acc
++
++
++{-| A page with no rows, which holds no bytes: a slot a dropped page
++leaves. -}
++emptyPage : {} -> Page
++emptyPage {} =
++    { text = Owned.fromBuilder (Builder.empty 0), heads = Owned.fromBuilder (Builder.empty 0), runs = Owned.fromBuilder (Builder.empty 0), cols = 0, plain = NotPlain }
++
++
++copyPage : Page -> Page
++copyPage page =
++    { text = copyOwned page.text, heads = copyOwned page.heads, runs = copyOwned page.runs, cols = page.cols, plain = page.plain }
++
++
++copyOwned : Owned -> Owned
++copyOwned bytes =
++    Owned.fromBuilder (Owned.appendTo 0 (Owned.length bytes) bytes (Builder.empty (Owned.length bytes)))
++
++
+ pageBytes : Page -> Int
+ pageBytes page =
+-    Bytes.length page.text + Bytes.length page.heads + Bytes.length page.runs
++    Owned.length page.text + Owned.length page.heads + Owned.length page.runs
++
++
++pageRowCount : Page -> Int
++pageRowCount page =
++    Owned.length page.heads // 2
++
++
++{-| A byte of a page, as `byteAt` reads one of `Bytes`: -1 outside it. -}
++ownedAt : Owned -> Int -> Int
++ownedAt bytes i =
++    when Owned.get i bytes is
++        Just b ->
++            UInt8.toInt b
++
++        Nothing ->
++            -1
+ 
+ 
+ {-| The oldest pages dropped while the pages hold more bytes than the limit
+@@ -291,53 +385,69 @@ dropOver back =
+         compact back
+ 
+     else
+-        when Builder.get back.head back.pages is
+-            Just oldest ->
+-                dropOver
+-                    { back
+-                        | pages = Builder.set back.head { text = Bytes.empty, heads = Bytes.empty, runs = Bytes.empty, cols = 0, plain = NotPlain } back.pages
+-                        , head = back.head + 1
+-                        , bytes = back.bytes - pageBytes oldest
+-                        , rows = back.rows - Bytes.length oldest.heads // 2
+-                        , dropped = True
+-                    }
++        let
++            head =
++                back.head
+ 
+-            Nothing ->
+-                compact back
++            -- read before the slot is emptied
++            gone =
++                when Builder.get head back.pages is
++                    Just oldest ->
++                        { bytes = pageBytes oldest, rows = pageRowCount oldest }
++
++                    Nothing ->
++                        { bytes = 0, rows = 0 }
++        in
++        dropOver
++            { back
++                | pages = Builder.set head (emptyPage {}) back.pages
++                , head = head + 1
++                , bytes = back.bytes - gone.bytes
++                , rows = back.rows - gone.rows
++                , dropped = True
++            }
+ 
+ 
+ compact : (moved back : Back) -> Back
+ compact back =
+     if back.head > 0 && 2 * back.head >= Builder.length back.pages then
+-        { back | pages = Builder.fromArray (Builder.slice back.head (Builder.length back.pages) back.pages), head = 0 }
++        let
++            head =
++                back.head
++        in
++        { back | pages = Builder.fromArray (Array.dropFirst head (Builder.toArray back.pages)), head = 0 }
+ 
+     else
+         back
+ 
+ 
+-{-| A page whose plainness is `Unsure` decided (§VC33): it is `Plain` when
+-it has no style runs, its text is as many bytes as its rows' cells, and no
+-row that wraps ends in a spacer head (0xFF). A byte a cell and no style
+-leaves ASCII, an empty cell's 0, or a spacer head, which ends only a row
+-that wraps; a cell in a background colour alone (0xFE) carries its colour
+-(`eraseCell`), so it has a style run. The headers are walked, not the text:
+-with a byte a cell, a row's text ends where the sum of the extents says. -}
+-settlePlain : Page -> Page
+-settlePlain page =
+-    if page.plain /= Unsure then
+-        page
+-
+-    else if Bytes.length page.runs == 0 && plainHeads page 0 0 then
+-        { page | plain = Plain }
++{-| Whether a page is plain, its plainness decided when it is `Unsure`
++(§VC33): it is plain when it has no style runs, its text is as many bytes
++as its rows' cells, and no row that wraps ends in a spacer head (0xFF). A
++byte a cell and no style leaves ASCII, an empty cell's 0, or a spacer head,
++which ends only a row that wraps; a cell in a background colour alone
++(0xFE) carries its colour (`eraseCell`), so it has a style run. The headers
++are walked, not the text: with a byte a cell, a row's text ends where the
++sum of the extents says. A resize decides it of each page it cuts, and the
++pages it writes carry theirs, so it is not kept in the old page, which the
++resize drops (§VC38). -}
++plainPage : Page -> Bool
++plainPage page =
++    when page.plain is
++        Plain ->
++            True
++
++        NotPlain ->
++            False
+ 
+-    else
+-        { page | plain = NotPlain }
++        Unsure ->
++            Owned.length page.runs == 0 && plainHeads page 0 0
+ 
+ 
+ plainHeads : Page -> Int -> Int -> Bool
+ plainHeads page h at =
+-    if h >= Bytes.length page.heads then
+-        at == Bytes.length page.text
++    if h >= Owned.length page.heads then
++        at == Owned.length page.text
+ 
+     else
+         let
+@@ -347,10 +457,10 @@ plainHeads page h at =
+             next =
+                 at + Bitwise.and 0x3FF header
+         in
+-        if next > Bytes.length page.text then
++        if next > Owned.length page.text then
+             False
+ 
+-        else if Bitwise.and 0x8000 header /= 0 && next > at && byteAt page.text (next - 1) == 0xFF then
++        else if Bitwise.and 0x8000 header /= 0 && next > at && ownedAt page.text (next - 1) == 0xFF then
+             False
+ 
+         else
+@@ -363,12 +473,6 @@ type alias Row =
+     { cells : Array Int64, wrapped : Bool, prompt : Int }
+ 
+ 
+-{-| The scrollback's pages, oldest first. -}
+-pagesOf : Back -> Array Page
+-pagesOf back =
+-    Builder.slice back.head (Builder.length back.pages) back.pages
+-
+-
+ pageRowsOf : Page -> Clusters -> { rows : Array Row, clusters : Clusters }
+ pageRowsOf page clusters =
+     Array.foldl
+@@ -395,7 +499,7 @@ pageRowsOf page clusters =
+ {-| Whether a page's last row wrapped, so that its line goes on past it. -}
+ lastWrapped : Page -> Bool
+ lastWrapped page =
+-    Bitwise.and 0x8000 (u16At page.heads (Bytes.length page.heads - 2)) /= 0
++    Bitwise.and 0x8000 (u16At page.heads (Owned.length page.heads - 2)) /= 0
+ 
+ 
+ {-| A cell read back from a page as the ring keeps it; a cluster's code
+@@ -438,7 +542,7 @@ unpackPage page =
+ 
+ unpackRows : Page -> Int -> Int -> Int -> Array DumpRow -> Array DumpRow
+ unpackRows page h r ti acc =
+-    if h >= Bytes.length page.heads then
++    if h >= Owned.length page.heads then
+         acc
+ 
+     else
+@@ -467,12 +571,12 @@ unpackRows page h r ti acc =
+         unpackRows page (h + 2) styles.next row.next (Array.pushLast { cells = cells, wrapped = Bitwise.and 0x8000 header /= 0, prompt = Bitwise.and 3 (Bitwise.shiftRightZfBy 10 header) } acc)
+ 
+ 
+-u16At : Bytes -> Int -> Int
++u16At : Owned -> Int -> Int
+ u16At bytes i =
+-    byteAt bytes i + 256 * byteAt bytes (i + 1)
++    ownedAt bytes i + 256 * ownedAt bytes (i + 1)
+ 
+ 
+-unpackRuns : Bytes -> Int -> Int -> Array Int -> { styles : Array Int, next : Int }
++unpackRuns : Owned -> Int -> Int -> Array Int -> { styles : Array Int, next : Int }
+ unpackRuns runs r left acc =
+     if left <= 0 then
+         { styles = acc, next = r }
+@@ -499,7 +603,7 @@ byte is an empty cell, a 0xFF byte, which UTF-8 never has, a spacer head
+ (§VC14), a 0xFE byte, which it never has either, a cell in a background
+ colour alone (`bgBit`, §VC17), and a 0xFD byte after a cell's text, that the
+ cell is protected (§VC19). -}
+-unpackText : Bytes -> Int -> Int -> Array { points : Array Int, wide : Int, style : Int } -> { cells : Array { points : Array Int, wide : Int, style : Int }, next : Int }
++unpackText : Owned -> Int -> Int -> Array { points : Array Int, wide : Int, style : Int } -> { cells : Array { points : Array Int, wide : Int, style : Int }, next : Int }
+ unpackText text i left acc =
+     if left <= 0 && not (startsMark text i) then
+         { cells = acc, next = i }
+@@ -509,15 +613,15 @@ unpackText text i left acc =
+             d =
+                 decodeAt text i
+         in
+-        if byteAt text i == 0xFF then
++        if ownedAt text i == 0xFF then
+             unpackText text (i + 1) (left - 1) (Array.pushLast { points = [], wide = spacerHead, style = 0 } acc)
+ 
+-        else if byteAt text i == 0xFE then
++        else if ownedAt text i == 0xFE then
+             -- a cell in a background colour alone, its bit carried as its
+             -- width, which `pagedCell` puts back into the cell
+             unpackText text (i + 1) (left - 1) (Array.pushLast { points = [], wide = Int64.toIntWrap bgBit, style = 0 } acc)
+ 
+-        else if byteAt text i == 0xFD then
++        else if ownedAt text i == 0xFD then
+             -- the cell before is protected, and a wide character's spacer
+             -- with it; the bit is carried as its width too (§VC19)
+             let
+@@ -578,12 +682,12 @@ unpackText text i left acc =
+             unpackText text d.next (left - 1) (Array.pushLast { points = [ d.cp ], wide = 0, style = 0 } acc)
+ 
+ 
+-startsMark : Bytes -> Int -> Bool
++startsMark : Owned -> Int -> Bool
+ startsMark text i =
+-    if i >= Bytes.length text || byteAt text i == 0xFF then
++    if i >= Owned.length text || ownedAt text i == 0xFF then
+         False
+ 
+-    else if byteAt text i == 0xFD then
++    else if ownedAt text i == 0xFD then
+         True
+ 
+     else
+@@ -594,20 +698,20 @@ startsMark text i =
+         d.cp >= 0x80 && Width.width d.cp == 0
+ 
+ 
+-decodeAt : Bytes -> Int -> { cp : Int, next : Int }
++decodeAt : Owned -> Int -> { cp : Int, next : Int }
+ decodeAt text i =
+     let
+         b =
+-            byteAt text i
++            ownedAt text i
+     in
+     if b < 0x80 then
+         { cp = b, next = i + 1 }
+ 
+     else if b < 0xE0 then
+-        { cp = Bitwise.or (Bitwise.shiftLeftBy 6 (Bitwise.and 0x1F b)) (Bitwise.and 0x3F (byteAt text (i + 1))), next = i + 2 }
++        { cp = Bitwise.or (Bitwise.shiftLeftBy 6 (Bitwise.and 0x1F b)) (Bitwise.and 0x3F (ownedAt text (i + 1))), next = i + 2 }
+ 
+     else if b < 0xF0 then
+-        { cp = Bitwise.or (Bitwise.shiftLeftBy 12 (Bitwise.and 0x0F b)) (Bitwise.or (Bitwise.shiftLeftBy 6 (Bitwise.and 0x3F (byteAt text (i + 1)))) (Bitwise.and 0x3F (byteAt text (i + 2)))), next = i + 3 }
++        { cp = Bitwise.or (Bitwise.shiftLeftBy 12 (Bitwise.and 0x0F b)) (Bitwise.or (Bitwise.shiftLeftBy 6 (Bitwise.and 0x3F (ownedAt text (i + 1)))) (Bitwise.and 0x3F (ownedAt text (i + 2)))), next = i + 3 }
+ 
+     else
+-        { cp = Bitwise.or (Bitwise.shiftLeftBy 18 (Bitwise.and 0x07 b)) (Bitwise.or (Bitwise.shiftLeftBy 12 (Bitwise.and 0x3F (byteAt text (i + 1)))) (Bitwise.or (Bitwise.shiftLeftBy 6 (Bitwise.and 0x3F (byteAt text (i + 2)))) (Bitwise.and 0x3F (byteAt text (i + 3))))), next = i + 4 }
++        { cp = Bitwise.or (Bitwise.shiftLeftBy 18 (Bitwise.and 0x07 b)) (Bitwise.or (Bitwise.shiftLeftBy 12 (Bitwise.and 0x3F (ownedAt text (i + 1)))) (Bitwise.or (Bitwise.shiftLeftBy 6 (Bitwise.and 0x3F (ownedAt text (i + 2)))) (Bitwise.and 0x3F (ownedAt text (i + 3))))), next = i + 4 }
+diff --git a/vt/src/Vt/Recut.geng b/vt/src/Vt/Recut.geng
+index a424f67..ce56494 100644
+--- a/vt/src/Vt/Recut.geng
++++ b/vt/src/Vt/Recut.geng
+@@ -18,9 +18,10 @@ of them, which is what V10 and V16 made of a page when it was read.
+ 
+ A line on plain pages (`Page.plain`: no style, a byte a cell) is cut on its
+ headers alone (§VC33): a row's text ends at its extent, so no byte is
+-walked, and its cells are copied as slices of the page's text, joined at
+-the end, so no byte is copied one at a time. A page written is plain when
+-every row put in it was.
++walked. A line's text is copied a range at a time from the page it is on,
++which is only lent (`Bytes.Owned.appendTo`), into the builder of the page
++being written, which is made owned at its end (§VC38). A page written is
++plain when every row put in it was.
+ 
+ The new rows fill pages of `pageRows` rows, as `pageOut` cuts the ring's,
+ whatever pages they came from: a widening makes fewer pages, and a
+@@ -31,7 +32,7 @@ drops the oldest then, as a push past the limit does.
+ 
+ import Array.Builder as Builder exposing (Builder)
+ import Bitwise
+-import Bytes exposing (Bytes)
++import Bytes.Owned as Owned exposing (Owned)
+ import Int64
+ import UInt8
+ import Vt.Width as Width
+@@ -41,19 +42,12 @@ import Vt.Term exposing (..)
+ import Vt.Pages exposing (..)
+ 
+ 
+-{-| The pages being written: those done, and the one being written. Its
+-text is `pieces`, then the slice `pendFrom` to `pendTo` of `pend` (page
+-`pendPi`'s text), which a slice that follows it in the same page grows,
+-then the bytes in `text`; one of the last two is always empty. `plain`:
+-every row put in the page was plain. -}
++{-| The pages being written: those done, and the one being written, its
++text, headers and style runs. `plain`: every row put in the page was
++plain. -}
+ type alias Out =
+     { done : Array Page
+     , text : Builder UInt8
+-    , pieces : Builder Bytes
+-    , pend : Bytes
+-    , pendPi : Int
+-    , pendFrom : Int
+-    , pendTo : Int
+     , heads : Builder UInt8
+     , runs : Builder UInt8
+     , plain : Bool
+@@ -83,27 +77,46 @@ type alias Source =
+     }
+ 
+ 
+-{-| `pages`, cut at `old` columns and each ending at a line's end, cut again
+-at `cols`. `reflow` is `Vt.Resize.reflowed`. -}
+-recut : (Int -> Int -> Array Row -> Array Row) -> Int -> Int -> Clusters -> Array Page -> { pages : Array Page, clusters : Clusters }
+-recut reflow old cols clusters pages =
++{-| The first `n` of `pages`, cut at `old` columns and each ending at a
++line's end, cut again at `cols`. `reflow` is `Vt.Resize.reflowed`. The pages
++are only read, and each one's plainness decided once (`plainPage`), in
++`plains`, which the walk reads for whether a page is plain and how many
++pages it walks. -}
++recut : (Int -> Int -> Array Row -> Array Row) -> Int -> Int -> Clusters -> Int -> Array Page -> { pages : Array Page, clusters : Clusters }
++recut reflow old cols clusters n pages =
+     let
+         o =
+-            lines reflow old cols (Array.map settlePlain pages) 0 0 0 0 clusters (blank [])
++            lines reflow old cols (plainsOf n pages 0 []) pages 0 0 0 0 clusters (blank [])
+     in
+     { pages = finish cols o.out, clusters = o.clusters }
+ 
+ 
++plainsOf : Int -> Array Page -> Int -> Array Bool -> Array Bool
++plainsOf n pages i acc =
++    if i >= n then
++        acc
++
++    else
++        when Array.get i pages is
++            Just page ->
++                plainsOf n pages (i + 1) (Array.pushLast (plainPage page) acc)
++
++            Nothing ->
++                acc
++
++
++{-| Whether page `pi` is plain; false for one past the pages `recut`
++walks. -}
++plainAt : Array Bool -> Int -> Bool
++plainAt plains pi =
++    Maybe.withDefault False (Array.get pi plains)
++
++
+ {-| A page begun after `done`. -}
+-blank : Array Page -> Out
++blank : (moved done : Array Page) -> Out
+ blank done =
+     { done = done
+     , text = Builder.empty 256
+-    , pieces = Builder.empty 16
+-    , pend = Bytes.empty
+-    , pendPi = -1
+-    , pendFrom = 0
+-    , pendTo = 0
+     , heads = Builder.empty 512
+     , runs = Builder.empty 256
+     , plain = True
+@@ -117,69 +130,32 @@ finish cols o =
+ 
+     else
+         let
+-            f =
+-                flushPend (flushLoose o)
+-        in
+-        Array.pushLast
+-            { text = Bytes.flatten (Builder.toArray f.pieces)
+-            , heads = Bytes.fromUInt8s (Builder.toArray f.heads)
+-            , runs = Bytes.fromUInt8s (Builder.toArray f.runs)
+-            , cols = cols
+-            , plain =
+-                if f.plain then
++            plain =
++                if o.plain then
+                     Plain
+ 
+                 else
+                     NotPlain
+-            }
+-            f.done
+-
+-
+-{-| The bytes in hand made a piece. -}
+-flushLoose : (moved o : Out) -> Out
+-flushLoose o =
+-    if Builder.length o.text == 0 then
+-        o
+-
+-    else
+-        let
+-            bytes =
+-                Bytes.fromUInt8s (Builder.toArray o.text)
+         in
+-        { o | text = Builder.empty 256, pieces = Builder.pushLast bytes o.pieces }
+-
+-
+-{-| The slice in hand made a piece. -}
+-flushPend : (moved o : Out) -> Out
+-flushPend o =
+-    if o.pendTo <= o.pendFrom then
+-        o
+-
+-    else
+-        let
+-            piece =
+-                Bytes.slice o.pendFrom o.pendTo o.pend
+-        in
+-        { o | pieces = Builder.pushLast piece o.pieces, pend = Bytes.empty, pendPi = -1, pendFrom = 0, pendTo = 0 }
++        Array.pushLast
++            { text = Owned.fromBuilder o.text
++            , heads = Owned.fromBuilder o.heads
++            , runs = Owned.fromBuilder o.runs
++            , cols = cols
++            , plain = plain
++            }
++            o.done
+ 
+ 
+-{-| Bytes `from` to `to` of page `pi`'s `text` put after the page's text:
+-the slice in hand grown when they follow it. -}
+-sliceIn : Int -> Bytes -> Int -> Int -> (moved o : Out) -> Out
+-sliceIn pi text from to o =
+-    let
+-        o1 =
+-            flushLoose o
+-    in
+-    if o1.pendPi == pi && o1.pendTo == from && o1.pendTo > o1.pendFrom then
+-        { o1 | pendTo = to }
++{-| Bytes `from` to `to` of page `pi`'s text put after the page's text. -}
++sliceIn : Array Page -> Int -> Int -> Int -> (moved o : Out) -> Out
++sliceIn pages pi from to o =
++    when Array.get pi pages is
++        Just page ->
++            { o | text = Owned.appendTo from to page.text o.text }
+ 
+-    else
+-        let
+-            o2 =
+-                flushPend o1
+-        in
+-        { o2 | pend = text, pendPi = pi, pendFrom = from, pendTo = to }
++        Nothing ->
++            o
+ 
+ 
+ {-| A row about to start: the page being written kept, and a new one begun
+@@ -194,58 +170,58 @@ toPage cols o =
+ 
+ 
+ {-| Every line from page `pi`, its header `h`, text `ti` and runs `r` on. -}
+-lines : (Int -> Int -> Array Row -> Array Row) -> Int -> Int -> Array Page -> Int -> Int -> Int -> Int -> Clusters -> (moved o : Out) -> { out : Out, clusters : Clusters }
+-lines reflow old cols pages pi h ti r clusters o =
+-    when Array.get pi pages is
++lines : (Int -> Int -> Array Row -> Array Row) -> Int -> Int -> Array Bool -> Array Page -> Int -> Int -> Int -> Int -> Clusters -> (moved o : Out) -> { out : Out, clusters : Clusters }
++lines reflow old cols plains pages pi h ti r clusters o =
++    when (if pi < Array.length plains then Array.get pi pages else Nothing) is
+         Nothing ->
+             { out = o, clusters = clusters }
+ 
+         Just page ->
+-            if h >= Bytes.length page.heads then
+-                lines reflow old cols pages (pi + 1) 0 0 0 clusters o
++            if h >= Owned.length page.heads then
++                lines reflow old cols plains pages (pi + 1) 0 0 0 clusters o
+ 
+             else
+-                when plainSpans old pages pi h ti ti [] is
++                when plainSpans old plains pages pi h ti ti [] is
+                     Just plain ->
+-                        lines reflow old cols pages plain.pi plain.h plain.ti 0 clusters (plainLine cols plain.spans plain.last o)
++                        lines reflow old cols plains pages plain.pi plain.h plain.ti 0 clusters (plainLine cols pages plain.spans plain.last o)
+ 
+                     Nothing ->
+-                        anyLine reflow old cols pages pi h ti r clusters o
++                        anyLine reflow old cols plains pages pi h ti r clusters o
+ 
+ 
+ {-| The line from page `pi`, header `h`, text `ti` and runs `r`, cut on its
+ bytes, or reflowed as rows, and the lines after it. -}
+-anyLine : (Int -> Int -> Array Row -> Array Row) -> Int -> Int -> Array Page -> Int -> Int -> Int -> Int -> Clusters -> (moved o : Out) -> { out : Out, clusters : Clusters }
+-anyLine reflow old cols pages pi h ti r clusters o =
++anyLine : (Int -> Int -> Array Row -> Array Row) -> Int -> Int -> Array Bool -> Array Page -> Int -> Int -> Int -> Int -> Clusters -> (moved o : Out) -> { out : Out, clusters : Clusters }
++anyLine reflow old cols plains pages pi h ti r clusters o =
+     let
+         line =
+-            gather pages pi h ti r []
++            gather plains pages pi h ti r []
+ 
+         rows =
+             line.rows
+     in
+     if Array.all .fast rows then
+-        lines reflow old cols pages line.pi line.h line.ti line.r clusters (fastLine old cols pages rows o)
++        lines reflow old cols plains pages line.pi line.h line.ti line.r clusters (fastLine old cols pages rows o)
+ 
+     else
+         let
+             slow =
+                 slowLine reflow old cols pages rows clusters o
+         in
+-        lines reflow old cols pages line.pi line.h line.ti line.r slow.clusters slow.out
++        lines reflow old cols plains pages line.pi line.h line.ti line.r slow.clusters slow.out
+ 
+ 
+ {-| The source rows of the line that starts at page `pi`, header `h`, up to
+ the first that does not wrap, and where the next line starts. -}
+-gather : Array Page -> Int -> Int -> Int -> Int -> Array Source -> { rows : Array Source, pi : Int, h : Int, ti : Int, r : Int }
+-gather pages pi h ti r acc =
+-    when Array.get pi pages is
++gather : Array Bool -> Array Page -> Int -> Int -> Int -> Int -> Array Source -> { rows : Array Source, pi : Int, h : Int, ti : Int, r : Int }
++gather plains pages pi h ti r acc =
++    when (if pi < Array.length plains then Array.get pi pages else Nothing) is
+         Nothing ->
+             { rows = acc, pi = pi, h = h, ti = ti, r = r }
+ 
+         Just page ->
+-            if h >= Bytes.length page.heads then
+-                gather pages (pi + 1) 0 0 0 acc
++            if h >= Owned.length page.heads then
++                gather plains pages (pi + 1) 0 0 0 acc
+ 
+             else
+                 let
+@@ -256,7 +232,7 @@ gather pages pi h ti r acc =
+                         Bitwise.and 0x3FF header
+ 
+                     scanned =
+-                        if page.plain == Plain then
++                        if plainAt plains pi then
+                             ti + ext
+ 
+                         else
+@@ -283,7 +259,7 @@ gather pages pi h ti r acc =
+                         Array.pushLast row acc
+                 in
+                 if Bitwise.and 0x8000 header /= 0 then
+-                    gather pages pi (h + 2) tEnd rEnd acc2
++                    gather plains pages pi (h + 2) tEnd rEnd acc2
+ 
+                 else
+                     { rows = acc2, pi = pi, h = h + 2, ti = tEnd, r = rEnd }
+@@ -291,10 +267,10 @@ gather pages pi h ti r acc =
+ 
+ {-| Where a row's `left` cells from byte `i` end, if every one is a single
+ column with nothing joined to it but its protection; -1 if one is not. -}
+-scan : Bytes -> Int -> Int -> Int
++scan : Owned -> Int -> Int -> Int
+ scan text i left =
+     if left <= 0 then
+-        if byteAt text i == 0xFD then
++        if ownedAt text i == 0xFD then
+             -- the last cell's protection
+             scan text (i + 1) 0
+ 
+@@ -307,7 +283,7 @@ scan text i left =
+     else
+         let
+             b =
+-                byteAt text i
++                ownedAt text i
+         in
+         if b < 0x80 then
+             scan text (i + 1) (left - 1)
+@@ -333,7 +309,7 @@ scan text i left =
+ 
+ {-| Where a row's style runs for `left` cells end, as `unpackRuns` reads
+ them. -}
+-runsEnd : Bytes -> Int -> Int -> Int
++runsEnd : Owned -> Int -> Int -> Int
+ runsEnd runs r left =
+     if left <= 0 then
+         r
+@@ -353,41 +329,56 @@ runsEnd runs r left =
+ {-| The last row of the last page taken off it, as the ring keeps a row:
+ the start of a line the ring's rows go on with, cut at the new width, to
+ begin the ring's first line (§VC31). A page left with no row goes. -}
+-popLast : Clusters -> Array Page -> { pages : Array Page, prefix : Row, clusters : Clusters }
++popLast : Clusters -> (moved pages : Array Page) -> { pages : Array Page, prefix : Row, clusters : Clusters }
+ popLast clusters pages =
+-    when Array.last pages is
++    let
++        count =
++            Array.length pages
++
++        -- the last page taken out, an empty one left in its slot
++        out =
++            Builder.swap (count - 1) (emptyPage {}) (Builder.fromArray pages)
++
++        initial =
++            Array.takeFirst (count - 1) (Builder.toArray out.builder)
++    in
++    when out.old is
+         Nothing ->
+-            { pages = pages, prefix = { cells = [], wrapped = False, prompt = 0 }, clusters = clusters }
++            { pages = initial, prefix = { cells = [], wrapped = False, prompt = 0 }, clusters = clusters }
+ 
+         Just page ->
+             let
+                 n =
+-                    Bytes.length page.heads
++                    Owned.length page.heads
+ 
+                 src =
+-                    lastSource page (Array.length pages - 1) 0 0 0
++                    lastSource page (count - 1) 0 0 0
+ 
+                 one =
+                     rowAt page src clusters
+-
+-                rest =
+-                    { page
+-                        | heads = Bytes.slice 0 (n - 2) page.heads
+-                        , text = Bytes.slice 0 src.ti page.text
+-                        , runs = Bytes.slice 0 src.r page.runs
+-                    }
+             in
+             { pages =
+                 if n <= 2 then
+-                    Array.dropLast 1 pages
++                    initial
+ 
+                 else
+-                    Array.set (Array.length pages - 1) rest pages
++                    Array.pushLast (shorten n src page) initial
+             , prefix = one.row
+             , clusters = one.clusters
+             }
+ 
+ 
++{-| A page with its last row, `src` of `n` header bytes, cut off, in
++place. -}
++shorten : Int -> Source -> (moved page : Page) -> Page
++shorten n src page =
++    { page
++        | heads = Owned.takeFirst (n - 2) page.heads
++        , text = Owned.takeFirst src.ti page.text
++        , runs = Owned.takeFirst src.r page.runs
++    }
++
++
+ {-| The page's last row as a source row: its rows walked from header `h`,
+ text `ti` and runs `r`. -}
+ lastSource : Page -> Int -> Int -> Int -> Int -> Source
+@@ -399,7 +390,7 @@ lastSource page pi h ti r =
+         ext =
+             Bitwise.and 0x3FF header
+     in
+-    if h + 2 >= Bytes.length page.heads then
++    if h + 2 >= Owned.length page.heads then
+         { pi = pi, header = header, ti = ti, tEnd = 0, r = r, fast = False }
+ 
+     else
+@@ -436,9 +427,9 @@ text, one a page, when it is plain (§VC33): on plain pages, with no prompt
+ mark, and every row that wraps full, so that no empty cells pad it; and
+ where the next line starts. `from`: where this page's part began. Nothing
+ when it is not, and the line is cut otherwise. -}
+-plainSpans : Int -> Array Page -> Int -> Int -> Int -> Int -> Array Span -> Maybe { spans : Array Span, last : Int, pi : Int, h : Int, ti : Int }
+-plainSpans old pages pi h ti from acc =
+-    when Array.get pi pages is
++plainSpans : Int -> Array Bool -> Array Page -> Int -> Int -> Int -> Int -> Array Span -> Maybe { spans : Array Span, last : Int, pi : Int, h : Int, ti : Int }
++plainSpans old plains pages pi h ti from acc =
++    when (if pi < Array.length plains then Array.get pi pages else Nothing) is
+         Nothing ->
+             -- the pages end inside the line: every row of it wraps, and
+             -- none has its empty cells trimmed
+@@ -450,11 +441,11 @@ plainSpans old pages pi h ti from acc =
+                     Just { spans = acc, last = span.to, pi = pi, h = h, ti = ti }
+ 
+         Just page ->
+-            if page.plain /= Plain then
++            if not (plainAt plains pi) then
+                 Nothing
+ 
+-            else if h >= Bytes.length page.heads then
+-                plainSpans old pages (pi + 1) 0 0 0 (pushSpan pi page.text from ti acc)
++            else if h >= Owned.length page.heads then
++                plainSpans old plains pages (pi + 1) 0 0 0 (pushSpan pi from ti acc)
+ 
+             else
+                 let
+@@ -471,21 +462,22 @@ plainSpans old pages pi h ti from acc =
+                     Nothing
+ 
+                 else if wraps then
+-                    plainSpans old pages pi (h + 2) (ti + ext) from acc
++                    plainSpans old plains pages pi (h + 2) (ti + ext) from acc
+ 
+                 else
+-                    Just { spans = Array.pushLast { pi = pi, text = page.text, from = from, to = ti + ext } acc, last = ti, pi = pi, h = h + 2, ti = ti + ext }
++                    Just { spans = Array.pushLast { pi = pi, from = from, to = ti + ext } acc, last = ti, pi = pi, h = h + 2, ti = ti + ext }
+ 
+ 
++{-| A page's part of a line: page `pi`'s text from `from` to `to`. -}
+ type alias Span =
+-    { pi : Int, text : Bytes, from : Int, to : Int }
++    { pi : Int, from : Int, to : Int }
+ 
+ 
+ {-| A page's part of a line, when it has bytes. -}
+-pushSpan : Int -> Bytes -> Int -> Int -> Array Span -> Array Span
+-pushSpan pi text from to acc =
++pushSpan : Int -> Int -> Int -> Array Span -> Array Span
++pushSpan pi from to acc =
+     if to > from || Array.isEmpty acc then
+-        Array.pushLast { pi = pi, text = text, from = from, to = to } acc
++        Array.pushLast { pi = pi, from = from, to = to } acc
+ 
+     else
+         acc
+@@ -495,13 +487,22 @@ pushSpan pi text from to acc =
+ text, without the empty cells that end its last row (which begins at byte
+ `last` of the last span); every row full and wrapped but the last; its text
+ copied as slices, a page's worth at a time. -}
+-plainLine : Int -> Array Span -> Int -> (moved o : Out) -> Out
+-plainLine cols spans0 last o =
++plainLine : Int -> Array Page -> Array Span -> Int -> (moved o : Out) -> Out
++plainLine cols pages spans0 last o =
+     let
+         spans =
+             when Array.last spans0 is
+                 Just span ->
+-                    Array.set (Array.length spans0 - 1) { span | to = span.to - zeros span.text (span.to - 1) (max span.from last) 0 } spans0
++                    let
++                        trailing =
++                            when Array.get span.pi pages is
++                                Just page ->
++                                    zeros page.text (span.to - 1) (max span.from last) 0
++
++                                Nothing ->
++                                    0
++                    in
++                    Array.set (Array.length spans0 - 1) { span | to = span.to - trailing } spans0
+ 
+                 Nothing ->
+                     spans0
+@@ -516,14 +517,14 @@ plainLine cols spans0 last o =
+             else
+                 (total + cols - 1) // cols
+     in
+-    plainRows cols spans total count 0 0 (Maybe.withDefault 0 (Maybe.map .from (Array.first spans))) o
++    plainRows cols pages spans total count 0 0 (Maybe.withDefault 0 (Maybe.map .from (Array.first spans))) o
+ 
+ 
+ {-| Rows `r` on of a plain line of `count` rows, `left` cells to go, its
+ text from span `j` byte `at`: as many as the page has room for, then the
+ rest on a new page. -}
+-plainRows : Int -> Array Span -> Int -> Int -> Int -> Int -> Int -> (moved o : Out) -> Out
+-plainRows cols spans left count r j at o =
++plainRows : Int -> Array Page -> Array Span -> Int -> Int -> Int -> Int -> Int -> (moved o : Out) -> Out
++plainRows cols pages spans left count r j at o =
+     if r >= count then
+         o
+ 
+@@ -539,7 +540,7 @@ plainRows cols spans left count r j at o =
+                 min left (b * cols)
+ 
+             taken =
+-                takeSpans spans cells j at o0
++                takeSpans pages spans cells j at o0
+ 
+             out =
+                 taken.out
+@@ -547,7 +548,7 @@ plainRows cols spans left count r j at o =
+             heads =
+                 plainHeads cols (cells - (b - 1) * cols) (left - cells == 0) b out.heads
+         in
+-        plainRows cols spans (left - cells) count (r + b) taken.j taken.at { out | heads = heads }
++        plainRows cols pages spans (left - cells) count (r + b) taken.j taken.at { out | heads = heads }
+ 
+ 
+ {-| `b` rows' headers: full and wrapped, all but the last, which has
+@@ -570,8 +571,8 @@ plainHeads cols lastN ends b heads =
+ 
+ {-| `n` bytes of the spans from span `j` byte `at` put after the page's
+ text. -}
+-takeSpans : Array Span -> Int -> Int -> Int -> (moved o : Out) -> { out : Out, j : Int, at : Int }
+-takeSpans spans n j at o =
++takeSpans : Array Page -> Array Span -> Int -> Int -> Int -> (moved o : Out) -> { out : Out, j : Int, at : Int }
++takeSpans pages spans n j at o =
+     if n <= 0 then
+         { out = o, j = j, at = at }
+ 
+@@ -582,14 +583,14 @@ takeSpans spans n j at o =
+ 
+             Just span ->
+                 if at >= span.to then
+-                    takeSpans spans n (j + 1) (Maybe.withDefault 0 (Maybe.map .from (Array.get (j + 1) spans))) o
++                    takeSpans pages spans n (j + 1) (Maybe.withDefault 0 (Maybe.map .from (Array.get (j + 1) spans))) o
+ 
+                 else
+                     let
+                         t =
+                             min n (span.to - at)
+                     in
+-                    takeSpans spans (n - t) j (at + t) (sliceIn span.pi span.text at (at + t) o)
++                    takeSpans pages spans (n - t) j (at + t) (sliceIn pages span.pi at (at + t) o)
+ 
+ 
+ -- A LINE ON ITS BYTES
+@@ -606,12 +607,6 @@ fastLine old cols pages rows o =
+             Array.foldl
+                 (\row acc ->
+                     let
+-                        text =
+-                            Maybe.withDefault Bytes.empty (Maybe.map .text (Array.get row.pi pages))
+-
+-                        runs =
+-                            Maybe.withDefault Bytes.empty (Maybe.map .runs (Array.get row.pi pages))
+-
+                         ext =
+                             Bitwise.and 0x3FF row.header
+ 
+@@ -626,7 +621,12 @@ fastLine old cols pages rows o =
+                                 0
+ 
+                             else
+-                                zeros text (row.tEnd - 1) row.ti 0
++                                when Array.get row.pi pages is
++                                    Just page ->
++                                        zeros page.text (row.tEnd - 1) row.ti 0
++
++                                    Nothing ->
++                                        0
+ 
+                         own =
+                             if wrapped then
+@@ -658,20 +658,18 @@ fastLine old cols pages rows o =
+                             else
+                                 pen0
+ 
+-                        -- a byte a cell and no style: copied as slices
++                        -- a byte a cell and no style: no byte walked
+                         src =
+-                            { text = text
+-                            , runs = runs
+-                            , styled = Bitwise.and 0x4000 row.header == 0
++                            { styled = Bitwise.and 0x4000 row.header == 0
+                             , pi = row.pi
+                             , plain = Bitwise.and 0x4000 row.header /= 0 && row.tEnd - row.ti == ext
+                             }
+ 
+                         cells =
+-                            chunks cols src row.ti own { at = row.r, left = 0, style = 0 } acc.out pen
++                            chunks cols pages src row.ti own { at = row.r, left = 0, style = 0 } acc.out pen
+ 
+                         padded =
+-                            chunks cols { src | styled = False, plain = True } -1 pad { at = 0, left = 0, style = 0 } cells.out cells.pen
++                            chunks cols pages { src | styled = False, plain = True } -1 pad { at = 0, left = 0, style = 0 } cells.out cells.pen
+                     in
+                     { out = padded.out, pen = padded.pen, any = acc.any || own + pad > 0 }
+                 )
+@@ -690,15 +688,15 @@ fastLine old cols pages rows o =
+ 
+ {-| How many empty cells end a row's text, from byte `i` back to `from`:
+ 0 bytes, protected or not, as `emptyCell` does not see protection. -}
+-zeros : Bytes -> Int -> Int -> Int -> Int
++zeros : Owned -> Int -> Int -> Int -> Int
+ zeros text i from n =
+     if i < from then
+         n
+ 
+-    else if byteAt text i == 0 then
++    else if ownedAt text i == 0 then
+         zeros text (i - 1) from (n + 1)
+ 
+-    else if byteAt text i == 0xFD && i - 1 >= from && byteAt text (i - 1) == 0 then
++    else if ownedAt text i == 0xFD && i - 1 >= from && ownedAt text (i - 1) == 0 then
+         zeros text (i - 2) from (n + 1)
+ 
+     else
+@@ -710,8 +708,8 @@ when `i` is -1, as many at a time as the row being written has room for:
+ the row closed, wrapped, when it is full and a cell follows, a new page
+ begun when a row starts and the page is full. `run`: the style run in hand, `left` cells of
+ `style`, the next at `at`. -}
+-chunks : Int -> Src -> Int -> Int -> { at : Int, left : Int, style : Int } -> (moved o : Out) -> Pen -> { out : Out, pen : Pen }
+-chunks cols src i left run o pen =
++chunks : Int -> Array Page -> Src -> Int -> Int -> { at : Int, left : Int, style : Int } -> (moved o : Out) -> Pen -> { out : Out, pen : Pen }
++chunks cols pages src i left run o pen =
+     if left <= 0 then
+         { out = o, pen = pen }
+ 
+@@ -743,62 +741,55 @@ chunks cols src i left run o pen =
+ 
+             k =
+                 min left (cols - p0.n)
++        in
++        when Array.get src.pi pages is
++            Nothing ->
++                { out = o0, pen = p0 }
+ 
+-            end =
+-                if i < 0 then
+-                    -1
++            Just page ->
++                let
++                    end =
++                        if i < 0 then
++                            -1
+ 
+-                else if src.plain then
+-                    i + k
++                        else if src.plain then
++                            i + k
+ 
+-                else
+-                    skipCells src.text i k
++                        else
++                            skipCells page.text i k
+ 
+-            written =
+-                put src i end k o0
++                    written =
++                        put page i end k o0
+ 
+-            styled =
+-                styleCells src.runs src.styled run.at run.left run.style k p0.style p0.count p0.wrote written.runs
+-        in
+-        chunks cols src end (left - k) { at = styled.at, left = styled.left, style = styled.rstyle } { written | runs = styled.runs, plain = written.plain && src.plain } { p0 | n = p0.n + k, style = styled.style, count = styled.count, wrote = styled.wrote }
++                    styled =
++                        styleCells page.runs src.styled run.at run.left run.style k p0.style p0.count p0.wrote written.runs
++                in
++                chunks cols pages src end (left - k) { at = styled.at, left = styled.left, style = styled.rstyle } { written | runs = styled.runs, plain = written.plain && src.plain } { p0 | n = p0.n + k, style = styled.style, count = styled.count, wrote = styled.wrote }
+ 
+ 
+-{-| A source row's cells, read from `chunks`: its page's text and runs and
+-the page's place, whether the row has style runs, and whether it is plain,
+-a byte a cell and no style. -}
++{-| A source row's cells, read from `chunks`: its page's place, whether the
++row has style runs, and whether it is plain, a byte a cell and no style. -}
+ type alias Src =
+-    { text : Bytes, runs : Bytes, styled : Bool, pi : Int, plain : Bool }
++    { styled : Bool, pi : Int, plain : Bool }
+ 
+ 
+-{-| `k` cells, bytes `i` to `end` of the source, put after the page's text:
+-empty cells when `i` is -1, a slice when the row is plain, else a byte at a
+-time. -}
+-put : Src -> Int -> Int -> Int -> (moved o : Out) -> Out
+-put src i end k o =
++{-| `k` cells, bytes `i` to `end` of the source page's text, put after the
++page's text, or empty cells when `i` is -1. -}
++put : Page -> Int -> Int -> Int -> (moved o : Out) -> Out
++put page i end k o =
+     if i < 0 then
+-        let
+-            l =
+-                flushPend o
+-        in
+-        { l | text = pushZeros k l.text }
+-
+-    else if src.plain then
+-        sliceIn src.pi src.text i end o
++        { o | text = pushZeros k o.text }
+ 
+     else
+-        let
+-            l =
+-                flushPend o
+-        in
+-        { l | text = copyRange src.text i end l.text }
++        { o | text = Owned.appendTo i end page.text o.text }
+ 
+ 
+ {-| The byte after `k` single-column cells from byte `i`, each with its
+ protection byte if it has one. -}
+-skipCells : Bytes -> Int -> Int -> Int
++skipCells : Owned -> Int -> Int -> Int
+ skipCells text i k =
+     if k <= 0 then
+-        if byteAt text i == 0xFD then
++        if ownedAt text i == 0xFD then
+             i + 1
+ 
+         else
+@@ -807,7 +798,7 @@ skipCells text i k =
+     else
+         let
+             b =
+-                byteAt text i
++                ownedAt text i
+         in
+         if b < 0x80 then
+             skipCells text (i + 1) (k - 1)
+@@ -825,15 +816,6 @@ skipCells text i k =
+             skipCells text (i + 4) (k - 1)
+ 
+ 
+-copyRange : Bytes -> Int -> Int -> (moved b : Builder UInt8) -> Builder UInt8
+-copyRange text i stop b =
+-    if i >= stop then
+-        b
+-
+-    else
+-        copyRange text (i + 1) stop (Builder.pushLast (UInt8.fromInt (byteAt text i)) b)
+-
+-
+ pushZeros : Int -> (moved b : Builder UInt8) -> Builder UInt8
+ pushZeros k b =
+     if k <= 0 then
+@@ -847,7 +829,7 @@ pushZeros k b =
+ `packCells` counts them a cell at a time: `rleft` cells of `rstyle` left in
+ the source run in hand, the next at `rr`; an unstyled row's cells are all
+ style 0. -}
+-styleCells : Bytes -> Bool -> Int -> Int -> Int -> Int -> Int -> Int -> Bool -> (moved out : Builder UInt8) -> { at : Int, left : Int, rstyle : Int, style : Int, count : Int, wrote : Bool, runs : Builder UInt8 }
++styleCells : Owned -> Bool -> Int -> Int -> Int -> Int -> Int -> Int -> Bool -> (moved out : Builder UInt8) -> { at : Int, left : Int, rstyle : Int, style : Int, count : Int, wrote : Bool, runs : Builder UInt8 }
+ styleCells runs styled rr rleft rstyle k style count wrote out =
+     if k <= 0 then
+         { at = rr, left = rleft, rstyle = rstyle, style = style, count = count, wrote = wrote, runs = out }
+@@ -989,11 +971,8 @@ rowAt page src clusters =
+ 
+ 
+ packRow : Clusters -> Row -> (moved o : Out) -> Out
+-packRow clusters row o0 =
++packRow clusters row o =
+     let
+-        o =
+-            flushPend o0
+-
+         packed =
+             packArray clusters row.cells 0 o.text o.runs 0 0 False
+ 
+diff --git a/vt/src/Vt/Resize.geng b/vt/src/Vt/Resize.geng
+index 8f8e0d3..7951c08 100644
+--- a/vt/src/Vt/Resize.geng
++++ b/vt/src/Vt/Resize.geng
+@@ -17,6 +17,7 @@ module Vt.Resize exposing
+     , offEdge
+     , ringRowOf
+     , readPages
++    , readBack
+     , reflowed
+     , emptyCell
+     , blankRow
+@@ -138,37 +139,53 @@ last row to be taken back, to begin the ring's first line. Pages are taken
+ back into the ring as before when the screen wants rows they hold, when the
+ prompt to clear may begin in them, and all of them when the resize would
+ lose cells, with autowrap off or in one column (§VC14). -}
+-resizeScreen : Int -> Bool -> Bool -> Int -> Int -> { x : Int, y : Int, wrap : Bool } -> { x : Int, y : Int, wrap : Bool } -> Clusters -> Screen -> Back -> { screen : Screen, back : Back, clusters : Clusters, cursor : { x : Int, y : Int, wrap : Bool }, saved : { x : Int, y : Int, wrap : Bool } }
++resizeScreen : Int -> Bool -> Bool -> Int -> Int -> { x : Int, y : Int, wrap : Bool } -> { x : Int, y : Int, wrap : Bool } -> Clusters -> Screen -> (moved back : Back) -> { screen : Screen, back : Back, clusters : Clusters, cursor : { x : Int, y : Int, wrap : Bool }, saved : { x : Int, y : Int, wrap : Bool } }
+ resizeScreen clear reflow keep cols rows cursor saved clusters s back =
+     let
+-        -- the saved cursor's state, which the new screen takes over; a
+-        -- resize moves only its position (§VC16)
+-        before =
+-            s.saved
++        -- the scrollback with no pages, its limit and notes kept, read
++        -- before its pages are taken out of it
++        left =
++            withoutPages back
+ 
++        -- the pages, which a screen without a scrollback has none of
+         pages =
+-            if keep then
+-                pagesOf back
++            takePages back
++    in
++    if reflow && cols /= s.cols then
++        let
++            -- the old pages are only read: the rows taken back read out of
++            -- them, and the rest cut again into new ones; so this is their
++            -- last use, and natively they are given back here (geng-lang
++            -- D1027, D1032, §VC38)
++            made =
++                recutPages clear keep cols rows cursor saved clusters s pages
++        in
++        resized clear keep cols rows s made left
++
++    else
++        resized clear keep cols rows s (keepPages clear reflow keep cols rows cursor saved clusters s pages) left
+ 
+-            else
+-                []
+ 
++{-| What `resizeScreen` makes at a change of width with reflow: a line the
++pages run on into the ring leaves only its last row to be taken back, to
++begin the ring's first line (V20, §VC31); the way before it when the screen
++wants rows the pages hold, or the prompt to clear may begin in them. The
++pages are only read. -}
++recutPages : Int -> Bool -> Int -> Int -> { x : Int, y : Int, wrap : Bool } -> { x : Int, y : Int, wrap : Bool } -> Clusters -> Screen -> Array Page -> { flow : Flow, pages : Array Page, clusters : Clusters }
++recutPages clear keep cols rows cursor saved clusters s pages =
++    let
+         count =
+             Array.length pages
+ 
++        -- reflow is on, so the resize loses cells only in one column
+         lossy =
+-            cols /= s.cols && (not reflow || cols == 1)
++            cols == 1
+ 
+-        -- a line the pages run on into the ring: every page cut again on
+-        -- its bytes, the line's part in them left open, and only its last
+-        -- row taken back, to begin the ring's first line (V20, §VC31);
+-        -- the way before it when the screen wants rows the pages hold, or
+-        -- the prompt to clear may begin in them
+         opened =
+-            if reflow && cols /= s.cols && not lossy && count > 0 && Maybe.withDefault False (Maybe.map lastWrapped (Array.last pages)) then
++            if not lossy && count > 0 && Maybe.withDefault False (Maybe.map lastWrapped (Array.last pages)) then
+                 let
+                     all =
+-                        recut reflowed s.cols cols clusters pages
++                        recut reflowed s.cols cols clusters count pages
+ 
+                     popped =
+                         popLast all.clusters all.pages
+@@ -178,7 +195,7 @@ resizeScreen clear reflow keep cols rows cursor saved clusters s back =
+                     -- pull more than the ring has is short, and goes the
+                     -- way before
+                     f =
+-                        flowFrom reflow keep cols rows cursor saved s [] True popped.prefix
++                        flowFrom True keep cols rows cursor saved s [] True popped.prefix
+                 in
+                 if f.short || (clear == 1 && (promptStartIn f.rows (finalRow rows f)).top) then
+                     Nothing
+@@ -188,51 +205,84 @@ resizeScreen clear reflow keep cols rows cursor saved clusters s back =
+ 
+             else
+                 Nothing
++    in
++    when opened is
++        Just o ->
++            o
+ 
+-        made =
+-            when opened is
+-                Just o ->
+-                    o
++        Nothing ->
++            let
++                r =
++                    pullPages True lossy clear keep cols rows cursor saved clusters s pages
++
++                -- the pages not taken back cut again at the new width now,
++                -- on their bytes, as Ghostty reflows every page at a resize
++                -- (V20)
++                cut =
++                    recut reflowed s.cols cols r.clusters (count - r.taken) pages
++            in
++            { flow = r.flow, pages = cut.pages, clusters = cut.clusters }
+ 
+-                Nothing ->
+-                    let
+-                        r0 =
+-                            pullUntil reflow keep cols rows cursor saved clusters s pages
+-                                (if lossy then
+-                                    count
+ 
+-                                 else
+-                                    lineStart pages count 0
+-                                )
++{-| What `resizeScreen` makes when the width stays, or changes without
++reflow: the pages not taken back kept as they are. -}
++keepPages : Int -> Bool -> Bool -> Int -> Int -> { x : Int, y : Int, wrap : Bool } -> { x : Int, y : Int, wrap : Bool } -> Clusters -> Screen -> (moved pages : Array Page) -> { flow : Flow, pages : Array Page, clusters : Clusters }
++keepPages clear reflow keep cols rows cursor saved clusters s pages =
++    let
++        count =
++            Array.length pages
+ 
+-                        -- every page taken back when the prompt to clear may
+-                        -- begin in one
+-                        r =
+-                            if clear == 1 && r0.taken < count && (promptStartIn r0.flow.rows (finalRow rows r0.flow)).top then
+-                                pullUntil reflow keep cols rows cursor saved clusters s pages count
++        r =
++            pullPages reflow (cols /= s.cols && (not reflow || cols == 1)) clear keep cols rows cursor saved clusters s pages
++    in
++    { flow = r.flow, pages = Array.takeFirst (count - r.taken) pages, clusters = r.clusters }
+ 
+-                            else
+-                                r0
+ 
+-                        -- the pages not taken back cut again at the new width
+-                        -- now, on their bytes, as Ghostty reflows every page at
+-                        -- a resize (V20)
+-                        cut =
+-                            if reflow && cols /= s.cols then
+-                                recut reflowed s.cols cols r.clusters (Array.takeFirst (count - r.taken) pages)
++{-| The pages taken back into the ring: as many as the screen wants rows
++from, and all of them when the prompt to clear may begin in one, or when
++the resize is `lossy` (§VC14). -}
++pullPages : Bool -> Bool -> Int -> Bool -> Int -> Int -> { x : Int, y : Int, wrap : Bool } -> { x : Int, y : Int, wrap : Bool } -> Clusters -> Screen -> Array Page -> { flow : Flow, clusters : Clusters, taken : Int }
++pullPages reflow lossy clear keep cols rows cursor saved clusters s pages =
++    let
++        count =
++            Array.length pages
+ 
+-                            else
+-                                { pages = Array.takeFirst (count - r.taken) pages, clusters = r.clusters }
+-                    in
+-                    { flow = r.flow, pages = cut.pages, clusters = cut.clusters }
++        r0 =
++            pullUntil reflow keep cols rows cursor saved clusters s pages
++                (if lossy then
++                    count
++
++                 else
++                    lineStart pages count 0
++                )
++    in
++    if clear == 1 && r0.taken < count && (promptStartIn r0.flow.rows (finalRow rows r0.flow)).top then
++        pullUntil reflow keep cols rows cursor saved clusters s pages count
++
++    else
++        r0
++
++
++{-| The resize made: the prompt cleared, the ring rebuilt from the flow and
++the scrollback from the pages left. -}
++resized : Int -> Bool -> Int -> Int -> Screen -> (moved made : { flow : Flow, pages : Array Page, clusters : Clusters }) -> Back -> { screen : Screen, back : Back, clusters : Clusters, cursor : { x : Int, y : Int, wrap : Bool }, saved : { x : Int, y : Int, wrap : Bool } }
++resized clear keep cols rows s made left =
++    let
++        -- the saved cursor's state, which the new screen takes over; a
++        -- resize moves only its position (§VC16)
++        before =
++            s.saved
+ 
+         flow =
+             clearPrompt clear rows made.flow
+ 
++        clusters =
++            made.clusters
++
+         -- the pages the resize leaves, under the byte limit as a push
+         -- keeps them (V21, §VC32)
+         built =
+-            rebuild cols rows flow made.clusters (newScreen cols rows (if keep then rows + 2 * pageRows + 1 else rows + 1)) (backOf made.pages back)
++            rebuild cols rows flow clusters (newScreen cols rows (if keep then rows + 2 * pageRows + 1 else rows + 1)) (backOf made.pages left)
+ 
+         c =
+             flow.cursor
+@@ -245,7 +295,7 @@ resizeScreen clear reflow keep cols rows cursor saved clusters s back =
+     in
+     { screen = withState before built.screen
+     , back = built.back
+-    , clusters = made.clusters
++    , clusters = clusters
+     , cursor =
+         -- a cursor whose row went into the scrollback goes home, as
+         -- Ghostty's cursorReload puts it (§VC16)
+@@ -379,7 +429,7 @@ pullUntil reflow keep cols rows cursor saved clusters s pages k =
+             Array.length pages
+ 
+         paged =
+-            readPages s.cols clusters (Array.dropFirst (count - k) pages)
++            readPages s.cols clusters pages (count - k)
+ 
+         flow =
+             flowFrom reflow keep cols rows cursor saved s paged.rows (k < count) noPrefix
+@@ -477,28 +527,67 @@ ringRowOf o s =
+     { cells = Builder.slice o (o + metaExtent m) s.cells, wrapped = Bitwise.and wrappedBit m /= 0, prompt = metaPrompt m }
+ 
+ 
+-{-| Pages read back into rows at `cols` columns, oldest first. A page has
++{-| Pages from index `from` on read back into rows at `cols` columns,
++oldest first, the pages only lent. A page has
+ the screen's width, as a resize cuts every page again (V20); a run of pages
+ cut at another width would be reflowed to `cols`. -}
+-readPages : Int -> Clusters -> Array Page -> { rows : Array Row, clusters : Clusters }
+-readPages cols clusters pages =
+-    let
+-        done =
+-            Array.foldl
+-                (\page acc ->
+-                    let
+-                        one =
+-                            pageRowsOf page acc.clusters
+-                    in
+-                    if page.cols == acc.width then
+-                        { acc | group = acc.group ++ one.rows, clusters = one.clusters }
++readPages : Int -> Clusters -> Array Page -> Int -> { rows : Array Row, clusters : Clusters }
++readPages cols clusters pages from =
++    readDone cols (readFrom cols pages from (readStart cols clusters))
+ 
+-                    else
+-                        { rows = acc.rows ++ reflowed acc.width cols acc.group, group = one.rows, width = page.cols, clusters = one.clusters }
+-                )
+-                { rows = [], group = [], width = cols, clusters = clusters }
+-                pages
++
++{-| `readPages` of the scrollback's pages, which are only lent: a loop
++over its slots, not a fold with a function, which would keep the term for
++all the program's in-place updates (§VC38). -}
++readBack : Int -> Clusters -> Back -> { rows : Array Row, clusters : Clusters }
++readBack cols clusters back =
++    readDone cols (readSlots cols back back.head (readStart cols clusters))
++
++
++readSlots : Int -> Back -> Int -> Read -> Read
++readSlots cols back i acc =
++    when Builder.get i back.pages is
++        Just page ->
++            readSlots cols back (i + 1) (readStep cols page acc)
++
++        Nothing ->
++            acc
++
++
++type alias Read =
++    { rows : Array Row, group : Array Row, width : Int, clusters : Clusters }
++
++
++readStart : Int -> Clusters -> Read
++readStart cols clusters =
++    { rows = [], group = [], width = cols, clusters = clusters }
++
++
++readFrom : Int -> Array Page -> Int -> Read -> Read
++readFrom cols pages i acc =
++    when Array.get i pages is
++        Just page ->
++            readFrom cols pages (i + 1) (readStep cols page acc)
++
++        Nothing ->
++            acc
++
++
++readStep : Int -> Page -> Read -> Read
++readStep cols page acc =
++    let
++        one =
++            pageRowsOf page acc.clusters
+     in
++    if page.cols == acc.width then
++        { acc | group = acc.group ++ one.rows, clusters = one.clusters }
++
++    else
++        { rows = acc.rows ++ reflowed acc.width cols acc.group, group = one.rows, width = page.cols, clusters = one.clusters }
++
++
++readDone : Int -> Read -> { rows : Array Row, clusters : Clusters }
++readDone cols done =
+     { rows = done.rows ++ reflowed done.width cols done.group, clusters = done.clusters }
+ 
+ 
+diff --git a/vt/src/Vt/Term.geng b/vt/src/Vt/Term.geng
+index d97e440..887108c 100644
+--- a/vt/src/Vt/Term.geng
++++ b/vt/src/Vt/Term.geng
+@@ -30,6 +30,7 @@ module Vt.Term exposing
+ import Array.Builder as Builder exposing (Builder)
+ import Bitwise
+ import Bytes exposing (Bytes)
++import Bytes.Owned exposing (Owned)
+ import Dict exposing (Dict)
+ import Int64
+ import Math
+@@ -68,14 +69,18 @@ bytes, as Ghostty reflows every row at a resize (V20, §VC31; it replaced
+ V10's reflow when read and V16's widths a page went through). `plain`:
+ whether every row is in the default style and every cell one ASCII byte
+ (or an empty cell's 0), so that a row's text is as long as its extent and
+-a cut needs only the headers (§VC33). -}
++a cut needs only the headers (§VC33). Its bytes are `Bytes.Owned`, so a
++page has one holder and is given back where it is dropped: a resize's old
++pages, a page over the limit, the scrollback at ED 3 and RIS (geng-lang
++D1027, D1031, §VC38). -}
+ type alias Page =
+-    { text : Bytes, heads : Bytes, runs : Bytes, cols : Int, plain : Plainness }
++    { text : Owned, heads : Owned, runs : Owned, cols : Int, plain : Plainness }
+ 
+ 
+-{-| `Unsure` until a resize first cuts the page (`Vt.Pages.settlePlain`),
+-so that paging a row out costs nothing for it; `NotPlain` says only that
+-the page may not be plain. -}
++{-| `Unsure` for a page paged out of the ring, so that paging a row out
++costs nothing for it, until a resize decides it as it cuts the page
++(`Vt.Pages.plainPage`); the pages a resize writes are `Plain` or
++`NotPlain`, and `NotPlain` says only that the page may not be plain. -}
+ type Plainness
+     = Unsure
+     | Plain
