@@ -1,0 +1,1554 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Builder
+  3 Array.Transient
+  4 Basics
+  5 Bytes.Owned
+  6 String
+  7 UInt8
+
+-- typed
+  bytesFrom
+  total
+  sumFrom
+  arrayOf
+  into
+  arrayTotal
+  arrayFrom
+  copyAll
+  copyRounds
+  countDown
+  swapLoop
+  twoLoops
+  firstAfter
+  results
+
+signature into at 61:1 : (Basics.Int, Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient Bytes.Owned.Owned -> Array.Transient.Transient Bytes.Owned.Owned)
+  arg 4 moved b : Array.Transient.Transient Bytes.Owned.Owned
+
+signature copyAll at 87:1 : (Basics.Int, Basics.Int, Array.Array Bytes.Owned.Owned, Array.Transient.Transient Basics.UInt8 -> Array.Transient.Transient Basics.UInt8)
+  arg 3 moved out : Array.Transient.Transient Basics.UInt8
+
+signature copyRounds at 99:1 : (Basics.Int, Array.Array Bytes.Owned.Owned, Array.Transient.Transient Basics.UInt8 -> Array.Transient.Transient Basics.UInt8)
+  arg 2 moved out : Array.Transient.Transient Basics.UInt8
+
+signature countDown at 109:1 : (Basics.Int, Array.Array Bytes.Owned.Owned -> Array.Array Bytes.Owned.Owned)
+  arg 1 moved xs : Array.Array Bytes.Owned.Owned
+
+signature swapLoop at 120:1 : (Basics.Int, Array.Array Bytes.Owned.Owned, Array.Array Bytes.Owned.Owned -> Array.Array Bytes.Owned.Owned)
+  arg 1 moved a : Array.Array Bytes.Owned.Owned
+  arg 2 moved b : Array.Array Bytes.Owned.Owned
+
+signature twoLoops at 130:1 : (Basics.Int, Array.Array Bytes.Owned.Owned -> Array.Array Bytes.Owned.Owned)
+  arg 1 moved xs : Array.Array Bytes.Owned.Owned
+
+signature firstAfter at 140:1 : (Basics.Int, Basics.Int, Array.Array Bytes.Owned.Owned -> Array.Array Bytes.Owned.Owned)
+  arg 2 moved xs : Array.Array Bytes.Owned.Owned
+
+
+bytesFrom : (Basics.Int, Basics.Int -> Bytes.Owned.Owned)
+bytesFrom =
+  \n, seed ->
+    let
+      $n9 =
+        app
+          Array.Builder.set
+          0i32
+          let
+            $n0 =
+              prim i32_mul
+                seed
+                7i32
+            $n2 =
+              prim i32_rem
+                $n0
+                256i32
+            $n3 =
+              let
+                $m0 =
+                  app
+                    Basics.signsDisagree
+                    $n2
+                    256i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    prim i32_add
+                      $n2
+                      256i32
+                  Basics.False#1 ->
+                    $n2
+
+          in
+            let
+              $m3 =
+                prim i32_lt
+                  $n3
+                  0i32
+            in
+              case
+                $m3
+              of
+                Basics.True#0 ->
+                  0i32
+                Basics.False#1 ->
+                  let
+                    $m2 =
+                      let
+                        $m1 =
+                          prim i32_lt
+                            $n3
+                            255i32
+                      in
+                        case
+                          $m1
+                        of
+                          Basics.True#0 ->
+                            Basics.False#1
+                          Basics.False#1 ->
+                            prim i32_lt
+                              255i32
+                              $n3
+
+                  in
+                    case
+                      $m2
+                    of
+                      Basics.True#0 ->
+                        255i32
+                      Basics.False#1 ->
+                        prim i32_to_u8
+                          $n3
+
+
+          let
+            $m9 =
+              prim i32_lt
+                n
+                0i32
+          in
+            case
+              $m9
+            of
+              Basics.True#0 ->
+                prim tr_new
+                  0i32
+              Basics.False#1 ->
+                let
+                  $m8 =
+                    prim i32_lt
+                      0i32
+                      n
+                in
+                  case
+                    $m8
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n5 =
+                          prim i32_rem
+                            seed
+                            256i32
+                      in
+                        let
+                          $n6 =
+                            let
+                              $m4 =
+                                app
+                                  Basics.signsDisagree
+                                  $n5
+                                  256i32
+                            in
+                              case
+                                $m4
+                              of
+                                Basics.True#0 ->
+                                  prim i32_add
+                                    $n5
+                                    256i32
+                                Basics.False#1 ->
+                                  $n5
+
+                        in
+                          let
+                            $n7 =
+                              let
+                                $m7 =
+                                  prim i32_lt
+                                    $n6
+                                    0i32
+                              in
+                                case
+                                  $m7
+                                of
+                                  Basics.True#0 ->
+                                    0i32
+                                  Basics.False#1 ->
+                                    let
+                                      $m6 =
+                                        let
+                                          $m5 =
+                                            prim i32_lt
+                                              $n6
+                                              255i32
+                                        in
+                                          case
+                                            $m5
+                                          of
+                                            Basics.True#0 ->
+                                              Basics.False#1
+                                            Basics.False#1 ->
+                                              prim i32_lt
+                                                255i32
+                                                $n6
+
+                                    in
+                                      case
+                                        $m6
+                                      of
+                                        Basics.True#0 ->
+                                          255i32
+                                        Basics.False#1 ->
+                                          prim i32_to_u8
+                                            $n6
+
+
+                          in
+                            let
+                              $n8 =
+                                prim tr_new
+                                  0i32
+                            in
+                              prim tr_fill
+                                $n8
+                                0i32
+                                n
+                                $n7
+                    Basics.False#1 ->
+                      prim tr_new
+                        0i32
+
+
+    in
+      prim bo_from_builder
+        $n9
+
+copyAll : (Basics.Int, Basics.Int, Array.Array Bytes.Owned.Owned, Array.Transient.Transient Basics.UInt8 -> Array.Transient.Transient Basics.UInt8)
+copyAll =
+  \i, from, xs, out ->
+    join
+      $t0 =
+        \i, from, xs, out ->
+          let
+            $n0 =
+              prim arr_length
+                xs
+          in
+            let
+              $n1 =
+                let
+                  $m0 =
+                    prim i32_lt
+                      i
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      prim i32_add
+                        $n0
+                        i
+                    Basics.False#1 ->
+                      i
+
+            in
+              let
+                $m2 =
+                  prim i32_lt
+                    $n1
+                    0i32
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    out
+                  Basics.False#1 ->
+                    let
+                      $m1 =
+                        prim i32_lt
+                          $n1
+                          $n0
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n2 =
+                              prim arr_get
+                                xs
+                                $n1
+                          in
+                            jump $t0
+                              prim i32_add
+                                i
+                                1i32
+                              from
+                              xs
+                              app
+                                Bytes.Owned.appendTo
+                                from
+                                prim bo_length
+                                  $n2
+                                $n2
+                                out
+                        Basics.False#1 ->
+                          out
+
+
+    in
+      jump $t0
+        i
+        from
+        xs
+        out
+
+copyRounds : (Basics.Int, Array.Array Bytes.Owned.Owned, Array.Transient.Transient Basics.UInt8 -> Array.Transient.Transient Basics.UInt8)
+copyRounds =
+  \r, xs, out ->
+    join
+      $t0 =
+        \r, xs, out ->
+          let
+            $m0 =
+              prim i32_lt
+                r
+                4i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_add
+                    r
+                    1i32
+                  xs
+                  app
+                    Case.copyAll
+                    0i32
+                    prim i32_mul
+                      4000i32
+                      r
+                    xs
+                    out
+              Basics.False#1 ->
+                out
+
+    in
+      jump $t0
+        r
+        xs
+        out
+
+countDown : (Basics.Int, Array.Array Bytes.Owned.Owned -> Array.Array Bytes.Owned.Owned)
+countDown =
+  \n, xs ->
+    join
+      $t0 =
+        \n, xs ->
+          let
+            $m1 =
+              prim i32_lt
+                n
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                xs
+              Basics.False#1 ->
+                let
+                  $m0 =
+                    prim i32_lt
+                      0i32
+                      n
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      jump $t0
+                        prim i32_sub
+                          n
+                          1i32
+                        xs
+                    Basics.False#1 ->
+                      xs
+
+
+    in
+      jump $t0
+        n
+        xs
+
+firstAfter : (Basics.Int, Basics.Int, Array.Array Bytes.Owned.Owned -> Array.Array Bytes.Owned.Owned)
+firstAfter =
+  \n, k, xs ->
+    join
+      $t0 =
+        \n, k, xs ->
+          let
+            $m1 =
+              prim i32_lt
+                n
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                app
+                  Array.slice
+                  0i32
+                  k
+                  xs
+              Basics.False#1 ->
+                let
+                  $m0 =
+                    prim i32_lt
+                      0i32
+                      n
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      jump $t0
+                        prim i32_sub
+                          n
+                          1i32
+                        k
+                        xs
+                    Basics.False#1 ->
+                      app
+                        Array.slice
+                        0i32
+                        k
+                        xs
+
+
+    in
+      jump $t0
+        n
+        k
+        xs
+
+into : (Basics.Int, Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient Bytes.Owned.Owned -> Array.Transient.Transient Bytes.Owned.Owned)
+into =
+  \i, k, n, seed, b ->
+    join
+      $t0 =
+        \i, k, n, seed, b ->
+          let
+            $m0 =
+              prim i32_lt
+                i
+                k
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_add
+                    i
+                    1i32
+                  k
+                  n
+                  seed
+                  let
+                    $n1 =
+                      app
+                        Case.bytesFrom
+                        n
+                        prim i32_add
+                          seed
+                          i
+                  in
+                    prim tr_push
+                      b
+                      $n1
+              Basics.False#1 ->
+                b
+
+    in
+      jump $t0
+        i
+        k
+        n
+        seed
+        b
+
+arrayOf : (Basics.Int, Basics.Int, Basics.Int -> Array.Array Bytes.Owned.Owned)
+arrayOf =
+  \k, n, seed ->
+    let
+      $n1 =
+        app
+          Case.into
+          0i32
+          k
+          n
+          seed
+          let
+            $n0 =
+              let
+                $m2 =
+                  prim i32_lt
+                    k
+                    0i32
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    0i32
+                  Basics.False#1 ->
+                    let
+                      $m1 =
+                        let
+                          $m0 =
+                            prim i32_lt
+                              k
+                              65536i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              Basics.False#1
+                            Basics.False#1 ->
+                              prim i32_lt
+                                65536i32
+                                k
+
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          65536i32
+                        Basics.False#1 ->
+                          k
+
+
+          in
+            prim tr_new
+              $n0
+    in
+      prim tr_to_array
+        $n1
+
+sumFrom : (Basics.Int, Basics.Int, Bytes.Owned.Owned -> Basics.Int)
+sumFrom =
+  \i, acc, o ->
+    join
+      $t0 =
+        \i, acc, o ->
+          let
+            $m2 =
+              prim i32_lt
+                i
+                64i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $m1 =
+                    let
+                      $m0 =
+                        prim i32_lt
+                          i
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          let
+                            $n4 =
+                              prim bo_length
+                                o
+                          in
+                            prim i32_lt
+                              i
+                              $n4
+
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n5 =
+                          prim bo_get_u8
+                            o
+                            i
+                      in
+                        jump $t0
+                          prim i32_add
+                            i
+                            1i32
+                          let
+                            $n6 =
+                              prim u8_to_i32
+                                $n5
+                          in
+                            prim i32_add
+                              acc
+                              $n6
+                          o
+                    Basics.False#1 ->
+                      acc
+
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        i
+        acc
+        o
+
+arrayFrom : (Basics.Int, Basics.Int, Array.Array Bytes.Owned.Owned -> Basics.Int)
+arrayFrom =
+  \i, acc, xs ->
+    join
+      $t0 =
+        \i, acc, xs ->
+          let
+            $n0 =
+              prim arr_length
+                xs
+          in
+            let
+              $n1 =
+                let
+                  $m0 =
+                    prim i32_lt
+                      i
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      prim i32_add
+                        $n0
+                        i
+                    Basics.False#1 ->
+                      i
+
+            in
+              let
+                $m2 =
+                  prim i32_lt
+                    $n1
+                    0i32
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    acc
+                  Basics.False#1 ->
+                    let
+                      $m1 =
+                        prim i32_lt
+                          $n1
+                          $n0
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n6 =
+                              prim arr_get
+                                xs
+                                $n1
+                          in
+                            jump $t0
+                              prim i32_add
+                                i
+                                1i32
+                              let
+                                $n7 =
+                                  prim bo_length
+                                    $n6
+                                $n8 =
+                                  prim i32_mul
+                                    1000i32
+                                    $n7
+                                $n9 =
+                                  app
+                                    Case.sumFrom
+                                    0i32
+                                    0i32
+                                    $n6
+                                $n10 =
+                                  prim i32_add
+                                    $n8
+                                    $n9
+                              in
+                                prim i32_add
+                                  acc
+                                  $n10
+                              xs
+                        Basics.False#1 ->
+                          acc
+
+
+    in
+      jump $t0
+        i
+        acc
+        xs
+
+arrayTotal : (Array.Array Bytes.Owned.Owned -> Basics.Int)
+arrayTotal =
+  \xs ->
+    app
+      Case.arrayFrom
+      0i32
+      0i32
+      xs
+
+swapLoop : (Basics.Int, Array.Array Bytes.Owned.Owned, Array.Array Bytes.Owned.Owned -> Array.Array Bytes.Owned.Owned)
+swapLoop =
+  \n, a, b ->
+    join
+      $t0 =
+        \n, a, b ->
+          let
+            $m1 =
+              prim i32_lt
+                n
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                a
+              Basics.False#1 ->
+                let
+                  $m0 =
+                    prim i32_lt
+                      0i32
+                      n
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      jump $t0
+                        prim i32_sub
+                          n
+                          1i32
+                        b
+                        a
+                    Basics.False#1 ->
+                      a
+
+
+    in
+      jump $t0
+        n
+        a
+        b
+
+total : (Bytes.Owned.Owned -> Basics.Int)
+total =
+  \o ->
+    let
+      $n0 =
+        prim bo_length
+          o
+      $n1 =
+        prim i32_mul
+          1000i32
+          $n0
+    in
+      let
+        $n2 =
+          app
+            Case.sumFrom
+            0i32
+            0i32
+            o
+      in
+        prim i32_add
+          $n1
+          $n2
+
+twoLoops : (Basics.Int, Array.Array Bytes.Owned.Owned -> Array.Array Bytes.Owned.Owned)
+twoLoops =
+  \n, xs ->
+    join
+      $t0 =
+        \n, xs ->
+          let
+            $m1 =
+              prim i32_lt
+                n
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                app
+                  Case.countDown
+                  3i32
+                  xs
+              Basics.False#1 ->
+                let
+                  $m0 =
+                    prim i32_lt
+                      0i32
+                      n
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      jump $t0
+                        prim i32_sub
+                          n
+                          1i32
+                        xs
+                    Basics.False#1 ->
+                      app
+                        Case.countDown
+                        3i32
+                        xs
+
+
+    in
+      jump $t0
+        n
+        xs
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "an array a loop only reads, dropped where the loop's answer is bound"
+      .value =
+        let
+          xs =
+            app
+              Case.arrayOf
+              4i32
+              40000i32
+              1i32
+        in
+          let
+            $n1 =
+              app
+                Case.copyAll
+                0i32
+                0i32
+                xs
+                prim tr_new
+                  65536i32
+            copied =
+              prim bo_from_builder
+                $n1
+          in
+            let
+              ys =
+                app
+                  Case.arrayOf
+                  4i32
+                  40000i32
+                  2i32
+            in
+              let
+                $n2 =
+                  prim bo_length
+                    copied
+                $n3 =
+                  prim i32_mul
+                    1000i32
+                    $n2
+                $n4 =
+                  app
+                    Case.sumFrom
+                    0i32
+                    0i32
+                    copied
+                $n5 =
+                  prim i32_add
+                    $n3
+                    $n4
+                $n10 =
+                  let
+                    $m0 =
+                      prim i32_lt
+                        $n5
+                        0i32
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n6 =
+                            app
+                              String.intDigits
+                              $n5
+                        in
+                          prim str_append
+                            "-"
+                            $n6
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n5
+
+              in
+                let
+                  $n7 =
+                    app
+                      Case.arrayFrom
+                      0i32
+                      0i32
+                      ys
+                  $n9 =
+                    let
+                      $m1 =
+                        prim i32_lt
+                          $n7
+                          0i32
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n8 =
+                              app
+                                String.intDigits
+                                $n7
+                          in
+                            prim str_append
+                              "-"
+                              $n8
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n7
+
+                  $n11 =
+                    prim str_append
+                      " "
+                      $n9
+                in
+                  prim str_append
+                    $n10
+                    $n11
+    record
+      .name =
+        "an array two loops read, one inside the other"
+      .value =
+        let
+          xs =
+            app
+              Case.arrayOf
+              3i32
+              40000i32
+              3i32
+        in
+          let
+            $n13 =
+              app
+                Case.copyRounds
+                0i32
+                xs
+                prim tr_new
+                  65536i32
+            copied =
+              prim bo_from_builder
+                $n13
+          in
+            let
+              ys =
+                app
+                  Case.arrayOf
+                  3i32
+                  40000i32
+                  4i32
+            in
+              let
+                $n14 =
+                  prim bo_length
+                    copied
+                $n27 =
+                  let
+                    $m2 =
+                      prim i32_lt
+                        $n14
+                        0i32
+                  in
+                    case
+                      $m2
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n15 =
+                            app
+                              String.intDigits
+                              $n14
+                        in
+                          prim str_append
+                            "-"
+                            $n15
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n14
+
+              in
+                let
+                  $n16 =
+                    prim bo_length
+                      copied
+                  $n17 =
+                    prim i32_mul
+                      1000i32
+                      $n16
+                  $n18 =
+                    app
+                      Case.sumFrom
+                      0i32
+                      0i32
+                      copied
+                  $n19 =
+                    prim i32_add
+                      $n17
+                      $n18
+                  $n24 =
+                    let
+                      $m3 =
+                        prim i32_lt
+                          $n19
+                          0i32
+                    in
+                      case
+                        $m3
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n20 =
+                              app
+                                String.intDigits
+                                $n19
+                          in
+                            prim str_append
+                              "-"
+                              $n20
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n19
+
+                  $n21 =
+                    app
+                      Case.arrayFrom
+                      0i32
+                      0i32
+                      ys
+                  $n23 =
+                    let
+                      $m4 =
+                        prim i32_lt
+                          $n21
+                          0i32
+                    in
+                      case
+                        $m4
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n22 =
+                              app
+                                String.intDigits
+                                $n21
+                          in
+                            prim str_append
+                              "-"
+                              $n22
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n21
+
+                  $n25 =
+                    prim str_append
+                      " "
+                      $n23
+                  $n26 =
+                    prim str_append
+                      $n24
+                      $n25
+                  $n28 =
+                    prim str_append
+                      " "
+                      $n26
+                in
+                  prim str_append
+                    $n27
+                    $n28
+    record
+      .name =
+        "an array a loop hands back, read after it"
+      .value =
+        let
+          xs =
+            app
+              Case.arrayOf
+              3i32
+              40000i32
+              5i32
+        in
+          let
+            back =
+              app
+                Case.countDown
+                5i32
+                xs
+          in
+            let
+              ys =
+                app
+                  Case.arrayOf
+                  3i32
+                  40000i32
+                  6i32
+            in
+              let
+                $n29 =
+                  app
+                    Case.arrayFrom
+                    0i32
+                    0i32
+                    back
+                $n34 =
+                  let
+                    $m5 =
+                      prim i32_lt
+                        $n29
+                        0i32
+                  in
+                    case
+                      $m5
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n30 =
+                            app
+                              String.intDigits
+                              $n29
+                        in
+                          prim str_append
+                            "-"
+                            $n30
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n29
+
+              in
+                let
+                  $n31 =
+                    app
+                      Case.arrayFrom
+                      0i32
+                      0i32
+                      ys
+                  $n33 =
+                    let
+                      $m6 =
+                        prim i32_lt
+                          $n31
+                          0i32
+                    in
+                      case
+                        $m6
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n32 =
+                              app
+                                String.intDigits
+                                $n31
+                          in
+                            prim str_append
+                              "-"
+                              $n32
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n31
+
+                  $n35 =
+                    prim str_append
+                      " "
+                      $n33
+                in
+                  prim str_append
+                    $n34
+                    $n35
+    record
+      .name =
+        "the second of two arrays a loop swaps, read after it"
+      .value =
+        let
+          a =
+            app
+              Case.arrayOf
+              2i32
+              40000i32
+              7i32
+        in
+          let
+            b =
+              app
+                Case.arrayOf
+                2i32
+                40000i32
+                8i32
+          in
+            let
+              back =
+                app
+                  Case.swapLoop
+                  3i32
+                  a
+                  b
+            in
+              let
+                ys =
+                  app
+                    Case.arrayOf
+                    2i32
+                    40000i32
+                    9i32
+              in
+                let
+                  $n36 =
+                    app
+                      Case.arrayFrom
+                      0i32
+                      0i32
+                      back
+                  $n41 =
+                    let
+                      $m7 =
+                        prim i32_lt
+                          $n36
+                          0i32
+                    in
+                      case
+                        $m7
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n37 =
+                              app
+                                String.intDigits
+                                $n36
+                          in
+                            prim str_append
+                              "-"
+                              $n37
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n36
+
+                in
+                  let
+                    $n38 =
+                      app
+                        Case.arrayFrom
+                        0i32
+                        0i32
+                        ys
+                    $n40 =
+                      let
+                        $m8 =
+                          prim i32_lt
+                            $n38
+                            0i32
+                      in
+                        case
+                          $m8
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n39 =
+                                app
+                                  String.intDigits
+                                  $n38
+                            in
+                              prim str_append
+                                "-"
+                                $n39
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n38
+
+                    $n42 =
+                      prim str_append
+                        " "
+                        $n40
+                  in
+                    prim str_append
+                      $n41
+                      $n42
+    record
+      .name =
+        "an array handed from one loop to another that answers it"
+      .value =
+        let
+          xs =
+            app
+              Case.arrayOf
+              3i32
+              40000i32
+              10i32
+        in
+          let
+            back =
+              app
+                Case.twoLoops
+                4i32
+                xs
+          in
+            let
+              ys =
+                app
+                  Case.arrayOf
+                  3i32
+                  40000i32
+                  11i32
+            in
+              let
+                $n43 =
+                  app
+                    Case.arrayFrom
+                    0i32
+                    0i32
+                    back
+                $n48 =
+                  let
+                    $m9 =
+                      prim i32_lt
+                        $n43
+                        0i32
+                  in
+                    case
+                      $m9
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n44 =
+                            app
+                              String.intDigits
+                              $n43
+                        in
+                          prim str_append
+                            "-"
+                            $n44
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n43
+
+              in
+                let
+                  $n45 =
+                    app
+                      Case.arrayFrom
+                      0i32
+                      0i32
+                      ys
+                  $n47 =
+                    let
+                      $m10 =
+                        prim i32_lt
+                          $n45
+                          0i32
+                    in
+                      case
+                        $m10
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n46 =
+                              app
+                                String.intDigits
+                                $n45
+                          in
+                            prim str_append
+                              "-"
+                              $n46
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n45
+
+                  $n49 =
+                    prim str_append
+                      " "
+                      $n47
+                in
+                  prim str_append
+                    $n48
+                    $n49
+    record
+      .name =
+        "the first part of an array a loop answers, read after it"
+      .value =
+        let
+          xs =
+            app
+              Case.arrayOf
+              4i32
+              40000i32
+              12i32
+        in
+          let
+            kept =
+              app
+                Case.firstAfter
+                3i32
+                2i32
+                xs
+          in
+            let
+              ys =
+                app
+                  Case.arrayOf
+                  4i32
+                  40000i32
+                  13i32
+            in
+              let
+                $n50 =
+                  app
+                    Case.arrayFrom
+                    0i32
+                    0i32
+                    kept
+                $n55 =
+                  let
+                    $m11 =
+                      prim i32_lt
+                        $n50
+                        0i32
+                  in
+                    case
+                      $m11
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n51 =
+                            app
+                              String.intDigits
+                              $n50
+                        in
+                          prim str_append
+                            "-"
+                            $n51
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n50
+
+              in
+                let
+                  $n52 =
+                    app
+                      Case.arrayFrom
+                      0i32
+                      0i32
+                      ys
+                  $n54 =
+                    let
+                      $m12 =
+                        prim i32_lt
+                          $n52
+                          0i32
+                    in
+                      case
+                        $m12
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n53 =
+                              app
+                                String.intDigits
+                                $n52
+                          in
+                            prim str_append
+                              "-"
+                              $n53
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n52
+
+                  $n56 =
+                    prim str_append
+                      " "
+                      $n54
+                in
+                  prim str_append
+                    $n55
+                    $n56
+

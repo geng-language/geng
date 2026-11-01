@@ -1,0 +1,665 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  bytesFrom
+  total
+  sumFrom
+  arrayOf
+  into
+  arrayTotal
+  arrayFrom
+  copyAll
+  copyRounds
+  countDown
+  swapLoop
+  twoLoops
+  firstAfter
+  results
+
+signature into at 61:1 : (Basics.Int, Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient Bytes.Owned.Owned -> Array.Transient.Transient Bytes.Owned.Owned)
+  arg 4 moved b : Array.Transient.Transient Bytes.Owned.Owned
+
+signature copyAll at 87:1 : (Basics.Int, Basics.Int, Array.Array Bytes.Owned.Owned, Array.Transient.Transient Basics.UInt8 -> Array.Transient.Transient Basics.UInt8)
+  arg 3 moved out : Array.Transient.Transient Basics.UInt8
+
+signature copyRounds at 99:1 : (Basics.Int, Array.Array Bytes.Owned.Owned, Array.Transient.Transient Basics.UInt8 -> Array.Transient.Transient Basics.UInt8)
+  arg 2 moved out : Array.Transient.Transient Basics.UInt8
+
+signature countDown at 109:1 : (Basics.Int, Array.Array Bytes.Owned.Owned -> Array.Array Bytes.Owned.Owned)
+  arg 1 moved xs : Array.Array Bytes.Owned.Owned
+
+signature swapLoop at 120:1 : (Basics.Int, Array.Array Bytes.Owned.Owned, Array.Array Bytes.Owned.Owned -> Array.Array Bytes.Owned.Owned)
+  arg 1 moved a : Array.Array Bytes.Owned.Owned
+  arg 2 moved b : Array.Array Bytes.Owned.Owned
+
+signature twoLoops at 130:1 : (Basics.Int, Array.Array Bytes.Owned.Owned -> Array.Array Bytes.Owned.Owned)
+  arg 1 moved xs : Array.Array Bytes.Owned.Owned
+
+signature firstAfter at 140:1 : (Basics.Int, Basics.Int, Array.Array Bytes.Owned.Owned -> Array.Array Bytes.Owned.Owned)
+  arg 2 moved xs : Array.Array Bytes.Owned.Owned
+
+
+bytesFrom : (Basics.Int, Basics.Int -> Bytes.Owned.Owned)
+bytesFrom =
+  \n, seed ->
+    app
+      Bytes.Owned.fromBuilder
+      app
+        Array.Builder.set
+        0i32
+        app
+          UInt8.fromInt
+          app
+            Basics.$i$Integral$Int$modBy
+            256i32
+            app
+              Basics.$i$Num$Int$mul
+              seed
+              7i32
+        app
+          Array.Builder.repeat
+          n
+          app
+            UInt8.fromInt
+            app
+              Basics.$i$Integral$Int$modBy
+              256i32
+              seed
+
+copyAll : (Basics.Int, Basics.Int, Array.Array Bytes.Owned.Owned, Array.Transient.Transient Basics.UInt8 -> Array.Transient.Transient Basics.UInt8)
+copyAll =
+  \i, from, xs, out ->
+    case
+      app
+        Array.get
+        i
+        xs
+    of
+      (Maybe.Just#0 x) ->
+        app
+          Case.copyAll
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          from
+          xs
+          app
+            Bytes.Owned.appendTo
+            from
+            app
+              Bytes.Owned.length
+              x
+            x
+            out
+      Maybe.Nothing#1 ->
+        out
+
+
+copyRounds : (Basics.Int, Array.Array Bytes.Owned.Owned, Array.Transient.Transient Basics.UInt8 -> Array.Transient.Transient Basics.UInt8)
+copyRounds =
+  \r, xs, out ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        r
+        4i32
+    of
+      Basics.True#0 ->
+        out
+      Basics.False#1 ->
+        app
+          Case.copyRounds
+          app
+            Basics.$i$Num$Int$add
+            r
+            1i32
+          xs
+          app
+            Case.copyAll
+            0i32
+            app
+              Basics.$i$Num$Int$mul
+              4000i32
+              r
+            xs
+            out
+
+
+countDown : (Basics.Int, Array.Array Bytes.Owned.Owned -> Array.Array Bytes.Owned.Owned)
+countDown =
+  \n, xs ->
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        xs
+      Basics.False#1 ->
+        app
+          Case.countDown
+          app
+            Basics.$i$Num$Int$sub
+            n
+            1i32
+          xs
+
+
+firstAfter : (Basics.Int, Basics.Int, Array.Array Bytes.Owned.Owned -> Array.Array Bytes.Owned.Owned)
+firstAfter =
+  \n, k, xs ->
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        app
+          Array.takeFirst
+          k
+          xs
+      Basics.False#1 ->
+        app
+          Case.firstAfter
+          app
+            Basics.$i$Num$Int$sub
+            n
+            1i32
+          k
+          xs
+
+
+into : (Basics.Int, Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient Bytes.Owned.Owned -> Array.Transient.Transient Bytes.Owned.Owned)
+into =
+  \i, k, n, seed, b ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        k
+    of
+      Basics.True#0 ->
+        b
+      Basics.False#1 ->
+        app
+          Case.into
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          k
+          n
+          seed
+          app
+            Array.Builder.pushLast
+            app
+              Case.bytesFrom
+              n
+              app
+                Basics.$i$Num$Int$add
+                seed
+                i
+            b
+
+
+arrayOf : (Basics.Int, Basics.Int, Basics.Int -> Array.Array Bytes.Owned.Owned)
+arrayOf =
+  \k, n, seed ->
+    app
+      Array.Builder.toArray
+      app
+        Case.into
+        0i32
+        k
+        n
+        seed
+        app
+          Array.Builder.empty
+          k
+
+sumFrom : (Basics.Int, Basics.Int, Bytes.Owned.Owned -> Basics.Int)
+sumFrom =
+  \i, acc, o ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        64i32
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        case
+          app
+            Bytes.Owned.get
+            i
+            o
+        of
+          (Maybe.Just#0 b) ->
+            app
+              Case.sumFrom
+              app
+                Basics.$i$Num$Int$add
+                i
+                1i32
+              app
+                Basics.$i$Num$Int$add
+                acc
+                app
+                  UInt8.toInt
+                  b
+              o
+          Maybe.Nothing#1 ->
+            acc
+
+
+
+swapLoop : (Basics.Int, Array.Array Bytes.Owned.Owned, Array.Array Bytes.Owned.Owned -> Array.Array Bytes.Owned.Owned)
+swapLoop =
+  \n, a, b ->
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        a
+      Basics.False#1 ->
+        app
+          Case.swapLoop
+          app
+            Basics.$i$Num$Int$sub
+            n
+            1i32
+          b
+          a
+
+
+total : (Bytes.Owned.Owned -> Basics.Int)
+total =
+  \o ->
+    app
+      Basics.$i$Num$Int$add
+      app
+        Basics.$i$Num$Int$mul
+        1000i32
+        app
+          Bytes.Owned.length
+          o
+      app
+        Case.sumFrom
+        0i32
+        0i32
+        o
+
+arrayFrom : (Basics.Int, Basics.Int, Array.Array Bytes.Owned.Owned -> Basics.Int)
+arrayFrom =
+  \i, acc, xs ->
+    case
+      app
+        Array.get
+        i
+        xs
+    of
+      (Maybe.Just#0 x) ->
+        app
+          Case.arrayFrom
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          app
+            Basics.$i$Num$Int$add
+            acc
+            app
+              Case.total
+              x
+          xs
+      Maybe.Nothing#1 ->
+        acc
+
+
+arrayTotal : (Array.Array Bytes.Owned.Owned -> Basics.Int)
+arrayTotal =
+  \xs ->
+    app
+      Case.arrayFrom
+      0i32
+      0i32
+      xs
+
+twoLoops : (Basics.Int, Array.Array Bytes.Owned.Owned -> Array.Array Bytes.Owned.Owned)
+twoLoops =
+  \n, xs ->
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        app
+          Case.countDown
+          3i32
+          xs
+      Basics.False#1 ->
+        app
+          Case.twoLoops
+          app
+            Basics.$i$Num$Int$sub
+            n
+            1i32
+          xs
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "an array a loop only reads, dropped where the loop's answer is bound"
+      .value =
+        let
+          xs =
+            app
+              Case.arrayOf
+              4i32
+              40000i32
+              1i32
+        in
+          let
+            copied =
+              app
+                Bytes.Owned.fromBuilder
+                app
+                  Case.copyAll
+                  0i32
+                  0i32
+                  xs
+                  app
+                    Array.Builder.empty
+                    160000i32
+          in
+            let
+              ys =
+                app
+                  Case.arrayOf
+                  4i32
+                  40000i32
+                  2i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  app
+                    Case.total
+                    copied
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.fromInt
+                    app
+                      Case.arrayTotal
+                      ys
+    record
+      .name =
+        "an array two loops read, one inside the other"
+      .value =
+        let
+          xs =
+            app
+              Case.arrayOf
+              3i32
+              40000i32
+              3i32
+        in
+          let
+            copied =
+              app
+                Bytes.Owned.fromBuilder
+                app
+                  Case.copyRounds
+                  0i32
+                  xs
+                  app
+                    Array.Builder.empty
+                    408000i32
+          in
+            let
+              ys =
+                app
+                  Case.arrayOf
+                  3i32
+                  40000i32
+                  4i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  app
+                    Bytes.Owned.length
+                    copied
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      String.fromInt
+                      app
+                        Case.total
+                        copied
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.fromInt
+                        app
+                          Case.arrayTotal
+                          ys
+    record
+      .name =
+        "an array a loop hands back, read after it"
+      .value =
+        let
+          xs =
+            app
+              Case.arrayOf
+              3i32
+              40000i32
+              5i32
+        in
+          let
+            back =
+              app
+                Case.countDown
+                5i32
+                xs
+          in
+            let
+              ys =
+                app
+                  Case.arrayOf
+                  3i32
+                  40000i32
+                  6i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  app
+                    Case.arrayTotal
+                    back
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.fromInt
+                    app
+                      Case.arrayTotal
+                      ys
+    record
+      .name =
+        "the second of two arrays a loop swaps, read after it"
+      .value =
+        let
+          a =
+            app
+              Case.arrayOf
+              2i32
+              40000i32
+              7i32
+        in
+          let
+            b =
+              app
+                Case.arrayOf
+                2i32
+                40000i32
+                8i32
+          in
+            let
+              back =
+                app
+                  Case.swapLoop
+                  3i32
+                  a
+                  b
+            in
+              let
+                ys =
+                  app
+                    Case.arrayOf
+                    2i32
+                    40000i32
+                    9i32
+              in
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    String.fromInt
+                    app
+                      Case.arrayTotal
+                      back
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.fromInt
+                      app
+                        Case.arrayTotal
+                        ys
+    record
+      .name =
+        "an array handed from one loop to another that answers it"
+      .value =
+        let
+          xs =
+            app
+              Case.arrayOf
+              3i32
+              40000i32
+              10i32
+        in
+          let
+            back =
+              app
+                Case.twoLoops
+                4i32
+                xs
+          in
+            let
+              ys =
+                app
+                  Case.arrayOf
+                  3i32
+                  40000i32
+                  11i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  app
+                    Case.arrayTotal
+                    back
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.fromInt
+                    app
+                      Case.arrayTotal
+                      ys
+    record
+      .name =
+        "the first part of an array a loop answers, read after it"
+      .value =
+        let
+          xs =
+            app
+              Case.arrayOf
+              4i32
+              40000i32
+              12i32
+        in
+          let
+            kept =
+              app
+                Case.firstAfter
+                3i32
+                2i32
+                xs
+          in
+            let
+              ys =
+                app
+                  Case.arrayOf
+                  4i32
+                  40000i32
+                  13i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  app
+                    Case.arrayTotal
+                    kept
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.fromInt
+                    app
+                      Case.arrayTotal
+                      ys
+

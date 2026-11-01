@@ -788,3 +788,107 @@ All four leanings of §OP16, as asked.
   `Back.bytes` and `rows` to 0; the replay case
   `scrollback-erase-3-limit`, seeded from Ghostty, failed before it (464
   rows of 2,000 kept) and passes after. Replay 325, esctest2 392.*
+
+## OP18 · D1036 and D1037 built: the marks over a builder of affine records, and the drops through a loop (2026-11-01)
+
+**The survey (D1036).** The rewrite was built with the marks' report
+extended for the purpose. A `facts` line whose function is not fresh now
+says why: the walk that decides freshness, which takes every parameter as
+handed over, gives its first reason and the reasons of its jumps. A jump's
+reason is now printed for any argument the walk follows, where it was
+printed only for an affine record. 60a4d07 built this way has no function
+that is not fresh without a callee to blame. The rewrite had 22. Following
+each to its leaf gave four shapes, three in the marks and one in `answers`,
+the fact both walks read:
+
+| shape | where in visiterm | what the marks did | what they do now |
+|---|---|---|---|
+| **a primitive's result** | `Builder.empty`, `pushLast`, `set`, `toArray`, `fromArray`; `Array.dropFirst` | never its own | its own when every argument it may hold is handed over (`primHolds`, as the drops count it since §OP13). A read of an element (`arr_get`, `tr_get`) is still not its own, since its container holds it too |
+| **a read of an element** | `dropOver`'s `Builder.get` before its `Builder.set` | taints the container, as handing it on | links to the container, as a field access does, and hands nothing on, as the drops since §OP13 |
+| **a call's result** | `takeSpans pages … (sliceIn pages … o)`, `popLast`'s copy of a borrowed page | holds every argument, and is its own only when every argument is handed over | holds only the arguments whose parameter its result may hold (`answers`, counted over what the marks follow), and needs only those handed over |
+| **a loop's answer** (D1037) | `lines`, `takeSpans`, `plainRows` and `recut` over them | `answers` took a loop's parameters as holding everything the loop names, so `recut` answered its `pages` | a loop's parameter holds what the jumps to it hand it, to a fixed point over the loop's group, and a jump out of the group hands on to the joins around it |
+
+The last is D1037, and it was found here first: the marks read `answers`
+too, so the loops kept `takeSpans` not fresh until `answers` followed jumps.
+
+Two leaves were visiterm's, and the rewrite changed them:
+
+- `resizeScreen` handed the screen to `recutPages` and then to `resized`,
+  which read only `s.saved`. It now takes the saved cursor.
+- `popLast` took the last page out with `Builder.swap`. The element `swap`
+  answers is a read of an element, which stays not its own, so the page
+  shortened from it was not either. A page is one in a resize, so
+  `popLast` now copies its rows but the last from the lent page
+  (`shortened`).
+
+**What it moved.**
+
+| | 60a4d07 | the rewrite |
+|---|---:|---:|
+| updates in place, before | 302 | 21 |
+| updates in place, with D1036 and D1037 | 312 | 312 |
+
+The ten more in 60a4d07 are updates that the old rules copied for one of
+the three marks shapes. `core-golden`'s 215 items, `mono/` among them, are
+byte for byte what they were: no corpus program had a builder of affine
+records before the two new cases.
+
+The rewrite's instruction counts, against 60a4d07, both with the new
+compiler (`perf stat`, address randomization off):
+
+| input | 60a4d07 | the rewrite | |
+|---|---:|---:|---:|
+| cup | 1,619.8 M | 1,619.8 M | 0.00% |
+| gitlog | 3,058.3 M | 3,062.4 M | +0.14% |
+| ls | 2,709.9 M | 2,698.6 M | −0.42% |
+| vte-scrolling | 1,428.8 M | 1,438.2 M | +0.66% |
+| vte-scrolling_top_region | 998.0 M | 998.0 M | 0.00% |
+| vte-unicode | 575.3 M | 575.3 M | 0.00% |
+| vte-dense_cells | 757.2 M | 757.2 M | 0.00% |
+
+**The drops (D1037).** With `answers` following jumps, `recutPages`' result
+no longer holds the old pages, so `resizeScreen` drops them where the
+`let` that binds the cut is bound (`drop pages [each .heads .runs .text]`).
+`recutPages` drops them on the path that cuts after taking pages back,
+since its one caller hands them over. A second drop of an emptied `Owned`
+does nothing (§OP13). `dropOver`'s page is still not dropped: it is written
+over by `Builder.set`, which drops nothing.
+
+The resize's instructions, 20 resizes less the feed (`perf.py`'s count):
+
+| input | 60a4d07 | the rewrite |
+|---|---:|---:|
+| one line of 10,000 rows | 181 M | 149 M |
+| 10,000 short lines | 220 M | 227 M |
+| one line of 100,000 rows | 220 M (715 M unlimited) | 195 M (656 M) |
+| 100,000 short lines | 1,283 M (1,795 M) | 1,279 M (1,783 M) |
+| gitlog | 6,337 M (37,021 M) | 5,219 M (30,684 M) |
+
+Counts include the collector, which a freed block moves (§VC37). The times
+are D1035's, measured when the rewrite lands.
+
+**The corpus.**
+
+- `accept/drop-through-loop` (D1037), six rows of 40,000-byte values,
+  which are old when made, so that a wrong drop empties them. An array a
+  loop only reads is dropped where the loop's answer is bound, alone or
+  inside a second loop. An array a loop hands back is not dropped there:
+  directly, after swapping two parameters each round, through a second
+  loop, or as its first part kept by `Array.takeFirst`. Built with a loop's
+  parameters holding nothing, the four rows that must not drop answer 0 on
+  `geng-c` and `geng-c-gc`. With the 2,000-byte values `drop-owned` uses,
+  the blocks are young, nothing is given back, and only one row failed,
+  under GC stress.
+- `accept/inplace-affine-elements` (D1036), six rows over a record holding
+  a `Builder` of pages of `Bytes.Owned`: pushed in a loop, the oldest
+  emptied over a limit, lent to a loop that fills a record of its own, a
+  page copied from a borrowed one, the slots moved down through an array,
+  and a record a loop hands back, updated with the record before it read
+  after. The loops write in place (`fill` copied before), and each row reads
+  an old record where a wrong write in place would show.
+
+Both answer the same on every target and under `--optimize`.
+
+**The gates.** All sixteen pass (3,303 s). Neither new case moves any other
+case's Core: `core-golden` adds only theirs, and `wire`'s coverage counts
+grow by their two modules (310 to 312 pre-pass, 971 to 973 post-pass).

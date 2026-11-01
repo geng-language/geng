@@ -1,0 +1,237 @@
+module Case exposing (results)
+
+{-| The drop pass's facts of what a function's answer may hold follow a
+loop's jumps (`m4-owned-pages.md` D1037): a loop's parameter holds what the
+jumps to it hand it, worked out over the loop's group, and no longer
+everything the loop reads. So an array of owned bytes that a loop only reads
+while it makes new bytes is dropped where the loop's answer is bound, and an
+array a loop hands on to its answer, directly or through another of its
+parameters, is not. A dropped `Owned` is emptied natively, so a wrong drop
+answers a wrong total; JavaScript and the BEAM drop nothing.
+
+Each row: an array read by a loop that copies it into new bytes; read by two
+loops in turn, the second inside the first; an array a loop hands back
+after counting down; one a loop answers after swapping its two parameters
+each time round; one a loop answers after passing it through a parameter of
+another join; and a loop's answer that is the array's first part, kept by
+`Array.takeFirst`.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Bytes.Owned as Owned exposing (Owned)
+import UInt8
+
+
+{-| `n` bytes of `seed`, the first `seed * 7`, each wrapping at 256. Made by
+`Builder.repeat`, so that a value of 40,000 bytes, past the collector's 32 KB
+chunk and so old when it is made, takes no deep recursion to build on a
+target with no tail calls. -}
+bytesFrom : Int -> Int -> Owned
+bytesFrom n seed =
+    Owned.fromBuilder (Builder.set 0 (UInt8.fromInt (modBy 256 (seed * 7))) (Builder.repeat n (UInt8.fromInt (modBy 256 seed))))
+
+
+{-| The length, and the first 64 bytes: a value dropped by mistake is
+emptied natively, which its length shows. -}
+total : Owned -> Int
+total o =
+    1000 * Owned.length o + sumFrom 0 0 o
+
+
+sumFrom : Int -> Int -> Owned -> Int
+sumFrom i acc o =
+    if i >= 64 then
+        acc
+
+    else
+        when Owned.get i o is
+            Just b ->
+                sumFrom (i + 1) (acc + UInt8.toInt b) o
+
+            Nothing ->
+                acc
+
+
+arrayOf : Int -> Int -> Int -> Array Owned
+arrayOf k n seed =
+    Builder.toArray (into 0 k n seed (Builder.empty k))
+
+
+into : Int -> Int -> Int -> Int -> (moved b : Builder Owned) -> Builder Owned
+into i k n seed b =
+    if i >= k then
+        b
+
+    else
+        into (i + 1) k n seed (Builder.pushLast (bytesFrom n (seed + i)) b)
+
+
+arrayTotal : Array Owned -> Int
+arrayTotal xs =
+    arrayFrom 0 0 xs
+
+
+arrayFrom : Int -> Int -> Array Owned -> Int
+arrayFrom i acc xs =
+    when Array.get i xs is
+        Just x ->
+            arrayFrom (i + 1) (acc + total x) xs
+
+        Nothing ->
+            acc
+
+
+{-| Every element's bytes from `from` on copied onto `out`: a loop that only
+reads `xs`, whose answer is the builder it was handed. -}
+copyAll : Int -> Int -> Array Owned -> (moved out : Builder UInt8) -> Builder UInt8
+copyAll i from xs out =
+    when Array.get i xs is
+        Just x ->
+            copyAll (i + 1) from xs (Owned.appendTo from (Owned.length x) x out)
+
+        Nothing ->
+            out
+
+
+{-| `copyAll` of each element's tail from byte `4000 * r`, for `r` from 0 to
+3, each round a loop of its own inside this one. -}
+copyRounds : Int -> Array Owned -> (moved out : Builder UInt8) -> Builder UInt8
+copyRounds r xs out =
+    if r >= 4 then
+        out
+
+    else
+        copyRounds (r + 1) xs (copyAll 0 (4000 * r) xs out)
+
+
+{-| `xs` handed back after `n` rounds. -}
+countDown : Int -> (moved xs : Array Owned) -> Array Owned
+countDown n xs =
+    if n <= 0 then
+        xs
+
+    else
+        countDown (n - 1) xs
+
+
+{-| `a` after an even number of rounds and `b` after an odd one: each round
+swaps them, so the answer may be either. -}
+swapLoop : Int -> (moved a : Array Owned) -> (moved b : Array Owned) -> Array Owned
+swapLoop n a b =
+    if n <= 0 then
+        a
+
+    else
+        swapLoop (n - 1) b a
+
+
+{-| `xs` handed from one loop to a second that answers it. -}
+twoLoops : Int -> (moved xs : Array Owned) -> Array Owned
+twoLoops n xs =
+    if n <= 0 then
+        countDown 3 xs
+
+    else
+        twoLoops (n - 1) xs
+
+
+{-| The first `k` of `xs` after `n` rounds. -}
+firstAfter : Int -> Int -> (moved xs : Array Owned) -> Array Owned
+firstAfter n k xs =
+    if n <= 0 then
+        Array.takeFirst k xs
+
+    else
+        firstAfter (n - 1) k xs
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "an array a loop only reads, dropped where the loop's answer is bound"
+      , value =
+            let
+                xs =
+                    arrayOf 4 40000 1
+
+                copied =
+                    Owned.fromBuilder (copyAll 0 0 xs (Builder.empty 160000))
+
+                ys =
+                    arrayOf 4 40000 2
+            in
+            String.fromInt (total copied) ++ " " ++ String.fromInt (arrayTotal ys)
+      }
+    , { name = "an array two loops read, one inside the other"
+      , value =
+            let
+                xs =
+                    arrayOf 3 40000 3
+
+                copied =
+                    Owned.fromBuilder (copyRounds 0 xs (Builder.empty 408000))
+
+                ys =
+                    arrayOf 3 40000 4
+            in
+            String.fromInt (Owned.length copied) ++ " " ++ String.fromInt (total copied) ++ " " ++ String.fromInt (arrayTotal ys)
+      }
+    , { name = "an array a loop hands back, read after it"
+      , value =
+            let
+                xs =
+                    arrayOf 3 40000 5
+
+                back =
+                    countDown 5 xs
+
+                ys =
+                    arrayOf 3 40000 6
+            in
+            String.fromInt (arrayTotal back) ++ " " ++ String.fromInt (arrayTotal ys)
+      }
+    , { name = "the second of two arrays a loop swaps, read after it"
+      , value =
+            let
+                a =
+                    arrayOf 2 40000 7
+
+                b =
+                    arrayOf 2 40000 8
+
+                back =
+                    swapLoop 3 a b
+
+                ys =
+                    arrayOf 2 40000 9
+            in
+            String.fromInt (arrayTotal back) ++ " " ++ String.fromInt (arrayTotal ys)
+      }
+    , { name = "an array handed from one loop to another that answers it"
+      , value =
+            let
+                xs =
+                    arrayOf 3 40000 10
+
+                back =
+                    twoLoops 4 xs
+
+                ys =
+                    arrayOf 3 40000 11
+            in
+            String.fromInt (arrayTotal back) ++ " " ++ String.fromInt (arrayTotal ys)
+      }
+    , { name = "the first part of an array a loop answers, read after it"
+      , value =
+            let
+                xs =
+                    arrayOf 4 40000 12
+
+                kept =
+                    firstAfter 3 2 xs
+
+                ys =
+                    arrayOf 4 40000 13
+            in
+            String.fromInt (arrayTotal kept) ++ " " ++ String.fromInt (arrayTotal ys)
+      }
+    ]

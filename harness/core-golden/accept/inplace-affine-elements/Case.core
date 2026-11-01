@@ -1,0 +1,865 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Acc = { k : Basics.Int, out : Array.Transient.Transient Basics.UInt8 }
+  Case.Back = { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } }
+  Case.Page = { n : Basics.Int, text : Bytes.Owned.Owned }
+
+-- files
+  0 Case
+
+-- typed
+  bytesFrom
+  page
+  emptyPage
+  emptyBack
+  push
+  fill
+  trim
+  gather
+  copyOf
+  compact
+  after
+  total
+  sumFrom
+  backTotal
+  backFrom
+  show
+  results
+
+signature push at 68:1 : ({ n : Basics.Int, text : Bytes.Owned.Owned }, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
+  arg 0 moved p : { n : Basics.Int, text : Bytes.Owned.Owned }
+  arg 1 moved b : { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } }
+
+signature fill at 77:1 : (Basics.Int, Basics.Int, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
+  arg 2 moved b : { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } }
+
+signature trim at 88:1 : (Basics.Int, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
+  arg 1 moved b : { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } }
+
+signature gather at 111:1 : (Basics.Int, Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned }, { k : Basics.Int, out : Array.Transient.Transient Basics.UInt8 } -> { k : Basics.Int, out : Array.Transient.Transient Basics.UInt8 })
+  arg 2 moved acc : { k : Basics.Int, out : Array.Transient.Transient Basics.UInt8 }
+
+signature compact at 128:1 : ({ bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
+  arg 0 moved b : { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } }
+
+signature after at 138:1 : (Basics.Int, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
+  arg 1 moved b : { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } }
+
+
+after : (Basics.Int, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
+after =
+  \n, b ->
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        b
+      Basics.False#1 ->
+        app
+          Case.after
+          app
+            Basics.$i$Num$Int$sub
+            n
+            1i32
+          b
+
+
+bytesFrom : (Basics.Int, Basics.Int -> Bytes.Owned.Owned)
+bytesFrom =
+  \n, seed ->
+    app
+      Bytes.Owned.fromBuilder
+      app
+        Array.Builder.set
+        0i32
+        app
+          UInt8.fromInt
+          app
+            Basics.$i$Integral$Int$modBy
+            256i32
+            app
+              Basics.$i$Num$Int$mul
+              seed
+              7i32
+        app
+          Array.Builder.repeat
+          n
+          app
+            UInt8.fromInt
+            app
+              Basics.$i$Integral$Int$modBy
+              256i32
+              seed
+
+compact : ({ bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
+compact =
+  \b ->
+    let
+      head =
+        access .head
+          b
+    in
+      update
+        b
+        .head =
+          0i32
+        .pages =
+          app
+            Array.Builder.fromArray
+            app
+              Array.dropFirst
+              head
+              app
+                Array.Builder.toArray
+                access .pages
+                  b
+
+copyOf : ({ n : Basics.Int, text : Bytes.Owned.Owned } -> { n : Basics.Int, text : Bytes.Owned.Owned })
+copyOf =
+  \p ->
+    let
+      $ftext =
+        app
+          Bytes.Owned.fromBuilder
+          app
+            Bytes.Owned.appendTo
+            0i32
+            app
+              Bytes.Owned.length
+              access .text
+                p
+            access .text
+              p
+            app
+              Array.Builder.empty
+              app
+                Bytes.Owned.length
+                access .text
+                  p
+    in
+      let
+        $fn =
+          access .n
+            p
+      in
+        record
+          .n =
+            $fn
+          .text =
+            $ftext
+
+emptyBack : (Basics.Int -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
+emptyBack =
+  \k ->
+    record
+      .bytes =
+        0i32
+      .count =
+        0i32
+      .head =
+        0i32
+      .pages =
+        app
+          Array.Builder.empty
+          k
+
+emptyPage : ({  } -> { n : Basics.Int, text : Bytes.Owned.Owned })
+emptyPage =
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
+        record
+          .n =
+            0i32
+          .text =
+            app
+              Bytes.Owned.fromBuilder
+              app
+                Array.Builder.empty
+                0i32
+
+
+gather : (Basics.Int, Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned }, { k : Basics.Int, out : Array.Transient.Transient Basics.UInt8 } -> { k : Basics.Int, out : Array.Transient.Transient Basics.UInt8 })
+gather =
+  \i, pages, acc ->
+    case
+      app
+        Array.Builder.get
+        i
+        pages
+    of
+      (Maybe.Just#0 p) ->
+        app
+          Case.gather
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          pages
+          let
+            $fout =
+              app
+                Bytes.Owned.appendTo
+                0i32
+                2i32
+                access .text
+                  p
+                access .out
+                  acc
+          in
+            let
+              $fk =
+                app
+                  Basics.$i$Num$Int$add
+                  access .k
+                    acc
+                  1i32
+            in
+              update
+                acc
+                .k =
+                  $fk
+                .out =
+                  $fout
+      Maybe.Nothing#1 ->
+        acc
+
+
+page : (Basics.Int, Basics.Int -> { n : Basics.Int, text : Bytes.Owned.Owned })
+page =
+  \n, seed ->
+    let
+      $ftext =
+        app
+          Case.bytesFrom
+          n
+          seed
+    in
+      let
+        $fn =
+          n
+      in
+        record
+          .n =
+            $fn
+          .text =
+            $ftext
+
+push : ({ n : Basics.Int, text : Bytes.Owned.Owned }, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
+push =
+  \p, b ->
+    let
+      k =
+        app
+          Bytes.Owned.length
+          access .text
+            p
+    in
+      let
+        $fpages =
+          app
+            Array.Builder.pushLast
+            p
+            access .pages
+              b
+      in
+        let
+          $fcount =
+            app
+              Basics.$i$Num$Int$add
+              access .count
+                b
+              1i32
+        in
+          let
+            $fbytes =
+              app
+                Basics.$i$Num$Int$add
+                access .bytes
+                  b
+                k
+          in
+            update
+              b
+              .bytes =
+                $fbytes
+              .count =
+                $fcount
+              .pages =
+                $fpages
+
+fill : (Basics.Int, Basics.Int, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
+fill =
+  \i, k, b ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        k
+    of
+      Basics.True#0 ->
+        b
+      Basics.False#1 ->
+        app
+          Case.fill
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          k
+          app
+            Case.push
+            app
+              Case.page
+              app
+                Basics.$i$Num$Int$add
+                10i32
+                i
+              i
+            b
+
+
+sumFrom : (Basics.Int, Basics.Int, Bytes.Owned.Owned -> Basics.Int)
+sumFrom =
+  \i, acc, o ->
+    case
+      app
+        Bytes.Owned.get
+        i
+        o
+    of
+      (Maybe.Just#0 b) ->
+        app
+          Case.sumFrom
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          app
+            Basics.$i$Num$Int$add
+            acc
+            app
+              UInt8.toInt
+              b
+          o
+      Maybe.Nothing#1 ->
+        acc
+
+
+total : (Bytes.Owned.Owned -> Basics.Int)
+total =
+  \o ->
+    app
+      Case.sumFrom
+      0i32
+      0i32
+      o
+
+backFrom : (Basics.Int, Basics.Int, Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } -> Basics.Int)
+backFrom =
+  \i, acc, pages ->
+    case
+      app
+        Array.Builder.get
+        i
+        pages
+    of
+      (Maybe.Just#0 p) ->
+        app
+          Case.backFrom
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          app
+            Basics.$i$Num$Int$add
+            app
+              Basics.$i$Num$Int$add
+              acc
+              app
+                Case.total
+                access .text
+                  p
+            access .n
+              p
+          pages
+      Maybe.Nothing#1 ->
+        acc
+
+
+backTotal : ({ bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> Basics.Int)
+backTotal =
+  \b ->
+    app
+      Case.backFrom
+      0i32
+      0i32
+      access .pages
+        b
+
+show : ({ bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> String.String)
+show =
+  \b ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          Array.Builder.length
+          access .pages
+            b
+      app
+        String.$i$Appendable$String$append
+        "/"
+        app
+          String.$i$Appendable$String$append
+          app
+            String.fromInt
+            access .head
+              b
+          app
+            String.$i$Appendable$String$append
+            "/"
+            app
+              String.$i$Appendable$String$append
+              app
+                String.fromInt
+                access .count
+                  b
+              app
+                String.$i$Appendable$String$append
+                "/"
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    String.fromInt
+                    access .bytes
+                      b
+                  app
+                    String.$i$Appendable$String$append
+                    "/"
+                    app
+                      String.fromInt
+                      app
+                        Case.backTotal
+                        b
+
+trim : (Basics.Int, { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } } -> { bytes : Basics.Int, count : Basics.Int, head : Basics.Int, pages : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } })
+trim =
+  \limit, b ->
+    case
+      case
+        app
+          witapp
+            Basics.le
+            Basics.$i$Ord$Int
+          access .bytes
+            b
+          limit
+      of
+        Basics.True#0 ->
+          Basics.True#0
+        Basics.False#1 ->
+          app
+            witapp
+              Basics.ge
+              Basics.$i$Ord$Int
+            access .head
+              b
+            app
+              Array.Builder.length
+              access .pages
+                b
+
+    of
+      Basics.True#0 ->
+        b
+      Basics.False#1 ->
+        let
+          head =
+            access .head
+              b
+        in
+          let
+            gone =
+              case
+                app
+                  Array.Builder.get
+                  head
+                  access .pages
+                    b
+              of
+                (Maybe.Just#0 p) ->
+                  app
+                    Bytes.Owned.length
+                    access .text
+                      p
+                Maybe.Nothing#1 ->
+                  0i32
+
+          in
+            app
+              Case.trim
+              limit
+              let
+                $fpages =
+                  app
+                    Array.Builder.set
+                    head
+                    app
+                      Case.emptyPage
+                      record
+                    access .pages
+                      b
+              in
+                let
+                  $fhead =
+                    app
+                      Basics.$i$Num$Int$add
+                      head
+                      1i32
+                in
+                  let
+                    $fbytes =
+                      app
+                        Basics.$i$Num$Int$sub
+                        access .bytes
+                          b
+                        gone
+                  in
+                    update
+                      b
+                      .bytes =
+                        $fbytes
+                      .head =
+                        $fhead
+                      .pages =
+                        $fpages
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "pages pushed in a loop, and the count before the last push read after it"
+      .value =
+        let
+          b =
+            app
+              Case.fill
+              0i32
+              5i32
+              app
+                Case.emptyBack
+                2i32
+        in
+          let
+            before =
+              access .count
+                b
+          in
+            let
+              b2 =
+                app
+                  Case.push
+                  app
+                    Case.page
+                    50i32
+                    9i32
+                  b
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  Case.show
+                  b2
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      String.fromInt
+                      before
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.fromInt
+                        access .count
+                          b
+    record
+      .name =
+        "the oldest pages emptied while over a limit, each read before its slot is written"
+      .value =
+        let
+          t =
+            app
+              Case.trim
+              40i32
+              app
+                Case.fill
+                0i32
+                6i32
+                app
+                  Case.emptyBack
+                  6i32
+        in
+          let
+            u =
+              app
+                Case.trim
+                1000i32
+                app
+                  Case.fill
+                  0i32
+                  2i32
+                  app
+                    Case.emptyBack
+                    2i32
+          in
+            app
+              String.$i$Appendable$String$append
+              app
+                Case.show
+                t
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  Case.show
+                  u
+    record
+      .name =
+        "the pages lent to a loop that fills a record of its own"
+      .value =
+        let
+          b =
+            app
+              Case.fill
+              0i32
+              4i32
+              app
+                Case.emptyBack
+                4i32
+        in
+          let
+            acc =
+              app
+                Case.gather
+                0i32
+                access .pages
+                  b
+                record
+                  .k =
+                    0i32
+                  .out =
+                    app
+                      Array.Builder.empty
+                      8i32
+          in
+            let
+              b2 =
+                update
+                  b
+                  .count =
+                    app
+                      Basics.$i$Num$Int$add
+                      access .count
+                        b
+                      access .k
+                        acc
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  Case.show
+                  b2
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      String.fromInt
+                      app
+                        Case.total
+                        app
+                          Bytes.Owned.fromBuilder
+                          access .out
+                            acc
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.fromInt
+                        access .count
+                          b
+    record
+      .name =
+        "a page copied from a borrowed one and pushed"
+      .value =
+        let
+          b =
+            app
+              Case.fill
+              0i32
+              3i32
+              app
+                Case.emptyBack
+                3i32
+        in
+          let
+            c =
+              case
+                app
+                  Array.Builder.get
+                  1i32
+                  access .pages
+                    b
+              of
+                (Maybe.Just#0 p) ->
+                  app
+                    Case.copyOf
+                    p
+                Maybe.Nothing#1 ->
+                  app
+                    Case.emptyPage
+                    record
+
+          in
+            let
+              before =
+                access .bytes
+                  b
+            in
+              let
+                b2 =
+                  app
+                    Case.push
+                    c
+                    b
+              in
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Case.show
+                    b2
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        String.fromInt
+                        before
+                      app
+                        String.$i$Appendable$String$append
+                        " "
+                        app
+                          String.fromInt
+                          access .bytes
+                            b
+    record
+      .name =
+        "the slots moved down through an array after the oldest are emptied"
+      .value =
+        let
+          b =
+            app
+              Case.trim
+              30i32
+              app
+                Case.fill
+                0i32
+                6i32
+                app
+                  Case.emptyBack
+                  6i32
+        in
+          let
+            head =
+              access .head
+                b
+          in
+            let
+              c =
+                app
+                  Case.compact
+                  b
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  Case.show
+                  c
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      String.fromInt
+                      head
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.fromInt
+                        access .head
+                          b
+    record
+      .name =
+        "a record a loop hands back, updated, and the record before it read after"
+      .value =
+        let
+          b =
+            app
+              Case.fill
+              0i32
+              2i32
+              app
+                Case.emptyBack
+                2i32
+        in
+          let
+            b2 =
+              app
+                Case.after
+                3i32
+                b
+          in
+            let
+              b3 =
+                update
+                  b2
+                  .count =
+                    99i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  Case.show
+                  b3
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.fromInt
+                    access .count
+                      b
+
