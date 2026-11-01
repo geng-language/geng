@@ -155,8 +155,10 @@ SUITES = [
     # Builder.appendSlice, also in the same fuzz (§VA24). 992 since: D1015's
     # rotate of 8-byte items by one either way, held in a word (§VA36). 995
     # since: D1018's Bytes.fromUInt8s, against Bytes.Encode one byte at a time,
-    # of a builder's array and a slice of one, and at its edges (§VA48).
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 995, "failed": 0})], beam=True, native=True),
+    # of a builder's array and a slice of one, and at its edges (§VA48). 1000
+    # since: D1025's Builder.repeat, written into, pushed onto, of 0 and of a
+    # negative count, and past a hint's cap against Array.repeat (§VA58).
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 1000, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",

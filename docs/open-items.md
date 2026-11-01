@@ -10118,6 +10118,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *Decided 2026-10-30, D1024 (`m4-visiterm.md` §VA57): in `os`, a
       terminal `Connection` and a resize. To build: a design section in
       `m3-os.md` first.*
+- [x] **A builder of `n` copies is made through an array** (§VA58):
+      `Builder.fromArray (Array.repeat n x)` makes the array and copies
+      it at the first write, which was 40% of visiterm's resize of a
+      full 80 by 50 screen once its rows were slices.
+      *Done 2026-11-01, D1025 (`m4-visiterm.md` §VA58): `Builder.repeat`.*
 - [ ] **A renderer's reads of the core are refused in two shapes**
       (`m4-visiterm.md` §VA56): `let s = t.screen` then `t.screen` again
       (the binding takes the builder in it; D1022 substituted such a

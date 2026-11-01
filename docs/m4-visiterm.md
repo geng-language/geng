@@ -1,6 +1,6 @@
 # M4 · The native application, visiterm: what it asks of Geng
 
-Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25), and done another way by `m4-own.md` §OW35 (2026-10-26); §VA15, where visiterm's core spends its time on that runtime, surveyed 2026-10-26, with five questions for Gilbert; §VA16 his answers built the same day (D978–D983): the screen's ring holds recent scrollback, six inputs of thirteen meet the budget, and in-place updates of affine records surveyed, with two questions; §VA17 his answers: `Core.Pass.InPlace` writes 80 of the probe's 84 updates of affine records in place (D984–D988), and eight inputs of thirteen meet the budget; §VA18 D14's tail calls made `musttail` calls under clang (D989), and ten inputs of thirteen meet it; §VA19, the three scrolls still over, surveyed, with two changes to the probe and three questions; §VA20 his answers: the two changes and `Builder.rotate` (D990–D992), and eleven inputs of thirteen meet the budget; §VA56, what phase 2's survey asks of Geng, 2026-10-30; §VA57, Gilbert put a pty in `os` (D1024).** visiterm is D797's difficult native
+Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25), and done another way by `m4-own.md` §OW35 (2026-10-26); §VA15, where visiterm's core spends its time on that runtime, surveyed 2026-10-26, with five questions for Gilbert; §VA16 his answers built the same day (D978–D983): the screen's ring holds recent scrollback, six inputs of thirteen meet the budget, and in-place updates of affine records surveyed, with two questions; §VA17 his answers: `Core.Pass.InPlace` writes 80 of the probe's 84 updates of affine records in place (D984–D988), and eight inputs of thirteen meet the budget; §VA18 D14's tail calls made `musttail` calls under clang (D989), and ten inputs of thirteen meet it; §VA19, the three scrolls still over, surveyed, with two changes to the probe and three questions; §VA20 his answers: the two changes and `Builder.rotate` (D990–D992), and eleven inputs of thirteen meet the budget; §VA56, what phase 2's survey asks of Geng, 2026-10-30; §VA57, Gilbert put a pty in `os` (D1024); §VA58, `Builder.repeat` for visiterm's resize, built 2026-11-01 (D1025).** visiterm is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
@@ -1940,3 +1940,50 @@ resize (`TIOCSWINSZ`). visiterm has no `pty` package (its `geng-plan.md`
 §5). Not built yet: it starts as a design section in `m3-os.md`, with the
 API, the end of the output (a master reads `EIO` once every slave is
 closed), and what `node` and the BEAM do, which have no pty.
+
+## VA58 · `Builder.repeat` (D1025) (2026-11-01)
+
+visiterm's core makes its screen's ring again at each resize: `rows + 513`
+rows of `cols + 1` cells, about 40,000 cells at 80 by 50. It made it as
+`Builder.fromArray (Array.repeat n 0)`, which is two copies: the array, and
+the builder's copy of it at its first write (D903). Asked whether a builder
+made directly would help, Gilbert said to add it to `core` if it did.
+
+**D1025 · `core`'s `Array.Builder` gains `repeat : Int -> a -> Builder
+a`,** `n` copies of a value, as `Array.repeat` makes an array of them, and
+an empty builder for `n <= 0`. It is written in Geng as one `fill` of a new
+transient, so no target needed a runtime change, and its first write
+copies nothing.
+
+**What holds it.** `core`'s suite gains five tests (1000, `suites.py`):
+`repeat` written into, pushed onto, of 0, of a negative count, and of
+70,000 (past the 65,536 a size hint is held to) against `Array.repeat`.
+They pass on node, the BEAM and natively.
+
+**What moved.** `core-golden`'s pins of `core.Array.Builder` (one in
+`deps.sha256`, one in `passed/`, thirteen in `mono/`), its Core changed
+and nothing else's; `fmt` checks against the same pins. `refine`'s `core`
+case gains `repeat`'s two goals, `fill`'s `i` and `n`, both proved, and
+three goals' lines move by the 24 lines `repeat` adds above them.
+
+**What it measured** (visiterm `vt-core.md` §VC35), `core-bench FILE
+resizes N 80 50` natively, least of eight runs interleaved; "slice" is the
+resize's own change, a row cut as a slice of its line, made first:
+
+| input | resizes | before | slice | slice and `repeat` |
+|---|---:|---:|---:|---:|
+| empty | 2000 | 49 ms | 49 | **30** |
+| 50 full rows | 2000 | 301 | 116 | **67** |
+| 1,000 short lines | 400 | 195 | 57 | **42** |
+| a 500-row line | 400 | 240 | 76 | **57** |
+| 10,000 short lines | 100 | 91 | 57 | **52** |
+| a 10,000-row line | 100 | 81 | 42 | **39** |
+
+- `repeat` saves 10 µs a resize at 80 by 50 on an empty screen and 24 µs
+  on a full one (58 to 34), where less allocation also means fewer
+  collections: on the 1,000 short lines the collector ran 46 times in 400
+  resizes against 79.
+- In instructions `repeat` is worse on the larger inputs (4.2 M a resize on
+  the 1,000 lines against 3.7 M): the copies it saves were `memcpy` and
+  `memset`, which `perf` counts as one instruction each whatever their
+  length. Time is the measure here, not the count.
