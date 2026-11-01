@@ -383,6 +383,32 @@ borrow the same way when their elements are affine, so they work on an
 `Array (Builder Int)`, and `Array.get` on an `Array Int` is what it always
 was.
 
+**A borrow handed through `Maybe.map`** (D1034). `Maybe.map` takes its
+`Maybe` only to hand what is in it to your function, so when what you give
+it is a borrow, your function is lent the borrow instead, and may look:
+
+```gren
+-- accepted: the row is only looked at, and an Int comes back
+Maybe.map Builder.length (Array.get 0 rows)
+
+
+-- refused: the function answers the row, so the result would hold it
+Maybe.map identity (Array.get 0 rows)
+
+
+-- refused: the function writes the row it is lent
+Maybe.map (\row -> Builder.pushLast 0 row) (Array.get 0 rows)
+```
+
+It holds for any function that takes a value only to hand it to a callback,
+once, as `Maybe.map`, `andThen`, `map2` and `map3` do, and `|>` and `<|`,
+yours among them; not `Result.map`, which keeps the error it is handed;
+`geng docs` says "takes `x` only to hand it to its 1st argument". Your
+function must take exactly the arguments it is handed, so that it does not
+answer a function still waiting for more, and must answer a value that can
+hold nothing written in place and no function: an `Int`, a `Bool`, a
+`Bytes`. A value of your own handed to `Maybe.map` is still taken, as before.
+
 **Getting a copy out** (D931). `Builder.toArray` takes the builder and
 answers its own buffer as an array, with no copy, so it cannot be given a
 borrow. Two functions only look, and copy:
@@ -527,6 +553,7 @@ refused on the BEAM too.
 | the parser | no builder where backtracking shares state (D923, D927) | built |
 | borrowing | borrowed elements and closures, escape and borrowed results inferred and not written | decided (D928–D930, [`m4-own.md` §OW11, §OW12]), checked ([`m4-own.md` §OW22, §OW27]) |
 | copying reads | `Builder.slice`, `Builder.copy`, `Builder.appendSlice` | built in `core` (D931, [`m4-own.md` §OW13]; D996, [`m4-visiterm.md` §VA24]) |
+| a borrow handed through | a function that only hands its argument to a callback (`Maybe.map`) lends a borrow it is given to the callback | built (D1034, [`m4-owned-pages.md` §OP12]) |
 | sorting builders | `Array.sortWith` refused at an affine element type | decided (D932) |
 | filling with a builder | `Array.repeat`, `Builder.fill`, `copyWithin` and `moveWithin` refused at an affine element type | built (D1016, [`m4-own.md` §OW37]) |
 | patterns | a pattern's names are paths into what it matched, a constructor's fields parts of their own (D966–D968) | built ([`m4-own.md` §OW29, §OW30]) |
@@ -543,6 +570,7 @@ build of 39 programs and says which of its findings the change moves
 [`m4-own.md` §OW31]: ../m4-own.md#ow31--the-census-goes-2026-10-26
 [`m4-own.md` §OW33]: ../m4-own.md#ow33--the-facts-in-the-docs-and-the-diff-built-2026-10-26
 [`m4-own.md` §OW37]: ../m4-own.md#ow37--a-primitive-that-stores-a-value-many-times-d1016-2026-10-29
+[`m4-owned-pages.md` §OP12]: ../m4-owned-pages.md
 [`m4-own.md` §OW1–§OW7]: ../m4-own.md#ow1--what-is-asked
 [`m4-own.md` §OW4, §OW10]: ../m4-own.md#ow4--the-census-an-affine-rule-over-the-code-there-is-2026-10-25
 [`m4-own.md` §OW4.2]: ../m4-own.md#ow42--what-it-found

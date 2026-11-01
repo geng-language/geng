@@ -10199,16 +10199,17 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *Answered 2026-11-01 (§OP10): all five. D1031 `Bytes.Owned` in
       `core`; D1032 drops through containers, natively; D1033 the
       takeFirst tail and container buffers left to the collector; D1034
-      below; D1035 the order: geng-lang first, then visiterm, then
-      measured. Not built.*
-- [ ] **`Maybe.map` over a borrow is refused** (`m4-owned-pages.md`
-      §OP11, D1034): `map`'s `Maybe` is summarized as consumed, the worst
-      case over every callback, so a borrow handed to it is refused even
-      when the callback only looks and answers nothing affine. A precise
-      checker would record "used as the callback uses its argument" and
-      read the callback's fact at the call (as `handedLent` does for
-      lends); `Maybe.andThen`, `Result.map` and `andThen` likewise.
-      Programs write `when` (visiterm's three sites). Weigh before M7.
+      below, built first (§OP12); D1035 the order: geng-lang first, then
+      visiterm, then measured. D1031–D1033 not built.*
+- [x] **`Maybe.map` over a borrow is refused** (`m4-owned-pages.md`
+      §OP11, D1034): `map`'s `Maybe` was summarized as consumed, the worst
+      case over every callback, so a borrow handed to it was refused even
+      when the callback only looks and answers nothing affine.
+      *Built 2026-11-01 (§OP12), at Gilbert's asking, before D1031: a
+      parameter taken only to be handed to a callback has a hand, and a
+      call that gives it a borrow lends the callback instead. No finding
+      moves over the 38 programs; `Maybe.map`, `andThen`, `map2`, `map3`,
+      `|>` and `<|` are hands; `Result.map` is not (its `Err` keeps).*
 - [ ] **A builder held in a local of its own is not dropped** (`m4-free.md`
       §FR11): the drop pass makes a drop only for a closed record's
       builder fields. A bare `Builder` local the walk follows, and could

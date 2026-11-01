@@ -66,6 +66,11 @@ comes after every module it names.
     the parameter is taken once (D968).
   - A definition written with a signature is held to its `moved` marks (D920,
     D965).
+  - A parameter a function takes only to hand, once, to a callback (`Maybe.map`'s
+    `Maybe`) has a `Hand` (D1034, `m4-owned-pages.md` §OP12): a call that gives
+    it a borrow lends the callback that argument instead, when the callback is
+    one the lend rules hold, takes exactly the arguments it is handed, and
+    answers nothing that can hold the borrow.
 
 **The lines**, one a fact or a finding, tab-separated, in the columns
 `bench/own/census.patch`'s census wrote them in, which the checker was ported
@@ -85,6 +90,9 @@ from and held to until §OW31 retired it:
   - `L`: the arguments a function lends its callbacks, each
     `k.j`, the `j`th argument of the callback that is the function's `k`th
     parameter;
+  - `P`: the parameters a function takes only to hand to a callback (D1034),
+    each `i.k.j.n`: parameter `i`, handed to the callback that is parameter
+    `k` as its `j`th argument of `n`;
   - `M`: each top-level function's parameter whose type is affine, or that is
     marked `moved`: its index and name, whether its signature
     marks it `moved`, whether the function takes it (`takes`, used once or more)
@@ -123,6 +131,7 @@ type alias Facts =
     , escapes : Dict String (Array Bool)
     , rsums : Dict String (Array Borrowed)
     , lends : Dict String (Array Lend)
+    , hands : Dict String (Array Hand)
     }
 
 
@@ -137,6 +146,7 @@ emptyFacts =
     , escapes = Dict.empty
     , rsums = Dict.empty
     , lends = Dict.empty
+    , hands = Dict.empty
     }
 
 
@@ -253,6 +263,34 @@ so that the callback may only look at it. An argument not lent is given.
 type alias Lend =
     { param : Int
     , arg : Int
+    }
+
+
+{-| A parameter a function takes only to hand it to a callback (D1034,
+`m4-owned-pages.md` §OP11): the `param`th parameter, every use that takes it
+on every path handing it, once, to the callback that is parameter `callback`
+as its `arg`th argument of the `count` it is called with. Its summary stays
+`POnce`; a call that hands it a borrow lends the callback that argument
+instead (`app`), when the callback takes exactly `count` arguments and its
+result is not a function and can hold nothing affine, so that nothing of the
+borrow leaves the call.
+-}
+type alias Hand =
+    { param : Int
+    , callback : Int
+    , arg : Int
+    , count : Int
+    }
+
+
+{-| Where a value was handed to a callback that is parameter `callback`, as
+its `arg`th argument of `count`, in `Lend` mode (`app`): a `Hand`'s
+evidence. -}
+type alias Handed =
+    { span : Array UInt32
+    , callback : Int
+    , arg : Int
+    , count : Int
     }
 
 
@@ -444,6 +482,7 @@ type alias Env =
     , borrows : Dict String (Array Local)
     , rsums : Dict String (Array Borrowed)
     , lends : Dict String (Array Lend)
+    , hands : Dict String (Array Hand)
     , callbacks : Dict String Int
     , lent : Set String
     , borrowAt : Set (Array UInt32)
@@ -476,12 +515,13 @@ type alias Out =
     , dups : Array String
     , lends : Array Lend
     , relend : Array (Array UInt32)
+    , handed : Array Handed
     }
 
 
 noOut : Out
 noOut =
-    { violations = [], writes = [], dups = [], lends = [], relend = [] }
+    { violations = [], writes = [], dups = [], lends = [], relend = [], handed = [] }
 
 
 andOut : Out -> Out -> Out
@@ -491,6 +531,7 @@ andOut x y =
     , dups = x.dups ++ y.dups
     , lends = x.lends ++ y.lends
     , relend = x.relend ++ y.relend
+    , handed = x.handed ++ y.handed
     }
 
 
@@ -2227,7 +2268,11 @@ app env sp whole f args =
         modeAt i a =
             when summary |> Maybe.andThen (Array.get i) is
                 Just p ->
-                    paramMode p
+                    if Array.any (\h -> h.param == i) applied then
+                        Borrow
+
+                    else
+                        paramMode p
 
                 Nothing ->
                     if calledParam /= Nothing then
@@ -2276,7 +2321,55 @@ app env sp whole f args =
             name |> Maybe.andThen (\g -> Dict.get (qkey g) env.lends) |> Maybe.withDefault []
 
         lentAt i =
-            calleeLends |> Array.keepIf (\l -> l.param == i) |> Array.map .arg
+            (calleeLends |> Array.keepIf (\l -> l.param == i) |> Array.map .arg)
+                ++ (applied |> Array.keepIf (\h -> h.callback == i) |> Array.map .arg)
+
+        -- D1034: a parameter the callee only hands to a callback, given a
+        -- borrow, is lent: the callback is lent that argument instead, when
+        -- it is a lambda, a named function or a callback of this
+        -- definition's, the lend rules can hold, and when it takes the count
+        -- of arguments it is handed and answers nothing that can hold the
+        -- borrow
+        applied =
+            name
+                |> Maybe.andThen (\g -> Dict.get (qkey g) env.hands)
+                |> Maybe.withDefault []
+                |> Array.keepIf
+                    (\h ->
+                        when { a = Array.get h.param args, cb = Array.get h.callback args } is
+                            { a = Just a, cb = Just cb } ->
+                                isBorrowArg a && lendable h.count cb
+
+                            _ ->
+                                False
+                    )
+
+        isBorrowArg a =
+            when placeOf a is
+                Just p ->
+                    Dict.member p.name env.borrows || Set.member p.name env.lent || Set.member (spanKey a.span) env.borrowAt
+
+                Nothing ->
+                    borrowSrc env a /= Nothing
+
+        lendable count cb =
+            let
+                named =
+                    when cb.node is
+                        EVar n ->
+                            Dict.member n env.callbacks
+
+                        _ ->
+                            False
+            in
+            (lamOf cb /= Nothing || callee cb /= Nothing || named)
+                && (when unforall cb.type_ is
+                        TFun { args = cbArgs, result } ->
+                            Array.length cbArgs == count && not (isFunType result) && not (holds True env.known result) && not (mayHoldFn env.known result)
+
+                        _ ->
+                            False
+                   )
 
         inMode m =
             when m is
@@ -2302,6 +2395,15 @@ app env sp whole f args =
                 Nothing ->
                     True
 
+        -- a lend that is there only because the callee was handed a borrow
+        -- (D1034) says so in its error
+        lender i =
+            if Array.any (\h -> h.callback == i) applied && not (Array.any (\l -> l.param == i) calleeLends) then
+                label ++ handMark
+
+            else
+                label
+
         argEx i m a =
             let
                 lentArgs =
@@ -2310,19 +2412,36 @@ app env sp whole f args =
             when lamOf a is
                 Just lam ->
                     if not (escapes i) then
-                        lambdaWith True lentArgs label env (inMode m) a.span lam.binders lam.body
+                        lambdaWith True lentArgs (lender i) env (inMode m) a.span lam.binders lam.body
 
                     else if not (Array.isEmpty lentArgs) then
-                        lambdaWith False lentArgs label env (inMode m) a.span lam.binders lam.body
+                        lambdaWith False lentArgs (lender i) env (inMode m) a.span lam.binders lam.body
 
                     else
                         ex env (inMode m) a
 
                 Nothing ->
-                    seqW (ex env (inMode m) a) (handedLent env label a lentArgs)
+                    seqW (ex env (inMode m) a) (handedLent env (lender i) a lentArgs)
 
         indexed =
             Array.indexedMap (\i a -> { i = i, m = modeAt i a, a = a }) args
+
+        handedSites =
+            when calledParam is
+                Just k ->
+                    [ { uses = Dict.empty
+                      , out =
+                            { noOut
+                                | handed =
+                                    indexed
+                                        |> Array.keepIf (\x -> x.m == Lend && placeOf x.a /= Nothing)
+                                        |> Array.map (\x -> { span = spanKey x.a.span, callback = k, arg = x.i, count = Array.length args })
+                            }
+                      }
+                    ]
+
+                Nothing ->
+                    []
 
         lentOut =
             when calledParam is
@@ -2348,7 +2467,7 @@ app env sp whole f args =
                         Nothing
 
                     else
-                        Just (handedLent env label x.a (lentAt x.i))
+                        Just (handedLent env (lender x.i) x.a (lentAt x.i))
                 )
                 indexed
 
@@ -2385,7 +2504,26 @@ app env sp whole f args =
                 Nothing ->
                     []
     in
-    seqMany (Array.pushFirst fnUse (evaluated ++ deferred ++ handedOnLends ++ writes ++ lentOut))
+    seqMany (Array.pushFirst fnUse (evaluated ++ deferred ++ handedOnLends ++ writes ++ lentOut ++ handedSites))
+
+
+{-| What a lender's name in a `callback-keeps` note ends with when the lend is
+there because the callee was handed a borrow (D1034), which
+`Geng.Own.Error` words apart. -}
+handMark : String
+handMark =
+    " (handed a borrow)"
+
+
+{-| A type with its quantifier taken off. -}
+unforall : Core.Type -> Core.Type
+unforall t =
+    when t is
+        TForall { body } ->
+            unforall body
+
+        _ ->
+            t
 
 
 {-| A function value that is not a lambda, handed to a parameter whose callback
@@ -3049,6 +3187,7 @@ type alias Defined =
     { summary : Array Param
     , takenAt : Array (Array Core.Span)
     , rsum : Array Borrowed
+    , hands : Array Hand
     , out : Out
     }
 
@@ -3067,6 +3206,7 @@ definition env v =
             { summary = []
             , takenAt = []
             , rsum = []
+            , hands = []
             , out = andOut walked.out { noOut | violations = loose walked.uses }
             }
 
@@ -3187,16 +3327,80 @@ definition env v =
 
                 closed =
                     close inner lam.binders { uses = walked.uses, out = noOut }
+
+                hands =
+                    Array.indexedMap (\i us -> { i = i, us = us }) paramUses
+                        |> Array.mapAndKeepJust
+                            (\x ->
+                                when { p = Array.get x.i summary, b = Array.get x.i lam.binders } is
+                                    { p = Just POnce, b = Just b } ->
+                                        if isFunType b.type_ then
+                                            Nothing
+
+                                        else
+                                            handOf x.i walked.out.handed (Array.map .u x.us)
+
+                                    _ ->
+                                        Nothing
+                            )
             in
             { summary = summary
             , takenAt = Array.map (Array.mapAndFlatten (\one -> one.u.consAt)) paramUses
             , rsum = rsum
+            , hands = hands
             , out =
                 walked.out
                     |> andOut closed.out
                     |> (\o -> andOut o { noOut | violations = loose closed.uses })
                     |> (\o -> andOut o { noOut | violations = strays, dups = strayDups })
             }
+
+
+{-| A parameter's `Hand` (D1034), from its places' uses: each use that takes
+it is a lend, handed to one callback as one argument of one count, and none
+is taken twice on a path. A use list kept short (`seqU` keeps four spans) may
+have lost a span, so a full one gives no hand.
+-}
+handOf : Int -> Array Handed -> Array U -> Maybe Hand
+handOf i handed us =
+    let
+        taking =
+            Array.keepIf (\u -> u.cons > 0) us
+
+        spans =
+            Array.mapAndFlatten .consAt taking
+
+        lentKeys =
+            Array.mapAndFlatten (\u -> Array.map spanKey u.lent) taking
+
+        siteOf sp =
+            let
+                key =
+                    spanKey sp
+            in
+            if Array.member key lentKeys then
+                Array.findFirst (\h -> h.span == key) handed |> Maybe.map .value
+
+            else
+                Nothing
+
+        sites =
+            Array.map siteOf spans
+    in
+    if Array.isEmpty taking || Array.any (\u -> u.cons > 1 || Array.length u.consAt >= 4 || Array.length u.lent >= 4) taking then
+        Nothing
+
+    else
+        when Array.first sites is
+            Just (Just h) ->
+                if Array.all (\s -> s == Just h) (Array.map (Maybe.map (\x -> { x | span = h.span })) sites) then
+                    Just { param = i, callback = h.callback, arg = h.arg, count = h.count }
+
+                else
+                    Nothing
+
+            _ ->
+                Nothing
 
 
 {-| The findings left on places no binder in the definition closes: a
@@ -3262,6 +3466,7 @@ defn env b =
                 found.summary
         , takenAt = found.takenAt
         , rsum = []
+        , hands = []
         , out =
             { noOut
                 | writes = found.out.writes
@@ -3363,6 +3568,7 @@ type alias State =
     , generic : Dict String (Array String)
     , rsums : Dict String (Array Borrowed)
     , lends : Dict String (Array Lend)
+    , hands : Dict String (Array Hand)
     }
 
 
@@ -3398,6 +3604,7 @@ checkModule facts0 m =
             , borrows = Dict.empty
             , rsums = Dict.union st.rsums facts.rsums
             , lends = Dict.union st.lends facts.lends
+            , hands = Dict.union st.hands facts.hands
             , callbacks = Dict.empty
             , lent = Set.empty
             , borrowAt = Set.empty
@@ -3434,9 +3641,15 @@ checkModule facts0 m =
 
                             found ->
                                 Dict.set key (Array.sortBy (\l -> l.param * 1000 + l.arg) found) acc.lends
+                    , hands =
+                        if Array.isEmpty d.hands then
+                            acc.hands
+
+                        else
+                            Dict.set key d.hands acc.hands
                     }
                 )
-                { summaries = Dict.empty, generic = Dict.empty, rsums = Dict.empty, lends = Dict.empty }
+                { summaries = Dict.empty, generic = Dict.empty, rsums = Dict.empty, lends = Dict.empty, hands = Dict.empty }
                 defs
 
         bottom =
@@ -3455,6 +3668,7 @@ checkModule facts0 m =
             , generic = Array.foldl (\b acc -> Dict.set (keyOf b) [] acc) Dict.empty defs
             , rsums = Dict.empty
             , lends = Dict.empty
+            , hands = Dict.empty
             }
 
         fixed =
@@ -3472,6 +3686,7 @@ checkModule facts0 m =
             , generic = Dict.union fixed.generic facts.generic
             , rsums = Dict.union fixed.rsums facts.rsums
             , lends = Dict.union fixed.lends facts.lends
+            , hands = Dict.union fixed.hands facts.hands
             , escapes = escapes
         }
     , own =
@@ -3480,6 +3695,7 @@ checkModule facts0 m =
         , escapes = Dict.keepIf (\k _ -> String.startsWith (moduleKey m.name ++ "\t") k) escapes
         , rsums = fixed.rsums
         , lends = fixed.lends
+        , hands = fixed.hands
         }
     , lines = lines
     }
@@ -3672,6 +3888,14 @@ definitionLines m env fixed escapes b =
                 Nothing ->
                     []
 
+        pLines =
+            when Dict.get key fixed.hands is
+                Just hs ->
+                    [ head "P" ++ String.join " " (Array.map (\h -> String.fromInt h.param ++ "." ++ String.fromInt h.callback ++ "." ++ String.fromInt h.arg ++ "." ++ String.fromInt h.count) hs) ]
+
+                Nothing ->
+                    []
+
         mLines =
             markLines m env (Dict.get key fixed.summaries |> Maybe.withDefault []) b |> Array.map (\rest -> head "M" ++ rest)
 
@@ -3687,7 +3911,7 @@ definitionLines m env fixed escapes b =
             else
                 []
     in
-    vLines ++ wLines ++ sLines ++ rLines ++ gLines ++ eLines ++ lLines ++ mLines ++ iLines
+    vLines ++ wLines ++ sLines ++ rLines ++ gLines ++ eLines ++ lLines ++ pLines ++ mLines ++ iLines
 
 
 {-| An exposed function's facts a caller's check reads (`m4-own.md` §OW33,
@@ -3701,6 +3925,10 @@ name, the signature's where it gives one:
   - `keeps-twice:a`: a value of type parameter `a` may be kept twice (D935);
   - `lends:k.j:name`: the callback that is parameter `k` is lent its `j`th
     argument (D936);
+  - `hands:i.k.j.n:name`: parameter `i` is taken only to be handed to the
+    callback that is parameter `k`, as its `j`th argument of `n` (D1034), in
+    place of `takes`: a caller may hand it a borrow when the callback only
+    looks at that argument;
   - `takes:i:name`: a parameter whose type is affine or holds a type variable,
     and that is not a function, is taken (D920, §OW6);
   - `uses-many:i:name`: a function parameter called or kept more than once
@@ -3761,7 +3989,12 @@ interfaceFacts m env fixed escapes key b =
                                )
 
                     else if fact /= PBorrow && holds True env.known p.type_ then
-                        Array.pushLast (token "takes" i) acc
+                        when Dict.get key fixed.hands |> Maybe.withDefault [] |> Array.findFirst (\h -> h.param == i) |> Maybe.map .value is
+                            Just h ->
+                                Array.pushLast ("hands:" ++ String.fromInt i ++ "." ++ String.fromInt h.callback ++ "." ++ String.fromInt h.arg ++ "." ++ String.fromInt h.count ++ ":" ++ nameAt i) acc
+
+                            Nothing ->
+                                Array.pushLast (token "takes" i) acc
 
                     else
                         acc
@@ -3953,6 +4186,7 @@ type alias Fragment =
     , escapes : Dict String (Array Bool)
     , rsums : Dict String (Array Borrowed)
     , lends : Dict String (Array Lend)
+    , hands : Dict String (Array Hand)
     }
 
 
@@ -4040,6 +4274,7 @@ withFragment f facts =
         , escapes = Dict.union f.escapes facts.escapes
         , rsums = Dict.union f.rsums facts.rsums
         , lends = Dict.union f.lends facts.lends
+        , hands = Dict.union f.hands facts.hands
     }
 
 
@@ -4115,7 +4350,7 @@ recordToText r =
         each tag dict show =
             Dict.foldl (\k v acc -> acc ++ line (Array.pushFirst tag (Array.pushFirst k (show v)))) "" dict
     in
-    line [ "geng-own-record", "1", r.name.package, r.name.module_ ]
+    line [ "geng-own-record", "2", r.name.package, r.name.module_ ]
         ++ String.join "" (Array.map (\h -> line [ "H", h ]) r.homes)
         ++ each "S" r.facts.summaries (Array.map paramText)
         ++ each "G" r.facts.generic identity
@@ -4132,6 +4367,7 @@ recordToText r =
             )
         ++ each "R" r.facts.rsums (Array.map (\x -> String.join "." (Array.pushFirst (String.fromInt x.index) x.path)))
         ++ each "L" r.facts.lends (Array.map (\l -> String.fromInt l.param ++ "." ++ String.fromInt l.arg))
+        ++ each "P" r.facts.hands (Array.map (\h -> String.fromInt h.param ++ "." ++ String.fromInt h.callback ++ "." ++ String.fromInt h.arg ++ "." ++ String.fromInt h.count))
         ++ String.join "" (Array.map (\l -> line [ "V", l ]) r.lines)
 
 
@@ -4162,7 +4398,7 @@ recordFromText text declarations =
             { name = declarations.name
             , homes = []
             , declarations = declarations
-            , facts = { summaries = Dict.empty, generic = Dict.empty, escapes = Dict.empty, rsums = Dict.empty, lends = Dict.empty }
+            , facts = { summaries = Dict.empty, generic = Dict.empty, escapes = Dict.empty, rsums = Dict.empty, lends = Dict.empty, hands = Dict.empty }
             , lines = []
             }
 
@@ -4182,7 +4418,7 @@ recordFromText text declarations =
                         in
                         when { tag = Array.get 0 fields, key = Array.get 1 fields } is
                             { tag = Just "geng-own-record" } ->
-                                if Array.get 1 fields == Just "1" then
+                                if Array.get 1 fields == Just "2" then
                                     Ok r
 
                                 else
@@ -4245,6 +4481,28 @@ recordFromText text declarations =
                                                             rest
                                                         )
                                                         f.lends
+                                            }
+                                    }
+
+                            { tag = Just "P", key = Just k } ->
+                                Ok
+                                    { r
+                                        | facts =
+                                            { f
+                                                | hands =
+                                                    Dict.set k
+                                                        (Array.mapAndKeepJust
+                                                            (\x ->
+                                                                when ints x is
+                                                                    [ param, callback, arg, count ] ->
+                                                                        Just { param = param, callback = callback, arg = arg, count = count }
+
+                                                                    _ ->
+                                                                        Nothing
+                                                            )
+                                                            rest
+                                                        )
+                                                        f.hands
                                             }
                                     }
 

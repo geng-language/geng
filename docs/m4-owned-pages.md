@@ -1,7 +1,8 @@
 # M4 · visiterm's pages held affinely (survey for D1027, 2026-11-01)
 
 Status: **survey, answered 2026-11-01 (§OP10, D1031–D1035): all five
-leanings taken; §OP11 explains D1034.** Measured against
+leanings taken; §OP11 explains D1034, which Gilbert then asked built
+first, and §OP12 builds it.** Measured against
 visiterm 60a4d07, geng-lang 83114c9a and the compiler 60bf73b8. The census
 is `bench/owned-pages/census.sh`, which needs nothing built beyond the
 compiler.
@@ -309,6 +310,9 @@ All five leanings of §OP9, as asked.
   pointers. To revisit if a measurement shows them.
 - **D1034 · `Maybe.map` over a borrow is registered as the checker's
   imprecision** (§OP11), not built. visiterm writes `when`.
+  ***Amended the same day**: Gilbert asked for it built now rather than
+  registered, before D1031, since D1031 makes borrows of pages common and
+  the fact enters every package's interface. Built in §OP12.*
 - **D1035 · The order**: D1031 and D1032 in geng-lang with their corpus
   cases; then visiterm's rewrite (§OP3's five shapes, §OP4's three views),
   held by replay, esctest2, the differential fuzzer and the dump hashes;
@@ -355,7 +359,8 @@ the fact "used as callback `k` uses its argument `j`" instead of `POnce`.
 The call would then read that fact off the callback it is given, a
 lambda's own walk or a global's summary, as the checker already does in
 the other direction for a callback it lends (`handedLent`). `Maybe.map`,
-`Maybe.andThen`, `Result.map` and `Result.andThen` would all have it.
+`Maybe.andThen` would have it too. (`Result.map` would not, as built: its
+`Err` branch keeps the error it is handed, §OP12.)
 Rust gets the same result another way: `Option<&T>` is an ordinary value,
 and `map` over it hands on a reference whose lifetime the type carries.
 
@@ -368,3 +373,85 @@ in visiterm, and the precise rule is a change to every summary. That is
 why it is registered (D1034) rather than built: worth weighing before the
 public release (M7), where users will meet `Maybe.map` over `Array.get`
 more often than visiterm does.
+
+## OP12 · D1034 built: a borrow handed through a callback (2026-11-01)
+
+Gilbert asked whether improving the checker makes it more correct, and why
+wait. It makes it more exact, not safer: the checker never accepted an
+unsafe program here, it refused a safe one. The case for waiting was three
+sites and a cheap rewrite; the case for now was D1031, which will make
+borrows of pages common, and the fact entering every package's interface
+and `geng package diff` before anything depends on it. He chose now.
+
+**The fact** (`Geng.Own.Check`, `Hand`). A parameter whose every use that
+takes it, on every path, hands it once to one callback, as one argument of
+one count, has a hand `i.k.j.n`: parameter `i` handed to the callback that
+is parameter `k` as its `j`th argument of `n`. The walk already marks such a
+use: a value given to a callback parameter is used in `Lend` mode (D936),
+which counts as taking it. The call that makes the use now records where
+(`Out.handed`), and `handOf` reads a hand off the parameter's uses when
+each one that takes it is one of those. Its summary stays `POnce`, so a
+value of the caller's own is still taken, as before. A use list `seqU` has
+kept short (four spans) may have lost one, so a full list gives no hand.
+
+**At a call** (`app`). When the argument at a hand's parameter is a borrow,
+the call only looks at it, and lends the callback at `k` its `j`th
+argument, so the lend rules (D936) hold the callback to looking: a lambda
+through `lambdaWith`, a named function through `handedLent`, a callback of
+the caller's own by lending it in turn. That is applied only when:
+
+- the callback is one of those three, which the lend rules can hold;
+- its type takes exactly `n` arguments, so the call does not answer a
+  function still waiting for more, which would hold the borrow;
+- its result is not a function, cannot hold an affine value, and cannot
+  hold a function (`mayHoldFn`), with type variables counted as able to.
+
+Otherwise the call is what it was, and refused as it was.
+
+**Its error.** A callback that does not only look is refused as a lend is,
+but the lend is there because the callee was handed a borrow, not because
+it uses the value again, so the message says so: "`Maybe.map` was handed a
+borrow, which it hands to `Array.Builder.toArray`, and
+`Array.Builder.toArray` keeps it", with a hint to look, copy out or take
+out.
+
+**In the interface.** The `I` line says `hands:i.k.j.n:name` in place of
+`takes:i:name`, and the report a `P` line. `geng docs` words it "takes
+`maybe` only to hand it to its 1st argument". `geng package diff` ranks it
+between `takes` and nothing (`Deps.Diff`): `takes` to `hands` is MINOR ("It
+now takes `v` only to hand it to its 1st argument, which asks less of a
+caller") and `hands` to `takes` MAJOR. The checker's records are version 2,
+so a record kept by an earlier build is checked again.
+
+**What it accepts** (`corpus/own/hands`): `Maybe.map Builder.length
+(Array.get 0 rows)`, a lambda that only looks, and a function of the
+program's own (`apply f x = f x`) handed a borrow. **What it still
+refuses**: a callback that answers the row (`identity`), one that writes it,
+`toArray`, a two-argument lambda handed one argument, a function that also
+keeps what it hands (`applyKeep`), and a `Maybe` of the program's own handed
+to `Maybe.map` twice. Six refusals, each of which the checker made before
+the change too; the three accepted were refused before it.
+
+**Measured over the code Geng builds** (`bench/own/measure.py`, the 46
+builds of 38 programs dumped on 2026-10-26, the checker before and after):
+no `V` or `W` line moves in any program. 29 functions gain a `P` fact, and 8
+of `core`'s exposed functions say `hands` where they said `takes`:
+`Maybe.map`, `andThen`, `map2`, `map3`, `Maybe`'s and `Result`'s
+`checkValue`, and `Basics.apL` and `apR`, which are `<|` and `|>`, so
+`Array.get 0 rows |> Maybe.map Builder.length` and `row |> Builder.length`
+over a borrow are accepted too. `Result.map` is not a hand: its `Err` branch
+keeps the error, which is a use that takes `result` without handing it.
+That is right for an error that holds a builder, and less exact than it
+could be for one that cannot hold one; it is left so.
+
+**visiterm.** `census.sh` with the `Maybe.map` sites left as written now
+gives 12 refusals, where it gave 16, and none at a `Maybe.map`: §OP3's
+shape e is gone without the `when` rewrite.
+
+**The gates.** The sixteen pass (not `fmt-fuzz`: no syntax changed). In
+`own`, the new case, and three that move as the fact says: `known`'s
+`Lend.mapMaybe` gains its `P` line; `semver/minor`'s `call`, which goes
+from lending to handing, gains "It now takes `v` only to hand it to its 1st
+argument", and its documentation says `hands`; `semver/major`'s `call`,
+from handing to lending, gains "It now takes `v`", MAJOR as it was. The
+fork's unit tests pass, 436.

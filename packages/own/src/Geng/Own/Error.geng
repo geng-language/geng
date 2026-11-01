@@ -337,27 +337,50 @@ fromGroup source g =
 
             "callback-keeps" ->
                 let
+                    -- D1034: lent because the callee was handed a borrow
+                    handMark =
+                        " (handed a borrow)"
+
+                    unmarked name =
+                        if String.endsWith handMark name then
+                            String.dropLast (String.count handMark) name
+
+                        else
+                            name
+
+                    handed =
+                        String.endsWith handMark (Maybe.withDefault callee (Array.first (String.split "; " v.note)))
+
                     lender =
                         when String.split "; " v.note is
                             [ l, _ ] ->
-                                l
+                                unmarked l
 
                             _ ->
-                                callee
+                                unmarked callee
 
                     opening =
-                        when String.split "; " v.note is
-                            [ l, function ] ->
-                                "`" ++ l ++ "` lends each value it hands `" ++ function ++ "`, since it uses the value again, and `" ++ function ++ "` keeps it:"
+                        when { parts = String.split "; " v.note, handed = handed } is
+                            { parts = [ _, function ], handed = True } ->
+                                "`" ++ lender ++ "` was handed a borrow, which it hands to `" ++ function ++ "`, and `" ++ function ++ "` keeps it:"
+
+                            { parts = [ _, function ], handed = False } ->
+                                "`" ++ lender ++ "` lends each value it hands `" ++ function ++ "`, since it uses the value again, and `" ++ function ++ "` keeps it:"
+
+                            { handed = True } ->
+                                "`" ++ lender ++ "` was handed a borrow, which it hands to this function, and the function keeps `" ++ String.join "`, `" names ++ "`:"
 
                             _ ->
-                                "`" ++ callee ++ "` lends this function each value it hands it, since it uses the value again, and the function keeps `" ++ String.join "`, `" names ++ "`:"
+                                "`" ++ lender ++ "` lends this function each value it hands it, since it uses the value again, and the function keeps `" ++ String.join "`, `" names ++ "`:"
                 in
                 Array.flatten
                     [ [ Prose opening ]
                     , places
                     , [ Prose "A value lent may be looked at, and not stored, answered or written." ]
-                    , if String.startsWith "Array." lender then
+                    , if handed then
+                        [ Prose "Hint: look at it with a function that only looks, or copy it out first (`Builder.slice`, `Builder.copy`), or take it out of what holds it (`Builder.swap`, `Builder.update`)." ]
+
+                      else if String.startsWith "Array." lender then
                         [ Prose "Hint: keep the values in a `Builder`, and take each out with `Builder.update` or `Builder.swap`; or copy each out with `Builder.slice`." ]
 
                       else

@@ -1,0 +1,126 @@
+module Main exposing (main)
+
+{-| A function that takes a value only to hand it to a callback (D1034,
+`m4-owned-pages.md` §OP11): given a borrow, it lends the callback the
+borrow instead, when the callback only looks at it and answers nothing that
+could hold it. `Maybe.map` is one; `apply` is one written here.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+
+
+{-| Hands `x` to `f`, as `Maybe.map` hands its contents. -}
+apply : (a -> b) -> a -> b
+apply f x =
+    f x
+
+
+{-| Hands `x` to `f`, and keeps it too: not a hand. -}
+applyKeep : (a -> b) -> a -> { result : b, kept : a }
+applyKeep f x =
+    { result = f x, kept = x }
+
+
+{-| Accepted: a named function that only looks, answering an `Int`. -}
+firstLength : Array (Builder Int) -> Int
+firstLength rows =
+    Maybe.withDefault 0 (Maybe.map Builder.length (Array.get 0 rows))
+
+
+{-| Accepted: a lambda that only looks. -}
+firstLong : Array (Builder Int) -> Bool
+firstLong rows =
+    Maybe.withDefault False (Maybe.map (\row -> Builder.length row > 80) (Array.first rows))
+
+
+{-| Accepted: a function of the program's own that hands its argument on. -}
+appliedLength : Array (Builder Int) -> Int
+appliedLength rows =
+    when Array.get 0 rows is
+        Just row ->
+            apply Builder.length row
+
+        Nothing ->
+            0
+
+
+{-| Refused: the callback answers the row, so the result would hold it. -}
+firstOut : Array (Builder Int) -> Maybe (Builder Int)
+firstOut rows =
+    Maybe.map identity (Array.get 0 rows)
+
+
+{-| Refused: the lambda writes the row it is lent. -}
+firstWritten : Array (Builder Int) -> Int
+firstWritten rows =
+    Maybe.withDefault 0 (Maybe.map (\row -> Builder.length (Builder.pushLast 0 row)) (Array.get 0 rows))
+
+
+{-| Refused: `toArray` takes the row it is lent. -}
+firstArray : Array (Builder Int) -> Int
+firstArray rows =
+    Maybe.withDefault 0 (Maybe.map (\a -> Array.length a) (Maybe.map Builder.toArray (Array.get 0 rows)))
+
+
+{-| Refused: a callback of two arguments handed one answers a function that
+holds the row. -}
+firstLater : Array (Builder Int) -> Int
+firstLater rows =
+    when Maybe.map (\row n -> Builder.length row + n) (Array.get 0 rows) is
+        Just f ->
+            f 1
+
+        Nothing ->
+            0
+
+
+{-| Refused: `applyKeep` keeps what it hands on, so it is no hand. -}
+keptLength : Array (Builder Int) -> Int
+keptLength rows =
+    when Array.get 0 rows is
+        Just row ->
+            (applyKeep Builder.length row).result
+
+        Nothing ->
+            0
+
+
+{-| Refused: a value of its own is still taken by `Maybe.map`, and read after. -}
+ownTaken : Int
+ownTaken =
+    let
+        m =
+            Just (Builder.fromArray [ 1, 2 ])
+
+        n =
+            Maybe.withDefault 0 (Maybe.map Builder.length m)
+    in
+    n + Maybe.withDefault 0 (Maybe.map Builder.length m)
+
+
+main : Task Never {}
+main =
+    let
+        rows =
+            [ Builder.fromArray [ 1 ] ]
+    in
+    Console.write
+        (String.fromInt
+            (firstLength rows
+                + (if firstLong [ Builder.fromArray [ 1 ] ] then
+                    1
+
+                   else
+                    0
+                  )
+                + appliedLength [ Builder.fromArray [ 1 ] ]
+                + Maybe.withDefault 0 (Maybe.map Builder.length (firstOut [ Builder.fromArray [ 1 ] ]))
+                + firstWritten [ Builder.fromArray [ 1 ] ]
+                + firstArray [ Builder.fromArray [ 1 ] ]
+                + firstLater [ Builder.fromArray [ 1 ] ]
+                + keptLength [ Builder.fromArray [ 1 ] ]
+                + ownTaken
+            )
+        )
