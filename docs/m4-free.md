@@ -1,8 +1,10 @@
 # M4 · Freeing what ownership proves dead (survey, 2026-11-01)
 
-Status: **survey, for Gilbert's review.** Nothing built. The measurements
-are a hand-patched build of visiterm's `core-bench` (`bench/owned-free/`),
-whose frees stand in for a proof. Questions in §FR8.
+Status: **survey, answered 2026-11-01 (§FR9, D1026–D1030): all five
+leanings taken.** Nothing built yet. The measurements are a hand-patched
+build of visiterm's `core-bench` (`bench/owned-free/`), whose frees stand
+in for a proof. §FR10 answers whether Geng should map memory ahead as
+Ghostty is thought to.
 
 Governing decisions: **D5**/**D47** (Boehm is the native collector,
 revisitable for performance), **D554**–**D566** (the nursery in front of
@@ -25,7 +27,7 @@ proof needs, and what would be left for giving up the collector to win.
 
 | found | § |
 |---|---|
-| **The core's resize is not slower than Ghostty's. Its first resizes are.** After about 20 resizes the core takes 0.31 ms of user time a resize against Ghostty's 0.35, and at 100 resizes the totals are level. In the first 20 the user time is within 7% (8.0 ms against 7.5), and the gap is system time, 4.2 ms against 0.8: 7,400 page faults as the collector's heap grows from 8 to 33 MB | FR2 |
+| **The core's resize is not slower than Ghostty's. Its first resizes are.** After about 20 resizes the core takes 0.31 ms of user time a resize against Ghostty's 0.35, and at 100 resizes the totals are level. The first 20 pay for the collector's small heap: about 10 full collections of 0.5 ms each, where later resizes need one every other resize, and 7,400 page faults as the heap grows from 8 to 33 MB. A heap that starts at 32 MB has the same faults and 4 collections, and takes 3 ms off the 20 (§FR10) | FR2, FR10 |
 | **Ghostty does not size its memory ahead.** Its pages come from a pool as the scrollback fills, and its reflow hands each old page straight to the next new one (`recycle_node`), so a resize runs in the memory the history already has | FR2 |
 | **A resize leaves 2.1 MB dead on the 10,000-row line, 17 MB on the 100,000-row line and 23 MB on `gitlog`**, none of it shared with what it built: the old ring's buffer and the old pages' text, row headers and style runs | FR3 |
 | **Freeing them at the resize** takes the 10,000-row line's 20 resizes from 16 ms to 11 (Ghostty 10.4) and its 100 from 46 to 33 (Ghostty 42). Page faults fall by a third and full collections from 10 to 7. The 100,000-row line goes from 59 ms to 43, with 3 full collections where it had 20. The dump after the drag is the same byte for byte in every mode, on all five inputs | FR4 |
@@ -51,8 +53,14 @@ of 10 runs:
 At 100 resizes each takes 41 ms, by its own clock, and at 200 the core takes 77–88 against
 Ghostty's 82–86. §VC35's 1.35 is the start of a run.
 
-**The system time is page faults.** In the first 20 resizes the core faults
-7,400 pages, about 29 MB, and in the next 80 about 500 more. The collector's
+The split between user and system time is the kernel's tick sampling,
+1,000 a second on this machine, so over runs of 10 to 20 ms it is a
+sample, averaged over 10 runs. What is not a sample is below: the faults,
+the collections and §FR10's heap that starts large.
+
+**The heap grows, and collects often while it is small.** In the first 20
+resizes the core faults 7,400 pages, about 29 MB, and in the next 80 about
+500 more. The collector's
 heap grows from 8 MB after the feeding to 33 MB (`GENG_NURSERY_STATS`'s
 `heap_bytes`), while the live data, the pages' text and the ring, is about
 5 MB. Over the 20 resizes the core allocates 63 MB of large arrays straight
@@ -61,6 +69,12 @@ heap to what is allocated between collections (D590 sets its floor to the
 nursery's 4 MB budget), so the heap grows until a collection frees enough
 for the next resize. Ghostty faults 3,100 pages in its first 20 resizes, and
 6,400 while the file is fed against the core's 2,400.
+
+The faults are not most of the gap. While the heap is small, Boehm
+collects before it grows, so the first 20 resizes run 10 full collections,
+about 0.5 ms each by `GC_PRINT_STATS`. The next 80 run 34, fewer than one a resize.
+§FR10's heap, which starts at 32 MB, has the same 7,400 faults, 4
+collections, and takes 14 ms to 11.
 
 **Ghostty's pages.** `PageList.zig` preheats its page pool with 4 pages,
 which on Linux are address space only. A page is a fixed grid, 215 by 215
@@ -321,3 +335,85 @@ the nursery empty for it.
    arrays between the old ring and the new, and `gitlog`'s cut of coloured
    lines. *Leaning: registered in visiterm, after 1 and 2, since what is
    allocated changes once the pages are owned.*
+
+## FR9 · Gilbert's answers (2026-11-01)
+
+All five leanings of §FR8, as asked.
+
+- **D1026 · A builder's buffer is freed where the ownership checker sees
+  the builder dropped, natively.** At each point an affine value is used
+  for the last time without being moved on, the C backend emits the free
+  of every builder buffer it holds, when the handle is `OWNER`; a `FROZEN`
+  handle's buffer may be an `Array` and is left to the collector. The
+  buffer must be old and the start of its block (§FR6). JavaScript and the
+  BEAM emit nothing. Its corpus cases: a dropped builder, a frozen one
+  that must not be freed, and a builder dropped inside a fold.
+- **D1027 · visiterm's pages hold their bytes affinely**, after D1026, with
+  an owned bytes type in `core` (§FR6 a), so that `recut` consuming the old
+  pages drops them and D1026 frees them. It starts as a survey of what reads
+  a page and whether each read can borrow.
+- **D1028 · The collector stays.** Owned values are freed where the checker
+  sees them dropped; shared, persistent values are collected (§FR7). D914
+  stands, with §FR4's no-collector columns as visiterm's measurement, and
+  D915 stays registered for pauses.
+- **D1029 · A comparison of resizes with Ghostty reports the first 20
+  resizes and the cost a resize after them, both** (`vt-core.md` §VC32's
+  method, amended in §VC36).
+- **D1030 · visiterm registers the two costs of §FR5**: the rows copied
+  through arrays between the old ring and the new, and `gitlog`'s cut of
+  coloured lines. Both come after D1026 and D1027, since what a resize
+  allocates changes once the pages are owned.
+
+## FR10 · Mapping memory ahead, as Ghostty is thought to
+
+Gilbert asked whether Geng should allocate more memory up front, or map
+it, as Ghostty does. §FR2 found Ghostty does neither to any size: its pool
+starts with 4 pages of address space, and pages are mapped as the
+scrollback fills. What it has is reuse. Still, Boehm can be given a heap
+up front (`GC_INITIAL_HEAP_SIZE`, read at start), so it was measured.
+`heap.sh` in `bench/owned-free/`, eleven runs interleaved, the median, and
+user and system time, faults and full collections over five runs with the
+feeding taken off:
+
+| input, resizes | as built | heap 32 MB at start | frees (mode 2) | frees and heap 32 MB | Ghostty |
+|---|---:|---:|---:|---:|---:|
+| one line of 10,000 rows, 20 | 14 ms | 11 | 11 | 9 | 10.4 |
+| full collections | 10 | 4 | 7 | 1 | |
+| faults | 7,374 | 7,376 | 5,280 | 7,182 | |
+| one line of 10,000 rows, 100 | 42 ms | 34 | 32 | 26 | 42 |
+| full collections | 44 | 18 | 17 | 4 | |
+| 10,000 short lines, 20 | 12 ms | 13 | 11 | 10 | 15.9 |
+| full collections | 2 | 0 | 1 | 0 | |
+| faults | 4,729 | 8,341 | 3,053 | 3,396 | |
+| 10,000 short lines, 100 | 53 ms | 49 | 47 | 45 | 75.6 |
+
+What it says:
+
+- **A heap given ahead saves collections, not faults.** On the long line
+  it has the same faults as the heap that grows, and fewer than half the
+  collections, which is the 3 ms of the first 20 resizes (§FR2).
+- **It depends on the input.** On the short lines it gains nothing in the
+  first 20 and faults 8,341 pages where the heap that grows faults 4,729:
+  a larger heap is collected later, so more of it is touched for the first
+  time before memory is reused.
+- **Freeing does as well on both, and does not guess a size.** With both,
+  the long line's 20 resizes are 9 ms and its 100 are 26, under Ghostty's
+  10.4 and 42.
+- **Mapping ahead, or touching the pages ahead (`MAP_POPULATE`), would
+  move the faults to the start and make them resident in every process**,
+  whether a pane ever resizes or not. The faults are the smaller part
+  here, so that is not worth it.
+
+**So Geng need not map memory ahead.** D1026 and D1027 are the reuse
+Ghostty has. A heap given at start is a setting that already exists
+(`GC_INITIAL_HEAP_SIZE`), and whether an application should be able to ask
+for one, in its `geng.toml`, is registered, to be measured again once
+D1026 and D1027 are built, since they change what the heap needs.
+
+Two traps met on the way, both in measuring rather than in the runtime.
+`zsh` does not split a variable into words, so `env $v` with two settings
+in `$v` set one variable to the rest of the string, and a first run of
+this table measured nothing it claimed to. `heap.sh` is `bash`. And the
+kernel's user and system times are a sample at the tick (§FR2), so the
+faults and the collections are the numbers to read, not the split.
+

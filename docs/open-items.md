@@ -10177,6 +10177,18 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       today; the pages' `Bytes` are three quarters of it and are not.
       Surveyed 2026-11-01; §FR8 asks Gilbert five things, among them
       giving up the collector (leaning no).
+      *Answered 2026-11-01 (§FR9): all five leanings. D1026 frees a
+      builder's buffer where the checker sees it dropped, natively; D1027
+      holds visiterm's pages affinely, after it; D1028 keeps the collector;
+      D1029 and D1030 are visiterm's. Not built.*
+- [ ] **An application may ask for a heap at start** (`m4-free.md`
+      §FR10): `GC_INITIAL_HEAP_SIZE=32M` takes the 10,000-row line's 20
+      resizes from 14 ms to 11 by halving the full collections, with the
+      same faults, and gains nothing on 10,000 short lines, where it
+      faults 8,341 pages against 4,729. Mapping or touching memory ahead
+      is not wanted (the faults are the smaller part). Whether `geng.toml`
+      gets a setting for it is measured again once D1026 and D1027 are
+      built.
 
 ### M7 — before the public release (D439)
 

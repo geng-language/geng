@@ -28,3 +28,8 @@ the median of seven of `core-bench`'s own times, user and system time and
 page faults net of the feed (`perf stat` user_time/system_time), and the
 full collections. Every mode's dump after `drag 20 80 50` is the same as
 mode 0's on all five inputs.
+
+`heap.sh [INPUT]` runs modes 0 and 2, each with and without
+`GC_INITIAL_HEAP_SIZE=32M`, eleven runs interleaved (§FR10). It is `bash`
+on purpose: `zsh` does not split `$v` into words, so two settings in one
+variable become one setting.

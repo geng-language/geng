@@ -1,10 +1,11 @@
 # How Geng manages memory
 
-*Draft, 2026-10-26. For people writing Geng who want to know what happens
-underneath the values they write: what is copied, what is written in place,
-what makes that safe, and how each target gets memory back. Nothing here is
-new design; every claim is from a decision or a measurement, cited, and the
-figures are from the documents they name. [affine.md](affine.md) is the
+*Draft, 2026-10-26, brought up to date 2026-11-01. For people writing Geng
+who want to know what happens underneath the values they write: what is
+copied, what is written in place, what makes that safe, and how each target
+gets memory back. Every claim is from a decision or a measurement, cited,
+and the figures are from the documents they name. What is decided and not
+yet built says so. [affine.md](affine.md) is the
 guide to the rules a builder follows; this page is the picture they fit in.*
 
 ## The short version
@@ -24,7 +25,12 @@ guide to the rules a builder follows; this page is the picture they fit in.*
 4. **Natively, memory comes back through a collector, not reference
    counting**: a nursery of Geng's own for young values, in front of the
    Boehm collector for the ones that live. JavaScript uses V8's collector
-   and the BEAM its own.
+   and the BEAM its own. The collector stays (D1028).
+5. **What you own is freed when you drop it** (D1026, decided 2026-11-01,
+   not yet built). Natively, a builder's buffer goes back to the allocator
+   at the point the compiler sees the builder used for the last time,
+   instead of waiting for the collector. Owned values are freed; shared
+   ones are collected.
 
 ## 1. The model you program against: values never change
 
@@ -241,6 +247,40 @@ On the BEAM a builder stays the persistent tree it is, which is correct
 whatever the checker says, so the BEAM gains nothing from the rule and pays
 nothing for it.
 
+### Freed where it is dropped (D1026, decided, not yet built)
+
+The checker knows more than that a builder is used once. It knows the
+point where each one is used for the last time without being handed on,
+which is where it is *dropped*:
+
+```gren
+resize : Int -> Int -> (moved t : Term) -> Term
+resize cols rows t =
+    let
+        fresh = rebuild cols rows t.screen   -- reads the old screen
+    in
+    { t | screen = fresh }                   -- the old screen is dropped here
+```
+
+The old screen holds a builder, so it is affine, and after the record
+update nothing can reach it. Natively the compiler will emit a free of its
+buffer there, so that the next allocation of that size reuses the memory at
+once, rather than leaving it for the collector to find. That is what
+Ghostty does by hand when it reflows its pages, and Rust does with drop.
+JavaScript and the BEAM do nothing at that point.
+
+Only a buffer the builder still owns is freed. A builder that has handed
+its buffer out with `toArray` is frozen, and the buffer is now an `Array`
+anyone may share, so it is left to the collector.
+
+What it buys was measured by freeing the buffers by hand in visiterm's
+resize, at the points the compiler would free them ([`m4-free.md`]): 20
+resizes of a 10,000-row line went from 16 ms to 11, 100 resizes from 46 to
+33, and the heap after 20 resizes was 25 MB where it had been 34. Most of that
+came from the pages' text, which is `Bytes`, a shared type, so the compiler
+cannot free it. visiterm will hold its pages through an owned bytes type
+from `core` so that dropping them is provable too (D1027).
+
 ### How it compares
 
 - **Rust** moves by default and borrows with `&`; Geng only looks by default
@@ -311,8 +351,23 @@ at run time. It was measured twice and not taken:
   win, a program that keeps every version (an undo history), is registered,
   to revisit if a real program has it ([`m4-unique-questions.md` Q3]).
 
+- **D1028** (2026-11-01), after visiterm's resize was measured: with the
+  buffers it drops freed where they are dropped, a resize with no collector
+  at all is no faster than one with it ([`m4-free.md` §FR4]). What owned
+  values cost is freed without counting; what is shared is where the
+  collector is nearly free.
+
 So the in-place writes Geng does get are proved before the program runs
-(the transient, affine builders), not found by a count while it runs.
+(the transient, affine builders), not found by a count while it runs, and
+the same proof is what frees owned memory (D1026).
+
+**The heap is not mapped ahead.** Boehm's heap grows as a program needs it,
+and while it is small it collects more often. A heap given ahead
+(`GC_INITIAL_HEAP_SIZE`) saves collections on some programs and touches
+more memory on others; freeing what is dropped did as well on both,
+without guessing a size ([`m4-free.md` §FR10]). Whether an application
+may ask for a heap at start is registered, to be measured once D1026 is
+built.
 
 **Where native stands.** On six of seven programs of `bench/memory` native
 was ahead of node before the nursery, and the nursery took most of the
@@ -346,6 +401,9 @@ written after it is made (D518), a builder is a persistent tree, and the
 - **Use each builder once**, hand on what each write answered, mark a
   function `moved` when it takes one, and `Builder.copy` when you mean two.
   The compiler tells you when you do not.
+- **Keep large buffers you replace in something you own.** A builder, or a
+  record holding one, that you drop is freed at once natively (D1026, once
+  built). A large `Array` or `Bytes` you replace waits for the collector.
 - **Copy a small slice of a large array** that you keep, if the large one
   should be freed ([`performance.md`], "What a slice costs").
 - Natively, **few large objects mark faster than many small ones**: one
@@ -362,5 +420,8 @@ written after it is made (D518), a builder is a persistent tree, and the
 [`m4-own.md` §OW27]: ../m4-own.md
 [`m4-own.md` §OW35]: ../m4-own.md
 [`m4-unique.md` §UQ4]: ../m4-unique.md
+[`m4-free.md`]: ../m4-free.md
+[`m4-free.md` §FR4]: ../m4-free.md
+[`m4-free.md` §FR10]: ../m4-free.md
 [`m4-unique-questions.md` Q3]: ../m4-unique-questions.md
 [`performance.md`]: performance.md
