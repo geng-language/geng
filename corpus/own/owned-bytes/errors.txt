@@ -1,0 +1,54 @@
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`b` is a Builder, which is written in place, so it can be used once. It is used
+here:
+
+64|             Owned.fromBuilder b
+                                  ^
+
+and read again after that, here:
+
+66|     Owned.length o + Builder.length b
+                                        ^
+
+It may be looked at only before it is used. Read it first, or read what the use
+answered.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`o` is an Owned, and owned bytes have one owner, so it can be used once. It is
+used here:
+
+74|             Owned.takeFirst 1 o
+                                  ^
+
+and read again after that, here:
+
+76|     Owned.length short + Owned.length o
+                                          ^
+
+It may be looked at only before it is used. Read it first, or read what the use
+answered.
+
+
+-- OWNERSHIP ----------------------------------------------------- src/Main.geng
+
+`p` is a record that holds an Owned, and owned bytes have one owner, so it can be
+used once. This function's signature does not mark it `moved`, so the function
+may only look at it:
+
+81| textOf p =
+           ^
+
+and it takes it here:
+
+82|     p.text
+        ^^^^^^
+
+A caller may use a value again after handing it to a parameter that only looks,
+so a function that writes, stores or answers it must say so.
+
+Hint: write `moved` before its name in the signature, `(moved p : …)`, or only
+look at it.
+

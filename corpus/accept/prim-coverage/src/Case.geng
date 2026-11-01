@@ -10,7 +10,7 @@ program to the compiler's own table: it asks the backend, through
 live one must be reached except those `case.json` lists as unreachable from
 outside `core`, which `core` declares nowhere. `tr_length` was one until
 `Array.Builder.append` wrote its array at the builder's length in one call
-(geng-lang `m4-visiterm.md` D904); `tr_slice` is `Builder.slice` (D983); `tr_rotate` is `Builder.rotate` (D991); `tr_append_slice` is `Builder.appendSlice` (D996); `bytes_from_array` is `Bytes.fromUInt8s` (D1018). A primitive
+(geng-lang `m4-visiterm.md` D904); `tr_slice` is `Builder.slice` (D983); `tr_rotate` is `Builder.rotate` (D991); `tr_append_slice` is `Builder.appendSlice` (D996); `bytes_from_array` is `Bytes.fromUInt8s` (D1018); the `bo_` group is `Bytes.Owned` (D1031). A primitive
 appended to `Core.Prim` therefore fails this case until a row here calls it.
 
 The rows are grouped by width and by primitive group. Each prints `inspect` of
@@ -31,6 +31,7 @@ import Bitwise
 import Bytes exposing (Bytes)
 import Bytes.Decode as Decode
 import Bytes.Encode as Encode
+import Bytes.Owned as Owned
 import Char
 import Dict
 import Float32
@@ -313,7 +314,37 @@ bytes =
     , row "Bytes ==" (inspect [ Bytes.fromString "a" == Bytes.fromString "a" ])
     , row "Bytes decode bytes" (inspect (Decode.decode (Decode.bytes 2) (Bytes.fromString "abc") |> Maybe.map Bytes.toString))
     , row "Bytes fromUInt8s" (inspect (Bytes.toString (Bytes.fromUInt8s (Array.map UInt8.fromInt [ 0x68, 0xC3, 0xA9 ]))) ++ " " ++ inspect (Bytes.toString (Bytes.fromUInt8s (Builder.empty 2 |> Builder.pushLast (UInt8.fromInt 0x6F) |> Builder.pushLast (UInt8.fromInt 0x6B) |> Builder.toArray))) ++ " " ++ inspect (Bytes.length (Bytes.fromUInt8s [])))
+    , row "Bytes.Owned" owned
     ]
+
+
+{-| `Bytes.Owned`'s six that a program reaches (D1031): made from a builder,
+read, a range copied onto a builder, copied out as `Bytes`, and shortened,
+which takes it last. `bo_drop` is the native drop pass's alone.
+-}
+owned : String
+owned =
+    let
+        o =
+            Owned.fromBuilder (Builder.empty 4 |> Builder.pushLast (UInt8.fromInt 0x68) |> Builder.pushLast (UInt8.fromInt 0x69) |> Builder.pushLast (UInt8.fromInt 0x21))
+
+        first =
+            if 0 < Owned.length o then
+                inspect (Owned.getAt 0 o)
+
+            else
+                "none"
+
+        read =
+            inspect (Owned.length o) ++ " " ++ inspect (Owned.get 2 o) ++ " " ++ first
+
+        copied =
+            Owned.fromBuilder (Owned.appendTo 1 3 o (Builder.empty 2))
+
+        short =
+            Owned.takeFirst 1 o
+    in
+    read ++ " " ++ inspect (Bytes.toString (Owned.toBytes copied)) ++ " " ++ inspect (Owned.length short)
 
 
 json : Array String

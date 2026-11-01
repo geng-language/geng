@@ -918,6 +918,26 @@ bytes_rows() ->
             T = geng_prim:bt_new(5),
             {geng_prim:bt_length(T), geng_prim:bt_length(geng_prim:bt_set_u8(T, 4, 1))}
         end),
+    %% D1031: `Bytes.Owned` is a binary, made from a builder's slots.
+    row("bo_from_builder: a builder's bytes, in order, and none from an empty one", {<<1, 2, 255>>, <<>>},
+        fun() ->
+            {geng_prim:bo_from_builder(geng_prim:tr_push(geng_prim:tr_from_array({1, 2}), 255)),
+             geng_prim:bo_from_builder(geng_prim:tr_new(0))}
+        end),
+    row("bo_length, bo_get_u8: the length and a byte", {3, 9},
+        fun() -> O = geng_prim:bo_from_builder(geng_prim:tr_from_array({7, 9, 11})), {geng_prim:bo_length(O), geng_prim:bo_get_u8(O, 1)} end),
+    row("bo_append_to: a range pushed onto a builder, and an empty one pushes nothing", {{5, 9, 11}, {5}},
+        fun() ->
+            O = geng_prim:bo_from_builder(geng_prim:tr_from_array({7, 9, 11})),
+            {geng_prim:tr_to_array(geng_prim:bo_append_to(geng_prim:tr_from_array({5}), O, 1, 3)),
+             geng_prim:tr_to_array(geng_prim:bo_append_to(geng_prim:tr_from_array({5}), O, 2, 2))}
+        end),
+    row("bo_take_first, bo_to_bytes: the first bytes, and the same bytes as Bytes", {<<7, 9>>, <<7, 9, 11>>},
+        fun() ->
+            O = geng_prim:bo_from_builder(geng_prim:tr_from_array({7, 9, 11})),
+            {geng_prim:bo_to_bytes(geng_prim:bo_take_first(O, 2)), geng_prim:bo_to_bytes(O)}
+        end),
+    row("bo_drop: the value", 42, fun() -> geng_prim:bo_drop(<<1>>, 42) end),
     %% A transient is a value (D240), so holding one and writing to it twice
     %% answers two `Bytes` and not one -- which is the contract JavaScript pays
     %% a copy for and an immutable prefix gives away.

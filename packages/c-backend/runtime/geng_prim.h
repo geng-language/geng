@@ -1252,6 +1252,92 @@ GENG_TR_DROP(F8, double)
 GENG_TR_DROP(U, geng_unit)
 GENG_TR_DROP(P, void *)
 
+/* ---- Bytes.Owned (D1031, geng-lang m4-owned-pages.md §OP13) ---------------
+ *
+ * An owned value is a `geng_bytes` whose bytes are a RAW block of their own,
+ * exactly its length, which `block` names as a view's does (geng.h): so when
+ * the drop pass proves it dead, `geng_bo_drop` (geng.c) gives the block back
+ * and empties the struct, as `geng_tr_drop` freezes a builder on an empty
+ * array, and a read through it, which the proof rules out, finds no bytes
+ * rather than freed memory. None of these makes a `Bytes` view of one:
+ * `bo_to_bytes` copies, and `bo_take_first` shortens the value it takes. An
+ * empty one holds no block. Each reads `data` after any allocation, since the
+ * nursery may move the block that holds it. */
+
+static const uint8_t geng_bo_none[1] = {0};
+
+static inline geng_bytes *geng_bo_new(int32_t length) {
+    uint8_t *block = length > 0 ? geng_alloc_atomic((size_t) length, GENG_HEADER_RAW((size_t) length)) : NULL;
+    geng_bytes *it = geng_alloc(sizeof *it, GENG_HEADER_BYTES(sizeof *it));
+    it->length = length;
+    it->pad = 0;
+    it->data = block != NULL ? block : (uint8_t *) geng_bo_none;
+    it->buffer = NULL;
+    it->block = block;
+    return it;
+}
+
+/* The builder's items are a byte each (`GENG_ELEMENT(I1, ...)`) once it holds
+ * any, and it is taken, so its buffer goes back as `tr_drop` gives one back. */
+static inline void *geng_prim_bo_from_builder(void *transient) {
+    geng_transient *t = transient;
+    int32_t n = t->live;
+    geng_bytes *it = geng_bo_new(n);
+    if (n > 0) {
+        geng_array *items = t->link;
+        if (items->size != 1) geng_crash("Bytes.Owned.fromBuilder: a builder whose items are not bytes");
+        memcpy(it->data, GENG_ITEMS(items), (size_t) n);
+    }
+    geng_tr_drop(t);
+    return it;
+}
+
+static inline int32_t geng_prim_bo_length(void *o) { return ((geng_bytes *) o)->length; }
+static inline int8_t geng_prim_bo_get_u8(void *o, int32_t i) { return (int8_t) ((geng_bytes *) o)->data[i]; }
+
+/* `from` up to `to` pushed onto the builder, one `memcpy`, as
+ * `tr_append_slice` pushes a builder's: no pointers, so no barrier. */
+static inline void *geng_prim_bo_append_to(void *transient, void *o, int32_t from, int32_t to) {
+    geng_transient *t = transient;
+    int32_t n = to - from;
+    if (n <= 0) return t;
+    int32_t index = t->live;
+    geng_array *buffer = geng_transient_run(t, index, n, 1, 0);
+    memcpy(GENG_ITEMS(buffer) + index, ((geng_bytes *) o)->data + from, (size_t) n);
+    return t;
+}
+
+/* In place: the value is taken, so nothing else sees it shorten. The block
+ * keeps its size until it is given back. */
+static inline void *geng_prim_bo_take_first(void *o, int32_t n) {
+    ((geng_bytes *) o)->length = n;
+    return o;
+}
+
+static inline void *geng_prim_bo_to_bytes(void *o) {
+    int32_t n = ((geng_bytes *) o)->length;
+    geng_bytes *it = geng_bytes_new(n);
+    if (n > 0) memcpy(it->data, ((geng_bytes *) o)->data, (size_t) n);
+    return it;
+}
+
+void geng_bo_drop(void *owned);
+
+#define GENG_BO_DROP(S, T)                                                       \
+    static inline T geng_prim_bo_drop_##S(void *o, T v) {                         \
+        geng_bo_drop(o);                                                         \
+        return v;                                                                \
+    }
+
+GENG_BO_DROP(I1, int8_t)
+GENG_BO_DROP(I2, int16_t)
+GENG_BO_DROP(I4, int32_t)
+GENG_BO_DROP(I8, int64_t)
+GENG_BO_DROP(F4, float)
+GENG_BO_DROP(F8, double)
+GENG_BO_DROP(U, geng_unit)
+GENG_BO_DROP(P, void *)
+
 static inline void *geng_prim_task_and_then(void *k, void *t, void *adapter) { return geng_task_and_then(k, adapter, t); }
 static inline void *geng_prim_task_on_error(void *k, void *t, void *adapter) { return geng_task_on_error(k, adapter, t); }
 static inline void *geng_prim_task_map(void *f, void *t, void *adapter) { return geng_task_map(f, adapter, t); }

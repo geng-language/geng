@@ -158,7 +158,10 @@ SUITES = [
     # of a builder's array and a slice of one, and at its edges (§VA48). 1000
     # since: D1025's Builder.repeat, written into, pushed onto, of 0 and of a
     # negative count, and past a hint's cap against Array.repeat (§VA58).
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 1000, "failed": 0})], beam=True, native=True),
+    # 1009 since: D1031's Bytes.Owned, nine held to Bytes and Array: made from
+    # a builder pushed onto and from one an array made, read, a range pushed
+    # onto a builder, shortened, empty, and copied out (m4-owned-pages.md §OP13).
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 1009, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",

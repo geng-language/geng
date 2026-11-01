@@ -289,13 +289,53 @@ values (numbers, characters), not one of pointers.
 
 In visiterm it frees each screen a resize leaves (20 resizes of a
 10,000-row line, 15 ms to 12). Most of what a resize leaves is the pages'
-text, which is `Bytes`, a shared type, so the compiler cannot free it;
-visiterm will hold its pages through `Bytes.Owned`, an owned bytes type
-`core` is gaining, so that dropping them is provable too (D1027, D1031).
-A `Bytes.Owned` is read like `Bytes`, is only ever held in one place, and
-is given back where it is dropped, natively; on JavaScript and the BEAM it
-is bytes as `Bytes` are, and the collector frees it. Freed by hand, the two
-together took the same resizes to 11 ms.
+text, which is `Bytes`, a shared type, so the compiler cannot free it.
+
+### Owned bytes, and what holds them (D1031, D1032)
+
+[`Bytes.Owned`](../m4-owned-pages.md) is bytes with one owner, for what a
+program makes once, reads many times and then drops as a whole, such as a
+terminal's pages of scrollback:
+
+```gren
+import Array.Builder as Builder
+import Bytes.Owned as Owned exposing (Owned)
+
+type alias Page = { text : Owned, cols : Int }
+
+pageOut : (moved b : Builder UInt8) -> Int -> Page
+pageOut b cols =
+    { text = Owned.fromBuilder b, cols = cols }   -- the builder is taken
+```
+
+It is written into a `Builder UInt8` and made `Owned` with `fromBuilder`,
+which copies the bytes once at their exact length and takes the builder.
+After that it is only read: `length`, `get` and `getAt` (whose index the
+compiler proves, as `Bytes.getAt`'s), `appendTo`, which copies a range of it
+onto another builder, and `takeFirst`, which shortens one it takes. It is
+affine, as a builder is, so a function that only reads a page borrows it, and
+the compiler refuses a program that uses one after handing it on. Nothing
+takes a `Bytes` view out of one; `toBytes` makes a `Bytes` that may be kept
+anywhere, natively a copy.
+
+Natively the compiler gives its bytes back where it is dropped, under the
+same four conditions, and drops what holds them too: a record of owned
+fields, and an `Array` or `Builder` of such records or of owned values,
+element by element, when the container is dropped. A borrow of an element
+read after the container is the case that must not be dropped, and is not:
+
+```gren
+let
+    first = firstText pages     -- a borrow of the first page's text
+    total = pagesTotal pages    -- pages' last mention: not dropped here,
+in                              -- since `first` is read after
+Owned.length first + total
+```
+
+What is left to the collector, on purpose: the pages `Array.takeFirst`
+leaves behind when it keeps the first ones, and the containers' own arrays
+of pointers, which are small (D1033). On JavaScript and the BEAM an owned
+value is bytes as `Bytes` are, and the collector frees it.
 
 ### How it compares
 

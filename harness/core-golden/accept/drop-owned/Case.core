@@ -1,0 +1,814 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Back = { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } }
+  Case.Page = { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }
+
+-- files
+  0 Case
+
+-- typed
+  bytesFrom
+  pushFrom
+  page
+  total
+  sumFrom
+  bytesTotal
+  bytesFrom_
+  pageTotal
+  pagesOf
+  pagesInto
+  pagesTotal
+  pagesFrom
+  firstText
+  backOf
+  backTotal
+  backFrom
+  results
+
+signature pushFrom at 47:1 : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient Basics.UInt8 -> Array.Transient.Transient Basics.UInt8)
+  arg 3 moved b : Array.Transient.Transient Basics.UInt8
+
+signature pagesInto at 104:1 : (Basics.Int, Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned })
+  arg 4 moved b : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }
+
+
+bytesFrom_ : (Basics.Int, Basics.Int, Bytes.Bytes -> Basics.Int)
+bytesFrom_ =
+  \i, acc, bs ->
+    case
+      app
+        Bytes.get
+        i
+        bs
+    of
+      (Maybe.Just#0 b) ->
+        app
+          Case.bytesFrom_
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          app
+            Basics.$i$Num$Int$add
+            acc
+            app
+              UInt8.toInt
+              b
+          bs
+      Maybe.Nothing#1 ->
+        acc
+
+
+bytesTotal : (Bytes.Bytes -> Basics.Int)
+bytesTotal =
+  \bs ->
+    app
+      Case.bytesFrom_
+      0i32
+      0i32
+      bs
+
+firstText : (Array.Array { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Bytes.Owned.Owned)
+firstText =
+  \ps ->
+    case
+      app
+        Array.get
+        0i32
+        ps
+    of
+      (Maybe.Just#0 p) ->
+        access .text
+          p
+      Maybe.Nothing#1 ->
+        app
+          Bytes.Owned.fromBuilder
+          app
+            Array.Builder.empty
+            0i32
+
+
+pushFrom : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient Basics.UInt8 -> Array.Transient.Transient Basics.UInt8)
+pushFrom =
+  \i, n, seed, b ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        b
+      Basics.False#1 ->
+        app
+          Case.pushFrom
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          seed
+          app
+            Array.Builder.pushLast
+            app
+              UInt8.fromInt
+              app
+                Basics.$i$Integral$Int$modBy
+                256i32
+                app
+                  Basics.$i$Num$Int$add
+                  seed
+                  app
+                    Basics.$i$Num$Int$mul
+                    7i32
+                    i
+            b
+
+
+bytesFrom : (Basics.Int, Basics.Int -> Bytes.Owned.Owned)
+bytesFrom =
+  \n, seed ->
+    app
+      Bytes.Owned.fromBuilder
+      app
+        Case.pushFrom
+        0i32
+        n
+        seed
+        app
+          Array.Builder.empty
+          n
+
+page : (Basics.Int, Basics.Int -> { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned })
+page =
+  \n, seed ->
+    let
+      $ftext =
+        app
+          Case.bytesFrom
+          n
+          seed
+    in
+      let
+        $fheads =
+          app
+            Case.bytesFrom
+            16i32
+            app
+              Basics.$i$Num$Int$add
+              seed
+              1i32
+      in
+        let
+          $fcols =
+            n
+        in
+          record
+            .cols =
+              $fcols
+            .heads =
+              $fheads
+            .text =
+              $ftext
+
+pagesInto : (Basics.Int, Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned })
+pagesInto =
+  \i, k, n, seed, b ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        k
+    of
+      Basics.True#0 ->
+        b
+      Basics.False#1 ->
+        app
+          Case.pagesInto
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          k
+          n
+          seed
+          app
+            Array.Builder.pushLast
+            app
+              Case.page
+              n
+              app
+                Basics.$i$Num$Int$add
+                seed
+                i
+            b
+
+
+backOf : (Basics.Int, Basics.Int, Basics.Int -> { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } })
+backOf =
+  \k, n, seed ->
+    let
+      $fpages =
+        app
+          Case.pagesInto
+          0i32
+          k
+          n
+          seed
+          app
+            Array.Builder.empty
+            k
+    in
+      let
+        $fcount =
+          k
+      in
+        record
+          .count =
+            $fcount
+          .pages =
+            $fpages
+
+pagesOf : (Basics.Int, Basics.Int, Basics.Int -> Array.Array { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned })
+pagesOf =
+  \k, n, seed ->
+    app
+      Array.Builder.toArray
+      app
+        Case.pagesInto
+        0i32
+        k
+        n
+        seed
+        app
+          Array.Builder.empty
+          k
+
+sumFrom : (Basics.Int, Basics.Int, Bytes.Owned.Owned -> Basics.Int)
+sumFrom =
+  \i, acc, o ->
+    case
+      app
+        Bytes.Owned.get
+        i
+        o
+    of
+      (Maybe.Just#0 b) ->
+        app
+          Case.sumFrom
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          app
+            Basics.$i$Num$Int$add
+            acc
+            app
+              UInt8.toInt
+              b
+          o
+      Maybe.Nothing#1 ->
+        acc
+
+
+total : (Bytes.Owned.Owned -> Basics.Int)
+total =
+  \o ->
+    app
+      Case.sumFrom
+      0i32
+      0i32
+      o
+
+pageTotal : ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Basics.Int)
+pageTotal =
+  \p ->
+    app
+      Basics.$i$Num$Int$add
+      app
+        Basics.$i$Num$Int$add
+        app
+          Case.total
+          access .text
+            p
+        app
+          Case.total
+          access .heads
+            p
+      access .cols
+        p
+
+backFrom : (Basics.Int, Basics.Int, Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Basics.Int)
+backFrom =
+  \i, acc, pages ->
+    case
+      app
+        Array.Builder.get
+        i
+        pages
+    of
+      (Maybe.Just#0 p) ->
+        app
+          Case.backFrom
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          app
+            Basics.$i$Num$Int$add
+            acc
+            app
+              Case.pageTotal
+              p
+          pages
+      Maybe.Nothing#1 ->
+        acc
+
+
+backTotal : ({ count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } } -> Basics.Int)
+backTotal =
+  \b ->
+    app
+      Case.backFrom
+      0i32
+      0i32
+      access .pages
+        b
+
+pagesFrom : (Basics.Int, Basics.Int, Array.Array { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Basics.Int)
+pagesFrom =
+  \i, acc, ps ->
+    case
+      app
+        Array.get
+        i
+        ps
+    of
+      (Maybe.Just#0 p) ->
+        app
+          Case.pagesFrom
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          app
+            Basics.$i$Num$Int$add
+            acc
+            app
+              Case.pageTotal
+              p
+          ps
+      Maybe.Nothing#1 ->
+        acc
+
+
+pagesTotal : (Array.Array { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Basics.Int)
+pagesTotal =
+  \ps ->
+    app
+      Case.pagesFrom
+      0i32
+      0i32
+      ps
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "owned bytes looked at and dropped, then more made over them"
+      .value =
+        let
+          o =
+            app
+              Case.bytesFrom
+              2000i32
+              1i32
+        in
+          let
+            t =
+              app
+                Case.total
+                o
+          in
+            let
+              h =
+                app
+                  Case.bytesFrom
+                  2000i32
+                  2i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  t
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.fromInt
+                    app
+                      Case.total
+                      h
+    record
+      .name =
+        "a record of owned bytes dropped where it is read last"
+      .value =
+        let
+          p =
+            app
+              Case.page
+              2000i32
+              3i32
+        in
+          let
+            t =
+              app
+                Case.pageTotal
+                p
+          in
+            let
+              q =
+                app
+                  Case.page
+                  2000i32
+                  4i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  t
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.fromInt
+                    app
+                      Case.pageTotal
+                      q
+    record
+      .name =
+        "an array of records dropped whole, then another made over it"
+      .value =
+        let
+          ps =
+            app
+              Case.pagesOf
+              4i32
+              1000i32
+              5i32
+        in
+          let
+            t =
+              app
+                Case.pagesTotal
+                ps
+          in
+            let
+              qs =
+                app
+                  Case.pagesOf
+                  4i32
+                  1000i32
+                  6i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  t
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.fromInt
+                    app
+                      Case.pagesTotal
+                      qs
+    record
+      .name =
+        "an array kept by takeFirst and dropped, its tail left to the collector"
+      .value =
+        let
+          ps =
+            app
+              Case.pagesOf
+              4i32
+              1000i32
+              7i32
+        in
+          let
+            kept =
+              app
+                Array.takeFirst
+                2i32
+                ps
+          in
+            let
+              t =
+                app
+                  Case.pagesTotal
+                  kept
+            in
+              let
+                qs =
+                  app
+                    Case.pagesOf
+                    2i32
+                    1000i32
+                    8i32
+              in
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    String.fromInt
+                    t
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.fromInt
+                      app
+                        Case.pagesTotal
+                        qs
+    record
+      .name =
+        "a borrow of an element's bytes read after the array's last mention"
+      .value =
+        let
+          ps =
+            app
+              Case.pagesOf
+              3i32
+              1000i32
+              9i32
+        in
+          let
+            first =
+              app
+                Case.firstText
+                ps
+          in
+            let
+              t =
+                app
+                  Case.pagesTotal
+                  ps
+            in
+              let
+                qs =
+                  app
+                    Case.pagesOf
+                    3i32
+                    1000i32
+                    10i32
+              in
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    String.fromInt
+                    app
+                      Case.total
+                      first
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        String.fromInt
+                        t
+                      app
+                        String.$i$Appendable$String$append
+                        " "
+                        app
+                          String.fromInt
+                          app
+                            Case.pagesTotal
+                            qs
+    record
+      .name =
+        "a builder of records a record holds, dropped whole"
+      .value =
+        let
+          b =
+            app
+              Case.backOf
+              3i32
+              1000i32
+              11i32
+        in
+          let
+            t =
+              app
+                Case.backTotal
+                b
+          in
+            let
+              c =
+                app
+                  Case.backOf
+                  3i32
+                  1000i32
+                  12i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  t
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      String.fromInt
+                      app
+                        Case.backTotal
+                        c
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.fromInt
+                        access .count
+                          c
+    record
+      .name =
+        "owned bytes copied out as Bytes, the Bytes read after the drop"
+      .value =
+        let
+          o =
+            app
+              Case.bytesFrom
+              2000i32
+              13i32
+        in
+          let
+            bs =
+              app
+                Bytes.Owned.toBytes
+                o
+          in
+            let
+              n =
+                app
+                  Bytes.Owned.length
+                  o
+            in
+              let
+                h =
+                  app
+                    Case.bytesFrom
+                    2000i32
+                    14i32
+              in
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    String.fromInt
+                    app
+                      Case.bytesTotal
+                      bs
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        String.fromInt
+                        n
+                      app
+                        String.$i$Appendable$String$append
+                        " "
+                        app
+                          String.fromInt
+                          app
+                            Case.total
+                            h
+    record
+      .name =
+        "two ranges of owned bytes copied onto a builder, then dropped"
+      .value =
+        let
+          o =
+            app
+              Case.bytesFrom
+              2000i32
+              15i32
+        in
+          let
+            o2 =
+              app
+                Bytes.Owned.fromBuilder
+                app
+                  Bytes.Owned.appendTo
+                  100i32
+                  1100i32
+                  o
+                  app
+                    Bytes.Owned.appendTo
+                    -500i32
+                    -1i32
+                    o
+                    app
+                      Array.Builder.empty
+                      1500i32
+          in
+            let
+              h =
+                app
+                  Case.bytesFrom
+                  2000i32
+                  16i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  app
+                    Bytes.Owned.length
+                    o2
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      String.fromInt
+                      app
+                        Case.total
+                        o2
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.fromInt
+                        app
+                          Case.total
+                          h
+    record
+      .name =
+        "owned bytes shortened in place, then dropped"
+      .value =
+        let
+          o =
+            app
+              Bytes.Owned.takeFirst
+              300i32
+              app
+                Case.bytesFrom
+                2000i32
+                17i32
+        in
+          let
+            t =
+              app
+                Case.total
+                o
+          in
+            let
+              h =
+                app
+                  Bytes.Owned.takeFirst
+                  -5i32
+                  app
+                    Case.bytesFrom
+                    2000i32
+                    18i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  app
+                    Bytes.Owned.length
+                    o
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      String.fromInt
+                      t
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.fromInt
+                        app
+                          Bytes.Owned.length
+                          h
+

@@ -683,6 +683,9 @@ class GengHaskell(GrenJsTarget):
                 # `copyWithin`, and `Bytes.fromCodePoints` (m4-visiterm.md
                 # §VA11). Stock has none of them.
                 "builder-runs",
+                # D1031: `Bytes.Owned`, an affine bytes type only the fork's
+                # `core` has (m4-owned-pages.md §OP13).
+                "bytes-owned",
                 # D863: `Bytes.flattenChecked`, `Bytes.Encode.encodeChecked`,
                 # `Bytes.toHexStringChecked`, `Bytes.toHexStringAt` and
                 # `Bytes.toStringLossyChecked` (m4-refine.md §RF32). Stock has

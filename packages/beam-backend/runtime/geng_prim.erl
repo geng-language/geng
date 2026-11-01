@@ -100,6 +100,10 @@
 -export([bytes_length/1, bytes_get_u8/2, bytes_slice/3, bytes_eq/2, bytes_from_array/1,
          bt_new/1, bt_set_u8/3, bt_set_bytes/3, bt_to_bytes/1, bt_length/1]).
 
+%% D1031's seven, `Bytes.Owned` (geng-lang m4-owned-pages.md §OP13).
+-export([bo_from_builder/1, bo_length/1, bo_get_u8/2, bo_append_to/4,
+         bo_take_first/2, bo_to_bytes/1, bo_drop/2]).
+
 %% TransientOp, all 14: D904's and D905's four (geng-lang m4-visiterm.md
 %% §VA11), §VA16's tr_slice, §VA20's tr_rotate and §VA24's tr_append_slice
 %% last, and D1026's tr_drop after them.
@@ -1567,6 +1571,35 @@ bytes_eq(A, B) -> A =:= B.
 
 %% D1018: an `Array UInt8`'s bytes, a tuple or a tree, each element 0..255.
 bytes_from_array(A) -> erlang:list_to_binary(arr_to_list(A)).
+
+%% BYTES.OWNED (D1031, geng-lang m4-owned-pages.md §OP13). A binary, as
+%% `Bytes` is: an owned value is only read once it is made, so nothing here
+%% differs from `Bytes` but how it is made. `bo_to_bytes` answers it as it is
+%% and `bo_drop` its value, since a binary is the collector's to free; only
+%% natively is an owned value's block given back where it is dropped.
+
+%% A builder of `UInt8`s, a tree, as its bytes.
+bo_from_builder(T) -> erlang:list_to_binary(arr_to_list(tr_to_array(T))).
+
+bo_length(O) -> erlang:byte_size(O).
+
+%% Precondition: `0 =< I < length`.
+bo_get_u8(O, I) -> binary:at(O, I).
+
+%% Precondition: `0 =< From =< To =< length`. Pushed as `tr_append_slice`
+%% pushes a builder's slots.
+bo_append_to(T, _O, From, To) when To =< From -> T;
+bo_append_to({geng_tr, Live, G, F}, O, From, To) ->
+    Run = erlang:binary_to_list(binary:part(O, From, To - From)),
+    tr_write_list(Live + To - From, G, F, Live, Run).
+
+%% Precondition: `0 =< N =< length`. A sub-binary, which keeps the whole of
+%% what it was cut from alive, as a view of `Bytes` does.
+bo_take_first(O, N) -> binary:part(O, 0, N).
+
+bo_to_bytes(O) -> O.
+
+bo_drop(_O, V) -> V.
 
 %% THE BYTES TRANSIENT.
 %%

@@ -33,6 +33,7 @@ module Case
   strings
   arrays
   bytes
+  owned
   json
   run
   tasks
@@ -63,6 +64,133 @@ opaque =
       Basics.False#1 ->
         x
 
+
+owned : String.String
+owned =
+  let
+    o =
+      app
+        Bytes.Owned.fromBuilder
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Array.Builder.empty
+                4i32
+              app
+                Array.Builder.pushLast
+                app
+                  UInt8.fromInt
+                  104i32
+            app
+              Array.Builder.pushLast
+              app
+                UInt8.fromInt
+                105i32
+          app
+            Array.Builder.pushLast
+            app
+              UInt8.fromInt
+              33i32
+  in
+    let
+      first =
+        case
+          app
+            witapp
+              Basics.lt
+              Basics.$i$Ord$Int
+            0i32
+            app
+              Bytes.Owned.length
+              o
+        of
+          Basics.True#0 ->
+            app
+              Inspect.$i$Inspect$UInt8$inspect
+              app
+                Bytes.Owned.getAt
+                0i32
+                o
+          Basics.False#1 ->
+            "none"
+
+    in
+      let
+        read =
+          app
+            String.$i$Appendable$String$append
+            app
+              Inspect.$i$Inspect$Int$inspect
+              app
+                Bytes.Owned.length
+                o
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                String.$i$Appendable$String$append
+                app
+                  witapp
+                    Inspect.$i$Inspect$Maybe$inspect
+                    Inspect.$i$Inspect$UInt8
+                  app
+                    Bytes.Owned.get
+                    2i32
+                    o
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  first
+      in
+        let
+          copied =
+            app
+              Bytes.Owned.fromBuilder
+              app
+                Bytes.Owned.appendTo
+                1i32
+                3i32
+                o
+                app
+                  Array.Builder.empty
+                  2i32
+        in
+          let
+            short =
+              app
+                Bytes.Owned.takeFirst
+                1i32
+                o
+          in
+            app
+              String.$i$Appendable$String$append
+              read
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    witapp
+                      Inspect.$i$Inspect$Maybe$inspect
+                      Inspect.$i$Inspect$String
+                    app
+                      Bytes.toString
+                      app
+                        Bytes.Owned.toBytes
+                        copied
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      Inspect.$i$Inspect$Int$inspect
+                      app
+                        Bytes.Owned.length
+                        short
 
 row : (String.String, String.String -> String.String)
 row =
@@ -976,6 +1104,10 @@ bytes =
                         app
                           Bytes.fromUInt8s
                           array
+          app
+            Case.row
+            "Bytes.Owned"
+            Case.owned
 
 chars : Array.Array String.String
 chars =

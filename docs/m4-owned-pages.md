@@ -2,7 +2,8 @@
 
 Status: **survey, answered 2026-11-01 (§OP10, D1031–D1035): all five
 leanings taken; §OP11 explains D1034, which Gilbert then asked built
-first, and §OP12 builds it.** Measured against
+first, and §OP12 builds it. §OP13 builds D1031 and D1032; visiterm's
+rewrite is next (D1035).** Measured against
 visiterm 60a4d07, geng-lang 83114c9a and the compiler 60bf73b8. The census
 is `bench/owned-pages/census.sh`, which needs nothing built beyond the
 compiler.
@@ -455,3 +456,115 @@ from lending to handing, gains "It now takes `v` only to hand it to its 1st
 argument", and its documentation says `hands`; `semver/major`'s `call`,
 from handing to lending, gains "It now takes `v`", MAJOR as it was. The
 fork's unit tests pass, 436.
+
+## OP13 · D1031 and D1032 built: `Bytes.Owned`, and drops through containers (2026-11-01)
+
+**`Bytes.Owned`** (`core`'s `Bytes.Owned`, exposed under "Bytes"). An
+`@affine` type with a constructor nothing builds, as `Bytes.Transient` is, and
+seven primitives appended to `Core.Prim` as codes 199–205 (`core.md` C13):
+
+| function | primitive | what it does |
+|---|---|---|
+| `fromBuilder : (moved builder : Builder UInt8) -> Owned` | `bo_from_builder` | the builder's bytes at their exact length, one copy; natively the builder's buffer is given back as `tr_drop` gives one back |
+| `length`, `get`, `getAt` | `bo_length`, `bo_get_u8` | `getAt`'s index proved: `Bytes.Owned.length` is a measure, in the compiler's list (`Canonicalize.Type.measures`) and the refinement checker's |
+| `appendTo : Int -> Int -> Owned -> (moved builder : Builder UInt8) -> Builder UInt8` | `bo_append_to` | `Array.slice`'s rule for the two indexes, then one `memcpy` natively, as `tr_append_slice` |
+| `takeFirst : Int -> (moved owned : Owned) -> Owned` | `bo_take_first` | in place natively; none for a count of 0 or less |
+| `toBytes : Owned -> Bytes` | `bo_to_bytes` | natively a copy; on JavaScript and the BEAM the same value |
+| | `bo_drop` | the drop pass's alone, as `tr_drop` is |
+
+The ownership checker reads the group as §OP6 asked: `from_builder`,
+`append_to`'s builder and `take_first` take, the rest look
+(`Check.primModes`), and its message for a value used twice says an `Owned`
+has one owner, where a builder's says it is written in place. On JavaScript an
+owned value is a `DataView`, on the BEAM a binary, and `Mono`, the C backend
+and the BEAM's `Inbound` count it among the types the runtime provides.
+
+**One change from §OP6 B, natively.** §OP6 had the bytes inside the
+`geng_bytes` block, as `bt_new` makes them, so that a drop is one `GC_free`.
+Built so, a drop the proof got wrong would leave a struct that the next
+allocation reuses, read as bytes. Instead the bytes are a RAW block of their
+own, which `block` names as a view's does (`geng.h`), so `geng_bo_drop` gives
+the block back and empties the struct (length 0, `data` at a static byte), as
+`geng_tr_drop` freezes a builder on an empty array: a read through it finds no
+bytes, and a second drop does nothing. It costs a 32-byte struct an owned value,
+which the collector frees, and no extra load on a read. It paid at once (below).
+
+**D1032, the drop pass** (`InPlace.runDrops`). What a dropped binder frees is
+now a list of targets (`dropTargets`), each at a path of fields: a builder
+(`tr_drop`, only inside a record, as D1026 made it), owned bytes (`bo_drop`,
+bare or a field), and the elements of an `Array` or `Builder` whose element
+is owned bytes or a closed record with targets of its own. A container's
+elements are dropped by a loop the pass writes after the binding's value is
+bound, counting down from the container's length (`dropOf`); an element's
+targets come before the container's own buffer, which the loop reads. The
+loop is plain Core, a `join` of `arr_get` or `tr_get` and the drops, so no
+backend gained a loop of its own; the C backend keeps `bo_drop` where it is
+written (`Low.ordered`), as it keeps `tr_drop`.
+
+Three changes to the walk, each found by `accept/drop-owned`:
+
+- **`Mono`'s pointer shape can hold anything.** In monomorphized Core a
+  record's `Owned` field, a primitive's result at an element type, and a
+  specialized copy's parameters are typed `Basics.$P`, and the walk counted a
+  `Basics` type as plain: the borrow `arr_get` answered lost its link to the
+  array. Row 5 (a borrow of an element's bytes read after the array's last
+  mention) dropped the array's elements while the borrow was live; under
+  `geng-c-gc` the borrow read 0 bytes where it should have read 126,556,
+  and natively without the stress it answered right only because its block
+  was young. Emptied rather than freed, it was a wrong answer and not a read
+  of freed memory. `$P` now can hold a transient or owned bytes
+  (`isPointerShape`).
+- **A read of an element hands nothing on.** With `$P` tracked, a primitive
+  whose result is tracked "keeps" its arguments, so `arr_get` on an array the
+  function reads again tainted it as handed on while still read, and no
+  array read in a loop could be dropped. A read of an element is a part of
+  the container, as a field read is a part of a record, and its links say
+  so: for the drops, `arr_get` and `tr_get` link and do not taint
+  (`readsPart`). The marks keep the taint.
+- **A primitive's result holds what it holds.** The walk took every
+  primitive's result as holding all its arguments, so a builder `appendTo`
+  copied a page's bytes onto would be taken as holding the page. Each
+  primitive now says which arguments its result may hold (`primHolds`):
+  `Bytes.Owned`'s copy out of the owned value, the rest are as before.
+
+One imprecision stays, registered: the walk numbers its roots afresh for each
+of a literal's items, so the items of an array literal share root numbers, and
+a taint in one item lands on the same number in the others. It only refuses
+drops, never makes one; `accept/drop-owned`'s rows, an array literal, met it
+before the second change above.
+
+**The corpus.** `accept/drop-owned`, nine rows: owned bytes bare, a record's
+fields, an array of records dropped whole, one kept by `Array.takeFirst` (its
+tail left to the collector, D1033), a borrow of an element's bytes read after
+the array (not dropped), a builder of records in a record, owned bytes copied
+out as `Bytes` read after the drop, two ranges of one copied onto a builder,
+and owned bytes shortened in place. It answers the same on every target and
+under `--optimize`. Its values are small, so natively they start young and
+the nursery reclaims most of them; with each of them 40,000 bytes, past the
+32 KB chunk, both native builds answer as JavaScript does and give back 29
+blocks, 1.16 MB. The three of the 32 dropped the report proves that are not
+given back are row 6's second record, whose last read, `c.count`, is in both
+arms of `String.fromInt`'s inlined `case` and bound by a `let` in only one,
+the arm that does not run: a drop is made only at a `let` (D1026).
+`own/owned-bytes` holds the checker to the group: four shapes accepted (a lent
+page's bytes read, a range of them copied onto a builder, owned bytes
+shortened, a lent page's bytes copied out) and three refused (a builder used
+after `fromBuilder`, owned bytes read after `takeFirst`, a lent page's bytes
+answered). `prim-coverage` reaches the six a program can and lists `bo_drop`
+with `tr_drop`; the C and BEAM prim diffs hold five composed rows to the
+JavaScript; `core`'s suite is 1,009, nine of them `Bytes.Owned`'s, on node,
+the BEAM and natively.
+
+**After it.** The sixteen gates pass (not `fmt-fuzz`: no syntax changed),
+three of them after a change each explains: `refine`'s `core` gains
+`Bytes.Owned`'s thirteen goals, all proved, and nothing else moves;
+`reject/refinement-content`'s message names `Bytes.Owned.length` among the
+measures; `wire`'s malformed `no-such-prim` names code 206, one past the
+table, and its coverage and sizes count the new modules. `beam`'s dialyzer
+calls 14 clauses unreachable where it called 12: `prim-coverage`'s new row
+prints `Owned.length` through `String.fromInt`, whose test for a negative is
+on a `byte_size`. `core-golden` moves by the two new cases alone: D1026's
+drops elsewhere, `mono/update-in-place`'s and `drop-builder`'s, are what they
+were, so the walk's three fixes took no drop away. The fork's unit tests pass,
+438. Upstream drift: nothing past either fork's base. Fork commits: core
+e89ee0a, compiler 6643a223.

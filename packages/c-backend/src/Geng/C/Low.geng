@@ -634,6 +634,7 @@ provided =
         , "core:Array.Transient.Transient"
         , "core:Bytes.Bytes"
         , "core:Bytes.Transient.Transient"
+        , "core:Bytes.Owned.Owned"
         , "core:Task.Internal.Task"
         , "core:Source.Source"
         , "core:Process.Id"
@@ -2179,12 +2180,13 @@ ownTemp expr =
 
 
 {-| A primitive that does something besides answer, and so runs where it is
-written and once: `debug_log`, whose line is seen, and D1026's `tr_drop`,
-which frees a buffer that nothing may read after it (`m4-free.md`).
+written and once: `debug_log`, whose line is seen, D1026's `tr_drop`,
+which frees a buffer that nothing may read after it (`m4-free.md`), and
+D1031's `bo_drop`, which frees an owned value's bytes (`m4-owned-pages.md`).
 -}
 ordered : String -> Bool
 ordered name =
-    String.startsWith "debug_log" name || String.startsWith "tr_drop" name
+    String.startsWith "debug_log" name || String.startsWith "tr_drop" name || String.startsWith "bo_drop" name
 
 
 {-| A node that prints nothing before itself and does nothing when it is
@@ -3853,6 +3855,9 @@ primSuffix name args result =
             argAt 1
 
         "tr_drop" ->
+            argAt 1
+
+        "bo_drop" ->
             argAt 1
 
         "str_foldl" ->

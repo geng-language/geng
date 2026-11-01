@@ -1,0 +1,104 @@
+module Main exposing (main)
+
+{-| `Bytes.Owned` under the ownership checker (D1031, `m4-owned-pages.md`
+§OP13): `fromBuilder` takes its builder, `appendTo` takes the builder it
+pushes onto and only reads the owned bytes, `takeFirst` takes what it
+shortens, and every other read only looks. A page that holds owned bytes is
+affine, as one holding a builder is, so a function lent one may read its
+bytes and copy them out, and may not answer them.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Bytes exposing (Bytes)
+import Bytes.Owned as Owned exposing (Owned)
+import Console
+import Task exposing (Task)
+import UInt8
+
+
+type alias Page =
+    { text : Owned
+    , cols : Int
+    }
+
+
+page : Int -> Page
+page n =
+    { text = Owned.fromBuilder (Builder.repeat n (UInt8.fromInt 0x41))
+    , cols = n
+    }
+
+
+{-| Accepted: a lent page's bytes read. -}
+pageLength : Page -> Int
+pageLength p =
+    Owned.length p.text + p.cols
+
+
+{-| Accepted: a range of a lent page's bytes copied onto a builder it takes. -}
+copyText : Page -> (moved b : Builder UInt8) -> Builder UInt8
+copyText p b =
+    Owned.appendTo 0 2 p.text b
+
+
+{-| Accepted: owned bytes it takes, shortened. -}
+shorten : (moved o : Owned) -> Owned
+shorten o =
+    Owned.takeFirst 1 o
+
+
+{-| Accepted: a lent page's bytes copied out, which may be kept. -}
+keepCopy : Page -> Bytes
+keepCopy p =
+    Owned.toBytes p.text
+
+
+{-| Refused: the builder is taken by `fromBuilder`, and read again. -}
+builderAfter : Int -> Int
+builderAfter n =
+    let
+        b =
+            Builder.repeat n (UInt8.fromInt 0x42)
+
+        o =
+            Owned.fromBuilder b
+    in
+    Owned.length o + Builder.length b
+
+
+{-| Refused: `takeFirst` takes the bytes, which are read again. -}
+readAfterShorten : (moved o : Owned) -> Int
+readAfterShorten o =
+    let
+        short =
+            Owned.takeFirst 1 o
+    in
+    Owned.length short + Owned.length o
+
+
+{-| Refused: a lent page's bytes answered. -}
+textOf : Page -> Owned
+textOf p =
+    p.text
+
+
+main : Task Never {}
+main =
+    let
+        p =
+            page 3
+
+        copied =
+            Owned.fromBuilder (copyText p (Builder.empty 2))
+
+        n =
+            pageLength p + Bytes.length (keepCopy p) + Owned.length (textOf p)
+    in
+    Console.write
+        (String.fromInt
+            (n
+                + Owned.length (shorten copied)
+                + builderAfter 2
+                + readAfterShorten (Owned.fromBuilder (Builder.empty 0))
+            )
+        )

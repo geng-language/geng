@@ -3008,7 +3008,9 @@ isWriter g =
 
 {-| A primitive's arguments' modes: the transients' writes consume their first
 argument and their reads borrow it; an array's set, slice and append store or
-share what they are given; everything else borrows. A list shorter than the
+share what they are given; `Bytes.Owned`'s are made from a builder they take,
+copy a range onto one they take, and shorten one they take, and read the rest
+(D1031); everything else borrows. A list shorter than the
 arguments leaves the rest unwalked, as the census's `zip` did.
 -}
 primModes : String -> Int -> Array Mode
@@ -3060,6 +3062,20 @@ primModes n count =
             _ ->
                 all Borrow
 
+    else if String.startsWith "bo_" n then
+        when n is
+            "bo_from_builder" ->
+                Array.takeFirst count [ Consume ]
+
+            "bo_append_to" ->
+                Array.takeFirst count [ Consume, Borrow, Borrow, Borrow ]
+
+            "bo_take_first" ->
+                Array.takeFirst count [ Consume, Borrow ]
+
+            _ ->
+                all Borrow
+
     else if String.startsWith "arr_" n then
         when n is
             "arr_length" ->
@@ -3077,7 +3093,7 @@ primModes n count =
 
 isPrimWrite : String -> Bool
 isPrimWrite n =
-    Array.member n [ "tr_push", "tr_set", "tr_fill", "tr_set_array", "tr_copy_within", "tr_generate", "tr_rotate", "tr_append_slice", "bt_set_u8", "bt_set_bytes" ]
+    Array.member n [ "tr_push", "tr_set", "tr_fill", "tr_set_array", "tr_copy_within", "tr_generate", "tr_rotate", "tr_append_slice", "bt_set_u8", "bt_set_bytes", "bo_append_to" ]
 
 
 {-| The primitives that run the callback they are handed, their first

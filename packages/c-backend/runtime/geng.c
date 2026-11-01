@@ -53,8 +53,9 @@
 #include <unistd.h>
 
 /* D1026's drops so far (geng-lang m4-free.md): the buffers given back and
- * their bytes, for GENG_NURSERY_STATS. */
-static unsigned long long dropped_buffers, dropped_bytes;
+ * their bytes, for GENG_NURSERY_STATS; and D1031's, the owned values' blocks
+ * (m4-owned-pages.md). */
+static unsigned long long dropped_buffers, dropped_bytes, dropped_owned, dropped_owned_bytes;
 
 /* ONE ASCII CHARACTER (D779, m3-closeout.md §CL18): a string for each, which
  * `str_slice` and `str_from_codepoints` return for one, as literals are made
@@ -1460,6 +1461,7 @@ static void write_stats(void) {
             N.pinned_total, N.active, (unsigned long) GC_get_gc_no(), (unsigned long) GC_get_heap_size(), N.large, N.any_bytes);
     fprintf(out, "weak_dropped %llu\ncells_most %llu\n", N.weak_dropped, N.cells_most);
     fprintf(out, "dropped_buffers %llu\ndropped_bytes %llu\n", dropped_buffers, dropped_bytes);
+    fprintf(out, "dropped_owned %llu\ndropped_owned_bytes %llu\n", dropped_owned, dropped_owned_bytes);
     fprintf(out, "young_bytes %llu\nold_bytes %llu\nallocated_bytes %llu\nboehm_total_bytes %lu\n", young, N.old_bytes, young + N.large + N.any_bytes + N.old_bytes, (unsigned long) GC_get_total_bytes());
     fclose(out);
 }
@@ -1834,6 +1836,28 @@ void geng_tr_drop(void *transient) {
     GC_free(buffer);
     dropped_buffers++;
     dropped_bytes += bytes;
+}
+
+/* D1031 (geng-lang m4-owned-pages.md): an owned value's block, which the drop
+ * pass has proved nothing reads again, given back to Boehm, under
+ * `geng_tr_drop`'s tests that hold whatever the proof is about: it is old,
+ * since a young one is the nursery's, and the start of a block of Boehm's. It
+ * holds no pointers, being RAW. The struct is then emptied, so that a second
+ * drop does nothing and a read finds no bytes; the struct itself, 32 bytes,
+ * is the collector's. */
+static const uint8_t bo_none[1] = {0};
+
+void geng_bo_drop(void *owned) {
+    geng_bytes *o = owned;
+    void *block = o->block;
+    if (block == NULL || o->buffer != NULL || geng_young(block) || GC_base(block) != block) return;
+    size_t bytes = GC_size(block);
+    o->length = 0;
+    o->data = (uint8_t *) bo_none;
+    o->block = NULL;
+    GC_free(block);
+    dropped_owned++;
+    dropped_owned_bytes += bytes;
 }
 
 void *geng_array_alloc_unset(int32_t length, size_t size, int atomic) {

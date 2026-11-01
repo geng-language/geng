@@ -210,8 +210,12 @@ def plt_path() -> Path:
 # compiles, folds an array of keys into a `Dict String {}`, and the catch-all
 # clause D449's kind leaves is reached once more, in that `Array.foldl`. 12
 # since D1018 (m4-visiterm.md §VA48): the case's `Bytes fromUInt8s` row
-# (Case.geng:315) reaches one more clause of D449's kind.
-DEAD_CLAUSES = 12
+# (Case.geng:315) reaches one more clause of D449's kind. 14 since D1031
+# (m4-owned-pages.md §OP13): the case's `Bytes.Owned` row prints
+# `Owned.length` with `String.fromInt` inlined, whose test for a negative
+# (Case.geng:332, its clause at 333) is on a `byte_size`, which dialyzer knows
+# is never below 0.
+DEAD_CLAUSES = 14
 
 
 def on_a_deep_stack(app: Path) -> list[str]:

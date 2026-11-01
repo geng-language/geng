@@ -87,6 +87,14 @@ apply_prim(tr_generate_run, [A, First, N]) ->
                geng_prim:tr_generate(T, First, N,
                                      fun(X) -> geng_prim:i32_add(geng_prim:i32_mul(X, 3), 1) end)
            end);
+apply_prim(bo_length_run, [B]) -> geng_prim:bo_length(owned(B));
+apply_prim(bo_get_u8_run, [B, I]) -> geng_prim:bo_get_u8(owned(B), I);
+apply_prim(bo_take_first_run, [B, K]) -> geng_prim:bo_to_bytes(geng_prim:bo_take_first(owned(B), K));
+apply_prim(bo_append_to_run, [B, From, To]) ->
+    Prefix = geng_prim:tr_push(geng_prim:tr_push(geng_prim:tr_new(0), 9), 8),
+    geng_prim:bo_to_bytes(geng_prim:bo_from_builder(geng_prim:bo_append_to(Prefix, owned(B), From, To)));
+apply_prim(bo_from_builder_frozen, [B]) ->
+    geng_prim:bo_to_bytes(geng_prim:bo_from_builder(geng_prim:tr_from_array(erlang:list_to_tuple(erlang:binary_to_list(B)))));
 apply_prim(str_foldl, [S]) -> geng_prim:str_foldl(S, 0, mix());
 apply_prim(str_foldr, [S]) -> geng_prim:str_foldr(S, 0, mix());
 apply_prim(Fun, Args) -> erlang:apply(geng_prim, Fun, Args).
@@ -96,6 +104,10 @@ apply_prim(Fun, Args) -> erlang:apply(geng_prim, Fun, Args).
 run(A, Op) ->
     T = lists:foldl(fun(V, Acc) -> geng_prim:tr_push(Acc, V) end, geng_prim:tr_new(0), erlang:tuple_to_list(A)),
     geng_prim:tr_to_array(Op(T)).
+
+%% D1031: owned bytes made from a builder the bytes are pushed onto from empty.
+owned(B) ->
+    geng_prim:bo_from_builder(lists:foldl(fun(V, Acc) -> geng_prim:tr_push(Acc, V) end, geng_prim:tr_new(0), erlang:binary_to_list(B))).
 
 mix() -> fun(C) -> fun(Acc) -> geng_prim:i32_add(geng_prim:i32_mul(Acc, 1000003), C) end end.
 

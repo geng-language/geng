@@ -479,6 +479,21 @@ for (const h of BYTES) {
   for (const g of BYTES) row("bytes_eq", ["s" + h, "s" + g], b(h === g));
 }
 
+// D1031's `Bytes.Owned`, each row's owned value made by `bo_from_builder`
+// from a builder of the bytes pushed from empty, and read back through
+// `bo_to_bytes`: its length and bytes, its first `k`, a range of it pushed
+// onto a builder holding 09 08, and one made from a builder that is an array's.
+for (const h of BYTES) {
+  const n = hexBytes(h).length;
+  row("bo_length_run", ["s" + h], i(n));
+  for (let j = 0; j < n; j++) row("bo_get_u8_run", ["s" + h, i(j)], i(parseInt(h.slice(j * 2, j * 2 + 2), 16)));
+  for (let k = 0; k <= n; k++) row("bo_take_first_run", ["s" + h, i(k)], "s" + h.slice(0, k * 2));
+  for (let j = 0; j <= n; j++) {
+    for (let k = j; k <= n; k++) row("bo_append_to_run", ["s" + h, i(j), i(k)], "s0908" + h.slice(j * 2, k * 2));
+  }
+  row("bo_from_builder_frozen", ["s" + h], "s" + h);
+}
+
 // D1018's `bytes_from_array`: an `Array UInt8`'s bytes, the values at the
 // ends of the range and one long enough to be a tree on the BEAM.
 const BYTE_ARRAYS = [[], [0], [255], [1, 2, 3], [0xde, 0xad, 0xbe, 0xef], [255, 0, 255, 0], Array.from({ length: 70 }, (_, k) => (k * 37) & 255)];

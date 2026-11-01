@@ -456,6 +456,10 @@ identity names what =
     else if what == "" then
         quoteAll names ++ " is written in place, so it can be used once."
 
+    else if String.endsWith "an Owned" what then
+        -- `Bytes.Owned` is affine for its one owner, not for a write (D1031).
+        quoteAll names ++ " is " ++ what ++ ", and owned bytes have one owner, so it can be used once."
+
     else if String.contains ", which holds " what then
         quoteAll names ++ " is " ++ what ++ " written in place, so it can be used once."
 

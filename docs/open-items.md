@@ -10201,6 +10201,13 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       takeFirst tail and container buffers left to the collector; D1034
       below, built first (§OP12); D1035 the order: geng-lang first, then
       visiterm, then measured. D1031–D1033 not built.*
+      *D1031 and D1032 built 2026-11-01 (§OP13): `core`'s `Bytes.Owned`,
+      seven `bo_` primitives (codes 199–205), natively a `geng_bytes` whose
+      bytes are a block of their own, emptied when given back; the drop
+      pass drops owned bytes, records of them, and an `Array` or `Builder`
+      of such elements by a loop it writes. Three fixes to the walk that
+      `accept/drop-owned` found, one of them a wrong drop (`$P` read as
+      plain). visiterm's rewrite is next (D1035).*
 - [x] **`Maybe.map` over a borrow is refused** (`m4-owned-pages.md`
       §OP11, D1034): `map`'s `Maybe` was summarized as consumed, the worst
       case over every callback, so a borrow handed to it was refused even
@@ -10214,6 +10221,21 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       §FR11): the drop pass makes a drop only for a closed record's
       builder fields. A bare `Builder` local the walk follows, and could
       drop the same way; none of visiterm's resize needs it.
+- [ ] **A walk's roots are numbered afresh in each item of a literal**
+      (`m4-owned-pages.md` §OP13): `siblings` walks every item of an array,
+      record or call from the same `_next`, so two items' first `let`s are
+      one root number, and a taint the walk records in one (a `Place`, by
+      number) lands on the other. It only ever refuses a drop or a mark;
+      `accept/drop-owned`'s rows met it until a read of an element stopped
+      tainting. Numbering each item from past the last one's would remove it.
+- [ ] **The marks read `Mono`'s pointer shape as holding no affine record**
+      (`m4-owned-pages.md` §OP13): D1032 found the drops reading
+      `Basics.$P`, the type `Mono` gives a value whose type it erased, as
+      plain, which lost the link between a borrow `arr_get` answered and its
+      array, and made a wrong drop. `holdsRecAffine` reads it the same way
+      for D984's marks. Not shown wrong for a mark: the checker refuses most
+      of the shapes that would need it. To be looked at as the drops were,
+      with what moves in `core-golden`'s `mono/` and in visiterm.
 - [ ] **A buffer of pointers is not given back** (`m4-free.md` §FR11):
       `geng_tr_drop` declines one, since the nursery may have remembered a
       slot in it (`m3-remset.md`). visiterm's `Back.pages`, a `Builder

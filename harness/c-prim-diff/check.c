@@ -209,6 +209,29 @@ static void call_bytes_from_array(val *a, val *o) {
     o->p = geng_prim_bytes_from_array(narrow);
 }
 
+/* D1031's `Bytes.Owned`: each row's owned value made by `bo_from_builder`
+ * from a builder the bytes are pushed onto from empty, a byte an item, and
+ * read back through `bo_to_bytes`. */
+static void *owned_of(geng_bytes *b) {
+    void *t = geng_prim_tr_new_I1(0);
+    for (int32_t k = 0; k < b->length; k++) t = geng_prim_tr_push_I1(t, (int8_t) b->data[k]);
+    return geng_prim_bo_from_builder(t);
+}
+static void call_bo_length_run(val *a, val *o) { o->i32 = geng_prim_bo_length(owned_of(a[0].p)); }
+static void call_bo_get_u8_run(val *a, val *o) { o->i8 = geng_prim_bo_get_u8(owned_of(a[0].p), a[1].i32); }
+static void call_bo_take_first_run(val *a, val *o) { o->p = geng_prim_bo_to_bytes(geng_prim_bo_take_first(owned_of(a[0].p), a[1].i32)); }
+static void call_bo_append_to_run(val *a, val *o) {
+    void *prefix = geng_prim_tr_push_I1(geng_prim_tr_push_I1(geng_prim_tr_new_I1(0), 9), 8);
+    void *t = geng_prim_bo_append_to(prefix, owned_of(a[0].p), a[1].i32, a[2].i32);
+    o->p = geng_prim_bo_to_bytes(geng_prim_bo_from_builder(t));
+}
+static void call_bo_from_builder_frozen(val *a, val *o) {
+    geng_bytes *b = a[0].p;
+    geng_array *items = geng_array_alloc(b->length, 1, 1);
+    if (b->length > 0) memcpy(GENG_ITEMS(items), b->data, (size_t) b->length);
+    o->p = geng_prim_bo_to_bytes(geng_prim_bo_from_builder(geng_prim_tr_from_array(items)));
+}
+
 typedef struct {
     const char *name;
     int arity;
@@ -238,6 +261,11 @@ static const entry table[] = {
     {"tr_append_slice_run", 3, {T_A, T_I32, T_I32}, T_A, call_tr_append_slice_run},
     {"tr_append_slice_frozen", 3, {T_A, T_I32, T_I32}, T_A, call_tr_append_slice_frozen},
     {"bytes_from_array", 1, {T_A, T_I32, T_I32}, T_S, call_bytes_from_array},
+    {"bo_length_run", 1, {T_S, T_I32, T_I32}, T_I32, call_bo_length_run},
+    {"bo_get_u8_run", 2, {T_S, T_I32, T_I32}, T_U8, call_bo_get_u8_run},
+    {"bo_take_first_run", 2, {T_S, T_I32, T_I32}, T_S, call_bo_take_first_run},
+    {"bo_append_to_run", 3, {T_S, T_I32, T_I32}, T_S, call_bo_append_to_run},
+    {"bo_from_builder_frozen", 1, {T_S, T_I32, T_I32}, T_S, call_bo_from_builder_frozen},
 };
 #define TABLE_SIZE (sizeof table / sizeof table[0])
 

@@ -1,0 +1,296 @@
+module Case exposing (results)
+
+{-| `Bytes.Owned` values, and the elements of an array or a builder of
+records holding them, are dropped natively where they are read for the last
+time and nothing else holds them (`m4-owned-pages.md` D1031, D1032): the drop
+pass wraps the binding that reads them last in `bo_drop`, or in a loop over
+the container's elements, and the runtime gives each block back. Every row
+makes a drop and then allocates, or reads something the pass has to see
+before it may drop, and answers what it answers with no drop at all:
+JavaScript and the BEAM drop nothing.
+
+Each row: owned bytes looked at and dropped; a record of them; an array of
+such records dropped whole; one kept by `Array.takeFirst`, whose tail is left
+to the collector; a borrow of an element's bytes read after the array's last
+mention, which must not be dropped; a builder of records a record holds; owned
+bytes copied out as `Bytes` that are read after the drop; two ranges of one
+copied onto a builder; and owned bytes shortened in place.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Bytes exposing (Bytes)
+import Bytes.Owned as Owned exposing (Owned)
+import UInt8
+
+
+type alias Page =
+    { text : Owned
+    , heads : Owned
+    , cols : Int
+    }
+
+
+type alias Back =
+    { pages : Builder Page
+    , count : Int
+    }
+
+
+{-| `n` bytes from `seed` on, each the one before it plus 7, wrapping at 256.
+-}
+bytesFrom : Int -> Int -> Owned
+bytesFrom n seed =
+    Owned.fromBuilder (pushFrom 0 n seed (Builder.empty n))
+
+
+pushFrom : Int -> Int -> Int -> (moved b : Builder UInt8) -> Builder UInt8
+pushFrom i n seed b =
+    if i >= n then
+        b
+
+    else
+        pushFrom (i + 1) n seed (Builder.pushLast (UInt8.fromInt (modBy 256 (seed + 7 * i))) b)
+
+
+page : Int -> Int -> Page
+page n seed =
+    { text = bytesFrom n seed
+    , heads = bytesFrom 16 (seed + 1)
+    , cols = n
+    }
+
+
+total : Owned -> Int
+total o =
+    sumFrom 0 0 o
+
+
+sumFrom : Int -> Int -> Owned -> Int
+sumFrom i acc o =
+    when Owned.get i o is
+        Just b ->
+            sumFrom (i + 1) (acc + UInt8.toInt b) o
+
+        Nothing ->
+            acc
+
+
+bytesTotal : Bytes -> Int
+bytesTotal bs =
+    bytesFrom_ 0 0 bs
+
+
+bytesFrom_ : Int -> Int -> Bytes -> Int
+bytesFrom_ i acc bs =
+    when Bytes.get i bs is
+        Just b ->
+            bytesFrom_ (i + 1) (acc + UInt8.toInt b) bs
+
+        Nothing ->
+            acc
+
+
+pageTotal : Page -> Int
+pageTotal p =
+    total p.text + total p.heads + p.cols
+
+
+pagesOf : Int -> Int -> Int -> Array Page
+pagesOf k n seed =
+    Builder.toArray (pagesInto 0 k n seed (Builder.empty k))
+
+
+pagesInto : Int -> Int -> Int -> Int -> (moved b : Builder Page) -> Builder Page
+pagesInto i k n seed b =
+    if i >= k then
+        b
+
+    else
+        pagesInto (i + 1) k n seed (Builder.pushLast (page n (seed + i)) b)
+
+
+pagesTotal : Array Page -> Int
+pagesTotal ps =
+    pagesFrom 0 0 ps
+
+
+pagesFrom : Int -> Int -> Array Page -> Int
+pagesFrom i acc ps =
+    when Array.get i ps is
+        Just p ->
+            pagesFrom (i + 1) (acc + pageTotal p) ps
+
+        Nothing ->
+            acc
+
+
+firstText : Array Page -> Owned
+firstText ps =
+    when Array.get 0 ps is
+        Just p ->
+            p.text
+
+        Nothing ->
+            Owned.fromBuilder (Builder.empty 0)
+
+
+backOf : Int -> Int -> Int -> Back
+backOf k n seed =
+    { pages = pagesInto 0 k n seed (Builder.empty k)
+    , count = k
+    }
+
+
+backTotal : Back -> Int
+backTotal b =
+    backFrom 0 0 b.pages
+
+
+backFrom : Int -> Int -> Builder Page -> Int
+backFrom i acc pages =
+    when Builder.get i pages is
+        Just p ->
+            backFrom (i + 1) (acc + pageTotal p) pages
+
+        Nothing ->
+            acc
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "owned bytes looked at and dropped, then more made over them"
+      , value =
+            let
+                o =
+                    bytesFrom 2000 1
+
+                t =
+                    total o
+
+                h =
+                    bytesFrom 2000 2
+            in
+            String.fromInt t ++ " " ++ String.fromInt (total h)
+      }
+    , { name = "a record of owned bytes dropped where it is read last"
+      , value =
+            let
+                p =
+                    page 2000 3
+
+                t =
+                    pageTotal p
+
+                q =
+                    page 2000 4
+            in
+            String.fromInt t ++ " " ++ String.fromInt (pageTotal q)
+      }
+    , { name = "an array of records dropped whole, then another made over it"
+      , value =
+            let
+                ps =
+                    pagesOf 4 1000 5
+
+                t =
+                    pagesTotal ps
+
+                qs =
+                    pagesOf 4 1000 6
+            in
+            String.fromInt t ++ " " ++ String.fromInt (pagesTotal qs)
+      }
+    , { name = "an array kept by takeFirst and dropped, its tail left to the collector"
+      , value =
+            let
+                ps =
+                    pagesOf 4 1000 7
+
+                kept =
+                    Array.takeFirst 2 ps
+
+                t =
+                    pagesTotal kept
+
+                qs =
+                    pagesOf 2 1000 8
+            in
+            String.fromInt t ++ " " ++ String.fromInt (pagesTotal qs)
+      }
+    , { name = "a borrow of an element's bytes read after the array's last mention"
+      , value =
+            let
+                ps =
+                    pagesOf 3 1000 9
+
+                first =
+                    firstText ps
+
+                t =
+                    pagesTotal ps
+
+                qs =
+                    pagesOf 3 1000 10
+            in
+            String.fromInt (total first) ++ " " ++ String.fromInt t ++ " " ++ String.fromInt (pagesTotal qs)
+      }
+    , { name = "a builder of records a record holds, dropped whole"
+      , value =
+            let
+                b =
+                    backOf 3 1000 11
+
+                t =
+                    backTotal b
+
+                c =
+                    backOf 3 1000 12
+            in
+            String.fromInt t ++ " " ++ String.fromInt (backTotal c) ++ " " ++ String.fromInt c.count
+      }
+    , { name = "owned bytes copied out as Bytes, the Bytes read after the drop"
+      , value =
+            let
+                o =
+                    bytesFrom 2000 13
+
+                bs =
+                    Owned.toBytes o
+
+                n =
+                    Owned.length o
+
+                h =
+                    bytesFrom 2000 14
+            in
+            String.fromInt (bytesTotal bs) ++ " " ++ String.fromInt n ++ " " ++ String.fromInt (total h)
+      }
+    , { name = "two ranges of owned bytes copied onto a builder, then dropped"
+      , value =
+            let
+                o =
+                    bytesFrom 2000 15
+
+                o2 =
+                    Owned.fromBuilder (Owned.appendTo 100 1100 o (Owned.appendTo -500 -1 o (Builder.empty 1500)))
+
+                h =
+                    bytesFrom 2000 16
+            in
+            String.fromInt (Owned.length o2) ++ " " ++ String.fromInt (total o2) ++ " " ++ String.fromInt (total h)
+      }
+    , { name = "owned bytes shortened in place, then dropped"
+      , value =
+            let
+                o =
+                    Owned.takeFirst 300 (bytesFrom 2000 17)
+
+                t =
+                    total o
+
+                h =
+                    Owned.takeFirst -5 (bytesFrom 2000 18)
+            in
+            String.fromInt (Owned.length o) ++ " " ++ String.fromInt t ++ " " ++ String.fromInt (Owned.length h)
+      }
+    ]
