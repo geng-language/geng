@@ -10351,16 +10351,12 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       moves in `core-golden` or visiterm (the same 302 in place, the same
       `core-bench` binary); the checker had covered it, since an update
       writes a base it owns.*
-- [ ] **The drops' root numbers collide** (`m4-owned-pages.md` §OP23):
-      `siblings` walks each element of a literal from one environment, and
-      a binding's value is numbered from the binding's number, so two
-      locals can share a root number; the taint, `_outDerived` and
-      `_outDropped` are keyed by it and not scoped. Each use only refuses a
-      drop, so the cost is drops lost, but a binding's drops then depend on
-      unrelated code beside it: D1046 moved two rows of
-      `accept/inplace-affine-elements` that bind no scalar field. The
-      leaning is numbers no two walks share, not scoping the taint by hand,
-      which the fixed point needs from one round to the next.
+- [x] **The drops' root numbers collide** (`m4-owned-pages.md` §OP23):
+      two locals could share a root number, and the taint, `_outDerived`
+      and `_outDropped`, keyed by it, then said of one what was so of the
+      other. *Done by D1047 (§OP24): each walk numbers in a range of its
+      own; five drop cases gain drops the collisions refused, visiterm's
+      drops do not move.*
 - [ ] **A buffer of pointers is not given back** (`m4-free.md` §FR11):
       `geng_tr_drop` declines one, since the nursery may have remembered a
       slot in it (`m3-remset.md`). visiterm's `Back.pages`, a `Builder

@@ -1254,11 +1254,45 @@ results =
 
 
                 $n26 =
-                  app
-                    Case.totalsFrom
-                    0i32
-                    ""
-                    $n25
+                  let
+                    $drop40r =
+                      app
+                        Case.totalsFrom
+                        0i32
+                        ""
+                        $n25
+                  in
+                    join
+                      $drop40loop =
+                        \$drop40i ->
+                          case
+                            $drop40i
+                          of
+                            0i32 ->
+                              $drop40r
+                            _ ->
+                              let
+                                $drop40j =
+                                  prim i32_sub
+                                    $drop40i
+                                    1i32
+                                $drop40e =
+                                  prim tr_get
+                                    $n25
+                                    $drop40j
+                                $drop40u =
+                                  prim bo_drop
+                                    access .text
+                                      $drop40e
+                                    0i32
+                              in
+                                jump $drop40loop
+                                  $drop40j
+
+                    in
+                      jump $drop40loop
+                        prim tr_length
+                          $n25
                 $n28 =
                   prim str_append
                     " |"

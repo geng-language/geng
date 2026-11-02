@@ -11,7 +11,8 @@ lands the rewrite in visiterm (D1038). §OP20 leaves `dropOver`'s page to
 the collector (D1040), which closes D1027. §OP21 measures what freeing it
 buys, finds §OP20 underestimated it, and asks Gilbert about a rule;
 §OP22 has his answers and builds it (D1041). §OP23 fixes a wrong drop
-visiterm's fuzzer found (D1046).** Measured against
+visiterm's fuzzer found (D1046), and §OP24 the root numbers it found
+colliding (D1047).** Measured against
 visiterm 60a4d07, geng-lang 83114c9a and the compiler 60bf73b8. The census
 is `bench/owned-pages/census.sh`, which needs nothing built beyond the
 compiler.
@@ -1258,7 +1259,8 @@ a wrong one, and both rows answer the same on every target; what it breaks
 is that one binding's drops depend on unrelated code beside it.
 Registered (`open-items.md`); the leaning is numbers no two walks share,
 since scoping the taint by hand would lose the fixed point, which needs a
-local's taint from one round in the next.
+local's taint from one round in the next. Gilbert asked it fixed before
+anything else: §OP24.
 
 **The gates.** Sixteen, `fmt-fuzz` left out (no syntax changed): thirteen
 pass at once; `core-golden`, `fmt` and `beam`'s link fail on
@@ -1266,3 +1268,69 @@ pass at once; `core-golden`, `fmt` and `beam`'s link fail on
 on `inplace-affine-elements`, the renumbering above. Re-recorded, the three
 pass. `run` is 3,385 pass, 58 diverges, 553 skip; `optimize` 592, 4, 115;
 `embed` 158 pass, 7 skip; `wire`'s reports move by the new row's nodes.
+
+## OP24 · D1047: no two walks share a root number (2026-11-02)
+
+§OP23 found the drops' root numbers colliding between a literal's
+elements. Reading every place the pass numbers a root found four more
+shapes: a binding's value was numbered from the binding's own number; a
+case's scrutinee from its hidden root's; a case's arms, a letrec's values
+and an update's base and fields all from one start, as a literal's
+elements are; and every join of a group numbered its parameters from the
+group's start, which `jump` relied on, handing each argument to `start + i`.
+
+**D1047: each walk numbers in a range of its own.** `rootsIn` bounds what a
+walk of an expression may number: a binding, a parameter, a pattern's
+binder, a case's hidden root, each one. A node's children start where what
+the children before them may number ends; a let's value starts after the
+binding's number and its body after the value; a case's scrutinee after
+the hidden root, each arm after the scrutinee and the arms before it; each
+join of a group after the joins before it, its own start in its
+`JoinInfo` for `jump`, and the group's body after them all. The bound is
+an upper one, so a range may leave numbers unused, and a walk's start
+reads only the walks before it, so the siblings' lazy walks stay lazy. The
+filters that tell an outer root from a local (`_root < start` for a
+lambda or a join group) hold as before, since every local still numbers
+from at least the start.
+
+**What moved.** `core-golden` moves on five cases, all drops, none of the
+marks. Taken from `GENG_DROP_REPORT` before and after:
+
+| case | drops in `results`, before | after | the new ones |
+|---|---|---|---|
+| `inplace-affine-elements` | 2 | 9 | `b` in five rows, `t`, `$n23` back |
+| `drop-builder` | 6 | 10 | `g .cells` in three rows, `w .cells` in one |
+| `drop-over-set` | 7 | 8 | `$n25`'s elements, after `pagesTotal` reads it last |
+| `drop-owned` | 20 | 20 | none: the drop loops' names, which carry the root's number |
+| `drop-through-loop` | 14 | 14 | the same |
+
+Each new drop was refused before with "it was handed on while still read",
+the colliding taint; none of these rows hands one on to a function that
+stashes it (no `Case` function's summary stashes anything). Read against
+the source: `inplace-affine-elements`' `b` is moved into `push` and
+dropped after `b2`, which holds its pages, is read last; `drop-over-set`'s
+`$n25` is the builder `Builder.set` answers, `b` moved into it, read by
+nothing after `totalsFrom`. `drop-builder`'s third row, "a builder frozen
+into an array, the array read after", now drops `g.cells` around
+`a = Builder.toArray g.cells`: an `Array Int` holds no transient, so the
+proof does not link `a` to the builder, and the drop is safe because
+`tr_to_array` freezes the builder and `geng_tr_drop` does nothing to a
+frozen one (D1026). The row was built to hold that test, and it was
+being held by a collision instead. An element loop, the drop §OP23's
+crash was, is made only for elements with owned bytes, whose type is
+tracked and keeps the link.
+
+The summaries move the same way, more precise: parameters exclusive that
+were not (`Array.mapAndFlattenHelp`'s first, `Json.Value.foldrHelp`'s
+first, `String.Parser.Advanced.skip`'s second, `map2`'s second), one
+stash bit cleared (`Array.partitionHelp`'s fifth), and
+`Protobuf.Encode.fixed`'s result fresh; in the cases, `drop-builder`'s
+`rowAt` and `drop-owned`'s `ownedFrom` gain an exclusive parameter.
+
+visiterm's drop report, its fuzzer built with the compiler before and
+after: every line under `Vt` the same, 451 drops; what differs is eight
+library summaries and four reasons.
+
+**The gates.** All sixteen pass with the five goldens re-recorded, at
+§OP23's counts: `run` 3,385 pass, 58 diverges, 553 skip; `optimize` 592,
+4, 115; `embed` 158, 7 skipped; `native` 12; `suites` 41.
