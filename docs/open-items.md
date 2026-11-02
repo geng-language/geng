@@ -10143,6 +10143,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *Decided 2026-10-30, D1024 (`m4-visiterm.md` §VA57): in `os`, a
       terminal `Connection` and a resize. To build: a design section in
       `m3-os.md` first.*
+      *Designed 2026-11-02 (`m3-os.md` §OS25): `Connection`'s `Terminal`
+      with a size, an opaque `Terminal` with its handle and `resize`; the
+      master's `EIO` read as the end, which `bench/os-survey/pty-end.c`
+      shows comes after every byte; closing the handle hangs the program
+      up. Four questions wait on Gilbert, `IUTF8` among them.*
 - [x] **A builder of `n` copies is made through an array** (§VA58):
       `Builder.fromArray (Array.repeat n x)` makes the array and copies
       it at the first write, which was 40% of visiterm's resize of a

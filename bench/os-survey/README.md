@@ -22,3 +22,4 @@ node:
     ./fsops walk <dir>              node fsops.js walk <dir>
     ./coldread <file>...
     ./spawn <heap MB> 1000          node spawn.js <heap MB> 1000
+    cc -O1 -o pty-end pty-end.c && ./pty-end   # m3-os.md §OS25: a pty master

@@ -1402,3 +1402,137 @@ which the loop must wait for, and one alone, which is the stall.
 **Not built.** `readFile`, `writeFile`, `appendFile` and `copy` still open
 and read in place, so one of them on a FIFO holds the scheduler as `open`
 did; they are whole-file calls for regular files, and the register keeps it.
+
+## OS25 · A program on a terminal (D1024): the design
+
+D1024 (`m4-visiterm.md` §VA57) put a pty in `os`: `Os.Process` starts a
+program on a terminal of a given size, and the parent gets the terminal's
+master as a handle and a way to resize it. visiterm's phase 2 needs it
+(its `phase2-window.md` §4), and its probe (`probes/geng/pty`, 126 lines of
+C) is what this replaces. This section is the design, written before the
+code, as D1024 asked.
+
+### What the kernel does
+
+`bench/os-survey/pty-end.c` starts `sh -c` on a pty as the probe does
+(`posix_openpt`, the slave opened by the child as its descriptor 0 in a
+session of its own), on Linux 7.0 and glibc 2.39:
+
+| | what the master answers |
+|---|---|
+| the child writes 300,000 bytes and ends | all 300,000 read, then `poll` says `POLLHUP` and read(2) `EIO`: the end |
+| the shell ends with a background job still sleeping | the job is sent `SIGHUP` with the session's end, and the end comes at once |
+| write(2) after the end | succeeds; the byte goes nowhere |
+| `TIOCSWINSZ` after the end | succeeds and does nothing |
+| the master closed while the child runs | the child gets `SIGHUP` (a `trap` on it exits 7) |
+| `TIOCSWINSZ` while it runs | the child gets `SIGWINCH`, and `stty size` says the new size |
+| a read straight after the spawn, the child writing 200 ms later | `EAGAIN`, never the end, in 100 of 100: glibc's spawn answers only once the child has opened the slave and run the program |
+| the slave's modes as the kernel makes them | `icanon echo isig onlcr`, and **`-iutf8`** |
+
+`IUTF8` tells the line discipline that a character may be several bytes,
+so that a backspace in a cooked read erases the whole character. Ghostty
+(`src/pty.zig`) and Alacritty (`tty/unix.rs`) both set it on every pty
+they open.
+
+### The API
+
+```gren
+type Connection
+    = Integrated
+    | External
+    | Ignored
+    | Terminal TerminalSize
+
+type alias TerminalSize =
+    { columns : Int
+    , rows : Int
+    }
+
+{-| The terminal of a child started with `Terminal`, and `Nothing` for any
+other connection. -}
+terminal : Child -> Maybe Terminal
+
+{-| What this program reads the child's output from and writes its input
+to: an `Os.File.Handle`, read and written as a pipe's, and this program's
+to close. -}
+terminalHandle : Terminal -> File.Handle
+
+{-| The terminal made this size; the program on it is told (`SIGWINCH`). -}
+resize : Terminal -> TerminalSize -> Task Error {}
+```
+
+`Terminal` is opaque, so `resize` can only be given a terminal, never
+some other handle. `run` keeps its pipes; a terminal is `spawn`'s, with
+`spawn`'s working directory, variables and `runDuration`.
+
+### The rules
+
+- **The child starts as every child does** (D531, D536, D774): looked up as
+  execvp(3) looks, in the directory opened before the spawn, through
+  `pidfd_spawn` or `posix_spawn` and `pidfd_open`, with an empty signal mask
+  and `SIGPIPE` at its default, and reaped when it ends whether or not it is
+  waited for. A `Terminal` connection adds `POSIX_SPAWN_SETSID`, and file
+  actions that open the slave by its name as descriptor 0, without
+  `O_NOCTTY`, which makes it the session's controlling terminal, then
+  `dup2` it to 1 and 2. Nothing of Geng's runs between the fork and the
+  exec, which is why the slave is opened by name rather than handed down:
+  only an open made after `setsid` acquires a controlling terminal, and
+  `posix_spawn` has no action for `TIOCSCTTY`.
+- **The parent never holds the slave.** The master is opened `O_NOCTTY |
+  O_CLOEXEC`, so a second child does not inherit it, and its size is set
+  with `TIOCSWINSZ` before the spawn, so the program never sees a
+  terminal of 0 by 0. The master is made non-blocking after it.
+- **The handle is a pipe's, and reads `EIO` as the end.** `geng_os_handle`
+  gains a `terminal` flag beside `pipe` and `fifo`. A read waits in `poll`
+  and answers what is there, and an `EIO` answers empty, the end, as a
+  pipe's 0 does. A write that would block waits; a write after the end is
+  lost, as the kernel has it, which a program sees by its next read being
+  the end.
+- **Closing the handle hangs the terminal up**: the program on it gets
+  `SIGHUP`. `kill` stays `SIGTERM` through the pidfd.
+- **The end of the output is the session's end**, not the child's. When the
+  child ends, its background jobs get `SIGHUP` with it, and a job that
+  ignores it and keeps the terminal open delays the end; `waitForExit`
+  says when the child itself ended.
+- **A size outside 1 to 65,535** (the kernel's `unsigned short`) fails the
+  spawn or the resize with `Other`, before anything is started, and the
+  detail says so. `os` sets no variable: `TERM` and `COLORTERM` are the
+  program's to give, through `environmentVariables`.
+- **`node` and the BEAM.** `os` is native only (its `geng.toml`), so
+  nothing changes there. node's own `ChildProcess` has no pty (node-pty is a
+  native add-on) and neither has an OTP port.
+- **RHEL8** (glibc 2.28): `posix_openpt`, `ptsname_r` and
+  `POSIX_SPAWN_SETSID` (2.26) are all there; its kernel's want of pidfds is
+  the register's question already, not this one's.
+
+### How it would be held
+
+`accept/os-process-terminal`, on `geng-c` and `geng-c-gc`: the program's
+descriptors are a terminal (`test -t 0 -a -t 1 -a -t 2`) and its
+controlling one (`tty`); `stty size` says the size it was started with;
+`stty -a` shows `iutf8`; a resize reaches a `trap … WINCH` with the new
+size; 300,000 bytes are all read before the end; a line written to `cat`
+comes back twice, the terminal's echo and `cat`'s, with `\r\n`; closing the
+handle ends a program that traps `SIGHUP` with its own status; a size of
+0 and of 65,536 fail, naming the size; a missing working directory and
+program fail as `spawn`'s do. Each rule checked by breaking it, as §OS20's
+were. Then visiterm's probe moves to `Os.Process` and its `Pty` package
+goes.
+
+### For Gilbert
+
+1. **The API above** (`Terminal` in `Connection`, an opaque `Terminal`
+   with its handle, `resize`)? Leaning yes.
+2. **`IUTF8`.** Set on every terminal, as Ghostty and Alacritty do, or a
+   field of the connection (`Terminal { columns, rows, utf8 }`, with
+   `TerminalSize` still `resize`'s argument), so that a terminal emulator
+   showing EUC-KR (D546) can leave it off? Leaning: the field. `os` does
+   not otherwise assume UTF-8 of what it hands a program, and a terminal
+   in another encoding would want a backspace to erase that encoding's
+   character, which only `IUTF8`'s absence approaches.
+3. **A size out of range fails** with `Other`, rather than being clamped?
+   Leaning yes: a clamped size is a terminal the program and the window
+   disagree about.
+4. **The pixel size** (`ws_xpixel`, `ws_ypixel`), which programs that draw
+   images read, left at 0 and registered until visiterm draws images?
+   Leaning yes.
