@@ -10264,6 +10264,10 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       rows written straight into the new ring, at most 0.4 ms a resize
       where the core is ahead of Ghostty) are registered there with
       §VC40's numbers. D1030 is closed.*
+      *2026-11-02: B and C are reopened only on a measurement: B when a
+      resize benchmark puts the core behind Ghostty or a header bit is
+      paid for by output anyway, C when a resize's collections miss G7's
+      pause budget (§VC40).*
 - [x] **`Maybe.map` over a borrow is refused** (`m4-owned-pages.md`
       §OP11, D1034): `map`'s `Maybe` was summarized as consumed, the worst
       case over every callback, so a borrow handed to it was refused even
