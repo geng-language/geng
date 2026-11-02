@@ -7201,6 +7201,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 - [ ] **A codec package** (§OS22, Gilbert 2026-09-30): EUC-KR, and other
       encodings, between `Bytes` and `String`, so that a program in Korea can
       treat a name as text. A package of its own, not `core`; later.
+- [ ] **A read that loses a race loses its bytes** (`m3-os.md` §OS27,
+      2026-11-02): `Os.File.read` answers at once when bytes are there, and
+      when two branches of a `Task.race` answer in one drain the loser is
+      killed with its answer in it. Two reads of one terminal raced lost a
+      fifth of `gitlog`. D377's give-back, built for `Source` alone, is the
+      leaning for C rows; a question for Gilbert. JavaScript and BEAM not
+      measured.
 - [x] **`core` has no way to read a byte but `Bytes.Decode`** (§OS17), and
       natively a decoder allocates its state for each byte: splitting a
       40-byte path that way took 9.5 µs, node 0.7. `Os.Path` avoids it by

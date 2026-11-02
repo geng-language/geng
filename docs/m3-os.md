@@ -1593,3 +1593,65 @@ each in turn, a median of 203.5 ms against 196.0, in the same instructions
 (3,619–3,638 M against 3,640–3,666 M, `cat` included) and the same CPU
 time. `gitlog` comes in 17,000 to 70,000 reads, which vary from run to run
 on either; the difference is in how they fall, not in work.
+
+## OS27 · A read that loses a race (survey, 2026-11-02)
+
+visiterm's loop survey (its `phase2-window.md` §12) races the terminal's
+read against the X connection's events and a frame's timer. To price the
+race, it also raced two reads of one terminal (`x11 double`). **It loses
+bytes.** On `gitlog`, 26,344,379 bytes, three runs read 21,051,866,
+19,476,696 and 19,387,076.
+
+### Why
+
+A race's branches are processes, spawned and stepped in turn in one drain
+of the run queue. `geng_os_file_read` tries the descriptor at once and
+answers then and there when there are bytes (`try_read`), so a read taken
+from the kernel can be an answer still waiting for its process to step.
+When two branches answer in the same drain, the first to step settles the
+race, and `cancel_all` kills the other with its answer in it. The bytes
+are gone: the kernel has given them, and nothing gives them back.
+
+This is D377's loss (`m2-beam.md` §BM16), met again outside `Source`.
+D377's rule, that a process killed while holding an unread answer gives
+it back, is built natively as `geng_task_answer`'s `give_back`, and only
+`Source.next` can use it: it is the runtime's own, and a C row has no way
+to say what giving back means.
+
+### When it does not happen
+
+A row that answers from `poll` or from a timer is safe. Each callback runs
+the queue to quiescence before the next one (`enqueue`), so the race has
+settled and cancelled the other branches' waits before they take anything,
+and `io_poll` does not hand on a wait cancelled earlier in its round. The
+probe's own loop races `File.read` first, then the X events, then a timer,
+and loses nothing: with a 1 ms timer armed in every turn (`x11 stress`),
+3,000 lines 0.7 ms apart arrive whole in five runs out of five, 159,000
+bytes each, and `gitlog` whole in three of three.
+
+That holds only because the read is the branch that steps first, and
+`Task.race`'s documentation says which one wins when two finish together
+is not specified. A program may not rest on it.
+
+### What else has the shape
+
+Every row that takes something and can answer before it waits. In `os`,
+that is `File.read` on a pipe, a terminal or a regular file. Not measured:
+whether `Process.wait`, which reaps, is another; the JavaScript and BEAM
+`os`, whose reads are a callback and a port message, and whose schedulers
+step a tree as D375 says.
+
+### For Gilbert
+
+1. **A race loses nothing a branch took.** Leaning: make it the rule for
+   C rows, as D377 made it for `Source`. The runtime gains
+   `geng_answer_giving_back(wait, task, give_back, env)`, and killing a
+   process that holds such an answer calls `give_back`. `os`'s read gives
+   its bytes back to the handle, which keeps them and answers them first at
+   the next read. It is held by a case that races two reads of one pipe
+   with bytes waiting and requires every byte exactly once, and by
+   `x11 double` reading all of `gitlog`. The JavaScript and BEAM `os` are
+   measured against the same case before it is called done. The other
+   answer, documenting that a branch that takes something may lose it,
+   leaves every program that races a read one scheduling change from
+   losing data, and correctness comes first.

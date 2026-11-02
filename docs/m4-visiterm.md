@@ -1997,3 +1997,13 @@ on a terminal of its own; `Process.terminal` gives its master as an
 `utf8` sets `IUTF8` (D1043), and a size is 1 to 65,535 each (D1044).
 visiterm's pty probe runs on it, with the same bytes, screen and
 instructions as on its own `Pty` package, which is gone.
+
+## VA60 · The window's loop surveyed (2026-11-02)
+
+visiterm's `phase2-window.md` §12 surveys §7's first item, the loop: each
+turn races the terminal's read, the X connection's events and, while a
+read is not drawn yet, a timer for the frame that is due. It draws output
+that stops inside a frame within 12 ms where §5's loop left it 300 ms, and
+costs 8,300 to 16,900 instructions a turn, 8% of the wall time at most.
+It found `m3-os.md` §OS27: a read that loses a race loses its bytes, on
+which the loop's design waits.
