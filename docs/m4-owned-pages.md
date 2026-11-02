@@ -1010,7 +1010,7 @@ collections.
 Gilbert asked to start D1040. §OP20 judged the gain from a snapshot: the
 heap in use at a feed's last full collection, less the input file, about
 9 MB. That snapshot is from mid-feed, with 2 or 3 collections in a feed.
-This measures the gain directly.
+This measures the gain directly (`bench/owned-pages/dropover.sh`).
 
 **The experiment.** visiterm a46a997's `core-bench` was built with
 `--debug-info`, so that its C is kept. Three `geng_bo_drop` calls were put
