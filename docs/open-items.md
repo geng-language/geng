@@ -9722,7 +9722,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *Answered 2026-10-26 by D976 (§VA15.2): each element is a store; with
       joined pages `ls` is 252–262 ms where D903 took 424–427, and
       `Array.mapHelp` is 0.16% of it.*
-- [ ] **visiterm's core is 1.3–5.3× over D902 on eight inputs of thirteen**
+- [x] **visiterm's core is 1.3–5.3× over D902 on eight inputs of thirteen**
       (§VA15): the scrolls most (`vte-scrolling` 220 ms against 42), where a
       line is 2,085 instructions; every cost is a layer of 30–140
       instructions, and a scroll copies its line into the scrollback. P1
@@ -9733,6 +9733,14 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       P3, `tr_new` told its element and the print's closure gone, six
       inputs meet the budget, `vte-scrolling` is 143–145 (3.4×) and
       `bottom_region` 160–163 (4.4×). §VA16.6 asks Gilbert two.*
+      *Re-measured 2026-11-02 on visiterm b912f76 (the core, not the
+      probe, `harness/perf.py`): all thirteen meet D902 on the least of
+      five. `vte-scrolling` is the one with no room: 40–42 ms against 42,
+      and over 40 runs 40 least, 42 median, 45 most. It is 1,439.5 M
+      instructions, 540 a line against the probe's 499 (§VA48, 39–41 ms),
+      and 0.78% above §VC34's first record (1,428.4 M); the time has been
+      40–43 since the core was written (`vt-core.md` §VC34). The next
+      nearest is `vte-cursor_motion`, 24 against 28.*
 - [x] **`tr_new` does not know its element's size** (§VA15.7): it
       allocates an empty buffer the first write replaces, two allocations
       and the copy routine for every new builder, most of the 176
