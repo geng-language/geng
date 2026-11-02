@@ -8,7 +8,8 @@ first, the marks over a builder of affine records and the drops through a
 loop; §OP16 asks Gilbert about them, and §OP17 has his answers (D1036–D1039):
 the marks are surveyed next. §OP18 builds D1036 and D1037, and §OP19
 lands the rewrite in visiterm (D1038). §OP20 leaves `dropOver`'s page to
-the collector (D1040), which closes D1027.** Measured against
+the collector (D1040), which closes D1027. §OP21 measures what freeing it
+buys, finds §OP20 underestimated it, and asks Gilbert about a rule.** Measured against
 visiterm 60a4d07, geng-lang 83114c9a and the compiler 60bf73b8. The census
 is `bench/owned-pages/census.sh`, which needs nothing built beyond the
 compiler.
@@ -1003,3 +1004,86 @@ collections.
   to be weighed again if a terminal of many panes measures this heap as a
   cost. With it, D1027 is closed: a resize frees the pages it replaces
   (§OP18, §OP19), and the feed's pages are collected.
+
+## OP21 · What `dropOver`'s page costs, measured, and a rule that frees it (survey, 2026-11-01)
+
+Gilbert asked to start D1040. §OP20 judged the gain from a snapshot: the
+heap in use at a feed's last full collection, less the input file, about
+9 MB. That snapshot is from mid-feed, with 2 or 3 collections in a feed.
+This measures the gain directly.
+
+**The experiment.** visiterm a46a997's `core-bench` was built with
+`--debug-info`, so that its C is kept. Three `geng_bo_drop` calls were put
+by hand into `dropOver`'s C, on the old page's `text`, `heads` and `runs`,
+after its sizes are read and before `Builder.set` writes over it. The
+checker already says nothing else holds the page there. `GENG_EXP_DROPOVER=1`
+turns the frees on, so one binary measures both. With the frees on, the
+dumps are the same on `gitlog`, `ls`, `vte-scrolling` and `cup`, both after
+the feed and after 20 resizes.
+
+**The feed at the default limit** (4 MB), each of D902's 13 inputs.
+Without → with the frees: `GENG_NURSERY_STATS`' `heap_bytes` and
+`dropped_owned_bytes`, `GC_PRINT_STATS`' full collections, `perf stat`'s
+faults, and the peak resident set (`/usr/bin/time`, the median of three):
+
+| input (file) | heap | peak resident | faults | full collections | freed |
+|---|---:|---:|---:|---:|---:|
+| `gitlog` (25.8 MB) | 49,968 → 33,584 KB | 57,576 → 41,736 KB | 7,719 → 3,838 | 3 → 2 | 17,311 KB |
+| `ls` (24.3 MB) | 48,456 → 32,072 | 50,684 → 38,416 | 6,375 → 3,330 | 4 → 2 | 19,349 |
+| `vte-scrolling` (8.0 MB) | 24,328 → 24,328 | 27,608 → 25,580 | 4,598 → 4,130 | 3 → 3 | 3,856 |
+| `vte-scrolling_fullscreen` | 24,328 → 24,328 | | 4,698 → 3,904 | 4 → 3 | 3,812 |
+
+The other nine inputs never fill the limit, and nothing moves on them.
+Feeding time does not move on any of the 13 (`gitlog` 97 → 96 ms, `ls` 77
+→ 74).
+
+**What it means.** `core-bench` holds its input through the feed, so the
+terminal's own part of `gitlog`'s peak is about 57.6 − 25.8 = 32 MB
+without the frees and 16 MB with them. A terminal pane that has filled its
+scrollback holds about half as much, and that halving is per pane. §OP20's
+"a few MB of heap between collections" was wrong, and D1040's premise with
+it.
+
+**A rule: the drop pass drops what `tr_set` writes over.** At a `tr_set`
+whose builder is its own and whose element type holds owned bytes, the
+pass would read the slot and drop what it held, then set. "Its own" is the
+same fact D1032 drops a whole builder on: no part of the builder is still
+read, and a `moved` parameter is its function's own on the checker's word.
+`Builder.set`'s builder is `moved`. The checker lends what `Builder.get`
+answers (`tr_get` is `Borrow`) and refuses to store a borrow, so a value
+`set` stores cannot be the element it writes over. `dropOver` keeps
+`Builder.set`, and the marks stay at 312 (§OP20's `swap` cost them 283).
+
+Where the element written over lives on, the rule must not drop:
+
+- **`Builder.update`** is `T.set builder at (f (T.get builder at))`. The
+  checker trusts its read (D913) and hands the element to `f` (D936), so
+  the new value can hold the old one's `Owned` fields. Its `tr_set` is
+  handed the builder while a part of it, in the third argument, is held, so
+  the builder is not alone there and the pass would not drop.
+- **`Builder.swap`** answers the element it reads. Its `tr_set` is handed
+  the builder while that element is still read: the same fact that makes
+  its result not fresh (§OP20), and the pass would not drop there either.
+
+Both are what the pass already says. A corpus case would hold them, with
+40,000-byte values so that a wrong drop shows as emptied bytes (§OP18):
+`update` keeping the old element's fields, `swap`, a `set` over a slot read
+before it, and a `set` in a loop past a limit. A wrong drop natively
+empties the bytes the other holder reads, which is a wrong answer and not
+a read of freed memory (§OP13).
+
+Not covered: `tr_set_array` (`setMany`), and the slots `Array.dropFirst`
+and `takeFirst` give up (D1033). `compact` drops only empty pages, which
+hold nothing.
+
+### For Gilbert
+
+1. **Build the rule (D1041)?** Leaning yes: it halves a full pane's memory
+   in the experiment, uses facts the pass has, and leaves the marks alone.
+   It would land with the corpus case above, the 16 gates, visiterm's
+   replay, esctest2, dumps and fuzzers, and this table measured again on
+   the build.
+2. **`setMany` too?** Leaning no. Nothing writes affine elements with it
+   yet.
+3. **The marks learning `swap` (§OP20's other way)?** Leaning no: with the
+   rule, nothing needs it.

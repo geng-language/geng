@@ -10240,6 +10240,12 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       collections are 3 either way. Registered: the marks learning `swap`,
       or the drops freeing what `set` writes over. Revisit if a many-pane
       terminal measures this heap.*
+      *Measured 2026-11-01 (§OP21), at Gilbert's asking: freeing the page by
+      hand halves a full pane's memory (`gitlog` peak 57.6 → 41.7 MB, the
+      terminal's part 32 → 16 MB), with feed times flat. §OP20's estimate
+      was a mid-feed snapshot. Proposed: D1041, the drop pass drops what
+      `tr_set` writes over in a builder that is its own. Three questions
+      wait on Gilbert.*
       *D1030 surveyed in visiterm 2026-11-01 (visiterm 43355e7, `vt-core.md`
       §VC40). `gitlog`'s resize is its recut, and each coloured byte is
       walked twice. Splitting the recut's `plain` into "no style" and "a
