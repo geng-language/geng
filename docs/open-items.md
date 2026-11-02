@@ -10165,7 +10165,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       how many times (D1010), and an `else if`'s test on its own row
       (D1009), after Gilbert read 25 instructions on an ASCII test that
       takes 3 a byte.*
-- [ ] **A resize leaves its buffers for the collector to find**
+- [x] **A resize leaves its buffers for the collector to find**
       (`m4-free.md`): visiterm's resize builds a new ring and new pages
       and drops the old, 2.1 MB a resize on a line of 10,000 rows and 23
       MB on `gitlog`, and the heap grows from 8 to 33 MB over the first 20
@@ -10232,6 +10232,14 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       (Ghostty 9.1), `gitlog` 1,372 → 1,084. Left: `dropOver` writes over
       the oldest page with `Builder.set`, which drops nothing, so a feed's
       heap is as before.*
+      *D1040 (§OP20): `dropOver`'s page is left to the collector, and
+      D1027 is closed. `Builder.swap` takes it out, but the marks fall to 29
+      in place (`swap`'s result is not fresh to them), and the drop pass
+      still does not drop it. The feed's heap is mostly `core-bench`'s
+      input; the terminal's share is about 9 MB at the 4 MB limit, and full
+      collections are 3 either way. Registered: the marks learning `swap`,
+      or the drops freeing what `set` writes over. Revisit if a many-pane
+      terminal measures this heap.*
 - [x] **`Maybe.map` over a borrow is refused** (`m4-owned-pages.md`
       §OP11, D1034): `map`'s `Maybe` was summarized as consumed, the worst
       case over every callback, so a borrow handed to it was refused even

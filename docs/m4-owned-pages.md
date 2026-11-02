@@ -7,7 +7,8 @@ visiterm's rewrite (D1035) and finds two things in the compiler it needs
 first, the marks over a builder of affine records and the drops through a
 loop; §OP16 asks Gilbert about them, and §OP17 has his answers (D1036–D1039):
 the marks are surveyed next. §OP18 builds D1036 and D1037, and §OP19
-lands the rewrite in visiterm (D1038).** Measured against
+lands the rewrite in visiterm (D1038). §OP20 leaves `dropOver`'s page to
+the collector (D1040), which closes D1027.** Measured against
 visiterm 60a4d07, geng-lang 83114c9a and the compiler 60bf73b8. The census
 is `bench/owned-pages/census.sh`, which needs nothing built beyond the
 compiler.
@@ -944,3 +945,61 @@ and `set` drops nothing. Taking the page out with `Builder.swap` (§OP5) was
 tried while building §OP15, before D1037, and was not dropped. That is
 what remains of D1027. The heap is about ten times the 4 MB of pages, and
 §OP5 notes that this matters for a terminal with many panes.
+
+## OP20 · `dropOver`'s page, tried and left to the collector (D1040, 2026-11-01)
+
+`dropOver` writes over the oldest page with `Builder.set` and drops nothing.
+It was tried again on the fork at 9cb38c60, with D1037.
+
+**`Builder.swap` takes the page out, and costs the marks.** `dropOver`
+took the page with `swap`, read its sizes in a `let` (so the page's last
+use is where the drop pass drops), and built the next `Back` fresh from
+its fields. The checker accepts it, but:
+
+- The marks put 29 updates in place instead of 312. `swap`'s result is not
+  fresh to them (`GENG_INPLACE_REPORT`: "a part is shared: parameter
+  builder was handed on while it was still read"). Its body reads the
+  element (`T.get`) and then hands the builder to `T.set`. The result
+  holds both, and D1036 counts an element read as a part of its container.
+  The marks cannot see that `set` replaced the slot, so the element left
+  the builder. Every caller of `dropOver`, up to `lineFeed`, then copies
+  the term.
+- The drop pass did not drop the page either. The builder handed to `swap`
+  is a join's parameter that the pass did not count as its own.
+
+**What the page costs.** `core-bench` holds its whole input through the
+feed, so §OP5's heap is mostly the file. At the last collection of a feed
+at the default limit, `GC_PRINT_STATS=1`:
+
+| input | file | in use | in use less the file | last growth |
+|---|---:|---:|---:|---:|
+| `gitlog.txt` | 25,197 KB | 34,371 KB | 9.2 MB | 49,968 KB |
+| `ls.txt` | 23,687 KB | 33,650 KB | 10.0 MB | 48,456 KB |
+| 100,000 short lines | 5,566 KB | 9,740 KB | 4.2 MB | 12,104 KB |
+
+The terminal's share is about 9 MB at a 4 MB limit: the live pages, the
+pages dropped since the last collection, the ring and the screen. §OP5's
+"ten times the 4 MB of pages" was the harness, not the terminal. The
+collector already gives the dropped pages back, and the feed runs 3 full
+collections with or without the rewrite (§OP19). At most, freeing them
+where they are dropped would keep the heap nearer the limit between
+collections.
+
+**Two ways to free it, both compiler rules where a mistake is a wrong drop:**
+
+- **The marks learn `swap`**: a `get` and then a `set` of the same slot
+  answer an element that the builder no longer holds. This is narrow, and
+  it holds only while `swap` is written that way.
+- **The drop pass drops what `set` writes over**, in a builder of affine
+  elements that is its own. The new value can hold the old one's parts,
+  as an `update` whose function moves fields of the old element into the
+  new does, so the drop has to know the old value is not handed on. That
+  is a new fact the pass does not have.
+
+- **D1040 · `dropOver`'s page is left to the collector.** The measured
+  gain is a few MB of heap between collections, with no fewer collections.
+  Either compiler rule could turn a leak into a wrong drop, and Gilbert's
+  order puts the crash first. Both rules are registered with these numbers,
+  to be weighed again if a terminal of many panes measures this heap as a
+  cost. With it, D1027 is closed: a resize frees the pages it replaces
+  (§OP18, §OP19), and the feed's pages are collected.
