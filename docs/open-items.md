@@ -9741,6 +9741,13 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       and 0.78% above §VC34's first record (1,428.4 M); the time has been
       40–43 since the core was written (`vt-core.md` §VC34). The next
       nearest is `vte-cursor_motion`, 24 against 28.*
+      *Surveyed 2026-11-02 (visiterm `vt-core.md` §VC43): the probe built
+      today is 481 a line, and the core's 58 more are all in printing an
+      ASCII character, where its rules for wide characters, REP, row flags
+      and any size cost what they do to clang's code for `ground`'s loop.
+      One edit keeps every rule and saves 2 a line; a copy of the print
+      without the wide-head test costs 5 more. Three questions wait on
+      Gilbert.*
 - [x] **`tr_new` does not know its element's size** (§VA15.7): it
       allocates an empty buffer the first write replaces, two allocations
       and the copy routine for every new builder, most of the 176
