@@ -1536,3 +1536,60 @@ goes.
 4. **The pixel size** (`ws_xpixel`, `ws_ypixel`), which programs that draw
    images read, left at 0 and registered until visiterm draws images?
    Leaning yes.
+
+**Answered** (2026-11-02): all four leanings, after Gilbert asked why a
+terminal belongs in `os` at all. Few programs start one: terminal emulators
+and multiplexers, programs that drive another as a person would (expect,
+the tests of a terminal program), ones that make a child think it is on a
+terminal, and servers that hand out a shell; of the standard libraries,
+Python's has `pty` and Go's, Rust's, node's and OTP's do not. It is `os`'s
+because starting the child is `spawn`'s with two differences, and outside
+`os` it would be a second copy of the lookup, the pidfd and the reaping, or
+a lower spawn `os` exposed for it, and its handle needs `os`'s own (an
+`EIO` read as the end). A module of its own in `os` was the other choice.
+
+- **D1042 · A child can be started on a terminal of its own.**
+  `Connection`'s `Terminal TerminalOptions`, `terminal`, the opaque
+  `Terminal`, `terminalHandle` and `resize`, with the rules above.
+- **D1043 · `IUTF8` is the program's to say**: `TerminalOptions` is
+  `{ columns, rows, utf8 }`, and `utf8 = False` clears it, for a terminal
+  showing another encoding (D546).
+- **D1044 · A terminal's size is 1 to 65,535 each**, and a size outside it
+  fails the spawn or the resize with `Other` before anything starts, the
+  detail naming it.
+- The pixel size is left at 0, registered until visiterm draws images.
+
+## OS26 · D1042–D1044 built: a program on a terminal
+
+§OS25's design, built 2026-11-02 in `packages/os`: `Os.Process`'s
+`Terminal` connection, `terminal`, `terminalHandle` and `resize`;
+`geng_os_process_spawn` taking a terminal's size and `utf8`, and
+`geng_os_process_resize`; `geng_os_handle`'s `terminal` flag, with which a
+read's `EIO` answers the end. The size is checked in Geng, before the row,
+so that the error can name it.
+
+**How it is held.** `accept/os-process-terminal`, fourteen rows, passes on
+`geng-c` and `geng-c-gc`, with the fifteen other `os` cases. The row §OS25
+did not list is the master's close-on-exec: a terminal child's handle is
+closed while a `sleep` started after it runs on, and the child must end on
+the hang-up at once, not when the `sleep` does. Each rule broken in turn:
+
+| broken | what fails |
+|---|---|
+| no `POSIX_SPAWN_SETSID` | the case times out: no controlling terminal, so no `SIGWINCH` for the resize's `trap` |
+| `IUTF8` not set | `utf8 True: -iutf8` |
+| the size not set before the spawn (`TIOCGWINSZ` for `TIOCSWINSZ`) | `the size it was started with: 0 0` |
+| `EIO` not read as the end | every row that reads to the end: `failed: Other in read` |
+| the master not close-on-exec | the case times out: the second child holds the terminal open |
+| the size not checked | the three out-of-range rows start a program |
+
+**visiterm's probe on it.** visiterm's pty probe (`probes/geng/pty`, its
+`phase2-window.md` §4) now starts `cat` through `Os.Process` and reads
+with `Os.File.read`, and its own `Pty` package and its 126 lines of C are
+gone. Against the same probe on its old package, both on today's core,
+`cat FILE` into the core: the same bytes and the same screen; `ls`
+115–153 ms against 111–150, `cup` 87–91 against 87; `gitlog`, ten runs
+each in turn, a median of 203.5 ms against 196.0, in the same instructions
+(3,619–3,638 M against 3,640–3,666 M, `cat` included) and the same CPU
+time. `gitlog` comes in 17,000 to 70,000 reads, which vary from run to run
+on either; the difference is in how they fall, not in work.

@@ -26,7 +26,15 @@
  *
  * A pipe's own end is non-blocking and, like every descriptor `os` opens,
  * closed on exec, so a second child does not hold the first one's pipes open.
- * The child's signal mask is emptied and `SIGPIPE` set back to its default. */
+ * The child's signal mask is emptied and `SIGPIPE` set back to its default.
+ *
+ * A child on a terminal (`m3-os.md` §OS25, D1024) starts in a session of its
+ * own (`POSIX_SPAWN_SETSID`) and opens the pty's slave by its name as its
+ * descriptor 0, without `O_NOCTTY`, which makes it the session's controlling
+ * terminal; only an open made after `setsid` does, and `posix_spawn` has no
+ * action for `TIOCSCTTY`. The parent holds only the master, whose size and
+ * `IUTF8` are set before the spawn, so that its read answers the end once
+ * the session has closed every slave. */
 
 #define _GNU_SOURCE
 
@@ -35,9 +43,11 @@
 #include <signal.h>
 #include <spawn.h>
 #include <stdlib.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <unistd.h>
 
 #include "geng_os.h"
@@ -53,8 +63,8 @@
 extern char **environ;
 
 /* `Os.Process.Connection`'s constructors, and `run`'s own: standard input
- * from `/dev/null` and the two outputs piped. */
-enum { INTEGRATED, EXTERNAL, IGNORED, CAPTURED };
+ * from `/dev/null` and the two outputs piped; `TERMINAL` is `Terminal`. */
+enum { INTEGRATED, EXTERNAL, IGNORED, CAPTURED, TERMINAL };
 
 /* A parked `waitForExit`, in its child's list. */
 typedef struct exit_wait {
@@ -201,12 +211,38 @@ static void close_all(int *fds, int count) {
         if (fds[k] >= 0) close(fds[k]);
 }
 
+/* A new pty's master, `columns` by `rows`, `IUTF8` set or cleared, and its
+ * slave's name in `slave`; -1 with `errno` set when it cannot be made. */
+static int open_master(int32_t columns, int32_t rows, int32_t utf8, char *slave, size_t size) {
+    int master = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
+    if (master < 0) return -1;
+    struct termios modes;
+    struct winsize window = {.ws_row = (unsigned short) rows, .ws_col = (unsigned short) columns};
+    int code = 0;
+    if (grantpt(master) < 0 || unlockpt(master) < 0 || tcgetattr(master, &modes) < 0) code = errno;
+    if (code == 0) code = ptsname_r(master, slave, size);
+    if (code == 0) {
+        if (utf8) modes.c_iflag |= IUTF8;
+        else modes.c_iflag &= ~(tcflag_t) IUTF8;
+        if (tcsetattr(master, TCSANOW, &modes) < 0 || ioctl(master, TIOCSWINSZ, &window) < 0) code = errno;
+    }
+    if (code != 0) {
+        close(master);
+        errno = code;
+        return -1;
+    }
+    return master;
+}
+
 /* Start `program` with `args`, and answer an array: the child, and for
  * `EXTERNAL` and `CAPTURED` the handles of its standard input (none for
- * `CAPTURED`), output and error. `cwd` is the working directory's bytes when
- * `has_cwd` is 1. `mode`, `names` and `values` are `environment`'s. */
+ * `CAPTURED`), output and error, and for `TERMINAL` the master's. `cwd` is
+ * the working directory's bytes when `has_cwd` is 1. `mode`, `names` and
+ * `values` are `environment`'s. `columns`, `rows` and `utf8` are a terminal's,
+ * its size already held to 1 to 65,535 by `Os.Process`. */
 geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, void *cwd, int32_t mode, void *names,
-                                  void *values, int32_t connection, geng_wait *wait) {
+                                  void *values, int32_t connection, int32_t columns, int32_t rows, int32_t utf8,
+                                  geng_wait *wait) {
     GENG_OS_CPATH(name, program, wait);
     int32_t argc = geng_array_length(args);
     geng_bytes **arg = geng_array_items(args);
@@ -223,10 +259,11 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
     char *file = look_up(name, search_path(mode, env), &code);
     if (file == NULL) return geng_os_fail(wait, code);
 
-    /* Every descriptor the spawn needs: the working directory, and the
-     * three pipes, each as [child's end, own end]. */
-    int fds[7] = {-1, -1, -1, -1, -1, -1, -1};
-    int *dir = &fds[0], *in = &fds[1], *out = &fds[3], *err = &fds[5];
+    /* Every descriptor the spawn needs: the working directory, the three
+     * pipes, each as [child's end, own end], and a terminal's master. */
+    int fds[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
+    int *dir = &fds[0], *in = &fds[1], *out = &fds[3], *err = &fds[5], *master = &fds[7];
+    char slave[64];
     if (has_cwd) {
         char *d = geng_os_cpath(cwd);
         if (d == NULL) return geng_os_fail(wait, GENG_OS_NUL_IN_PATH + GENG_OS_SECOND);
@@ -246,6 +283,10 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
         if (pipe2(p, O_CLOEXEC) < 0) goto failed;
         err[0] = p[1], err[1] = p[0];
     }
+    if (connection == TERMINAL) {
+        *master = open_master(columns, rows, utf8, slave, sizeof slave);
+        if (*master < 0) goto failed;
+    }
 
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
@@ -261,6 +302,11 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
         posix_spawn_file_actions_adddup2(&actions, out[0], 1);
         posix_spawn_file_actions_adddup2(&actions, err[0], 2);
     }
+    if (connection == TERMINAL) {
+        posix_spawn_file_actions_addopen(&actions, 0, slave, O_RDWR, 0);
+        posix_spawn_file_actions_adddup2(&actions, 0, 1);
+        posix_spawn_file_actions_adddup2(&actions, 0, 2);
+    }
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
     sigset_t none, pipe_only;
@@ -269,7 +315,8 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
     sigaddset(&pipe_only, SIGPIPE);
     posix_spawnattr_setsigmask(&attributes, &none);
     posix_spawnattr_setsigdefault(&attributes, &pipe_only);
-    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF |
+                                              (connection == TERMINAL ? POSIX_SPAWN_SETSID : 0));
 
     int pidfd = -1;
 #ifdef HAVE_PIDFD_SPAWN
@@ -285,7 +332,7 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
     posix_spawn_file_actions_destroy(&actions);
     posix_spawnattr_destroy(&attributes);
     if (code != 0) {
-        close_all(fds, 7);
+        close_all(fds, 8);
         return geng_os_fail(wait, code);
     }
 
@@ -293,7 +340,7 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
     geng_os_child *child = geng_alloc(sizeof *child, CHILD_HEADER);
     *child = (geng_os_child) {.pidfd = pidfd};
     watch(child);
-    geng_array *answer = geng_array_alloc(piped ? 4 : 1, sizeof(void *), 0);
+    geng_array *answer = geng_array_alloc(piped ? 4 : connection == TERMINAL ? 2 : 1, sizeof(void *), 0);
     void **items = geng_array_items(answer);
     items[0] = child;
     if (piped) {
@@ -305,12 +352,28 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
             items[k + 1] = geng_os_handle_new(end[1], 1);
         }
     }
+    if (connection == TERMINAL) {
+        fcntl(*master, F_SETFL, fcntl(*master, F_GETFL) | O_NONBLOCK);
+        geng_os_handle *h = geng_os_handle_new(*master, 1);
+        h->terminal = 1;
+        items[1] = h;
+    }
     return geng_os_succeed(wait, geng_slot_P(answer));
 
 failed:
     code = errno;
-    close_all(fds, 7);
+    close_all(fds, 8);
     return geng_os_fail(wait, code);
+}
+
+/* The terminal whose master `handle` is made `columns` by `rows`, which tells
+ * the program on it (`SIGWINCH`). A closed handle fails with `EBADF`. */
+geng_cancel geng_os_process_resize(void *handle, int32_t columns, int32_t rows, geng_wait *wait) {
+    geng_os_handle *h = handle;
+    if (h->fd < 0) return geng_os_fail(wait, EBADF);
+    struct winsize window = {.ws_row = (unsigned short) rows, .ws_col = (unsigned short) columns};
+    if (ioctl(h->fd, TIOCSWINSZ, &window) < 0) return geng_os_fail(wait, errno);
+    return geng_os_succeed(wait, geng_slot_U(0));
 }
 
 /* EXIT */

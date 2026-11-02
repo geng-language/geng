@@ -324,6 +324,7 @@ static geng_task *pending_stop(void *env) {
 static int try_read(pending *p) {
     ssize_t n = read_some(p->handle->fd, chunk, CHUNK);
     if (n < 0 && errno == EAGAIN) return 0;
+    if (n < 0 && errno == EIO && p->handle->terminal) n = 0;
     if (n < 0) geng_os_fail(p->wait, errno);
     else geng_os_succeed(p->wait, geng_slot_P(geng_os_bytes(chunk, (size_t) n)));
     return 1;

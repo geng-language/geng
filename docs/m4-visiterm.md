@@ -1987,3 +1987,13 @@ resize's own change, a row cut as a slice of its line, made first:
   the 1,000 lines against 3.7 M): the copies it saves were `memcpy` and
   `memset`, which `perf` counts as one instruction each whatever their
   length. Time is the measure here, not the count.
+
+## VA59 · D1024 built: a pty in `os` (D1042–D1044) (2026-11-02)
+
+§VA57's pty, designed in `m3-os.md` §OS25 and built there (§OS26).
+`Os.Process.spawn` with `Terminal { columns, rows, utf8 }` starts a program
+on a terminal of its own; `Process.terminal` gives its master as an
+`Os.File` handle, read as a pipe's with `EIO` as the end, and `resize`.
+`utf8` sets `IUTF8` (D1043), and a size is 1 to 65,535 each (D1044).
+visiterm's pty probe runs on it, with the same bytes, screen and
+instructions as on its own `Pty` package, which is gone.

@@ -64,12 +64,16 @@ static inline char *geng_os_cpath(void *path) {
  * found in the file system (D775), which is a pipe as well: its descriptor is
  * non-blocking, and read(2) on it answers the end before any writer has come,
  * so a read waits for `POLLIN` or `POLLHUP` first, as a standard handle's
- * does. */
+ * does. `terminal` is 1 for the master of a pty a child was started on
+ * (`m3-os.md` §OS25), a pipe too, whose read answers `EIO` once every slave
+ * is closed: the end, which the read answers as a pipe's 0. */
 typedef struct geng_os_handle {
     int fd;
     int pipe;
     int standard;
     int fifo;
+    int terminal;
+    int pad;
 } geng_os_handle;
 
 static inline geng_os_handle *geng_os_handle_new(int fd, int pipe) {
@@ -78,6 +82,8 @@ static inline geng_os_handle *geng_os_handle_new(int fd, int pipe) {
     h->pipe = pipe;
     h->standard = 0;
     h->fifo = 0;
+    h->terminal = 0;
+    h->pad = 0;
     return h;
 }
 

@@ -1,0 +1,335 @@
+module Main exposing (main)
+
+{-| A program on a terminal (`m3-os.md` §OS25, D1024, D1042–D1044).
+
+Each row holds one of §OS25's rules:
+
+  - The program's descriptors 0, 1 and 2 are a terminal, and it is the
+    session's controlling one (`tty` answers a name).
+  - `stty size` says the size the spawn gave, and `stty -a` says `iutf8` when
+    `utf8` is `True` and `-iutf8` when it is `False`.
+  - A resize reaches a `trap` on `WINCH`, and `stty size` then says the new
+    size.
+  - 300,000 bytes are all read before the read answers the end.
+  - A line written to `head -n 1` comes back twice, the terminal's echo and
+    `head`'s, each ending `\r\n`.
+  - Closing the handle hangs the terminal up: a program that traps `HUP`
+    ends with its own status, and does so at once with a second child,
+    started while it runs, still running: a master that child inherited
+    would hold the terminal open until it ended.
+  - A size of 0 or 65,536 fails the spawn, and the resize, before anything
+    starts, and says why.
+  - A terminal child has no pipes, and a piped child no terminal.
+
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Os.Error exposing (Error)
+import Os.File as File
+import Os.Path as Path
+import Os.Process as Process exposing (Connection(..))
+import Process as Sleep
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Process.initialize
+        |> Task.andThen rows
+
+
+rows : Process.Permission -> Task Never {}
+rows cp =
+    [ row "a terminal, and the controlling one" (onTerminal cp "test -t 0 && test -t 1 && test -t 2 && tty >/dev/null && echo yes")
+    , row "the size it was started with" (onTerminal cp "stty size")
+    , row "utf8 True" (onTerminal cp "stty -a | grep -o -- '-*iutf8'")
+    , row "utf8 False" (shOn cp { columns = 80, rows = 24, utf8 = False } "stty -a | grep -o -- '-*iutf8'" |> Task.andThen (readToEnd ""))
+    , row "a resize the program is told of" (resized cp)
+    , row "300,000 bytes before the end" (manyBytes cp)
+    , row "the terminal's echo" (echoed cp)
+    , row "closing the handle hangs up" (hungUp cp)
+    , row "a second child does not hold the terminal" (notInherited cp)
+    , row "0 columns" (shOn cp { columns = 0, rows = 24, utf8 = True } "true" |> Task.map (\_ -> "started"))
+    , row "65,536 rows" (shOn cp { columns = 80, rows = 65536, utf8 = True } "true" |> Task.map (\_ -> "started"))
+    , row "a resize to 0 rows" (badResize cp)
+    , row "a program that is not there" (Process.spawn cp "geng-no-such-program" [] (Process.defaultSpawnOptions (Terminal size)) |> Task.map (\_ -> "started"))
+    , row "pipes and terminal apart" (apart cp)
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+row : String -> Task Error String -> Task Never {}
+row name task =
+    task
+        |> Task.onError (\e -> Task.succeed ("failed: " ++ describeError e))
+        |> Task.andThen (\value -> Console.write (name ++ ": " ++ value ++ "\n"))
+
+
+describeError : Error -> String
+describeError e =
+    Os.Error.kindToString e.kind
+        ++ " in "
+        ++ e.operation
+        ++ " at "
+        ++ (e.path |> Maybe.map Path.toString |> Maybe.withDefault "nothing")
+        ++ (if String.startsWith "a terminal" e.detail then
+                ", " ++ e.detail
+
+            else
+                ""
+           )
+
+
+size : Process.TerminalOptions
+size =
+    { columns = 160, rows = 50, utf8 = True }
+
+
+{-| `sh -c script` on a terminal, and its child and terminal. -}
+shOn : Process.Permission -> Process.TerminalOptions -> String -> Task Error { child : Process.Child, terminal : Process.Terminal }
+shOn cp options script =
+    Process.spawn cp "sh" [ "-c", script ] (Process.defaultSpawnOptions (Terminal options))
+        |> Task.andThen
+            (\child ->
+                when Process.terminal child is
+                    Just terminal ->
+                        Task.succeed { child = child, terminal = terminal }
+
+                    Nothing ->
+                        Task.fail { kind = Os.Error.Other, operation = "terminal", path = Nothing, detail = "no terminal" }
+            )
+
+
+onTerminal : Process.Permission -> String -> Task Error String
+onTerminal cp script =
+    shOn cp size script |> Task.andThen (readToEnd "")
+
+
+{-| What is read up to the end, shown with its `\r` and `\n`, then the
+child's status. -}
+readToEnd : String -> { child : Process.Child, terminal : Process.Terminal } -> Task Error String
+readToEnd before started =
+    let
+        handle =
+            Process.terminalHandle started.terminal
+    in
+    readAll handle before
+        |> Task.andThen
+            (\out ->
+                File.close handle
+                    |> Task.andThen (\_ -> Process.waitForExit started.child)
+                    |> Task.map (\code -> shown out ++ ", exit " ++ String.fromInt code)
+            )
+
+
+readAll : File.Handle -> String -> Task Error String
+readAll handle acc =
+    File.read handle
+        |> Task.andThen
+            (\piece ->
+                if Bytes.isEmpty piece then
+                    Task.succeed acc
+
+                else
+                    readAll handle (acc ++ text piece)
+            )
+
+
+{-| Reads until what has been read holds `mark`, and answers all of it. -}
+readUntil : String -> File.Handle -> String -> Task Error String
+readUntil mark handle acc =
+    if String.contains mark acc then
+        Task.succeed acc
+
+    else
+        File.read handle
+            |> Task.andThen
+                (\piece ->
+                    if Bytes.isEmpty piece then
+                        Task.succeed (acc ++ "<end before " ++ mark ++ ">")
+
+                    else
+                        readUntil mark handle (acc ++ text piece)
+                )
+
+
+text : Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault "<not UTF-8>"
+
+
+shown : String -> String
+shown s =
+    s |> String.replace "\u{000D}" "\\r" |> String.replace "\n" "\\n"
+
+
+resized : Process.Permission -> Task Error String
+resized cp =
+    shOn cp size "trap 'stty size; exit 0' WINCH; echo ready; while :; do sleep 0.05; done"
+        |> Task.andThen
+            (\started ->
+                readUntil "ready\u{000D}\n" (Process.terminalHandle started.terminal) ""
+                    |> Task.andThen
+                        (\first ->
+                            Process.resize started.terminal { columns = 99, rows = 33 }
+                                |> Task.andThen (\_ -> readToEnd first started)
+                        )
+            )
+
+
+manyBytes : Process.Permission -> Task Error String
+manyBytes cp =
+    shOn cp size "head -c 300000 /dev/zero | tr '\\000' y"
+        |> Task.andThen
+            (\started ->
+                let
+                    handle =
+                        Process.terminalHandle started.terminal
+
+                    count n =
+                        File.read handle
+                            |> Task.andThen
+                                (\piece ->
+                                    if Bytes.isEmpty piece then
+                                        Task.succeed n
+
+                                    else
+                                        count (n + Bytes.length piece)
+                                )
+                in
+                count 0
+                    |> Task.andThen
+                        (\n ->
+                            File.close handle
+                                |> Task.andThen (\_ -> Process.waitForExit started.child)
+                                |> Task.map (\code -> String.fromInt n ++ " bytes, exit " ++ String.fromInt code)
+                        )
+            )
+
+
+echoed : Process.Permission -> Task Error String
+echoed cp =
+    shOn cp size "head -n 1"
+        |> Task.andThen
+            (\started ->
+                File.write (Bytes.fromString "hi\n") (Process.terminalHandle started.terminal)
+                    |> Task.andThen (\_ -> readToEnd "" started)
+            )
+
+
+hungUp : Process.Permission -> Task Error String
+hungUp cp =
+    shOn cp size "trap 'exit 7' HUP; echo ready; while :; do sleep 0.05; done"
+        |> Task.andThen
+            (\started ->
+                let
+                    handle =
+                        Process.terminalHandle started.terminal
+                in
+                readUntil "ready" handle ""
+                    |> Task.andThen (\_ -> File.close handle)
+                    |> Task.andThen (\_ -> Process.waitForExit started.child)
+                    |> Task.map (\code -> "exit " ++ String.fromInt code)
+            )
+
+
+badResize : Process.Permission -> Task Error String
+badResize cp =
+    shOn cp size "read line"
+        |> Task.andThen
+            (\started ->
+                Process.resize started.terminal { columns = 80, rows = 0 }
+                    |> Task.map (\_ -> "resized")
+                    |> Task.onError (\e -> Task.succeed ("failed: " ++ describeError e))
+                    |> Task.andThen
+                        (\answer ->
+                            File.close (Process.terminalHandle started.terminal)
+                                |> Task.andThen (\_ -> Process.waitForExit started.child)
+                                |> Task.map (\_ -> answer)
+                        )
+            )
+
+
+apart : Process.Permission -> Task Error String
+apart cp =
+    Process.spawn cp "true" [] (Process.defaultSpawnOptions (Terminal size))
+        |> Task.andThen
+            (\onTerm ->
+                Process.spawn cp "true" [] (Process.defaultSpawnOptions External)
+                    |> Task.andThen
+                        (\piped ->
+                            let
+                                yesNo m =
+                                    when m is
+                                        Just _ ->
+                                            "yes"
+
+                                        Nothing ->
+                                            "no"
+
+                                closeTerminal =
+                                    when Process.terminal onTerm is
+                                        Just t ->
+                                            File.close (Process.terminalHandle t)
+
+                                        Nothing ->
+                                            Task.succeed {}
+
+                                closePipes =
+                                    when Process.pipes piped is
+                                        Just io ->
+                                            [ io.input, io.output, io.error ] |> Array.map File.close |> Task.sequence |> Task.map (\_ -> {})
+
+                                        Nothing ->
+                                            Task.succeed {}
+                            in
+                            closeTerminal
+                                |> Task.andThen (\_ -> closePipes)
+                                |> Task.andThen (\_ -> Process.waitForExit onTerm)
+                                |> Task.andThen (\_ -> Process.waitForExit piped)
+                                |> Task.map
+                                    (\_ ->
+                                        "terminal child: pipes "
+                                            ++ yesNo (Process.pipes onTerm)
+                                            ++ ", terminal "
+                                            ++ yesNo (Process.terminal onTerm)
+                                            ++ "; piped child: pipes "
+                                            ++ yesNo (Process.pipes piped)
+                                            ++ ", terminal "
+                                            ++ yesNo (Process.terminal piped)
+                                    )
+                        )
+            )
+
+
+notInherited : Process.Permission -> Task Error String
+notInherited cp =
+    shOn cp size "trap 'exit 7' HUP; echo ready; while :; do sleep 0.05; done"
+        |> Task.andThen
+            (\started ->
+                let
+                    handle =
+                        Process.terminalHandle started.terminal
+                in
+                readUntil "ready" handle ""
+                    |> Task.andThen (\_ -> Process.spawn cp "sleep" [ "10" ] (Process.defaultSpawnOptions Ignored))
+                    |> Task.andThen
+                        (\sleeper ->
+                            File.close handle
+                                |> Task.andThen
+                                    (\_ ->
+                                        Task.race
+                                            (Process.waitForExit started.child |> Task.map (\code -> "exit " ++ String.fromInt code))
+                                            [ Sleep.sleep 3000 |> Task.map (\_ -> "still running after three seconds") ]
+                                    )
+                                |> Task.andThen
+                                    (\answer ->
+                                        Process.kill sleeper
+                                            |> Task.andThen (\_ -> Process.kill started.child)
+                                            |> Task.andThen (\_ -> Process.waitForExit sleeper)
+                                            |> Task.map (\_ -> answer)
+                                    )
+                        )
+            )

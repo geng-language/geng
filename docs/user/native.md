@@ -210,6 +210,18 @@ place, so every other task waits while it does: 1 ms for a cold 1.3 MB file,
 socket and a FIFO's `open`, `read` and `write` wait in the scheduler instead
 (D775); `readFile` and `writeFile` on a FIFO still hold it.
 
+**A program on a terminal.** `Os.Process.spawn` with `Terminal { columns,
+rows, utf8 }` starts a program as a terminal emulator starts a shell: on a
+terminal of its own, in a session of its own (D1042, [`m3-os.md` §OS25]).
+`Process.terminal` gives this program's side, a handle read and written as a
+pipe's is, waiting in the scheduler, and `Process.resize`. Its read answers
+the end once the program and everything it left on the terminal have ended,
+after every byte it wrote; closing it hangs the program up (`SIGHUP`).
+`utf8` sets `IUTF8`, so that erasing a typed character erases all its bytes;
+a terminal showing EUC-KR sets it `False` (D1043). A size is 1 to 65,535
+each, and anything else fails before the program starts (D1044). `os` sets
+no `TERM`: the program's variables are yours to give.
+
 **A C row's blocking work goes on a thread of its own**, started with
 `geng_thread_start`, and comes back through a *post* (D897,
 [`m4-visiterm.md` §VA6]): the row opens one on the program's thread, the
@@ -354,6 +366,7 @@ computed once for each natively, since the program is copied per type, so a
 [`m3-embed.md` §EM9]: ../m3-embed.md
 [`m3-os.md` §OS4]: ../m3-os.md
 [`m3-os.md` §OS15]: ../m3-os.md
+[`m3-os.md` §OS25]: ../m3-os.md#os25--a-program-on-a-terminal-d1024-the-design
 [`m3-closeout.md` §CL3.1]: ../m3-closeout.md
 [`m3-closeout.md` §CL13]: ../m3-closeout.md
 [`m3-closeout.md` §CL18]: ../m3-closeout.md

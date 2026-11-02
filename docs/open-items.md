@@ -10132,7 +10132,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       bitwise primitives and the shifts of literals at every width, a shift
       only by a count in `[0, width)` (`accept/bitwise-fold-literals`).*
 
-- [ ] **A pty: in `os`, or a package of visiterm's** (`m4-visiterm.md`
+- [x] **A pty: in `os`, or a package of visiterm's** (`m4-visiterm.md`
       §VA56, visiterm `phase2-window.md` §4, §8 item 1). visiterm's probe
       starts a program on a pty with `posix_spawnp`, `POSIX_SPAWN_SETSID`
       and the slave opened as fd 0, and reads the master through
@@ -10148,6 +10148,14 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       master's `EIO` read as the end, which `bench/os-survey/pty-end.c`
       shows comes after every byte; closing the handle hangs the program
       up. Four questions wait on Gilbert, `IUTF8` among them.*
+      *Built 2026-11-02, D1042–D1044 (§OS26): `Terminal { columns, rows,
+      utf8 }`, the size 1 to 65,535 or an error before the spawn;
+      `accept/os-process-terminal`, each rule failing it when broken.
+      visiterm's probe runs on it, and its `Pty` package is gone.*
+- [ ] **A terminal's pixel size** (`m3-os.md` §OS25): `ws_xpixel` and
+      `ws_ypixel` are left at 0, which programs that draw images read.
+      `TerminalOptions` and `TerminalSize` take them when visiterm draws
+      images.
 - [x] **A builder of `n` copies is made through an array** (§VA58):
       `Builder.fromArray (Array.repeat n x)` makes the array and copies
       it at the first write, which was 40% of visiterm's resize of a

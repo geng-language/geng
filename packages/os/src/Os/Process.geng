@@ -9,15 +9,21 @@ module Os.Process exposing
     , RunOptions
     , SpawnOptions
     , SuccessfulRun
+    , Terminal
+    , TerminalOptions
+    , TerminalSize
     , defaultRunOptions
     , defaultSpawnOptions
     , initialize
     , kill
     , pipes
+    , resize
     , run
     , runAsBytes
     , spawn
     , spawnAsBytes
+    , terminal
+    , terminalHandle
     , waitForExit
     )
 
@@ -47,6 +53,10 @@ an argument in another encoding, such as EUC-KR (`m3-os.md` D546).
 ## Starting a program beside this one
 
 @docs spawn, spawnAsBytes, SpawnOptions, defaultSpawnOptions, Connection, Child, pipes, Pipes, waitForExit, kill
+
+## A program on a terminal
+
+@docs TerminalOptions, terminal, Terminal, terminalHandle, resize, TerminalSize
 
 -}
 
@@ -187,7 +197,7 @@ bytes.
 -}
 runAsBytes : Permission -> Bytes -> Array Bytes -> RunOptions -> Task FailedRun SuccessfulRun
 runAsBytes _ program arguments options =
-    start "run" program arguments options.workingDirectory options.environmentVariables captured
+    start "run" program arguments options.workingDirectory options.environmentVariables captured Nothing
         |> Task.mapError InitError
         |> Task.andThen
             (\(Child child) ->
@@ -345,6 +355,9 @@ defaultSpawnOptions connection =
     program's output goes, and it reads what this program would.
   - `External`: pipes to this program, which [`pipes`](#pipes) gives.
   - `Ignored`: nothing to read and nowhere to write, as `/dev/null` is.
+  - `Terminal`: a terminal of its own, of the size given, as a terminal
+    emulator starts a shell. [`terminal`](#terminal) gives this program's
+    side of it.
 
 A started program does not keep this one running: when this program's `main`
 completes, the program ends, and a child that is still running goes on alone.
@@ -354,6 +367,7 @@ type Connection
     = Integrated
     | External
     | Ignored
+    | Terminal TerminalOptions
 
 
 {-| A program that was started, running or ended.
@@ -362,6 +376,7 @@ type Child
     = Child
         { handle : Extern.Handle
         , pipes : Maybe Pipes
+        , terminal : Maybe Terminal
         }
 
 
@@ -404,15 +419,27 @@ spawnAsBytes _ program arguments options =
         connection =
             when options.connection is
                 Integrated ->
-                    integrated
+                    { code = integrated, terminal = Nothing }
 
                 External ->
-                    external
+                    { code = external, terminal = Nothing }
 
                 Ignored ->
-                    ignored
+                    { code = ignored, terminal = Nothing }
+
+                Terminal given ->
+                    { code = onTerminal, terminal = Just given }
+
+        checked =
+            when connection.terminal is
+                Just given ->
+                    sizeChecked "spawn" (Just (Path.fromBytes program)) { columns = given.columns, rows = given.rows }
+
+                Nothing ->
+                    Task.succeed {}
     in
-    start "spawn" program arguments options.workingDirectory options.environmentVariables connection
+    checked
+        |> Task.andThen (\_ -> start "spawn" program arguments options.workingDirectory options.environmentVariables connection.code connection.terminal)
         |> Task.andThen
             (\(Child child) ->
                 startTimer options.runDuration child.handle
@@ -450,6 +477,98 @@ kill (Child child) =
     killExtern child.handle
 
 
+-- TERMINAL
+
+
+{-| A [`Terminal`](#Connection) connection: its size, and whether it reads
+what is typed as UTF-8, so that erasing a character erases all of its bytes
+(`IUTF8`). A terminal showing another encoding, such as EUC-KR, sets `utf8`
+to `False`.
+
+Each of `columns` and `rows` is 1 to 65,535; a size outside that fails the
+[`spawn`](#spawn) before anything is started.
+
+-}
+type alias TerminalOptions =
+    { columns : Int
+    , rows : Int
+    , utf8 : Bool
+    }
+
+
+{-| A terminal's size, for [`resize`](#resize): 1 to 65,535 each.
+-}
+type alias TerminalSize =
+    { columns : Int
+    , rows : Int
+    }
+
+
+{-| This program's side of the terminal a child was started on.
+-}
+type Terminal
+    = TerminalOf File.Handle
+
+
+{-| The terminal of a child started with `Terminal`, and `Nothing` for any
+other connection.
+-}
+terminal : Child -> Maybe Terminal
+terminal (Child child) =
+    child.terminal
+
+
+{-| What this program reads the program's output from, and writes what is
+typed to, in pieces, as a pipe's [`Os.File`](Os.File) handle is read and
+written. Reading it answers the end once the program, and every program it
+left on the terminal, has ended; what is written after that is lost.
+
+[Closing](Os.File#close) it hangs the terminal up: the program on it is sent
+`SIGHUP`. It is this program's to close, and stays open, holding a
+descriptor, until it is.
+
+-}
+terminalHandle : Terminal -> File.Handle
+terminalHandle (TerminalOf handle) =
+    handle
+
+
+{-| Make the terminal this size. The program on it is told (`SIGWINCH`); a
+program that has ended is not, and the resize does nothing.
+-}
+resize : Terminal -> TerminalSize -> Task Error {}
+resize (TerminalOf (Handle.Handle handle)) size =
+    sizeChecked "resize" Nothing size
+        |> Task.andThen (\_ -> resizeExtern handle.handle size.columns size.rows |> Row.attempt "resize" Nothing)
+
+
+{-| A terminal's size held to what the platform can say, 1 to 65,535 each
+(the kernel's `unsigned short`).
+-}
+sizeChecked : String -> Maybe Path -> TerminalSize -> Task Error {}
+sizeChecked operation path given =
+    let
+        outside n =
+            n < 1 || n > 65535
+
+        failed what n =
+            Task.fail
+                { kind = Os.Error.Other
+                , operation = operation
+                , path = path
+                , detail = "a terminal of " ++ String.fromInt n ++ " " ++ what ++ ": each of its columns and rows is 1 to 65,535"
+                }
+    in
+    if outside given.columns then
+        failed "columns" given.columns
+
+    else if outside given.rows then
+        failed "rows" given.rows
+
+    else
+        Task.succeed {}
+
+
 -- STARTING
 
 
@@ -474,8 +593,13 @@ captured =
     3
 
 
-start : String -> Bytes -> Array Bytes -> Maybe Path -> EnvironmentVariables -> Int -> Task Error Child
-start operation program arguments workingDirectory environmentVariables connection =
+onTerminal : Int
+onTerminal =
+    4
+
+
+start : String -> Bytes -> Array Bytes -> Maybe Path -> EnvironmentVariables -> Int -> Maybe TerminalOptions -> Task Error Child
+start operation program arguments workingDirectory environmentVariables connection onTerm =
     let
         fromText given =
             { names = Dict.keys given |> Array.map Bytes.fromString
@@ -517,7 +641,26 @@ start operation program arguments workingDirectory environmentVariables connecti
                 variables.given.names
                 variables.given.values
                 connection
-                |> Task.andThen toChild
+                size.columns
+                size.rows
+                size.utf8
+                |> Task.andThen (toChild (onTerm /= Nothing))
+
+        size =
+            when onTerm is
+                Just given ->
+                    { columns = given.columns
+                    , rows = given.rows
+                    , utf8 =
+                        if given.utf8 then
+                            1
+
+                        else
+                            0
+                    }
+
+                Nothing ->
+                    { columns = 0, rows = 0, utf8 = 0 }
     in
     when workingDirectory is
         Just directory ->
@@ -529,12 +672,12 @@ start operation program arguments workingDirectory environmentVariables connecti
                 |> Row.attempt operation (Just programPath)
 
 
-{-| The child and its three pipes, as the row answers them: the child alone
-when it has none. The row never answers none, and that fails as a row's bug
-does, with `Other`.
+{-| The child and its three pipes, or on a terminal its master, as the row
+answers them: the child alone when it has neither. The row never answers
+none, and that fails as a row's bug does, with `Other`.
 -}
-toChild : Array Extern.Handle -> Task Int Child
-toChild handles =
+toChild : Bool -> Array Extern.Handle -> Task Int Child
+toChild onTerm handles =
     let
         pipe n =
             Array.get n handles
@@ -546,10 +689,20 @@ toChild handles =
                 (Child
                     { handle = handle
                     , pipes =
-                        Maybe.map3 (\input output error -> { input = input, output = output, error = error })
-                            (pipe 1)
-                            (pipe 2)
-                            (pipe 3)
+                        if onTerm then
+                            Nothing
+
+                        else
+                            Maybe.map3 (\input output error -> { input = input, output = output, error = error })
+                                (pipe 1)
+                                (pipe 2)
+                                (pipe 3)
+                    , terminal =
+                        if onTerm then
+                            Maybe.map TerminalOf (pipe 1)
+
+                        else
+                            Nothing
                     }
                 )
 
@@ -561,7 +714,7 @@ toChild handles =
 
 
 @extern(c, "geng_os_process_spawn")
-spawnExtern : Bytes -> Array Bytes -> Int -> Bytes -> Int -> Array Bytes -> Array Bytes -> Int -> Task Int (Array Extern.Handle)
+spawnExtern : Bytes -> Array Bytes -> Int -> Bytes -> Int -> Array Bytes -> Array Bytes -> Int -> Int -> Int -> Int -> Task Int (Array Extern.Handle)
 
 
 @extern(c, "geng_os_process_wait")
@@ -570,3 +723,7 @@ waitExtern : Extern.Handle -> Task x Int
 
 @extern(c, "geng_os_process_kill")
 killExtern : Extern.Handle -> Task x {}
+
+
+@extern(c, "geng_os_process_resize")
+resizeExtern : Extern.Handle -> Int -> Int -> Task Int {}
