@@ -10246,6 +10246,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       was a mid-feed snapshot. Proposed: D1041, the drop pass drops what
       `tr_set` writes over in a builder that is its own. Three questions
       wait on Gilbert.*
+      *Answered and built 2026-11-01 (§OP22): D1041, a call of
+      `Array.Builder.set` over owned elements drops what it writes over,
+      on the checker's word (`set`'s builder `moved`, `get` lent).
+      `accept/drop-over-set`. visiterm's feed: `gitlog` peak 57.7 → 41.8 MB,
+      `ls` 50.6 → 38.4. `setMany` and the marks learning `swap` are left.*
       *D1030 surveyed in visiterm 2026-11-01 (visiterm 43355e7, `vt-core.md`
       §VC40). `gitlog`'s resize is its recut, and each coloured byte is
       walked twice. Splitting the recut's `plain` into "no style" and "a

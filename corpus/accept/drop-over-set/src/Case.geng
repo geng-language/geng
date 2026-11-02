@@ -1,0 +1,186 @@
+module Case exposing (results)
+
+{-| Natively, a call of `Array.Builder.set` whose builder's elements hold
+owned bytes drops the element it writes over (`m4-owned-pages.md` D1041),
+in the slot `set` resolves: from the end for a negative index, and none
+outside the builder. `update` hands its element to the function and
+`swap` answers it, so neither drops. A dropped `Owned` is emptied
+natively, so a wrong drop answers a wrong total; JavaScript and the BEAM
+drop nothing.
+
+Each row: slots written over in a loop, the builder read after; `update`
+keeping the element's bytes; `swap` answering it; a slot whose size was
+read before it is written over; a negative index; indexes outside the
+builder; a builder of bare owned bytes; and an element swapped out of one
+slot and set into another.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Bytes.Owned as Owned exposing (Owned)
+import UInt8
+
+
+type alias Page =
+    { n : Int, text : Owned }
+
+
+{-| `n` bytes of `seed`, the first `seed * 7`, each wrapping at 256: past
+the collector's 32 KB chunk at 40,000, so old when made, and freed when
+dropped. -}
+bytesFrom : Int -> Int -> Owned
+bytesFrom n seed =
+    Owned.fromBuilder (Builder.set 0 (UInt8.fromInt (modBy 256 (seed * 7))) (Builder.repeat n (UInt8.fromInt (modBy 256 seed))))
+
+
+pageOf : Int -> Page
+pageOf seed =
+    { n = seed, text = bytesFrom 40000 seed }
+
+
+{-| The length and the first 64 bytes: a value dropped by mistake is
+emptied natively, which its length shows. -}
+total : Owned -> Int
+total o =
+    1000 * Owned.length o + sumFrom 0 0 o
+
+
+sumFrom : Int -> Int -> Owned -> Int
+sumFrom i acc o =
+    if i >= 64 then
+        acc
+
+    else
+        when Owned.get i o is
+            Just b ->
+                sumFrom (i + 1) (acc + UInt8.toInt b) o
+
+            Nothing ->
+                acc
+
+
+pageTotal : Page -> Int
+pageTotal p =
+    p.n + total p.text
+
+
+pages : Int -> Int -> Builder Page
+pages k seed =
+    pagesFrom 0 k seed (Builder.empty k)
+
+
+pagesFrom : Int -> Int -> Int -> (moved b : Builder Page) -> Builder Page
+pagesFrom i k seed b =
+    if i >= k then
+        b
+
+    else
+        pagesFrom (i + 1) k seed (Builder.pushLast (pageOf (seed + i)) b)
+
+
+{-| Each page's total, in order, the builder lent. -}
+pagesTotal : Builder Page -> String
+pagesTotal b =
+    totalsFrom 0 "" b
+
+
+totalsFrom : Int -> String -> Builder Page -> String
+totalsFrom i acc b =
+    when Builder.get i b is
+        Just p ->
+            totalsFrom (i + 1) (acc ++ " " ++ String.fromInt (pageTotal p)) b
+
+        Nothing ->
+            acc
+
+
+{-| Slots from `i` to `k` written over with new pages. -}
+writeOver : Int -> Int -> (moved b : Builder Page) -> Builder Page
+writeOver i k b =
+    if i >= k then
+        b
+
+    else
+        writeOver (i + 1) k (Builder.set i (pageOf (100 + i)) b)
+
+
+ownedTotals : Builder Owned -> String
+ownedTotals b =
+    ownedFrom 0 "" b
+
+
+ownedFrom : Int -> String -> Builder Owned -> String
+ownedFrom i acc b =
+    when Builder.get i b is
+        Just o ->
+            ownedFrom (i + 1) (acc ++ " " ++ String.fromInt (total o)) b
+
+        Nothing ->
+            acc
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "slots written over in a loop, the builder read after"
+      , value = pagesTotal (writeOver 0 3 (pages 5 1))
+      }
+    , { name = "update keeps the element's bytes"
+      , value = pagesTotal (Builder.update 1 (\p -> { p | n = p.n + 1000 }) (pages 3 10))
+      }
+    , { name = "swap answers the element it takes out"
+      , value =
+            let
+                r =
+                    Builder.swap 1 (pageOf 50) (pages 3 20)
+
+                old =
+                    when r.old is
+                        Just p ->
+                            String.fromInt (pageTotal p)
+
+                        Nothing ->
+                            "none"
+            in
+            old ++ " |" ++ pagesTotal r.builder
+      }
+    , { name = "a slot whose size was read before it is written over"
+      , value =
+            let
+                b =
+                    pages 3 30
+
+                size =
+                    when Builder.get 0 b is
+                        Just p ->
+                            Owned.length p.text
+
+                        Nothing ->
+                            -1
+            in
+            String.fromInt size ++ " |" ++ pagesTotal (Builder.set 0 (pageOf 60) b)
+      }
+    , { name = "a negative index writes over a slot from the end"
+      , value = pagesTotal (Builder.set -1 (pageOf 70) (pages 3 40))
+      }
+    , { name = "indexes outside the builder write nothing"
+      , value = pagesTotal (Builder.set -9 (pageOf 81) (Builder.set 9 (pageOf 80) (pages 2 45)))
+      }
+    , { name = "a builder of bare owned bytes"
+      , value = ownedTotals (Builder.set 1 (bytesFrom 40000 90) (Builder.set 0 (bytesFrom 40000 91) (Builder.fromArray [ bytesFrom 40000 92, bytesFrom 40000 93, bytesFrom 40000 94 ])))
+      }
+    , { name = "an element swapped out of one slot and set into another"
+      , value =
+            let
+                r =
+                    Builder.swap 0 (pageOf 0) (pages 3 55)
+
+                moved =
+                    when r.old is
+                        Just p ->
+                            Builder.set 2 p r.builder
+
+                        Nothing ->
+                            r.builder
+            in
+            pagesTotal moved
+      }
+    ]

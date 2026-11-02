@@ -1,0 +1,539 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Page = { n : Basics.Int, text : Bytes.Owned.Owned }
+
+-- files
+  0 Case
+
+-- typed
+  bytesFrom
+  pageOf
+  total
+  sumFrom
+  pageTotal
+  pages
+  pagesFrom
+  pagesTotal
+  totalsFrom
+  writeOver
+  ownedTotals
+  ownedFrom
+  results
+
+signature pagesFrom at 72:1 : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } -> Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned })
+  arg 3 moved b : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned }
+
+signature writeOver at 98:1 : (Basics.Int, Basics.Int, Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } -> Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned })
+  arg 2 moved b : Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned }
+
+
+bytesFrom : (Basics.Int, Basics.Int -> Bytes.Owned.Owned)
+bytesFrom =
+  \n, seed ->
+    app
+      Bytes.Owned.fromBuilder
+      app
+        Array.Builder.set
+        0i32
+        app
+          UInt8.fromInt
+          app
+            Basics.$i$Integral$Int$modBy
+            256i32
+            app
+              Basics.$i$Num$Int$mul
+              seed
+              7i32
+        app
+          Array.Builder.repeat
+          n
+          app
+            UInt8.fromInt
+            app
+              Basics.$i$Integral$Int$modBy
+              256i32
+              seed
+
+pageOf : (Basics.Int -> { n : Basics.Int, text : Bytes.Owned.Owned })
+pageOf =
+  \seed ->
+    record
+      .n =
+        seed
+      .text =
+        app
+          Case.bytesFrom
+          40000i32
+          seed
+
+pagesFrom : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } -> Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned })
+pagesFrom =
+  \i, k, seed, b ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        k
+    of
+      Basics.True#0 ->
+        b
+      Basics.False#1 ->
+        app
+          Case.pagesFrom
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          k
+          seed
+          app
+            Array.Builder.pushLast
+            app
+              Case.pageOf
+              app
+                Basics.$i$Num$Int$add
+                seed
+                i
+            b
+
+
+pages : (Basics.Int, Basics.Int -> Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned })
+pages =
+  \k, seed ->
+    app
+      Case.pagesFrom
+      0i32
+      k
+      seed
+      app
+        Array.Builder.empty
+        k
+
+sumFrom : (Basics.Int, Basics.Int, Bytes.Owned.Owned -> Basics.Int)
+sumFrom =
+  \i, acc, o ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        64i32
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        case
+          app
+            Bytes.Owned.get
+            i
+            o
+        of
+          (Maybe.Just#0 b) ->
+            app
+              Case.sumFrom
+              app
+                Basics.$i$Num$Int$add
+                i
+                1i32
+              app
+                Basics.$i$Num$Int$add
+                acc
+                app
+                  UInt8.toInt
+                  b
+              o
+          Maybe.Nothing#1 ->
+            acc
+
+
+
+total : (Bytes.Owned.Owned -> Basics.Int)
+total =
+  \o ->
+    app
+      Basics.$i$Num$Int$add
+      app
+        Basics.$i$Num$Int$mul
+        1000i32
+        app
+          Bytes.Owned.length
+          o
+      app
+        Case.sumFrom
+        0i32
+        0i32
+        o
+
+ownedFrom : (Basics.Int, String.String, Array.Transient.Transient Bytes.Owned.Owned -> String.String)
+ownedFrom =
+  \i, acc, b ->
+    case
+      app
+        Array.Builder.get
+        i
+        b
+    of
+      (Maybe.Just#0 o) ->
+        app
+          Case.ownedFrom
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          app
+            String.$i$Appendable$String$append
+            acc
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                String.fromInt
+                app
+                  Case.total
+                  o
+          b
+      Maybe.Nothing#1 ->
+        acc
+
+
+ownedTotals : (Array.Transient.Transient Bytes.Owned.Owned -> String.String)
+ownedTotals =
+  \b ->
+    app
+      Case.ownedFrom
+      0i32
+      ""
+      b
+
+pageTotal : ({ n : Basics.Int, text : Bytes.Owned.Owned } -> Basics.Int)
+pageTotal =
+  \p ->
+    app
+      Basics.$i$Num$Int$add
+      access .n
+        p
+      app
+        Case.total
+        access .text
+          p
+
+totalsFrom : (Basics.Int, String.String, Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } -> String.String)
+totalsFrom =
+  \i, acc, b ->
+    case
+      app
+        Array.Builder.get
+        i
+        b
+    of
+      (Maybe.Just#0 p) ->
+        app
+          Case.totalsFrom
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          app
+            String.$i$Appendable$String$append
+            acc
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                String.fromInt
+                app
+                  Case.pageTotal
+                  p
+          b
+      Maybe.Nothing#1 ->
+        acc
+
+
+pagesTotal : (Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } -> String.String)
+pagesTotal =
+  \b ->
+    app
+      Case.totalsFrom
+      0i32
+      ""
+      b
+
+writeOver : (Basics.Int, Basics.Int, Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned } -> Array.Transient.Transient { n : Basics.Int, text : Bytes.Owned.Owned })
+writeOver =
+  \i, k, b ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        k
+    of
+      Basics.True#0 ->
+        b
+      Basics.False#1 ->
+        app
+          Case.writeOver
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          k
+          app
+            Array.Builder.set
+            i
+            app
+              Case.pageOf
+              app
+                Basics.$i$Num$Int$add
+                100i32
+                i
+            b
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "slots written over in a loop, the builder read after"
+      .value =
+        app
+          Case.pagesTotal
+          app
+            Case.writeOver
+            0i32
+            3i32
+            app
+              Case.pages
+              5i32
+              1i32
+    record
+      .name =
+        "update keeps the element's bytes"
+      .value =
+        app
+          Case.pagesTotal
+          app
+            Array.Builder.update
+            1i32
+            \p ->
+              update
+                p
+                .n =
+                  app
+                    Basics.$i$Num$Int$add
+                    access .n
+                      p
+                    1000i32
+            app
+              Case.pages
+              3i32
+              10i32
+    record
+      .name =
+        "swap answers the element it takes out"
+      .value =
+        let
+          r =
+            app
+              Array.Builder.swap
+              1i32
+              app
+                Case.pageOf
+                50i32
+              app
+                Case.pages
+                3i32
+                20i32
+        in
+          let
+            old =
+              case
+                access .old
+                  r
+              of
+                (Maybe.Just#0 p) ->
+                  app
+                    String.fromInt
+                    app
+                      Case.pageTotal
+                      p
+                Maybe.Nothing#1 ->
+                  "none"
+
+          in
+            app
+              String.$i$Appendable$String$append
+              old
+              app
+                String.$i$Appendable$String$append
+                " |"
+                app
+                  Case.pagesTotal
+                  access .builder
+                    r
+    record
+      .name =
+        "a slot whose size was read before it is written over"
+      .value =
+        let
+          b =
+            app
+              Case.pages
+              3i32
+              30i32
+        in
+          let
+            size =
+              case
+                app
+                  Array.Builder.get
+                  0i32
+                  b
+              of
+                (Maybe.Just#0 p) ->
+                  app
+                    Bytes.Owned.length
+                    access .text
+                      p
+                Maybe.Nothing#1 ->
+                  -1i32
+
+          in
+            app
+              String.$i$Appendable$String$append
+              app
+                String.fromInt
+                size
+              app
+                String.$i$Appendable$String$append
+                " |"
+                app
+                  Case.pagesTotal
+                  app
+                    Array.Builder.set
+                    0i32
+                    app
+                      Case.pageOf
+                      60i32
+                    b
+    record
+      .name =
+        "a negative index writes over a slot from the end"
+      .value =
+        app
+          Case.pagesTotal
+          app
+            Array.Builder.set
+            -1i32
+            app
+              Case.pageOf
+              70i32
+            app
+              Case.pages
+              3i32
+              40i32
+    record
+      .name =
+        "indexes outside the builder write nothing"
+      .value =
+        app
+          Case.pagesTotal
+          app
+            Array.Builder.set
+            -9i32
+            app
+              Case.pageOf
+              81i32
+            app
+              Array.Builder.set
+              9i32
+              app
+                Case.pageOf
+                80i32
+              app
+                Case.pages
+                2i32
+                45i32
+    record
+      .name =
+        "a builder of bare owned bytes"
+      .value =
+        app
+          Case.ownedTotals
+          app
+            Array.Builder.set
+            1i32
+            app
+              Case.bytesFrom
+              40000i32
+              90i32
+            app
+              Array.Builder.set
+              0i32
+              app
+                Case.bytesFrom
+                40000i32
+                91i32
+              app
+                Array.Builder.fromArray
+                array
+                  app
+                    Case.bytesFrom
+                    40000i32
+                    92i32
+                  app
+                    Case.bytesFrom
+                    40000i32
+                    93i32
+                  app
+                    Case.bytesFrom
+                    40000i32
+                    94i32
+    record
+      .name =
+        "an element swapped out of one slot and set into another"
+      .value =
+        let
+          r =
+            app
+              Array.Builder.swap
+              0i32
+              app
+                Case.pageOf
+                0i32
+              app
+                Case.pages
+                3i32
+                55i32
+        in
+          let
+            moved =
+              case
+                access .old
+                  r
+              of
+                (Maybe.Just#0 p) ->
+                  app
+                    Array.Builder.set
+                    2i32
+                    p
+                    access .builder
+                      r
+                Maybe.Nothing#1 ->
+                  access .builder
+                    r
+
+          in
+            app
+              Case.pagesTotal
+              moved
+

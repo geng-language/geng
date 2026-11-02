@@ -9,7 +9,8 @@ loop; §OP16 asks Gilbert about them, and §OP17 has his answers (D1036–D1039)
 the marks are surveyed next. §OP18 builds D1036 and D1037, and §OP19
 lands the rewrite in visiterm (D1038). §OP20 leaves `dropOver`'s page to
 the collector (D1040), which closes D1027. §OP21 measures what freeing it
-buys, finds §OP20 underestimated it, and asks Gilbert about a rule.** Measured against
+buys, finds §OP20 underestimated it, and asks Gilbert about a rule;
+§OP22 has his answers and builds it (D1041).** Measured against
 visiterm 60a4d07, geng-lang 83114c9a and the compiler 60bf73b8. The census
 is `bench/owned-pages/census.sh`, which needs nothing built beyond the
 compiler.
@@ -1087,3 +1088,87 @@ hold nothing.
    yet.
 3. **The marks learning `swap` (§OP20's other way)?** Leaning no: with the
    rule, nothing needs it.
+
+## OP22 · D1041 built: what `Builder.set` writes over is dropped (2026-11-01)
+
+Gilbert took §OP21's three leanings: build the rule, leave `setMany`, and
+leave the marks without `swap`.
+
+- **D1041 · A call of `Array.Builder.set` whose builder's elements hold
+  owned bytes is followed natively by a drop of the element it writes
+  over.**
+
+**Where it is.** The rule is on the call, not on the `tr_set` primitive.
+`Mono` builds one `set$kP` for every pointer element, and inside it the
+element's type is erased, so a rule on the primitive cannot see owned
+bytes there. At the call the builder's type is concrete. `setDrops`, a
+step of `runDrops` after its walk, rewrites each such call:
+
+    set i v b   ⟹   let i' = i; v' = v; b' = b; n = tr_length b'
+                        a = (i' < 0 ? n + i' : i')
+                    in if a < 0 || not (a < n) then set i' v' b'
+                       else let e = tr_get b' a; r = set i' v' b' in r, then e's drops
+
+The slot is the one `set`'s `actualIndex` resolves: from the end for a
+negative index, and none outside the builder. Its drops are D1032's for the
+element's type. Because the rule rests on the checker and not on the walk,
+the walk's imprecision about a loop's parameter (§OP20, the reason
+`dropOver`'s `back.pages` is "not its own" to it) does not stop it:
+
+- `set`'s builder is `moved`, so nothing else holds it.
+- What `Builder.get` answers is lent (`tr_get` is `Borrow`), and a borrow
+  is not stored, so nothing else holds the element in the slot either, and
+  `set`'s value is not that element.
+- `update` and `swap`, whose elements live on, write with the primitive,
+  not with `set`, so they are not rewritten. Nor is anything in
+  `Array.Builder`. No code in `core` calls `Builder.set`.
+
+A definition that names no `set` is not walked. The first build walked
+every definition and joined each node's children with `++`. The `scaling`
+gate flagged 12 `native-bin` series as too steep: the `source` probes'
+literals and `let` chains have thousands of children, so the compiler's
+allocation grew quadratically. The step now uses `mapAccumL` and skips such
+definitions, and the gate passes.
+
+**The corpus.** `accept/drop-over-set` has eight rows of records of
+40,000-byte `Owned`, which are old when made:
+
+- slots written over in a loop, the builder read after;
+- `update` keeping the element's bytes;
+- `swap` answering the element;
+- a slot whose size was read before it is written over;
+- a negative index;
+- indexes outside the builder;
+- a builder of bare `Owned`;
+- an element swapped out of one slot and set into another.
+
+It passes on every target and under `--optimize`. Built to drop the value
+`set` stores instead of the one it writes over, five rows fail on `geng-c`
+and `geng-c-gc`, each showing emptied bytes.
+
+`core-golden` moves one other case, `accept/inplace-affine-elements`: its
+`trim` writes over a slot with `Builder.set`, and now drops what it wrote
+over. Its output is the same on every target. visiterm's bench has one
+such call, `dropOver`'s (`GENG_DROP_REPORT`: `drop over set {each .heads
+(owned) .runs (owned) .text (owned)}`). The marks stay at 312.
+
+**The gates.** All sixteen pass (3,310 s). Beam failed once, in the first
+run, on a test of the BEAM runtime's process-held sources ("wanted {1,0},
+got {2,0}"); the drop pass is native only, and the rerun passed.
+
+**visiterm** (`vt-core.md` §VC42): replay 325 of 325, esctest2 392, the
+dumps the same on 153 of 153, both fuzzers clean (`--diff` coverage 6,272,
+the core's own 6,144). The feed at the default limit, against a46a997
+built before D1041 (`dropover.sh`'s build with the frees off):
+
+| input | peak resident | heap | faults | full collections | feed |
+|---|---:|---:|---:|---:|---:|
+| `gitlog` | 57,672 → 41,792 KB | 49,968 → 33,584 KB | 7,782 → 3,833 | 3 → 2 | 97 → 94 ms |
+| `ls` | 50,644 → 38,372 | 48,456 → 32,072 | 6,438 → 3,331 | 4 → 2 | 77 → 75 |
+| `vte-scrolling` | 27,656 → 25,556 | 24,328 → 24,328 | 4,661 → 4,131 | 3 → 3 | 41 → 41 |
+| `vte-scrolling_fullscreen` | 27,920 → 25,060 | 24,328 → 24,328 | 4,761 → 3,902 | 4 → 3 | 24 → 24 |
+
+The other nine inputs do not move. These are §OP21's experiment's numbers,
+to within a few pages. `perf.py`'s throughput counts fall 1.0% on `ls` and
+0.65% on `gitlog`, since the collector does less. The rest are within the
+record, which keeps the new counts, and every time is within its budget.
