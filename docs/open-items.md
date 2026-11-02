@@ -10240,6 +10240,13 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       collections are 3 either way. Registered: the marks learning `swap`,
       or the drops freeing what `set` writes over. Revisit if a many-pane
       terminal measures this heap.*
+      *D1030 surveyed in visiterm 2026-11-01 (visiterm 43355e7, `vt-core.md`
+      §VC40). `gitlog`'s resize is its recut, and each coloured byte is
+      walked twice. Splitting the recut's `plain` into "no style" and "a
+      byte a cell" takes 10% off its resizes, with the same dumps. The
+      ring's rows are about half of the 10,000-row line's resize, 0.38 ms,
+      where the core is level with Ghostty. Three questions wait on
+      Gilbert.*
 - [x] **`Maybe.map` over a borrow is refused** (`m4-owned-pages.md`
       §OP11, D1034): `map`'s `Maybe` was summarized as consumed, the worst
       case over every callback, so a borrow handed to it was refused even
