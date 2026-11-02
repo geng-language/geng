@@ -2007,3 +2007,8 @@ that stops inside a frame within 12 ms where §5's loop left it 300 ms, and
 costs 8,300 to 16,900 instructions a turn, 8% of the wall time at most.
 It found `m3-os.md` §OS27: a read that loses a race loses its bytes, on
 which the loop's design waits.
+
+Answered the same day (visiterm §12.6): D1045 (`m3-os.md` §OS27), a race
+loses nothing a branch took, and V23, the loop is a race each turn.
+`ssh -X` from gmktec7 runs the probe built here unchanged, its burst's
+frames 11 to 12 ms late at most, as on one machine.

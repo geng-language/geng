@@ -1655,3 +1655,12 @@ step a tree as D375 says.
    answer, documenting that a branch that takes something may lose it,
    leaves every program that races a read one scheduling change from
    losing data, and correctness comes first.
+
+### Answered (2026-11-02)
+
+**D1045 · A race loses nothing a branch took.** Gilbert took the leaning:
+the runtime gains a give-back for C rows, as D377 gave `Source` one, and
+`os`'s read gives its bytes back to the handle, which answers them first
+at the next read. Held by a case racing two reads of one pipe with bytes
+waiting, every byte exactly once, and by visiterm's `x11 double`; the
+JavaScript and BEAM `os` are measured against the same case.

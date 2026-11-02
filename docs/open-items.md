@@ -7208,6 +7208,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       fifth of `gitlog`. D377's give-back, built for `Source` alone, is the
       leaning for C rows; a question for Gilbert. JavaScript and BEAM not
       measured.
+      *Decided 2026-11-02 as D1045 (§OS27): the give-back for C rows, and
+      `os`'s read giving its bytes back to the handle. Not yet built.*
 - [x] **`core` has no way to read a byte but `Bytes.Decode`** (§OS17), and
       natively a decoder allocates its state for each byte: splitting a
       40-byte path that way took 9.5 µs, node 0.7. `Os.Path` avoids it by
