@@ -122,11 +122,13 @@ typedef struct {
     geng_slot value;
 } geng_task_settled;
 
-/* A source's answer, which a kill before it is read hands back (D377), and
- * the event it holds. */
+/* An answer a kill before it is read hands back (D377, D1045): a source's
+ * event goes back to its source, and a row's (`geng_succeed_giving_back`)
+ * to `give_back`, with `env` and what it gave. */
 typedef struct {
     geng_task_settled settled;
-    geng_source *give_back;
+    void (*give_back)(void *env, geng_slot given);
+    void *env;
     geng_slot given;
 } geng_task_answer;
 
@@ -192,7 +194,7 @@ static _Alignas(8) const uint32_t answer_layout[] = {
     sizeof(geng_task_answer),
     3,
     GENG_LAYOUT_SLOT(geng_task_answer, settled.value),
-    offsetof(geng_task_answer, give_back),
+    offsetof(geng_task_answer, env),
     GENG_LAYOUT_SLOT(geng_task_answer, given),
 };
 #define H_SETTLED GENG_HEADER_LAYOUT(settled_layout)
@@ -473,16 +475,17 @@ static geng_process *raw_spawn(geng_task *task) {
     return p;
 }
 
-static void source_give_back(geng_source *source, geng_slot value);
-
-/* What this cancellation has left to do, or NULL if it is finished. */
+/* What this cancellation has left to do, or NULL if it is finished. A
+ * process killed with an answer it has not stepped, which a race's loser can
+ * be when two branches answer in one drain, hands it back first (D377,
+ * D1045). */
 static geng_task *raw_kill(geng_process *p) {
     geng_steps steps = {0};
     if (p->root && p->root->answer && ((geng_task_answer *) p->root)->give_back && !p->wait) {
         geng_task_answer *a = (geng_task_answer *) p->root;
-        geng_source *source = a->give_back;
+        void (*give_back)(void *, geng_slot) = a->give_back;
         a->give_back = NULL;
-        source_give_back(source, a->given);
+        give_back(a->env, a->given);
     }
     if (p->wait) {
         geng_cancel cancel = p->cancel;
@@ -811,15 +814,27 @@ static geng_array *one_of(geng_slot value) {
     return out;
 }
 
+static void source_give_back(void *source, geng_slot value);
+
+/* An answer that a kill before it is stepped hands to `give_back`. */
+static geng_task *answer_giving_back(geng_slot value, void (*give_back)(void *, geng_slot), void *env, geng_slot given) {
+    geng_task_answer *it = node(T_SUCCEED, sizeof *it, H_ANSWER);
+    it->settled.value = value;
+    it->settled.t.answer = 1;
+    it->give_back = give_back;
+    it->env = env;
+    it->given = given;
+    return &it->settled.t;
+}
+
+void geng_succeed_giving_back(geng_wait *wait, geng_slot value, void (*give_back)(void *env, geng_slot value), void *env) {
+    geng_answer(wait, answer_giving_back(value, give_back, env, value));
+}
+
 /* A reader's answer: an array of the one event, which can go back (D377). */
 static geng_task *source_answer(geng_source *s, geng_slot value) {
     void *event = one_of(value);
-    geng_task_answer *it = node(T_SUCCEED, sizeof *it, H_ANSWER);
-    it->settled.value = geng_slot_P(event);
-    it->settled.t.answer = 1;
-    it->give_back = s;
-    it->given = value;
-    return &it->settled.t;
+    return answer_giving_back(geng_slot_P(event), source_give_back, s, value);
 }
 
 static void source_push(geng_source *s, geng_slot value, int front) {
@@ -840,7 +855,8 @@ static void source_push(geng_source *s, geng_slot value, int front) {
     s->count++;
 }
 
-static void source_give_back(geng_source *s, geng_slot value) {
+static void source_give_back(void *source, geng_slot value) {
+    geng_source *s = source;
     if (s->waiting) {
         geng_wait *w = s->waiting;
         s->waiting = NULL;

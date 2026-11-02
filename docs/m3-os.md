@@ -1639,7 +1639,9 @@ Every row that takes something and can answer before it waits. In `os`,
 that is `File.read` on a pipe, a terminal or a regular file. Not measured:
 whether `Process.wait`, which reaps, is another; the JavaScript and BEAM
 `os`, whose reads are a callback and a port message, and whose schedulers
-step a tree as D375 says.
+step a tree as D375 says. *Corrected in §OS28: `Process.wait` is not
+another, and `os` is native only (`target = ["native"]`), so there is no
+JavaScript or BEAM `os` to measure.*
 
 ### For Gilbert
 
@@ -1664,3 +1666,68 @@ the runtime gains a give-back for C rows, as D377 gave `Source` one, and
 at the next read. Held by a case racing two reads of one pipe with bytes
 waiting, every byte exactly once, and by visiterm's `x11 double`; the
 JavaScript and BEAM `os` are measured against the same case.
+
+## OS28 · D1045 built: a race loses nothing a branch took
+
+**What was found while building it.** §OS27 and D1045 say to measure "the
+JavaScript and BEAM `os`" against the same case. There is none: `os` is
+native only (its `geng.toml` says `target = ["native"]`), and on those
+targets a program reads through `node` or its BEAM rows, other packages
+whose reads are not `os`'s. The give-back for `Source` that D377 built is
+on every backend; the one for C rows is native, as C rows are. Nor is
+`Process.wait` another row of §OS27's shape: a child is reaped when it
+exits, waited for or not (D774), its code kept, and every wait answers
+the same code, so an answer a race drops takes nothing.
+
+**The runtime** (`packages/c-backend/runtime`). `geng_task_answer`, the
+answer a kill hands back, held a `geng_source *`; it now holds a function
+and its environment, and `raw_kill` calls the function. A source's answer
+is one such, with `source_give_back` as the function, so D377 is
+unchanged. `geng.h` gains
+
+```c
+void geng_succeed_giving_back(geng_wait *wait, geng_slot value,
+                              void (*give_back)(void *env, geng_slot value), void *env);
+```
+
+`geng_succeed` for a row whose answer took something: a process killed
+with the answer unstepped hands `value` to `give_back(env, value)`, on the
+program's thread, inside the kill, where it may allocate. `env` is a Geng
+object. `Geng.C.Runtime` is regenerated from the files
+(`harness/native.py --embed`).
+
+**`os`.** `geng_os_handle` gains `kept`, a list of pieces read and given
+back, and `taken`, which numbers the reads that took something; it is now
+an object with a pointer, no longer raw. A read that takes a piece answers
+it with `geng_succeed_giving_back`, its number in its `pending`; a piece
+given back goes into `kept` by its number, so that two losers' pieces go
+back in the order they were read, and a handle closed since drops it. A
+read answers the first kept piece before it reads the descriptor, with its
+own number, so a piece can be given back again. A regular file's offset is
+past what is kept, so a seek, a write or `setLength` first moves it back
+over the kept pieces and drops them; a pipe's, a terminal's or a standard
+handle's stay for the next read. `File.read`'s documentation says a read
+that loses a race loses nothing.
+
+**How it is held.** `accept/os-race-give-back` passes on `geng-c` and
+`geng-c-gc`: two reads of a 400,004-byte file raced to the end, three
+reads, a read against a 0 ms timer, two reads of a terminal while `cat`
+writes the file to it (436,368 bytes, each `\n` as `\r\n`), and a seek
+from where the handle is after a race in which both reads took a piece.
+Each rule broken in turn:
+
+| broken | what fails |
+|---|---|
+| no give-back (`geng_succeed`) | two reads: 203,396 bytes of 400,004; three: 137,860; the terminal: 230,804; the seek: at 131072 |
+| a kept piece not answered first | the same three rows lose bytes |
+| kept pieces not in the order they were read | three reads: 334,468 bytes, the end given back ahead of pieces |
+| a seek that does not move back over what is kept | `at 131072`, and the bytes there are not the file's |
+
+The timer row does not fail under any of them: a timer is not answered in
+the drain that steps a race's branches, so it never wins with a read's
+answer waiting. It holds that a read beside a timer still loses nothing.
+
+**visiterm.** `x11 double`, two reads of a terminal raced, now reads all of
+`gitlog` (26,344,379 bytes) and `vte-scrolling` (10,666,668), three runs
+each. `x11 read` on `gitlog` takes 204–208 ms and `x11 race` 215–228, as
+before (§OS27, visiterm `phase2-window.md` §12.2).

@@ -341,7 +341,9 @@ The rules as built (`m1b-extern.md` §H10–§H17, `ffi.md` F1–F3 as amended):
   a type variable as a slot tagged with its shape (D515), a Geng value a row
   keeps as a `Handle` opened at its shape (D516), and a function with an
   adapter for the shapes its use calls it at (D757). A task row is D193 in C:
-  its arguments and a wait, answered through `geng_succeed` or `geng_fail`.
+  its arguments and a wait, answered through `geng_succeed` or `geng_fail`,
+  or `geng_succeed_giving_back` for an answer that took something a race's
+  loser must give back (D1045).
   Below the shape a `c` row is trusted (D773). Its C is the package's
   `src/Ext/*.c`.
 - **Core carries the externs**, in `Module.externs` (tag 15, D196).

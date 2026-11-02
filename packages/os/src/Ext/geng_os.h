@@ -66,8 +66,26 @@ static inline char *geng_os_cpath(void *path) {
  * so a read waits for `POLLIN` or `POLLHUP` first, as a standard handle's
  * does. `terminal` is 1 for the master of a pty a child was started on
  * (`m3-os.md` §OS25), a pipe too, whose read answers `EIO` once every slave
- * is closed: the end, which the read answers as a pipe's 0. */
+ * is closed: the end, which the read answers as a pipe's 0.
+ *
+ * `kept` holds what a read took from the descriptor and then gave back
+ * because it lost a race before its answer was read (D1045, `m3-os.md`
+ * §OS27), in the order the reads took it, and the next read answers it
+ * before reading again. `taken` numbers the reads that took something, so
+ * that bytes given back by more than one loser go back in that order. */
+typedef struct geng_os_kept {
+    struct geng_os_kept *next;
+    void *bytes;
+    int64_t seq;
+} geng_os_kept;
+
+#define GENG_OS_KEPT_HEADER                                                                     \
+    (GENG_HEADER_WORDS(geng_os_kept) | GENG_HEADER_POINTER(geng_os_kept, next) |                 \
+     GENG_HEADER_POINTER(geng_os_kept, bytes))
+
 typedef struct geng_os_handle {
+    geng_os_kept *kept;
+    int64_t taken;
     int fd;
     int pipe;
     int standard;
@@ -76,8 +94,12 @@ typedef struct geng_os_handle {
     int pad;
 } geng_os_handle;
 
+#define GENG_OS_HANDLE_HEADER (GENG_HEADER_WORDS(geng_os_handle) | GENG_HEADER_POINTER(geng_os_handle, kept))
+
 static inline geng_os_handle *geng_os_handle_new(int fd, int pipe) {
-    geng_os_handle *h = geng_alloc_atomic(sizeof *h, GENG_HEADER_RAW(sizeof *h));
+    geng_os_handle *h = geng_alloc(sizeof *h, GENG_OS_HANDLE_HEADER);
+    h->kept = NULL;
+    h->taken = 0;
     h->fd = fd;
     h->pipe = pipe;
     h->standard = 0;

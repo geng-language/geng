@@ -302,6 +302,7 @@ typedef struct pending {
     size_t done;
     geng_wait *wait;
     geng_io *io;
+    int64_t seq;
 } pending;
 
 #define PENDING_HEADER                                                                                        \
@@ -320,13 +321,60 @@ static geng_task *pending_stop(void *env) {
     return NULL;
 }
 
+/* Bytes a read took and gave back (D1045): kept on the handle in the order
+ * the reads took them, unless the handle has been closed since. */
+static void keep(geng_os_handle *h, int64_t seq, void *bytes) {
+    if (h->fd < 0) return;
+    geng_os_kept *k = geng_alloc(sizeof *k, GENG_OS_KEPT_HEADER);
+    *k = (geng_os_kept) {.next = NULL, .bytes = bytes, .seq = seq};
+    geng_os_kept *before = NULL, *after = h->kept;
+    while (after != NULL && after->seq < seq) {
+        before = after;
+        after = after->next;
+    }
+    k->next = after;
+    if (before == NULL) {
+        h->kept = k;
+        geng_write_barrier(h, &h->kept, k);
+    } else {
+        before->next = k;
+        geng_write_barrier(before, &before->next, k);
+    }
+}
+
+/* A read that lost a race with its answer unread: its bytes go back. */
+static void read_given_back(void *env, geng_slot bytes) {
+    pending *p = env;
+    keep(p->handle, p->seq, geng_get_P(bytes));
+}
+
+static void answer_read(pending *p, void *bytes) {
+    geng_succeed_giving_back(p->wait, geng_slot_P(bytes), read_given_back, p);
+}
+
+/* What a regular file's reads kept is ahead of where the program has read,
+ * and the descriptor's offset is past it: before a seek, a write or a new
+ * length, the offset goes back over it and it is dropped. A pipe's stays
+ * for the next read. */
+static void unkeep(geng_os_handle *h) {
+    if (h->kept == NULL || h->pipe || h->standard || h->fifo) return;
+    off_t length = 0;
+    for (geng_os_kept *k = h->kept; k != NULL; k = k->next) length += (off_t) ((geng_bytes *) k->bytes)->length;
+    if (h->fd >= 0) lseek(h->fd, -length, SEEK_CUR);
+    h->kept = NULL;
+}
+
 /* The next piece, answered, or 0 when the pipe has nothing yet. */
 static int try_read(pending *p) {
     ssize_t n = read_some(p->handle->fd, chunk, CHUNK);
     if (n < 0 && errno == EAGAIN) return 0;
     if (n < 0 && errno == EIO && p->handle->terminal) n = 0;
-    if (n < 0) geng_os_fail(p->wait, errno);
-    else geng_os_succeed(p->wait, geng_slot_P(geng_os_bytes(chunk, (size_t) n)));
+    if (n < 0) {
+        geng_os_fail(p->wait, errno);
+        return 1;
+    }
+    p->seq = p->handle->taken++;
+    answer_read(p, geng_os_bytes(chunk, (size_t) n));
     return 1;
 }
 
@@ -344,6 +392,14 @@ static void read_ready(void *env, short revents) {
 geng_cancel geng_os_file_read(void *handle, geng_wait *wait) {
     pending *p = geng_alloc(sizeof *p, PENDING_HEADER);
     *p = (pending) {.handle = handle, .wait = wait};
+    geng_os_kept *k = p->handle->kept;
+    if (k != NULL && p->handle->fd >= 0) {
+        p->handle->kept = k->next;
+        geng_write_barrier(p->handle, &p->handle->kept, k->next);
+        p->seq = k->seq;
+        answer_read(p, k->bytes);
+        return (geng_cancel) {0};
+    }
     if (!p->handle->standard && !p->handle->fifo && try_read(p)) return (geng_cancel) {0};
     pending_wait(p, POLLIN, read_ready);
     return (geng_cancel) {pending_stop, p};
@@ -396,6 +452,7 @@ static void write_ready(void *env, short revents) {
 }
 
 geng_cancel geng_os_file_write(void *handle, void *bytes, geng_wait *wait) {
+    unkeep(handle);
     pending *p = geng_alloc(sizeof *p, PENDING_HEADER);
     *p = (pending) {.handle = handle, .bytes = bytes, .wait = wait};
     if (try_write(p)) return (geng_cancel) {0};
@@ -407,6 +464,7 @@ geng_cancel geng_os_file_write(void *handle, void *bytes, geng_wait *wait) {
  * the handle is, from the end. Answers where the handle is now. */
 geng_cancel geng_os_file_seek(void *handle, int32_t whence, int64_t offset, geng_wait *wait) {
     geng_os_handle *h = handle;
+    unkeep(h);
     off_t at = lseek(h->fd, (off_t) offset, whence == 0 ? SEEK_SET : whence == 1 ? SEEK_CUR : SEEK_END);
     if (at < 0) return geng_os_fail(wait, errno);
     return geng_os_succeed(wait, geng_slot_I8((int64_t) at));
@@ -414,6 +472,7 @@ geng_cancel geng_os_file_seek(void *handle, int32_t whence, int64_t offset, geng
 
 geng_cancel geng_os_file_setLength(void *handle, int64_t length, geng_wait *wait) {
     geng_os_handle *h = handle;
+    unkeep(h);
     int r;
     do r = ftruncate(h->fd, (off_t) length);
     while (r < 0 && errno == EINTR);
@@ -445,6 +504,7 @@ geng_cancel geng_os_file_close(void *handle, geng_wait *wait) {
     int fd = h->fd;
     if (fd < 0) return geng_os_fail(wait, EBADF);
     h->fd = -1;
+    h->kept = NULL;
     if (h->standard) return geng_os_succeed(wait, geng_slot_U(0));
     if (close(fd) < 0 && errno != EINTR) return geng_os_fail(wait, errno);
     return geng_os_succeed(wait, geng_slot_U(0));

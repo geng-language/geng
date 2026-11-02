@@ -7201,7 +7201,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 - [ ] **A codec package** (§OS22, Gilbert 2026-09-30): EUC-KR, and other
       encodings, between `Bytes` and `String`, so that a program in Korea can
       treat a name as text. A package of its own, not `core`; later.
-- [ ] **A read that loses a race loses its bytes** (`m3-os.md` §OS27,
+- [x] **A read that loses a race loses its bytes** (`m3-os.md` §OS27,
       2026-11-02): `Os.File.read` answers at once when bytes are there, and
       when two branches of a `Task.race` answer in one drain the loser is
       killed with its answer in it. Two reads of one terminal raced lost a
@@ -7209,7 +7209,10 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       leaning for C rows; a question for Gilbert. JavaScript and BEAM not
       measured.
       *Decided 2026-11-02 as D1045 (§OS27): the give-back for C rows, and
-      `os`'s read giving its bytes back to the handle. Not yet built.*
+      `os`'s read giving its bytes back to the handle.* *Built 2026-11-02
+      (§OS28): `geng_succeed_giving_back`, a handle's kept pieces in the
+      order they were read, `accept/os-race-give-back`. `os` is native
+      only, so there was no JavaScript or BEAM `os` to measure.*
 - [x] **`core` has no way to read a byte but `Bytes.Decode`** (§OS17), and
       natively a decoder allocates its state for each byte: splitting a
       40-byte path that way took 9.5 µs, node 0.7. `Os.Path` avoids it by

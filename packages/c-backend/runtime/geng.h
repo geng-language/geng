@@ -535,6 +535,15 @@ void geng_answer(geng_wait *wait, geng_task *task);
 void geng_succeed(geng_wait *wait, geng_slot value);
 void geng_fail(geng_wait *wait, geng_slot error);
 
+/* `geng_succeed` for a row whose answer took something that cannot be taken
+ * again, as a read takes bytes from the kernel (D1045, `m3-os.md` §OS27).
+ * When two branches of a race answer in one drain, the one that steps first
+ * wins and the other is killed with its answer unread; that answer is then
+ * handed to `give_back(env, value)`, which keeps it for whoever asks next.
+ * `env` is a Geng object or NULL. `give_back` runs on the program's thread,
+ * inside the kill, and may allocate. */
+void geng_succeed_giving_back(geng_wait *wait, geng_slot value, void (*give_back)(void *env, geng_slot value), void *env);
+
 /* A Geng function a row is handed, called: each function parameter of a `c`
  * row is followed by the adapter for the shapes its use calls it at (D757),
  * every argument at once and the answer a slot, so a builder answering the

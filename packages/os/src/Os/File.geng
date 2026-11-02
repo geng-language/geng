@@ -337,6 +337,11 @@ past it. A piece is at most 65,536 bytes, and there are none at the end.
 On a pipe, the next piece is what the child has written since, waiting until it
 writes something or closes its end, which is the end. The rest of the program
 runs meanwhile.
+
+A read that loses a [`Task.race`](Task#race) loses nothing (D1045): if it had
+already taken a piece when the race was decided, the handle keeps the piece,
+and the next read answers it. So racing a read against a timer, or against
+another read of the same handle, gives every byte once and in order.
 -}
 read : Handle -> Task Error Bytes
 read (Internal.Handle h) =

@@ -2012,3 +2012,7 @@ Answered the same day (visiterm §12.6): D1045 (`m3-os.md` §OS27), a race
 loses nothing a branch took, and V23, the loop is a race each turn.
 `ssh -X` from gmktec7 runs the probe built here unchanged, its burst's
 frames 11 to 12 ms late at most, as on one machine.
+
+D1045 built (`m3-os.md` §OS28): `x11 double` reads every byte of `gitlog`
+and `vte-scrolling`, and the loop's terminal read can lose a race without
+losing what it read.
