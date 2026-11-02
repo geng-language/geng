@@ -9748,6 +9748,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       One edit keeps every rule and saves 2 a line; a copy of the print
       without the wide-head test costs 5 more. Three questions wait on
       Gilbert.*
+      *Answered 2026-11-02: all three leanings. The 2-a-line edit, built,
+      cost `vte-light_cells` 2.4%, `vte-unicode` 2.6% and the 10,000-row
+      resize 5.4% (`perf.py`), and is not kept (§VC43). The margin is
+      left to `perf.py`; the page's 137 instructions a line is registered
+      there as a survey of its own.*
 - [x] **`tr_new` does not know its element's size** (§VA15.7): it
       allocates an empty buffer the first write replaces, two allocations
       and the copy routine for every new builder, most of the 176
@@ -10106,6 +10111,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       is hot. Look again if another program's time moves without its Core
       doing so: the profile could carry clang's inlining remarks, or the C
       backend could say something of the call sites it knows are a loop's.
+      *Seen again 2026-11-02 (visiterm `vt-core.md` §VC43): the print's
+      rules in `vte-scrolling`'s loop cost more by the shape clang gives
+      the loop than by their own work, and a copy that skips one costs
+      more. Gilbert: in the far future Geng might emit LLVM IR itself,
+      which could take such choices back from clang; not planned.*
 
 - [x] **A top-level value made of literals is computed on first use**
       (§VA54): the inliner's `fold` computes `+`, `-`, `*`, negation, `==`
