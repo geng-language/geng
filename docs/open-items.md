@@ -4614,7 +4614,7 @@ referenced rather than repeated.
       ports. Every suite `m1b-test.md` names is the tenth gate,
       `harness/suites.py`, held to its exact count (D327).
       `gren-argparse`'s examples and suite stay unported (§TS6.3).*
-- [ ] **A long summary in `geng.toml` crashes the backend** (found by
+- [x] **A long summary in `geng.toml` crashes the backend** (found by
       visiterm, `renderer.md` §R9, 2026-11-02). The backend's outline
       decoder (`builder/src/Gren/Outline.hs`, `summaryDecoder`) refuses a
       summary of 80 characters or more; the front end reads `geng.toml`
@@ -4623,7 +4623,12 @@ referenced rather than repeated.
       as JSON, a stack trace and `Field "summary" ... InvalidInput`, naming
       the package but not saying what is wrong. The front end should refuse
       it with the manifest's own error, as it does for a bad name or
-      version.
+      version. *Fixed 2026-11-02: `Compiler.Outline.summaryDecoder` holds
+      the summary to the backend's bound, fewer than 80 bytes as JSON
+      writes it, and refuses it as an invalid `geng.toml` naming the
+      package, `package.summary` and the length;
+      `corpus/resolve/summary-too-long` holds the report. No summary in
+      either repository is that long.*
 - [ ] **`core` in an install** (D307, `m1b-manifest.md` §MF7). The front end
       looks for `core` beside the directory it runs from, which is right for a
       checkout and for an npm install's `bin/`, but `package.json`'s `files`
