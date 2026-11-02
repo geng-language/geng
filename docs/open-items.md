@@ -10247,6 +10247,12 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       ring's rows are about half of the 10,000-row line's resize, 0.38 ms,
       where the core is level with Ghostty. Three questions wait on
       Gilbert.*
+      *Answered 2026-11-01: all three leanings. A is built (visiterm a46a997,
+      §VC41). B (a row header bit for "a byte a cell", at most 17% more of
+      `gitlog`'s recut, paid by output on every page) and C (the ring's
+      rows written straight into the new ring, at most 0.4 ms a resize
+      where the core is ahead of Ghostty) are registered there with
+      §VC40's numbers. D1030 is closed.*
 - [x] **`Maybe.map` over a borrow is refused** (`m4-owned-pages.md`
       §OP11, D1034): `map`'s `Maybe` was summarized as consumed, the worst
       case over every callback, so a borrow handed to it was refused even
