@@ -6,6 +6,7 @@ module Case
 -- aliases
   Case.Back = { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } }
   Case.Page = { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }
+  Case.Ring = { head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int }
 
 -- files
   0 Case
@@ -35,6 +36,11 @@ module Case
   backOf
   backTotal
   backFrom
+  ringOf
+  takePages
+  withoutPages
+  readWith
+  taken
   results
 
 signature pushFrom at 47:1 : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient Basics.UInt8 -> Array.Transient.Transient Basics.UInt8)
@@ -42,6 +48,12 @@ signature pushFrom at 47:1 : (Basics.Int, Basics.Int, Basics.Int, Array.Transien
 
 signature pagesInto at 104:1 : (Basics.Int, Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned })
   arg 4 moved b : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }
+
+signature takePages at 175:1 : ({ head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int } -> Array.Array { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned })
+  arg 0 moved ring : { head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int }
+
+signature taken at 200:1 : (Basics.Bool, { head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int } -> { rows : Basics.Int, total : Basics.Int })
+  arg 1 moved ring : { head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int }
 
 
 bytesFrom_ : (Basics.Int, Basics.Int, Bytes.Bytes -> Basics.Int)
@@ -542,6 +554,24 @@ pagesOf =
       prim tr_to_array
         $n1
 
+ringOf : (Basics.Int, Basics.Int, Basics.Int -> { head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int })
+ringOf =
+  \k, n, seed ->
+    record
+      .head =
+        1i32
+      .pages =
+        app
+          Case.pagesInto
+          0i32
+          k
+          n
+          seed
+          prim tr_new
+            0i32
+      .rows =
+        k
+
 sumFrom : (Basics.Int, Basics.Int, Bytes.Owned.Owned -> Basics.Int)
 sumFrom =
   \i, acc, o ->
@@ -867,6 +897,321 @@ pagesTotal =
       0i32
       0i32
       ps
+
+readWith : (Basics.Int, Array.Array { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Basics.Int)
+readWith =
+  \rows, pages ->
+    let
+      $n0 =
+        let
+          $drop1r =
+            app
+              Case.pagesFrom
+              0i32
+              0i32
+              pages
+        in
+          join
+            $drop1loop =
+              \$drop1i ->
+                case
+                  $drop1i
+                of
+                  0i32 ->
+                    $drop1r
+                  _ ->
+                    let
+                      $drop1j =
+                        prim i32_sub
+                          $drop1i
+                          1i32
+                      $drop1e =
+                        prim arr_get
+                          pages
+                          $drop1j
+                      $drop1u =
+                        prim bo_drop
+                          access .text
+                            $drop1e
+                          prim bo_drop
+                            access .heads
+                              $drop1e
+                            0i32
+                    in
+                      jump $drop1loop
+                        $drop1j
+
+          in
+            jump $drop1loop
+              prim arr_length
+                pages
+    in
+      prim i32_add
+        $n0
+        rows
+
+takePages : ({ head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int } -> Array.Array { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned })
+takePages =
+  \ring ->
+    let
+      head =
+        access .head
+          ring
+    in
+      let
+        $n0 =
+          prim tr_to_array
+            access .pages
+              ring
+      in
+        app
+          Array.slice$kP
+          head
+          prim arr_length
+            $n0
+          $n0
+
+taken : (Basics.Bool, { head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int } -> { rows : Basics.Int, total : Basics.Int })
+taken =
+  \reflow, ring ->
+    let
+      rows =
+        access .rows
+          ring
+    in
+      let
+        left =
+          record
+            .head =
+              0i32
+            .pages =
+              prim tr_new
+                0i32
+            .rows =
+              access .rows
+                ring
+      in
+        let
+          $n0 =
+            access .head
+              ring
+          $n1 =
+            prim tr_to_array
+              access .pages
+                ring
+          pages =
+            app
+              Array.slice$kP
+              $n0
+              prim arr_length
+                $n1
+              $n1
+        in
+          case
+            reflow
+          of
+            Basics.True#0 ->
+              let
+                $n2 =
+                  let
+                    $drop6r =
+                      app
+                        Case.pagesFrom
+                        0i32
+                        0i32
+                        pages
+                  in
+                    join
+                      $drop6loop =
+                        \$drop6i ->
+                          case
+                            $drop6i
+                          of
+                            0i32 ->
+                              $drop6r
+                            _ ->
+                              let
+                                $drop6j =
+                                  prim i32_sub
+                                    $drop6i
+                                    1i32
+                                $drop6e =
+                                  prim arr_get
+                                    pages
+                                    $drop6j
+                                $drop6u =
+                                  prim bo_drop
+                                    access .text
+                                      $drop6e
+                                    prim bo_drop
+                                      access .heads
+                                        $drop6e
+                                      0i32
+                              in
+                                jump $drop6loop
+                                  $drop6j
+
+                    in
+                      jump $drop6loop
+                        prim arr_length
+                          pages
+                made =
+                  prim i32_add
+                    $n2
+                    rows
+              in
+                let
+                  $ftotal =
+                    made
+                in
+                  let
+                    $frows =
+                      prim tr_drop
+                        access .pages
+                          left
+                        let
+                          $drop3_pagesr =
+                            access .rows
+                              left
+                        in
+                          join
+                            $drop3_pagesloop =
+                              \$drop3_pagesi ->
+                                case
+                                  $drop3_pagesi
+                                of
+                                  0i32 ->
+                                    $drop3_pagesr
+                                  _ ->
+                                    let
+                                      $drop3_pagesj =
+                                        prim i32_sub
+                                          $drop3_pagesi
+                                          1i32
+                                      $drop3_pagese =
+                                        prim tr_get
+                                          access .pages
+                                            left
+                                          $drop3_pagesj
+                                      $drop3_pagesu =
+                                        prim bo_drop
+                                          access .text
+                                            $drop3_pagese
+                                          prim bo_drop
+                                            access .heads
+                                              $drop3_pagese
+                                            0i32
+                                    in
+                                      jump $drop3_pagesloop
+                                        $drop3_pagesj
+
+                          in
+                            jump $drop3_pagesloop
+                              prim tr_length
+                                access .pages
+                                  left
+                  in
+                    record
+                      .rows =
+                        $frows
+                      .total =
+                        $ftotal
+            Basics.False#1 ->
+              let
+                $ftotal =
+                  let
+                    $drop6r =
+                      prim arr_length
+                        pages
+                  in
+                    join
+                      $drop6loop =
+                        \$drop6i ->
+                          case
+                            $drop6i
+                          of
+                            0i32 ->
+                              $drop6r
+                            _ ->
+                              let
+                                $drop6j =
+                                  prim i32_sub
+                                    $drop6i
+                                    1i32
+                                $drop6e =
+                                  prim arr_get
+                                    pages
+                                    $drop6j
+                                $drop6u =
+                                  prim bo_drop
+                                    access .text
+                                      $drop6e
+                                    prim bo_drop
+                                      access .heads
+                                        $drop6e
+                                      0i32
+                              in
+                                jump $drop6loop
+                                  $drop6j
+
+                    in
+                      jump $drop6loop
+                        prim arr_length
+                          pages
+              in
+                let
+                  $frows =
+                    prim tr_drop
+                      access .pages
+                        left
+                      let
+                        $drop3_pagesr =
+                          access .rows
+                            left
+                      in
+                        join
+                          $drop3_pagesloop =
+                            \$drop3_pagesi ->
+                              case
+                                $drop3_pagesi
+                              of
+                                0i32 ->
+                                  $drop3_pagesr
+                                _ ->
+                                  let
+                                    $drop3_pagesj =
+                                      prim i32_sub
+                                        $drop3_pagesi
+                                        1i32
+                                    $drop3_pagese =
+                                      prim tr_get
+                                        access .pages
+                                          left
+                                        $drop3_pagesj
+                                    $drop3_pagesu =
+                                      prim bo_drop
+                                        access .text
+                                          $drop3_pagese
+                                        prim bo_drop
+                                          access .heads
+                                            $drop3_pagese
+                                          0i32
+                                  in
+                                    jump $drop3_pagesloop
+                                      $drop3_pagesj
+
+                        in
+                          jump $drop3_pagesloop
+                            prim tr_length
+                              access .pages
+                                left
+                in
+                  record
+                    .rows =
+                      $frows
+                    .total =
+                      $ftotal
+
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -2350,6 +2695,190 @@ results =
                   prim str_append
                     $n94
                     $n95
+    record
+      .name =
+        "a record's pages taken out after a field of it is read, then read in one branch"
+      .value =
+        let
+          r =
+            app
+              Case.taken
+              Basics.True#0
+              record
+                .head =
+                  1i32
+                .pages =
+                  app
+                    Case.pagesInto
+                    0i32
+                    40i32
+                    1000i32
+                    19i32
+                    prim tr_new
+                      0i32
+                .rows =
+                  40i32
+        in
+          let
+            c =
+              app
+                Case.backOf
+                3i32
+                1000i32
+                20i32
+          in
+            let
+              $n104 =
+                let
+                  $m24 =
+                    prim i32_lt
+                      access .total
+                        r
+                      0i32
+                in
+                  case
+                    $m24
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n96 =
+                          app
+                            String.intDigits
+                            access .total
+                              r
+                      in
+                        prim str_append
+                          "-"
+                          $n96
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          access .total
+                            r
+
+            in
+              let
+                $n101 =
+                  let
+                    $m25 =
+                      prim i32_lt
+                        access .rows
+                          r
+                        0i32
+                  in
+                    case
+                      $m25
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n97 =
+                            app
+                              String.intDigits
+                              access .rows
+                                r
+                        in
+                          prim str_append
+                            "-"
+                            $n97
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            access .rows
+                              r
+
+                $n98 =
+                  prim tr_drop
+                    access .pages
+                      c
+                    let
+                      $drop1_pagesr =
+                        app
+                          Case.backFrom
+                          0i32
+                          0i32
+                          access .pages
+                            c
+                    in
+                      join
+                        $drop1_pagesloop =
+                          \$drop1_pagesi ->
+                            case
+                              $drop1_pagesi
+                            of
+                              0i32 ->
+                                $drop1_pagesr
+                              _ ->
+                                let
+                                  $drop1_pagesj =
+                                    prim i32_sub
+                                      $drop1_pagesi
+                                      1i32
+                                  $drop1_pagese =
+                                    prim tr_get
+                                      access .pages
+                                        c
+                                      $drop1_pagesj
+                                  $drop1_pagesu =
+                                    prim bo_drop
+                                      access .text
+                                        $drop1_pagese
+                                      prim bo_drop
+                                        access .heads
+                                          $drop1_pagese
+                                        0i32
+                                in
+                                  jump $drop1_pagesloop
+                                    $drop1_pagesj
+
+                      in
+                        jump $drop1_pagesloop
+                          prim tr_length
+                            access .pages
+                              c
+                $n100 =
+                  let
+                    $m26 =
+                      prim i32_lt
+                        $n98
+                        0i32
+                  in
+                    case
+                      $m26
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n99 =
+                            app
+                              String.intDigits
+                              $n98
+                        in
+                          prim str_append
+                            "-"
+                            $n99
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n98
+
+                $n102 =
+                  prim str_append
+                    " "
+                    $n100
+                $n103 =
+                  prim str_append
+                    $n101
+                    $n102
+                $n105 =
+                  prim str_append
+                    " "
+                    $n103
+              in
+                prim str_append
+                  $n104
+                  $n105
 
 total : (Bytes.Owned.Owned -> Basics.Int)
 total =
@@ -2359,4 +2888,17 @@ total =
       0i32
       0i32
       o
+
+withoutPages : ({ head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int } -> { head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int })
+withoutPages =
+  \ring ->
+    record
+      .head =
+        0i32
+      .pages =
+        prim tr_new
+          0i32
+      .rows =
+        access .rows
+          ring
 

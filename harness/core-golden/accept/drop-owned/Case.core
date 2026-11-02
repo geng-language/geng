@@ -6,6 +6,7 @@ module Case
 -- aliases
   Case.Back = { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } }
   Case.Page = { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }
+  Case.Ring = { head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int }
 
 -- files
   0 Case
@@ -27,6 +28,11 @@ module Case
   backOf
   backTotal
   backFrom
+  ringOf
+  takePages
+  withoutPages
+  readWith
+  taken
   results
 
 signature pushFrom at 47:1 : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient Basics.UInt8 -> Array.Transient.Transient Basics.UInt8)
@@ -34,6 +40,12 @@ signature pushFrom at 47:1 : (Basics.Int, Basics.Int, Basics.Int, Array.Transien
 
 signature pagesInto at 104:1 : (Basics.Int, Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned })
   arg 4 moved b : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }
+
+signature takePages at 175:1 : ({ head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int } -> Array.Array { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned })
+  arg 0 moved ring : { head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int }
+
+signature taken at 200:1 : (Basics.Bool, { head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int } -> { rows : Basics.Int, total : Basics.Int })
+  arg 1 moved ring : { head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int }
 
 
 bytesFrom_ : (Basics.Int, Basics.Int, Bytes.Bytes -> Basics.Int)
@@ -252,6 +264,25 @@ pagesOf =
           Array.Builder.empty
           k
 
+ringOf : (Basics.Int, Basics.Int, Basics.Int -> { head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int })
+ringOf =
+  \k, n, seed ->
+    record
+      .head =
+        1i32
+      .pages =
+        app
+          Case.pagesInto
+          0i32
+          k
+          n
+          seed
+          app
+            Array.Builder.empty
+            0i32
+      .rows =
+        k
+
 sumFrom : (Basics.Int, Basics.Int, Bytes.Owned.Owned -> Basics.Int)
 sumFrom =
   \i, acc, o ->
@@ -278,6 +309,22 @@ sumFrom =
       Maybe.Nothing#1 ->
         acc
 
+
+takePages : ({ head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int } -> Array.Array { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned })
+takePages =
+  \ring ->
+    let
+      head =
+        access .head
+          ring
+    in
+      app
+        Array.dropFirst
+        head
+        app
+          Array.Builder.toArray
+          access .pages
+            ring
 
 total : (Bytes.Owned.Owned -> Basics.Int)
 total =
@@ -378,6 +425,94 @@ pagesTotal =
       0i32
       0i32
       ps
+
+readWith : (Basics.Int, Array.Array { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Basics.Int)
+readWith =
+  \rows, pages ->
+    app
+      Basics.$i$Num$Int$add
+      app
+        Case.pagesTotal
+        pages
+      rows
+
+withoutPages : ({ head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int } -> { head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int })
+withoutPages =
+  \ring ->
+    record
+      .head =
+        0i32
+      .pages =
+        app
+          Array.Builder.empty
+          0i32
+      .rows =
+        access .rows
+          ring
+
+taken : (Basics.Bool, { head : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }, rows : Basics.Int } -> { rows : Basics.Int, total : Basics.Int })
+taken =
+  \reflow, ring ->
+    let
+      rows =
+        access .rows
+          ring
+    in
+      let
+        left =
+          app
+            Case.withoutPages
+            ring
+      in
+        let
+          pages =
+            app
+              Case.takePages
+              ring
+        in
+          case
+            reflow
+          of
+            Basics.True#0 ->
+              let
+                made =
+                  app
+                    Case.readWith
+                    rows
+                    pages
+              in
+                let
+                  $ftotal =
+                    made
+                in
+                  let
+                    $frows =
+                      access .rows
+                        left
+                  in
+                    record
+                      .rows =
+                        $frows
+                      .total =
+                        $ftotal
+            Basics.False#1 ->
+              let
+                $ftotal =
+                  app
+                    Array.length
+                    pages
+              in
+                let
+                  $frows =
+                    access .rows
+                      left
+                in
+                  record
+                    .rows =
+                      $frows
+                    .total =
+                      $ftotal
+
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -811,4 +946,50 @@ results =
                         app
                           Bytes.Owned.length
                           h
+    record
+      .name =
+        "a record's pages taken out after a field of it is read, then read in one branch"
+      .value =
+        let
+          r =
+            app
+              Case.taken
+              Basics.True#0
+              app
+                Case.ringOf
+                40i32
+                1000i32
+                19i32
+        in
+          let
+            c =
+              app
+                Case.backOf
+                3i32
+                1000i32
+                20i32
+          in
+            app
+              String.$i$Appendable$String$append
+              app
+                String.fromInt
+                access .total
+                  r
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    String.fromInt
+                    access .rows
+                      r
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.fromInt
+                      app
+                        Case.backTotal
+                        c
 

@@ -1542,9 +1542,48 @@ results =
             in
               let
                 $n18 =
-                  app
-                    Case.show
-                    u
+                  prim tr_drop
+                    access .pages
+                      u
+                    let
+                      $drop1_pagesr =
+                        app
+                          Case.show
+                          u
+                    in
+                      join
+                        $drop1_pagesloop =
+                          \$drop1_pagesi ->
+                            case
+                              $drop1_pagesi
+                            of
+                              0i32 ->
+                                $drop1_pagesr
+                              _ ->
+                                let
+                                  $drop1_pagesj =
+                                    prim i32_sub
+                                      $drop1_pagesi
+                                      1i32
+                                  $drop1_pagese =
+                                    prim tr_get
+                                      access .pages
+                                        u
+                                      $drop1_pagesj
+                                  $drop1_pagesu =
+                                    prim bo_drop
+                                      access .text
+                                        $drop1_pagese
+                                      0i32
+                                in
+                                  jump $drop1_pagesloop
+                                    $drop1_pagesj
+
+                      in
+                        jump $drop1_pagesloop
+                          prim tr_length
+                            access .pages
+                              u
                 $n20 =
                   prim str_append
                     " "
@@ -1607,17 +1646,18 @@ results =
               in
                 let
                   $n23 =
-                    prim bo_from_builder
+                    prim tr_drop
                       access .out
                         acc
+                      prim bo_from_builder
+                        access .out
+                          acc
                   $n24 =
-                    prim bo_drop
+                    app
+                      Case.sumFrom
+                      0i32
+                      0i32
                       $n23
-                      app
-                        Case.sumFrom
-                        0i32
-                        0i32
-                        $n23
                   $n28 =
                     let
                       $m2 =

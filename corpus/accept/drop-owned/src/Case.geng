@@ -156,6 +156,68 @@ backFrom i acc pages =
             acc
 
 
+{-| A scrollback as visiterm's `Back` is: its pages, the slot the oldest
+kept one is in, and a field read before the pages are taken out. -}
+type alias Ring =
+    { pages : Builder Page
+    , head : Int
+    , rows : Int
+    }
+
+
+ringOf : Int -> Int -> Int -> Ring
+ringOf k n seed =
+    { pages = pagesInto 0 k n seed (Builder.empty 0), head = 1, rows = k }
+
+
+{-| A ring's pages from `head` on, taken out of it. -}
+takePages : (moved ring : Ring) -> Array Page
+takePages ring =
+    let
+        head =
+            ring.head
+    in
+    Array.dropFirst head (Builder.toArray ring.pages)
+
+
+{-| A ring with no pages, its rows kept. -}
+withoutPages : Ring -> Ring
+withoutPages ring =
+    { pages = Builder.empty 0, head = 0, rows = ring.rows }
+
+
+{-| The pages read with a number read off the ring before they were taken. -}
+readWith : Int -> Array Page -> Int
+readWith rows pages =
+    pagesTotal pages + rows
+
+
+{-| A field of `ring` read, its pages taken out, and the pages read only in
+the branch `reflow` picks, with that field and then again: visiterm's
+`resizeScreen`. The field's last read is not a read of `ring`, so nothing
+drops the pages there, where they are read after it. -}
+taken : Bool -> (moved ring : Ring) -> { total : Int, rows : Int }
+taken reflow ring =
+    let
+        rows =
+            ring.rows
+
+        left =
+            withoutPages ring
+
+        pages =
+            takePages ring
+    in
+    if reflow then
+        let
+            made =
+                readWith rows pages
+        in
+        { total = made, rows = left.rows }
+
+    else
+        { total = Array.length pages, rows = left.rows }
+
 results : Array { name : String, value : String }
 results =
     [ { name = "owned bytes looked at and dropped, then more made over them"
@@ -292,5 +354,16 @@ results =
                     Owned.takeFirst -5 (bytesFrom 2000 18)
             in
             String.fromInt (Owned.length o) ++ " " ++ String.fromInt t ++ " " ++ String.fromInt (Owned.length h)
+      }
+    , { name = "a record's pages taken out after a field of it is read, then read in one branch"
+      , value =
+            let
+                r =
+                    taken True (ringOf 40 1000 19)
+
+                c =
+                    backOf 3 1000 20
+            in
+            String.fromInt r.total ++ " " ++ String.fromInt r.rows ++ " " ++ String.fromInt (backTotal c)
       }
     ]

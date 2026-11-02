@@ -10,7 +10,8 @@ the marks are surveyed next. §OP18 builds D1036 and D1037, and §OP19
 lands the rewrite in visiterm (D1038). §OP20 leaves `dropOver`'s page to
 the collector (D1040), which closes D1027. §OP21 measures what freeing it
 buys, finds §OP20 underestimated it, and asks Gilbert about a rule;
-§OP22 has his answers and builds it (D1041).** Measured against
+§OP22 has his answers and builds it (D1041). §OP23 fixes a wrong drop
+visiterm's fuzzer found (D1046).** Measured against
 visiterm 60a4d07, geng-lang 83114c9a and the compiler 60bf73b8. The census
 is `bench/owned-pages/census.sh`, which needs nothing built beyond the
 compiler.
@@ -1172,3 +1173,96 @@ The other nine inputs do not move. These are §OP21's experiment's numbers,
 to within a few pages. `perf.py`'s throughput counts fall 1.0% on `ls` and
 0.65% on `gitlog`, since the collector does less. The rest are within the
 record, which keeps the new counts, and every time is within its budget.
+
+## OP23 · D1046: a scalar read off a record is no alias for the drops (2026-11-02)
+
+**How it was found.** visiterm V33 (`phase2-window.md` §15.6) made a page's
+rows a field of `Back`, and `resizeScreen` reads it first:
+
+```gren
+resizeScreen clear reflow keep cols rows cursor saved clusters s back =
+    let
+        pageRows = back.pageRows
+        left = withoutPages back
+        pages = takePages back      -- Array.dropFirst back.head (Builder.toArray back.pages)
+    in
+    if reflow && cols /= s.cols then
+        let made = recutPages pageRows ... pages in ...
+```
+
+Twenty minutes of `fuzz.py` found an input that crashes the core natively,
+a read of address 0x2 in `resizeScreen`. The C after `recutPages` held two
+drop loops: one over `pages`, the array, as D1032 makes it, and one over
+`back.pages`, the builder `tr_to_array` had already taken, through
+`tr_get_P`. The core before the field built none.
+
+**Why.** In `lets`, a binding whose value is a place (`placeOf`) is bound
+as an alias of the place, so a mention of the name is a mention of the
+place. `pageRows` was `back` at `.pageRows`, and its last mention, the
+argument to `recutPages`, was a read of `back` there, after `takePages`
+had handed the pages on. The drops took `back` as read last at `made` and
+dropped what they took it to hold, its pages. `GENG_DROP_REPORT` on
+`accept/drop-owned`'s new row says it: `drop ring .pages{each .heads
+(owned) .text (owned)} .pages` at the branch's binding, before the fix.
+For a field that holds a builder or owned bytes the alias is right: the
+name is that part of the record. For an `Int` it is not: the value was
+read where it was bound and holds nothing.
+
+**D1046: for the drops, a binding of a place aliases it only when the
+bound value's type can hold what they free** (`tracks`); any other is a
+root of its own, its record read where it is bound. The marks keep the
+alias, where a later read only makes them more careful.
+
+**The corpus.** `accept/drop-owned` gains a tenth row, the shape above: a
+ring of 40 pages from slot 1, a field read, the pages taken out and read in
+one branch with the field. It answers the same on every target. Its answer
+does not show the fix: the drop the bug made finds the pages the right
+drop has just emptied, or, with the pages read after, is not made at all;
+three shapes tried (pages read again, 40,000-byte pages past the nursery's
+chunk, a builder grown past its capacity) answered right without the fix.
+The fix shows in the drop report (`drop left .pages …` and `drop pages
+[…]`, no drop of `ring`) and in the C, and visiterm's crashing input runs
+clean. `core-golden` holds it all the same: the monomorphized golden is
+the Core after the drops, so the row's pins `tr_drop` on `left.pages` and
+no drop of `ring`, and the bug back would move it.
+
+**What else moved: `accept/inplace-affine-elements`, by renumbering.** Its
+monomorphized Core changes in two rows that bind no scalar field. In the
+second, `u` is dropped after `show u`, where the drop report said before
+"no drop of u: it was handed on while still read"; in the third, the
+bytes `Owned.fromBuilder acc.out` made are no longer dropped after `total`
+("no drop of $n23: it was handed on while still read"), and `acc.out` is
+instead, after `bo_from_builder`, which has already given the buffer back,
+so that drop does nothing. Three more refusals change only their reason.
+A trace of the bindings D1046 turns from aliases into roots finds three in
+`results`, all `Int`: `before` (rows one and four), `head` (row five) and
+`$n54`. None is in rows two or three.
+
+They move those rows because a root is a number, and `siblings` walks each
+element of a literal from the same environment, so row two's roots and row
+four's are numbered from the same start. The taint a function's walk
+gathers is a set of places, root and path, fed back as `_taint` for the
+next round of the fixed point (`definition`'s `go`), and it is not scoped: a
+local of row four that is handed on taints the local of row two with its
+number. Before D1046 `u` had such a twin; `before` and `head`, roots now,
+take a number each and move the rows after them, and `u` loses it while
+`$n23` gains one. `_outDerived` and `_outDropped` are keyed the same way,
+and a binding's value is numbered from the binding's own number, so they
+collide too.
+
+Every use of the three found can only refuse a drop: taint refuses, the
+stash `_outDerived` closes only grows, and `_outDropped` skips a drop. The
+reads, which place a drop, are what a `let` takes its own root out of on
+the way out. So a collision costs a drop the proof would have allowed, not
+a wrong one, and both rows answer the same on every target; what it breaks
+is that one binding's drops depend on unrelated code beside it.
+Registered (`open-items.md`); the leaning is numbers no two walks share,
+since scoping the taint by hand would lose the fixed point, which needs a
+local's taint from one round in the next.
+
+**The gates.** Sixteen, `fmt-fuzz` left out (no syntax changed): thirteen
+pass at once; `core-golden`, `fmt` and `beam`'s link fail on
+`drop-owned`'s new row, whose goldens are new, and `core-golden` and `fmt`
+on `inplace-affine-elements`, the renumbering above. Re-recorded, the three
+pass. `run` is 3,385 pass, 58 diverges, 553 skip; `optimize` 592, 4, 115;
+`embed` 158 pass, 7 skip; `wire`'s reports move by the new row's nodes.
