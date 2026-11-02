@@ -10221,6 +10221,17 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       of affine records; D1037 the drops link a loop's result through its
       jumps; D1038 that order, then the rewrite lands; D1039 visiterm's
       ED 3 fix, done (visiterm 9db8e51, §VC38). D1036 is next.*
+      *D1036 and D1037 built 2026-11-01 (§OP18): the marks ask which
+      arguments a call can hand back, and a primitive that reads a part
+      no longer makes its answer shared (21 in place → 312); the drops run
+      a join to a fixed point, so a loop's answer is linked to what its
+      jumps hand back. `accept/drop-through-loop`,
+      `accept/inplace-affine-elements`. The rewrite landed (D1038,
+      visiterm 9496e75, §VC39, §OP19): the same answers, both fuzzers
+      clean, the first 20 resizes of the 10,000-row line 15 → 9 ms
+      (Ghostty 9.1), `gitlog` 1,372 → 1,084. Left: `dropOver` writes over
+      the oldest page with `Builder.set`, which drops nothing, so a feed's
+      heap is as before.*
 - [x] **`Maybe.map` over a borrow is refused** (`m4-owned-pages.md`
       §OP11, D1034): `map`'s `Maybe` was summarized as consumed, the worst
       case over every callback, so a borrow handed to it was refused even

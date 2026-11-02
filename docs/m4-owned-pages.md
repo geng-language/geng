@@ -6,7 +6,8 @@ first, and §OP12 builds it. §OP13 builds D1031 and D1032. §OP15 builds
 visiterm's rewrite (D1035) and finds two things in the compiler it needs
 first, the marks over a builder of affine records and the drops through a
 loop; §OP16 asks Gilbert about them, and §OP17 has his answers (D1036–D1039):
-the marks are surveyed next.** Measured against
+the marks are surveyed next. §OP18 builds D1036 and D1037, and §OP19
+lands the rewrite in visiterm (D1038).** Measured against
 visiterm 60a4d07, geng-lang 83114c9a and the compiler 60bf73b8. The census
 is `bench/owned-pages/census.sh`, which needs nothing built beyond the
 compiler.
@@ -892,3 +893,54 @@ Both answer the same on every target and under `--optimize`.
 **The gates.** All sixteen pass (3,303 s). Neither new case moves any other
 case's Core: `core-golden` adds only theirs, and `wire`'s coverage counts
 grow by their two modules (310 to 312 pre-pass, 971 to 973 post-pass).
+
+## OP19 · The rewrite landed (D1038, 2026-11-01)
+
+visiterm 9496e75 is the rewrite of §OP15, built with the fork at
+9cb38c60, with two changes since `rewrite.diff`: `popLast` shortens the
+last page by copying its kept rows into a page of their own, and the
+resize hands `resized` the saved screen apart from the pages. visiterm's
+`vt-core.md` §VC39 has it in full. `rewrite.diff` and `rewrite.sh` stay
+as §OP15's record, against 60a4d07.
+
+**Held.** Replay 325 of 325, with §VC38's ED 3 case. esctest2 392, as
+recorded. The dumps are 60a4d07's on 153 of 153. Both fuzzers, 24 jobs for
+600 s each, found nothing. `perf.py` is within the record and every
+budget, and records the lower resize counts.
+
+**D1029's two numbers**, the first 20 resizes and each one after them
+(`resizes N 80 50 2000000000`, the median of seven; Ghostty `gdrag`). Both
+cores were built with the same compiler:
+
+| input | 60a4d07 | the rewrite | Ghostty |
+|---|---:|---:|---:|
+| one line of 10,000 rows | 15 ms / 0.26 | 9 / 0.25 | 9.1 / 0.42 |
+| 10,000 short lines | 11 / 0.44 | 10 / 0.44 | 14.8 / 0.74 |
+| one line of 100,000 rows | 56 / 2.45 | 42 / 1.91 | 174 / 8.6 |
+| 100,000 short lines | 72 / 3.4 | 68 / 3.3 | 369 / 18.6 |
+| `gitlog` | 1,372 / 71 | 1,084 / 54 | 2,276 / 114 |
+
+§FR4's matrix, with the rewrite in place of the experiment's freeing
+mode. Rows are 60a4d07 → the rewrite, net of the feed:
+
+| input, resizes | user | system | faults | full collections |
+|---|---:|---:|---:|---:|
+| 10,000-row line, 20 | 7.9 → 6.3 ms | 5.1 → 2.6 | 7,075 → 3,517 | 10 → 7 |
+| 10,000-row line, 100 | 31.1 → 26.0 | 5.0 → 4.8 | 7,560 → 5,207 | 30 → 19 |
+| 10,000 short lines, 100 | 42.9 → 43.2 | 2.4 → −0.1 | 4,589 → 2,619 | 8 → 6 |
+| 100,000-row line, 100 | 233.9 → 195.1 | 21.2 → 3.2 | 25,556 → 5,823 | 83 → 26 |
+| 100,000 short lines, 100 | 340.5 → 331.9 | 7.8 → 2.6 | 8,321 → 2,979 | 53 → 15 |
+| `gitlog`, 100 | 7,087 → 5,410 | 22.4 → 9.0 | 29,058 → 14,163 | 56 → 18 |
+
+§FR4's experiment reached 11 ms and 33 ms on the 10,000-row line, 20 and
+100 resizes. The rewrite reaches 9 and 29. Ghostty measured 9.1 and 42.3
+in the same session.
+
+**The heap after a feed** of `gitlog.txt` at the default limit is
+unchanged: 3 full collections and a last growth to 49,968 KB on both,
+34 MB in use at the last collection. The pages a feed pushes past the
+limit are not freed: `dropOver` writes over the oldest with `Builder.set`,
+and `set` drops nothing. Taking the page out with `Builder.swap` (§OP5) was
+tried while building §OP15, before D1037, and was not dropped. That is
+what remains of D1027. The heap is about ten times the 4 MB of pages, and
+§OP5 notes that this matters for a terminal with many panes.
