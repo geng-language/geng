@@ -870,10 +870,17 @@ static GENG_UNUSED int geng_transient_owns_slow(geng_transient *t, int32_t end, 
 #endif
 }
 
+/* A buffer an owner's write outgrew, given back (geng.c, D1051). */
+void geng_tr_outgrown(void *buffer);
+
 /* `t`'s buffer replaced by a copy with room for a write that ends at `end`,
  * doubling when it grows, holding `t`'s items when they are of the shape;
- * `t` then owns it, this epoch. */
+ * `t` then owns it, this epoch. A buffer `t` owned is read by nothing else
+ * (D976: no older handle is read; `toArray` freezes the handle it shares a
+ * buffer from), so it goes back to Boehm under `geng_tr_drop`'s tests
+ * (geng-lang m4-memory-proofs.md §MP4.1, D1051). */
 static GENG_UNUSED geng_array *geng_transient_copy(geng_transient *t, int32_t end, size_t size, int pointers) {
+    int owned = t->state == GENG_TR_MINE;
     geng_array *old = t->link;
     int32_t capacity = (t->state & 1) == GENG_TR_OWNER && old->length > t->live ? old->length : t->live;
     if (capacity < end) {
@@ -891,6 +898,7 @@ static GENG_UNUSED geng_array *geng_transient_copy(geng_transient *t, int32_t en
     if (pointers) memset(GENG_ITEMS(fresh) + (size_t) keep * size, 0, (size_t) (capacity - keep) * size);
     t->link = fresh;
     t->items = (char *) GENG_ITEMS(fresh);
+    if (owned) geng_tr_outgrown(old);
 #ifndef GENG_NO_NURSERY
     /* Remembered whole, not by `&t->link`, so that a collection moves
      * `items` with the buffer (geng.h, D1014). */

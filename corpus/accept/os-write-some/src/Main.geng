@@ -215,6 +215,18 @@ verdict got expected =
         "got " ++ String.fromInt (Bytes.length got) ++ " bytes of " ++ String.fromInt (Bytes.length expected) ++ ", not the same"
 
 
+{-| A terminal is full when a write after a pause takes nothing: the kernel
+moves what a write left in the terminal's buffer on to the program's side
+after the write answers, which can make room again. `writable` won on
+`geng-c-gc` a third of the time without the pause, its collections making
+the room before the race began. -}
+settled : File.Handle -> Task Error Int
+settled h =
+    Sleep.sleep 50
+        |> Task.andThen (\_ -> File.writeSome content h)
+        |> Task.andThen (\n -> if n == 0 then Task.succeed 0 else settled h)
+
+
 {-| A terminal whose program never reads fills; `writable` raced against a
 20 ms timer then loses, and is cancelled having taken nothing. -}
 racedAway : Process.Permission -> Task Error String
@@ -224,6 +236,7 @@ racedAway cp =
             (\s ->
                 readUntil "R" Bytes.empty s.handle
                     |> Task.andThen (\_ -> fill content 0 s.handle)
+                    |> Task.andThen (\_ -> settled s.handle)
                     |> Task.andThen
                         (\_ ->
                             Task.race (File.writable s.handle |> Task.map (\_ -> "writable")) [ Sleep.sleep 20 |> Task.map (\_ -> "the timer") ]

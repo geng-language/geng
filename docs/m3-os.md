@@ -1792,7 +1792,10 @@ and there is nothing else to undo. A closed handle fails with `EBADF`
 bytes and then 0; a loop that writes with `writeSome` and races `writable`
 beside its read moves the 400,004 bytes through `cat` on a raw terminal and
 back, every byte once and in order; `writable` raced against a 20 ms timer
-on a full terminal loses; a regular file takes everything and is writable
+on a full terminal loses (full meaning a write after a 50 ms pause takes
+nothing: the kernel moves what a write left on to the program's side after
+it answers, and without the pause `writable` won on `geng-c-gc` in 5 of 9
+runs, `m4-memory-proofs.md` §MP10); a regular file takes everything and is writable
 at once; `writable` on a closed handle and `writeSome` to a pipe whose
 reader has gone fail. Each rule broken in turn:
 

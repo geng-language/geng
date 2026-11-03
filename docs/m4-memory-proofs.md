@@ -1,6 +1,6 @@
 # M4 · Fewer collections by proof: frees, owned types and regions (survey, 2026-11-03)
 
-Status: **survey, waiting on Gilbert (§MP8)**. Nothing in the compiler or
+Status: **survey, answered 2026-11-03 (§MP9, D1051–D1055): all five leanings taken.** Nothing in the compiler or
 the runtime is changed. The measurements are `bench/old-census/`: a census
 build of the runtime that follows everything that enters Boehm to its death,
 and an experiment build whose frees stand in for proofs, as
@@ -426,3 +426,87 @@ The order, if all are taken: 1 and 2 together with their corpus cases (a
 builder outgrown and read after through a frozen copy, a join of joins), the
 census kept in `bench/old-census` to measure each step, then 3's pass and
 its census, then visiterm's decode.
+
+## MP9 · Gilbert's answers (2026-11-03)
+
+All five leanings of §MP8, as asked.
+
+- **D1051 · A builder's buffer is given back when a write outgrows it**,
+  natively, on D1026's tests: the handle was `MINE`, and the buffer holds
+  no pointers, is old, and starts its block. It rests on D976, as D1026's
+  drop does. FFI is checked for anything that lends a builder's buffer.
+  JavaScript and the BEAM do nothing.
+- **D1052 · `String.join` sizes its result first** in `core`, so that each
+  piece is copied once and nothing is outgrown.
+- **D1053 · Accumulators the inference proves get an append that never
+  adopts and frees what it outgrows**, after D1051 and D1052: an `Array`,
+  `String` or `Bytes` threaded once from an empty or fresh start. The
+  inference is D926's held analysis, moved to the persistent types: first
+  accumulators in affine records and fold accumulators, then parameters
+  threaded through a recursion. What it proves is in a report on request
+  (D917), never a warning. A general free at last use is not pursued.
+- **D1054 · No owned array type now.** visiterm registers decoding
+  scrollback rows straight into the view's screen. `Array.Owned` is
+  revisited if a value must be kept and dropped that a builder cannot
+  serve.
+- **D1055 · Scoped regions are registered, not built.** If they come,
+  OxCaml's locality is the model, on D928's second-class rule, with a
+  resize as the first block. Measured again after D1051–D1054 and
+  Gilbert's daily use of visiterm.
+
+**D1052's premise, looked at again.** §MP8 said `core` could size
+`String.join`'s result first with no new machinery. It cannot: `Bytes`
+imports `String`, so `String.join` cannot reach the `Bytes.Transient`
+primitives `Bytes.flatten` sizes its result with. And no string primitive
+allocates at a known size: `str_append` is the only one that grows. Moving
+the `Bytes` type below `String` renames a type every program sees.
+Declaring the bytes primitives at `String` types works natively and on the
+BEAM, and breaks `geng-hs-bodies`, where JavaScript runs `join`'s body.
+Gilbert chose a primitive, `str_join` (2026-11-03).
+
+## MP10 · D1051 built: a builder's outgrown buffer given back
+
+`geng_transient_copy` (`geng_prim.h`) notes whether the handle was `MINE`
+before it copies. After the copy, it hands the old buffer to
+`geng_tr_outgrown` (`geng.c`), which gives it back under `geng_tr_drop`'s
+tests: no pointers, old, and the start of a Boehm block. A buffer `toArray`
+shared, or one `fromArray` lent, belongs to a `FROZEN` handle and is never
+offered. `GENG_NURSERY_STATS` reports `outgrown_buffers` and
+`outgrown_bytes`. No primitive in `os` takes a builder, and no extern
+anywhere does, so nothing outside Geng holds a builder's buffer.
+
+**What it gives back** is §MP4.4's builder-growth column to the buffer:
+`core-bench gitlog.txt drag 20 80 50 2000000000` gives back 12,736 buffers
+and 302.6 MB, and the 100,000-row line 1,688 and 103.1 MB. The dumps'
+hashes are the ones every build before gave.
+
+**The corpus.** `accept/builder-outgrown`, six rows. A builder of `Float`s
+is grown past 4,096 items, so that a 32 KB buffer is born old and outgrown,
+and then more is allocated over what was given back before anything is
+read. The rows: one builder; two grown in turns; a builder made from an
+array, with the array read after; a builder copied and the copy grown, with
+the first read after; a builder of records, whose buffers hold pointers and
+are left to the collector; and a builder a fold grows. It answers the same
+on every target, `geng-c-gc` among them. Its loops stay under 5,000: on
+`geng-hs-nopasses` and `geng-hs-spec`, `core`'s recursive folds are not
+loops, and 8,000 overflows node's stack. `core-golden` pins its Core, and
+no other case's moved.
+
+**The gates.** Fourteen of the sixteen passed together (3,416 s). The wire
+report counts the new case: 316 distinct pre-pass modules and 997
+post-pass ones, from 315 and 977. The other two had timing failures that D1051
+does not reach, and both are fixed in the cases:
+
+- `accept/os-write-some` on `geng-c-gc` said `writable` won its race against
+  a 20 ms timer, in 5 of 9 runs alone. The program gives back no buffer
+  (`outgrown_buffers 0`). A terminal a write fills is not full for long: the
+  kernel moves what the write left in the terminal's buffer on to the
+  program's side after the write answers, and the stress build's collections
+  gave it time to make room before the race began. The case now fills until
+  a write after a 50 ms pause also takes nothing, and passed 10 of 10.
+- `geng_rt_rules`' "a source sent to a process on this node, which drops it,
+  is freed" counted 2 sources left where it wants 1, once, under the gates'
+  load. It held 3 of 3 alone. The spawned process had not run yet when the
+  sources were counted; the row now waits for it to end. The BEAM gate then
+held, and `os-write-some`'s edit passes `run`, `optimize`, `cache` and
+`wire` again.

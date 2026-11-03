@@ -1,0 +1,1855 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Builder
+  3 Array.Transient
+  4 Basics
+  5 Math
+  6 Maybe
+  7 String
+
+-- typed
+  pushes
+  inTurns
+  sum
+  at
+  churn
+  points
+  results
+
+signature pushes at 25:1 : (Basics.Int, Basics.Int, Array.Transient.Transient Basics.Float -> Array.Transient.Transient Basics.Float)
+  arg 2 moved b : Array.Transient.Transient Basics.Float
+
+signature inTurns at 30:1 : (Basics.Int, Basics.Int, Array.Transient.Transient Basics.Float, Array.Transient.Transient Basics.Float -> { a : Array.Transient.Transient Basics.Float, b : Array.Transient.Transient Basics.Float })
+  arg 2 moved a : Array.Transient.Transient Basics.Float
+  arg 3 moved b : Array.Transient.Transient Basics.Float
+
+signature points at 52:1 : (Basics.Int, Basics.Int, Array.Transient.Transient { x : Basics.Int, y : Basics.Int } -> Array.Transient.Transient { x : Basics.Int, y : Basics.Int })
+  arg 2 moved b : Array.Transient.Transient { x : Basics.Int, y : Basics.Int }
+
+
+at : (Basics.Int, Array.Transient.Transient Basics.Float -> Basics.Int)
+at =
+  \i, b ->
+    let
+      $n0 =
+        prim tr_length
+          b
+      $n2 =
+        let
+          $m2 =
+            prim i32_lt
+              i
+              0i32
+        in
+          case
+            $m2
+          of
+            Basics.True#0 ->
+              let
+                $n1 =
+                  prim i32_add
+                    $n0
+                    i
+              in
+                let
+                  $m0 =
+                    prim i32_lt
+                      $n1
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      -1i32
+                    Basics.False#1 ->
+                      $n1
+
+            Basics.False#1 ->
+              let
+                $m1 =
+                  prim i32_lt
+                    i
+                    $n0
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    i
+                  Basics.False#1 ->
+                    -1i32
+
+
+      $n6 =
+        let
+          $m3 =
+            prim i32_lt
+              $n2
+              0i32
+        in
+          case
+            $m3
+          of
+            Basics.True#0 ->
+              -1.0f64
+            Basics.False#1 ->
+              let
+                $n5 =
+                  prim tr_get
+                    b
+                    $n2
+              in
+                $n5
+
+    in
+      app
+        Math.fromIntegralFloat
+        app
+          Math.roundFloat
+          $n6
+
+foldlHelp$q56 : (Basics.Int, { a : Array.Transient.Transient Basics.Float, b : Array.Transient.Transient Basics.Float }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { a : Array.Transient.Transient Basics.Float, b : Array.Transient.Transient Basics.Float })
+foldlHelp$q56 =
+  \$q57, acc, array, index, len ->
+    join
+      $t0 =
+        \$q57, acc, array, index, len ->
+          let
+            $m2 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $q60 =
+                    prim arr_get
+                      array
+                      index
+                  $q61 =
+                    acc
+                  $q62 =
+                    record
+                      .a =
+                        let
+                          $n2 =
+                            app
+                              Basics.toFloat
+                              let
+                                $n1 =
+                                  prim i32_rem
+                                    $q60
+                                    991i32
+                              in
+                                let
+                                  $m0 =
+                                    app
+                                      Basics.signsDisagree
+                                      $n1
+                                      991i32
+                                in
+                                  case
+                                    $m0
+                                  of
+                                    Basics.True#0 ->
+                                      prim i32_add
+                                        $n1
+                                        991i32
+                                    Basics.False#1 ->
+                                      $n1
+
+                        in
+                          prim tr_push
+                            access .a
+                              $q61
+                            $n2
+                      .b =
+                        let
+                          $n6 =
+                            app
+                              Basics.toFloat
+                              let
+                                $n3 =
+                                  prim i32_sub
+                                    $q57
+                                    $q60
+                              in
+                                let
+                                  $n5 =
+                                    prim i32_rem
+                                      $n3
+                                      983i32
+                                in
+                                  let
+                                    $m1 =
+                                      app
+                                        Basics.signsDisagree
+                                        $n5
+                                        983i32
+                                  in
+                                    case
+                                      $m1
+                                    of
+                                      Basics.True#0 ->
+                                        prim i32_add
+                                          $n5
+                                          983i32
+                                      Basics.False#1 ->
+                                        $n5
+
+                        in
+                          prim tr_push
+                            access .b
+                              $q61
+                            $n6
+                  $q63 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q57
+                    $q62
+                    array
+                    $q63
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q57
+        acc
+        array
+        index
+        len
+
+foldlHelp$q68 : (Array.Transient.Transient { x : Basics.Int, y : Basics.Int }, Array.Array Basics.Int, Basics.Int, Basics.Int -> Array.Transient.Transient { x : Basics.Int, y : Basics.Int })
+foldlHelp$q68 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q71 =
+                    prim arr_get
+                      array
+                      index
+                  $q72 =
+                    acc
+                  $n0 =
+                    record
+                      .x =
+                        $q71
+                      .y =
+                        prim i32_mul
+                          2i32
+                          $q71
+                  $q73 =
+                    prim tr_push
+                      $q72
+                      $n0
+                  $q74 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q73
+                    array
+                    $q74
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q79 : (Array.Transient.Transient Basics.Float, Array.Array Basics.Int, Basics.Int, Basics.Int -> Array.Transient.Transient Basics.Float)
+foldlHelp$q79 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m1 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $q82 =
+                    prim arr_get
+                      array
+                      index
+                  $q83 =
+                    acc
+                  $n4 =
+                    app
+                      Basics.toFloat
+                      let
+                        $n0 =
+                          prim i32_mul
+                            $q82
+                            7i32
+                        $n1 =
+                          prim i32_add
+                            $n0
+                            3i32
+                      in
+                        let
+                          $n3 =
+                            prim i32_rem
+                              $n1
+                              997i32
+                        in
+                          let
+                            $m0 =
+                              app
+                                Basics.signsDisagree
+                                $n3
+                                997i32
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                prim i32_add
+                                  $n3
+                                  997i32
+                              Basics.False#1 ->
+                                $n3
+
+                  $q84 =
+                    prim tr_push
+                      $q83
+                      $n4
+                  $q85 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q84
+                    array
+                    $q85
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q90 : (Basics.Float, Array.Array Basics.Float, Basics.Int, Basics.Int -> Basics.Float)
+foldlHelp$q90 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  let
+                    $n0 =
+                      prim arr_get
+                        array
+                        index
+                  in
+                    prim f64_add
+                      $n0
+                      acc
+                  array
+                  prim i32_add
+                    index
+                    1i32
+                  len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+churn : (Basics.Int -> Basics.Int)
+churn =
+  \seed ->
+    let
+      $n1 =
+        prim tr_new
+          1i32
+      $n2 =
+        app
+          Array.range
+          0i32
+          4499i32
+      $n3 =
+        app
+          Case.foldlHelp$q79
+          $n1
+          $n2
+          0i32
+          prim arr_length
+            $n2
+      $n4 =
+        app
+          Array.Builder.slice$kF8
+          0i32
+          prim tr_length
+            $n3
+          $n3
+      $n5 =
+        app
+          Case.foldlHelp$q90
+          0.0f64
+          $n4
+          0i32
+          prim arr_length
+            $n4
+      $n6 =
+        app
+          Math.fromIntegralFloat
+          app
+            Math.roundFloat
+            $n5
+    in
+      prim i32_add
+        $n6
+        seed
+
+foldlHelp$q95 : (Array.Transient.Transient Basics.Float, Array.Array Basics.Int, Basics.Int, Basics.Int -> Array.Transient.Transient Basics.Float)
+foldlHelp$q95 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m1 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $q98 =
+                    prim arr_get
+                      array
+                      index
+                  $q99 =
+                    acc
+                  $n3 =
+                    app
+                      Basics.toFloat
+                      let
+                        $n0 =
+                          prim i32_mul
+                            $q98
+                            3i32
+                      in
+                        let
+                          $n2 =
+                            prim i32_rem
+                              $n0
+                              977i32
+                        in
+                          let
+                            $m0 =
+                              app
+                                Basics.signsDisagree
+                                $n2
+                                977i32
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                prim i32_add
+                                  $n2
+                                  977i32
+                              Basics.False#1 ->
+                                $n2
+
+                  $q100 =
+                    prim tr_push
+                      $q99
+                      $n3
+                  $q101 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q100
+                    array
+                    $q101
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+inTurns : (Basics.Int, Basics.Int, Array.Transient.Transient Basics.Float, Array.Transient.Transient Basics.Float -> { a : Array.Transient.Transient Basics.Float, b : Array.Transient.Transient Basics.Float })
+inTurns =
+  \from, n, a, b ->
+    let
+      $q53 =
+        record
+          .a =
+            a
+          .b =
+            b
+      $q54 =
+        app
+          Array.range
+          from
+          prim i32_sub
+            n
+            1i32
+    in
+      app
+        Case.foldlHelp$q56
+        n
+        $q53
+        $q54
+        0i32
+        prim arr_length
+          $q54
+
+points : (Basics.Int, Basics.Int, Array.Transient.Transient { x : Basics.Int, y : Basics.Int } -> Array.Transient.Transient { x : Basics.Int, y : Basics.Int })
+points =
+  \from, n, b ->
+    let
+      $q66 =
+        app
+          Array.range
+          from
+          prim i32_sub
+            n
+            1i32
+    in
+      app
+        Case.foldlHelp$q68
+        b
+        $q66
+        0i32
+        prim arr_length
+          $q66
+
+pushes : (Basics.Int, Basics.Int, Array.Transient.Transient Basics.Float -> Array.Transient.Transient Basics.Float)
+pushes =
+  \from, n, b ->
+    let
+      $q77 =
+        app
+          Array.range
+          from
+          prim i32_sub
+            n
+            1i32
+    in
+      app
+        Case.foldlHelp$q79
+        b
+        $q77
+        0i32
+        prim arr_length
+          $q77
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "one builder grown a push at a time"
+      .value =
+        let
+          $n1 =
+            prim tr_new
+              1i32
+          $n2 =
+            app
+              Array.range
+              0i32
+              4799i32
+          b =
+            app
+              Case.foldlHelp$q79
+              $n1
+              $n2
+              0i32
+              prim arr_length
+                $n2
+        in
+          let
+            c =
+              app
+                Case.churn
+                0i32
+          in
+            let
+              $n3 =
+                app
+                  Array.Builder.slice$kF8
+                  0i32
+                  prim tr_length
+                    b
+                  b
+              $n4 =
+                app
+                  Case.foldlHelp$q90
+                  0.0f64
+                  $n3
+                  0i32
+                  prim arr_length
+                    $n3
+              $n5 =
+                app
+                  Math.fromIntegralFloat
+                  app
+                    Math.roundFloat
+                    $n4
+              $n19 =
+                let
+                  $m0 =
+                    prim i32_lt
+                      $n5
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n6 =
+                          app
+                            String.intDigits
+                            $n5
+                      in
+                        prim str_append
+                          "-"
+                          $n6
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n5
+
+            in
+              let
+                $n7 =
+                  app
+                    Case.at
+                    0i32
+                    b
+                $n16 =
+                  let
+                    $m1 =
+                      prim i32_lt
+                        $n7
+                        0i32
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n8 =
+                            app
+                              String.intDigits
+                              $n7
+                        in
+                          prim str_append
+                            "-"
+                            $n8
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n7
+
+                $n9 =
+                  app
+                    Case.at
+                    4799i32
+                    b
+                $n13 =
+                  let
+                    $m2 =
+                      prim i32_lt
+                        $n9
+                        0i32
+                  in
+                    case
+                      $m2
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n10 =
+                            app
+                              String.intDigits
+                              $n9
+                        in
+                          prim str_append
+                            "-"
+                            $n10
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n9
+
+                $n12 =
+                  let
+                    $m3 =
+                      prim i32_lt
+                        c
+                        0i32
+                  in
+                    case
+                      $m3
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n11 =
+                            app
+                              String.intDigits
+                              c
+                        in
+                          prim str_append
+                            "-"
+                            $n11
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            c
+
+                $n14 =
+                  prim str_append
+                    " "
+                    $n12
+                $n15 =
+                  prim str_append
+                    $n13
+                    $n14
+                $n17 =
+                  prim str_append
+                    " "
+                    $n15
+                $n18 =
+                  prim str_append
+                    $n16
+                    $n17
+                $n20 =
+                  prim str_append
+                    " "
+                    $n18
+              in
+                prim str_append
+                  $n19
+                  $n20
+    record
+      .name =
+        "two builders grown in turns"
+      .value =
+        let
+          $n23 =
+            prim tr_new
+              1i32
+          $n24 =
+            prim tr_new
+              1i32
+          $n25 =
+            record
+              .a =
+                $n23
+              .b =
+                $n24
+          $n26 =
+            app
+              Array.range
+              0i32
+              4599i32
+          r =
+            app
+              Case.foldlHelp$q56
+              4600i32
+              $n25
+              $n26
+              0i32
+              prim arr_length
+                $n26
+        in
+          let
+            $n27 =
+              app
+                Array.Builder.slice$kF8
+                0i32
+                prim tr_length
+                  access .a
+                    r
+                access .a
+                  r
+            $n28 =
+              app
+                Case.foldlHelp$q90
+                0.0f64
+                $n27
+                0i32
+                prim arr_length
+                  $n27
+            $n29 =
+              app
+                Math.fromIntegralFloat
+                app
+                  Math.roundFloat
+                  $n28
+            $n46 =
+              let
+                $m4 =
+                  prim i32_lt
+                    $n29
+                    0i32
+              in
+                case
+                  $m4
+                of
+                  Basics.True#0 ->
+                    let
+                      $n30 =
+                        app
+                          String.intDigits
+                          $n29
+                    in
+                      prim str_append
+                        "-"
+                        $n30
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        $n29
+
+          in
+            let
+              $n31 =
+                app
+                  Array.Builder.slice$kF8
+                  0i32
+                  prim tr_length
+                    access .b
+                      r
+                  access .b
+                    r
+              $n32 =
+                app
+                  Case.foldlHelp$q90
+                  0.0f64
+                  $n31
+                  0i32
+                  prim arr_length
+                    $n31
+              $n33 =
+                app
+                  Math.fromIntegralFloat
+                  app
+                    Math.roundFloat
+                    $n32
+              $n43 =
+                let
+                  $m5 =
+                    prim i32_lt
+                      $n33
+                      0i32
+                in
+                  case
+                    $m5
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n34 =
+                          app
+                            String.intDigits
+                            $n33
+                      in
+                        prim str_append
+                          "-"
+                          $n34
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n33
+
+              $n35 =
+                app
+                  Case.at
+                  4500i32
+                  access .a
+                    r
+              $n40 =
+                let
+                  $m6 =
+                    prim i32_lt
+                      $n35
+                      0i32
+                in
+                  case
+                    $m6
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n36 =
+                          app
+                            String.intDigits
+                            $n35
+                      in
+                        prim str_append
+                          "-"
+                          $n36
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n35
+
+              $n37 =
+                prim tr_drop
+                  access .b
+                    r
+                  prim tr_drop
+                    access .a
+                      r
+                    app
+                      Case.at
+                      4500i32
+                      access .b
+                        r
+              $n39 =
+                let
+                  $m7 =
+                    prim i32_lt
+                      $n37
+                      0i32
+                in
+                  case
+                    $m7
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n38 =
+                          app
+                            String.intDigits
+                            $n37
+                      in
+                        prim str_append
+                          "-"
+                          $n38
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n37
+
+              $n41 =
+                prim str_append
+                  " "
+                  $n39
+              $n42 =
+                prim str_append
+                  $n40
+                  $n41
+              $n44 =
+                prim str_append
+                  " "
+                  $n42
+              $n45 =
+                prim str_append
+                  $n43
+                  $n44
+              $n47 =
+                prim str_append
+                  " "
+                  $n45
+            in
+              prim str_append
+                $n46
+                $n47
+    record
+      .name =
+        "a builder made from an array and grown, the array read after"
+      .value =
+        let
+          $n48 =
+            Basics.toFloat
+          $n51 =
+            prim tr_new
+              4200i32
+          $n52 =
+            prim tr_generate
+              $n51
+              1i32
+              4200i32
+              $n48
+          a =
+            prim tr_to_array
+              $n52
+        in
+          let
+            $n53 =
+              prim tr_from_array
+                a
+            $n54 =
+              app
+                Array.range
+                0i32
+                4299i32
+            b =
+              app
+                Case.foldlHelp$q79
+                $n53
+                $n54
+                0i32
+                prim arr_length
+                  $n54
+          in
+            let
+              c =
+                app
+                  Case.churn
+                  1i32
+            in
+              let
+                $n55 =
+                  app
+                    Case.foldlHelp$q90
+                    0.0f64
+                    a
+                    0i32
+                    prim arr_length
+                      a
+                $n56 =
+                  app
+                    Math.fromIntegralFloat
+                    app
+                      Math.roundFloat
+                      $n55
+                $n72 =
+                  let
+                    $m8 =
+                      prim i32_lt
+                        $n56
+                        0i32
+                  in
+                    case
+                      $m8
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n57 =
+                            app
+                              String.intDigits
+                              $n56
+                        in
+                          prim str_append
+                            "-"
+                            $n57
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n56
+
+              in
+                let
+                  $n58 =
+                    prim arr_length
+                      a
+                  $n69 =
+                    let
+                      $m9 =
+                        prim i32_lt
+                          $n58
+                          0i32
+                    in
+                      case
+                        $m9
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n59 =
+                              app
+                                String.intDigits
+                                $n58
+                          in
+                            prim str_append
+                              "-"
+                              $n59
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n58
+
+                  $n60 =
+                    app
+                      Array.Builder.slice$kF8
+                      0i32
+                      prim tr_length
+                        b
+                      b
+                  $n61 =
+                    app
+                      Case.foldlHelp$q90
+                      0.0f64
+                      $n60
+                      0i32
+                      prim arr_length
+                        $n60
+                  $n62 =
+                    app
+                      Math.fromIntegralFloat
+                      app
+                        Math.roundFloat
+                        $n61
+                  $n66 =
+                    let
+                      $m10 =
+                        prim i32_lt
+                          $n62
+                          0i32
+                    in
+                      case
+                        $m10
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n63 =
+                              app
+                                String.intDigits
+                                $n62
+                          in
+                            prim str_append
+                              "-"
+                              $n63
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n62
+
+                  $n65 =
+                    let
+                      $m11 =
+                        prim i32_lt
+                          c
+                          0i32
+                    in
+                      case
+                        $m11
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n64 =
+                              app
+                                String.intDigits
+                                c
+                          in
+                            prim str_append
+                              "-"
+                              $n64
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              c
+
+                  $n67 =
+                    prim str_append
+                      " "
+                      $n65
+                  $n68 =
+                    prim str_append
+                      $n66
+                      $n67
+                  $n70 =
+                    prim str_append
+                      " "
+                      $n68
+                  $n71 =
+                    prim str_append
+                      $n69
+                      $n70
+                  $n73 =
+                    prim str_append
+                      " "
+                      $n71
+                in
+                  prim str_append
+                    $n72
+                    $n73
+    record
+      .name =
+        "a builder copied and the copy grown, the first read after"
+      .value =
+        let
+          $n75 =
+            prim tr_new
+              1i32
+          $n76 =
+            app
+              Array.range
+              0i32
+              4299i32
+          b =
+            app
+              Case.foldlHelp$q79
+              $n75
+              $n76
+              0i32
+              prim arr_length
+                $n76
+        in
+          let
+            $n77 =
+              prim tr_length
+                b
+            $n78 =
+              app
+                Array.Builder.copyRange$kF8
+                b
+                0i32
+                $n77
+                prim tr_new
+                  $n77
+            $n79 =
+              app
+                Array.range
+                0i32
+                4299i32
+            d =
+              app
+                Case.foldlHelp$q79
+                $n78
+                $n79
+                0i32
+                prim arr_length
+                  $n79
+          in
+            let
+              c =
+                app
+                  Case.churn
+                  2i32
+            in
+              let
+                $n80 =
+                  app
+                    Array.Builder.slice$kF8
+                    0i32
+                    prim tr_length
+                      b
+                    b
+                $n81 =
+                  app
+                    Case.foldlHelp$q90
+                    0.0f64
+                    $n80
+                    0i32
+                    prim arr_length
+                      $n80
+                $n82 =
+                  app
+                    Math.fromIntegralFloat
+                    app
+                      Math.roundFloat
+                      $n81
+                $n98 =
+                  let
+                    $m12 =
+                      prim i32_lt
+                        $n82
+                        0i32
+                  in
+                    case
+                      $m12
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n83 =
+                            app
+                              String.intDigits
+                              $n82
+                        in
+                          prim str_append
+                            "-"
+                            $n83
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n82
+
+              in
+                let
+                  $n84 =
+                    prim tr_length
+                      b
+                  $n95 =
+                    let
+                      $m13 =
+                        prim i32_lt
+                          $n84
+                          0i32
+                    in
+                      case
+                        $m13
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n85 =
+                              app
+                                String.intDigits
+                                $n84
+                          in
+                            prim str_append
+                              "-"
+                              $n85
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n84
+
+                  $n86 =
+                    app
+                      Array.Builder.slice$kF8
+                      0i32
+                      prim tr_length
+                        d
+                      d
+                  $n87 =
+                    app
+                      Case.foldlHelp$q90
+                      0.0f64
+                      $n86
+                      0i32
+                      prim arr_length
+                        $n86
+                  $n88 =
+                    app
+                      Math.fromIntegralFloat
+                      app
+                        Math.roundFloat
+                        $n87
+                  $n92 =
+                    let
+                      $m14 =
+                        prim i32_lt
+                          $n88
+                          0i32
+                    in
+                      case
+                        $m14
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n89 =
+                              app
+                                String.intDigits
+                                $n88
+                          in
+                            prim str_append
+                              "-"
+                              $n89
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n88
+
+                  $n91 =
+                    let
+                      $m15 =
+                        prim i32_lt
+                          c
+                          0i32
+                    in
+                      case
+                        $m15
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n90 =
+                              app
+                                String.intDigits
+                                c
+                          in
+                            prim str_append
+                              "-"
+                              $n90
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              c
+
+                  $n93 =
+                    prim str_append
+                      " "
+                      $n91
+                  $n94 =
+                    prim str_append
+                      $n92
+                      $n93
+                  $n96 =
+                    prim str_append
+                      " "
+                      $n94
+                  $n97 =
+                    prim str_append
+                      $n95
+                      $n96
+                  $n99 =
+                    prim str_append
+                      " "
+                      $n97
+                in
+                  prim str_append
+                    $n98
+                    $n99
+    record
+      .name =
+        "a builder of records grown, its buffers left to the collector"
+      .value =
+        let
+          $n101 =
+            prim tr_new
+              1i32
+          $n102 =
+            app
+              Array.range
+              0i32
+              4399i32
+          b =
+            app
+              Case.foldlHelp$q68
+              $n101
+              $n102
+              0i32
+              prim arr_length
+                $n102
+        in
+          let
+            $n103 =
+              prim tr_length
+                b
+            $n105 =
+              let
+                $m16 =
+                  prim i32_lt
+                    4399i32
+                    $n103
+              in
+                case
+                  $m16
+                of
+                  Basics.True#0 ->
+                    4399i32
+                  Basics.False#1 ->
+                    -1i32
+
+          in
+            let
+              $m21 =
+                prim i32_lt
+                  $n105
+                  0i32
+            in
+              case
+                $m21
+              of
+                Basics.True#0 ->
+                  "missing"
+                Basics.False#1 ->
+                  let
+                    c =
+                      app
+                        Case.churn
+                        3i32
+                  in
+                    let
+                      $n120 =
+                        prim tr_get
+                          b
+                          $n105
+                    in
+                      let
+                        $n122 =
+                          let
+                            $m17 =
+                              prim i32_lt
+                                access .x
+                                  $n120
+                                0i32
+                          in
+                            case
+                              $m17
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n121 =
+                                    app
+                                      String.intDigits
+                                      access .x
+                                        $n120
+                                in
+                                  prim str_append
+                                    "-"
+                                    $n121
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
+                                    access .x
+                                      $n120
+
+                      in
+                        let
+                          $n124 =
+                            let
+                              $m18 =
+                                prim i32_lt
+                                  access .y
+                                    $n120
+                                  0i32
+                            in
+                              case
+                                $m18
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n123 =
+                                      app
+                                        String.intDigits
+                                        access .y
+                                          $n120
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n123
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      access .y
+                                        $n120
+
+                          $n125 =
+                            prim tr_length
+                              b
+                          $n127 =
+                            let
+                              $m19 =
+                                prim i32_lt
+                                  $n125
+                                  0i32
+                            in
+                              case
+                                $m19
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n126 =
+                                      app
+                                        String.intDigits
+                                        $n125
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n126
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      $n125
+
+                          $n129 =
+                            let
+                              $m20 =
+                                prim i32_lt
+                                  c
+                                  0i32
+                            in
+                              case
+                                $m20
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n128 =
+                                      app
+                                        String.intDigits
+                                        c
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n128
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      c
+
+                          $n130 =
+                            prim str_append
+                              " "
+                              $n129
+                          $n131 =
+                            prim str_append
+                              $n127
+                              $n130
+                          $n132 =
+                            prim str_append
+                              " "
+                              $n131
+                          $n133 =
+                            prim str_append
+                              $n124
+                              $n132
+                          $n134 =
+                            prim str_append
+                              " "
+                              $n133
+                        in
+                          prim str_append
+                            $n122
+                            $n134
+
+    record
+      .name =
+        "a builder grown as a fold's accumulator"
+      .value =
+        let
+          $q92 =
+            prim tr_new
+              1i32
+          $q93 =
+            app
+              Array.range
+              1i32
+              4700i32
+          b =
+            app
+              Case.foldlHelp$q95
+              $q92
+              $q93
+              0i32
+              prim arr_length
+                $q93
+        in
+          let
+            c =
+              app
+                Case.churn
+                4i32
+          in
+            let
+              $n136 =
+                app
+                  Array.Builder.slice$kF8
+                  0i32
+                  prim tr_length
+                    b
+                  b
+              $n137 =
+                app
+                  Case.foldlHelp$q90
+                  0.0f64
+                  $n136
+                  0i32
+                  prim arr_length
+                    $n136
+              $n138 =
+                app
+                  Math.fromIntegralFloat
+                  app
+                    Math.roundFloat
+                    $n137
+              $n147 =
+                let
+                  $m22 =
+                    prim i32_lt
+                      $n138
+                      0i32
+                in
+                  case
+                    $m22
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n139 =
+                          app
+                            String.intDigits
+                            $n138
+                      in
+                        prim str_append
+                          "-"
+                          $n139
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n138
+
+            in
+              let
+                $n140 =
+                  app
+                    Case.at
+                    4699i32
+                    b
+                $n144 =
+                  let
+                    $m23 =
+                      prim i32_lt
+                        $n140
+                        0i32
+                  in
+                    case
+                      $m23
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n141 =
+                            app
+                              String.intDigits
+                              $n140
+                        in
+                          prim str_append
+                            "-"
+                            $n141
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n140
+
+                $n143 =
+                  let
+                    $m24 =
+                      prim i32_lt
+                        c
+                        0i32
+                  in
+                    case
+                      $m24
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n142 =
+                            app
+                              String.intDigits
+                              c
+                        in
+                          prim str_append
+                            "-"
+                            $n142
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            c
+
+                $n145 =
+                  prim str_append
+                    " "
+                    $n143
+                $n146 =
+                  prim str_append
+                    $n144
+                    $n145
+                $n148 =
+                  prim str_append
+                    " "
+                    $n146
+              in
+                prim str_append
+                  $n147
+                  $n148
+
+sum : (Array.Transient.Transient Basics.Float -> Basics.Int)
+sum =
+  \b ->
+    let
+      $q104 =
+        app
+          Array.Builder.slice$kF8
+          0i32
+          prim tr_length
+            b
+          b
+      $n0 =
+        app
+          Case.foldlHelp$q90
+          0.0f64
+          $q104
+          0i32
+          prim arr_length
+            $q104
+    in
+      app
+        Math.fromIntegralFloat
+        app
+          Math.roundFloat
+          $n0
+

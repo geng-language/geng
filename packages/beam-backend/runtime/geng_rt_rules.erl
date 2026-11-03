@@ -716,6 +716,8 @@ pass_rows() ->
     %% D572 · Outbound's door is the node's edge: a source sent to a process
     %% on this node is counted there and freed once dropped, as on node and
     %% natively; one sent to another node escapes, wherever in the term it is.
+    %% The row waits for the process to end: under the gates' load it had not
+    %% run yet when the sources were counted, and one was left (D1051's gates).
     row("a source sent to a process on this node, which drops it, is freed",
         {1, 0},
         fun() ->
@@ -724,7 +726,9 @@ pass_rows() ->
                     P = spawn(fun() -> receive _ -> ok end end),
                     Message = {note, S},
                     geng_rt:leaving(P, Message),
+                    Down = monitor(process, P),
                     P ! Message,
+                    receive {'DOWN', Down, process, P, _} -> ok end,
                     A(task_succeed(#{})),
                     none
                 end)

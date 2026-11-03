@@ -10446,6 +10446,21 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       a region's reach are intermediates visiterm could stop making.
       §MP8's five questions wait on Gilbert, leaning 1 and 2 (builder
       growth, `String.join` sized first) first.
+      *Decided 2026-11-03 (§MP9): every leaning taken, D1051–D1055 — the
+      outgrown builder buffer freed, `String.join` sized first by a
+      `str_join` primitive (Gilbert's choice of the two ways §MP9 found),
+      `_u` appends by inference after both, no owned array now, regions
+      registered.* *D1051 built 2026-11-03 (§MP10):
+      `geng_tr_outgrown`, `accept/builder-outgrown`; 12,736 buffers
+      (302.6 MB) given back on `gitlog`'s 20 resizes.*
+- [ ] **D1052: `String.join` sized first** (`m4-memory-proofs.md` §MP9):
+      a `str_join` primitive that sums the pieces' lengths and copies
+      each once, natively and on the BEAM; JavaScript keeps its
+      `Array.join`.
+- [ ] **D1053: `_u` appends by inference** (§MP9): after D1051 and
+      D1052, with the census run again first.
+- [ ] **D1055: regions** (§MP9): registered, not built; D928–D930
+      already give the escape half.
 
 ### M7 — before the public release (D439)
 

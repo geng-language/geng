@@ -56,6 +56,9 @@
  * their bytes, for GENG_NURSERY_STATS; and D1031's, the owned values' blocks
  * (m4-owned-pages.md). */
 static unsigned long long dropped_buffers, dropped_bytes, dropped_owned, dropped_owned_bytes;
+/* D1051's: the buffers an owner's write outgrew, given back, and their bytes
+ * (m4-memory-proofs.md §MP4.1). */
+static unsigned long long outgrown_buffers, outgrown_bytes;
 
 /* ONE ASCII CHARACTER (D779, m3-closeout.md §CL18): a string for each, which
  * `str_slice` and `str_from_codepoints` return for one, as literals are made
@@ -1462,6 +1465,7 @@ static void write_stats(void) {
     fprintf(out, "weak_dropped %llu\ncells_most %llu\n", N.weak_dropped, N.cells_most);
     fprintf(out, "dropped_buffers %llu\ndropped_bytes %llu\n", dropped_buffers, dropped_bytes);
     fprintf(out, "dropped_owned %llu\ndropped_owned_bytes %llu\n", dropped_owned, dropped_owned_bytes);
+    fprintf(out, "outgrown_buffers %llu\noutgrown_bytes %llu\n", outgrown_buffers, outgrown_bytes);
     fprintf(out, "young_bytes %llu\nold_bytes %llu\nallocated_bytes %llu\nboehm_total_bytes %lu\n", young, N.old_bytes, young + N.large + N.any_bytes + N.old_bytes, (unsigned long) GC_get_total_bytes());
     fclose(out);
 }
@@ -1836,6 +1840,20 @@ void geng_tr_drop(void *transient) {
     GC_free(buffer);
     dropped_buffers++;
     dropped_bytes += bytes;
+}
+
+/* D1051 (geng-lang m4-memory-proofs.md §MP4.1): the buffer a write outgrew,
+ * which its handle owned and nothing else reads, given back under
+ * `geng_tr_drop`'s tests: it holds no pointers (no remembered slot can be in
+ * it), it is old (a young one is the nursery's), and it is the start of a
+ * block of Boehm's (the empty arrays a drop freezes a handle on are not). */
+void geng_tr_outgrown(void *buffer) {
+    geng_array *old = buffer;
+    if (old->pointers != 0 || geng_young(old) || GC_base(old) != (void *) old) return;
+    size_t bytes = GC_size(old);
+    GC_free(old);
+    outgrown_buffers++;
+    outgrown_bytes += bytes;
 }
 
 /* D1031 (geng-lang m4-owned-pages.md): an owned value's block, which the drop
