@@ -1,0 +1,54 @@
+module Main exposing (main)
+
+{-| `Bytes.Builder` (`m4-visiterm.md` D1050), each rule a row:
+
+  - a builder of a hint of 0 grows, a byte at a time, to 5,000 bytes, through nine doublings of its buffer,
+    each the low eight bits of its index, and reads back the same;
+  - `pushLast` keeps the low eight bits of what it is given: 256 is 0, -1 is
+    255;
+  - `append` copies a `Bytes` after what is there, across the buffer's end
+    and when it is empty;
+  - `pushCodePoint` writes UTF-8 at each length's edges, the same as
+    `Bytes.fromString`, and U+FFFD for a surrogate, for -1 and for one past
+    U+10FFFF;
+  - `length` counts what is written, and `toBytes` answers exactly it.
+
+Every expected line was worked out from the rule, not captured from a run.
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Builder as Builder exposing (Builder)
+import Console
+import Task exposing (Task)
+import UInt8
+
+
+hex : Bytes -> String
+hex b =
+    Bytes.toHexString { padding = True } b
+
+
+grown : String
+grown =
+    let
+        b =
+            Builder.toBytes (Array.foldl Builder.pushLast (Builder.empty 0) (Array.initialize 5000 0 identity))
+
+        same =
+            Bytes.length b == 5000 && Array.all (\i -> Bytes.get i b == Just (UInt8.fromInt (modBy 256 i))) (Array.initialize 5000 0 identity)
+    in
+    String.fromInt (Bytes.length b) ++ " bytes, " ++ (if same then "each its index's low byte" else "NOT its index's low bytes")
+
+
+main : Task Never {}
+main =
+    [ "grown from a hint of 0: " ++ grown
+    , "low eight bits: " ++ hex (Builder.toBytes (Builder.empty 4 |> Builder.pushLast 256 |> Builder.pushLast -1 |> Builder.pushLast 0x1A2))
+    , "append: " ++ hex (Builder.toBytes (Builder.empty 2 |> Builder.pushLast 1 |> Builder.append (Bytes.fromString "abcdefghijklmnopqrstuvwxyz") |> Builder.append Bytes.empty |> Builder.pushLast 2))
+    , "code points: " ++ hex (Builder.toBytes (Array.foldl Builder.pushCodePoint (Builder.empty 0) [ 0, 0x7F, 0x80, 0x7FF, 0x800, 0xFFFF, 0x10000, 0x10FFFF ]))
+    , "the same as fromString: " ++ (if Builder.toBytes (Array.foldl Builder.pushCodePoint (Builder.empty 0) [ 0x41, 0xE9, 0xD55C, 0x1F600 ]) == Bytes.fromString "Aé한😀" then "yes" else "no")
+    , "not scalar values: " ++ hex (Builder.toBytes (Array.foldl Builder.pushCodePoint (Builder.empty 0) [ 0xD800, 0xDFFF, -1, 0x110000 ]))
+    , "length: " ++ String.fromInt (Builder.length (Builder.empty 8 |> Builder.pushLast 1 |> Builder.pushCodePoint 0x1F600 |> Builder.append (Bytes.fromString "xyz")))
+    , "empty: " ++ String.fromInt (Bytes.length (Builder.toBytes (Builder.empty 100)))
+    ]
+        |> Array.foldl (\line acc -> acc |> Task.andThen (\_ -> Console.write (line ++ "\n"))) (Task.succeed {})

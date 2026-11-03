@@ -2054,3 +2054,71 @@ Gilbert took §VA61's leanings and more (visiterm `phase3-input.md` §10):
   `Bytes.Builder`, an affine buffer of bytes that grows, over the
   transient `Bytes.Encode` writes into (D233), so that user code builds
   `Bytes` a byte at a time without `Array.Builder UInt8` and two copies.
+
+## VA63 · D1050 built: `Bytes.Builder` (2026-11-02)
+
+`core` gains **`Bytes.Builder`**, exposed beside `Bytes.Encode`: a record
+of the transient `Bytes.Encode` writes into (D233) and the count of bytes
+written, used once as an `Array.Builder` is (D963).
+
+- `empty n`, room for `max 16 n` bytes;
+- `pushLast byte`, the low eight bits written in place; the room is tested
+  inline, and only a full buffer calls out to grow, which copies it into one
+  twice the size;
+- `pushCodePoint cp`, the code point's UTF-8, one to four bytes with one
+  test for room, U+FFFD for a surrogate, a negative number or one past
+  U+10FFFF, as `Bytes.fromString` would have it;
+- `append bytes`, one `bt_set_bytes`;
+- `length`, and `toBytes`, a slice of the buffer frozen, no copy.
+
+It is made of the transient's primitives alone (`bt_new`, `bt_set_u8`,
+`bt_set_bytes`, `bt_to_bytes`), which every backend has, so it is portable
+`core`. A builder that would pass 2^31 − 1 bytes ends the program with
+`bt_new`'s message naming the limit, as `Bytes.flatten` does (D863).
+
+**Every goal in it is proved**, as `core`'s must be, since natively the
+primitives index without a check. The first form tested `b.count` and then
+wrote at `b.count`: the checker takes each read of a record's field as a
+value of its own, so the test proved nothing about the write, and three of
+its sums could wrap. `refine`'s `core` case refused it (one refuted goal in
+`pushLast`, others in `append` and `roomFor`, the sums `undecided` in
+`pushCodePoint`). Now each function takes the fields into locals once,
+tests the locals, and writes its tests as differences that cannot wrap
+(`n <= capacity - count`, `n > 2147483647 - count`); its 29 goals are
+proved and `corpus/refine/core/expected.txt` gains them.
+
+**Speed.** A first form called the growth test (`roomFor`) on every push
+and wrote UTF-8 a byte at a time: clang inlined neither, they took 21% and
+15% of a decode of Korean text, and the decoder ran 103 ms. Testing the
+room inline and `pushCodePoint` took it to 63–65 ms. The proved form, with
+`roomFor` on every push again, ran 88–90; testing the room on the locals
+first and calling `roomFor` only when it is short, 64–66.
+
+**How it is held.** `accept/bytes-builder` passes on the eleven targets
+that run it (one skips it): a builder of hint 0 grown to
+5,000 bytes through nine doublings, the low eight bits, `append` across the
+buffer's end and of nothing, `pushCodePoint` at each UTF-8 length's edges
+and against `Bytes.fromString`, the four values that are not scalar values,
+`length` and an empty `toBytes`; `core-golden` pins its Core, and no other
+module's Core moved (`deps.sha256` gains `Bytes.Builder` and the case's
+name beside unchanged hashes). Its rows were first 100,000 bytes long, and
+the two JavaScript targets without the tail-call pass ran out of stack in
+`Array.foldl` itself. Each rule broken in turn, on `geng-c`:
+
+| broken | what fails |
+|---|---|
+| `toBytes` answers the whole buffer | every row: the bytes past the count |
+| growth does not copy | 5,000 bytes not their indices' low bytes; `append` loses its first byte |
+| surrogates and past U+10FFFF written as they are | `not scalar values`: `ed a0 80 …` |
+| `pushLast` without its `and 255` | nothing: natively `bt_set_u8` stores the low byte itself |
+
+**visiterm** (`phase3-input.md` §15). Its EUC-KR decoder, `Vt.Charset`,
+copies an ASCII run of 16 bytes or more with `append` and writes the rest
+with `pushCodePoint`: 12–13 ms on `gitlog` in CP949 (C 9.5–10.2), 64–66 ms
+on 24 MB of Korean text (C 27.0–27.5), where §VA61 had 15–17 and 120.
+Beside the core, measured interleaved on a loaded machine, that is +6–15%
+and +36–41% (+72% before). What is left on Korean text
+is the loop's own: each byte read through `Bytes.get`'s `Maybe` and the
+index through `Array.get`'s. Reading with `Bytes.getAt` under the checker's
+proof that the index is in range changed nothing measurable (62–78 ms,
+ASCII 14–15).

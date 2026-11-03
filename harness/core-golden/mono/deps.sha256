@@ -36,6 +36,7 @@ d513f41e39de13b412437ed0afc7f71d767f77d09abe57c42722c486691baadc  core.Array  *
 a73a0ce17236ea1de72cc38eea954471080a9979731d47db6eb08aee127a7991  core.Array  derive-ord-many-ctors
 ad00b18e2d4750c5ed14889a50fd7cebb61329b82436a7a254ec8d84c86bf901  core.Array  bytes-eq-inspect
 b09216d63f4c495f2d4c319fcaf3d06664a4ed853c35f1e814413d653773ea1b  core.Array  annotated-literals ffi-task-shapes
+b212082e4d6977fdd73a828373818578c8ae421ecc264c0e4789d4ee0e8c709f  core.Array  bytes-builder
 b35dbd2085f3b2cc2a5737fdfbbf1494ae165068284c1ebd8004420ac9e2a906  core.Array  time-every
 b3d8ef89d211c220247fb9fb93788bb9895d687fd6622a4e5e15151affeb4422  core.Array  literal-at-a-type-variable
 b88f78b078a3f3d7488eec59d511acdd3d9cff808c2f68cb4ae550c4e58d3cff  core.Array  ffi-normalization
@@ -131,6 +132,7 @@ f3cb6f6b20603c4d9f3a96f403183b07b6b4e00f7e67b5d7a5f31c3f1a7392cc  core.Basics  t
 ef89c8c43b130c4692b67b3b9a65d5da2af432478f4ab12cff7f1db8f58b6326  core.Bitwise  *
 91e541d350f1c60081303e471afdaa2be67e4f4367ca78cf07f38c7d21417762  core.Bytes  *
 cb3382a01f1c7cdf0490c9a31ca2a6ac4ef494fe2b57ea033dee41cb940dac39  core.Bytes  bytes-widths
+9cfdf655b7e1648c1bf5ec823a44237bab321a4ab167095583bb95c281b8d8a4  core.Bytes.Builder  *
 64d3baf90a1c6d9e40f0ffcf4ce696096f5b4a2165bb45106065cdb3c82dafd5  core.Bytes.Decode  *
 1340b7b5dea1184b501f798dc47526845b270c8d78709ab8854649a0306d0ae5  core.Bytes.Decode  bytes-flatten-slices
 1b5cc7f6f8272e210b817e11f02440d8654d983aef32748ecf798ce0df0bf68e  core.Bytes.Decode  bytes-unsigned-int32
@@ -383,7 +385,7 @@ e42e8bdc90a1f39efed2eb46bdaedb60fbd0c819fa00c68bc3149337d5dc2182  core.Math  ext
 86310c7a54872977fed59aa5d7e8956f35807ece07ea30fcd7f17310237a60bc  core.Math.Fdlibm  string-append-shared
 9361f211fa0e596f481446838b0cf3db43a759cf6122e1688c913b7b45ecc3aa  core.Math.Fdlibm  drop-builder
 9c846a4ea5cab75516c3dd08b83a8de514db3a9baedd8d1e3ee0c5b72b86e3a2  core.Math.Fdlibm  array-transient
-aec7372577f695c076475ee013c8fc8c3e9236127286350a84e7b4fd65f9b51d  core.Math.Fdlibm  closed-class-constraint
+aec7372577f695c076475ee013c8fc8c3e9236127286350a84e7b4fd65f9b51d  core.Math.Fdlibm  bytes-builder closed-class-constraint
 b388ecb7b265f3194e4622b985e30c63a0b1294c7350128c2220b75313fdef3c  core.Math.Fdlibm  node-httpclient
 b84a7bff21aea26fcbd4d0f958606f2f785cfa5eb44a5c4b6b4e47cb0edcc86c  core.Math.Fdlibm  string-front-built-reads
 be773dabf2cc6388b2eb67405431f175ebb6618388d9f5fe5fa77ddcca4f253c  core.Math.Fdlibm  local-constrained
@@ -402,6 +404,7 @@ dab844066d2392b72dbb63d38645b0ad43298a4956baba282ffdcb28c37c7e67  core.Maybe  *
 7149736182073028bbc464b17f7861340ac04abf610081eca2ba87e8693bdac8  core.Maybe  json-instances
 83881f4f19e494e8b17408f512637c344c56d72ef444256d66d6c36060605875  core.Maybe  derive-record-argument
 8c110ec46aae694e75994cdcecb8f8c50d734f275c2d16eefdd68dd20d86e3a4  core.Maybe  eq-at-a-record
+8d5425ae3ebd4b3c95dc12eb7a8c796c7747b74403732e34285638cd9fbf45ea  core.Maybe  bytes-builder
 90e076cc58d35094a176f1f75e753c81ca32d3f25d941a5bd39dba30204fb9a7  core.Maybe  float-string-round-trip
 a813dfd3b0cfb233fe5a0b5f59a95a7c54f6ec6f4b560dcb4210839daaf02d7b  core.Maybe  eq-at-a-dict
 b53edeec1486a03922fa1b81e82fdc338b5ef5c34a2ad8e204bf1d2a1fc82db2  core.Maybe  bytes-to-string-lossy bytes-tostring-bom
@@ -432,7 +435,7 @@ e6a59aafdba6835eac2d420495981bb983050339ff3959d1aa0c861a32c31d58  core.Process  
 574a7ee2a2899e7315288f1a14806d3f979ec97b0eeb54f4edfdf4eebf74583b  core.Random  local-constrained
 5891503f7e6d6d8f708cee5379ef7bb7dc9b185f9efa5c0d9365774952962676  core.Random  drop-builder
 59d2c7cb7272ace5d5b46846e7975c07c83681f18a7b4b2cf15d7826a427805d  core.Random  bitwise-primitives local-generic-copied task-parallel
-5c2889009bb5ed8f5fc310188f268adb7c583b9a7b96fa6d6e16776d839ba94b  core.Random  closed-class-constraint
+5c2889009bb5ed8f5fc310188f268adb7c583b9a7b96fa6d6e16776d839ba94b  core.Random  bytes-builder closed-class-constraint
 770b3382354493414855337ceb2c47aa135e072298a15596e338076e8dd03ff5  core.Random  long-tail-split
 78ff7240073f578a0acadaf8174ca6b7ec49314afbffb75ef619a004125ff65b  core.Random  node-filesystem
 79e5a3d219690ffe8f4a08adc68a463071b4a1235001e1b9080af490628bbf01  core.Random  gc-wide-layouts protobuf-messages
@@ -495,7 +498,7 @@ df51f5a31ea5b1f4b03cd990eae981341dc262feffaad07b4660989cd04aca4d  core.Set  long
 e0538572ac3aaeebac679f9d63e4950572b1f3294d301fc80ba5e4b0ae434e76  core.Set  inspect-format
 e8f2400eac5a07690f97f4fa789fa91511214ebd60f8123aa7c1970288baf55a  core.Set  drop-builder
 e9b7df7f89ab03f107281fcf71783e1d2d03b814aa0f780374b9a2854f29b8d9  core.Set  protobuf-edges
-eb7684082296e68406b4002cbd9fab89c18289f90725e00030c856c97c8fe233  core.Set  closed-class-constraint
+eb7684082296e68406b4002cbd9fab89c18289f90725e00030c856c97c8fe233  core.Set  bytes-builder closed-class-constraint
 ee70ecab32997b9c59ebcd15aba43aeceed334ca9087b80834c7666a8cb6b8fa  core.Set  array-repeat-initialize-flatten core-stream
 f5153a721f2beaa4210358e661251284b8625cffb446ba325534014159778841  core.Set  json-kernel-edges
 315012cc090df79455f677b60bcdb27bfb6d17aeca8f6218b913e56e619ce9c0  core.Source  *
@@ -516,7 +519,7 @@ d9488cd328491e5471bcf1977154ec81a0e42cc23c4328db1d632ecd15b787da  core.String  *
 069da5bdb58b5d4aaeddc2278d5cede76554186f7d046389f475c778071e0d61  core.String  append-class ownership-marks task-combinators
 0faa819f18e1d876dea24a0683a8f85d0dd6eb15bdef551d5e283e923f2ea05b  core.String  bytes-decode-slice-bounds bytes-flatten-slices extern-builder-unboxed flat-constructor-uses node-filehandle-metadata node-filesystem-watch source-fan-in time-every
 1057c052a3f2bbce6b2c48fce4c7f8f84b24d4a54559ba8da4db49d4fda8026a  core.String  eq-at-a-primitive
-12615ae5e0059eba2bfe8f312df0131d39e0786349f9face631056a827e71296  core.String  closed-class-constraint
+12615ae5e0059eba2bfe8f312df0131d39e0786349f9face631056a827e71296  core.String  bytes-builder closed-class-constraint
 1957d84639e94c78be910c7313a3d04d2eb0c83404a883004293e9b3eab662a3  core.String  drop-builder
 1d2bbf0316366899515eacc054afdd835870c47e74d2db13c9fc569addf3d00b  core.String  prim-coverage
 21a896a59cd5ccf2934b337785f25c40387c64ddb289ebec64252a547fb90562  core.String  gc-deep-views
@@ -554,7 +557,7 @@ f9bb76ee9a48a05ec5a78b412d17edf6d27f0566913e026b80225c6dea7806db  core.String.Pa
 0725da25c2004b20fae561581b7919ae9482d78c149d8c7f4df7d632bb03a0d9  core.String.Parser.Advanced  string-append-shared
 184e40e80d4a430db6c367391ded2f602f78bcca2a1323e3282e034998667462  core.String.Parser.Advanced  inspect-annotated-arrays inspect-format outbound-round-trip
 204ea011d4b0e97e6e5446fa9f43bd3d2255a89db17be55ea5b09ddbca5a25e8  core.String.Parser.Advanced  builder-runs bytes-widths
-25630ce312078d4afbb5070d0bcac284f6efbfbc546a5d848e0fcfb2d732f334  core.String.Parser.Advanced  closed-class-constraint
+25630ce312078d4afbb5070d0bcac284f6efbfbc546a5d848e0fcfb2d732f334  core.String.Parser.Advanced  bytes-builder closed-class-constraint
 2d262444ebbfd8ecef3eb24e50ec33daf44cf364ad300b4090d3e7c15f7a398c  core.String.Parser.Advanced  derive-ord
 3f2c43ac044191bde2b90c0c66d3fa94eae697fc70db69c38ca3bacd56e9d6a8  core.String.Parser.Advanced  parser-keyword-boundary
 638a8766a87827133ca42817dc0496fdccc54c2a03a991918eaf74ba7861827f  core.String.Parser.Advanced  append-class ownership-marks task-combinators
@@ -613,6 +616,7 @@ f9416051d7026bc7aace2d41498ed062d69a0656591b3d1a530ea9dea59b1ab5  core.String.Pa
 792ba706698b68ec0bdc9d93142c79d768723db28eedfcedf955b232e4e475ae  core.Task  main-exit-status
 85a68fbc4565b48a20c67d2b4e2911d548f1164bcd49bd9b18002e642aa95691  core.Task  task-race
 86f8063b0c82e9e1c89f5dfdb6c697ef083e81190476cfd627aab221452c4d1a  core.Task  main-stalled-exit-status
+8750ae98930dd6c7f9983cc7013c0550e268c313eeaa562217e9bc5ef8020ea3  core.Task  bytes-builder
 87755e1753e630295228e39fff51c7d4193239e4e94afbd3d6960b36c8ce62ef  core.Task  source-emit-checked
 8ca1fdcfc4534d54b5a7dd4f70bf517bfd7834b615d0f9b3abccaddddb76d2eb  core.Task  log-lines
 8e510b9bfee5d03ef5851a1c29d7b1464623677880acbdb945ef0cc887fa5d1e  core.Task  core-crypto-unreleased
@@ -646,7 +650,7 @@ fe44c09e0ce30b87c325919a086805553ed56354b4ad27a8e4b048f23b97da4c  core.Task  sou
 4447ad623a71aa8f15a6f241a632cb794e00d52416311fc14dd3324f71c4bcbb  core.Task.Context  json-kernel-edges
 48fdb36631f65bf5175bdbe75d5bc21204b71e36dd9e4563e1d8537c809fcfea  core.Task.Context  array-builder-huge-hint
 5c5404bd51fe9f00c0cf4c22b5a43cf3030436bc3404cf67df6d421a37618a3c  core.Task.Context  array-transient
-671e577f0f93855bad53d7ea81692b8e513296c03bb7b6a0ced445aabc9054dd  core.Task.Context  closed-class-constraint
+671e577f0f93855bad53d7ea81692b8e513296c03bb7b6a0ced445aabc9054dd  core.Task.Context  bytes-builder closed-class-constraint
 77d2721c8949abd7c1c59b53498742e05cb8349cd131fdcc96487ec1d68d60fb  core.Task.Context  task-context
 7997d1990f904dde34777362cd97bb3c17cb08d3b4eb9bd492e3c543b551488c  core.Task.Context  node-filesystem
 80339d3d5b7904ea14a9f5a590341cc5079acbcce2045bc899856d00b93221c1  core.Task.Context  string-append-shared
@@ -949,7 +953,7 @@ ad3051bf370e82ddf6ab9543f81c53bdb3587266aefcf51841aa6fbad02631bf  github_dcom-ge
 b82eaa354a04bb9d3fdb38d7c868db485360aad685896b769e5bff1198cbd6fe  github_dcom-geng_hlanguage-protobuf.Protobuf.Encode  bitwise-primitives local-generic-copied task-parallel
 c70d3ac8c21a2d57bced273f3f4469d615bff5a4844151d6b21e82cb296b4fc4  github_dcom-geng_hlanguage-protobuf.Protobuf.Encode  string-append-shared
 c9cde7b4e67cf157ee13771ec8758e0a240809bd3d7b512f73ee16587c590282  github_dcom-geng_hlanguage-protobuf.Protobuf.Encode  string-promoted
-ccd3d58d3b37bdc4f5376c8dfd0bb69fecbc2303317fced435ac982419a54b93  github_dcom-geng_hlanguage-protobuf.Protobuf.Encode  closed-class-constraint
+ccd3d58d3b37bdc4f5376c8dfd0bb69fecbc2303317fced435ac982419a54b93  github_dcom-geng_hlanguage-protobuf.Protobuf.Encode  bytes-builder closed-class-constraint
 dd519fdcff8bcd8089696d597452728d31ae233a11c37442b45120471c534e1c  github_dcom-geng_hlanguage-protobuf.Protobuf.Encode  gc-deep-views json-kernel-edges
 dddaf14b511b2708610bb96b56a73da45fdcf8f1eb7e762693f34a00eb199e1d  github_dcom-geng_hlanguage-protobuf.Protobuf.Encode  bool-short-circuit
 ea8066e68735921cb5d6c129dfe498dda849b08af0be38ca6dcef5c50778209c  github_dcom-geng_hlanguage-protobuf.Protobuf.Encode  string-front-built-reads
@@ -972,7 +976,7 @@ ef8b72b8f2cd5bdef2e9648b57da91f5d206304bb40e71b445162eb9e755d809  github_dcom-ge
 3b8c6f530be3d486691619dd858e4d3b605baf8e9b32902b4f0adab48531200a  github_dcom-geng_hlanguage-protobuf.Protobuf.Wire  task-context
 56818c0ee11fe36a27a5e8cc0f121a425754dd455741b28b8b37156f68d5fa6f  github_dcom-geng_hlanguage-protobuf.Protobuf.Wire  set-transient
 6082ce1b5135eb5e0f35cbc8ccf06ba34ec96dd5dc24420227f2d6d0fc494ac4  github_dcom-geng_hlanguage-protobuf.Protobuf.Wire  local-constrained
-836cfbc28f294f602e438a837ac548673197feaaea78f5d716a5c5b530eab041  github_dcom-geng_hlanguage-protobuf.Protobuf.Wire  closed-class-constraint
+836cfbc28f294f602e438a837ac548673197feaaea78f5d716a5c5b530eab041  github_dcom-geng_hlanguage-protobuf.Protobuf.Wire  bytes-builder closed-class-constraint
 896c5bc9df2afa9607ae217bab7c83fc003fd4cbffdf996a114cf01ea9c3e39b  github_dcom-geng_hlanguage-protobuf.Protobuf.Wire  array-repeat-initialize-flatten core-stream
 a0bb03ea0f6302ad767a02fcb09c362dfac31553f4a443b36ab14b45af336e83  github_dcom-geng_hlanguage-protobuf.Protobuf.Wire  node-filesystem
 a68a3c2e24b4080f1d56e92e960c5122294eede19a0e29e00b05083803aed99e  github_dcom-geng_hlanguage-protobuf.Protobuf.Wire  protobuf-edges
@@ -996,7 +1000,7 @@ fb14a19a840df0869de47327835f22987edcf09e37605f5c3650463529b39d7d  github_dcom-ge
 10e2f59718e80932dd2c123ff066cebb87a064185d01bb7ade85e5f18b4b86a4  github_dcom-geng_hlanguage-stream.Stream  local-constrained
 15d2c337fd222157c99c2b9ff8c0183ee8b4bf1a68549bba623fff47f71b53e0  github_dcom-geng_hlanguage-stream.Stream  bool-short-circuit
 1e36c5e1a102c04fda2dfe289aa40de131429e179a017cb09d6fe2b5f7fc4362  github_dcom-geng_hlanguage-stream.Stream  bytes-decode-slice-bounds bytes-flatten-slices extern-builder-unboxed flat-constructor-uses node-filehandle-metadata node-filesystem-watch source-fan-in time-every
-1f2eb18b21c9d2d7135a47ed1929f464c414305bfe7d7e73060817b8cddc506a  github_dcom-geng_hlanguage-stream.Stream  closed-class-constraint
+1f2eb18b21c9d2d7135a47ed1929f464c414305bfe7d7e73060817b8cddc506a  github_dcom-geng_hlanguage-stream.Stream  bytes-builder closed-class-constraint
 24b4cd438daf274e6dbedd6e184a52a8e9adde6e2d7cd3f6e6015111bd124375  github_dcom-geng_hlanguage-stream.Stream  array-builder-huge-hint
 360126eed69c44d9d07ee442926a5219f2835bd5ca9e676f906a6b5d56558f84  github_dcom-geng_hlanguage-stream.Stream  append-class ownership-marks task-combinators
 3acc5819c5d88ccf36145e1ec1ae35852acb7434e5450926e052b359e5e819ef  github_dcom-geng_hlanguage-stream.Stream  gc-deep-views
@@ -1044,7 +1048,7 @@ f633979d581ccd08703bbd739486c820b90f6b43114c0991185764643e7069f8  github_dcom-ge
 58fb84d0cbc0f2ad7fc69dc02b40e1847b13fbd667632b8a8bb8888e53d4f86e  github_dcom-geng_hlanguage-url.Url  inferred-constraint remembered-pinned-copies
 605570040217c49296f940bef75bf8c93e8a3a5f1e57a88c95de7c69cdf3a427  github_dcom-geng_hlanguage-url.Url  builder-runs bytes-widths
 60608fe5732f3a1212e22b642dad145d6b7293d351c7028c3108bc62386a0f58  github_dcom-geng_hlanguage-url.Url  array-repeat-initialize-flatten core-stream json-kernel-edges
-7b9a1a11f3d4a57ebdd6c46dc742c1eab4d6acda2587b627742b2d6bbd874cd6  github_dcom-geng_hlanguage-url.Url  closed-class-constraint
+7b9a1a11f3d4a57ebdd6c46dc742c1eab4d6acda2587b627742b2d6bbd874cd6  github_dcom-geng_hlanguage-url.Url  bytes-builder closed-class-constraint
 7f931624acaae8ca59c04a190b8b62412cc16ca2081f1b93b5d5a5a78a2f9fe9  github_dcom-geng_hlanguage-url.Url  task-map2-settled
 835f1d73bd134d19c1d4bb886462d8c6983beab8dcaa92bc782f97bf58dce634  github_dcom-geng_hlanguage-url.Url  eq-at-a-dict random-is-the-documented-pcg
 8aa838f6a20d0889ed41d209d350969e1b5e6540cc5b58feba26863d1da98409  github_dcom-geng_hlanguage-url.Url  long-tail-split
@@ -1084,7 +1088,7 @@ efa3b2c2d321ffb907764da767ac3b673ade24c0a693343092ba2ebbac2cb996  github_dcom-ge
 83b997e0f283f9deca11f8f4a8a47da48f4285ff97816840108b0ab62bd39b1b  github_dcom-geng_hlanguage-url.Url.Parser  long-tail-split
 9ae85f3f4cb7729f96b2128238ebe0f2fd8a88900902cfc6a549ae27b525c0d2  github_dcom-geng_hlanguage-url.Url.Parser  string-front-built-reads
 b188b5969f0376bda11543592a69d127ba98559c68ec9544050802dbf8bc2866  github_dcom-geng_hlanguage-url.Url.Parser  bytes-decode-slice-bounds bytes-flatten-slices extern-builder-unboxed flat-constructor-uses node-filehandle-metadata node-filesystem-watch source-fan-in time-every
-d17dffcecd8bef7216e64ce625f28d2800232bd6e817303ee4105b7da14ea550  github_dcom-geng_hlanguage-url.Url.Parser  closed-class-constraint
+d17dffcecd8bef7216e64ce625f28d2800232bd6e817303ee4105b7da14ea550  github_dcom-geng_hlanguage-url.Url.Parser  bytes-builder closed-class-constraint
 d7916a80a5c2582e2d865ed0361518ff2817b67d23807430dc047f3e8c03e617  github_dcom-geng_hlanguage-url.Url.Parser  bitwise-primitives inspect-annotated-arrays inspect-format local-generic-copied outbound-round-trip task-parallel
 d9db46537f947dde9126e2fb77bedbbcb777cfde2652f3453556f6a0c934bacc  github_dcom-geng_hlanguage-url.Url.Parser  local-constrained
 e68413e9b7dea4b2405ac62b53788bee4038402da6524f206e1a9e893fcd014b  github_dcom-geng_hlanguage-url.Url.Parser  node-httpclient

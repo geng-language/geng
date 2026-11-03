@@ -1,0 +1,294 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+
+-- typed
+  hex
+  grown
+  main
+
+main task
+
+
+grown : String.String
+grown =
+  let
+    b =
+      app
+        Bytes.Builder.toBytes
+        app
+          Array.foldl
+          Bytes.Builder.pushLast
+          app
+            Bytes.Builder.empty
+            0i32
+          app
+            Array.initialize
+            5000i32
+            0i32
+            Basics.identity
+  in
+    let
+      same =
+        case
+          app
+            Basics.$i$Eq$Int$eq
+            app
+              Bytes.length
+              b
+            5000i32
+        of
+          Basics.True#0 ->
+            app
+              Array.all
+              \i ->
+                app
+                  witapp
+                    Maybe.$i$Eq$Maybe$eq
+                    Basics.$i$Eq$UInt8
+                  app
+                    Bytes.get
+                    i
+                    b
+                  Maybe.Just#0
+                    app
+                      UInt8.fromInt
+                      app
+                        Basics.$i$Integral$Int$modBy
+                        256i32
+                        i
+              app
+                Array.initialize
+                5000i32
+                0i32
+                Basics.identity
+          Basics.False#1 ->
+            Basics.False#1
+
+    in
+      app
+        String.$i$Appendable$String$append
+        app
+          String.fromInt
+          app
+            Bytes.length
+            b
+        app
+          String.$i$Appendable$String$append
+          " bytes, "
+          case
+            same
+          of
+            Basics.True#0 ->
+              "each its index's low byte"
+            Basics.False#1 ->
+              "NOT its index's low bytes"
+
+
+hex : (Bytes.Bytes -> String.String)
+hex =
+  \b ->
+    app
+      Bytes.toHexString
+      record
+        .padding =
+          Basics.True#0
+      b
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Basics.apR
+    array
+      app
+        String.$i$Appendable$String$append
+        "grown from a hint of 0: "
+        Main.grown
+      app
+        String.$i$Appendable$String$append
+        "low eight bits: "
+        app
+          Main.hex
+          app
+            Bytes.Builder.toBytes
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Bytes.Builder.empty
+                    4i32
+                  app
+                    Bytes.Builder.pushLast
+                    256i32
+                app
+                  Bytes.Builder.pushLast
+                  -1i32
+              app
+                Bytes.Builder.pushLast
+                418i32
+      app
+        String.$i$Appendable$String$append
+        "append: "
+        app
+          Main.hex
+          app
+            Bytes.Builder.toBytes
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Bytes.Builder.empty
+                      2i32
+                    app
+                      Bytes.Builder.pushLast
+                      1i32
+                  app
+                    Bytes.Builder.append
+                    app
+                      Bytes.fromString
+                      "abcdefghijklmnopqrstuvwxyz"
+                app
+                  Bytes.Builder.append
+                  Bytes.empty
+              app
+                Bytes.Builder.pushLast
+                2i32
+      app
+        String.$i$Appendable$String$append
+        "code points: "
+        app
+          Main.hex
+          app
+            Bytes.Builder.toBytes
+            app
+              Array.foldl
+              Bytes.Builder.pushCodePoint
+              app
+                Bytes.Builder.empty
+                0i32
+              array
+                0i32
+                127i32
+                128i32
+                2047i32
+                2048i32
+                65535i32
+                65536i32
+                1114111i32
+      app
+        String.$i$Appendable$String$append
+        "the same as fromString: "
+        case
+          app
+            Bytes.$i$Eq$Bytes$eq
+            app
+              Bytes.Builder.toBytes
+              app
+                Array.foldl
+                Bytes.Builder.pushCodePoint
+                app
+                  Bytes.Builder.empty
+                  0i32
+                array
+                  65i32
+                  233i32
+                  54620i32
+                  128512i32
+            app
+              Bytes.fromString
+              "Aé한😀"
+        of
+          Basics.True#0 ->
+            "yes"
+          Basics.False#1 ->
+            "no"
+
+      app
+        String.$i$Appendable$String$append
+        "not scalar values: "
+        app
+          Main.hex
+          app
+            Bytes.Builder.toBytes
+            app
+              Array.foldl
+              Bytes.Builder.pushCodePoint
+              app
+                Bytes.Builder.empty
+                0i32
+              array
+                55296i32
+                57343i32
+                -1i32
+                1114112i32
+      app
+        String.$i$Appendable$String$append
+        "length: "
+        app
+          String.fromInt
+          app
+            Bytes.Builder.length
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Bytes.Builder.empty
+                    8i32
+                  app
+                    Bytes.Builder.pushLast
+                    1i32
+                app
+                  Bytes.Builder.pushCodePoint
+                  128512i32
+              app
+                Bytes.Builder.append
+                app
+                  Bytes.fromString
+                  "xyz"
+      app
+        String.$i$Appendable$String$append
+        "empty: "
+        app
+          String.fromInt
+          app
+            Bytes.length
+            app
+              Bytes.Builder.toBytes
+              app
+                Bytes.Builder.empty
+                100i32
+    app
+      Array.foldl
+      \line, acc ->
+        app
+          Basics.apR
+          acc
+          app
+            Task.andThen
+            \$0 ->
+              app
+                Console.write
+                app
+                  String.$i$Appendable$String$append
+                  line
+                  "
+"
+      app
+        Task.succeed
+        record
+

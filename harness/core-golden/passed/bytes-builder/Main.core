@@ -1,0 +1,774 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Bytes
+  5 Bytes.Builder
+  6 Bytes.Transient
+  7 Maybe
+  8 String
+  9 UInt8
+
+-- typed
+  hex
+  grown
+  main
+
+main task
+
+
+foldlHelp$q421 : ({ buffer : Bytes.Transient.Transient, count : Basics.Int }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { buffer : Bytes.Transient.Transient, count : Basics.Int })
+foldlHelp$q421 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  app
+                    Bytes.Builder.pushLast
+                    prim arr_get
+                      array
+                      index
+                    acc
+                  array
+                  prim i32_add
+                    index
+                    1i32
+                  len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q428 : ({ buffer : Bytes.Transient.Transient, count : Basics.Int }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { buffer : Bytes.Transient.Transient, count : Basics.Int })
+foldlHelp$q428 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  app
+                    Bytes.Builder.pushCodePoint
+                    prim arr_get
+                      array
+                      index
+                    acc
+                  array
+                  prim i32_add
+                    index
+                    1i32
+                  len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q442 : (Task.Internal.Task Basics.Never {  }, Array.Array String.String, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
+foldlHelp$q442 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q446 =
+                    prim arr_get
+                      array
+                      index
+                  $q447 =
+                    acc
+                  $q449 =
+                    app
+                      Task.andThen
+                      \$q448 ->
+                        app
+                          Console.write
+                          prim str_append
+                            $q446
+                            "
+"
+                      $q447
+                  $q450 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q449
+                    array
+                    $q450
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+grown : String.String
+grown =
+  let
+    b =
+      app
+        Bytes.Builder.toBytes
+        let
+          $q418 =
+            record
+              .buffer =
+                prim bt_new
+                  16i32
+              .count =
+                0i32
+          $n1 =
+            Basics.identity
+          $n4 =
+            prim tr_new
+              5000i32
+          $n5 =
+            prim tr_generate
+              $n4
+              0i32
+              5000i32
+              $n1
+          $q419 =
+            prim tr_to_array
+              $n5
+        in
+          app
+            Main.foldlHelp$q421
+            $q418
+            $q419
+            0i32
+            prim arr_length
+              $q419
+  in
+    let
+      $n6 =
+        app
+          Bytes.length
+          b
+      same =
+        let
+          $m7 =
+            prim i32_eq
+              $n6
+              5000i32
+        in
+          case
+            $m7
+          of
+            Basics.True#0 ->
+              let
+                $n17 =
+                  Basics.identity
+                $n20 =
+                  prim tr_new
+                    5000i32
+                $n21 =
+                  prim tr_generate
+                    $n20
+                    0i32
+                    5000i32
+                    $n17
+                $n22 =
+                  prim tr_to_array
+                    $n21
+              in
+                let
+                  $n23 =
+                    app
+                      Basics.composeL
+                      Basics.not
+                      \i ->
+                        let
+                          $n11 =
+                            let
+                              $m1 =
+                                let
+                                  $m0 =
+                                    prim i32_lt
+                                      i
+                                      0i32
+                                in
+                                  case
+                                    $m0
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.False#1
+                                    Basics.False#1 ->
+                                      let
+                                        $n7 =
+                                          prim bytes_length
+                                            b
+                                      in
+                                        prim i32_lt
+                                          i
+                                          $n7
+
+                            in
+                              case
+                                $m1
+                              of
+                                Basics.True#0 ->
+                                  Maybe.Just#0
+                                    prim bytes_get_u8
+                                      b
+                                      i
+                                Basics.False#1 ->
+                                  Maybe.Nothing#1
+
+                        in
+                          case
+                            $n11
+                          of
+                            (Maybe.Just#0 _) ->
+                              case
+                                $n11
+                              of
+                                (Maybe.Just#0 $n13) ->
+                                  let
+                                    $n12 =
+                                      Maybe.Just#0
+                                        let
+                                          $n9 =
+                                            prim i32_rem
+                                              i
+                                              256i32
+                                          $n10 =
+                                            let
+                                              $m2 =
+                                                app
+                                                  Basics.signsDisagree
+                                                  $n9
+                                                  256i32
+                                            in
+                                              case
+                                                $m2
+                                              of
+                                                Basics.True#0 ->
+                                                  prim i32_add
+                                                    $n9
+                                                    256i32
+                                                Basics.False#1 ->
+                                                  $n9
+
+                                        in
+                                          let
+                                            $m5 =
+                                              prim i32_lt
+                                                $n10
+                                                0i32
+                                          in
+                                            case
+                                              $m5
+                                            of
+                                              Basics.True#0 ->
+                                                0i32
+                                              Basics.False#1 ->
+                                                let
+                                                  $m4 =
+                                                    let
+                                                      $m3 =
+                                                        prim i32_lt
+                                                          $n10
+                                                          255i32
+                                                    in
+                                                      case
+                                                        $m3
+                                                      of
+                                                        Basics.True#0 ->
+                                                          Basics.False#1
+                                                        Basics.False#1 ->
+                                                          prim i32_lt
+                                                            255i32
+                                                            $n10
+
+                                                in
+                                                  case
+                                                    $m4
+                                                  of
+                                                    Basics.True#0 ->
+                                                      255i32
+                                                    Basics.False#1 ->
+                                                      prim i32_to_u8
+                                                        $n10
+
+
+                                  in
+                                    case
+                                      $n12
+                                    of
+                                      (Maybe.Just#0 _) ->
+                                        case
+                                          $n12
+                                        of
+                                          (Maybe.Just#0 $n14) ->
+                                            let
+                                              $n15 =
+                                                prim u8_to_i32
+                                                  $n13
+                                            in
+                                              let
+                                                $n16 =
+                                                  prim u8_to_i32
+                                                    $n14
+                                              in
+                                                prim i32_eq
+                                                  $n15
+                                                  $n16
+
+                                      _ ->
+                                        Basics.False#1
+
+
+                            Maybe.Nothing#1 ->
+                              Basics.False#1
+
+                in
+                  let
+                    $m6 =
+                      app
+                        Array.findFirstHelp
+                        $n23
+                        $n22
+                        0i32
+                        prim arr_length
+                          $n22
+                  in
+                    case
+                      $m6
+                    of
+                      (Maybe.Just#0 _) ->
+                        Basics.False#1
+                      Maybe.Nothing#1 ->
+                        Basics.True#0
+
+            Basics.False#1 ->
+              Basics.False#1
+
+    in
+      let
+        $n24 =
+          app
+            Bytes.length
+            b
+        $n27 =
+          let
+            $m8 =
+              prim i32_lt
+                $n24
+                0i32
+          in
+            case
+              $m8
+            of
+              Basics.True#0 ->
+                let
+                  $n25 =
+                    app
+                      String.intDigits
+                      $n24
+                in
+                  prim str_append
+                    "-"
+                    $n25
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n24
+
+      in
+        let
+          $n26 =
+            case
+              same
+            of
+              Basics.True#0 ->
+                "each its index's low byte"
+              Basics.False#1 ->
+                "NOT its index's low bytes"
+
+          $n28 =
+            prim str_append
+              " bytes, "
+              $n26
+        in
+          prim str_append
+            $n27
+            $n28
+
+hex : (Bytes.Bytes -> String.String)
+hex =
+  \b ->
+    app
+      Bytes.toHexString
+      record
+        .padding =
+          Basics.True#0
+      b
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  let
+    $q422 =
+      array
+        let
+          $n0 =
+            Main.grown
+        in
+          prim str_append
+            "grown from a hint of 0: "
+            $n0
+        let
+          $n2 =
+            app
+              Bytes.Builder.toBytes
+              app
+                Bytes.Builder.pushLast
+                418i32
+                app
+                  Bytes.Builder.pushLast
+                  -1i32
+                  app
+                    Bytes.Builder.pushLast
+                    256i32
+                    record
+                      .buffer =
+                        prim bt_new
+                          16i32
+                      .count =
+                        0i32
+          $n3 =
+            app
+              Bytes.toHexString
+              record
+                .padding =
+                  Basics.True#0
+              $n2
+        in
+          prim str_append
+            "low eight bits: "
+            $n3
+        let
+          $n5 =
+            app
+              Bytes.Builder.toBytes
+              app
+                Bytes.Builder.pushLast
+                2i32
+                app
+                  Bytes.Builder.append
+                  Bytes.empty
+                  let
+                    $q423 =
+                      app
+                        Bytes.Builder.pushLast
+                        1i32
+                        record
+                          .buffer =
+                            prim bt_new
+                              16i32
+                          .count =
+                            0i32
+                  in
+                    app
+                      Bytes.Builder.append
+                      app
+                        Bytes.fromString
+                        "abcdefghijklmnopqrstuvwxyz"
+                      $q423
+          $n6 =
+            app
+              Bytes.toHexString
+              record
+                .padding =
+                  Basics.True#0
+              $n5
+        in
+          prim str_append
+            "append: "
+            $n6
+        let
+          $n8 =
+            app
+              Bytes.Builder.toBytes
+              let
+                $q425 =
+                  record
+                    .buffer =
+                      prim bt_new
+                        16i32
+                    .count =
+                      0i32
+                $q426 =
+                  array
+                    0i32
+                    127i32
+                    128i32
+                    2047i32
+                    2048i32
+                    65535i32
+                    65536i32
+                    1114111i32
+              in
+                app
+                  Main.foldlHelp$q428
+                  $q425
+                  $q426
+                  0i32
+                  prim arr_length
+                    $q426
+          $n9 =
+            app
+              Bytes.toHexString
+              record
+                .padding =
+                  Basics.True#0
+              $n8
+        in
+          prim str_append
+            "code points: "
+            $n9
+        let
+          $n11 =
+            let
+              $m0 =
+                app
+                  Bytes.$i$Eq$Bytes$eq
+                  app
+                    Bytes.Builder.toBytes
+                    let
+                      $q430 =
+                        record
+                          .buffer =
+                            prim bt_new
+                              16i32
+                          .count =
+                            0i32
+                      $q431 =
+                        array
+                          65i32
+                          233i32
+                          54620i32
+                          128512i32
+                    in
+                      app
+                        Main.foldlHelp$q428
+                        $q430
+                        $q431
+                        0i32
+                        prim arr_length
+                          $q431
+                  app
+                    Bytes.fromString
+                    "Aé한😀"
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  "yes"
+                Basics.False#1 ->
+                  "no"
+
+        in
+          prim str_append
+            "the same as fromString: "
+            $n11
+        let
+          $n13 =
+            app
+              Bytes.Builder.toBytes
+              let
+                $q434 =
+                  record
+                    .buffer =
+                      prim bt_new
+                        16i32
+                    .count =
+                      0i32
+                $q435 =
+                  array
+                    55296i32
+                    57343i32
+                    -1i32
+                    1114112i32
+              in
+                app
+                  Main.foldlHelp$q428
+                  $q434
+                  $q435
+                  0i32
+                  prim arr_length
+                    $q435
+          $n14 =
+            app
+              Bytes.toHexString
+              record
+                .padding =
+                  Basics.True#0
+              $n13
+        in
+          prim str_append
+            "not scalar values: "
+            $n14
+        let
+          $q437 =
+            app
+              Bytes.Builder.pushCodePoint
+              128512i32
+              app
+                Bytes.Builder.pushLast
+                1i32
+                record
+                  .buffer =
+                    prim bt_new
+                      16i32
+                  .count =
+                    0i32
+          $n16 =
+            app
+              Bytes.Builder.append
+              app
+                Bytes.fromString
+                "xyz"
+              $q437
+          $n17 =
+            access .count
+              $n16
+          $n19 =
+            let
+              $m1 =
+                prim i32_lt
+                  $n17
+                  0i32
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
+                  let
+                    $n18 =
+                      app
+                        String.intDigits
+                        $n17
+                  in
+                    prim str_append
+                      "-"
+                      $n18
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      $n17
+
+        in
+          prim str_append
+            "length: "
+            $n19
+        let
+          $n21 =
+            app
+              Bytes.length
+              app
+                Bytes.Builder.toBytes
+                record
+                  .buffer =
+                    prim bt_new
+                      100i32
+                  .count =
+                    0i32
+          $n23 =
+            let
+              $m2 =
+                prim i32_lt
+                  $n21
+                  0i32
+            in
+              case
+                $m2
+              of
+                Basics.True#0 ->
+                  let
+                    $n22 =
+                      app
+                        String.intDigits
+                        $n21
+                  in
+                    prim str_append
+                      "-"
+                      $n22
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      $n21
+
+        in
+          prim str_append
+            "empty: "
+            $n23
+  in
+    let
+      $q439 =
+        app
+          Task.succeed
+          record
+    in
+      app
+        Main.foldlHelp$q442
+        $q439
+        $q422
+        0i32
+        prim arr_length
+          $q422
+
