@@ -10416,12 +10416,17 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       minor collections either way and 18 full ones against 13 before,
       with the feeding's count the same to 2,000 instructions. Two fields
       added a step earlier counted 0.35% under. About a third of the
-      case's instructions are the collector's. A count that a word of
-      layout moves by several percent says more of Boehm's thresholds than
-      of the code; whether visiterm's resize gate should count the
-      collector's instructions apart, or the full collections fall where
-      they do once D1026 and D1027 are built, is not decided. visiterm
-      recorded the four long resize cases again with the change.
+      case's instructions are the collector's. The record is not copied:
+      `Term`'s updates are stores into the same object, so its extra word
+      is not more bytes allocated per update, and why it moves the full
+      collections is not known. visiterm recorded the four long resize
+      cases again with the change.
+      *Gilbert, 2026-11-03: the gates keep counting the collector's
+      instructions with the program's, since what the collector does is
+      part of what a program costs and the count is the more realistic
+      for it. The way to fewer collections is more of what ownership
+      proves freed (D1028), not a measurement without them. A survey of
+      other collectors waits for his daily use of visiterm on Mint.*
 
 ### M7 — before the public release (D439)
 
