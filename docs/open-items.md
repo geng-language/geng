@@ -10408,6 +10408,20 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       is not wanted (the faults are the smaller part). Whether `geng.toml`
       gets a setting for it is measured again once D1026 and D1027 are
       built.
+- [ ] **A record one word larger moves where Boehm's full collections
+      fall, and visiterm's perf gate counts them** (visiterm
+      `phase3-select.md` §16, 2026-11-03). Four fields added to visiterm's
+      `Term` put its 10,000-row line's 20 resizes 5.9% over their record,
+      one nested field 3.09%; the nursery statistics for that case are 43
+      minor collections either way and 18 full ones against 13 before,
+      with the feeding's count the same to 2,000 instructions. Two fields
+      added a step earlier counted 0.35% under. About a third of the
+      case's instructions are the collector's. A count that a word of
+      layout moves by several percent says more of Boehm's thresholds than
+      of the code; whether visiterm's resize gate should count the
+      collector's instructions apart, or the full collections fall where
+      they do once D1026 and D1027 are built, is not decided. visiterm
+      recorded the four long resize cases again with the change.
 
 ### M7 — before the public release (D439)
 
