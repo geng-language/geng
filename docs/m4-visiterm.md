@@ -2016,3 +2016,28 @@ frames 11 to 12 ms late at most, as on one machine.
 D1045 built (`m3-os.md` §OS28): `x11 double` reads every byte of `gitlog`
 and `vte-scrolling`, and the loop's terminal read can lose a race without
 losing what it read.
+
+---
+
+## VA61 · What phase 3's survey asks of Geng (2026-11-02)
+
+visiterm's phase 3, input, clipboard, IME and EUC-KR, began as a survey
+(`~/prj/visiterm/docs/phase3-input.md`). Two gaps in Geng, both waiting on
+Gilbert with visiterm's other leanings (its §9):
+
+- **A write cannot be raced** (its §5). A pty takes 15–37 KB and then
+  waits for its program, which, if it echoes, waits for visiterm to read.
+  The loop waits for each `Os.File.write`, so a large paste into `cat`
+  hangs it. Raced instead, a cancelled write says nothing of the bytes it
+  had written. This is §OS27's question for writes. Leaning: a write in
+  `os` that takes what the handle takes now and answers the count, and a
+  wait for the handle to take more, which the loop races with its read.
+- **User code has no byte writer** (its §6). An EUC-KR decoder in Geng is
+  within 1.3× of C on ASCII and 4× slower on Korean text, where it builds
+  each byte into an `Array.Builder UInt8` that `toArray` and
+  `Bytes.fromUInt8s` then copy; `core` keeps `Bytes.Transient` to itself
+  (D233). The decoder adds 72% to the core's time on Korean text, 12–15% on
+  `gitlog`. Leaning: register it; nothing blocks on it.
+
+Nothing else in the survey asks anything of Geng: the IME, keys and the
+font's size are C and Geng code that exists today can call.
