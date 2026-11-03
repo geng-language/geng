@@ -99,6 +99,7 @@ PRIMS(DEF1, DEF2)
     Y1(str_length, str_length, S, I32) Y1(str_to_utf8, str_to_utf8, S, S) Y1(str_from_utf8, str_from_utf8, S, S) \
     Y1(str_utf8_valid, str_utf8_valid, S, B) Y2(str_append, str_append, S, S, S) Y2(str_eq, str_eq, S, S, B) \
     Y2(str_cmp, str_cmp, S, S, I32) Y1(str_from_codepoints, str_from_codepoints, A, S) \
+    Y2(str_join, str_join, S, A, S) \
     Y1(f64_from_decimal, f64_from_decimal, S, F64) \
     Y1(arr_length, arr_length, A, I32) Y2(arr_get, arr_get_I4, A, I32, I32) Y3(arr_set, arr_set_I4, A, I32, I32, A) \
     Y3(arr_insert, arr_insert_I4, A, I32, I32, A) Y2(arr_remove, arr_remove, A, I32, A) \
@@ -300,6 +301,28 @@ static int decode(const char *text, ty t, val *out) {
             b->data[k] = (uint8_t) strtoul(pair, NULL, 16);
         }
         out->p = b;
+        return 1;
+    }
+    if (text[0] == 'A' && text[1] == 's') {
+        /* An array of strings, for `str_join` (D1052): `As..;s..`, each
+         * element decoded as a string. Hex has no `;`. */
+        int32_t n = 1;
+        for (const char *c = text + 1; *c; c++) n += *c == ';';
+        geng_array *a = geng_array_alloc(n, sizeof(void *), 0);
+        const char *c = text + 1;
+        for (int32_t k = 0; k < n; k++) {
+            const char *end = strchr(c, ';');
+            size_t len = end ? (size_t) (end - c) : strlen(c);
+            char *piece = malloc(len + 1);
+            memcpy(piece, c, len);
+            piece[len] = 0;
+            val v;
+            decode(piece, T_S, &v);
+            free(piece);
+            ((void **) GENG_ITEMS(a))[k] = v.p;
+            c += len + 1;
+        }
+        out->p = a;
         return 1;
     }
     if (text[0] == 'A') {

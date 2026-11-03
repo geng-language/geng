@@ -1,0 +1,504 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  shown
+  pieces
+  results
+
+pieces : (Basics.Int -> Array.Array String.String)
+pieces =
+  \n ->
+    app
+      Array.map
+      \i ->
+        app
+          String.fromInt
+          app
+            Basics.$i$Num$Int$mul
+            i
+            7i32
+      app
+        Array.range
+        1i32
+        n
+
+shown : (String.String -> String.String)
+shown =
+  \s ->
+    app
+      String.$i$Appendable$String$append
+      "["
+      app
+        String.$i$Appendable$String$append
+        s
+        app
+          String.$i$Appendable$String$append
+          "] "
+          app
+            String.fromInt
+            app
+              String.count
+              s
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "no pieces"
+      .value =
+        app
+          Case.shown
+          app
+            String.join
+            ", "
+            array
+    record
+      .name =
+        "one piece, the separator unused"
+      .value =
+        app
+          Case.shown
+          app
+            String.join
+            ", "
+            array
+              "only"
+    record
+      .name =
+        "two pieces"
+      .value =
+        app
+          Case.shown
+          app
+            String.join
+            ", "
+            array
+              "a"
+              "b"
+    record
+      .name =
+        "empty pieces"
+      .value =
+        app
+          Case.shown
+          app
+            String.join
+            "-"
+            array
+              ""
+              ""
+              "x"
+              ""
+    record
+      .name =
+        "an empty separator"
+      .value =
+        app
+          Case.shown
+          app
+            String.join
+            ""
+            array
+              "ab"
+              "cd"
+              ""
+              "ef"
+    record
+      .name =
+        "a separator of two bytes"
+      .value =
+        app
+          Case.shown
+          app
+            String.join
+            "é"
+            array
+              "a"
+              "b"
+              "c"
+    record
+      .name =
+        "pieces of four bytes"
+      .value =
+        app
+          Case.shown
+          app
+            String.join
+            " "
+            array
+              "🙂"
+              "日本語"
+              "🙃z"
+    record
+      .name =
+        "a join inside a join"
+      .value =
+        app
+          Case.shown
+          app
+            String.join
+            " | "
+            array
+              app
+                String.join
+                ","
+                array
+                  "1"
+                  "2"
+              ""
+              app
+                String.join
+                ""
+                array
+                  "é"
+                  "🙂"
+    record
+      .name =
+        "a join then appended to"
+      .value =
+        app
+          Case.shown
+          app
+            String.$i$Appendable$String$append
+            app
+              String.join
+              "+"
+              array
+                "x"
+                "y"
+            "=z"
+    record
+      .name =
+        "a join sliced"
+      .value =
+        app
+          String.slice
+          2i32
+          7i32
+          app
+            String.join
+            "/"
+            array
+              "home"
+              "user"
+              "src"
+    record
+      .name =
+        "a join split again"
+      .value =
+        app
+          String.fromInt
+          app
+            Array.length
+            app
+              String.split
+              ";"
+              app
+                String.join
+                ";"
+                app
+                  Case.pieces
+                  300i32
+    record
+      .name =
+        "pieces pushed one at a time, which JavaScript keeps as a view of a growable array"
+      .value =
+        app
+          Case.shown
+          app
+            String.join
+            "."
+            app
+              Array.foldl
+              \i, acc ->
+                app
+                  Array.pushLast
+                  app
+                    String.fromInt
+                    i
+                  acc
+              array
+              app
+                Array.range
+                1i32
+                12i32
+    record
+      .name =
+        "a fold joining onto its accumulator, which grows in place natively"
+      .value =
+        let
+          s =
+            app
+              Array.foldl
+              \i, acc ->
+                app
+                  String.join
+                  ","
+                  array
+                    acc
+                    app
+                      String.fromInt
+                      i
+              "0"
+              app
+                Array.range
+                1i32
+                2000i32
+        in
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              app
+                String.count
+                s
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.takeFirst
+                  12i32
+                  s
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.takeLast
+                    12i32
+                    s
+    record
+      .name =
+        "a fold joining in front of its accumulator"
+      .value =
+        let
+          s =
+            app
+              Array.foldl
+              \i, acc ->
+                app
+                  String.join
+                  ","
+                  array
+                    app
+                      String.fromInt
+                      i
+                    acc
+              "0"
+              app
+                Array.range
+                1i32
+                2000i32
+        in
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              app
+                String.count
+                s
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.takeFirst
+                  12i32
+                  s
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.takeLast
+                    12i32
+                    s
+    record
+      .name =
+        "a fold of four-byte pieces, its count carried through each join"
+      .value =
+        app
+          String.fromInt
+          app
+            String.count
+            app
+              Array.foldl
+              \$0, acc ->
+                app
+                  String.join
+                  "é"
+                  array
+                    acc
+                    "🙂"
+              ""
+              app
+                Array.range
+                1i32
+                1000i32
+    record
+      .name =
+        "a grown string joined twice, neither join seeing the other's bytes"
+      .value =
+        let
+          grown =
+            app
+              Array.foldl
+              \i, acc ->
+                app
+                  String.join
+                  ""
+                  array
+                    acc
+                    app
+                      String.fromInt
+                      i
+              ""
+              app
+                Array.range
+                1i32
+                100i32
+        in
+          let
+            left =
+              app
+                String.join
+                ""
+                array
+                  grown
+                  "-left"
+          in
+            let
+              right =
+                app
+                  String.join
+                  ""
+                  array
+                    grown
+                    "+right"
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.takeLast
+                  9i32
+                  left
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      String.takeLast
+                      9i32
+                      right
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          String.takeLast
+                          5i32
+                          grown
+                        app
+                          String.$i$Appendable$String$append
+                          " "
+                          app
+                            String.fromInt
+                            app
+                              Basics.$i$Num$Int$add
+                              app
+                                String.count
+                                left
+                              app
+                                String.count
+                                right
+    record
+      .name =
+        "five thousand pieces"
+      .value =
+        let
+          s =
+            app
+              String.join
+              ","
+              app
+                Case.pieces
+                5000i32
+        in
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              app
+                String.count
+                s
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.takeFirst
+                  20i32
+                  s
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.takeLast
+                    12i32
+                    s
+    record
+      .name =
+        "five thousand pieces with a separator of four bytes"
+      .value =
+        let
+          s =
+            app
+              String.join
+              "🙂"
+              app
+                Case.pieces
+                5000i32
+        in
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              app
+                String.count
+                s
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                String.fromInt
+                app
+                  String.foldl
+                  \c, n ->
+                    case
+                      app
+                        Char.$i$Eq$Char$eq
+                        c
+                        char#128578
+                    of
+                      Basics.True#0 ->
+                        app
+                          Basics.$i$Num$Int$add
+                          n
+                          1i32
+                      Basics.False#1 ->
+                        n
+
+                  0i32
+                  s
+

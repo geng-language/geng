@@ -437,6 +437,88 @@ static inline void *geng_prim_str_from_codepoints(void *array) {
     return it;
 }
 
+/* D1052 (m4-memory-proofs.md §MP11): the strings with the separator between
+ * each two, sized first and copied once, where a fold of appends copied the
+ * result so far each time it outgrew its buffer. One string is itself, as an
+ * append of an empty one is. The count is known when every piece's is.
+ *
+ * A first or last piece that is half the result or more may be an accumulator
+ * being extended, `join "" [ acc, piece ]` in a fold. When there is room for
+ * the rest beside it in its buffer, the join is appends, which write there.
+ * When there is not, the copy leaves a quarter of the result as room on that
+ * piece's side, so the next such join writes in place and the fold stays
+ * linear. Sized exactly, it copied all of `acc` each time
+ * (`library/string-build`'s `join-fold-pieces` did not finish at 4,096,000);
+ * as appends whatever the room, a join of one large piece and a few small
+ * ones copied the large one into a buffer twice its size. */
+static inline void *geng_prim_str_join(void *sep, void *array) {
+    geng_array *a = array;
+    geng_bytes *s = sep;
+    void **items = (void **) GENG_ITEMS(a);
+    if (a->length == 0) return geng_bytes_new(0);
+    if (a->length == 1) return items[0];
+    int64_t n = (int64_t) s->length * (a->length - 1);
+    int32_t ss = geng_str_counted(s);
+    int64_t count = ss >= 0 ? (int64_t) ss * (a->length - 1) : -1;
+    for (int32_t k = 0; k < a->length; k++) {
+        geng_bytes *x = items[k];
+        n += x->length;
+        int32_t xs = geng_str_counted(x);
+        if (count >= 0) count = xs >= 0 ? count + xs : -1;
+    }
+    if (n > INT32_MAX) geng_crash("String.join: the result is longer than 2^31 - 1 bytes");
+    geng_bytes *first = items[0];
+    geng_bytes *last = items[a->length - 1];
+    int grows_first = (int64_t) first->length * 2 >= n;
+    int grows_last = !grows_first && (int64_t) last->length * 2 >= n;
+    geng_buffer *fb = first->buffer;
+    geng_buffer *lb = last->buffer;
+    if ((grows_first && fb && first->data + first->length == (uint8_t *) (fb + 1) + fb->used
+         && (int64_t) fb->used + (n - first->length) <= fb->capacity)
+        || (grows_last && lb && last->data == (uint8_t *) (lb + 1) + lb->front && n - last->length <= lb->front)) {
+        void *acc = items[0];
+        for (int32_t k = 1; k < a->length; k++) {
+            if (s->length > 0) acc = geng_prim_str_append(acc, s);
+            acc = geng_prim_str_append(acc, items[k]);
+        }
+        return acc;
+    }
+    geng_buffer *buf = NULL;
+    geng_bytes *it = NULL;
+    uint8_t *at;
+    if (grows_first || grows_last) {
+        int32_t capacity = n < 16 ? 32 : n > INT32_MAX - n / 4 ? (int32_t) n : (int32_t) (n + n / 4);
+        int32_t room = capacity - (int32_t) n;
+        int32_t front = grows_first ? room / 4 : room - room / 4;
+        buf = geng_alloc_atomic(sizeof *buf + (size_t) capacity, GENG_HEADER_RAW(sizeof *buf + (size_t) capacity));
+        buf->front = front;
+        buf->used = front + (int32_t) n;
+        buf->capacity = capacity;
+        buf->pad = 0;
+        at = (uint8_t *) (buf + 1) + front;
+    } else {
+        it = geng_bytes_new((int32_t) n);
+        at = it->data;
+    }
+    uint8_t *data = at;
+    for (int32_t k = 0; k < a->length; k++) {
+        geng_bytes *x = items[k];
+        if (k > 0 && s->length > 0) { memcpy(at, s->data, (size_t) s->length); at += s->length; }
+        if (x->length > 0) { memcpy(at, x->data, (size_t) x->length); at += x->length; }
+    }
+    if (buf) {
+        /* Made after the buffer, as `str_append`'s is (D561). */
+        it = geng_alloc(sizeof *it, GENG_HEADER_BYTES(sizeof *it));
+        it->length = (int32_t) n;
+        it->pad = 0;
+        it->data = data;
+        it->buffer = buf;
+        it->block = NULL;
+    }
+    if (count >= 0) geng_str_set_count(it, (int32_t) count);
+    return it;
+}
+
 static inline void *geng_prim_str_to_utf8(void *s) { return s; }
 static inline void *geng_prim_str_from_utf8(void *b) { return b; }
 

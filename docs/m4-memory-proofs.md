@@ -510,3 +510,88 @@ does not reach, and both are fixed in the cases:
   sources were counted; the row now waits for it to end. The BEAM gate then
 held, and `os-write-some`'s edit passes `run`, `optimize`, `cache` and
 `wire` again.
+
+## MP11 · D1052 built: String.join sized first
+
+`String.join` is one primitive, `str_join : String -> Array String ->
+String`, appended to `Core.Prim.allPrims` at code 206 after D1031's
+`bo_drop`, so no other code moved. `core`'s `join` is a call to it, and
+JavaScript keeps its `Array.join` extern. `geng-hs-bodies`, which runs the
+body, gets a helper, `_Str_join` (`Generate.CoreJS.Prim`). It reads the
+array as a JS array or as D709's `_Slice` over a growable one. The first
+build called `strings.join(sep)` directly, and ten accept cases failed on
+`geng-hs-bodies` with `join is not a function`: an array built by
+`pushLast` was a `_Slice`.
+
+- **Natively** (`geng_prim_str_join`, `geng_prim.h`), it sums the pieces'
+  lengths and the separators', allocates the result once at that size and
+  copies each piece into it. An empty array is an empty string, and one piece
+  is that piece, as an append of an empty string answers its other operand.
+  The result knows its character count when the separator and every piece
+  know theirs (D778). A result past 2³¹ − 1 bytes crashes, as `str_append`
+  does.
+- **An accumulator keeps room.** A first or last piece that is half the
+  result or more may be an accumulator a fold is extending, as
+  `join "" [ acc, piece ]` does. When its buffer has room for the rest beside
+  it, the join is appends (`str_append`), which write there. When it does
+  not, the copy leaves a quarter of the result as room on that piece's side.
+  Sized exactly, the first build copied all of `acc` at each step, and
+  `scaling`'s `library/string-build` `join-fold-pieces` did not finish at
+  4,096,000 pieces natively. A second build made every such join appends.
+  That was linear again, but the self-compile lost all its gain (408 ms both
+  ways): a join of one large piece and a few small ones copied the large one
+  into a buffer twice its size. With a quarter of room it is linear (4.02
+  and 4.07 times the instructions at each fourfold step) and the gain is
+  back. On the BEAM such a join is appends, since OTP leaves room when an
+  append copies (3.54 and 3.79).
+- **On the BEAM** (`geng_prim:str_join/2`), it is one `iolist_to_binary` over
+  the flattened pieces (D610's `str_flat`), so the answer is one binary,
+  under the same rule for an accumulator.
+- **The tables.** `Geng.Core.Prim` and `Geng.Beam.Prim` have the name at 206.
+  `wire.py`'s "one past the table" is 207. Both prim-diffs compare 28 joins
+  against JavaScript's `Array.join`; the C one now reads an array of strings.
+  `accept/prim-coverage` lists `str_join` as unreachable. Its table is the
+  JavaScript build's, where `String.join` is its extern, and its row
+  "String split join" calls the primitive on the other targets.
+- **Core.** `core-golden` pins no case's Core moved except the new case's.
+  `core.String` moved before the passes; after them, the modules that
+  inline `String.join` moved (`String.Parser.Advanced`, `Task.Context`,
+  `Url`, `Url.Parser`).
+
+**The bootstrap.** The fork's front end, `app`, is built by the `app` before
+it, and its ownership checker reads `core` through `Geng.Core.Wire`. The old
+one refused the new `String.corepb` (`NoSuchPrim (206 : UInt32)`), and
+`GENG_UNCHECKED_OWNERSHIP` does not help, since the checker still reads the
+Core. One `app` was built against `core` without the change, with the new
+table compiled in, and that one built the real `app` through
+`build_front_end.sh`, whose self-check held. A primitive `core` uses
+needs this step each time one is added.
+
+**What it saves,** measured as §MP4.4 did: medians of interleaved runs, the
+same compiler and two `core`s, one with `join` as the fold of appends it
+was.
+
+| workload | before | after |
+|---|---|---|
+| the self-compile (`bench/native-self`), 9 runs | 407 ms, 7 full collections | 381 ms, 6 |
+| visiterm's long line, 100 resizes, 7 runs | 83 ms, 55 | 83 ms, 49 |
+| visiterm's long line at 100,000 rows, 20 resizes | 46 ms, 11 | 45 ms, 11 |
+| `gitlog.txt`, 20 resizes | 953 ms, 14 | 963 ms, 14 |
+
+The self-compile writes the same C both ways. visiterm's resizes moved within
+their noise: the long line's 100 resizes counted 55 and 77 full collections
+in two runs of the same old build, and `gitlog`'s 10 ms is 1%. They do not
+use `String.join` where it costs: `joinLines`' accumulator is its own fold,
+which is D1053's. The BEAM was not measured.
+
+**The corpus.** `accept/string-join-sized`, eighteen rows: no pieces, one,
+empty pieces, an empty separator, multi-byte separators and pieces, a join
+inside a join, a join appended to, sliced and split again, pieces pushed
+one at a time (a `_Slice` on JavaScript), folds that join onto and in front
+of their accumulator (the native build's room paths, one with four-byte
+pieces whose count is carried through every join), a grown string joined
+twice where neither join may see the other's bytes, and 5,000 pieces with a
+one-byte and a four-byte separator. Each shows the
+character count, so a count carried wrong shows. It passes on all twelve
+targets, stock Gren among them. Seventy-nine other accept cases already
+call `String.join`.

@@ -77,7 +77,7 @@
          str_foldl/3, str_foldr/3, str_from_codepoints/1,
          str_to_utf8/1, str_from_utf8/1, str_utf8_valid/1,
          str_end/1, str_find/3, str_find_last/3, str_offset_to_index/2,
-         str_next/2, str_prev/2, str_char_at/2]).
+         str_next/2, str_prev/2, str_char_at/2, str_join/2]).
 %% D610: a `String` made one binary, for `Outbound`'s walk and the runtime.
 -export([str_flat/1]).
 
@@ -994,6 +994,28 @@ str_from_codepoints(A) ->
     case unicode:characters_to_binary(arr_to_list(A)) of
         Bin when erlang:is_binary(Bin) -> Bin;
         Other -> erlang:error({geng_crash, {str_from_codepoints, Other}})
+    end.
+
+%% D1052 (geng-lang `m4-memory-proofs.md` §MP11): the strings with the
+%% separator between each two, as one binary that `iolist_to_binary` sizes
+%% before it copies, where a fold of appends copied the result so far at each
+%% piece that did not fit the room after it. A piece that is half the result
+%% or more is an accumulator being extended, `join "" [ acc, piece ]` in a
+%% fold, and that join is appends, which reuse `acc`'s room as the C does.
+str_join(Sep, A) ->
+    case arr_to_list(A) of
+        [] -> <<>>;
+        [Only] -> Only;
+        [First | Rest] = All ->
+            Ends = [str_end(S) || S <- All],
+            Total = lists:sum(Ends) + str_end(Sep) * erlang:length(Rest),
+            case lists:max(Ends) * 2 >= Total of
+                true ->
+                    lists:foldl(fun(S, Acc) -> str_append(str_append(Acc, Sep), S) end, First, Rest);
+                false ->
+                    FS = str_flat(Sep),
+                    erlang:iolist_to_binary([str_flat(First) | [[FS, str_flat(S)] || S <- Rest]])
+            end
     end.
 
 %% `Bytes` is a binary and a `String` is UTF-8, so these two are the identity

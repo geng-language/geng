@@ -10453,10 +10453,14 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       registered.* *D1051 built 2026-11-03 (§MP10):
       `geng_tr_outgrown`, `accept/builder-outgrown`; 12,736 buffers
       (302.6 MB) given back on `gitlog`'s 20 resizes.*
-- [ ] **D1052: `String.join` sized first** (`m4-memory-proofs.md` §MP9):
+- [x] **D1052: `String.join` sized first** (`m4-memory-proofs.md` §MP9):
       a `str_join` primitive that sums the pieces' lengths and copies
       each once, natively and on the BEAM; JavaScript keeps its
       `Array.join`.
+      *Built 2026-11-03 (§MP11): code 206, `accept/string-join-sized`;
+      the self-compile 407 → 381 ms, visiterm's resizes unmoved. A
+      primitive `core` uses needs a bootstrap `app` built against `core`
+      without the change.*
 - [ ] **D1053: `_u` appends by inference** (§MP9): after D1051 and
       D1052, with the census run again first.
 - [ ] **D1055: regions** (§MP9): registered, not built; D928–D930

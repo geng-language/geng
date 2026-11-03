@@ -1,0 +1,88 @@
+module Case exposing (results)
+
+{-| `String.join` is one primitive, `str_join` (`m4-memory-proofs.md` D1052):
+natively it sums the pieces' lengths, allocates the result once and copies
+each piece into it, and knows the result's character count when it knows
+every piece's; on the BEAM it is one `iolist_to_binary`; JavaScript keeps
+its own `Array.join`, through a helper on `geng-hs-bodies` that reads an
+array kept as a view of a growable one too (D709). Each row shows a join's text in brackets and its
+length in characters, so a count carried wrong shows.
+-}
+
+
+shown : String -> String
+shown s =
+    "[" ++ s ++ "] " ++ String.fromInt (String.count s)
+
+
+pieces : Int -> Array String
+pieces n =
+    Array.map (\i -> String.fromInt (i * 7)) (Array.range 1 n)
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "no pieces", value = shown (String.join ", " []) }
+    , { name = "one piece, the separator unused", value = shown (String.join ", " [ "only" ]) }
+    , { name = "two pieces", value = shown (String.join ", " [ "a", "b" ]) }
+    , { name = "empty pieces", value = shown (String.join "-" [ "", "", "x", "" ]) }
+    , { name = "an empty separator", value = shown (String.join "" [ "ab", "cd", "", "ef" ]) }
+    , { name = "a separator of two bytes", value = shown (String.join "é" [ "a", "b", "c" ]) }
+    , { name = "pieces of four bytes", value = shown (String.join " " [ "🙂", "日本語", "🙃z" ]) }
+    , { name = "a join inside a join", value = shown (String.join " | " [ String.join "," [ "1", "2" ], "", String.join "" [ "é", "🙂" ] ]) }
+    , { name = "a join then appended to", value = shown (String.join "+" [ "x", "y" ] ++ "=z") }
+    , { name = "a join sliced", value = String.slice 2 7 (String.join "/" [ "home", "user", "src" ]) }
+    , { name = "a join split again", value = String.fromInt (Array.length (String.split ";" (String.join ";" (pieces 300)))) }
+    , { name = "pieces pushed one at a time, which JavaScript keeps as a view of a growable array"
+      , value = shown (String.join "." (Array.foldl (\i acc -> Array.pushLast (String.fromInt i) acc) [] (Array.range 1 12)))
+      }
+    , { name = "a fold joining onto its accumulator, which grows in place natively"
+      , value =
+            let
+                s =
+                    Array.foldl (\i acc -> String.join "," [ acc, String.fromInt i ]) "0" (Array.range 1 2000)
+            in
+            String.fromInt (String.count s) ++ " " ++ String.takeFirst 12 s ++ " " ++ String.takeLast 12 s
+      }
+    , { name = "a fold joining in front of its accumulator"
+      , value =
+            let
+                s =
+                    Array.foldl (\i acc -> String.join "," [ String.fromInt i, acc ]) "0" (Array.range 1 2000)
+            in
+            String.fromInt (String.count s) ++ " " ++ String.takeFirst 12 s ++ " " ++ String.takeLast 12 s
+      }
+    , { name = "a fold of four-byte pieces, its count carried through each join"
+      , value = String.fromInt (String.count (Array.foldl (\_ acc -> String.join "é" [ acc, "🙂" ]) "" (Array.range 1 1000)))
+      }
+    , { name = "a grown string joined twice, neither join seeing the other's bytes"
+      , value =
+            let
+                grown =
+                    Array.foldl (\i acc -> String.join "" [ acc, String.fromInt i ]) "" (Array.range 1 100)
+
+                left =
+                    String.join "" [ grown, "-left" ]
+
+                right =
+                    String.join "" [ grown, "+right" ]
+            in
+            String.takeLast 9 left ++ " " ++ String.takeLast 9 right ++ " " ++ String.takeLast 5 grown ++ " " ++ String.fromInt (String.count left + String.count right)
+      }
+    , { name = "five thousand pieces"
+      , value =
+            let
+                s =
+                    String.join "," (pieces 5000)
+            in
+            String.fromInt (String.count s) ++ " " ++ String.takeFirst 20 s ++ " " ++ String.takeLast 12 s
+      }
+    , { name = "five thousand pieces with a separator of four bytes"
+      , value =
+            let
+                s =
+                    String.join "🙂" (pieces 5000)
+            in
+            String.fromInt (String.count s) ++ " " ++ String.fromInt (String.foldl (\c n -> if c == '🙂' then n + 1 else n) 0 s)
+      }
+    ]

@@ -394,6 +394,12 @@ for (const cs of CODEPOINTS) {
   row("str_from_codepoints", [A(cs.map(i))], s(cs.map((c) => String.fromCodePoint(c)).join("")));
 }
 
+// D1052's `str_join`: an array of strings, the separator between each two.
+const JOINS = [[], [""], ["a"], ["", ""], ["a", "b"], ["abc", "", "\u00e9"], ["\ud83d\ude42", "\u65e5\u672c", "z", ""]];
+for (const sep of ["", ", ", "\u00e9", "\ud83d\ude42"]) {
+  for (const parts of JOINS) row("str_join", [s(sep), A(parts.map(s))], s(parts.join(sep)));
+}
+
 // The two folds answer a value and not an offset, so they are comparable. The
 // function is fixed here — the differential passes no closures — so what is
 // compared is the order the characters arrive in and the codepoint each one
