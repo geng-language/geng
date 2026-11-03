@@ -7,6 +7,7 @@
 #define _GNU_SOURCE
 
 #include <pwd.h>
+#include <sys/ioctl.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -86,4 +87,15 @@ geng_cancel geng_os_env_homeDirectory(geng_wait *wait) {
     int code = getpwuid_r(getuid(), &entry, buffer, sizeof buffer, &found);
     if (found == NULL || found->pw_dir == NULL || found->pw_dir[0] == 0) return geng_os_fail(wait, code != 0 ? code : ENOENT);
     return geng_os_succeed(wait, geng_slot_P(geng_os_bytes(found->pw_dir, strlen(found->pw_dir))));
+}
+
+
+/* The terminal standard output is: its columns times 65536 and its rows, or
+ * -1 when standard output is not a terminal. A terminal that says 0 columns
+ * or rows, as a pty nobody has sized does, answers 0 for each. */
+geng_cancel geng_os_env_standardOutputTerminal(geng_wait *wait) {
+    if (!isatty(1)) return geng_os_succeed(wait, geng_slot_I4(-1));
+    struct winsize size = {0};
+    if (ioctl(1, TIOCGWINSZ, &size) != 0) size.ws_col = size.ws_row = 0;
+    return geng_os_succeed(wait, geng_slot_I4((int32_t) size.ws_col * 65536 + size.ws_row));
 }

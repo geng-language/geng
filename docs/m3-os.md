@@ -1731,3 +1731,26 @@ answer waiting. It holds that a read beside a timer still loses nothing.
 `gitlog` (26,344,379 bytes) and `vte-scrolling` (10,666,668), three runs
 each. `x11 read` on `gitlog` takes 204–208 ms and `x11 race` 215–228, as
 before (§OS27, visiterm `phase2-window.md` §12.2).
+
+## OS29 · D1048: whether standard output is a terminal, and its size (2026-11-02)
+
+visiterm's command line wants `gilramir/gren-argparse`, whose runner colours
+help only on a terminal and wraps it to the terminal's width, which node's
+`Terminal.describe` says. `os` had no way to ask. Gilbert had the package
+split into a runtime-free parser and a runner each for node and `os`
+(visiterm `renderer.md` §R11, `gren-argparse` 3.0.0), and the `os` runner
+needs the answer.
+
+**D1048: `Os.Env.standardOutputTerminal : Task x (Maybe { columns : Int,
+rows : Int })`**, `Nothing` when standard output is not a terminal
+(`isatty(1)`), else `TIOCGWINSZ`'s size, 0 and 0 for a terminal nobody has
+sized. It is not a capability: it says nothing a program could not learn
+by writing, as node's `Terminal.describe` is not one either. The runner
+treats a 0-column terminal as having no width and wraps at its 80-column
+fallback.
+
+`accept/os-env` prints it: through the harness's pipe, `False`. The
+terminal answer was checked by hand, since no case starts its own program
+on a pty: `gren-argparse`'s `examples/os-no-subcommand` under `script`
+wraps its help at 100 columns after `stty cols 100` and colours it, and
+through a pipe does neither.

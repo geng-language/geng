@@ -281,6 +281,13 @@ SUITES = [
             ("vendor/gilramir/gren-argparse/examples/with-permissions", "Main", "app"),
             ("vendor/gilramir/gren-argparse/examples/root-with-permissions", "Main", "app"),
             ("vendor/gilramir/gren-argparse/examples/multiline-error", "Main", "app"),
+            # Built and not run, so that every example builds (gren-argparse 3.0.0:
+            # the runners in node/ and os/).
+            ("vendor/gilramir/gren-argparse/examples/no-subcommand", "Main", "app"),
+            ("vendor/gilramir/gren-argparse/examples/one-level", "Main", "app"),
+            ("vendor/gilramir/gren-argparse/examples/two-level", "Main", "app"),
+            ("vendor/gilramir/gren-argparse/examples/manual", "Main", "app"),
+            ("vendor/gilramir/gren-argparse/examples/os-no-subcommand", "Main", "app"),
         ],
     ),
     Suite(
@@ -614,10 +621,12 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
     for i, (where, module, output) in enumerate(suite.prebuild):
         report = work / f"prebuild-{i}.unspecialized"
         report.unlink(missing_ok=True)
+        # A native application is built as a native suite is.
+        native = 'target = "native"' in (REPO / where / "geng.toml").read_text()
         build = subprocess.run(
             [str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", module, f"--output={output}"],
             cwd=REPO / where,
-            env=env(report),
+            env=native_env(env(report)) if native else env(report),
             capture_output=True,
             text=True,
             timeout=900,
@@ -627,7 +636,9 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
             lines.append(f"{where} {module}: does not build")
             lines += ["    " + l for l in (build.stdout + build.stderr).splitlines()]
             continue
-        wrong = unspecialized_against(report, [])
+        # The native pipeline writes no specializer report, as a native
+        # suite's run does not (below).
+        wrong = None if native else unspecialized_against(report, [])
         if wrong:
             ok = False
             lines.append(f"{where} {module}: {wrong}")

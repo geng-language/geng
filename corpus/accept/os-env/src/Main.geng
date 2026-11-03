@@ -119,5 +119,21 @@ main =
                     |> String.join ""
                     |> Console.write
             )
+        |> Task.andThen (\_ -> Os.Env.standardOutputTerminal)
+        |> Task.andThen
+            (\terminal ->
+                -- The harness reads standard output through a pipe.
+                Console.write
+                    ("standard output is a terminal: "
+                        ++ (when terminal is
+                                Just _ ->
+                                    "True"
+
+                                Nothing ->
+                                    "False"
+                           )
+                        ++ "\n"
+                    )
+            )
         |> Task.andThen (\_ -> Os.Env.setExitCode 3)
         |> Task.andThen (\_ -> Console.write "status set\n")
