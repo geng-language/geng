@@ -10427,6 +10427,25 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       for it. The way to fewer collections is more of what ownership
       proves freed (D1028), not a measurement without them. A survey of
       other collectors waits for his daily use of visiterm on Mint.*
+      *Surveyed 2026-11-03 (`m4-memory-proofs.md`): what dies old on that
+      case is 60% `joinLines`' line outgrowing its buffer and 27% rows
+      sliced out and copied; freeing a builder's outgrown buffer and an
+      accumulator's (a stand-in for the proof) takes its full collections
+      from 14 to 8 and its time from 22 ms to 18. §MP8 asks Gilbert.*
+- [ ] **Three proofs for fewer collections** (`m4-memory-proofs.md`,
+      2026-11-03): frees from uniqueness, owned types like `Bytes.Owned`,
+      scoped regions. A census of what dies old on visiterm's resize, feed
+      and frame loop and on the self-compile (`bench/old-census`) finds
+      the largest source everywhere is a buffer outgrown by an accumulator
+      or a builder. A builder's outgrown buffer is never freed though D976
+      proves no one reads it; a persistent accumulator is rarely unique as
+      written, since an append adopts its operand (`[] ++ b` is `b`).
+      Both frees together leave every answer the same and take the long
+      line's 100 resizes 84 → 75 ms (61 → 32 full collections) and the
+      self-compile 410 → 391 ms. Owned arrays' two candidates and most of
+      a region's reach are intermediates visiterm could stop making.
+      §MP8's five questions wait on Gilbert, leaning 1 and 2 (builder
+      growth, `String.join` sized first) first.
 
 ### M7 — before the public release (D439)
 

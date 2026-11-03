@@ -1,0 +1,428 @@
+# M4 · Fewer collections by proof: frees, owned types and regions (survey, 2026-11-03)
+
+Status: **survey, waiting on Gilbert (§MP8)**. Nothing in the compiler or
+the runtime is changed. The measurements are `bench/old-census/`: a census
+build of the runtime that follows everything that enters Boehm to its death,
+and an experiment build whose frees stand in for proofs, as
+`bench/owned-free/` stood in for D1026's (`m4-free.md` §FR3).
+
+Governing decisions: **D1028** (the collector stays; owned values are freed
+where the checker sees them dropped), **D1026**/**D1031** (a builder's
+buffer and an owned value's block freed at a drop), **D976** (a builder
+write is a store: the checker refuses every program that could read an
+older handle), **D926** (D913's analysis is held for builders and moves to
+the persistent types "as a speed"), **D928**–**D930** (borrows are
+second-class; escapes and borrowed results are inferred), **D914**/**D915**
+(no reference counting; a precise collector registered).
+
+Gilbert decided on 2026-11-03 that the perf gates keep counting the
+collector's instructions, and that the way to fewer collections is more of
+what ownership proves freed. He took three suggestions, each to start as a
+measured survey:
+
+1. **Frees from uniqueness**: a free at last use for any value proven
+   unique (arrays, strings, records), not only builders, with no syntax and
+   the collector as fallback.
+2. **More owned types** in `core` like `Bytes.Owned`, such as an owned
+   read-only array freed at its drop.
+3. **Scoped regions**: allocations that cannot escape a block, freed at
+   its end, as a type-system addition, last.
+
+The three share one question: what dies old, where is it made, and which of
+the three could free it. So this is one survey with one census (§MP2,
+§MP3), then a part for each (§MP4–§MP6).
+
+## MP1 · What was asked, and what was found
+
+| found | § |
+|---|---|
+| **Only what dies old costs a collection.** The nursery reclaims young garbage for nothing, so a free can only win on an object that is promoted, or born old because it is over a chunk (32 KB), and then dies. The census follows exactly those | MP2 |
+| **Four workloads, one shape on top.** On visiterm's resize, its frame loop and the C backend compiling itself, the largest thing dying old is **a buffer outgrown by an accumulator**: a persistent `Array` or `String` appended to in a loop (`joinLines`' line, 60% of the resize; `View.evict`'s worklist, 26% of the frames; `String.join` and the printer's output in the self-compile), or a builder outgrowing its buffer | MP3 |
+| **A builder's outgrown buffer is never given back**, though D976 already proves no older handle reads it. Freeing it on D1026's tests needs no new proof. Alone it gives back 303 MB over gitlog's feed and 20 resizes, halves that run's page faults and takes its heap at exit from 127 MB to 85 | MP4.1, MP4.4 |
+| **A persistent accumulator is rarely unique as written, because an append adopts its operand.** `[] ++ b` is `b`, and an append writes into an operand's spare room, so an accumulator that starts empty or from a caller's value shares that value's buffer. `joinLines`' line starts as an alias of a live row, and `String.join`'s accumulator starts as the first string of an array the caller still holds. A proof must know where an accumulator's buffer came from, and the runtime needs an append that never adopts | MP4.2 |
+| **Freeing what the accumulators outgrow**, at the four sites where reading the code shows the accumulator threaded once, with the frees above: the 10,000-row line's 20 resizes 22 → 18 ms and 14 → 8 full collections, its 100 resizes 84 → 75 ms and 61 → 32, the 100,000-row line 50 → 44 ms and 11 → 6, the self-compile 410 → 391 ms. The frame loop runs 26 → 20 full collections at the same time. Every dump, display list and C file is the same byte for byte | MP4.4 |
+| **"Any value proven unique" reaches little more than the accumulators.** What else dies old is trees of small objects (decoded rows, decoded Core) or rows held in an array until they are copied. A free of one small object saves nothing a collection would not, and freeing a tree is a walk of it | MP4.5 |
+| **After those frees, the frame loop's largest remainder is one visiterm intermediate**: scrollback rows decoded for a view into arrays of per-cell records and then copied into the view's screen, about 165 MB over 399 views. Decoding straight into the screen removes it with no language feature. The resize's remainder is the rows `m4-free.md` §FR5 already registered (D1030) | MP3, MP5 |
+| **An owned array type has two candidates, and both are intermediates a program change removes.** No site needs one that a builder or a rewrite does not already serve | MP5 |
+| **A region is OxCaml's locality, and Geng has its escape half**: D928's second-class borrows and D929's inferred escapes are the rule a region's values would obey. What a region would hold after §MP4's frees is small on visiterm (the last worklist buffer of a frame, display-list builders, a resize's finished lines), and the self-compile's mid-lived Core escapes any phase it could be scoped to through shared names (read from the code, not measured) | MP6 |
+
+## MP2 · The census
+
+`bench/old-census/`, applied to a build's kept C (`geng make
+--debug-info`, D1002) and compiled again with `-DGENG_OLD_CENSUS
+-fno-omit-frame-pointer`:
+
+- **`apply.py`** makes `geng_alloc` out of line, so that the six return
+  addresses above it, read by the frame-pointer chain, name the allocating
+  code. A young object's site goes in a shadow of the nursery, a 32-bit
+  number for each 8 bytes of the reservation, and is carried over when a
+  minor collection promotes the object.
+- **Every object entering Boehm is counted** by site and by how it entered:
+  promoted, born large, `ANY`, or `geng_alloc_old`'s.
+- **Every one of 256 bytes or more, and one in 16 of the smaller** (weighed
+  16), is followed by a disappearing link to the full collection that finds
+  it dead. A drop (D1026, D1031) that gives it back first is noted as one.
+- **`report.py`** resolves each site with `addr2line` to the innermost
+  inlined frame that is Geng code, since the C carries `#line`s. When the
+  allocation is in a runtime helper, the caller is named and the helpers are
+  listed after `via`.
+
+What to know when reading it:
+
+- **The census build collects more often than the program does.** Its own
+  tables and links are in Boehm's heap, so the frame loop runs 65 full
+  collections in it and 26 as built. Counts of collections come from
+  §MP4.4's builds, which have no census. The census's bytes are the
+  program's.
+- `entered` is exact. `died`, `dropped` and `alive` are the followed
+  objects, and add up to `entered` within the sampling.
+- A frame without a line number is reported by its function, so two
+  functions are never merged into one `file:?` row.
+
+The workloads, on the 9950X:
+
+| name | what |
+|---|---|
+| resize | `core-bench long-10000 resizes 20 80 50 2000000000` less `resizes 0`: visiterm's 10,000-row line, `vt-core.md` §VC32's method |
+| feed | `core-bench gitlog.txt`: 25.8 MB of `git log` fed at 160 by 50 |
+| frames | `core-view 160 50 gitlog.txt 16384 "" focused "" BACKS`: the core and `Vt.View` fed 16 KB a read with a frame after each (1,575 frames), then 399 frames scrolled back 37, 74, … rows (`harness/view/core-view`, visiterm `renderer.md` §R8) |
+| self | `bench/native-self`: the C backend compiling itself, 77 files to 15 MB of C |
+
+## MP3 · What dies old
+
+Per workload, MB: what entered Boehm, and of it what died old, what a drop
+gave back first, and what was alive at exit. The rows are the largest
+sources of what died old, with `gcs` the mean number of full collections
+one lived through.
+
+**resize** (entered 224, died 109, dropped 103, alive 13):
+
+| died | dropped | gcs | where |
+|---:|---:|---:|---|
+| 64.9 | 0 | 1.3 | `Vt/Resize.geng` `joinLines`: `line = j.line ++ kept ++ …`, a line of up to 1.6 M cells grown by doubling |
+| 19.8 | 0 | 1.4 | `Builder.slice` in `ringRowOf`: rows copied out of the old ring |
+| 10.5 | 0 | 1.6 | `Array.slice` in `splitAt`: rows cut out of a joined line |
+| 6.6 | 29.3 | 1.0 | `Vt.Recut.sliceIn`: page builders' outgrown buffers (the dropped ones are D1031's) |
+
+**feed** (entered 95, died 1.7–8, dropped 49, alive 45): four full
+collections, and what dies old is `Vt.Pages.packCells`' builders'
+outgrown buffers. `m4-free.md` §FR5 said output costs the collector
+little, and that still holds.
+
+**frames** (entered 857, died 481, dropped 18, alive 358):
+
+| died | gcs | where |
+|---:|---:|---|
+| 122.8 | 1.2 | `Vt/View.geng:1050` `evict`: `work = Array.pushLast n w.work`, a frame's worklist, over 32 KB so born old |
+| 70.9 | 1.2 | `Vt.Pages.unpackText`: scrollback rows decoded for a view, a record and an `Array` of code points a cell |
+| 57.8 | 1.0 | `Bytes.toHexString`: the harness printing each display list |
+| 47.0, 24.8, 2.0 | 1.2 | `Vt.Pages.unpackRows`: the same decode, the rows and their style runs |
+| 35.8 | 1.0 | `String.join`'s fold: the harness joining each frame's hex |
+| 25.6 | 1.1 | `Vt.Term.newScreen`: the view's own screen builder, filled |
+| 19.8 | 1.2 | `Vt/Pages.geng:501`: the decoded rows converted to the screen's cells |
+| 10.2 | 1.0 | `Vt.lineFeed` → `pageOut`: pages made as the history fills (they die when `dropOver` drops them) |
+| 9.8, 9.4 | 1.0 | `View.push16`, `push24`, `writeRun`: display-list builders' outgrown buffers |
+
+**self** (entered 265, died 136, dropped 0, alive 129):
+
+| died | gcs | where |
+|---:|---:|---|
+| 35.0 | 1.1 | `String.join`'s fold: `acc ++ sep ++ s`, 15 MB of C grown by doubling |
+| 11.2, 8.4 | 1.0 | `Geng.C.Print.lineDirectives`: `{ acc \| out = acc.out ++ … }` over 90,000 lines |
+| 5.7, 2.2, 2.0, 1.7, … | 1.5 | `Geng.Core.V7.decode*`: the decoded Core, about 30 MB in all |
+| 4.6, 3.7, 2.9 | 4.2 | `Geng.Core.Wire.spanOf`, `expr`, `each`: spans and nodes kept across four collections |
+| 4.0 | 1.5 | `Protobuf.Decode.repeated` |
+
+Most of what dies old falls into four shapes:
+
+- **A. A persistent accumulator outgrowing its buffer**: `joinLines`,
+  `evict`, `String.join`, `lineDirectives`.
+- **B. A builder outgrowing its buffer**: `sliceIn`, `packCells`,
+  `push16`/`push24`, `newScreen`.
+- **C. A tree of small objects that lives a little while**: decoded
+  scrollback rows, decoded Core, wire spans.
+- **D. Rows held in an array until they are copied**: the resize's slices.
+
+## MP4 · Proof 1: frees at last use
+
+### MP4.1 · A builder's outgrown buffer (B)
+
+`geng_transient_copy` replaces a builder's buffer when a write outgrows it,
+and leaves the old buffer for the collector. When the handle was `MINE`,
+nothing else can read that buffer. `toArray` and `fromArray` are the only
+ways a buffer is shared, and both leave the handle `FROZEN`. D976's checker
+refuses every program that could read an older handle. These are the
+conditions D1026's drop already rests on, so the old buffer can be given
+back on D1026's tests: it holds no pointers, it is old, and it starts its
+block. No primitive in `os` takes a builder, and the runtime hands out no
+builder's buffer. FFI should be checked when this is built.
+
+### MP4.2 · Why a persistent accumulator is not unique as written (A)
+
+A persistent `Array` or `String` natively is a view into a buffer with room
+(`geng_prim_arr_append`, `geng_prim_str_append`). An append that fits
+writes into the room and answers a new view of the same buffer. One that
+does not fit copies both into a new buffer twice the size, and the old one
+dies once its views are dead. Under D903's rule this is persistent: an
+older version still reads its own length.
+
+Freeing the outgrown buffer needs every view of it to be dead. A linear
+thread of the accumulator gives that for the views the thread made, but the
+append also **adopts its operands**:
+
+- `[] ++ b` answers `b`, and `"" ++ b` answers `b`;
+- an append whose right operand has room at its front writes the left one
+  there and answers a view of the right one's buffer.
+
+So an accumulator's buffer may be a value someone else still holds. In
+`joinLines`, `line` is reset to `[]` at each line's end, and the next row's
+`kept`, a view of `row.cells` while `flow.rows` still holds the row, becomes
+the line. `String.join` starts its fold from `first`, an element of the
+caller's array. `lineDirectives` starts `out` at `""` and appends `line ++
+"\n"`, which may have been written into the room of the text `String.split`
+cut `line` from. In each case the first buffer the accumulator outgrows is
+not the accumulator's.
+
+What makes a proof possible is an **append for an owned accumulator** (`_u`,
+as D913's twins were to be): it never adopts, so an empty left side copies
+the right one into a new buffer, and it frees the buffer it outgrows. Then
+an accumulator started from `[]`, `""` or a value it made owns every buffer
+it ever holds, and the proof is D913's: the accumulator threaded once, with
+reads borrowing. A static `[]` or `""` is never freed (Boehm does not own
+it). Not adopting costs one copy of the first right operand, which the
+first growth copies anyway.
+
+### MP4.3 · Would the proof fire
+
+| site | what the inference needs | fires |
+|---|---|---|
+| `View.evict`, `collectRow` (`w.work`) | `w` is `moved`, and `Work` is affine since it holds a builder, so the checker already says `w` is held once. `work` starts as `[]`, and is read only by `Array.last`, `dropLast` and `pushLast` threaded through `w` | yes, from D1026's walk of an affine record's places, widened to its persistent fields |
+| `joinLines` (`j.line`) | `j : Joined` is a plain record threaded through a recursion. That every caller hands `j` over is inferred over the call graph, as D913's plan inferred signatures. `j.line` is read by `Array.length` and `endColumn` (borrows) before the append, and reset to `[]` when the line is pushed into `lines` | yes, with parameter facts inferred, and only with the `_u` append, since the line adopts `kept` |
+| `lineDirectives` (`acc.out`) | `Array.foldl` threads its accumulator once (`m4-unique.md` §UQ6 E). The record is rebuilt each step and `out` is not read again | yes, with the fold fact |
+| `String.join` (`acc`) | starts from `first`, which is the caller's | no as written. `core` can start from a copy, or size the result first and copy each piece once, which needs no proof and makes no garbage |
+
+Every site was checked in the C: nothing reads the accumulator after the
+append that may free its old buffer (`exp.py`'s list says so per site).
+`lineDirectives`' "reads after" are the other branches of one `when`.
+
+### MP4.4 · The experiment
+
+`bench/old-census/exp.py` puts two frees into a build, chosen by
+`GENG_EXP`:
+
+- **1**: §MP4.1's free in `geng_transient_copy`.
+- **2**: at the four sites of §MP4.3, `_u` appends that free a buffer they
+  outgrow, but only if an append at that site made it. A side set holds the
+  buffers made old at each site, `String.join`'s by the call that made them,
+  and is emptied at every full collection. So a buffer an accumulator
+  started from is never freed. This is the stand-in for the proof, the role
+  `bench/owned-free`'s set played.
+
+**It stays right** (`check.sh`): in all four modes, the dump after 20 drags
+of the five resize inputs, `core-view`'s display lists over gitlog and 399
+views, and the self-compile's C are the same as mode 0's byte for byte.
+
+**What each gives back** (`GENG_EXP_STATS`):
+
+| workload | builder growth | accumulators |
+|---|---:|---:|
+| 10,000-row line, 20 drags | 10.7 MB | 43.3 MB |
+| 100,000-row line, 20 drags | 103 MB | 62 MB |
+| 100,000 short lines, 20 drags | 67 MB | 14 MB |
+| gitlog, fed and 20 drags | 303 MB | 67 MB |
+| frames | 7.5 MB | 203 MB |
+| self | 0 | 62 MB |
+
+**What it buys** (`matrix.py`, median of seven, the four modes interleaved;
+the resize rows have the feeding's collections and faults taken off; ms is
+`core-bench`'s or the compile's own clock, else wall time):
+
+| workload | mode | ms | user | faults | full GCs | heap MB |
+|---|---|---:|---:|---:|---:|---:|
+| 10,000-row line, 20 resizes | as built | 22 | 15.9 | 8,656 | 14 | 37.7 |
+| | builder growth | 22 | 19.1 | 8,751 | 12 | 37.6 |
+| | accumulators | 18 | 14.0 | 6,713 | 11 | 29.3 |
+| | both | **18** | 13.1 | 7,048 | **8** | 29.2 |
+| 10,000-row line, 100 resizes | as built | 84 | 80.0 | 10,324 | 61 | 37.7 |
+| | both | **75** | 69.6 | 9,212 | **32** | 37.6 |
+| 10,000 short lines, 20 | as built | 17 | 12.1 | 6,010 | 2 | 25.1 |
+| | both | 16 | 12.7 | 5,405 | 2 | 25.1 |
+| 100,000-row line, 20 | as built | 50 | 44.5 | 10,989 | 11 | 83.3 |
+| | builder growth | 45 | 41.1 | 8,809 | 7 | 66.5 |
+| | both | **44** | 39.6 | 8,858 | **6** | 66.5 |
+| gitlog, 20 resizes | as built | 971 | 963 | 15,765 | 12 | 126.7 |
+| | both | 962 | 960 | **7,505** | 10 | **84.7** |
+| frames, 399 views | as built | 1,048 | 955 | 92,120 | 26 | 457 |
+| | both | 1,046 | 963 | 90,838 | **20** | 460 |
+| self-compile | as built | 410 | 387 | 50,585 | 8 | 232 |
+| | accumulators | **392** | 370 | 49,074 | 7 | 238 |
+
+What the tables say:
+
+- **The long-line resizes gain most**, and on the case where one more word
+  of `Term` moved the count (`open-items.md`, 2026-11-03) the full
+  collections fall from 14 to 8. Most of that is `joinLines`' line, which
+  only the accumulator frees reach.
+- **Builder growth matters where history is large**: on the 100,000-row
+  line and gitlog it is the whole gain, and halves gitlog's faults.
+- **The frame loop's time does not move** though a quarter of its full
+  collections go. Its time is its work, as `m4-free.md` §FR5 found for
+  output.
+- **The self-compile gains 4.6%**, all of it `String.join` and
+  `lineDirectives`.
+- One run in the 100-resize row shows the builder-growth mode alone with 63
+  collections against 61. The modes are interleaved, but a count that small
+  a move apart is within the runs' spread.
+
+### MP4.5 · What "any value proven unique" would add
+
+The suggestion was a free at the last use of any unique array, string or
+record. After §MP4.4's frees, the census (`GENG_EXP=3`, both builds in
+one) says what still dies old:
+
+- **resize** 109 → 61 MB: each finished line's last buffer, which dies when
+  `splitAt` has cut it (28 MB), and the C rows (29 MB).
+- **frames** 481 → 328 MB: the decoded scrollback rows (about 165 MB), the
+  harness's printing (72 MB), `newScreen` (26 MB), `evict`'s last buffer of
+  each frame (13 MB), and the display-list builders (19 MB).
+- **self** 136 → 82 MB: decoded Core, spans and protobuf, in small objects
+  that live one to four full collections.
+
+A last-use free of a single small object would give back what the next
+collection would. The bytes are in **trees** (a row array of cell records
+of code-point arrays, a Core expression) and in **arrays of rows**. Freeing
+those needs every node unique, which persistent sharing defeats: a decoded
+row's clusters are interned in a table the view keeps. It also needs a walk
+of the tree at its last use, the drop cascade of D914's counting. Proving
+it is the inference §FR6 b called fragile, now over whole trees.
+
+So the part of proof 1 the census supports is **the accumulators and the
+builders**, and not a general last-use free.
+
+## MP5 · Proof 2: more owned types
+
+The suggestion was an owned read-only array in `core`, freed at its drop,
+for visiterm's `viewAt` rows and selection text. On the census:
+
+- **`viewAt`'s decoded rows** are the frame loop's largest remainder (about
+  165 MB over 399 views, §MP4.5). They are not kept: `rowsBetween` decodes a
+  page into `DumpRow`s (a record and an `Array Int` of code points a cell),
+  converts them to the screen's packed cells (`Vt/Pages.geng:501`), and
+  `writeRows` copies those into the view's screen. Two intermediates, each
+  dropped a moment after it is made. An owned array would free them at that
+  drop. Decoding a page straight into the screen's builder would not
+  allocate them at all, and the cells would be written once.
+- **The resize's rows** (`ringRowOf`, `splitAt`, 29 MB) are the same
+  shape, already registered by `m4-free.md` §FR5 and D1030: rows written
+  straight from the old ring into the new one would not be made.
+- **Selection text** is made once at a button's release. It does not show
+  in any census, and at a 10 MB paste it is one large block a collection
+  later.
+- **The self-compile** has nothing an owned type fits: its garbage is
+  shared trees.
+
+An `Array.Owned` would be §OP6 B for arrays: affine, opaque, read by its
+own functions, made from a builder at its exact size, and freed at the
+drop. It is cheap to add. But both candidates are better served by not
+making the intermediate, and a builder already is an owned array where one
+is wanted.
+
+## MP6 · Proof 3: scoped regions
+
+**What a region would be.** A block whose allocations cannot outlive it,
+freed together at its end. In the literature:
+
+| system | what it does | for Geng |
+|---|---|---|
+| MLKit (Tofte and Talpin, 1994–97) | regions inferred for a whole ML program, freed at their scope's end; a collector added later (Hallenberg, Elsman and Tofte, PLDI 2002) because inference alone leaked on some programs | inference everywhere was not enough without a collector |
+| Cyclone (Grossman et al., PLDI 2002) | lexical regions written by the programmer, region polymorphism, checked | the written form, and its weight in signatures |
+| OxCaml locality (Jane Street, "Oxidizing OCaml: Locality"; Lorenzen et al., ICFP 2024) | a `local` value cannot escape its region and may live on a stack; locality is inferred within a module; `exclave_` returns into the caller's region; the collector is kept | the nearest: a mode beside the collector, inferred where it can be |
+| Rust | lifetimes are regions for borrows; arenas such as `bumpalo` tie allocations to a lifetime | regions as a borrow's scope |
+| Go | arenas shipped as a `GOEXPERIMENT` in Go 1.20 (proposal #51317); their status since was not checked here | a library arena without types to keep values from escaping |
+| Haskell `ST` (Launchbury and Peyton Jones, 1994) | a rank-2 type keeps state inside its `runST` | escape by typing, with no new kind of value |
+
+**Geng has the escape half.** D928 makes a borrow second-class: it may be
+read and handed to what only looks, but not stored, returned, or captured by
+a closure that escapes. D929 and D930 infer which parameters escape and
+which results are borrows. A region's values obey exactly that rule. A
+`local` allocation in OxCaml's sense would be a value with a borrow's
+restrictions, allocated in the block's arena instead of the nursery, with a
+way to return one into the caller's (`exclave_`).
+
+**What it would win.** The nursery is already a region for whatever dies
+before the next minor collection. A region wins only on what a block makes
+that would be promoted or born old and dies at the block's end. After §MP4's
+frees, the census puts that at:
+
+- **frames**: `evict`'s last worklist buffer (13 MB), the display-list
+  builders (19 MB), and the decoded rows if they are still made (165 MB),
+  over 1,974 frames.
+- **resize**: the finished lines and the rows (57 MB of the 61 left), all
+  dead at the resize's end. This is the best fit: one call, with a clear
+  end, that drops everything it built but the new screen and pages.
+- **self**: the decoded Core lives from decoding through lowering. A region
+  around those phases would have to let the lowered program keep the names
+  it shares with the Core, which is the escape the rule forbids. Read from
+  the code, not measured.
+
+**What it would cost.** A region's arena holds pointers into the nursery
+and Boehm, so a minor collection and a full one must scan it as roots, as
+they scan a chunk in use (D590). Nothing outside may point into it, and that
+is what the typing ensures. It is a type-system addition, with its error
+messages, and `geng docs`, `diff` and the semver rules must say where a
+function takes or answers a local value. On JavaScript and the BEAM it does
+nothing.
+
+## MP7 · What was not measured
+
+- **A real inference.** §MP4.3 is read from the code, four sites. The
+  number of sites a pass would find across `core`, the packages and the
+  corpus, and how often one silently stops firing after a refactor, are the
+  pass's census, as D913 planned.
+- **The `_u` append's cost where it does not adopt**: one copy of the first
+  operand. The experiment frees but still adopts, so it does not have that
+  copy.
+- **Freeing decoded trees** (C) or a region's arena. §MP5 and §MP6 give
+  the census's bytes for what they would reach, not a run with them freed.
+- **The visiterm rewrites** of §MP5 (rows decoded straight into the
+  screen, D1030's rows straight between rings).
+- **The core-golden, wire and other gates**: nothing in the compiler or
+  `core` changed.
+
+## MP8 · For Gilbert
+
+1. **Free a builder's outgrown buffer** (§MP4.1), natively, on D1026's
+   tests. *Leaning: yes, first.* It needs no new proof, since D976 already
+   gives it, and it is a few lines in `geng_transient_copy`. It is the
+   whole gain on large histories and halves gitlog's faults. FFI is checked
+   for anything that lends a builder's buffer when it is built.
+2. **`String.join` sized first in `core`.** *Leaning: yes, with 1.* The
+   result's length is known before any copy. Every target gains, with no
+   proof and no garbage, and it is the self-compile's largest source of old
+   garbage.
+3. **Proof 1 proper: `_u` appends for accumulators the inference proves**
+   (§MP4.2, §MP4.3). An append that never adopts and frees what it
+   outgrows, emitted where an `Array`, `String` or `Bytes` accumulator is
+   threaded once from an empty or fresh start. The inference is D926's held
+   analysis, moved to the persistent types as D926 said. *Leaning: yes,
+   after 1 and 2, starting with accumulators in affine records (`evict`)
+   and fold accumulators (`lineDirectives`), then parameters threaded
+   through a recursion (`joinLines`).* It is where the long-line resize's
+   gain is. With D917, a report on request would say which accumulators
+   were proved, never a warning. A general free at last use of any unique
+   value is not pursued (§MP4.5).
+4. **Owned types** (§MP5). *Leaning: no new owned array now.* Register
+   in visiterm instead the decode of scrollback rows straight into the view's
+   screen. It is the frame loop's largest remainder, and making nothing beats
+   freeing it. Revisit `Array.Owned` if a value must be kept and dropped
+   that a builder cannot serve.
+5. **Scoped regions** (§MP6). *Leaning: registered, not now.* If they come,
+   OxCaml's locality is the model, built on D928's second-class rule, with
+   a resize as the first block to scope. Measure again once 1–4 are built
+   and Gilbert uses visiterm daily, since what is left for a region is what
+   1–4 leave.
+
+The order, if all are taken: 1 and 2 together with their corpus cases (a
+builder outgrown and read after through a frozen copy, a join of joins), the
+census kept in `bench/old-census` to measure each step, then 3's pass and
+its census, then visiterm's decode.
