@@ -34,7 +34,9 @@ Things met on the way:
   scans static data as roots (m4-free.md §FR3).
 - A block freed by hand must be taken out of the census's disappearing
   links first, or Boehm's next collection reads a link to a block it has
-  handed out again.
+  handed out again. `apply.py` hooks every `GC_free` the runtime has:
+  D1026's and D1031's drops and D1051's outgrown buffers. Without the last,
+  visiterm's workloads crash (m4-memory-proofs.md §MP12.1).
 - The census build runs more full collections than the program (its links
   and tables are in the heap): count collections without it.
 - `check.sh` is bash: zsh does not split a variable into words.

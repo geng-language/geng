@@ -10463,6 +10463,12 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       without the change.*
 - [ ] **D1053: `_u` appends by inference** (§MP9): after D1051 and
       D1052, with the census run again first.
+      *Census taken again 2026-11-03 (§MP12.1): `joinLines`' line is 66%
+      of what the resize leaves to die old and `evict`'s worklist 28% of
+      the frames'. D1056: the proof is a third mode of `InPlace`'s walk,
+      `appends`, native after `drop`; `arr_append_u` and `str_append_u`
+      never adopt and free a pointer-free buffer they outgrow (§MP12.2,
+      §MP12.3).*
 - [ ] **D1055: regions** (§MP9): registered, not built; D928–D930
       already give the escape half.
 

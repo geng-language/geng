@@ -595,3 +595,107 @@ one-byte and a four-byte separator. Each shows the
 character count, so a count carried wrong shows. It passes on all twelve
 targets, stock Gren among them. Seventy-nine other accept cases already
 call `String.join`.
+
+## MP12 · D1053: the census again, and how the proof is built
+
+### MP12.1 · What dies old after D1051 and D1052
+
+The census of §MP2, taken again on today's builds (fork compiler 8a19223f,
+`core` 1f2d1e9, visiterm 01d7a35), MB. `apply.py` gained one hook:
+D1051's `geng_tr_outgrown` gives a block back by hand, and the census must
+take its link out first, or the next full collection reads a link to a
+block handed out again. Without it, the three visiterm workloads crashed.
+
+| workload | died, §MP3 | died now | the largest that is left |
+|---|---:|---:|---|
+| resize | 109 | 96.5 | `joinLines`' line 63.8 (66%), `Builder.slice` rows 18.8, `Array.slice` in `splitAt` 10.5 |
+| feed | 1.7–8 | 0.1 | nothing: `pageOut`'s builders are given back (62 MB dropped) |
+| frames | 481 | 435 | `evict`'s worklist 122.8 (28%), the decoded rows (`unpackText`, `unpackRows`, `Pages.geng:501`) 160, `Bytes.toHexString` 57.8 |
+| self | 136 | 85.3 | decoded Core and spans in small objects; `lineDirectives` 3.1 and its fold's `str_append` 3.6 |
+
+D1052 took the self-compile's 35 MB of `String.join`. D1051 took the
+builders' outgrown buffers. The accumulators of §MP4.3 are what is left
+for D1053, and on the resize and the frames they are the largest rows.
+§MP4.3's table still says which would fire. One more fold accumulator
+shows: `Pages.geng:501`, `{ cells = Array.pushLast k.cell b.cells, … }`
+over a row's cells from `[]` (19.4 MB), which D1054's decode would not make.
+
+### MP12.2 · D1056 · The proof is a third question to D984's walk
+
+D1053 named the inference "D926's held analysis": D913's plan of a pass of
+its own, `Core.Pass.Unique`, with signatures inferred over the call graph.
+That analysis has been built since, as `Core.Pass.InPlace`'s walk, for two
+other questions. D984's marks ask whether an update's record is read
+again. D1026's drops ask whether a builder is read again and held by nothing
+else. The walk already has what §MP4.3 asked for: places through records,
+mentions in evaluation order, a parameter's exclusiveness as a fixed point
+over every call (`_excl`), results that are fresh (`_fresh`), what a result
+may hold (`_answers`, D1037), escapes into externs, closures and function
+values, joins whose parameters are exclusive when every jump hands one, and
+`moved` parameters taken as exclusive (D963). A value's `_x` says that
+nothing else holds it and nothing after reads it. That is the uniqueness
+half of the proof.
+
+**D1056 · D1053 is built as a third mode of `InPlace`'s walk, `appends`,
+not as a pass of its own.** The pass is native, after `drop`. It changes
+an append's primitive and nothing else, so no earlier pass's proof moves.
+What the mode adds:
+
+- **What it follows**: values whose type can hold an `Array`'s, a
+  `String`'s or a `Bytes`' buffer (type variables, functions and `$P`
+  included), where the marks follow affine records and the drops
+  transients. A read of an element is a part of its container and not its
+  own, as for the marks (D1036).
+- **The question, at each `arr_append` or `str_append`**: the left
+  operand's `_x`. When it holds, and the element type has no pointers, the
+  primitive becomes its `_u` form (§MP12.3).
+- **A `_u` result holds only its left operand's buffer.** The right one is
+  copied, never adopted, so the result is exclusive when the left operand
+  was. An ordinary append's result holds both buffers, as `primHolds`
+  already says, and is exclusive only if both were. That is what makes
+  `[] ++ kept` safe: `kept` is not exclusive, so neither is the line it
+  becomes, until a `_u` append copies it.
+- **Where the accumulator starts**: `[]`, `""` and an array or string just
+  built are their own (`ELit`, `EArray`). A global is not, nor an element
+  read from an array, nor a parameter a caller may still hold.
+
+### MP12.3 · The `_u` appends
+
+Two primitives natively, `arr_append_u` and `str_append_u`, appended to
+the table after `str_join`. Only the pass makes them, as only `drop` makes
+`tr_drop`. Each is its append with three changes:
+
+- **It never adopts.** An empty left side copies the right one into a new
+  buffer. The right one's front room is never written: the left one goes
+  into its own room, or both are copied.
+- **The room is behind.** A copy puts all its room after the result, since
+  the left side is the accumulator and grows at its end. The ordinary
+  append puts three quarters on the shorter side.
+- **It gives back what it outgrows.** When it copies, the left side's old
+  buffer is freed under D1051's tests: no pointers, old, and the start of a
+  Boehm block. A static `[]` or `""`, a literal's bytes and a young buffer
+  are never freed.
+
+Only pointer-free buffers are freed. An old buffer of pointers may have
+remembered slots, which a free would leave pointing at a block handed out
+again (D1051 kept to the same rule). Every site of §MP4.3 is pointer-free:
+`Array Int64`, `Array Int` and `String`. For a pointer element type the pass
+leaves the append as it is.
+
+JavaScript and the BEAM never see the `_u` forms, since the pass is native.
+Their tables still get the names, so that every table stays one table.
+
+### MP12.4 · How it is checked
+
+- **The corpus**: an accept case with rows that must not free: an
+  accumulator started from a value the caller still reads, one whose slice
+  is kept past the append that outgrows it, one appended to twice from the
+  same version, a `String.split` piece appended to, and one handed to a
+  closure. With them, the rows that must free: a fold from `""`, a
+  recursion threading a record's field, and an affine record's field. It
+  must answer the same on every target, `geng-c-gc` among them, where a
+  wrong free is read after the next allocation.
+- **The report** on request (D917), `GENG_APPEND_REPORT`: each append the
+  walk follows, `_u` or why not, in the drops' format.
+- **The census** of §MP12.1, again, after the pass. Its sites should leave
+  the table, and §MP4.4's matrix should time it.
