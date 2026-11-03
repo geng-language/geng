@@ -1,0 +1,267 @@
+module Main exposing (main)
+
+{-| A write the loop can race (`m3-os.md` §OS30, D1049).
+
+Each row holds one of its rules:
+
+  - A terminal whose program does not read takes some of a large write and
+    then none: `writeSome` answers fewer bytes than it was given, and then
+    0, and does not wait.
+  - A loop that writes with `writeSome` and races `writable` beside its
+    read moves 400,004 bytes through a terminal to `cat` and back, every
+    byte once and in order. `cat` stops reading while its output is not
+    read, so a loop that waited on `write` would hang here.
+  - `writable` raced against a timer on a full terminal loses, and takes
+    nothing: the bytes written after it are the ones that arrive.
+  - A regular file takes everything, and is always writable.
+  - `writable` on a closed handle fails rather than waiting.
+  - `writeSome` to a pipe whose reader has gone fails with `Other`.
+
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Os.Directory
+import Os.Error exposing (Error)
+import Os.File as File exposing (Access(..))
+import Os.Path as Path exposing (Path)
+import Os.Process as Process exposing (Connection(..))
+import Process as Sleep
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    File.initialize
+        |> Task.andThen
+            (\fs ->
+                Process.initialize
+                    |> Task.andThen
+                        (\cp ->
+                            Os.Directory.makeTemporary fs "geng-case-"
+                                |> Task.andThen (\dir -> rows fs cp dir |> Task.andThen (\_ -> Os.Directory.removeAll fs dir))
+                                |> Task.onError (\e -> Console.write ("could not set up: " ++ describe e ++ "\n"))
+                        )
+            )
+
+
+describe : Error -> String
+describe e =
+    Os.Error.kindToString e.kind ++ " in " ++ e.operation
+
+
+rows : File.Permission -> Process.Permission -> Path -> Task Error {}
+rows fs cp dir =
+    [ row "a full terminal" (full cp)
+    , row "a paste loop through cat" (pasteLoop cp)
+    , row "writable raced against a timer" (racedAway cp)
+    , row "a regular file" (regular fs dir)
+    , row "a closed handle" (closed fs dir)
+    , row "a pipe whose reader has gone" (gone cp)
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+row : String -> Task Error String -> Task Error {}
+row name task =
+    task
+        |> Task.onError (\e -> Task.succeed ("failed: " ++ describe e))
+        |> Task.andThen (\value -> Console.write (name ++ ": " ++ value ++ "\n"))
+
+
+{-| 36,364 numbered lines of 11 bytes, so that a piece out of order or
+missing shows. -}
+content : Bytes
+content =
+    Array.initialize 36364 0 (\i -> "row " ++ String.padLeft 6 '0' (String.fromInt i) ++ "\n")
+        |> String.join ""
+        |> Bytes.fromString
+
+
+onTerminal : Process.Permission -> String -> Task Error { child : Process.Child, handle : File.Handle }
+onTerminal cp script =
+    Process.spawn cp "sh" [ "-c", script ] (Process.defaultSpawnOptions (Terminal { columns = 80, rows = 24, utf8 = True }))
+        |> Task.andThen
+            (\child ->
+                when Process.terminal child is
+                    Just t ->
+                        Task.succeed { child = child, handle = Process.terminalHandle t }
+
+                    Nothing ->
+                        Task.fail { kind = Os.Error.Other, operation = "spawn", path = Nothing, detail = "no terminal" }
+            )
+
+
+{-| Reads until `marker` has arrived: the program's terminal settings are
+made by then. -}
+readUntil : String -> Bytes -> File.Handle -> Task Error {}
+readUntil marker seen h =
+    if String.contains marker (Bytes.toStringLossy seen) then
+        Task.succeed {}
+
+    else
+        File.read h |> Task.andThen (\more -> if Bytes.length more == 0 then Task.succeed {} else readUntil marker (Bytes.flatten [ seen, more ]) h)
+
+
+{-| Writes `bytes` until the terminal takes no more, and answers how many
+it took. -}
+fill : Bytes -> Int -> File.Handle -> Task Error Int
+fill bytes total h =
+    File.writeSome (Bytes.slice total (Bytes.length bytes) bytes) h
+        |> Task.andThen (\n -> if n == 0 || total + n >= Bytes.length bytes then Task.succeed (total + n) else fill bytes (total + n) h)
+
+
+full : Process.Permission -> Task Error String
+full cp =
+    onTerminal cp "stty -echo; echo R; exec sleep 30"
+        |> Task.andThen
+            (\t ->
+                readUntil "R" Bytes.empty t.handle
+                    |> Task.andThen (\_ -> fill content 0 t.handle)
+                    |> Task.andThen
+                        (\took ->
+                            File.writeSome content t.handle
+                                |> Task.andThen
+                                    (\again ->
+                                        Process.kill t.child
+                                            |> Task.map
+                                                (\_ ->
+                                                    (if took > 0 && took < Bytes.length content then
+                                                        "took some and not all"
+
+                                                     else
+                                                        "took " ++ String.fromInt took
+                                                    )
+                                                        ++ ", then "
+                                                        ++ String.fromInt again
+                                                )
+                                    )
+                        )
+            )
+
+
+type Turn
+    = Read Bytes
+    | Writable
+
+
+pasteLoop : Process.Permission -> Task Error String
+pasteLoop cp =
+    onTerminal cp "stty raw -echo; echo R; exec cat"
+        |> Task.andThen
+            (\t ->
+                readUntil "R" Bytes.empty t.handle
+                    |> Task.andThen (\_ -> paste t.handle 0 [])
+                    |> Task.andThen (\got -> Process.kill t.child |> Task.map (\_ -> verdict got content))
+            )
+
+
+{-| Each turn writes what the terminal takes of what is left, then races a
+read against `writable` while anything is left, until every byte has come
+back. -}
+paste : File.Handle -> Int -> Array Bytes -> Task Error Bytes
+paste h written pieces =
+    let
+        back =
+            Array.foldl (\p n -> n + Bytes.length p) 0 pieces
+    in
+    if back >= Bytes.length content then
+        Task.succeed (Bytes.flatten pieces)
+
+    else
+        (if written < Bytes.length content then
+            File.writeSome (Bytes.slice written (Bytes.length content) content) h
+
+         else
+            Task.succeed 0
+        )
+            |> Task.andThen
+                (\n ->
+                    let
+                        now =
+                            written + n
+
+                        branches =
+                            if now < Bytes.length content then
+                                [ File.writable h |> Task.map (\_ -> Writable) ]
+
+                            else
+                                []
+                    in
+                    Task.race (File.read h |> Task.map Read) branches
+                        |> Task.andThen
+                            (\turn ->
+                                when turn is
+                                    Read piece ->
+                                        if Bytes.length piece == 0 then
+                                            Task.succeed (Bytes.flatten pieces)
+
+                                        else
+                                            paste h now (Array.pushLast piece pieces)
+
+                                    Writable ->
+                                        paste h now pieces
+                            )
+                )
+
+
+verdict : Bytes -> Bytes -> String
+verdict got expected =
+    if got == expected then
+        "every byte once, in order (" ++ String.fromInt (Bytes.length got) ++ " bytes)"
+
+    else
+        "got " ++ String.fromInt (Bytes.length got) ++ " bytes of " ++ String.fromInt (Bytes.length expected) ++ ", not the same"
+
+
+{-| A terminal whose program never reads fills; `writable` raced against a
+20 ms timer then loses, and is cancelled having taken nothing. -}
+racedAway : Process.Permission -> Task Error String
+racedAway cp =
+    onTerminal cp "stty raw -echo; echo R; exec sleep 30"
+        |> Task.andThen
+            (\s ->
+                readUntil "R" Bytes.empty s.handle
+                    |> Task.andThen (\_ -> fill content 0 s.handle)
+                    |> Task.andThen
+                        (\_ ->
+                            Task.race (File.writable s.handle |> Task.map (\_ -> "writable")) [ Sleep.sleep 20 |> Task.map (\_ -> "the timer") ]
+                        )
+                    |> Task.andThen (\winner -> Process.kill s.child |> Task.map (\_ -> winner ++ " won"))
+            )
+
+
+regular : File.Permission -> Path -> Task Error String
+regular fs dir =
+    File.withHandle fs (ForWrite File.CreateOrEmpty) (Path.append (Path.fromString "all.txt") dir)
+        (\h ->
+            File.writable h
+                |> Task.andThen (\_ -> File.writeSome content h)
+                |> Task.map (\n -> "writable at once, then took " ++ String.fromInt n)
+        )
+
+
+closed : File.Permission -> Path -> Task Error String
+closed fs dir =
+    File.open fs (ForWrite File.CreateOrEmpty) (Path.append (Path.fromString "closed.txt") dir)
+        |> Task.andThen (\h -> File.close h |> Task.andThen (\_ -> File.writable h))
+        |> Task.map (\_ -> "writable")
+
+
+gone : Process.Permission -> Task Error String
+gone cp =
+    Process.spawn cp "true" [] (Process.defaultSpawnOptions External)
+        |> Task.andThen
+            (\child ->
+                Process.waitForExit child
+                    |> Task.andThen
+                        (\_ ->
+                            when Process.pipes child is
+                                Just p ->
+                                    File.writeSome content p.input |> Task.map (\n -> "took " ++ String.fromInt n)
+
+                                Nothing ->
+                                    Task.succeed "no pipes"
+                        )
+            )

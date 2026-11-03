@@ -7228,6 +7228,26 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       (§OS28): `geng_succeed_giving_back`, a handle's kept pieces in the
       order they were read, `accept/os-race-give-back`. `os` is native
       only, so there was no JavaScript or BEAM `os` to measure.*
+- [ ] **A write cannot be raced** (`m3-os.md` §OS30, visiterm
+      `phase3-input.md` §5): a pty takes 15–37 KB, and a loop that waits
+      on `File.write` hangs on a paste into a program that echoes; a write
+      that loses a race says nothing of what it wrote.
+      *Decided 2026-11-02 as D1049: `Os.File.writeSome`, which never waits
+      and answers the count, and `Os.File.writable`, a wait that takes
+      nothing.*
+- [ ] **D1047 adds 7.5% to visiterm's `resize/*/long-10000`** (visiterm
+      `phase3-input.md` §12): 312.7 M instructions against 290.9 M recorded at
+      visiterm `3716cb3` (12:50 on 11-02), and the same 312.7 M from that
+      commit's core built with today's compiler. The only fork commit
+      since the record is `58d59f90` (D1047), so it is D1047's by order; not
+      measured by building the fork before it. Its throughput inputs did not
+      move. Which walk gained drops, and whether they were owed, is not looked
+      into.
+- [ ] **User code has no byte writer** (`m4-visiterm.md` §VA61): an
+      EUC-KR decoder in Geng is 4× C on Korean text, building each byte
+      through `Array.Builder UInt8` and two copies; `core` keeps
+      `Bytes.Transient` to itself (D233).
+      *Decided 2026-11-02 as D1050 (§VA62): `Bytes.Builder` in `core`.*
 - [x] **`core` has no way to read a byte but `Bytes.Decode`** (§OS17), and
       natively a decoder allocates its state for each byte: splitting a
       40-byte path that way took 9.5 µs, node 0.7. `Os.Path` avoids it by

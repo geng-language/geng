@@ -26,8 +26,10 @@ module Os.File exposing
     , standardInput
     , standardOutput
     , withHandle
+    , writable
     , write
     , writeFile
+    , writeSome
     )
 
 {-| Files, by their path and through a handle (geng-lang `portable-core.md`
@@ -59,7 +61,7 @@ A handle is an open file, or a pipe to a child, read and written in pieces. [`wi
 closes it however the task that uses it ends, and is the way to use one; a
 handle [`open`](#open) gave is the program's to [`close`](#close).
 
-@docs Handle, Access, Creation, open, withHandle, read, write, Position, seek, setLength, handleMetadata, close
+@docs Handle, Access, Creation, open, withHandle, read, write, writeSome, writable, Position, seek, setLength, handleMetadata, close
 
 ## Standard input, output and error
 
@@ -360,6 +362,32 @@ write bytes (Internal.Handle h) =
         |> Row.attempt "write" h.path
 
 
+{-| Write what the handle takes now, at where the handle is, and answer how
+many bytes that was: all of them on a regular file, and on a pipe or a
+terminal as many as fit, 0 when it is full (D1049).
+
+It never waits, so it is not one to race. A loop that must keep reading
+while a pipe is full keeps what is left, writes it again each turn, and races
+[`writable`](#writable) beside its read. A pipe whose child has closed its
+end fails with `Other`, unless some bytes went first, which it answers.
+-}
+writeSome : Bytes -> Handle -> Task Error Int
+writeSome bytes (Internal.Handle h) =
+    writeSomeExtern h.handle bytes
+        |> Row.attempt "write" h.path
+
+
+{-| Wait until the handle takes bytes again, and answer at once if it does
+now (D1049). It takes nothing, so a race may cancel it and lose nothing: it
+is the branch a loop races while [`writeSome`](#writeSome) has bytes left.
+It answers too when the pipe has failed, which the next write says.
+-}
+writable : Handle -> Task Error {}
+writable (Internal.Handle h) =
+    writableExtern h.handle
+        |> Row.attempt "write" h.path
+
+
 {-| Where [`seek`](#seek) moves a handle to: so many bytes from the start,
 from where it is, or from the end.
 -}
@@ -505,6 +533,14 @@ readExtern : Extern.Handle -> Task Int Bytes
 
 @extern(c, "geng_os_file_write")
 writeExtern : Extern.Handle -> Bytes -> Task Int {}
+
+
+@extern(c, "geng_os_file_writeSome")
+writeSomeExtern : Extern.Handle -> Bytes -> Task Int Int
+
+
+@extern(c, "geng_os_file_writable")
+writableExtern : Extern.Handle -> Task Int {}
 
 
 @extern(c, "geng_os_file_seek")

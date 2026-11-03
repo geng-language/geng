@@ -1754,3 +1754,50 @@ terminal answer was checked by hand, since no case starts its own program
 on a pty: `gren-argparse`'s `examples/os-no-subcommand` under `script`
 wraps its help at 100 columns after `stty cols 100` and colours it, and
 through a pipe does neither.
+
+## OS30 · A write the loop can race (D1049, 2026-11-02)
+
+visiterm's phase 3 survey (its `phase3-input.md` §5) found that its loop
+hangs on a paste: a pty takes 15–37 KB and then waits for the program on
+it, which, if it echoes, waits for visiterm to read, while visiterm waits
+for `File.write` to finish. Raced instead, a write that loses is cancelled
+and says nothing of what it wrote: §OS27's question, the other way round.
+
+**D1049** (Gilbert, 2026-11-02, taking visiterm's leaning):
+
+- **`Os.File.writeSome : Bytes -> Handle -> Task Error Int`** writes what
+  the handle takes now and answers how many bytes that was, 0 when it takes
+  none. It never waits, so there is nothing in it for a race to lose: it is
+  not meant to be raced, and needs no give-back.
+- **`Os.File.writable : Handle -> Task Error {}`** waits until the handle
+  takes bytes again (`POLLOUT`), and answers at once if it does now. It
+  takes nothing, so a race may cancel it freely.
+
+A loop keeps what is left to write, writes it with `writeSome` each turn,
+and races `writable` beside its read while anything is left. `write` stays
+as it is, for a program that may wait.
+
+## OS31 · D1049 built
+
+`geng_os_file_writeSome` writes until the descriptor says `EAGAIN` and
+answers the count; a failure after some bytes went answers those, and the
+next call fails. `geng_os_file_writable` polls the descriptor once with no
+timeout and answers at once if it takes bytes, else waits in the scheduler's
+`poll` for `POLLOUT` as a pending write does; its cancel stops that wait,
+and there is nothing else to undo. A closed handle fails with `EBADF`
+(`Other`) rather than waiting on descriptor -1, which `poll` ignores.
+
+**How it is held.** `accept/os-write-some` passes on `geng-c` and
+`geng-c-gc`: a terminal whose program never reads takes some of 400,004
+bytes and then 0; a loop that writes with `writeSome` and races `writable`
+beside its read moves the 400,004 bytes through `cat` on a raw terminal and
+back, every byte once and in order; `writable` raced against a 20 ms timer
+on a full terminal loses; a regular file takes everything and is writable
+at once; `writable` on a closed handle and `writeSome` to a pipe whose
+reader has gone fail. Each rule broken in turn:
+
+| broken | what fails |
+|---|---|
+| `writable` answers without waiting | the timer row: `writable won` |
+| `writeSome` answers 0 when the pipe fills after some bytes | a full terminal: `took 0`; the loop: 401,850 bytes of 400,004 |
+| `writeSome` waits for every byte, as `write` does | the case times out: the loop hangs, as visiterm's did |

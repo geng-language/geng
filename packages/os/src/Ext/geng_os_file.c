@@ -460,6 +460,51 @@ geng_cancel geng_os_file_write(void *handle, void *bytes, geng_wait *wait) {
     return (geng_cancel) {pending_stop, p};
 }
 
+/* D1049 (`m3-os.md` §OS30): what the handle takes now, and the count, 0 when
+ * it takes none. It never waits, so a race has nothing of it to lose. */
+geng_cancel geng_os_file_writeSome(void *handle, void *bytes, geng_wait *wait) {
+    geng_os_handle *h = handle;
+    geng_bytes *b = bytes;
+    unkeep(h);
+    size_t length = (size_t) b->length, done = 0;
+    while (done < length) {
+        ssize_t n = h->pipe ? write_pipe(h->fd, b->data + done, length - done)
+                            : write(h->fd, b->data + done, length - done);
+        if (n >= 0) done += (size_t) n;
+        else if (errno == EAGAIN) break;
+        else if (errno != EINTR) {
+            if (done > 0) break;
+            return geng_os_fail(wait, errno);
+        }
+    }
+    return geng_os_succeed(wait, geng_slot_I4((int32_t) done));
+}
+
+static void writable_ready(void *env, short revents) {
+    (void) revents;
+    pending *p = env;
+    p->io = NULL;
+    geng_os_succeed(p->wait, geng_slot_U(0));
+}
+
+/* D1049: answers once the handle takes bytes, at once if it does now, or
+ * once it has failed, which the next write says. It takes nothing, so a
+ * race may cancel it freely. */
+geng_cancel geng_os_file_writable(void *handle, geng_wait *wait) {
+    geng_os_handle *h = handle;
+    if (h->fd < 0) return geng_os_fail(wait, EBADF);
+    struct pollfd p = {h->fd, POLLOUT, 0};
+    int r;
+    do r = poll(&p, 1, 0);
+    while (r < 0 && errno == EINTR);
+    if (r < 0) return geng_os_fail(wait, errno);
+    if (r > 0) return geng_os_succeed(wait, geng_slot_U(0));
+    pending *w = geng_alloc(sizeof *w, PENDING_HEADER);
+    *w = (pending) {.handle = h, .wait = wait};
+    pending_wait(w, POLLOUT, writable_ready);
+    return (geng_cancel) {pending_stop, w};
+}
+
 /* `whence` is `Os.File.Position`'s constructor: from the start, from where
  * the handle is, from the end. Answers where the handle is now. */
 geng_cancel geng_os_file_seek(void *handle, int32_t whence, int64_t offset, geng_wait *wait) {

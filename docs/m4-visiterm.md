@@ -2041,3 +2041,16 @@ Gilbert with visiterm's other leanings (its §9):
 
 Nothing else in the survey asks anything of Geng: the IME, keys and the
 font's size are C and Geng code that exists today can call.
+
+## VA62 · Gilbert's answers to phase 3's survey: D1049, D1050 (2026-11-02)
+
+Gilbert took §VA61's leanings and more (visiterm `phase3-input.md` §10):
+
+- **D1049 · A write the loop can race** (`m3-os.md` §OS30):
+  `Os.File.writeSome`, which never waits and answers the count it wrote,
+  and `Os.File.writable`, a wait that takes nothing.
+- **D1050 · A byte builder in `core`.** visiterm's EUC-KR decoder is to be
+  fast, and Gilbert asked for a builder in Geng if that is what it takes:
+  `Bytes.Builder`, an affine buffer of bytes that grows, over the
+  transient `Bytes.Encode` writes into (D233), so that user code builds
+  `Bytes` a byte at a time without `Array.Builder UInt8` and two copies.
