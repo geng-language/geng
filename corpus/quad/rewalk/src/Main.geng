@@ -1,0 +1,96 @@
+module Main exposing (main)
+
+{-| `rewalk` (m4-quadratic.md §QD3): a recursion that walks again what it is
+walking. `lengths` measures the rest of a list of its own at every cell,
+`sizes` each subtree of a tree, and `sliceFold` sums the rest of an array at
+each step of a walk by `popFirst`. Each must be named; `carried`, which
+carries the length down, and `sliceLength`, whose `Array.length` is O(1),
+must not.
+-}
+
+import Task exposing (Task)
+
+
+type Cells
+    = End
+    | Cell { x : Int, rest : Cells }
+
+
+type Tree
+    = Leaf
+    | Node { l : Tree, x : Int, r : Tree }
+
+
+len : Cells -> Int -> Int
+len c n =
+    when c is
+        End ->
+            n
+
+        Cell { rest } ->
+            len rest (n + 1)
+
+
+lengths : Cells -> Int -> Int
+lengths c acc =
+    when c is
+        End ->
+            acc
+
+        Cell { x, rest } ->
+            lengths rest (acc + x + len rest 0)
+
+
+carried : Cells -> Int -> Int -> Int
+carried c left acc =
+    when c is
+        End ->
+            acc
+
+        Cell { x, rest } ->
+            carried rest (left - 1) (acc + x + left - 1)
+
+
+size : Tree -> Int
+size t =
+    when t is
+        Leaf ->
+            0
+
+        Node { l, r } ->
+            size l + 1 + size r
+
+
+sizes : Tree -> Int
+sizes t =
+    when t is
+        Leaf ->
+            0
+
+        Node { l, x, r } ->
+            size t + x + sizes l + sizes r
+
+
+sliceFold : Array Int -> Int -> Int
+sliceFold xs acc =
+    when Array.popFirst xs is
+        Just { first, rest } ->
+            sliceFold rest (acc + first + Array.foldl (+) 0 rest)
+
+        Nothing ->
+            acc
+
+
+sliceLength : Array Int -> Int -> Int
+sliceLength xs acc =
+    when Array.popFirst xs is
+        Just { first, rest } ->
+            sliceLength rest (acc + first + Array.length rest)
+
+        Nothing ->
+            acc
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

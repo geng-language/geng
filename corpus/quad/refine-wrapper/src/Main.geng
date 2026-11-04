@@ -1,0 +1,33 @@
+module Main exposing (main)
+
+{-| Refinement 5 (m4-quadratic.md §QD3): a local function that calls the
+enclosing one is a step of its recursion, as the C backend's `shallow`
+writes `sub i e = (shallow (step i path) e).expr`. `sum` recurses through
+`sub`; nothing here may be named.
+-}
+
+import Task exposing (Task)
+
+
+type Tree
+    = Leaf
+    | Node { l : Tree, x : Int, r : Tree }
+
+
+sum : Int -> Tree -> Int
+sum depth t =
+    let
+        sub e =
+            sum (depth + 1) e
+    in
+    when t is
+        Leaf ->
+            0
+
+        Node { l, x, r } ->
+            sub l + x + sub r
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -360,6 +360,18 @@ three as they are now.
 ./harness/own.py --show once
 ```
 
+## The quadratic shapes report: `quad.py`
+
+`GENG_QUAD_REPORT=<file>` has the compiler write the shapes a quadratic is
+written in (`docs/m4-quadratic.md` §QD12, D1070; `docs/user/quadratic.md`).
+`./harness/quad.py` builds each `corpus/quad/<case>/` on node with it and
+holds the report's lines for the case's own modules to its `expected.txt`:
+the four checks' cases name what they must and leave their controls alone,
+and the seven refinements' cases name nothing. It also builds the first case
+once without the variable, which must write no report. `-f` picks cases, `-v`
+prints diffs, and `--show CASE` prints a case's lines as they are now. About
+a minute.
+
 ## The checker's solver against Z3: `oracle.py`
 
 `./harness/oracle.py` holds the checker's decision procedure, written in Geng
@@ -712,7 +724,7 @@ Run it by itself: `suites.py`'s timing tests are among what it runs.
 
 `./harness/gates.py` runs `suites` alone first, since some of the packages'
 suites measure wall-clock time (`docs/m1b-test.md` §TS10.6), and then all the
-others at once (sixteen since `own.py` joined on 2026-10-26 (`docs/m4-own.md` §OW27), fifteen since `oracle.py` joined on 2026-10-21 (`docs/m4-refine.md` §RF25), fourteen since `refine.py` joined the same day (§RF21), thirteen since `optimize`, `run.py --optimize`, joined on 2026-10-17 (D659), twelve since `scaling.py` did on 2026-10-15, eleven since `embed.py` joined on 2026-10-08, ten since D410 deleted `repl.py` on 2026-09-21, eleven since
+others at once (seventeen since `quad.py` joined on 2026-11-04 (`docs/m4-quadratic.md` §QD12), sixteen since `own.py` joined on 2026-10-26 (`docs/m4-own.md` §OW27), fifteen since `oracle.py` joined on 2026-10-21 (`docs/m4-refine.md` §RF25), fourteen since `refine.py` joined the same day (§RF21), thirteen since `optimize`, `run.py --optimize`, joined on 2026-10-17 (D659), twelve since `scaling.py` did on 2026-10-15, eleven since `embed.py` joined on 2026-10-08, ten since D410 deleted `repl.py` on 2026-09-21, eleven since
 `beam.py` joined on 2026-09-20, ten since
 `suites.py` joined on
 2026-09-17, nine since `resolve.py` did the same day; the table below was measured with seven) and writes each one's output to

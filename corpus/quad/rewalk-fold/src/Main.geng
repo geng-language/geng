@@ -1,0 +1,42 @@
+module Main exposing (main)
+
+{-| `rewalk-fold` (m4-quadratic.md §QD3): a walk, inside a fold's function,
+of the collection the fold is over, `canary/member-scan`'s shape. `common`
+must be named; `against`, which looks each element up in another array,
+must not.
+-}
+
+import Task exposing (Task)
+
+
+common : Array Int -> Int
+common items =
+    Array.foldl
+        (\i n ->
+            if Array.member (i + 1) items then
+                n + 1
+
+            else
+                n
+        )
+        0
+        items
+
+
+against : Array Int -> Array Int -> Int
+against keys items =
+    Array.foldl
+        (\i n ->
+            if Array.member i keys then
+                n + 1
+
+            else
+                n
+        )
+        0
+        items
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

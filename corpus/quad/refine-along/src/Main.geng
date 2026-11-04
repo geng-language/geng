@@ -1,0 +1,29 @@
+module Main exposing (main)
+
+{-| Refinement 4 (m4-quadratic.md §QD3): a walk along a node's children by a
+shallow function costs the number of children, not the subtree. `firsts`
+reads each child's value with `Array.map` on the way down; nothing here may
+be named.
+-}
+
+import Task exposing (Task)
+
+
+type Rose
+    = Rose { x : Int, children : Array Rose }
+
+
+value : Rose -> Int
+value (Rose r) =
+    r.x
+
+
+firsts : Rose -> Int
+firsts (Rose r) =
+    Array.foldl (+) r.x (Array.map value r.children)
+        + Array.foldl (\c n -> n + firsts c) 0 r.children
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

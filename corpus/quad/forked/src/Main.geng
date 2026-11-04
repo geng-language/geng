@@ -1,0 +1,54 @@
+module Main exposing (main)
+
+{-| `forked` (m4-quadratic.md §QD3, D708): a loop's accumulator grown twice on
+one path through a round, so that the second growth copies it. `twice` must
+be named; `eitherArm`, which grows it once in each of two arms, and
+`twoFields`, which grows two fields of one record, must not.
+-}
+
+import Task exposing (Task)
+
+
+twice : Array Int -> Array Int
+twice xs =
+    Array.foldl
+        (\x acc ->
+            let
+                tried =
+                    acc ++ [ x ]
+            in
+            if Array.length tried < 0 then
+                tried
+
+            else
+                acc ++ [ x, x ]
+        )
+        []
+        xs
+
+
+eitherArm : Array Int -> Array Int
+eitherArm xs =
+    Array.foldl
+        (\x acc ->
+            if x > 0 then
+                acc ++ [ x ]
+
+            else
+                Array.pushLast 0 acc
+        )
+        []
+        xs
+
+
+twoFields : Array Int -> { evens : Array Int, odds : Array Int }
+twoFields xs =
+    Array.foldl
+        (\x acc -> { evens = Array.pushLast (x * 2) acc.evens, odds = Array.pushLast (x * 2 + 1) acc.odds })
+        { evens = [], odds = [] }
+        xs
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -1,0 +1,34 @@
+module Main exposing (main)
+
+{-| Refinement 3 (m4-quadratic.md §QD3): a function handed a node's children
+that makes the recursive call is the recursion itself, and so is a derived
+instance recursing through `Array`'s, with itself as the witness. `total`
+maps itself over the children, `depth` folds itself over them, and `shown`
+is the derived `inspect` of the tree; nothing here may be named.
+-}
+
+import Task exposing (Task)
+
+
+type Rose
+    = Rose { x : Int, children : Array Rose }
+
+
+total : Rose -> Int
+total (Rose r) =
+    r.x + Array.foldl (+) 0 (Array.map total r.children)
+
+
+depth : Rose -> Int
+depth (Rose r) =
+    1 + Array.foldl (\c d -> max d (depth c)) 0 r.children
+
+
+shown : Rose -> String
+shown t =
+    inspect t
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

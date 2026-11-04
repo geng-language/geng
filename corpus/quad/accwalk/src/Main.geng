@@ -1,0 +1,60 @@
+module Main exposing (main)
+
+{-| `accwalk` (m4-quadratic.md §QD3): a loop's accumulator walked in every
+round. `unionFirst` unions its accumulator first (D577, D1069), `distinct`
+looks each element up in what it has kept, `counted` counts its `Dict`
+every round, and `setEach` copies its array with `Array.set` every round of
+a recursion. Each must be named; `unionSecond`, with the accumulator second,
+and `pushed`, which only appends, must not.
+-}
+
+import Dict exposing (Dict)
+import Task exposing (Task)
+
+
+unionFirst : Array (Dict Int {}) -> Dict Int {}
+unionFirst sets =
+    Array.foldl (\s acc -> Dict.union acc s) Dict.empty sets
+
+
+unionSecond : Array (Dict Int {}) -> Dict Int {}
+unionSecond sets =
+    Array.foldl (\s acc -> Dict.union s acc) Dict.empty sets
+
+
+distinct : Array Int -> Array Int
+distinct xs =
+    Array.foldl
+        (\x acc ->
+            if Array.member x acc then
+                acc
+
+            else
+                Array.pushLast x acc
+        )
+        []
+        xs
+
+
+counted : Array Int -> Dict Int Int
+counted xs =
+    Array.foldl (\x d -> Dict.set x (Dict.count d) d) Dict.empty xs
+
+
+setEach : Int -> Array Int -> Array Int
+setEach i acc =
+    if i >= Array.length acc then
+        acc
+
+    else
+        setEach (i + 1) (Array.set i (i * 2) acc)
+
+
+pushed : Array Int -> Array Int
+pushed xs =
+    Array.foldl (\x acc -> Array.pushLast x acc) [] xs
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

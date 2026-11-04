@@ -1,0 +1,44 @@
+module Main exposing (main)
+
+{-| Refinement 1 (m4-quadratic.md §QD3): a lookup in a tree is a path, its
+depth, not a walk of the whole. `tally` sets and gets a `Dict` accumulator
+every round, and `insert` descends one side of a search tree a step; nothing
+here may be named.
+-}
+
+import Dict exposing (Dict)
+import Task exposing (Task)
+
+
+type Tree
+    = Leaf
+    | Node { l : Tree, x : Int, r : Tree }
+
+
+tally : Array Int -> Dict Int Int
+tally xs =
+    Array.foldl (\x d -> Dict.set x (Maybe.withDefault 0 (Dict.get x d) + 1) d) Dict.empty xs
+
+
+insert : Int -> Tree -> Tree
+insert v t =
+    when t is
+        Leaf ->
+            Node { l = Leaf, x = v, r = Leaf }
+
+        Node n ->
+            if v < n.x then
+                Node { n | l = insert v n.l }
+
+            else
+                Node { n | r = insert v n.r }
+
+
+grow : Array Int -> Tree
+grow xs =
+    Array.foldl insert Leaf xs
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -35,6 +35,12 @@ about four times as long; quadratic code takes about sixteen. Use sizes large
 enough that the run takes a second or more, or start-up will hide the
 difference.
 
+Before you time anything, the compiler can point at the shapes these
+mistakes are written in: `GENG_QUAD_REPORT=report.tsv geng make Main` lists
+each loop that walks what it has built, and each recursion that walks again
+what it is walking ([quadratic.md](quadratic.md)). It is a reading list, not a
+verdict: most of what it names is fine because the collection is small.
+
 Then profile it. On the JavaScript target, `node --cpu-prof` writes a profile
 any Chromium-based browser's dev tools can open. The signature of the first
 mistake below is unmistakable: `Array.pushLast`, `Array.pushFirst` or

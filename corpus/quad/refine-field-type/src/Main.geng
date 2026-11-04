@@ -1,0 +1,29 @@
+module Main exposing (main)
+
+{-| Refinement 2 (m4-quadratic.md §QD3): a walk of a node's own field of
+another type is not a walk of the structure the recursion descends.
+`labels` counts each node's `String` label on the way down; nothing here may
+be named.
+-}
+
+import Task exposing (Task)
+
+
+type Tree
+    = Leaf
+    | Node { label : String, l : Tree, r : Tree }
+
+
+labels : Tree -> Int
+labels t =
+    when t is
+        Leaf ->
+            0
+
+        Node { label, l, r } ->
+            String.count label + labels l + labels r
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

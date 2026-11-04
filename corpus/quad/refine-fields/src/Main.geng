@@ -1,0 +1,26 @@
+module Main exposing (main)
+
+{-| Refinement 7 (m4-quadratic.md §QD3): two fields of one record are two
+places, so growing each once in a round is not a fork. `split` grows `kept`
+and `seen` in the same round, as `gren-format`'s `dedupeExposed` did;
+nothing here may be named.
+-}
+
+import Task exposing (Task)
+
+
+split : Array Int -> { kept : Array Int, seen : Array Int }
+split xs =
+    Array.foldl
+        (\x acc ->
+            { kept = Array.pushLast x acc.kept
+            , seen = Array.pushLast (x * 2) acc.seen
+            }
+        )
+        { kept = [], seen = [] }
+        xs
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

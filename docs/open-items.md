@@ -10569,9 +10569,11 @@ An opt-in report, as the appends' is, never a warning.
       `compiler-node`: `removeTable` 1.59 s to 0.01 at 8,000 tables, the
       splitter 1.21 s to 0.01 natively, a `when` of 32,000 `Int64` arms 11.5
       s to 8.7; `canary/dict-union` flags `acc-first` on all three targets.*
-- [ ] **D1070: `GENG_QUAD_REPORT`** built from `bench/quadratic/`'s patch,
+- [x] **D1070: `GENG_QUAD_REPORT`** built from `bench/quadratic/`'s patch,
       a report of its own, before the passes, on request (D1068: no append
-      checks but `forked`), after D1069.
+      checks but `forked`), after D1069. *Built 2026-11-04 (§QD12):
+      `Core.Pass.Quad`, `corpus/quad/`'s eleven cases and `harness/quad.py`,
+      the eighteenth gate; `docs/user/quadratic.md`.*
 - [ ] **visiterm: `pointer`'s `Bytes.flatten [ m.out, bytes ]`** copies the
       queued output on every pointer event, quadratic in what is queued if
       the pty stops reading (§QD10); not looked into.

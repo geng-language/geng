@@ -435,3 +435,35 @@ the sizes node's stack leaves it (500 to 2,000), and on the BEAM it is linear.
 No control series flags. The sixteen gates pass, but the first run failed
 `fmt` on `bench/quadratic/Misses.geng`, since formatted, and `scaling` on the
 new probes' missing sizes.
+
+## QD12 · D1070 built: `GENG_QUAD_REPORT`
+
+`Core.Pass.Quad` in the fork (a8cbdba3) is the patch of §QD3 with D1068 taken: no
+`append-acc` or `append-rec`, and nothing kept that only they used (the
+`Append` event, the names bound to a recursive result). One change for a
+reader: a finding inside a fold's function names the definition the fold is
+in, where the survey's prototype left the column empty.
+`GENG_QUAD_REPORT=<file>` appends, in one write, the lines of a build that
+generates a program; nothing else runs when the variable is not set. The
+patch in `bench/quadratic/` stays as the survey ran it.
+
+**`corpus/quad/`**, eleven cases, and **`harness/quad.py`**, the eighteenth
+gate. A case's `expected.txt` is the report's lines for its own modules:
+`rewalk` names `lengths`, `sizes` and `sliceFold` and not `carried` or
+`sliceLength`; `rewalk-fold` names `common` and not `against`; `accwalk`
+names `unionFirst`, `distinct`, `counted` and `setEach` and not `unionSecond`
+or `pushed`; `forked` names `twice` and not `eitherArm` or `twoFields`. The
+seven refinements' cases, one each, name nothing. The gate also builds the
+first case without the variable and requires that no report is written. It
+was checked to fail: with refinement 7 taken out (two fields counted as one
+place), `forked` and `refine-fields` fail and the rest pass.
+
+**What it says now** on the self-compile driver (the C backend and
+`core-wire`): 24 lines, 6 of them `core`'s: `Json.Decode`'s
+`errorToStringHelp` three times, which §QD5 read as once, `Json.Value`'s
+`foldLoop` twice, false, and `Fdlibm`'s `chunks`, bounded. The C backend's
+`Low.geng` arms line is still there, for the float labels `labelKey` leaves
+out on purpose.
+
+**The user guide** is `docs/user/quadratic.md`, linked from
+`performance.md`'s "How to tell".
