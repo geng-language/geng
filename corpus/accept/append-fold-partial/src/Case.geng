@@ -1,0 +1,261 @@
+module Case exposing (results)
+
+{-| A fold handed a partial application of a function by name is a loop that
+calls the function by name (`m4-memory-proofs.md` D1058), so the function's
+callers are known and the worklist it pushes onto may be its own: the appends
+pass may grow it and give back what it outgrows. Each row grows an array of
+`Int`s past 32 KB, so that its buffers are born old and outgrown, then
+allocates over what was given back before it reads its answer. JavaScript and
+the BEAM free nothing, and answer the same.
+
+The first three rows are given back: a fold over a partial application, one
+whose argument is a call, evaluated once, and a fold inside a fold, as
+visiterm's `spreadWork` folds `pullDir` and `evictDir` over the directions.
+The rest must stay as they were: a worklist started from an array the caller
+reads after, and a partial application a `let` names and two folds use.
+-}
+
+
+{-| `modBy` on the non-negative numbers this case makes, which stock Gren
+and Geng spell in different modules. -}
+md : Int -> Int -> Int
+md m a =
+    a - (a // m) * m
+
+
+windows : Int -> Array { from : Int, to : Int }
+windows n =
+    [ { from = 0, to = 1500 }, { from = n // 2 - 750, to = n // 2 + 750 }, { from = n - 1500, to = n } ]
+
+
+sumOf : Array Int -> Int
+sumOf a =
+    let
+        n =
+            Array.length a
+    in
+    Array.foldl (\w h0 -> Array.foldl (\x h -> md 1000003 (h * 31 + x)) h0 (Array.slice (max 0 w.from) (max 0 w.to) a)) 7 (windows n)
+
+
+showA : Array Int -> String
+showA a =
+    String.fromInt (Array.length a) ++ " " ++ String.fromInt (sumOf a)
+
+
+{-| Allocation over whatever was given back, arrays grown as a worklist grows,
+so that a block given back is handed out again to one of the same size. -}
+churn : Int -> Int
+churn seed =
+    Array.foldl (\k h -> h + sumOf (Array.foldl (\i acc -> Array.pushLast (i * seed + k) acc) [] (Array.range 1 4500))) 0 [ 1, 2, 3 ]
+
+
+seenOf : Int -> Array Int
+seenOf seed =
+    Array.map (\i -> md 7 (i * seed)) (Array.range 0 4000)
+
+
+type alias Work =
+    { seen : Array Int, work : Array Int }
+
+
+rounds : Int
+rounds =
+    2000
+
+
+dirs : Array Int
+dirs =
+    [ 1, 2, 3, 4, 5, 6 ]
+
+
+{-| Whether the cell `k` steps `d` reaches, as `evict` asks whether a cell is
+forgotten already. -}
+reaches : Int -> Int -> Array Int -> Bool
+reaches k d seen =
+    md 3 (Maybe.withDefault 0 (Array.get (md (Array.length seen) (k * 7 + d)) seen) + d) /= 0
+
+
+push1 : Int -> Int -> Array Int -> Int -> Work -> Work
+push1 k m seen d w =
+    if reaches k d seen then
+        { seen = w.seen, work = Array.pushLast (k * m + d) w.work }
+
+    else
+        w
+
+
+spread1 : Int -> Array Int -> Work -> Work
+spread1 k seen w =
+    if k >= rounds then
+        w
+
+    else
+        spread1 (k + 1) seen (Array.foldl (push1 k 7 seen) w dirs)
+
+
+{-| `push1` again for an argument that is a call: a function's facts are
+every caller's. -}
+push2 : Int -> Int -> Array Int -> Int -> Work -> Work
+push2 k m seen d w =
+    if reaches k d seen then
+        { seen = w.seen, work = Array.pushLast (k * m + d) w.work }
+
+    else
+        w
+
+
+spread2 : Int -> Array Int -> Work -> Work
+spread2 k seen w =
+    if k >= rounds then
+        w
+
+    else
+        spread2 (k + 1) seen (Array.foldl (push2 k (md 11 k + 1) seen) w dirs)
+
+
+push3 : Int -> Int -> Array Int -> Int -> Work -> Work
+push3 k m seen d w =
+    if reaches k d seen then
+        { seen = w.seen, work = Array.pushLast (k * m + d) w.work }
+
+    else
+        w
+
+
+pull3 : Int -> Array Int -> Int -> Work -> Work
+pull3 k seen d w =
+    if reaches (k + 1) d seen then
+        { seen = w.seen, work = Array.pushLast (k - d) w.work }
+
+    else
+        w
+
+
+spread3 : Int -> Array Int -> Work -> Work
+spread3 k seen w =
+    if k >= rounds then
+        w
+
+    else
+        spread3 (k + 1) seen (Array.foldl (pull3 k seen) (Array.foldl (push3 k 5 seen) w dirs) dirs)
+
+
+push4 : Int -> Int -> Array Int -> Int -> Work -> Work
+push4 k m seen d w =
+    if reaches k d seen then
+        { seen = w.seen, work = Array.pushLast (k * m + d) w.work }
+
+    else
+        w
+
+
+spread4 : Int -> Array Int -> Work -> Work
+spread4 k seen w =
+    if k >= rounds then
+        w
+
+    else
+        spread4 (k + 1) seen (Array.foldl (push4 k 7 seen) w dirs)
+
+
+push5 : Int -> Int -> Array Int -> Int -> Work -> Work
+push5 k m seen d w =
+    if reaches k d seen then
+        { seen = w.seen, work = Array.pushLast (k * m + d) w.work }
+
+    else
+        w
+
+
+spread5 : Int -> Array Int -> Work -> Work
+spread5 k seen w =
+    if k >= rounds then
+        w
+
+    else
+        let
+            f =
+                push5 k 3 seen
+        in
+        spread5 (k + 1) seen (Array.foldl f (Array.foldl f w dirs) dirs)
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "a fold over a partial application"
+      , value =
+            let
+                seen =
+                    seenOf 3
+
+                q =
+                    spread1 0 seen { seen = seen, work = [] }
+
+                c =
+                    churn 1
+            in
+            showA q.work ++ " " ++ showA seen ++ " " ++ String.fromInt c
+      }
+    , { name = "a partial application whose argument is a call"
+      , value =
+            let
+                seen =
+                    seenOf 5
+
+                q =
+                    spread2 0 seen { seen = seen, work = [] }
+
+                c =
+                    churn 2
+            in
+            showA q.work ++ " " ++ showA seen ++ " " ++ String.fromInt c
+      }
+    , { name = "a fold inside a fold"
+      , value =
+            let
+                seen =
+                    seenOf 3
+
+                q =
+                    spread3 0 seen { seen = seen, work = [] }
+
+                c =
+                    churn 3
+            in
+            showA q.work ++ " " ++ showA seen ++ " " ++ String.fromInt c
+      }
+    , { name = "a worklist started from an array the caller reads after"
+      , value =
+            let
+                seen =
+                    seenOf 3
+
+                start =
+                    Array.range 1 12000
+
+                q =
+                    spread4 0 seen { seen = seen, work = start }
+
+                c =
+                    churn 4
+            in
+            showA q.work ++ " " ++ showA start ++ " " ++ showA seen ++ " " ++ String.fromInt c
+      }
+    , { name = "a partial application a let names, used twice"
+      , value =
+            let
+                seen =
+                    seenOf 5
+
+                start =
+                    Array.range 1 12000
+
+                q =
+                    spread5 0 seen { seen = seen, work = start }
+
+                c =
+                    churn 5
+            in
+            showA q.work ++ " " ++ showA start ++ " " ++ showA seen ++ " " ++ String.fromInt c
+      }
+    ]

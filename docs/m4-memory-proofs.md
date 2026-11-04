@@ -927,3 +927,83 @@ D1056's was 1.45 s. Recorded only, as §MP13's was.
    caller holds and whose later rounds are not. Peeling the first round would
    give it a fact of its own. Leaning: register it, and take it up only if
    the census still puts it first once (1) is built.
+
+## MP15 · D1058: a fold over a partial application
+
+§MP14 left `evict`'s worklist, the frames' 122.8 MB, out of reach because
+`spreadWork` hands `pullDir` and `evictDir` to `Array.foldl` as partial
+applications. Gilbert, 2026-11-04, took both of §MP14's leanings: the
+compiler's side for `evict`, and `joinLines` registered.
+
+**D1058 · `foldspec` copies a fold for a partial application of a global, and
+a call's own result parts are held by what holds the arguments' own parts.**
+Two changes, and the second was found by the first:
+
+- **`Core.Pass.FoldSpec`.** A fold's function argument that is a partial
+  application of a global, `pullDir rows cols ink j`, is written as the
+  lambda that applies it, `\d w -> pullDir rows cols ink j d w`, and copied
+  as a lambda is: what it names becomes the copy's first parameters, and the
+  copy calls `pullDir` by name. An argument that is not a value is bound by
+  a `let` before the call, as the partial application evaluated it once and
+  before the fold's other arguments. The census line says `partial`. Before,
+  such an argument was `call`, and the fold was left to call through a
+  pointer.
+- **`Core.Pass.InPlace`.** With the folds copied, `evict`'s callers were all
+  known, and its worklist was still not its own: `frameOn` hands
+  `spreadWork` the result of `collect`, whose `.work` the facts say is its
+  own, but the call's result parts were held by everything that holds any
+  argument the result may hold, `s` among them, and `s` is read after. A
+  part the function's walk calls its own holds only what the call made or
+  what the arguments' own parts held, since the facts are the meet of every
+  call's: an argument's part the facts call its own is this call's own too.
+  So the result's parts are now held by what holds the arguments' own
+  parts: an argument's whole place when it is its own, its own parts'
+  places when it is not.
+
+The second change moved facts elsewhere in visiterm: `Main.feedAll` and
+`framed` now have their record's `.shadow` buffers as their own, and some of
+`Json.Decode`'s functions their results. None of those is an append the
+census names, and none changed an answer (below).
+
+**The corpus.** `accept/append-fold-partial`: five rows, each its own copy of
+the functions, since a function's facts are every caller's. Three are given
+back and `geng-c`'s report says `arr_append_uu` for each: a fold over a
+partial application, one whose argument is a call, and a fold inside a fold,
+as `spreadWork`'s. Two must stay: a worklist started from an array the
+caller reads after, and a partial application a `let` names and two folds use
+(a `let`-bound partial application is not a lambda, and is left alone). With
+the walk's read-after check taken out, `geng-c-gc` answers the fourth row's
+array the caller read after as `5200 -260930` where it is `12000 902745`: the
+case catches a wrong free of the shape it guards.
+
+**The gates.** Sixteen pass (3,762 s). Nothing a gate pins moved but the
+new case's: `core-golden` checks 224 items, `cache` 223, `run` 4,080
+case-runs with the 58 divergences it had.
+
+**What it gives back.** Without the pass, with D1057's, and with this one,
+interleaved, medians of five:
+
+| workload | ms: none, D1057, D1058 | full GCs: none, D1058 | given back, D1058 | heap MB: none, D1058 |
+|---|---|---|---:|---|
+| `long-10000`, 20 resizes | 22, 21, 22 | 18, 18 | 0 MB | 29.2, 29.2 |
+| `gitlog.txt`, 20 resizes | 934, 961, 954 | 14, 14 | 0 MB | 84.7, 84.7 |
+| frames, 399 views | 1,077, 1,075, 1,056 | 25, 18 | 123.2 MB | 317.4, 317.4 |
+| the self-compile | 381, 375, 376 | 6, 6 | 24.5 MB | 219.2, 163.4 |
+
+- **The frames give back 123.2 MB**, the census's 122.8 for `evict` and
+  `collectRow`'s 0.3: seven fewer full collections, and 2% of the time. The
+  heap's peak is the decoded rows' and does not move.
+- The frames' display lists, under `GENG_GC_STRESS` too, and the
+  self-compile's C, each build's driver on one stage, are byte for byte the
+  unoptimised build's.
+- The resizes give back nothing, as before: `joinLines`.
+
+**`joinLines`, D1059.** Registered in `open-items.md`. §MP14's condition
+was to take it up if the census still put it first once `evict` was
+reached: the resizes give back nothing with D1058, as with D1057, so it is
+still the resize's largest site, and it is next.
+
+**What it costs to compile.** The native self-compile driver's build is
+5.35 s with the appends pass and 3.55 s without, medians of three, where
+D1057's was 5.40 s and 3.53 s: the copies D1058 adds cost nothing measurable
+there.

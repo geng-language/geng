@@ -1,0 +1,2088 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Work = { seen : Array.Array Basics.Int, work : Array.Array Basics.Int }
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Maybe
+  4 String
+
+-- typed
+  md
+  windows
+  sumOf
+  showA
+  churn
+  seenOf
+  rounds
+  dirs
+  reaches
+  push1
+  spread1
+  push2
+  spread2
+  push3
+  pull3
+  spread3
+  push4
+  spread4
+  push5
+  spread5
+  results
+
+dirs : Array.Array Basics.Int
+dirs =
+  array
+    1i32
+    2i32
+    3i32
+    4i32
+    5i32
+    6i32
+
+foldlHelp$q164 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q164 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q167 =
+                    prim arr_get
+                      array
+                      index
+                  $q168 =
+                    acc
+                  $n0 =
+                    prim i32_mul
+                      $q168
+                      31i32
+                  $n1 =
+                    prim i32_add
+                      $n0
+                      $q167
+                  $n2 =
+                    prim i32_div
+                      $n1
+                      1000003i32
+                  $n3 =
+                    prim i32_mul
+                      $n2
+                      1000003i32
+                  $q169 =
+                    prim i32_sub
+                      $n1
+                      $n3
+                  $q170 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q169
+                    array
+                    $q170
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q175 : (Array.Array Basics.Int, Basics.Int, Array.Array { from : Basics.Int, to : Basics.Int }, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q175 =
+  \$q176, acc, array, index, len ->
+    join
+      $t0 =
+        \$q176, acc, array, index, len ->
+          let
+            $m4 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                let
+                  $q180 =
+                    prim arr_get
+                      array
+                      index
+                  $q181 =
+                    acc
+                  $q182 =
+                    app
+                      Array.slice
+                      let
+                        $m1 =
+                          let
+                            $m0 =
+                              prim i32_lt
+                                0i32
+                                access .from
+                                  $q180
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                Basics.False#1
+                              Basics.False#1 ->
+                                prim i32_lt
+                                  access .from
+                                    $q180
+                                  0i32
+
+                      in
+                        case
+                          $m1
+                        of
+                          Basics.True#0 ->
+                            0i32
+                          Basics.False#1 ->
+                            access .from
+                              $q180
+
+                      let
+                        $m3 =
+                          let
+                            $m2 =
+                              prim i32_lt
+                                0i32
+                                access .to
+                                  $q180
+                          in
+                            case
+                              $m2
+                            of
+                              Basics.True#0 ->
+                                Basics.False#1
+                              Basics.False#1 ->
+                                prim i32_lt
+                                  access .to
+                                    $q180
+                                  0i32
+
+                      in
+                        case
+                          $m3
+                        of
+                          Basics.True#0 ->
+                            0i32
+                          Basics.False#1 ->
+                            access .to
+                              $q180
+
+                      $q176
+                  $q183 =
+                    app
+                      Case.foldlHelp$q164
+                      $q181
+                      $q182
+                      0i32
+                      prim arr_length
+                        $q182
+                  $q184 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q176
+                    $q183
+                    array
+                    $q184
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q176
+        acc
+        array
+        index
+        len
+
+foldlHelp$q56 : (Basics.Int, Basics.Int, Array.Array Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Array.Array Basics.Int)
+foldlHelp$q56 =
+  \$q57, $q58, acc, array, index, len ->
+    join
+      $t0 =
+        \$q57, $q58, acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q61 =
+                    prim arr_get
+                      array
+                      index
+                  $q62 =
+                    acc
+                  $n0 =
+                    prim i32_mul
+                      $q61
+                      $q58
+                  $n1 =
+                    prim i32_add
+                      $n0
+                      $q57
+                  $n2 =
+                    array
+                      $n1
+                  $q63 =
+                    prim arr_append
+                      $q62
+                      $n2
+                  $q64 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q57
+                    $q58
+                    $q63
+                    array
+                    $q64
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q57
+        $q58
+        acc
+        array
+        index
+        len
+
+md : (Basics.Int, Basics.Int -> Basics.Int)
+md =
+  \m, a ->
+    let
+      $n0 =
+        let
+          $m0 =
+            prim i32_eq
+              m
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              0i32
+            Basics.False#1 ->
+              prim i32_div
+                a
+                m
+
+      $n1 =
+        prim i32_mul
+          $n0
+          m
+    in
+      prim i32_sub
+        a
+        $n1
+
+reaches : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Basics.Bool)
+reaches =
+  \k, d, seen ->
+    let
+      $n1 =
+        prim arr_length
+          seen
+      $n0 =
+        prim i32_mul
+          k
+          7i32
+      $n2 =
+        prim i32_add
+          $n0
+          d
+      $n3 =
+        let
+          $m0 =
+            prim i32_eq
+              $n1
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              0i32
+            Basics.False#1 ->
+              prim i32_div
+                $n2
+                $n1
+
+      $n4 =
+        prim i32_mul
+          $n3
+          $n1
+      $n5 =
+        prim i32_sub
+          $n2
+          $n4
+      $n6 =
+        prim arr_length
+          seen
+      $n7 =
+        let
+          $m1 =
+            prim i32_lt
+              $n5
+              0i32
+        in
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              prim i32_add
+                $n6
+                $n5
+            Basics.False#1 ->
+              $n5
+
+      $n11 =
+        let
+          $m3 =
+            prim i32_lt
+              $n7
+              0i32
+        in
+          case
+            $m3
+          of
+            Basics.True#0 ->
+              0i32
+            Basics.False#1 ->
+              let
+                $m2 =
+                  prim i32_lt
+                    $n7
+                    $n6
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    let
+                      $n10 =
+                        prim arr_get
+                          seen
+                          $n7
+                    in
+                      $n10
+                  Basics.False#1 ->
+                    0i32
+
+
+      $n12 =
+        prim i32_add
+          $n11
+          d
+      $n13 =
+        prim i32_div
+          $n12
+          3i32
+      $n14 =
+        prim i32_mul
+          $n13
+          3i32
+      $n15 =
+        prim i32_sub
+          $n12
+          $n14
+    in
+      let
+        $m4 =
+          prim i32_eq
+            $n15
+            0i32
+      in
+        case
+          $m4
+        of
+          Basics.True#0 ->
+            Basics.False#1
+          Basics.False#1 ->
+            Basics.True#0
+
+
+foldlHelp$q136 : (Basics.Int, Array.Array Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+foldlHelp$q136 =
+  \$q137, $q138, acc, array, index, len ->
+    join
+      $t0 =
+        \$q137, $q138, acc, array, index, len ->
+          let
+            $m1 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $q141 =
+                    prim arr_get
+                      array
+                      index
+                  $q142 =
+                    acc
+                  $q143 =
+                    let
+                      $m0 =
+                        app
+                          Case.reaches
+                          prim i32_add
+                            $q137
+                            1i32
+                          $q141
+                          $q138
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          record
+                            .seen =
+                              access .seen
+                                $q142
+                            .work =
+                              let
+                                $n0 =
+                                  prim i32_sub
+                                    $q137
+                                    $q141
+                              in
+                                let
+                                  $n1 =
+                                    array
+                                      $n0
+                                in
+                                  prim arr_append
+                                    access .work
+                                      $q142
+                                    $n1
+                        Basics.False#1 ->
+                          $q142
+
+                  $q144 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q137
+                    $q138
+                    $q143
+                    array
+                    $q144
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q137
+        $q138
+        acc
+        array
+        index
+        len
+
+pull3 : (Basics.Int, Array.Array Basics.Int, Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int } -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+pull3 =
+  \k, seen, d, w ->
+    let
+      $m0 =
+        app
+          Case.reaches
+          prim i32_add
+            k
+            1i32
+          d
+          seen
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          record
+            .seen =
+              access .seen
+                w
+            .work =
+              let
+                $n0 =
+                  prim i32_sub
+                    k
+                    d
+              in
+                let
+                  $n1 =
+                    array
+                      $n0
+                in
+                  prim arr_append
+                    access .work
+                      w
+                    $n1
+        Basics.False#1 ->
+          w
+
+
+push1 : (Basics.Int, Basics.Int, Array.Array Basics.Int, Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int } -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+push1 =
+  \k, m, seen, d, w ->
+    let
+      $m0 =
+        app
+          Case.reaches
+          k
+          d
+          seen
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          record
+            .seen =
+              access .seen
+                w
+            .work =
+              let
+                $n0 =
+                  prim i32_mul
+                    k
+                    m
+                $n1 =
+                  prim i32_add
+                    $n0
+                    d
+              in
+                let
+                  $n2 =
+                    array
+                      $n1
+                in
+                  prim arr_append
+                    access .work
+                      w
+                    $n2
+        Basics.False#1 ->
+          w
+
+
+foldlHelp$q89 : (Basics.Int, Array.Array Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+foldlHelp$q89 =
+  \$q90, $q91, acc, array, index, len ->
+    join
+      $t0 =
+        \$q90, $q91, acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q94 =
+                    prim arr_get
+                      array
+                      index
+                  $q95 =
+                    acc
+                  $q96 =
+                    app
+                      Case.push1
+                      $q90
+                      7i32
+                      $q91
+                      $q94
+                      $q95
+                  $q97 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q90
+                    $q91
+                    $q96
+                    array
+                    $q97
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q90
+        $q91
+        acc
+        array
+        index
+        len
+
+push2 : (Basics.Int, Basics.Int, Array.Array Basics.Int, Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int } -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+push2 =
+  \k, m, seen, d, w ->
+    let
+      $m0 =
+        app
+          Case.reaches
+          k
+          d
+          seen
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          record
+            .seen =
+              access .seen
+                w
+            .work =
+              let
+                $n0 =
+                  prim i32_mul
+                    k
+                    m
+                $n1 =
+                  prim i32_add
+                    $n0
+                    d
+              in
+                let
+                  $n2 =
+                    array
+                      $n1
+                in
+                  prim arr_append
+                    access .work
+                      w
+                    $n2
+        Basics.False#1 ->
+          w
+
+
+foldlHelp$q105 : (Basics.Int, Basics.Int, Array.Array Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+foldlHelp$q105 =
+  \$q106, $q107, $q108, acc, array, index, len ->
+    join
+      $t0 =
+        \$q106, $q107, $q108, acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q111 =
+                    prim arr_get
+                      array
+                      index
+                  $q112 =
+                    acc
+                  $q113 =
+                    app
+                      Case.push2
+                      $q107
+                      $q106
+                      $q108
+                      $q111
+                      $q112
+                  $q114 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q106
+                    $q107
+                    $q108
+                    $q113
+                    array
+                    $q114
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q106
+        $q107
+        $q108
+        acc
+        array
+        index
+        len
+
+push3 : (Basics.Int, Basics.Int, Array.Array Basics.Int, Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int } -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+push3 =
+  \k, m, seen, d, w ->
+    let
+      $m0 =
+        app
+          Case.reaches
+          k
+          d
+          seen
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          record
+            .seen =
+              access .seen
+                w
+            .work =
+              let
+                $n0 =
+                  prim i32_mul
+                    k
+                    m
+                $n1 =
+                  prim i32_add
+                    $n0
+                    d
+              in
+                let
+                  $n2 =
+                    array
+                      $n1
+                in
+                  prim arr_append
+                    access .work
+                      w
+                    $n2
+        Basics.False#1 ->
+          w
+
+
+foldlHelp$q121 : (Basics.Int, Array.Array Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+foldlHelp$q121 =
+  \$q122, $q123, acc, array, index, len ->
+    join
+      $t0 =
+        \$q122, $q123, acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q126 =
+                    prim arr_get
+                      array
+                      index
+                  $q127 =
+                    acc
+                  $q128 =
+                    app
+                      Case.push3
+                      $q122
+                      5i32
+                      $q123
+                      $q126
+                      $q127
+                  $q129 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q122
+                    $q123
+                    $q128
+                    array
+                    $q129
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q122
+        $q123
+        acc
+        array
+        index
+        len
+
+push4 : (Basics.Int, Basics.Int, Array.Array Basics.Int, Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int } -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+push4 =
+  \k, m, seen, d, w ->
+    let
+      $m0 =
+        app
+          Case.reaches
+          k
+          d
+          seen
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          record
+            .seen =
+              access .seen
+                w
+            .work =
+              let
+                $n0 =
+                  prim i32_mul
+                    k
+                    m
+                $n1 =
+                  prim i32_add
+                    $n0
+                    d
+              in
+                let
+                  $n2 =
+                    array
+                      $n1
+                in
+                  prim arr_append
+                    access .work
+                      w
+                    $n2
+        Basics.False#1 ->
+          w
+
+
+foldlHelp$q151 : (Basics.Int, Array.Array Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+foldlHelp$q151 =
+  \$q152, $q153, acc, array, index, len ->
+    join
+      $t0 =
+        \$q152, $q153, acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q156 =
+                    prim arr_get
+                      array
+                      index
+                  $q157 =
+                    acc
+                  $q158 =
+                    app
+                      Case.push4
+                      $q152
+                      7i32
+                      $q153
+                      $q156
+                      $q157
+                  $q159 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q152
+                    $q153
+                    $q158
+                    array
+                    $q159
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q152
+        $q153
+        acc
+        array
+        index
+        len
+
+push5 : (Basics.Int, Basics.Int, Array.Array Basics.Int, Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int } -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+push5 =
+  \k, m, seen, d, w ->
+    let
+      $m0 =
+        app
+          Case.reaches
+          k
+          d
+          seen
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          record
+            .seen =
+              access .seen
+                w
+            .work =
+              let
+                $n0 =
+                  prim i32_mul
+                    k
+                    m
+                $n1 =
+                  prim i32_add
+                    $n0
+                    d
+              in
+                let
+                  $n2 =
+                    array
+                      $n1
+                in
+                  prim arr_append
+                    access .work
+                      w
+                    $n2
+        Basics.False#1 ->
+          w
+
+
+rounds : Basics.Int
+rounds =
+  2000i32
+
+seenOf : (Basics.Int -> Array.Array Basics.Int)
+seenOf =
+  \seed ->
+    let
+      $n3 =
+        app
+          Array.range
+          0i32
+          4000i32
+    in
+      let
+        $n4 =
+          prim arr_length
+            $n3
+      in
+        let
+          $n5 =
+            app
+              Array.mapHelp
+              \i ->
+                let
+                  $n0 =
+                    prim i32_mul
+                      i
+                      seed
+                in
+                  let
+                    $n1 =
+                      prim i32_div
+                        $n0
+                        7i32
+                    $n2 =
+                      prim i32_mul
+                        $n1
+                        7i32
+                  in
+                    prim i32_sub
+                      $n0
+                      $n2
+              $n3
+              0i32
+              $n4
+              prim tr_new
+                $n4
+        in
+          prim tr_to_array
+            $n5
+
+spread1 : (Basics.Int, Array.Array Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int } -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+spread1 =
+  \k, seen, w ->
+    join
+      $t0 =
+        \k, seen, w ->
+          let
+            $m0 =
+              prim i32_lt
+                k
+                2000i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_add
+                    k
+                    1i32
+                  seen
+                  app
+                    Case.foldlHelp$q89
+                    k
+                    seen
+                    w
+                    Case.dirs
+                    0i32
+                    let
+                      $n1 =
+                        Case.dirs
+                    in
+                      prim arr_length
+                        $n1
+              Basics.False#1 ->
+                w
+
+    in
+      jump $t0
+        k
+        seen
+        w
+
+spread2 : (Basics.Int, Array.Array Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int } -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+spread2 =
+  \k, seen, w ->
+    join
+      $t0 =
+        \k, seen, w ->
+          let
+            $m0 =
+              prim i32_lt
+                k
+                2000i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_add
+                    k
+                    1i32
+                  seen
+                  let
+                    $n4 =
+                      prim i32_div
+                        k
+                        11i32
+                    $n5 =
+                      prim i32_mul
+                        $n4
+                        11i32
+                    $n6 =
+                      prim i32_sub
+                        k
+                        $n5
+                    $n7 =
+                      prim i32_add
+                        $n6
+                        1i32
+                  in
+                    app
+                      Case.foldlHelp$q105
+                      $n7
+                      k
+                      seen
+                      w
+                      Case.dirs
+                      0i32
+                      let
+                        $n8 =
+                          Case.dirs
+                      in
+                        prim arr_length
+                          $n8
+              Basics.False#1 ->
+                w
+
+    in
+      jump $t0
+        k
+        seen
+        w
+
+spread3 : (Basics.Int, Array.Array Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int } -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+spread3 =
+  \k, seen, w ->
+    join
+      $t0 =
+        \k, seen, w ->
+          let
+            $m0 =
+              prim i32_lt
+                k
+                2000i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_add
+                    k
+                    1i32
+                  seen
+                  let
+                    $n3 =
+                      app
+                        Case.foldlHelp$q121
+                        k
+                        seen
+                        w
+                        Case.dirs
+                        0i32
+                        let
+                          $n2 =
+                            Case.dirs
+                        in
+                          prim arr_length
+                            $n2
+                  in
+                    app
+                      Case.foldlHelp$q136
+                      k
+                      seen
+                      $n3
+                      Case.dirs
+                      0i32
+                      let
+                        $n4 =
+                          Case.dirs
+                      in
+                        prim arr_length
+                          $n4
+              Basics.False#1 ->
+                w
+
+    in
+      jump $t0
+        k
+        seen
+        w
+
+spread4 : (Basics.Int, Array.Array Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int } -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+spread4 =
+  \k, seen, w ->
+    join
+      $t0 =
+        \k, seen, w ->
+          let
+            $m0 =
+              prim i32_lt
+                k
+                2000i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_add
+                    k
+                    1i32
+                  seen
+                  app
+                    Case.foldlHelp$q151
+                    k
+                    seen
+                    w
+                    Case.dirs
+                    0i32
+                    let
+                      $n1 =
+                        Case.dirs
+                    in
+                      prim arr_length
+                        $n1
+              Basics.False#1 ->
+                w
+
+    in
+      jump $t0
+        k
+        seen
+        w
+
+spread5 : (Basics.Int, Array.Array Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int } -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+spread5 =
+  \k, seen, w ->
+    join
+      $t0 =
+        \k, seen, w ->
+          let
+            $m0 =
+              prim i32_lt
+                k
+                2000i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      Case.push5
+                      k
+                      3i32
+                      seen
+                in
+                  jump $t0
+                    prim i32_add
+                      k
+                      1i32
+                    seen
+                    let
+                      $n4 =
+                        Case.dirs
+                      $n5 =
+                        app
+                          Array.foldlHelp
+                          $n3
+                          w
+                          $n4
+                          0i32
+                          prim arr_length
+                            $n4
+                    in
+                      let
+                        $n6 =
+                          Case.dirs
+                      in
+                        app
+                          Array.foldlHelp
+                          $n3
+                          $n5
+                          $n6
+                          0i32
+                          prim arr_length
+                            $n6
+              Basics.False#1 ->
+                w
+
+    in
+      jump $t0
+        k
+        seen
+        w
+
+sumOf : (Array.Array Basics.Int -> Basics.Int)
+sumOf =
+  \a ->
+    let
+      n =
+        prim arr_length
+          a
+    in
+      let
+        $q173 =
+          array
+            record
+              .from =
+                0i32
+              .to =
+                1500i32
+            record
+              .from =
+                let
+                  $n0 =
+                    prim i32_div
+                      n
+                      2i32
+                in
+                  prim i32_sub
+                    $n0
+                    750i32
+              .to =
+                let
+                  $n1 =
+                    prim i32_div
+                      n
+                      2i32
+                in
+                  prim i32_add
+                    $n1
+                    750i32
+            record
+              .from =
+                prim i32_sub
+                  n
+                  1500i32
+              .to =
+                n
+      in
+        app
+          Case.foldlHelp$q175
+          a
+          7i32
+          $q173
+          0i32
+          prim arr_length
+            $q173
+
+foldlHelp$q69 : (Basics.Int, Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q69 =
+  \$q70, acc, array, index, len ->
+    join
+      $t0 =
+        \$q70, acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q75 =
+                    prim arr_get
+                      array
+                      index
+                  $q76 =
+                    acc
+                  $q77 =
+                    array
+                  $q78 =
+                    app
+                      Array.range
+                      1i32
+                      4500i32
+                  $q79 =
+                    app
+                      Case.foldlHelp$q56
+                      $q75
+                      $q70
+                      $q77
+                      $q78
+                      0i32
+                      prim arr_length
+                        $q78
+                  $q80 =
+                    app
+                      Case.sumOf
+                      $q79
+                  $q81 =
+                    prim i32_add
+                      $q76
+                      $q80
+                  $q82 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q70
+                    $q81
+                    array
+                    $q82
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q70
+        acc
+        array
+        index
+        len
+
+churn : (Basics.Int -> Basics.Int)
+churn =
+  \seed ->
+    let
+      $q67 =
+        array
+          1i32
+          2i32
+          3i32
+    in
+      app
+        Case.foldlHelp$q69
+        seed
+        0i32
+        $q67
+        0i32
+        prim arr_length
+          $q67
+
+showA : (Array.Array Basics.Int -> String.String)
+showA =
+  \a ->
+    let
+      $n0 =
+        prim arr_length
+          a
+      $n5 =
+        let
+          $m0 =
+            prim i32_lt
+              $n0
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n1 =
+                  app
+                    String.intDigits
+                    $n0
+              in
+                prim str_append
+                  "-"
+                  $n1
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n0
+
+    in
+      let
+        $n2 =
+          app
+            Case.sumOf
+            a
+        $n4 =
+          let
+            $m1 =
+              prim i32_lt
+                $n2
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      String.intDigits
+                      $n2
+                in
+                  prim str_append
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n2
+
+        $n6 =
+          prim str_append
+            " "
+            $n4
+      in
+        prim str_append
+          $n5
+          $n6
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a fold over a partial application"
+      .value =
+        let
+          seen =
+            app
+              Case.seenOf
+              3i32
+        in
+          let
+            q =
+              app
+                Case.spread1
+                0i32
+                seen
+                record
+                  .seen =
+                    seen
+                  .work =
+                    array
+          in
+            let
+              $n0 =
+                array
+                  1i32
+                  2i32
+                  3i32
+              c =
+                app
+                  Case.foldlHelp$q69
+                  1i32
+                  0i32
+                  $n0
+                  0i32
+                  prim arr_length
+                    $n0
+            in
+              let
+                $n6 =
+                  app
+                    Case.showA
+                    access .work
+                      q
+              in
+                let
+                  $n3 =
+                    app
+                      Case.showA
+                      seen
+                  $n2 =
+                    let
+                      $m0 =
+                        prim i32_lt
+                          c
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n1 =
+                              app
+                                String.intDigits
+                                c
+                          in
+                            prim str_append
+                              "-"
+                              $n1
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              c
+
+                  $n4 =
+                    prim str_append
+                      " "
+                      $n2
+                  $n5 =
+                    prim str_append
+                      $n3
+                      $n4
+                  $n7 =
+                    prim str_append
+                      " "
+                      $n5
+                in
+                  prim str_append
+                    $n6
+                    $n7
+    record
+      .name =
+        "a partial application whose argument is a call"
+      .value =
+        let
+          seen =
+            app
+              Case.seenOf
+              5i32
+        in
+          let
+            q =
+              app
+                Case.spread2
+                0i32
+                seen
+                record
+                  .seen =
+                    seen
+                  .work =
+                    array
+          in
+            let
+              $n8 =
+                array
+                  1i32
+                  2i32
+                  3i32
+              c =
+                app
+                  Case.foldlHelp$q69
+                  2i32
+                  0i32
+                  $n8
+                  0i32
+                  prim arr_length
+                    $n8
+            in
+              let
+                $n14 =
+                  app
+                    Case.showA
+                    access .work
+                      q
+              in
+                let
+                  $n11 =
+                    app
+                      Case.showA
+                      seen
+                  $n10 =
+                    let
+                      $m1 =
+                        prim i32_lt
+                          c
+                          0i32
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n9 =
+                              app
+                                String.intDigits
+                                c
+                          in
+                            prim str_append
+                              "-"
+                              $n9
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              c
+
+                  $n12 =
+                    prim str_append
+                      " "
+                      $n10
+                  $n13 =
+                    prim str_append
+                      $n11
+                      $n12
+                  $n15 =
+                    prim str_append
+                      " "
+                      $n13
+                in
+                  prim str_append
+                    $n14
+                    $n15
+    record
+      .name =
+        "a fold inside a fold"
+      .value =
+        let
+          seen =
+            app
+              Case.seenOf
+              3i32
+        in
+          let
+            q =
+              app
+                Case.spread3
+                0i32
+                seen
+                record
+                  .seen =
+                    seen
+                  .work =
+                    array
+          in
+            let
+              $n16 =
+                array
+                  1i32
+                  2i32
+                  3i32
+              c =
+                app
+                  Case.foldlHelp$q69
+                  3i32
+                  0i32
+                  $n16
+                  0i32
+                  prim arr_length
+                    $n16
+            in
+              let
+                $n22 =
+                  app
+                    Case.showA
+                    access .work
+                      q
+              in
+                let
+                  $n19 =
+                    app
+                      Case.showA
+                      seen
+                  $n18 =
+                    let
+                      $m2 =
+                        prim i32_lt
+                          c
+                          0i32
+                    in
+                      case
+                        $m2
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n17 =
+                              app
+                                String.intDigits
+                                c
+                          in
+                            prim str_append
+                              "-"
+                              $n17
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              c
+
+                  $n20 =
+                    prim str_append
+                      " "
+                      $n18
+                  $n21 =
+                    prim str_append
+                      $n19
+                      $n20
+                  $n23 =
+                    prim str_append
+                      " "
+                      $n21
+                in
+                  prim str_append
+                    $n22
+                    $n23
+    record
+      .name =
+        "a worklist started from an array the caller reads after"
+      .value =
+        let
+          seen =
+            app
+              Case.seenOf
+              3i32
+        in
+          let
+            start =
+              app
+                Array.range
+                1i32
+                12000i32
+          in
+            let
+              q =
+                app
+                  Case.spread4
+                  0i32
+                  seen
+                  record
+                    .seen =
+                      seen
+                    .work =
+                      start
+            in
+              let
+                $n24 =
+                  array
+                    1i32
+                    2i32
+                    3i32
+                c =
+                  app
+                    Case.foldlHelp$q69
+                    4i32
+                    0i32
+                    $n24
+                    0i32
+                    prim arr_length
+                      $n24
+              in
+                let
+                  $n33 =
+                    app
+                      Case.showA
+                      access .work
+                        q
+                in
+                  let
+                    $n30 =
+                      app
+                        Case.showA
+                        start
+                    $n27 =
+                      app
+                        Case.showA
+                        seen
+                    $n26 =
+                      let
+                        $m3 =
+                          prim i32_lt
+                            c
+                            0i32
+                      in
+                        case
+                          $m3
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n25 =
+                                app
+                                  String.intDigits
+                                  c
+                            in
+                              prim str_append
+                                "-"
+                                $n25
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                c
+
+                    $n28 =
+                      prim str_append
+                        " "
+                        $n26
+                    $n29 =
+                      prim str_append
+                        $n27
+                        $n28
+                    $n31 =
+                      prim str_append
+                        " "
+                        $n29
+                    $n32 =
+                      prim str_append
+                        $n30
+                        $n31
+                    $n34 =
+                      prim str_append
+                        " "
+                        $n32
+                  in
+                    prim str_append
+                      $n33
+                      $n34
+    record
+      .name =
+        "a partial application a let names, used twice"
+      .value =
+        let
+          seen =
+            app
+              Case.seenOf
+              5i32
+        in
+          let
+            start =
+              app
+                Array.range
+                1i32
+                12000i32
+          in
+            let
+              q =
+                app
+                  Case.spread5
+                  0i32
+                  seen
+                  record
+                    .seen =
+                      seen
+                    .work =
+                      start
+            in
+              let
+                $n35 =
+                  array
+                    1i32
+                    2i32
+                    3i32
+                c =
+                  app
+                    Case.foldlHelp$q69
+                    5i32
+                    0i32
+                    $n35
+                    0i32
+                    prim arr_length
+                      $n35
+              in
+                let
+                  $n44 =
+                    app
+                      Case.showA
+                      access .work
+                        q
+                in
+                  let
+                    $n41 =
+                      app
+                        Case.showA
+                        start
+                    $n38 =
+                      app
+                        Case.showA
+                        seen
+                    $n37 =
+                      let
+                        $m4 =
+                          prim i32_lt
+                            c
+                            0i32
+                      in
+                        case
+                          $m4
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n36 =
+                                app
+                                  String.intDigits
+                                  c
+                            in
+                              prim str_append
+                                "-"
+                                $n36
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                c
+
+                    $n39 =
+                      prim str_append
+                        " "
+                        $n37
+                    $n40 =
+                      prim str_append
+                        $n38
+                        $n39
+                    $n42 =
+                      prim str_append
+                        " "
+                        $n40
+                    $n43 =
+                      prim str_append
+                        $n41
+                        $n42
+                    $n45 =
+                      prim str_append
+                        " "
+                        $n43
+                  in
+                    prim str_append
+                      $n44
+                      $n45
+
+windows : (Basics.Int -> Array.Array { from : Basics.Int, to : Basics.Int })
+windows =
+  \n ->
+    array
+      record
+        .from =
+          0i32
+        .to =
+          1500i32
+      record
+        .from =
+          let
+            $n0 =
+              prim i32_div
+                n
+                2i32
+          in
+            prim i32_sub
+              $n0
+              750i32
+        .to =
+          let
+            $n1 =
+              prim i32_div
+                n
+                2i32
+          in
+            prim i32_add
+              $n1
+              750i32
+      record
+        .from =
+          prim i32_sub
+            n
+            1500i32
+        .to =
+          n
+

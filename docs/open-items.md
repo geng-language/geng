@@ -10488,6 +10488,19 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       loop's first round only if the census still puts it first). The pass
       costs 1.87 s of the self-compile driver's 3.53 s build, recorded
       only.*
+      *D1058 built 2026-11-04 (§MP15): `foldspec` copies a fold for a
+      partial application of a global, and a call's own result parts are
+      held by what holds its arguments' own parts;
+      `accept/append-fold-partial`. The frames give back 123.2 MB
+      (`evict`), seven fewer full collections, 2% of the time. Left:
+      `joinLines`, registered below as D1059.*
+- [ ] **D1059: `joinLines`' first round** (§MP15): a loop whose first
+      round is handed a line the caller holds and whose later rounds are
+      not, so one fact per loop parameter says "shared" for all of them.
+      Peeling the first round would give the rest a fact of their own.
+      Registered (Gilbert 2026-11-04, §MP14's leaning), to be taken up if
+      the census still puts it first; after D1058 it is still the resize's
+      largest site (§MP12.1's 60%), which nothing since has touched.
 - [ ] **D1055: regions** (§MP9): registered, not built; D928–D930
       already give the escape half.
 
