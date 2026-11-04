@@ -1,0 +1,15 @@
+# D1069 (m4-quadratic.md §QD5): Dict.union a b sets each pair of a into b, so
+# a fold that unions its accumulator first walks it at every step, and one
+# that unions it second does not. set-union's shape in Dict's form, which the
+# refinement checker had written three times after D577.
+expect = "nlogn"
+sizes = [1000, 256000]
+variants = { ORDER = ["acc-first", "acc-second"] }
+must_flag = [
+    { flag = "growth-time", series = "ORDER=acc-first", target = "native" },
+    { flag = "growth-time", series = "ORDER=acc-first", target = "node" },
+    { flag = "growth-time", series = "ORDER=acc-first", target = "beam" },
+]
+must_not_flag = [
+    { flag = "growth-time", series = "ORDER=acc-second" },
+]

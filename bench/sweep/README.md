@@ -101,6 +101,7 @@ fails keeps the head and tail of what it printed.
 |---|---|
 | `pushlast` | §AR6's fold of `Array.pushLast`: linear on every target since D703 and D715, a control (D730) |
 | `set-union` | D577: `Set.union acc x` in a fold is quadratic, `Set.union x acc` is not |
+| `dict-union` | D1069: the same of `Dict.union`, which the refinement checker had written three times after D577 (`m4-quadratic.md` §QD5) |
 | `nursery-record` | open: `canaries/d592.patch` taken out of the runtime made native larger than node while `pushLast` copied; since D703 it does not (`m3-scaling.md` §SG10.2) |
 | `nursery-record-control` | the runtime as it is: native not larger |
 | `fmt-wide` | open: the formatter's packages from before D591 and D594, quadratic on both drivers while `pushLast` copied; linear since D703 (§SG10.2) |

@@ -1,0 +1,25 @@
+module Probe exposing (run)
+
+{-| A `Dict` of `size` keys built by unioning each one into it, with the
+accumulator as `Dict.union`'s first argument or its second.
+-}
+
+import Dict exposing (Dict)
+
+
+step : String -> Int -> Dict Int {} -> Dict Int {}
+step order i acc =
+    if order == "acc-first" then
+        Dict.union acc (Dict.singleton (modBy 1000003 (i * 7919)) {})
+
+    else
+        Dict.union (Dict.singleton (modBy 1000003 (i * 7919)) {}) acc
+
+
+run : (String -> String) -> Int -> String
+run given size =
+    let
+        built =
+            Array.foldl (step (given "ORDER")) Dict.empty (Array.range 1 size)
+    in
+    String.fromInt (Dict.count built) ++ " " ++ String.fromInt (Dict.foldl (\k _ s -> modBy 1000003 (s + k)) 0 built)

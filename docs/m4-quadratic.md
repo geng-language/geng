@@ -388,3 +388,50 @@ bounded only while the pty reads: `Main.handle`'s `pointer` appends to the
 queued output with `Bytes.flatten [ m.out, bytes ]`, which copies everything
 queued since the last flush on every pointer event. If the child stops
 reading while the mouse moves, that is quadratic in what is queued.
+
+**A report for stock Gren**, asked the same day: `compiler-common`'s source
+AST has the patterns, calls and operators the checks follow, but no types,
+which three of §QD3's refinements and the `Array`-or-`String` question of
+the append checks rest on. On Gren those checks would name real quadratics
+(§QD2's stock column). Gilbert: not pursued.
+
+## QD11 · D1069 built: the eight fixed, and a `Dict.union` canary
+
+Each of §QD5's eight, with what was measured before and after. Where a
+function was timed alone, the old body and the new one were built side by side
+in one program; elsewhere, the program was timed against the package at its
+last commit.
+
+| function | the fix | before | after |
+|---|---|---|---|
+| `refine`'s `gather` `grow` (2), `cone` `grow` | `Dict.union h.atoms acc`, the small set first. The values are `{}`, so which side wins a collision does not matter | not timed: a goal's cone is small in the corpus; `canary/dict-union` holds the shape | – |
+| `refine`'s `Omega.opposite` | each form's key, a string of its constant and its coefficients, which hold no zero, so a form is another's negation exactly when the keys are each other's negated; one `Set` of keys | not timed: tens of forms | – |
+| the C backend's `labelKey` | keys for `Int64`, `UInt32`, `UInt64` and unit. Floats stay out, as D780 said, since `==` holds `0.0` and `-0.0` equal | `when` over N `Int64` literals, a native `geng make`: 7.20, 8.31, 11.53 s at 8,000, 16,000, 32,000 | 7.03, 7.55, 8.70 s |
+| `gren-format`'s `dedupeExposed` | a `Set` of the identities seen | not timed | – |
+| `gren-toml`'s `removeTable` | `ownedBlockLeads`, one pass from the end: an expression leads a removed block when it is a comment line and the next one starts a block or leads one, which is the set `firstOwned`'s walk back marks | `removeTable [ "t1" ]` over N tables of a comment, a header and a key, node, above parsing: 0.12, 0.44, 1.59 s at 2,000, 4,000, 8,000 | 0.01, 0.01, 0.01 s |
+| `splitByLengthHelper`, `gren-argparse` and `compiler-node` | `String.toArray` once, each piece a slice of the characters | 80-character pieces of N `é`, natively: 0.31, 1.21 s at 100,000, 200,000; node 0.02 s either way (it counts text below U+0100 at once) | natively 0.00, 0.01 s |
+
+The vendored fixes are `gren-toml` 4146699, `gren-argparse` 4ee1cd9,
+`gren-format` 54b4e95 and `compiler-node` 4de32a1, each on `geng`.
+
+Every answer is unchanged: the same output at every size above, and the
+packages' own suites in the `suites` gate. `canary/dict-union` flags
+`acc-first` on native, node and the BEAM (slope 2.23, 2.10, 2.12 to 16,000;
+the next size times out) and not `acc-second`
+(`results/2026-11-04-d1069-dict-union.tsv`).
+
+Formatting: the touched files are as `geng fmt` leaves them, except
+`Argparse/PrettyPrinter.geng` and `Cli/PrettyPrinter.geng`, which were not
+formatted before either and are left as they were.
+
+**The gates.** The scaling gate covers every sweep probe, so the three new
+ones (`canary/dict-union`, `quadratic/append-left`, `quadratic/rewalk`) have
+sizes chosen by `scaling.py measure` and `choose`, and their twelve flags
+are on `expected.tsv`: `dict-union`'s `acc-first` on the three targets
+(instructions 17.4–19.3 times a step against a bound of 7, and natively the
+bytes too), `forked` natively (instructions and bytes, about 15 times),
+`cons-length` and `slice-fold` on all three. `forked` on node is not flagged at
+the sizes node's stack leaves it (500 to 2,000), and on the BEAM it is linear.
+No control series flags. The sixteen gates pass, but the first run failed
+`fmt` on `bench/quadratic/Misses.geng`, since formatted, and `scaling` on the
+new probes' missing sizes.

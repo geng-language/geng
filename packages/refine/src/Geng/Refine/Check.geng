@@ -3262,8 +3262,10 @@ gather facts { sums, defined } goal =
 
             else
                 grow
-                    (Array.foldl (\a acc -> Dict.union acc (definitionOf a |> Maybe.map atomSet |> Maybe.withDefault Dict.empty))
-                        (Array.foldl (\h acc -> Dict.union acc h.atoms) reached joining)
+                    -- the small sets first: `union` sets each of its first
+                    -- argument's pairs into the second (D1069)
+                    (Array.foldl (\a acc -> Dict.union (definitionOf a |> Maybe.map atomSet |> Maybe.withDefault Dict.empty) acc)
+                        (Array.foldl (\h acc -> Dict.union h.atoms acc) reached joining)
                         opened
                     )
                     (Array.foldl (\h acc -> Dict.set (String.fromInt h.index) h acc) chosen joining)

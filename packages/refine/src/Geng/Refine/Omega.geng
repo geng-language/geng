@@ -33,6 +33,7 @@ bounds, so that an error shows `level = -1` rather than the bottom of `Int`.
 import BigInt exposing (BigInt)
 import Dict exposing (Dict)
 import Geng.Refine.Lin as Lin exposing (Lin, Model)
+import Set
 
 
 {-| `Sat` with a solution, `Unsat`, or `Unknown` when the grey shadow needs more
@@ -269,10 +270,18 @@ shadows. -}
 opposite : Array Lin -> Maybe Lin
 opposite ineqs =
     let
-        isNegationOf a b =
-            BigInt.isZero (BigInt.add a.const b.const)
-                && Dict.count a.coeffs == Dict.count b.coeffs
-                && Dict.all (\name c -> BigInt.isZero (BigInt.add c (Lin.coefficient name b))) a.coeffs
+        -- A form's key, and its negation's: `coeffs` holds no zero, so a form
+        -- is another's negation exactly when their keys are each other's
+        -- negated. Looked up in a set of every form's key, not against every
+        -- form, which was quadratic in the forms (D1069).
+        key sign e =
+            Dict.foldl
+                (\name c acc -> acc ++ ";" ++ String.fromInt (String.count name) ++ ":" ++ name ++ "=" ++ BigInt.toString (sign c))
+                (BigInt.toString (sign e.const))
+                e.coeffs
+
+        keys =
+            Array.foldl (\e acc -> Set.set (key identity e) acc) Set.empty ineqs
     in
     Array.foldl
         (\a found ->
@@ -281,7 +290,7 @@ opposite ineqs =
                     found
 
                 Nothing ->
-                    if Array.any (isNegationOf a) ineqs then
+                    if Set.member (key BigInt.negate a) keys then
                         Just a
 
                     else

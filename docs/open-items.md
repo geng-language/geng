@@ -10562,9 +10562,13 @@ An opt-in report, as the appends' is, never a warning.
       loops, walks handed in as functions, Haskell. Its own report, not
       the appends'; it serves the Geng-written toolchain now.
       *Answered 2026-11-04 (§QD10): all four leanings taken, D1068–D1071.*
-- [ ] **D1069: the eight quadratics of §QD5 fixed**, one checkpoint each
+- [x] **D1069: the eight quadratics of §QD5 fixed**, one checkpoint each
       where the package is ours, and a `Dict.union` canary beside
-      `canary/set-union`.
+      `canary/set-union`. *Built 2026-11-04 (§QD11), in `refine`, the C
+      backend, `gren-format`, `gren-toml`, `gren-argparse` and
+      `compiler-node`: `removeTable` 1.59 s to 0.01 at 8,000 tables, the
+      splitter 1.21 s to 0.01 natively, a `when` of 32,000 `Int64` arms 11.5
+      s to 8.7; `canary/dict-union` flags `acc-first` on all three targets.*
 - [ ] **D1070: `GENG_QUAD_REPORT`** built from `bench/quadratic/`'s patch,
       a report of its own, before the passes, on request (D1068: no append
       checks but `forked`), after D1069.

@@ -362,7 +362,9 @@ cone hypotheses goal =
 
             else
                 grow
-                    (Array.foldl (\h acc -> Dict.union acc h.atoms) reached joining)
+                    -- the small set first: `union` sets each of its first argument's
+                    -- pairs into the second (D1069)
+                    (Array.foldl (\h acc -> Dict.union h.atoms acc) reached joining)
                     (Array.foldl (\h acc -> Dict.set (String.fromInt h.index) h.index acc) chosen joining)
     in
     grow (atomSet goal Dict.empty) Dict.empty
