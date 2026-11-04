@@ -10561,6 +10561,16 @@ An opt-in report, as the appends' is, never a warning.
       `splitByLengthHelper` twice, and Omega's `opposite`. Misses: index
       loops, walks handed in as functions, Haskell. Its own report, not
       the appends'; it serves the Geng-written toolchain now.
+      *Answered 2026-11-04 (§QD10): all four leanings taken, D1068–D1071.*
+- [ ] **D1069: the eight quadratics of §QD5 fixed**, one checkpoint each
+      where the package is ours, and a `Dict.union` canary beside
+      `canary/set-union`.
+- [ ] **D1070: `GENG_QUAD_REPORT`** built from `bench/quadratic/`'s patch,
+      a report of its own, before the passes, on request (D1068: no append
+      checks but `forked`), after D1069.
+- [ ] **visiterm: `pointer`'s `Bytes.flatten [ m.out, bytes ]`** copies the
+      queued output on every pointer event, quadratic in what is queued if
+      the pty stops reading (§QD10); not looked into.
 - [ ] **D1061: research, inferred cost bounds.** A degree for each
       function, in the line of automatic amortized resource analysis
       (RAML), which infers polynomial bounds for first-order functional

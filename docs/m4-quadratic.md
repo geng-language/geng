@@ -1,6 +1,6 @@
 # M4 · Quadratic shapes a report could name (survey, 2026-11-04)
 
-Status: **survey, D1060. Waiting on Gilbert (§QD9).** Nothing in the compiler
+Status: **survey, D1060, answered 2026-11-04 (§QD10, D1068–D1071): all four leanings taken.** Nothing in the compiler
 or the runtimes is changed. The prototype report is a patch against the
 fork, `bench/quadratic/quad-report.patch`, with the scripts that ran it. The
 probes are `bench/sweep/probes/quadratic/`, and their results are
@@ -360,3 +360,31 @@ each where the package is ours, and a `Dict.union` canary; then
 `GENG_QUAD_REPORT` from the patch, with a corpus case for each check and
 each refinement's false positive, and a user-guide page; D1061 as
 registered.
+
+## QD10 · Gilbert's answers (2026-11-04)
+
+All four leanings taken.
+
+- **D1068**: the report has no `append-acc` or `append-rec`. An append onto a
+  growing left side is linear in Geng (§QD2); `forked` stays, for D708's
+  shape.
+- **D1069**: first, the eight functions of §QD5 fixed, one checkpoint each
+  where the package is ours, and a `Dict.union` canary beside
+  `canary/set-union`.
+- **D1070**: then `GENG_QUAD_REPORT`, built from the patch as a report of its
+  own: the front end's Core before the passes, every target, on request,
+  never a warning; `accwalk`, `rewalk`, `rewalk-fold` and `forked` with
+  §QD3's seven refinements, a corpus case for each check and each
+  refinement's false positive, and a user-guide page.
+- **D1071**: what the checks miss (§QD6: index loops, walks handed in as
+  functions, the Haskell compiler) is left to D1061's inferred bounds and to
+  the scaling gate until D797's port.
+
+**Visiterm**, asked the same day: its 20 sites (`Vt`, its packages and the
+app's `Main`) hold no quadratic. Nine are appends, linear. The `Array.set`s
+in `Vt.Pages.unpackText` are bounded by a row's width, `Vt.Resize.splitCell`'s
+mark walks by a line's few pins, and `Vt.Term.popKeys` by a ring of 8. One is
+bounded only while the pty reads: `Main.handle`'s `pointer` appends to the
+queued output with `Bytes.flatten [ m.out, bytes ]`, which copies everything
+queued since the last flush on every pointer event. If the child stops
+reading while the mouse moves, that is quadratic in what is queued.
