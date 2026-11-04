@@ -1,0 +1,384 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  commented
+  aligned
+  inParens
+  inArray
+  inRecord
+  shown
+  results
+
+data Case.T
+  | 0 Case.A
+  | 1 Case.B
+  | 2 Case.C Basics.Int
+
+
+derived instance Basics.Eq Case.T
+  eq =
+    Case.$i$Eq$T$eq
+
+derived instance Basics.Ord Case.T
+  compare =
+    Case.$i$Ord$T$compare
+
+derived instance Inspect.Inspect Case.T
+  inspect =
+    Case.$i$Inspect$T$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$T$inspectAnnotation
+
+
+$i$Eq$T$eq : (Case.T, Case.T -> Basics.Bool)
+$i$Eq$T$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Case.A#0 ->
+        case
+          $1
+        of
+          Case.A#0 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      Case.B#1 ->
+        case
+          $1
+        of
+          Case.B#1 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      (Case.C#2 $l0) ->
+        case
+          $1
+        of
+          (Case.C#2 $r0) ->
+            app
+              Basics.$i$Eq$Int$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$T : { eq : (Case.T, Case.T -> Basics.Bool) }
+$i$Eq$T =
+  record
+    .eq =
+      Case.$i$Eq$T$eq
+
+$i$Inspect$T$inspect : (Case.T -> String.String)
+$i$Inspect$T$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      Case.A#0 ->
+        app
+          Inspect.ctor
+          "A"
+          array
+      Case.B#1 ->
+        app
+          Inspect.ctor
+          "B"
+          array
+      (Case.C#2 $c0) ->
+        app
+          Inspect.ctor
+          "C"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$Int$inspect
+                $c0
+
+
+$i$Inspect$T$inspectAnnotation : (Inspect.Proxy Case.T -> Maybe.Maybe String.String)
+$i$Inspect$T$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$T : { inspect : (Case.T -> String.String), inspectAnnotation : (Inspect.Proxy Case.T -> Maybe.Maybe String.String) }
+$i$Inspect$T =
+  record
+    .inspect =
+      Case.$i$Inspect$T$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$T$inspectAnnotation
+
+$i$Ord$T$compare : (Case.T, Case.T -> Basics.Order)
+$i$Ord$T$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Case.A#0 ->
+        case
+          $1
+        of
+          Case.A#0 ->
+            Basics.EQ#1
+          _ ->
+            Basics.LT#0
+
+      Case.B#1 ->
+        case
+          $1
+        of
+          Case.B#1 ->
+            Basics.EQ#1
+          Case.A#0 ->
+            Basics.GT#2
+          _ ->
+            Basics.LT#0
+
+      (Case.C#2 $l0) ->
+        case
+          $1
+        of
+          (Case.C#2 $r0) ->
+            app
+              Basics.$i$Ord$Int$compare
+              $l0
+              $r0
+          Case.A#0 ->
+            Basics.GT#2
+          Case.B#1 ->
+            Basics.GT#2
+
+
+
+$i$Ord$T : { compare : (Case.T, Case.T -> Basics.Order) }
+$i$Ord$T =
+  record
+    .compare =
+      Case.$i$Ord$T$compare
+
+aligned : (Case.T -> String.String)
+aligned =
+  \myVar ->
+    let
+      chr =
+        case
+          myVar
+        of
+          Case.A#0 ->
+            "a"
+          Case.B#1 ->
+            "b"
+          (Case.C#2 n) ->
+            app
+              String.$i$Appendable$String$append
+              "c "
+              app
+                String.fromInt
+                n
+
+    in
+      chr
+
+commented : (Basics.Int -> Basics.Int)
+commented =
+  \y ->
+    let
+      number =
+        \x ->
+          app
+            witapp
+              Basics.max
+              Basics.$i$Ord$Int
+            x
+            0i32
+    in
+      app
+        number
+        y
+
+inParens : (Case.T -> String.String)
+inParens =
+  \t ->
+    case
+      t
+    of
+      ((Case.C#2 n) as whole) ->
+        app
+          String.$i$Appendable$String$append
+          app
+            String.fromInt
+            n
+          app
+            String.$i$Appendable$String$append
+            " of "
+            app
+              Case.aligned
+              whole
+      _ ->
+        "no C"
+
+
+shown : (Maybe.Maybe Basics.Int -> String.String)
+shown =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 n) ->
+        app
+          String.$i$Appendable$String$append
+          "Just "
+          app
+            String.fromInt
+            n
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+inArray : (Array.Array (Maybe.Maybe Basics.Int) -> String.String)
+inArray =
+  \xs ->
+    case
+      xs
+    of
+      [(Maybe.Nothing#1 as empty), ((Maybe.Just#0 1i32) as whole)] ->
+        app
+          String.$i$Appendable$String$append
+          app
+            Case.shown
+            empty
+          app
+            String.$i$Appendable$String$append
+            " then "
+            app
+              Case.shown
+              whole
+      _ ->
+        "no match"
+
+
+inRecord : ({ b : Maybe.Maybe Basics.Int } -> String.String)
+inRecord =
+  \r ->
+    case
+      r
+    of
+      { b = ((Maybe.Just#0 1i32) as whole) } ->
+        app
+          Case.shown
+          whole
+      _ ->
+        "no match"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "comment before a lambda, negative"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.commented
+            -5i32
+    record
+      .name =
+        "comment before a lambda, positive"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.commented
+            7i32
+    record
+      .name =
+        "branches in when's column, first"
+      .value =
+        app
+          Case.aligned
+          Case.A#0
+    record
+      .name =
+        "branches in when's column, second"
+      .value =
+        app
+          Case.aligned
+          Case.B#1
+    record
+      .name =
+        "branches in when's column, third"
+      .value =
+        app
+          Case.aligned
+          Case.C#2
+            3i32
+    record
+      .name =
+        "alias in parentheses"
+      .value =
+        app
+          Case.inParens
+          Case.C#2
+            4i32
+    record
+      .name =
+        "alias in parentheses, not matched"
+      .value =
+        app
+          Case.inParens
+          Case.A#0
+    record
+      .name =
+        "aliases in an array"
+      .value =
+        app
+          Case.inArray
+          array
+            Maybe.Nothing#1
+            Maybe.Just#0
+              1i32
+    record
+      .name =
+        "aliases in an array, not matched"
+      .value =
+        app
+          Case.inArray
+          array
+            Maybe.Just#0
+              1i32
+            Maybe.Nothing#1
+    record
+      .name =
+        "alias in a record"
+      .value =
+        app
+          Case.inRecord
+          record
+            .b =
+              Maybe.Just#0
+                1i32
+    record
+      .name =
+        "alias in a record, not matched"
+      .value =
+        app
+          Case.inRecord
+          record
+            .b =
+              Maybe.Nothing#1
+

@@ -1,0 +1,99 @@
+module Case exposing (results)
+
+{-| The inputs of the parser fixes in compiler-common 4.2.0 and 4.2.1
+(`scripts/upstream-seen.tsv`), which Gilbert reported against upstream's
+gren-format. None of the bugs is in the fork's parser, whose whitespace
+handling did not take the upstream rework they came from; these rows hold
+that, so that a later hand port does not bring one in. The compiler runs
+them, and `harness/fmt.py` holds that `geng fmt` changes none of their Core.
+
+  - `96622cb`: a let's body begins after a comment, so its next line's
+    indent is measured from the line's start, not from after the comment.
+  - `ceee842`: a when's branches in the column of `when` itself. Upstream
+    parsed the first branch and dropped the rest.
+  - `0441fc4`, `2a647b6`: `as` inside parentheses, an array and a record.
+-}
+
+
+type T
+    = A
+    | B
+    | C Int
+
+
+commented : Int -> Int
+commented y =
+    let
+        number =
+            {- note -} \x ->
+                max x 0
+    in
+    number y
+
+
+aligned : T -> String
+aligned myVar =
+    let
+        chr =
+            when myVar is
+            A -> "a"
+            B -> "b"
+            C n -> "c " ++ String.fromInt n
+    in
+    chr
+
+
+inParens : T -> String
+inParens t =
+    when t is
+        (C n as whole) ->
+            String.fromInt n ++ " of " ++ aligned whole
+
+        _ ->
+            "no C"
+
+
+inArray : Array (Maybe Int) -> String
+inArray xs =
+    when xs is
+        [ Nothing as empty, Just 1 as whole ] ->
+            shown empty ++ " then " ++ shown whole
+
+        _ ->
+            "no match"
+
+
+inRecord : { b : Maybe Int } -> String
+inRecord r =
+    when r is
+        { b = Just 1 as whole } ->
+            shown whole
+
+        _ ->
+            "no match"
+
+
+shown : Maybe Int -> String
+shown m =
+    when m is
+        Just n ->
+            "Just " ++ String.fromInt n
+
+        Nothing ->
+            "Nothing"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "comment before a lambda, negative", value = String.fromInt (commented -5) }
+    , { name = "comment before a lambda, positive", value = String.fromInt (commented 7) }
+    , { name = "branches in when's column, first", value = aligned A }
+    , { name = "branches in when's column, second", value = aligned B }
+    , { name = "branches in when's column, third", value = aligned (C 3) }
+    , { name = "alias in parentheses", value = inParens (C 4) }
+    , { name = "alias in parentheses, not matched", value = inParens A }
+    , { name = "aliases in an array", value = inArray [ Nothing, Just 1 ] }
+    , { name = "aliases in an array, not matched", value = inArray [ Just 1, Nothing ] }
+    , { name = "alias in a record", value = inRecord { b = Just 1 } }
+    , { name = "alias in a record, not matched", value = inRecord { b = Nothing } }
+    ]
