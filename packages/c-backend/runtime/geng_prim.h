@@ -425,6 +425,33 @@ static inline void *geng_prim_str_append(void *a, void *b) { return geng_str_app
 static inline void *geng_prim_str_append_u(void *a, void *b) { return geng_str_append_mode(a, b, GENG_APPEND_U); }
 static inline void *geng_prim_str_append_uu(void *a, void *b) { return geng_str_append_mode(a, b, GENG_APPEND_UU); }
 
+/* D1059 (geng-lang m4-memory-proofs.md §MP16): the string in a buffer of its
+ * own with room after it, at a loop's entry, so that the `_u` appends of the
+ * rounds after it may write into it and give it back when they outgrow it:
+ * nothing else holds or views it. An empty string has no buffer to give
+ * back, and is answered as it is. */
+static inline void *geng_prim_str_fresh(void *a) {
+    geng_bytes *x = a;
+    if (x->length == 0) return a;
+    int32_t n = x->length;
+    int32_t capacity = n < 16 ? 32 : n > INT32_MAX / 2 ? n : n * 2;
+    geng_buffer *buf = geng_alloc_atomic(sizeof *buf + (size_t) capacity, GENG_HEADER_RAW(sizeof *buf + (size_t) capacity));
+    buf->front = 0;
+    buf->used = n;
+    buf->capacity = capacity;
+    buf->pad = 0;
+    uint8_t *data = (uint8_t *) (buf + 1);
+    memcpy(data, x->data, (size_t) n);
+    /* Made after the buffer, as an append's result is (D561). */
+    geng_bytes *it = geng_alloc(sizeof *it, GENG_HEADER_BYTES(sizeof *it));
+    it->length = n;
+    it->pad = x->pad;
+    it->data = data;
+    it->buffer = buf;
+    it->block = NULL;
+    return it;
+}
+
 /* A string of one ASCII character is the runtime's own, one of 128 (D779),
  * as V8 shares its one-character strings: `String.toArray`'s and
  * `graphemes`' results cost a slot each. Bytes' slices are views still, a
@@ -887,6 +914,28 @@ static inline __attribute__((always_inline)) void *geng_arr_append_mode(void *x,
 static inline void *geng_prim_arr_append(void *x, void *y) { return geng_arr_append_mode(x, y, GENG_APPEND_PLAIN); }
 static inline void *geng_prim_arr_append_u(void *x, void *y) { return geng_arr_append_mode(x, y, GENG_APPEND_U); }
 static inline void *geng_prim_arr_append_uu(void *x, void *y) { return geng_arr_append_mode(x, y, GENG_APPEND_UU); }
+
+/* D1059: `geng_prim_str_fresh` for an array of plain elements, the only kind
+ * the appends pass copies. */
+static inline void *geng_prim_arr_fresh(void *x) {
+    geng_array *a = x;
+    if (a->length == 0) return x;
+    int32_t n = a->length;
+    size_t size = a->size;
+    int32_t capacity = n < 4 ? 8 : n > INT32_MAX / 2 ? n : n * 2;
+    size_t bytes = sizeof(geng_array_buffer) + (size_t) capacity * size;
+    geng_array_buffer *buf = a->pointers ? geng_alloc(bytes, GENG_HEADER_ARRAY) : geng_alloc_atomic(bytes, GENG_HEADER_ARRAY);
+    buf->a.length = capacity;
+    buf->a.size = (uint16_t) size;
+    buf->a.pointers = a->pointers;
+    buf->a.form = GENG_ARRAY_BUFFER;
+    buf->a.data = GENG_BUFFER_ITEMS(buf);
+    buf->front = 0;
+    buf->used = n;
+    char *data = GENG_BUFFER_ITEMS(buf);
+    memcpy(data, GENG_ITEMS(a), (size_t) n * size);
+    return geng_array_view_new(&buf->a, data, n, &buf->a);
+}
 
 static inline void *geng_prim_arr_remove(void *array, int32_t i) {
     geng_array *a = array;

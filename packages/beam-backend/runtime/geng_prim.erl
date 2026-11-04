@@ -108,6 +108,10 @@
 %% pass makes one, and here each is the append it is made of.
 -export([str_append_u/2, arr_append_u/2, str_append_uu/2, arr_append_uu/2]).
 
+%% D1059's two copies (geng-lang m4-memory-proofs.md §MP16): only the native
+%% appends pass makes one, and here each is the value it copies.
+-export([str_fresh/1, arr_fresh/1]).
+
 %% TransientOp, all 14: D904's and D905's four (geng-lang m4-visiterm.md
 %% §VA11), §VA16's tr_slice, §VA20's tr_rotate and §VA24's tr_append_slice
 %% last, and D1026's tr_drop after them.
@@ -1862,6 +1866,12 @@ arr_append_u(A, B) -> arr_append(A, B).
 str_append_uu(A, B) -> str_append(A, B).
 
 arr_append_uu(A, B) -> arr_append(A, B).
+
+%% D1059: a loop's accumulator copied at its entry natively; a binary or a
+%% tree has no buffer of its own to give back, so the value is its own copy.
+str_fresh(A) -> A.
+
+arr_fresh(A) -> A.
 
 %% `F(First)` onward, `First + K` wrapping as an `Int` does.
 tr_generate(T, _First, N, _Fun) when N =< 0 -> T;

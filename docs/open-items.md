@@ -10494,15 +10494,113 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `accept/append-fold-partial`. The frames give back 123.2 MB
       (`evict`), seven fewer full collections, 2% of the time. Left:
       `joinLines`, registered below as D1059.*
-- [ ] **D1059: `joinLines`' first round** (§MP15): a loop whose first
-      round is handed a line the caller holds and whose later rounds are
-      not, so one fact per loop parameter says "shared" for all of them.
-      Peeling the first round would give the rest a fact of their own.
-      Registered (Gilbert 2026-11-04, §MP14's leaning), to be taken up if
-      the census still puts it first; after D1058 it is still the resize's
-      largest site (§MP12.1's 60%), which nothing since has touched.
+- [x] **D1059: `joinLines`' first round** (§MP15, §MP16): a loop whose
+      first round is handed a line the caller holds and whose later rounds
+      are not, so one fact per loop parameter says "shared" for all of them.
+      *Built 2026-11-04 (§MP16), as a copy where the function is called
+      rather than a peel (a plain append may write into the caller's buffer,
+      so a peeled round would not have owned its line either): `str_fresh`
+      and `arr_fresh` (211, 212), made only where no call is in a loop (a
+      copy inside the function made `Json` encoding quadratic, which the
+      scaling gate caught); the appends' taints made to hold only after
+      them, in their own arm, not across a jump into the join that binds
+      them again, and one per place; `accept/append-loop-entry`. The long
+      resize gives back 35.9 MB, less than half the full collections; its
+      heap is a Boehm state higher (37.6 MB, from 29.2), not looked into;
+      `gitlog.txt`'s resizes give back nothing, not looked into. The pass
+      is 4.3 s of the self-compile driver's 7.95 s build, recorded only.*
 - [ ] **D1055: regions** (§MP9): registered, not built; D928–D930
       already give the escape half.
+
+#### Quadratic shapes, reported (D1060, D1061)
+
+Registered 2026-11-04, after D1059's search for loops made the scaling
+gate's `source/if-chain` and `source/let` probes quadratic to build (§MP16).
+The appends report already names one kind (an append that copies its
+accumulator each round); the scaling gate finds the rest by measurement,
+after the fact. Gilbert: survey the first two shapes next, the bounds later.
+An opt-in report, as the appends' is, never a warning.
+
+- [ ] **D1060: survey, two quadratic shapes a report could name.** To
+      start as a measured survey doc, run over the corpus, the ported
+      suites, visiterm and the self-compile, counting what each check
+      flags and how much of it is a real quadratic:
+      1. *A recursion that walks again what it is walking:* a function
+         recursing on a part of its argument (size-change) that at each
+         step calls another recursive walk of that same part. D1059's
+         `callSites` did this with `jumpsIn v` at every join, which is
+         O(size × depth) over a decision tree's joins.
+      2. *An append onto a growing left side:* `go rest ++ xs` with the
+         recursive result on the left, or `acc ++ [x]` in a loop, where
+         the left operand grows with the input. The first fix of the same
+         `callSites` had it (a join binding's calls gathered again at each
+         level). The appends' walk already knows which operand is the
+         accumulator.
+      The questions: what each check misses and wrongly flags on real
+      code, whether the report belongs beside `GENG_APPEND_REPORT` or is
+      its own, and whether it must wait for the compiler written in Geng
+      for its own code to benefit.
+- [ ] **D1061: research, inferred cost bounds.** A degree for each
+      function, in the line of automatic amortized resource analysis
+      (RAML), which infers polynomial bounds for first-order functional
+      programs; the refinement checker's solver may carry them. Higher-order
+      code (`Array.foldl` with a closure, most real code) is the hard part.
+      Separate from D1060 and after it; registered only.
+
+#### Windows: visiterm, the compiler, the work (D1062–D1065)
+
+Registered 2026-11-04, from Gilbert's plan: after a while of using
+visiterm on Linux, a Windows visiterm with an ssh client built in, which
+needs Geng compiling for Windows, the compiler running there, and Claude
+Code and the dev tools on his Windows machine. Geng work then goes on from
+both, shared through git and GitHub. Not started; each to begin as a
+survey (what is below is what the documents already say, not measured).
+
+*Order, Gilbert 2026-11-04: the Windows compiler first, then the Windows
+visiterm.* Read as: the self-hosted compiler (D797's port) and the Windows
+target (D1062), then the compiler cross-compiled from Linux to Windows
+(D1063), so the Windows setup (D1064) needs no GHC; then visiterm on
+Windows. The Haskell compiler stays on Linux as the port's oracle and as
+the way to build the first Geng-written compiler from source.
+
+- [ ] **D1062: a Windows native target.** `windows` is a platform name
+      with nothing built under it (`m3-native.md` §NA10, `state-of-geng.md`).
+      Known so far: the embed runtime's stack switch is x86-64 assembly,
+      where Windows has fibers, and its guard needs a vectored handler
+      (`m3-embed.md`); `str_to_float` rests on glibc's `strtod` being
+      correctly rounded, and Windows' C runtime was never measured
+      (§NA9); an OS string on Windows is UTF-16 units (`m3-os.md`), and
+      `os`' process and file APIs are POSIX-shaped. Cross-compiling
+      from Linux and running on Windows may come before a native build.
+- [ ] **D1063: the compiler on Windows.** The self-hosted compiler,
+      cross-compiled from Linux with D1062's target (clang for
+      `x86_64-w64-mingw32`, tested on Windows), and from then built on
+      Windows by itself; it still calls a C compiler there. The Haskell
+      fork could build on Windows (GHC does) but is not the path chosen. Today's build is
+      `devbox run build` over vendored working trees, and the harness
+      leans on `systemd-run`, `perf` and Linux paths.
+- [ ] **D1064: the dev setup on Windows.** Claude Code and the tools on
+      Gilbert's Windows machine. The first question is WSL2 (the Linux
+      tooling unchanged, Windows binaries tested on the host) or native
+      Windows (devbox, Nix-based, needs WSL2 there as far as is known),
+      and which gates must run on each.
+- [ ] **D1065: the standard library in one repository.** The packages
+      the fork builds from are separate checkouts today (`scripts/vendor.sh`;
+      the fork's `geng.toml` `[sources]` paths), which a second machine
+      has to set up again. Could wait; it gets cheaper to decide before
+      D1064's setup than after.
+- [ ] **D1066: a second application, before WASM and the JVM.** Gilbert,
+      2026-11-04: an online collaboration site (no name yet), its server
+      in Geng on the BEAM and its front end in Geng on JavaScript in the
+      browser; like visiterm, a large codebase meant to find what Geng
+      lacks. Built on Linux, alongside the Windows work above (D1062–D1064).
+      It is the first application on either of those targets, and the
+      first with Geng on both ends of a connection, so code and types
+      shared between server and browser. Not started; to begin as a
+      survey of what the BEAM and browser targets have and lack for it.
+- [ ] **visiterm's ssh client** is visiterm's own item: an ssh
+      implementation (written in Geng, or bound through the FFI) and the
+      crypto under it. To be registered in visiterm when it starts.
 
 ### M7 — before the public release (D439)
 
@@ -10511,6 +10609,17 @@ to the public: the `geng` command and the standard library, reviewed.**
 Recorded 2026-09-23 at Gilbert's request. Nothing here is scheduled before M7,
 and each item starts as a survey, as every milestone piece has, measured against the
 platforms as they are by then.
+
+**D1067 · An alpha release before M7, with visiterm's (Gilbert,
+2026-11-04).** When visiterm is ready to share, renamed, Gilbert releases
+it as open source, and Geng's alpha with it, since code in Geng is of no use
+without a compiler. That is before WASM and the JVM, so not every platform
+is built by then. The alpha is when this section's work starts: the
+standard library's shape, how the compiler is packaged and published, and
+a website for Geng that is of use (`geng-language.github.io`). Being an
+alpha, none of it has to be final: the standard library, the APIs and the
+command line may still change after it. The review below, as D439 put it,
+stays the bar for a release past alpha.
 
 - [ ] **The command-line tool, as a person meets it.** Every command and flag
       of `geng` (`make`, `run`, `fmt`, `init`, the package commands,

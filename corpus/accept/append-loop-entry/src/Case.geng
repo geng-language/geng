@@ -1,0 +1,274 @@
+module Case exposing (results)
+
+{-| A loop's accumulator that its caller hands in and reads after is copied
+once where the loop's function is called (`m4-memory-proofs.md` D1059), so that the
+rounds after it may grow it in place and give back what it outgrows; and a
+line the loop stores where it does not own it, in one arm of a case, is
+still its own in the other arm, as visiterm's `joinLines` stores a line that
+ends and carries one that wraps. Each row grows lines past 32 KB, so that
+their buffers are born old and outgrown, then allocates over what was given
+back before it reads its answer; the caller's start is past 32 KB too, and
+in a buffer, so that a copy at the entry left out would give it back. JavaScript and the BEAM free nothing, and
+answer the same.
+
+The first two rows are given back: a line of numbers and a string, each
+begun from the caller's, which the caller reads after. The rest must stay
+as they were: a line stored and carried on, a line stored and appended to in
+the same round, and a line stored and appended to within one arm.
+-}
+
+
+{-| `modBy` on the non-negative numbers this case makes, which stock Gren
+and Geng spell in different modules. -}
+md : Int -> Int -> Int
+md m a =
+    a - (a // m) * m
+
+
+windows : Int -> Array { from : Int, to : Int }
+windows n =
+    [ { from = 0, to = 1500 }, { from = n // 2 - 750, to = n // 2 + 750 }, { from = n - 1500, to = n } ]
+
+
+sumOf : Array Int -> Int
+sumOf a =
+    let
+        n =
+            Array.length a
+    in
+    Array.foldl (\w h0 -> Array.foldl (\x h -> md 1000003 (h * 31 + x)) h0 (Array.slice (max 0 w.from) (max 0 w.to) a)) 7 (windows n)
+
+
+hash : String -> Int
+hash s =
+    let
+        n =
+            String.count s
+    in
+    Array.foldl (\w h0 -> String.foldl (\c h -> md 1000003 (h * 31 + Char.toCode c)) h0 (String.slice (max 0 w.from) (max 0 w.to) s)) 7 (windows n)
+
+
+showA : Array Int -> String
+showA a =
+    String.fromInt (Array.length a) ++ " " ++ String.fromInt (sumOf a)
+
+
+showS : String -> String
+showS s =
+    String.fromInt (String.count s) ++ " " ++ String.fromInt (hash s)
+
+
+{-| Every line, its length and its sum, folded. -}
+showLines : Array (Array Int) -> String
+showLines lines =
+    String.fromInt (Array.length lines) ++ " " ++ String.fromInt (Array.foldl (\l h -> md 1000003 (h * 31 + Array.length l + sumOf l)) 7 lines)
+
+
+showStrings : Array String -> String
+showStrings lines =
+    String.fromInt (Array.length lines) ++ " " ++ String.fromInt (Array.foldl (\l h -> md 1000003 (h * 31 + String.count l + hash l)) 7 lines)
+
+
+{-| Allocation over whatever was given back, arrays grown as a line grows, so
+that a block given back is handed out again to one of the same size. -}
+churn : Int -> Int
+churn seed =
+    Array.foldl (\k h -> h + sumOf (Array.foldl (\i acc -> Array.pushLast (i * seed + k) acc) [] (Array.range 1 4500))) 0 [ 1, 2, 3 ]
+
+
+rounds : Int
+rounds =
+    3000
+
+
+{-| The numbers round `i` adds to a line. -}
+piece : Int -> Array Int
+piece i =
+    Array.repeat (md 97 i + 60) i
+
+
+ends : Int -> Bool
+ends i =
+    md 50 i == 49
+
+
+type alias Joined =
+    { lines : Array (Array Int), line : Array Int, count : Int }
+
+
+join1 : Int -> Joined -> Joined
+join1 i j =
+    if i >= rounds then
+        j
+
+    else
+        let
+            line =
+                j.line ++ piece i
+        in
+        if ends i then
+            join1 (i + 1) { j | lines = Array.pushLast line j.lines, line = [], count = j.count + 1 }
+
+        else
+            join1 (i + 1) { j | line = line }
+
+
+type alias Text =
+    { lines : Array String, line : String, count : Int }
+
+
+join2 : Int -> Text -> Text
+join2 i j =
+    if i >= rounds then
+        j
+
+    else
+        let
+            line =
+                j.line ++ String.fromInt (i * 7919) ++ ";" ++ String.repeat (md 13 i + 40) "x"
+        in
+        if ends i then
+            join2 (i + 1) { j | lines = Array.pushLast line j.lines, line = "", count = j.count + 1 }
+
+        else
+            join2 (i + 1) { j | line = line }
+
+
+{-| A line stored when it ends and carried on all the same: the line the
+loop appends to is held by the lines. -}
+join3 : Int -> Joined -> Joined
+join3 i j =
+    if i >= rounds then
+        j
+
+    else
+        let
+            line =
+                j.line ++ piece i
+        in
+        if ends i then
+            join3 (i + 1) { j | lines = Array.pushLast line j.lines, line = line, count = j.count + 1 }
+
+        else
+            join3 (i + 1) { j | line = line }
+
+
+{-| The line stored before it is appended to, in the same round. -}
+join4 : Int -> Joined -> Joined
+join4 i j =
+    if i >= rounds then
+        j
+
+    else
+        let
+            stored =
+                if ends i then
+                    Array.pushLast j.line j.lines
+
+                else
+                    j.lines
+
+            line =
+                j.line ++ piece i
+        in
+        join4 (i + 1) { j | lines = stored, line = line }
+
+
+{-| The line stored and then appended to, within the arm that stores it. -}
+join5 : Int -> Joined -> Joined
+join5 i j =
+    if i >= rounds then
+        j
+
+    else
+        let
+            line =
+                j.line ++ piece i
+        in
+        if ends i then
+            let
+                stored =
+                    Array.pushLast line j.lines
+
+                more =
+                    line ++ piece (i + 1)
+            in
+            join5 (i + 1) { j | lines = stored, line = more, count = j.count + 1 }
+
+        else
+            join5 (i + 1) { j | line = line }
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "a line begun from the caller's"
+      , value =
+            let
+                start =
+                    Array.range 1 12000
+
+                j =
+                    join1 0 { lines = [], line = start, count = 0 }
+
+                c =
+                    churn 1
+            in
+            showLines j.lines ++ " " ++ showA j.line ++ " " ++ showA start ++ " " ++ String.fromInt c
+      }
+    , { name = "a string begun from the caller's"
+      , value =
+            let
+                start =
+                    Array.foldl (\i acc -> acc ++ String.fromInt (i * 31) ++ ",") "" (Array.range 1 6000)
+
+                j =
+                    join2 0 { lines = [], line = start, count = 0 }
+
+                c =
+                    churn 2
+            in
+            showStrings j.lines ++ " " ++ showS j.line ++ " " ++ showS start ++ " " ++ String.fromInt c
+      }
+    , { name = "a line stored and carried on"
+      , value =
+            let
+                start =
+                    Array.range 1 12000
+
+                j =
+                    join3 0 { lines = [], line = start, count = 0 }
+
+                c =
+                    churn 3
+            in
+            showLines j.lines ++ " " ++ showA j.line ++ " " ++ showA start ++ " " ++ String.fromInt c
+      }
+    , { name = "a line stored and appended to in the same round"
+      , value =
+            let
+                start =
+                    Array.range 1 12000
+
+                j =
+                    join4 0 { lines = [], line = start, count = 0 }
+
+                c =
+                    churn 4
+            in
+            showLines j.lines ++ " " ++ showA j.line ++ " " ++ showA start ++ " " ++ String.fromInt c
+      }
+    , { name = "a line stored and appended to within one arm"
+      , value =
+            let
+                start =
+                    Array.range 1 12000
+
+                j =
+                    join5 0 { lines = [], line = start, count = 0 }
+
+                c =
+                    churn 5
+            in
+            showLines j.lines ++ " " ++ showA j.line ++ " " ++ showA start ++ " " ++ String.fromInt c
+      }
+    ]

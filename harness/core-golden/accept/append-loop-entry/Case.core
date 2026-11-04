@@ -1,0 +1,1119 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Joined = { count : Basics.Int, line : Array.Array Basics.Int, lines : Array.Array (Array.Array Basics.Int) }
+  Case.Text = { count : Basics.Int, line : String.String, lines : Array.Array String.String }
+
+-- files
+  0 Case
+
+-- typed
+  md
+  windows
+  sumOf
+  hash
+  showA
+  showS
+  showLines
+  showStrings
+  churn
+  rounds
+  piece
+  ends
+  join1
+  join2
+  join3
+  join4
+  join5
+  results
+
+md : (Basics.Int, Basics.Int -> Basics.Int)
+md =
+  \m, a ->
+    app
+      Basics.$i$Num$Int$sub
+      a
+      app
+        Basics.$i$Num$Int$mul
+        app
+          Basics.$i$Integral$Int$idiv
+          a
+          m
+        m
+
+ends : (Basics.Int -> Basics.Bool)
+ends =
+  \i ->
+    app
+      Basics.$i$Eq$Int$eq
+      app
+        Case.md
+        50i32
+        i
+      49i32
+
+piece : (Basics.Int -> Array.Array Basics.Int)
+piece =
+  \i ->
+    app
+      Array.repeat
+      app
+        Basics.$i$Num$Int$add
+        app
+          Case.md
+          97i32
+          i
+        60i32
+      i
+
+rounds : Basics.Int
+rounds =
+  3000i32
+
+join1 : (Basics.Int, { count : Basics.Int, line : Array.Array Basics.Int, lines : Array.Array (Array.Array Basics.Int) } -> { count : Basics.Int, line : Array.Array Basics.Int, lines : Array.Array (Array.Array Basics.Int) })
+join1 =
+  \i, j ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        Case.rounds
+    of
+      Basics.True#0 ->
+        j
+      Basics.False#1 ->
+        let
+          line =
+            app
+              Array.$i$Appendable$Array$append
+              access .line
+                j
+              app
+                Case.piece
+                i
+        in
+          case
+            app
+              Case.ends
+              i
+          of
+            Basics.True#0 ->
+              app
+                Case.join1
+                app
+                  Basics.$i$Num$Int$add
+                  i
+                  1i32
+                let
+                  $flines =
+                    app
+                      Array.pushLast
+                      line
+                      access .lines
+                        j
+                in
+                  let
+                    $fline =
+                      array
+                  in
+                    let
+                      $fcount =
+                        app
+                          Basics.$i$Num$Int$add
+                          access .count
+                            j
+                          1i32
+                    in
+                      update
+                        j
+                        .count =
+                          $fcount
+                        .line =
+                          $fline
+                        .lines =
+                          $flines
+            Basics.False#1 ->
+              app
+                Case.join1
+                app
+                  Basics.$i$Num$Int$add
+                  i
+                  1i32
+                update
+                  j
+                  .line =
+                    line
+
+
+
+join2 : (Basics.Int, { count : Basics.Int, line : String.String, lines : Array.Array String.String } -> { count : Basics.Int, line : String.String, lines : Array.Array String.String })
+join2 =
+  \i, j ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        Case.rounds
+    of
+      Basics.True#0 ->
+        j
+      Basics.False#1 ->
+        let
+          line =
+            app
+              String.$i$Appendable$String$append
+              access .line
+                j
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  app
+                    Basics.$i$Num$Int$mul
+                    i
+                    7919i32
+                app
+                  String.$i$Appendable$String$append
+                  ";"
+                  app
+                    String.repeat
+                    app
+                      Basics.$i$Num$Int$add
+                      app
+                        Case.md
+                        13i32
+                        i
+                      40i32
+                    "x"
+        in
+          case
+            app
+              Case.ends
+              i
+          of
+            Basics.True#0 ->
+              app
+                Case.join2
+                app
+                  Basics.$i$Num$Int$add
+                  i
+                  1i32
+                let
+                  $flines =
+                    app
+                      Array.pushLast
+                      line
+                      access .lines
+                        j
+                in
+                  let
+                    $fcount =
+                      app
+                        Basics.$i$Num$Int$add
+                        access .count
+                          j
+                        1i32
+                  in
+                    update
+                      j
+                      .count =
+                        $fcount
+                      .line =
+                        ""
+                      .lines =
+                        $flines
+            Basics.False#1 ->
+              app
+                Case.join2
+                app
+                  Basics.$i$Num$Int$add
+                  i
+                  1i32
+                update
+                  j
+                  .line =
+                    line
+
+
+
+join3 : (Basics.Int, { count : Basics.Int, line : Array.Array Basics.Int, lines : Array.Array (Array.Array Basics.Int) } -> { count : Basics.Int, line : Array.Array Basics.Int, lines : Array.Array (Array.Array Basics.Int) })
+join3 =
+  \i, j ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        Case.rounds
+    of
+      Basics.True#0 ->
+        j
+      Basics.False#1 ->
+        let
+          line =
+            app
+              Array.$i$Appendable$Array$append
+              access .line
+                j
+              app
+                Case.piece
+                i
+        in
+          case
+            app
+              Case.ends
+              i
+          of
+            Basics.True#0 ->
+              app
+                Case.join3
+                app
+                  Basics.$i$Num$Int$add
+                  i
+                  1i32
+                let
+                  $flines =
+                    app
+                      Array.pushLast
+                      line
+                      access .lines
+                        j
+                in
+                  let
+                    $fline =
+                      line
+                  in
+                    let
+                      $fcount =
+                        app
+                          Basics.$i$Num$Int$add
+                          access .count
+                            j
+                          1i32
+                    in
+                      update
+                        j
+                        .count =
+                          $fcount
+                        .line =
+                          $fline
+                        .lines =
+                          $flines
+            Basics.False#1 ->
+              app
+                Case.join3
+                app
+                  Basics.$i$Num$Int$add
+                  i
+                  1i32
+                update
+                  j
+                  .line =
+                    line
+
+
+
+join4 : (Basics.Int, { count : Basics.Int, line : Array.Array Basics.Int, lines : Array.Array (Array.Array Basics.Int) } -> { count : Basics.Int, line : Array.Array Basics.Int, lines : Array.Array (Array.Array Basics.Int) })
+join4 =
+  \i, j ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        Case.rounds
+    of
+      Basics.True#0 ->
+        j
+      Basics.False#1 ->
+        let
+          stored =
+            case
+              app
+                Case.ends
+                i
+            of
+              Basics.True#0 ->
+                app
+                  Array.pushLast
+                  access .line
+                    j
+                  access .lines
+                    j
+              Basics.False#1 ->
+                access .lines
+                  j
+
+        in
+          let
+            line =
+              app
+                Array.$i$Appendable$Array$append
+                access .line
+                  j
+                app
+                  Case.piece
+                  i
+          in
+            app
+              Case.join4
+              app
+                Basics.$i$Num$Int$add
+                i
+                1i32
+              let
+                $flines =
+                  stored
+              in
+                let
+                  $fline =
+                    line
+                in
+                  update
+                    j
+                    .line =
+                      $fline
+                    .lines =
+                      $flines
+
+
+join5 : (Basics.Int, { count : Basics.Int, line : Array.Array Basics.Int, lines : Array.Array (Array.Array Basics.Int) } -> { count : Basics.Int, line : Array.Array Basics.Int, lines : Array.Array (Array.Array Basics.Int) })
+join5 =
+  \i, j ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        Case.rounds
+    of
+      Basics.True#0 ->
+        j
+      Basics.False#1 ->
+        let
+          line =
+            app
+              Array.$i$Appendable$Array$append
+              access .line
+                j
+              app
+                Case.piece
+                i
+        in
+          case
+            app
+              Case.ends
+              i
+          of
+            Basics.True#0 ->
+              let
+                stored =
+                  app
+                    Array.pushLast
+                    line
+                    access .lines
+                      j
+              in
+                let
+                  more =
+                    app
+                      Array.$i$Appendable$Array$append
+                      line
+                      app
+                        Case.piece
+                        app
+                          Basics.$i$Num$Int$add
+                          i
+                          1i32
+                in
+                  app
+                    Case.join5
+                    app
+                      Basics.$i$Num$Int$add
+                      i
+                      1i32
+                    let
+                      $flines =
+                        stored
+                    in
+                      let
+                        $fline =
+                          more
+                      in
+                        let
+                          $fcount =
+                            app
+                              Basics.$i$Num$Int$add
+                              access .count
+                                j
+                              1i32
+                        in
+                          update
+                            j
+                            .count =
+                              $fcount
+                            .line =
+                              $fline
+                            .lines =
+                              $flines
+            Basics.False#1 ->
+              app
+                Case.join5
+                app
+                  Basics.$i$Num$Int$add
+                  i
+                  1i32
+                update
+                  j
+                  .line =
+                    line
+
+
+
+windows : (Basics.Int -> Array.Array { from : Basics.Int, to : Basics.Int })
+windows =
+  \n ->
+    array
+      record
+        .from =
+          0i32
+        .to =
+          1500i32
+      record
+        .from =
+          app
+            Basics.$i$Num$Int$sub
+            app
+              Basics.$i$Integral$Int$idiv
+              n
+              2i32
+            750i32
+        .to =
+          app
+            Basics.$i$Num$Int$add
+            app
+              Basics.$i$Integral$Int$idiv
+              n
+              2i32
+            750i32
+      record
+        .from =
+          app
+            Basics.$i$Num$Int$sub
+            n
+            1500i32
+        .to =
+          n
+
+hash : (String.String -> Basics.Int)
+hash =
+  \s ->
+    let
+      n =
+        app
+          String.count
+          s
+    in
+      app
+        Array.foldl
+        \w, h0 ->
+          app
+            String.foldl
+            \c, h ->
+              app
+                Case.md
+                1000003i32
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    h
+                    31i32
+                  app
+                    Char.toCode
+                    c
+            h0
+            app
+              String.slice
+              app
+                witapp
+                  Basics.max
+                  Basics.$i$Ord$Int
+                0i32
+                access .from
+                  w
+              app
+                witapp
+                  Basics.max
+                  Basics.$i$Ord$Int
+                0i32
+                access .to
+                  w
+              s
+        7i32
+        app
+          Case.windows
+          n
+
+showS : (String.String -> String.String)
+showS =
+  \s ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          String.count
+          s
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.fromInt
+          app
+            Case.hash
+            s
+
+showStrings : (Array.Array String.String -> String.String)
+showStrings =
+  \lines ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          Array.length
+          lines
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.fromInt
+          app
+            Array.foldl
+            \l, h ->
+              app
+                Case.md
+                1000003i32
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$mul
+                      h
+                      31i32
+                    app
+                      String.count
+                      l
+                  app
+                    Case.hash
+                    l
+            7i32
+            lines
+
+sumOf : (Array.Array Basics.Int -> Basics.Int)
+sumOf =
+  \a ->
+    let
+      n =
+        app
+          Array.length
+          a
+    in
+      app
+        Array.foldl
+        \w, h0 ->
+          app
+            Array.foldl
+            \x, h ->
+              app
+                Case.md
+                1000003i32
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    h
+                    31i32
+                  x
+            h0
+            app
+              Array.slice
+              app
+                witapp
+                  Basics.max
+                  Basics.$i$Ord$Int
+                0i32
+                access .from
+                  w
+              app
+                witapp
+                  Basics.max
+                  Basics.$i$Ord$Int
+                0i32
+                access .to
+                  w
+              a
+        7i32
+        app
+          Case.windows
+          n
+
+churn : (Basics.Int -> Basics.Int)
+churn =
+  \seed ->
+    app
+      Array.foldl
+      \k, h ->
+        app
+          Basics.$i$Num$Int$add
+          h
+          app
+            Case.sumOf
+            app
+              Array.foldl
+              \i, acc ->
+                app
+                  Array.pushLast
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$mul
+                      i
+                      seed
+                    k
+                  acc
+              array
+              app
+                Array.range
+                1i32
+                4500i32
+      0i32
+      array
+        1i32
+        2i32
+        3i32
+
+showA : (Array.Array Basics.Int -> String.String)
+showA =
+  \a ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          Array.length
+          a
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.fromInt
+          app
+            Case.sumOf
+            a
+
+showLines : (Array.Array (Array.Array Basics.Int) -> String.String)
+showLines =
+  \lines ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          Array.length
+          lines
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.fromInt
+          app
+            Array.foldl
+            \l, h ->
+              app
+                Case.md
+                1000003i32
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$mul
+                      h
+                      31i32
+                    app
+                      Array.length
+                      l
+                  app
+                    Case.sumOf
+                    l
+            7i32
+            lines
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a line begun from the caller's"
+      .value =
+        let
+          start =
+            app
+              Array.range
+              1i32
+              12000i32
+        in
+          let
+            j =
+              app
+                Case.join1
+                0i32
+                let
+                  $flines$1 =
+                    array
+                in
+                  let
+                    $fline$1 =
+                      start
+                  in
+                    record
+                      .count =
+                        0i32
+                      .line =
+                        $fline$1
+                      .lines =
+                        $flines$1
+          in
+            let
+              c =
+                app
+                  Case.churn
+                  1i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  Case.showLines
+                  access .lines
+                    j
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      Case.showA
+                      access .line
+                        j
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          Case.showA
+                          start
+                        app
+                          String.$i$Appendable$String$append
+                          " "
+                          app
+                            String.fromInt
+                            c
+    record
+      .name =
+        "a string begun from the caller's"
+      .value =
+        let
+          start =
+            app
+              Array.foldl
+              \i, acc ->
+                app
+                  String.$i$Appendable$String$append
+                  acc
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      String.fromInt
+                      app
+                        Basics.$i$Num$Int$mul
+                        i
+                        31i32
+                    ","
+              ""
+              app
+                Array.range
+                1i32
+                6000i32
+        in
+          let
+            j =
+              app
+                Case.join2
+                0i32
+                let
+                  $flines$1 =
+                    array
+                in
+                  let
+                    $fline$1 =
+                      start
+                  in
+                    record
+                      .count =
+                        0i32
+                      .line =
+                        $fline$1
+                      .lines =
+                        $flines$1
+          in
+            let
+              c =
+                app
+                  Case.churn
+                  2i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  Case.showStrings
+                  access .lines
+                    j
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      Case.showS
+                      access .line
+                        j
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          Case.showS
+                          start
+                        app
+                          String.$i$Appendable$String$append
+                          " "
+                          app
+                            String.fromInt
+                            c
+    record
+      .name =
+        "a line stored and carried on"
+      .value =
+        let
+          start =
+            app
+              Array.range
+              1i32
+              12000i32
+        in
+          let
+            j =
+              app
+                Case.join3
+                0i32
+                let
+                  $flines$1 =
+                    array
+                in
+                  let
+                    $fline$1 =
+                      start
+                  in
+                    record
+                      .count =
+                        0i32
+                      .line =
+                        $fline$1
+                      .lines =
+                        $flines$1
+          in
+            let
+              c =
+                app
+                  Case.churn
+                  3i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  Case.showLines
+                  access .lines
+                    j
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      Case.showA
+                      access .line
+                        j
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          Case.showA
+                          start
+                        app
+                          String.$i$Appendable$String$append
+                          " "
+                          app
+                            String.fromInt
+                            c
+    record
+      .name =
+        "a line stored and appended to in the same round"
+      .value =
+        let
+          start =
+            app
+              Array.range
+              1i32
+              12000i32
+        in
+          let
+            j =
+              app
+                Case.join4
+                0i32
+                let
+                  $flines$1 =
+                    array
+                in
+                  let
+                    $fline$1 =
+                      start
+                  in
+                    record
+                      .count =
+                        0i32
+                      .line =
+                        $fline$1
+                      .lines =
+                        $flines$1
+          in
+            let
+              c =
+                app
+                  Case.churn
+                  4i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  Case.showLines
+                  access .lines
+                    j
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      Case.showA
+                      access .line
+                        j
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          Case.showA
+                          start
+                        app
+                          String.$i$Appendable$String$append
+                          " "
+                          app
+                            String.fromInt
+                            c
+    record
+      .name =
+        "a line stored and appended to within one arm"
+      .value =
+        let
+          start =
+            app
+              Array.range
+              1i32
+              12000i32
+        in
+          let
+            j =
+              app
+                Case.join5
+                0i32
+                let
+                  $flines$1 =
+                    array
+                in
+                  let
+                    $fline$1 =
+                      start
+                  in
+                    record
+                      .count =
+                        0i32
+                      .line =
+                        $fline$1
+                      .lines =
+                        $flines$1
+          in
+            let
+              c =
+                app
+                  Case.churn
+                  5i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  Case.showLines
+                  access .lines
+                    j
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      Case.showA
+                      access .line
+                        j
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          Case.showA
+                          start
+                        app
+                          String.$i$Appendable$String$append
+                          " "
+                          app
+                            String.fromInt
+                            c
+

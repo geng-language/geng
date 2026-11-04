@@ -993,9 +993,13 @@ interleaved, medians of five:
 - **The frames give back 123.2 MB**, the census's 122.8 for `evict` and
   `collectRow`'s 0.3: seven fewer full collections, and 2% of the time. The
   heap's peak is the decoded rows' and does not move.
-- The frames' display lists, under `GENG_GC_STRESS` too, and the
-  self-compile's C, each build's driver on one stage, are byte for byte the
-  unoptimised build's.
+- The frames' display lists and the self-compile's C, each build's driver
+  on one stage, are byte for byte the unoptimised build's. *Corrected by
+  §MP16:* this said "under `GENG_GC_STRESS` too", but the variable was set
+  when the programs ran, and stress is a build's (`-DGENG_GC_STRESS=1000`
+  in `GENG_CFLAGS`), so those runs were plain ones. §MP16 built the frames
+  with stress and they are byte for byte the same; `geng-c-gc`'s runs of the
+  corpus case were stress builds throughout.
 - The resizes give back nothing, as before: `joinLines`.
 
 **`joinLines`, D1059.** Registered in `open-items.md`. §MP14's condition
@@ -1007,3 +1011,178 @@ still the resize's largest site, and it is next.
 5.35 s with the appends pass and 3.55 s without, medians of three, where
 D1057's was 5.40 s and 3.53 s: the copies D1058 adds cost nothing measurable
 there.
+
+
+## MP16 · D1059: a loop's accumulator copied where it is called
+
+D1059 was registered in §MP15: `joinLines`' first round is handed a line the
+caller holds and its later rounds are not, and one fact for a loop's
+parameter must hold of every round. Gilbert, 2026-11-04: build it, peeling
+the first round in the walk.
+
+**What the peel would not have done.** A peeled first round appends to the
+caller's line with a plain append, and a plain append whose left operand's
+buffer has room at its end writes into that buffer and answers a view of
+it (`geng_arr_append_mode`'s first branch): the line after the first round
+may still be the caller's buffer, so the rounds after could not take it as
+their own either, and the walk rightly would not. Whatever happens at the
+entry, the first round's line has to be in a buffer of its own. Gilbert
+chose, from the two shapes that do that, **a copy and no peel**: no loop
+body written twice, one copy of the line per call.
+
+**D1059 · A loop's accumulator its callers hand it shared is copied where
+they call it, when that puts an append in place; and the appends' walk's
+taints no longer hold across a jump into the join that binds their place
+again, before where they were raised, or in another arm of their case.**
+
+- **Two primitives**, codes 211 and 212: `str_fresh` and `arr_fresh`, the
+  value in a buffer of its own with room after it (twice its length, as an
+  append's), an empty value answered as it is, since it has no buffer to
+  give back. Only the appends pass makes one, natively; the BEAM and
+  JavaScript answer the value. The wire's one-past is 213; `prim-coverage`
+  lists both as unreachable from source, as it lists D1056's four.
+- **The copy.** After the facts settle, a function whose loop, at its top,
+  is entered with one of its parameters and appends to a path under it
+  (`joinLines`' `j.line ++ …`) is a candidate. It is tried with the
+  parameter taken as its own at the path, and kept when the walk with the
+  program's facts then makes more appends in place. Every call of the
+  function then hands it the part copied (`{ … | line = arr_fresh … }`,
+  through the `let`s that name a record literal's fields first; a record
+  named, an update), and the facts are worked out again over the program
+  with the copies in it, so the rewrite rests on the same fixed point as
+  everything else. The copy is the identity as a value: a kept one changes
+  no answer. The report says `copied where it is called: argument 4.line,
+  appends in place 0 -> 1`, or why not.
+- **Only where a copy is one per call.** The first build copied at the
+  loop's entry, inside the function, and the scaling gate timed out on
+  `library/json`'s `encode-array` at 256,000: `Json.Value.escapeRun` is
+  entered once per string from the encoder's loop, with the output so far,
+  and the copy made encoding quadratic where a plain append writes into the
+  output's room. A function is copied for only when every caller is known,
+  none is the function itself, and no call is in a loop: a join that can
+  reach itself, or a lambda. `escapeRun`, `String.repeatHelp` and
+  visiterm's `collectRow` are refused for that; `encode-array` is linear
+  again (0.09 s at 256,000).
+- **A jump's taints.** What a jump hands on, where it is not the join
+  parameter's own, taints the places it holds, and a taint held through the
+  whole definition: `joinLines` stores its line in `lines` when the line
+  ends, which tainted `j.line` and the let `line` for every round. A jump is
+  the last thing its round does, and the join it enters binds every root in
+  it again; what the new round owns of what the jump hands it is the jump's
+  arguments' own parts, which leave out a part another part holds (the
+  update's own check). So a jump's taints leave out the roots the join
+  binds.
+- **A taint's arm and place.** A taint raised inside a round still held in
+  the other arm of the case it was raised in, and before it: `lines =
+  Array.pushLast line j.lines` in the arm that ends a line made `line`
+  shared where `marked` was built, before the case, and so in the arm that
+  carries the line on. For a root its scope binds anew (a join's body, a
+  lambda's, the function's lets; not a parameter of the function, not a
+  root bound before the scope), a taint now holds in no other arm of a case
+  it was raised in, since running another arm runs the case again and
+  binds the root again, and only after where it was raised, which the walk's
+  root numbering orders: a scope's roots are numbered as it runs them, a
+  let's value before its body, a call's arguments in turn, a case's
+  scrutinee before its arms. A case reserves a root number, which names it
+  uniquely in the walk. A closure's taints hold everywhere, as before.
+- **One taint per place.** Tagged so, a place handed on at many points was
+  as many taints, each looked at by every read, and the scaling gate's
+  `source/custom-type` and `source/derive` timed out building at 16,000.
+  The taints of one place, spared parts and scope are one: the arms they
+  have in common and the first place one was raised, which holds wherever
+  any of them did. Both probes build at 16,000 in 18 and 20 s.
+- **A case's arms by key.** The arms a taint was raised in are a map from
+  each case, by its reserved number, to the arm, and not a path from the
+  outermost case: a place is in one arm of each case around it, so two
+  paths part at the one case both are in with different arms, if any, and
+  share no case after it. The path grew a case at a time at the cost of
+  the nesting's depth; the map is a logarithm.
+
+All of it is the appends' only: the marks and the drops tag no taint and
+make no copy, and their facts do not move.
+
+**Where the copies land.** In visiterm's resize, `joinLines` (`argument
+4.line, appends in place 0 -> 1`) and `Json.Value.scan`'s callers (5 → 12),
+whose loop is entered once per string read; the taints alone put
+`encodeLoop`'s string appends in place. In the corpus, `append-accumulator`
+and `array-transient` copy at calls whose loop starts from what the caller
+reads after, and append in place on the copy, and `json-kernel-edges` gains
+two string appends in place from the taints: with the dependencies' Core,
+the goldens `core-golden` moved, each the same answer on every target.
+
+**The corpus.** `accept/append-loop-entry`, five rows. Two given back:
+`joinLines`' shape over numbers and over a string, each begun from the
+caller's start, which the caller reads after, a line stored and begun anew
+when it ends. Three must stay: a line stored and carried on, a line stored
+and appended to in the same round, and a line stored and appended to within
+one arm. The caller's start is past 32 KB and in a buffer: with 5,000
+numbers, `Int` being 32 bits, it was born young, and a mutation that took
+the copy out showed nothing. Three mutations, each on `geng-c-gc`:
+
+- every append under a join's parameter put in place whatever the walk
+  proved: the three must-stay rows answer wrongly;
+- the copy taken out (`arr_fresh` answering its argument): the first row's
+  start read after is `0 7` where it is `12000 902745`;
+- every taint dropped in the appends' walk: nothing in the six append cases
+  moves. Their must-stay rows are held by liveness and by the update's own
+  check that a field another field holds is not its own, not by taints; the
+  taint changes rest on the argument above and on the gates.
+
+**Checked beside the gates.** visiterm's replay corpus, 325 screens, 106 of
+them through resizes, passes on `core-dump` built with D1059, plain and
+built with `-DGENG_GC_STRESS=1000`. The frames' display lists, plain (399
+views) and built with stress (50), and the self-compile's C are byte for
+byte the unoptimised build's; the resizes' row counts are the same.
+
+**What it gives back.** Without the pass, with D1058's, and with this one,
+interleaved, medians of five:
+
+| workload | ms: none, D1058, D1059 | full GCs: none, D1059 | given back, D1059 | heap MB: none, D1059 |
+|---|---|---|---:|---|
+| `long-10000`, 20 resizes | 21, 20, 18 | 20, 8 | 35.9 MB | 29.2, 46.0 |
+| `gitlog.txt`, 20 resizes | 935, 956, 960 | 14, 14 | 0 MB | 84.7, 84.7 |
+| frames, 399 views | 1,072, 1,060, 1,069 | 25, 18 | 123.2 MB | 317.4, 317.4 |
+| the self-compile | 379, 383, 381 | 6, 6 | 24.5 MB | 188.7, 163.4 |
+
+- **The long resize gives back 35.9 MB**, less than half the full
+  collections and 2 to 3 ms of 21. **Its heap is larger**: over eight runs
+  each, 37.6 MB in seven and 46.0 in one with D1059, where without the pass
+  it is 29.2 in six and 37.6 in two (§MP14's two states). Fewer
+  collections, a heap a state higher: Boehm's growth, by every sign, and
+  not looked into further.
+- **`gitlog.txt`'s resizes give back nothing**, though its longest line is
+  24,783 cells. Not looked into: whether its lines reach `joinLines`'
+  append past 32 KB is the first question.
+- The frames and the self-compile are as D1058 left them.
+
+**What it costs to compile.** The native self-compile driver's build is
+7.95 s with the appends pass and 3.62 s without, medians of three, where
+D1058's was 5.35 s: the pass is 4.3 s, from 1.7. The trials walk a
+function once per candidate and the facts are worked out a second time when
+a copy is kept. Recorded only (compile time matters less, Gilbert
+2026-11-03).
+
+**The scaling gate, and the search made one walk.** The first run of the
+gates failed `scaling` on three compile probes, `source/if-chain` and
+`source/let`'s two shapes: the Haskell binary's bytes in a native build
+grew 6.97 and 10.48 times over the 4× steps from 1,000 to 16,000, past the
+bound of 6. None of the three has an append. Measured with each part turned
+off in turn: the taints' filter and the case arms moved nothing; without the
+search for copies the build was D1058's (10.4 GB at 16,000, from 35.0);
+without the second analysis it was still quadratic, and without
+`callSites` it was not. The probe's chain, inlined into the fold that calls
+it, is a decision tree whose joins nest, a join's binding holding the rest
+of the chain, and `callSites` looked again at each join for the jumps under
+each binding, and, once that was one walk, gathered the calls under each
+binding again at each. It is now one walk that threads the calls through
+and is lazy in whether a binding is in a loop, which needs the jumps of its
+group, its own among them, and which they do not depend on.
+`entryCandidates`, which looked for appends under each join again at each
+join around it, is one walk too. The report's copied and refused functions
+are the same. In the gates' run after it, the three grow 4.12 and 4.09,
+4.18 and 4.13, and 4.18 and 4.13 times; the self-compile driver's build is
+8.33 s, the same as before within its noise.
+
+**What is left.** Of D1053's census sites, none: `evict` (D1058),
+`lineDirectives` (D1057) and `joinLines` (this) are given back. Open:
+`gitlog`'s resizes, and the long resize's larger heap.
