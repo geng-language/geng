@@ -10576,7 +10576,12 @@ An opt-in report, as the appends' is, never a warning.
       the eighteenth gate; `docs/user/quadratic.md`.*
 - [ ] **visiterm: `pointer`'s `Bytes.flatten [ m.out, bytes ]`** copies the
       queued output on every pointer event, quadratic in what is queued if
-      the pty stops reading (§QD10); not looked into.
+      the pty stops reading (§QD10). *Measured 2026-11-04 (visiterm
+      `phase3-select.md` §19, 43e593c): a 16 MB paste and 2,000 reports
+      after it 3,106 ms, the reply cap filled 1,620 ms; an `Array Bytes`
+      with small leading pieces joined before a write, 15 and 8 ms. As a
+      queue the slice is linear and flat in memory over 16 million turns.
+      Not built; Gilbert to decide.*
 - [ ] **D1061: research, inferred cost bounds.** A degree for each
       function, in the line of automatic amortized resource analysis
       (RAML), which infers polynomial bounds for first-order functional
