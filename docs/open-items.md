@@ -10509,6 +10509,12 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       heap is a Boehm state higher (37.6 MB, from 29.2), not looked into;
       `gitlog.txt`'s resizes give back nothing, not looked into. The pass
       is 4.3 s of the self-compile driver's 7.95 s build, recorded only.*
+      *Both looked into 2026-11-04 (§MP17), no code changed: `gitlog`'s two
+      long lines are deep in the packed scrollback, which a resize cuts on
+      its bytes through builders D1051 already gives back (302.2 MB), and
+      its ring rows are short, so the appends have only young buffers;
+      the larger heap is Boehm counting a free against the next collection,
+      so it collects less and grows instead (live data the same, 10–16 MB).*
 - [ ] **D1055: regions** (§MP9): registered, not built; D928–D930
       already give the escape half.
 

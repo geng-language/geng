@@ -1185,4 +1185,46 @@ are the same. In the gates' run after it, the three grow 4.12 and 4.09,
 
 **What is left.** Of D1053's census sites, none: `evict` (D1058),
 `lineDirectives` (D1057) and `joinLines` (this) are given back. Open:
-`gitlog`'s resizes, and the long resize's larger heap.
+`gitlog`'s resizes, and the long resize's larger heap. *Both answered in
+§MP17: `gitlog`'s long lines are in the packed scrollback, where D1051's
+builders give back instead; the heap is Boehm putting a collection off for
+each free.*
+
+## MP17 · What §MP16 left: `gitlog`'s resizes and the long resize's heap
+
+Both looked into on 2026-11-04, on `core-bench` built with D1059 and a copy of
+its runtime counting why each buffer the appends outgrew was or was not given
+back (young, not a Boehm block's start, an array of pointers), and with
+Boehm's own log (`GC_PRINT_STATS`). No code changed.
+
+**`gitlog.txt` has nothing for the appends to give back.** Its 20 resizes
+outgrow 2,412,375 buffers through `_u` appends, and every one but 25 is still
+young, the nursery's; the 25 old ones are 5,040 bytes, none past 32 KB. Its
+542,103 lines are short: 461,293 fit in 80 columns, and 2 are past 8,000
+characters (24,783 and 19,850, lines 63,272 and 63,274). Those two alone, or
+with 1,000 short lines after them, give back 12.8 MB in 140 buffers over 20
+resizes; with 5,000, 20,000 or 100,000 after them, nothing (320 bytes at
+100,000). By then they are deep in the scrollback, which is held in packed
+pages and which a resize cuts again on its bytes (visiterm `Vt/Recut.geng`,
+§VC23), writing through `Array.Builder`s and not appending to a line; D1051
+gives back those builders' outgrown buffers, 12,350 of them, 302.2 MB, over
+the same 20 resizes. `joinLines` runs only on the ring's rows, which in
+`gitlog` are short. So the 0 MB is what the input is, not a proof missed;
+an input whose long lines are in the ring, as `long-10000`'s one line is,
+gives back.
+
+**The long resize's larger heap is Boehm's accounting of a free.** With and
+without the pass, what is in use after each collection is the same, 10 to
+16 MB. What moves is when Boehm collects: without the pass every 8 to 23 MB
+allocated, 21 collections; with it, 8, the last two after 49.8 and 70.5 MB.
+Boehm decides on a collection from the bytes allocated since the last one
+less those freed explicitly (`GC_adj_bytes_allocd`, `alloc.c`: "Don't count
+what was explicitly freed"), so each buffer given back puts the next
+collection off. Meanwhile each new buffer of a doubling accumulator is twice
+the one it outgrew, so it fits none of the blocks freed before it, and with
+no collection due Boehm grows the heap: from 28,520 KiB after 9.7 MB
+allocated, to 36,712 KiB, a step past where the run without the pass stops.
+Fewer collections and a larger heap are one effect. Left as it is; should
+it matter (`G7`, or a memory bound), what moves it is Boehm's side: counting
+a give-back toward the next collection, or the heap's growth policy
+(`GC_set_free_space_divisor`), each to be measured, none tried here.
