@@ -1,0 +1,308 @@
+module Case exposing (results)
+
+{-| A record's field that is its own, beside a field something else holds, is
+an accumulator the appends pass may grow and give back (`m4-memory-proofs.md`
+D1057): the walk asks which parts of a value are its own, where it asked it of
+the whole value. Each row grows an array of `Int`s or a string past 32 KB, so
+that its buffers are born old and outgrown, then allocates over what was given
+back before it reads its answer. JavaScript and the BEAM free nothing, and
+answer the same.
+
+The first two rows are the shapes of visiterm's worklist and of the C
+backend's `lineDirectives`: a worklist grown by a loop inside a loop, in a
+record beside an array the caller reads after, and a fold's string beside a
+piece of the text it splits. The rest must stay as they were: the same
+worklist started from an array the caller reads after, a record copied by an
+update whose worklist the caller reads after, and a worklist that is the
+caller's on one branch only.
+-}
+
+
+{-| `modBy` on the non-negative numbers this case makes, which stock Gren
+and Geng spell in different modules. -}
+md : Int -> Int -> Int
+md m a =
+    a - (a // m) * m
+
+
+piece : Int -> String
+piece i =
+    String.fromInt (i * 7919) ++ ";"
+
+
+windows : Int -> Array { from : Int, to : Int }
+windows n =
+    [ { from = 0, to = 1500 }, { from = n // 2 - 750, to = n // 2 + 750 }, { from = n - 1500, to = n } ]
+
+
+hash : String -> Int
+hash s =
+    let
+        n =
+            String.count s
+    in
+    Array.foldl (\w h0 -> String.foldl (\c h -> md 1000003 (h * 31 + Char.toCode c)) h0 (String.slice (max 0 w.from) (max 0 w.to) s)) 7 (windows n)
+
+
+sumOf : Array Int -> Int
+sumOf a =
+    let
+        n =
+            Array.length a
+    in
+    Array.foldl (\w h0 -> Array.foldl (\x h -> md 1000003 (h * 31 + x)) h0 (Array.slice (max 0 w.from) (max 0 w.to) a)) 7 (windows n)
+
+
+show : String -> String
+show s =
+    String.fromInt (String.count s) ++ " " ++ String.fromInt (hash s)
+
+
+showA : Array Int -> String
+showA a =
+    String.fromInt (Array.length a) ++ " " ++ String.fromInt (sumOf a)
+
+
+{-| Allocation over whatever was given back, arrays grown as a worklist grows,
+so that a block given back is handed out again to one of the same size. -}
+churn : Int -> Int
+churn seed =
+    Array.foldl (\k h -> h + sumOf (Array.foldl (\i acc -> Array.pushLast (i * seed + k) acc) [] (Array.range 1 4500))) 0 [ 1, 2, 3 ]
+
+
+type alias Queue =
+    { seen : Array Int, work : Array Int }
+
+
+rowCells : Int
+rowCells =
+    90
+
+
+rowCount : Int
+rowCount =
+    120
+
+
+{-| A row's cells queued where `seen` says so, as visiterm's `collectRow`
+queues a row's changed cells. -}
+scanRow1 : Int -> Int -> Queue -> Queue
+scanRow1 y x q =
+    if x >= rowCells then
+        q
+
+    else if md 3 (Maybe.withDefault 0 (Array.get (md (Array.length q.seen) (y * rowCells + x)) q.seen) + x) /= 0 then
+        scanRow1 y (x + 1) { seen = q.seen, work = Array.pushLast (y * rowCells + x) q.work }
+
+    else
+        scanRow1 y (x + 1) q
+
+
+{-| Every row, as `collect` calls `collectRow`. -}
+scan1 : Int -> Queue -> Queue
+scan1 y q =
+    if y >= rowCount then
+        q
+
+    else
+        scan1 (y + 1) (scanRow1 y 0 q)
+
+
+{-| `scanRow1` again for a start read after: a function's facts are
+every caller's. -}
+scanRow3 : Int -> Int -> Queue -> Queue
+scanRow3 y x q =
+    if x >= rowCells then
+        q
+
+    else if md 3 (Maybe.withDefault 0 (Array.get (md (Array.length q.seen) (y * rowCells + x)) q.seen) + x) /= 0 then
+        scanRow3 y (x + 1) { seen = q.seen, work = Array.pushLast (y * rowCells + x) q.work }
+
+    else
+        scanRow3 y (x + 1) q
+
+
+scan3 : Int -> Queue -> Queue
+scan3 y q =
+    if y >= rowCount then
+        q
+
+    else
+        scan3 (y + 1) (scanRow3 y 0 q)
+
+
+{-| `scanRow1` again for a copy read after: a function's facts are
+every caller's. -}
+scanRow4 : Int -> Int -> Queue -> Queue
+scanRow4 y x q =
+    if x >= rowCells then
+        q
+
+    else if md 3 (Maybe.withDefault 0 (Array.get (md (Array.length q.seen) (y * rowCells + x)) q.seen) + x) /= 0 then
+        scanRow4 y (x + 1) { seen = q.seen, work = Array.pushLast (y * rowCells + x) q.work }
+
+    else
+        scanRow4 y (x + 1) q
+
+
+scan4 : Int -> Queue -> Queue
+scan4 y q =
+    if y >= rowCount then
+        q
+
+    else
+        scan4 (y + 1) (scanRow4 y 0 q)
+
+
+{-| `scanRow1` again for a start shared on one branch: a function's facts are
+every caller's. -}
+scanRow5 : Int -> Int -> Queue -> Queue
+scanRow5 y x q =
+    if x >= rowCells then
+        q
+
+    else if md 3 (Maybe.withDefault 0 (Array.get (md (Array.length q.seen) (y * rowCells + x)) q.seen) + x) /= 0 then
+        scanRow5 y (x + 1) { seen = q.seen, work = Array.pushLast (y * rowCells + x) q.work }
+
+    else
+        scanRow5 y (x + 1) q
+
+
+scan5 : Int -> Queue -> Queue
+scan5 y q =
+    if y >= rowCount then
+        q
+
+    else
+        scan5 (y + 1) (scanRow5 y 0 q)
+
+
+seenOf : Int -> Array Int
+seenOf seed =
+    Array.map (\i -> md 7 (i * seed)) (Array.range 0 4000)
+
+
+type alias Directives =
+    { out : String, want : String, lines : Int }
+
+
+{-| The text's lines, each after the last mark before it, as the C backend's
+`lineDirectives` writes its `#line`s: the mark is a piece of the text. -}
+directives : String -> String
+directives text =
+    let
+        step line acc =
+            if String.startsWith "@" line then
+                { acc | want = String.dropFirst 1 line }
+
+            else
+                { acc | out = acc.out ++ "#" ++ acc.want ++ " " ++ line ++ "\n", lines = acc.lines + 1 }
+    in
+    (Array.foldl step { out = "", want = "", lines = 0 } (String.split "\n" text)).out
+
+
+textOf : Int -> String
+textOf n =
+    Array.foldl
+        (\i acc ->
+            if md 50 i == 0 then
+                acc ++ "@" ++ String.fromInt i ++ "\n"
+
+            else
+                acc ++ piece i ++ "\n"
+        )
+        ""
+        (Array.range 1 n)
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "a worklist beside an array the caller reads after"
+      , value =
+            let
+                seen =
+                    seenOf 3
+
+                q =
+                    scan1 0 { seen = seen, work = [] }
+
+                c =
+                    churn 1
+            in
+            showA q.work ++ " " ++ showA seen ++ " " ++ String.fromInt c
+      }
+    , { name = "a fold's string beside a piece of the text"
+      , value =
+            let
+                text =
+                    textOf 3000
+
+                out =
+                    directives text
+
+                c =
+                    churn 2
+            in
+            show out ++ " " ++ show text ++ " " ++ String.fromInt c
+      }
+    , { name = "a worklist started from an array the caller reads after"
+      , value =
+            let
+                seen =
+                    seenOf 5
+
+                start =
+                    Array.range 1 12000
+
+                q =
+                    scan3 0 { seen = seen, work = start }
+
+                c =
+                    churn 3
+            in
+            showA q.work ++ " " ++ showA start ++ " " ++ showA seen ++ " " ++ String.fromInt c
+      }
+    , { name = "a record copied by an update, its worklist read after"
+      , value =
+            let
+                seen =
+                    seenOf 3
+
+                first =
+                    scan4 0 { seen = seen, work = [] }
+
+                copy =
+                    { first | seen = seenOf 5 }
+
+                q =
+                    scan4 0 copy
+
+                c =
+                    churn 4
+            in
+            showA q.work ++ " " ++ showA first.work ++ " " ++ showA seen ++ " " ++ String.fromInt c
+      }
+    , { name = "a worklist the caller's on one branch"
+      , value =
+            let
+                seen =
+                    seenOf 3
+
+                kept =
+                    Array.range 1 12000
+
+                q =
+                    scan5 0
+                        (if Array.length kept < 5 then
+                            { seen = seen, work = [] }
+
+                         else
+                            { seen = seen, work = kept }
+                        )
+
+                c =
+                    churn 5
+            in
+            showA q.work ++ " " ++ showA kept ++ " " ++ showA seen ++ " " ++ String.fromInt c
+      }
+    ]

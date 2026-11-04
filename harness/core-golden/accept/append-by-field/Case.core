@@ -1,0 +1,1171 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Directives = { lines : Basics.Int, out : String.String, want : String.String }
+  Case.Queue = { seen : Array.Array Basics.Int, work : Array.Array Basics.Int }
+
+-- files
+  0 Case
+
+-- typed
+  md
+  piece
+  windows
+  hash
+  sumOf
+  show
+  showA
+  churn
+  rowCells
+  rowCount
+  scanRow1
+  scan1
+  scanRow3
+  scan3
+  scanRow4
+  scan4
+  scanRow5
+  scan5
+  seenOf
+  directives
+  textOf
+  results
+
+directives : (String.String -> String.String)
+directives =
+  \text ->
+    let
+      step =
+        \wit $w0 ->
+          \line, acc ->
+            case
+              app
+                String.startsWith
+                "@"
+                line
+            of
+              Basics.True#0 ->
+                update
+                  acc
+                  .want =
+                    app
+                      String.dropFirst
+                      1i32
+                      line
+              Basics.False#1 ->
+                let
+                  $fout =
+                    app
+                      String.$i$Appendable$String$append
+                      access .out
+                        acc
+                      app
+                        String.$i$Appendable$String$append
+                        "#"
+                        app
+                          String.$i$Appendable$String$append
+                          access .want
+                            acc
+                          app
+                            String.$i$Appendable$String$append
+                            " "
+                            app
+                              String.$i$Appendable$String$append
+                              line
+                              "
+"
+                in
+                  let
+                    $flines =
+                      app
+                        access .add
+                          $w0
+                        access .lines
+                          acc
+                        app
+                          access .fromInt
+                            $w0
+                          1i32
+                  in
+                    update
+                      acc
+                      .lines =
+                        $flines
+                      .out =
+                        $fout
+
+    in
+      access .out
+        app
+          Array.foldl
+          witapp
+            step
+            Basics.$i$Num$Int
+          record
+            .lines =
+              0i32
+            .out =
+              ""
+            .want =
+              ""
+          app
+            String.split
+            "
+"
+            text
+
+md : (Basics.Int, Basics.Int -> Basics.Int)
+md =
+  \m, a ->
+    app
+      Basics.$i$Num$Int$sub
+      a
+      app
+        Basics.$i$Num$Int$mul
+        app
+          Basics.$i$Integral$Int$idiv
+          a
+          m
+        m
+
+piece : (Basics.Int -> String.String)
+piece =
+  \i ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          Basics.$i$Num$Int$mul
+          i
+          7919i32
+      ";"
+
+rowCells : Basics.Int
+rowCells =
+  90i32
+
+rowCount : Basics.Int
+rowCount =
+  120i32
+
+scanRow1 : (Basics.Int, Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int } -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+scanRow1 =
+  \y, x, q ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        x
+        Case.rowCells
+    of
+      Basics.True#0 ->
+        q
+      Basics.False#1 ->
+        case
+          app
+            witapp
+              Basics.notEqual
+              Basics.$i$Eq$Int
+            app
+              Case.md
+              3i32
+              app
+                Basics.$i$Num$Int$add
+                app
+                  Maybe.withDefault
+                  0i32
+                  app
+                    Array.get
+                    app
+                      Case.md
+                      app
+                        Array.length
+                        access .seen
+                          q
+                      app
+                        Basics.$i$Num$Int$add
+                        app
+                          Basics.$i$Num$Int$mul
+                          y
+                          Case.rowCells
+                        x
+                    access .seen
+                      q
+                x
+            0i32
+        of
+          Basics.True#0 ->
+            app
+              Case.scanRow1
+              y
+              app
+                Basics.$i$Num$Int$add
+                x
+                1i32
+              record
+                .seen =
+                  access .seen
+                    q
+                .work =
+                  app
+                    Array.pushLast
+                    app
+                      Basics.$i$Num$Int$add
+                      app
+                        Basics.$i$Num$Int$mul
+                        y
+                        Case.rowCells
+                      x
+                    access .work
+                      q
+          Basics.False#1 ->
+            app
+              Case.scanRow1
+              y
+              app
+                Basics.$i$Num$Int$add
+                x
+                1i32
+              q
+
+
+
+scan1 : (Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int } -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+scan1 =
+  \y, q ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        y
+        Case.rowCount
+    of
+      Basics.True#0 ->
+        q
+      Basics.False#1 ->
+        app
+          Case.scan1
+          app
+            Basics.$i$Num$Int$add
+            y
+            1i32
+          app
+            Case.scanRow1
+            y
+            0i32
+            q
+
+
+scanRow3 : (Basics.Int, Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int } -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+scanRow3 =
+  \y, x, q ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        x
+        Case.rowCells
+    of
+      Basics.True#0 ->
+        q
+      Basics.False#1 ->
+        case
+          app
+            witapp
+              Basics.notEqual
+              Basics.$i$Eq$Int
+            app
+              Case.md
+              3i32
+              app
+                Basics.$i$Num$Int$add
+                app
+                  Maybe.withDefault
+                  0i32
+                  app
+                    Array.get
+                    app
+                      Case.md
+                      app
+                        Array.length
+                        access .seen
+                          q
+                      app
+                        Basics.$i$Num$Int$add
+                        app
+                          Basics.$i$Num$Int$mul
+                          y
+                          Case.rowCells
+                        x
+                    access .seen
+                      q
+                x
+            0i32
+        of
+          Basics.True#0 ->
+            app
+              Case.scanRow3
+              y
+              app
+                Basics.$i$Num$Int$add
+                x
+                1i32
+              record
+                .seen =
+                  access .seen
+                    q
+                .work =
+                  app
+                    Array.pushLast
+                    app
+                      Basics.$i$Num$Int$add
+                      app
+                        Basics.$i$Num$Int$mul
+                        y
+                        Case.rowCells
+                      x
+                    access .work
+                      q
+          Basics.False#1 ->
+            app
+              Case.scanRow3
+              y
+              app
+                Basics.$i$Num$Int$add
+                x
+                1i32
+              q
+
+
+
+scan3 : (Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int } -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+scan3 =
+  \y, q ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        y
+        Case.rowCount
+    of
+      Basics.True#0 ->
+        q
+      Basics.False#1 ->
+        app
+          Case.scan3
+          app
+            Basics.$i$Num$Int$add
+            y
+            1i32
+          app
+            Case.scanRow3
+            y
+            0i32
+            q
+
+
+scanRow4 : (Basics.Int, Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int } -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+scanRow4 =
+  \y, x, q ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        x
+        Case.rowCells
+    of
+      Basics.True#0 ->
+        q
+      Basics.False#1 ->
+        case
+          app
+            witapp
+              Basics.notEqual
+              Basics.$i$Eq$Int
+            app
+              Case.md
+              3i32
+              app
+                Basics.$i$Num$Int$add
+                app
+                  Maybe.withDefault
+                  0i32
+                  app
+                    Array.get
+                    app
+                      Case.md
+                      app
+                        Array.length
+                        access .seen
+                          q
+                      app
+                        Basics.$i$Num$Int$add
+                        app
+                          Basics.$i$Num$Int$mul
+                          y
+                          Case.rowCells
+                        x
+                    access .seen
+                      q
+                x
+            0i32
+        of
+          Basics.True#0 ->
+            app
+              Case.scanRow4
+              y
+              app
+                Basics.$i$Num$Int$add
+                x
+                1i32
+              record
+                .seen =
+                  access .seen
+                    q
+                .work =
+                  app
+                    Array.pushLast
+                    app
+                      Basics.$i$Num$Int$add
+                      app
+                        Basics.$i$Num$Int$mul
+                        y
+                        Case.rowCells
+                      x
+                    access .work
+                      q
+          Basics.False#1 ->
+            app
+              Case.scanRow4
+              y
+              app
+                Basics.$i$Num$Int$add
+                x
+                1i32
+              q
+
+
+
+scan4 : (Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int } -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+scan4 =
+  \y, q ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        y
+        Case.rowCount
+    of
+      Basics.True#0 ->
+        q
+      Basics.False#1 ->
+        app
+          Case.scan4
+          app
+            Basics.$i$Num$Int$add
+            y
+            1i32
+          app
+            Case.scanRow4
+            y
+            0i32
+            q
+
+
+scanRow5 : (Basics.Int, Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int } -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+scanRow5 =
+  \y, x, q ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        x
+        Case.rowCells
+    of
+      Basics.True#0 ->
+        q
+      Basics.False#1 ->
+        case
+          app
+            witapp
+              Basics.notEqual
+              Basics.$i$Eq$Int
+            app
+              Case.md
+              3i32
+              app
+                Basics.$i$Num$Int$add
+                app
+                  Maybe.withDefault
+                  0i32
+                  app
+                    Array.get
+                    app
+                      Case.md
+                      app
+                        Array.length
+                        access .seen
+                          q
+                      app
+                        Basics.$i$Num$Int$add
+                        app
+                          Basics.$i$Num$Int$mul
+                          y
+                          Case.rowCells
+                        x
+                    access .seen
+                      q
+                x
+            0i32
+        of
+          Basics.True#0 ->
+            app
+              Case.scanRow5
+              y
+              app
+                Basics.$i$Num$Int$add
+                x
+                1i32
+              record
+                .seen =
+                  access .seen
+                    q
+                .work =
+                  app
+                    Array.pushLast
+                    app
+                      Basics.$i$Num$Int$add
+                      app
+                        Basics.$i$Num$Int$mul
+                        y
+                        Case.rowCells
+                      x
+                    access .work
+                      q
+          Basics.False#1 ->
+            app
+              Case.scanRow5
+              y
+              app
+                Basics.$i$Num$Int$add
+                x
+                1i32
+              q
+
+
+
+scan5 : (Basics.Int, { seen : Array.Array Basics.Int, work : Array.Array Basics.Int } -> { seen : Array.Array Basics.Int, work : Array.Array Basics.Int })
+scan5 =
+  \y, q ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        y
+        Case.rowCount
+    of
+      Basics.True#0 ->
+        q
+      Basics.False#1 ->
+        app
+          Case.scan5
+          app
+            Basics.$i$Num$Int$add
+            y
+            1i32
+          app
+            Case.scanRow5
+            y
+            0i32
+            q
+
+
+seenOf : (Basics.Int -> Array.Array Basics.Int)
+seenOf =
+  \seed ->
+    app
+      Array.map
+      \i ->
+        app
+          Case.md
+          7i32
+          app
+            Basics.$i$Num$Int$mul
+            i
+            seed
+      app
+        Array.range
+        0i32
+        4000i32
+
+textOf : (Basics.Int -> String.String)
+textOf =
+  \n ->
+    app
+      Array.foldl
+      \i, acc ->
+        case
+          app
+            Basics.$i$Eq$Int$eq
+            app
+              Case.md
+              50i32
+              i
+            0i32
+        of
+          Basics.True#0 ->
+            app
+              String.$i$Appendable$String$append
+              acc
+              app
+                String.$i$Appendable$String$append
+                "@"
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    String.fromInt
+                    i
+                  "
+"
+          Basics.False#1 ->
+            app
+              String.$i$Appendable$String$append
+              acc
+              app
+                String.$i$Appendable$String$append
+                app
+                  Case.piece
+                  i
+                "
+"
+
+      ""
+      app
+        Array.range
+        1i32
+        n
+
+windows : (Basics.Int -> Array.Array { from : Basics.Int, to : Basics.Int })
+windows =
+  \n ->
+    array
+      record
+        .from =
+          0i32
+        .to =
+          1500i32
+      record
+        .from =
+          app
+            Basics.$i$Num$Int$sub
+            app
+              Basics.$i$Integral$Int$idiv
+              n
+              2i32
+            750i32
+        .to =
+          app
+            Basics.$i$Num$Int$add
+            app
+              Basics.$i$Integral$Int$idiv
+              n
+              2i32
+            750i32
+      record
+        .from =
+          app
+            Basics.$i$Num$Int$sub
+            n
+            1500i32
+        .to =
+          n
+
+hash : (String.String -> Basics.Int)
+hash =
+  \s ->
+    let
+      n =
+        app
+          String.count
+          s
+    in
+      app
+        Array.foldl
+        \w, h0 ->
+          app
+            String.foldl
+            \c, h ->
+              app
+                Case.md
+                1000003i32
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    h
+                    31i32
+                  app
+                    Char.toCode
+                    c
+            h0
+            app
+              String.slice
+              app
+                witapp
+                  Basics.max
+                  Basics.$i$Ord$Int
+                0i32
+                access .from
+                  w
+              app
+                witapp
+                  Basics.max
+                  Basics.$i$Ord$Int
+                0i32
+                access .to
+                  w
+              s
+        7i32
+        app
+          Case.windows
+          n
+
+show : (String.String -> String.String)
+show =
+  \s ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          String.count
+          s
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.fromInt
+          app
+            Case.hash
+            s
+
+sumOf : (Array.Array Basics.Int -> Basics.Int)
+sumOf =
+  \a ->
+    let
+      n =
+        app
+          Array.length
+          a
+    in
+      app
+        Array.foldl
+        \w, h0 ->
+          app
+            Array.foldl
+            \x, h ->
+              app
+                Case.md
+                1000003i32
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    h
+                    31i32
+                  x
+            h0
+            app
+              Array.slice
+              app
+                witapp
+                  Basics.max
+                  Basics.$i$Ord$Int
+                0i32
+                access .from
+                  w
+              app
+                witapp
+                  Basics.max
+                  Basics.$i$Ord$Int
+                0i32
+                access .to
+                  w
+              a
+        7i32
+        app
+          Case.windows
+          n
+
+churn : (Basics.Int -> Basics.Int)
+churn =
+  \seed ->
+    app
+      Array.foldl
+      \k, h ->
+        app
+          Basics.$i$Num$Int$add
+          h
+          app
+            Case.sumOf
+            app
+              Array.foldl
+              \i, acc ->
+                app
+                  Array.pushLast
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$mul
+                      i
+                      seed
+                    k
+                  acc
+              array
+              app
+                Array.range
+                1i32
+                4500i32
+      0i32
+      array
+        1i32
+        2i32
+        3i32
+
+showA : (Array.Array Basics.Int -> String.String)
+showA =
+  \a ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          Array.length
+          a
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.fromInt
+          app
+            Case.sumOf
+            a
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a worklist beside an array the caller reads after"
+      .value =
+        let
+          seen =
+            app
+              Case.seenOf
+              3i32
+        in
+          let
+            q =
+              app
+                Case.scan1
+                0i32
+                record
+                  .seen =
+                    seen
+                  .work =
+                    array
+          in
+            let
+              c =
+                app
+                  Case.churn
+                  1i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  Case.showA
+                  access .work
+                    q
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      Case.showA
+                      seen
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.fromInt
+                        c
+    record
+      .name =
+        "a fold's string beside a piece of the text"
+      .value =
+        let
+          text =
+            app
+              Case.textOf
+              3000i32
+        in
+          let
+            out =
+              app
+                Case.directives
+                text
+          in
+            let
+              c =
+                app
+                  Case.churn
+                  2i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  Case.show
+                  out
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      Case.show
+                      text
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.fromInt
+                        c
+    record
+      .name =
+        "a worklist started from an array the caller reads after"
+      .value =
+        let
+          seen =
+            app
+              Case.seenOf
+              5i32
+        in
+          let
+            start =
+              app
+                Array.range
+                1i32
+                12000i32
+          in
+            let
+              q =
+                app
+                  Case.scan3
+                  0i32
+                  record
+                    .seen =
+                      seen
+                    .work =
+                      start
+            in
+              let
+                c =
+                  app
+                    Case.churn
+                    3i32
+              in
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Case.showA
+                    access .work
+                      q
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        Case.showA
+                        start
+                      app
+                        String.$i$Appendable$String$append
+                        " "
+                        app
+                          String.$i$Appendable$String$append
+                          app
+                            Case.showA
+                            seen
+                          app
+                            String.$i$Appendable$String$append
+                            " "
+                            app
+                              String.fromInt
+                              c
+    record
+      .name =
+        "a record copied by an update, its worklist read after"
+      .value =
+        let
+          seen =
+            app
+              Case.seenOf
+              3i32
+        in
+          let
+            first =
+              app
+                Case.scan4
+                0i32
+                record
+                  .seen =
+                    seen
+                  .work =
+                    array
+          in
+            let
+              copy =
+                update
+                  first
+                  .seen =
+                    app
+                      Case.seenOf
+                      5i32
+            in
+              let
+                q =
+                  app
+                    Case.scan4
+                    0i32
+                    copy
+              in
+                let
+                  c =
+                    app
+                      Case.churn
+                      4i32
+                in
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      Case.showA
+                      access .work
+                        q
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          Case.showA
+                          access .work
+                            first
+                        app
+                          String.$i$Appendable$String$append
+                          " "
+                          app
+                            String.$i$Appendable$String$append
+                            app
+                              Case.showA
+                              seen
+                            app
+                              String.$i$Appendable$String$append
+                              " "
+                              app
+                                String.fromInt
+                                c
+    record
+      .name =
+        "a worklist the caller's on one branch"
+      .value =
+        let
+          seen =
+            app
+              Case.seenOf
+              3i32
+        in
+          let
+            kept =
+              app
+                Array.range
+                1i32
+                12000i32
+          in
+            let
+              q =
+                app
+                  Case.scan5
+                  0i32
+                  case
+                    app
+                      witapp
+                        Basics.lt
+                        Basics.$i$Ord$Int
+                      app
+                        Array.length
+                        kept
+                      5i32
+                  of
+                    Basics.True#0 ->
+                      record
+                        .seen =
+                          seen
+                        .work =
+                          array
+                    Basics.False#1 ->
+                      record
+                        .seen =
+                          seen
+                        .work =
+                          kept
+
+            in
+              let
+                c =
+                  app
+                    Case.churn
+                    5i32
+              in
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Case.showA
+                    access .work
+                      q
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        Case.showA
+                        kept
+                      app
+                        String.$i$Appendable$String$append
+                        " "
+                        app
+                          String.$i$Appendable$String$append
+                          app
+                            Case.showA
+                            seen
+                          app
+                            String.$i$Appendable$String$append
+                            " "
+                            app
+                              String.fromInt
+                              c
+

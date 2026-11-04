@@ -10477,6 +10477,17 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       exclusiveness by place. The pass costs 1.45 s of the self-compile
       driver's 3.31 s build, recorded only (compile time matters less,
       Gilbert 2026-11-03).*
+      *D1057 built 2026-11-03 (§MP14): exclusiveness by place, in the
+      appends' walk only; `accept/append-by-field`. The self-compile gives
+      back 24.5 MB (`lineDirectives`), its heap 219 → 163 MB in the same
+      time; the frames 0.3 MB (`collectRow`); the resizes nothing. Left:
+      `evict`'s worklist, reached only through `pullDir` and `evictDir`
+      handed to `Array.foldl` as partial applications (leaning: `foldspec`
+      makes a fold over a known partial application a loop that calls it by
+      name), and `joinLines`' first line (leaning: register; peel the
+      loop's first round only if the census still puts it first). The pass
+      costs 1.87 s of the self-compile driver's 3.53 s build, recorded
+      only.*
 - [ ] **D1055: regions** (§MP9): registered, not built; D928–D930
       already give the escape half.
 

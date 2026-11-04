@@ -812,3 +812,118 @@ backend's samples in that build are GHC's own collector on every core.
 Gilbert, 2026-11-03: compile time matters less than the program's, and
 the Haskell compiler is to be replaced by one in Geng. So these numbers are
 recorded, and nothing is done about them.
+
+## MP14 · D1057: exclusiveness by place
+
+§MP13 ended on the walk's exclusiveness being a root's: one shared field made
+the whole record shared, and the accumulator in it with it. Gilbert,
+2026-11-03: build exclusiveness by place in the walk.
+
+**D1057 · The appends' walk asks which parts of a value are its own.** The
+marks and the drops keep asking it of the whole value, so their facts, their
+reports and their results do not move. What changed, in
+`Core.Pass.InPlace`:
+
+- **A root's exclusiveness is a set of paths** (`Excl`): `[[]]` is the whole
+  value, `[]` none of it, `[[.work]]` the object at `.work` and everything
+  under it. So is each parameter's fact (`_excl`), each join parameter's,
+  and what a jump or a call hands. Two sets meet by keeping what is under a
+  path of both.
+- **A value carries its own parts** (`Part`): a path, and the places that may
+  hold the object there. A record's or a constructor's part is a field whose
+  value shares nothing with the other fields; an update's are the fields it
+  keeps and those it writes; a case's and a join's are what every arm has; a
+  read of a place under a root whose parts are known has the parts under it.
+  A part read by none of its places after it is handed on as its own, as
+  `_x` says of a whole value. A value its own whole keeps its finer parts
+  too, for when something read after holds one field and not another:
+  `scan 0 { seen = seen, work = [] }` with `seen` read after is not its own
+  whole, and its `work` is.
+- **A call's result has parts** (`_freshParts`): those its function's walk
+  gives when each parameter's own parts are what the facts say. Every call
+  hands at least that much, since the facts are the meet of every call, so
+  the parts are the result's at each. A fixed point over the program, from
+  the whole, as `_fresh` is.
+- **Three things that named a root whole now spare its own parts.** A taint
+  (`Taint`): a value handed on while it is not its alone made every place it
+  holds shared, and so a loop that hands its parameter round tainted the
+  parameter's `.work` with it. Its parts read by nothing after are not made
+  shared, since nothing can see them so. A link (`CoLink`): a let was linked
+  whole to everything its value may share, and a fold whose record holds
+  `want`, a slice of a line of the array, had its `.out` linked to the array.
+  Its parts get links of their own and the root's links spare them, and a
+  link back from a place only the rest may share spares them too. A mention
+  made from such a link does not read the parts (`_except`, which was the
+  fields an update replaces and is now paths).
+- **A part is at most three steps deep** (`maxPartDepth`). The first build
+  did not finish compiling the corpus case: a loop that nests its parameter
+  in what it hands round made the parameter's own part `[a]`, then `[a, a]`,
+  each round of the fixed point one step deeper, a descent with no bottom.
+  Three is visiterm's deepest (`frameOn`'s `.shadow.bytes`). A part not
+  named is not its own, which is always right.
+
+**The corpus.** `accept/append-by-field`, five rows, passes on all twelve
+targets, stock Gren among them (it spells `modBy` locally, as
+`dict-transient` does). Each row has its own copy of the loops, since a
+function's facts are every caller's: the negative rows would otherwise meet
+the positive one down to nothing. The pass makes `arr_append_uu` in the
+worklist's loop (visiterm's `collect` and `collectRow`, a worklist beside an
+array the caller reads after) and `str_append_u` in the fold (the C backend's
+`lineDirectives`, a string beside a piece of the text); it makes none where
+the worklist starts from an array the caller reads after, where an update
+copies a record whose worklist is read after, or where the worklist is the
+caller's on one branch. With the check that a part is read by nothing after
+taken out, the pass made `arr_append_uu` in two of the negative rows, and
+`geng-c-gc` read the caller's array back as empty (`0 7` where node answers
+`12000 902745`); the rows' shared arrays are past 32 KB so that they are
+born old, since a young buffer is never given back and a wrong form on one
+shows nothing. `core-golden` moved nothing it pinned: the only change is the
+new case's goldens.
+
+**The gates.** Sixteen pass (3,752 s). Nothing a gate pins moved but the
+new case's: `core-golden` and `cache` check 223 and 222 items, `run` 4,068
+case-runs.
+
+**What it gives back.** Without the pass, with D1056's, and with this one,
+interleaved, medians of five:
+
+| workload | ms: none, D1056, D1057 | given back, D1057 | heap MB: none, D1057 |
+|---|---|---:|---|
+| `long-10000`, 20 resizes | 21, 23, 22 | 0 MB | 29.2, 37.6 |
+| `gitlog.txt`, 20 resizes | 939, 952, 959 | 0 MB | 84.7, 84.7 |
+| frames, 399 views | 1,081, 1,067, 1,071 | 0.3 MB | 317.4, 317.4 |
+| the self-compile | 377, 378, 379 | 24.5 MB | 219.2, 163.4 |
+
+- **The self-compile gives back 24.5 MB** and its heap is 56 MB smaller,
+  in the same time and six full collections: `lineDirectives`' four
+  `acc.out ++ …` are `str_append_u` now.
+- **The frames give back 0.3 MB**, from `collectRow`'s worklist, which is
+  short and mostly young: a young buffer is never given back. `evict`'s, the frames' 122.8 MB of §MP12.1, is still out of
+  reach, and not for exclusiveness: `spreadWork` hands `pullDir` and
+  `evictDir` to `Array.foldl` as partial applications, a function used as a
+  value has callers the walk does not know, and a parameter whose callers it
+  does not know is not its own. `forgetWord` calls `evict` by name, but the
+  facts are every caller's.
+- **The resizes give back nothing**: `joinLines`' first line is the
+  caller's, as §MP13 found, and one fact for a loop's parameter cannot say
+  "after the first line". The long resize's full collections and heap move
+  between two states from run to run in every build, 15 and 37.6 MB or 20
+  and 29.2 MB, with the same bytes allocated: Boehm's heap growth, not the
+  pass.
+
+**What it costs to compile.** The native self-compile driver's build is
+5.40 s with the pass and 3.53 s without, medians of three: 1.87 s, where
+D1056's was 1.45 s. Recorded only, as §MP13's was.
+
+**What is left of D1053's sites**, each its own question:
+
+1. **`evict`'s worklist**: a fold over a known partial application. The
+   compiler's side would be `foldspec` making `Array.foldl (pullDir rows
+   cols ink j)` a loop that calls `pullDir` by name, so that it is no longer
+   a function value; visiterm's side would be writing the two folds over
+   `dirs` as loops. Leaning: the compiler's, since a fold over a partial
+   application is common and the walk loses every fact through one.
+2. **`joinLines`' line**: a loop whose first round is handed a value the
+   caller holds and whose later rounds are not. Peeling the first round would
+   give it a fact of its own. Leaning: register it, and take it up only if
+   the census still puts it first once (1) is built.
