@@ -1,0 +1,129 @@
+module Probe exposing (run)
+
+{-| D1060: a recursion over `size` elements that walks, or does not walk,
+what is left at each step, the series' way (`OP`).
+-}
+
+
+type Cells
+    = End
+    | Cell { x : Int, rest : Cells }
+
+
+type Tree
+    = Leaf
+    | Node { l : Tree, x : Int, r : Tree }
+
+
+cells : Int -> Cells
+cells n =
+    Array.foldl (\i rest -> Cell { x = i, rest = rest }) End (Array.range 1 n)
+
+
+len : Cells -> Int -> Int
+len c n =
+    when c is
+        End ->
+            n
+
+        Cell { rest } ->
+            len rest (n + 1)
+
+
+{-| At each cell, the length of the rest, measured again. -}
+lengths : Cells -> Int -> Int
+lengths c acc =
+    when c is
+        End ->
+            acc
+
+        Cell { x, rest } ->
+            lengths rest (modBy 1000003 (acc * 3 + x + len rest 0))
+
+
+{-| The same answer, the length carried down. -}
+carried : Cells -> Int -> Int -> Int
+carried c left acc =
+    when c is
+        End ->
+            acc
+
+        Cell { x, rest } ->
+            carried rest (left - 1) (modBy 1000003 (acc * 3 + x + (left - 1)))
+
+
+balanced : Int -> Int -> Tree
+balanced lo hi =
+    if lo > hi then
+        Leaf
+
+    else
+        let
+            mid =
+                (lo + hi) // 2
+        in
+        Node { l = balanced lo (mid - 1), x = mid, r = balanced (mid + 1) hi }
+
+
+size : Tree -> Int
+size t =
+    when t is
+        Leaf ->
+            0
+
+        Node { l, r } ->
+            size l + 1 + size r
+
+
+sizes : Tree -> Int
+sizes t =
+    when t is
+        Leaf ->
+            0
+
+        Node { l, x, r } ->
+            modBy 1000003 (size t + x + sizes l + sizes r)
+
+
+sliceFold : Array Int -> Int -> Int
+sliceFold xs acc =
+    when Array.popFirst xs is
+        Just { first, rest } ->
+            sliceFold rest (modBy 1000003 (acc * 3 + first + Array.foldl (+) 0 rest))
+
+        Nothing ->
+            acc
+
+
+sliceLength : Array Int -> Int -> Int
+sliceLength xs acc =
+    when Array.popFirst xs is
+        Just { first, rest } ->
+            sliceLength rest (modBy 1000003 (acc * 3 + first + Array.length rest))
+
+        Nothing ->
+            acc
+
+
+run : (String -> String) -> Int -> String
+run given n =
+    String.fromInt
+        (when given "OP" is
+            "cons-length" ->
+                lengths (cells n) 0
+
+            "cons-carried" ->
+                carried (cells n) n 0
+
+            "balanced-size" ->
+                sizes (balanced 1 n)
+
+            "slice-fold" ->
+                sliceFold (Array.range 1 n) 0
+
+            "slice-length" ->
+                sliceLength (Array.range 1 n) 0
+
+            _ ->
+                0
+        )

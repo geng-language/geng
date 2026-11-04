@@ -1,0 +1,83 @@
+module Probe exposing (run)
+
+{-| Shapes the D1060 checks are expected to miss, each quadratic. -}
+
+import Dict exposing (Dict)
+
+
+{-| 1. A loop over an index, walking the whole array each round. -}
+counter : Array Int -> Int -> Int -> Int
+counter xs i acc =
+    if i >= Array.length xs then
+        acc
+
+    else
+        counter xs (i + 1) (if Array.member (i * 7) xs then acc + 1 else acc)
+
+
+{-| 2. The walk handed in as a function. -}
+viaFunction : (Array Int -> Int) -> Array Int -> Int -> Int
+viaFunction measure xs acc =
+    when Array.popFirst xs is
+        Just { rest } ->
+            viaFunction measure rest (acc + measure rest)
+
+        Nothing ->
+            acc
+
+
+{-| 3. Mutual recursion, the walk in the other function. -}
+evenStep : Array Int -> Int -> Int
+evenStep xs acc =
+    when Array.popFirst xs is
+        Just { rest } ->
+            oddStep rest (acc + Array.foldl (+) 0 rest)
+
+        Nothing ->
+            acc
+
+
+oddStep : Array Int -> Int -> Int
+oddStep xs acc =
+    when Array.popFirst xs is
+        Just { rest } ->
+            evenStep rest acc
+
+        Nothing ->
+            acc
+
+
+{-| 4. The accumulator walked by a fold nested in the round. -}
+nested : Array Int -> Array Int
+nested xs =
+    Array.foldl (\x acc -> Array.pushLast (Array.foldl (+) x acc) acc) [] xs
+
+
+{-| 5. A Dict accumulator counted every round. -}
+counted : Array Int -> Dict Int Int
+counted xs =
+    Array.foldl (\x d -> Dict.set x (Dict.count d) d) Dict.empty xs
+
+
+{-| 6. A string accumulator searched every round. -}
+searched : Array Int -> String
+searched xs =
+    Array.foldl
+        (\x s ->
+            if String.contains (String.fromInt x) s then
+                s
+
+            else
+                s ++ String.fromInt x
+        )
+        ""
+        xs
+
+
+run : (String -> String) -> Int -> String
+run _ n =
+    let
+        xs =
+            Array.range 1 n
+    in
+    String.fromInt (counter xs 0 0 + viaFunction (Array.foldl (+) 0) xs 0 + evenStep xs 0 + Array.length (nested xs) + Dict.count (counted xs) + String.count (searched xs))

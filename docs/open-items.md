@@ -10546,6 +10546,21 @@ An opt-in report, as the appends' is, never a warning.
       code, whether the report belongs beside `GENG_APPEND_REPORT` or is
       its own, and whether it must wait for the compiler written in Geng
       for its own code to benefit.
+      *Surveyed 2026-11-04 (`m4-quadratic.md`); leanings wait on Gilbert
+      (§QD9).* Shape 2 is not quadratic in Geng: every append onto a growing
+      left side measured is linear natively, on node and on the BEAM (stock
+      Gren's `Array` is slope 2.0); only a version appended to twice is
+      (D708), node 1.97. Shape 1 is quadratic everywhere on a list or a
+      sliced array. A prototype report (`bench/quadratic/`, a patch, not
+      built in) flags 275 sites over the corpus, the suites, the
+      self-compile and visiterm. 170 are appends and linear; of the other
+      105, read one by one, 12 sites in 8 functions are quadratic in real
+      code: `refine`'s `Dict.union acc x` three times (D577's shape again),
+      `Toml.Edit.removeTable`, the C backend's `when` arms on labels
+      D780's `labelKey` does not key, `gren-format`'s `dedupeExposed`,
+      `splitByLengthHelper` twice, and Omega's `opposite`. Misses: index
+      loops, walks handed in as functions, Haskell. Its own report, not
+      the appends'; it serves the Geng-written toolchain now.
 - [ ] **D1061: research, inferred cost bounds.** A degree for each
       function, in the line of automatic amortized resource analysis
       (RAML), which infers polynomial bounds for first-order functional

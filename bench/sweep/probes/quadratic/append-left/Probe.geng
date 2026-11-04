@@ -1,0 +1,140 @@
+module Probe exposing (run)
+
+{-| D1060: an append onto a left side that grows, `size` steps deep, the
+series' way (`OP`). Every step appends a chunk of sixteen.
+-}
+
+
+type Tree
+    = Leaf
+    | Node { l : Tree, x : Int, r : Tree }
+
+
+chunk : Int -> Array Int
+chunk d =
+    Array.repeat 16 d
+
+
+text : Int -> String
+text d =
+    String.repeat 16 (String.fromInt (modBy 10 d))
+
+
+{-| The recursion's own result on the left. -}
+recArray : Int -> Array Int
+recArray d =
+    if d <= 0 then
+        []
+
+    else
+        recArray (d - 1) ++ chunk d
+
+
+recArrayRight : Int -> Array Int
+recArrayRight d =
+    if d <= 0 then
+        []
+
+    else
+        chunk d ++ recArrayRight (d - 1)
+
+
+recString : Int -> String
+recString d =
+    if d <= 0 then
+        ""
+
+    else
+        recString (d - 1) ++ text d
+
+
+recStringRight : Int -> String
+recStringRight d =
+    if d <= 0 then
+        ""
+
+    else
+        text d ++ recStringRight (d - 1)
+
+
+{-| A tree of `d` nodes that leans left, built by a loop. -}
+comb : Int -> Tree
+comb d =
+    Array.foldl (\i t -> Node { l = t, x = i, r = Leaf }) Leaf (Array.range 1 d)
+
+
+{-| A balanced tree of the nodes `lo` to `hi`. -}
+balanced : Int -> Int -> Tree
+balanced lo hi =
+    if lo > hi then
+        Leaf
+
+    else
+        let
+            mid =
+                (lo + hi) // 2
+        in
+        Node { l = balanced lo (mid - 1), x = mid, r = balanced (mid + 1) hi }
+
+
+flat : Tree -> Array Int
+flat t =
+    when t is
+        Leaf ->
+            []
+
+        Node { l, x, r } ->
+            flat l ++ chunk x ++ flat r
+
+
+run : (String -> String) -> Int -> String
+run given size =
+    let
+        summary a =
+            String.fromInt (Array.length a) ++ " " ++ String.fromInt (Array.foldl (\x s -> modBy 1000003 (s * 3 + x)) 0 a)
+
+        summaryText s =
+            String.fromInt (String.count s) ++ " " ++ String.fromInt (String.foldl (\c h -> modBy 1000003 (h * 3 + Char.toCode c)) 0 s)
+    in
+    when given "OP" is
+        "rec-array" ->
+            summary (recArray size)
+
+        "rec-array-right" ->
+            summary (recArrayRight size)
+
+        "rec-string" ->
+            summaryText (recString size)
+
+        "rec-string-right" ->
+            summaryText (recStringRight size)
+
+        "fold-array" ->
+            summary (Array.foldl (\i acc -> acc ++ chunk i) [] (Array.range 1 size))
+
+        "forked" ->
+            summary
+                (Array.foldl
+                    (\i acc ->
+                        let
+                            tried =
+                                acc ++ [ i ]
+                        in
+                        if Array.length tried < 0 then
+                            tried
+
+                        else
+                            acc ++ chunk i
+                    )
+                    []
+                    (Array.range 1 size)
+                )
+
+        "comb" ->
+            summary (flat (comb size))
+
+        "balanced" ->
+            summary (flat (balanced 1 size))
+
+        _ ->
+            ""
