@@ -1,0 +1,1248 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Line = { count : Basics.Int, line : Array.Array Basics.Int }
+  Case.Work = { cells : Array.Transient.Transient Basics.Int, work : Array.Array Basics.Int }
+
+-- files
+  0 Case
+
+-- typed
+  piece
+  chunk
+  windows
+  hash
+  sumOf
+  show
+  showA
+  churn
+  churnA
+  steps
+  grow
+  joinRows
+  queue
+  growWork
+  results
+
+signature queue at 119:1 : (Basics.Int, { cells : Array.Transient.Transient Basics.Int, work : Array.Array Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, work : Array.Array Basics.Int })
+  arg 1 moved w : { cells : Array.Transient.Transient Basics.Int, work : Array.Array Basics.Int }
+
+signature growWork at 128:1 : (Basics.Int, { cells : Array.Transient.Transient Basics.Int, work : Array.Array Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, work : Array.Array Basics.Int })
+  arg 1 moved w : { cells : Array.Transient.Transient Basics.Int, work : Array.Array Basics.Int }
+
+
+chunk : (Basics.Int -> Array.Array Basics.Int)
+chunk =
+  \i ->
+    array
+      i
+      app
+        Basics.$i$Num$Int$mul
+        i
+        3i32
+      app
+        Basics.$i$Integral$Int$modBy
+        1009i32
+        i
+      7i32
+
+grow : (Basics.Int, Basics.Int, { count : Basics.Int, line : Array.Array Basics.Int } -> { count : Basics.Int, line : Array.Array Basics.Int })
+grow =
+  \i, n, r ->
+    case
+      app
+        witapp
+          Basics.gt
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        r
+      Basics.False#1 ->
+        app
+          Case.grow
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          let
+            $fline =
+              app
+                Array.$i$Appendable$Array$append
+                access .line
+                  r
+                app
+                  Case.chunk
+                  i
+          in
+            let
+              $fcount =
+                app
+                  Basics.$i$Num$Int$add
+                  access .count
+                    r
+                  1i32
+            in
+              update
+                r
+                .count =
+                  $fcount
+                .line =
+                  $fline
+
+
+growWork : (Basics.Int, { cells : Array.Transient.Transient Basics.Int, work : Array.Array Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, work : Array.Array Basics.Int })
+growWork =
+  \n, w ->
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        w
+      Basics.False#1 ->
+        app
+          Case.growWork
+          app
+            Basics.$i$Num$Int$sub
+            n
+            1i32
+          record
+            .cells =
+              app
+                Array.Builder.pushLast
+                n
+                access .cells
+                  w
+            .work =
+              app
+                Array.$i$Appendable$Array$append
+                access .work
+                  w
+                app
+                  Array.range
+                  1i32
+                  9000i32
+
+
+joinRows : (Basics.Int, Array.Array (Array.Array Basics.Int), { count : Basics.Int, line : Array.Array Basics.Int } -> { count : Basics.Int, line : Array.Array Basics.Int })
+joinRows =
+  \i, rows, r ->
+    case
+      app
+        Array.get
+        i
+        rows
+    of
+      Maybe.Nothing#1 ->
+        r
+      (Maybe.Just#0 row) ->
+        app
+          Case.joinRows
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          rows
+          let
+            $fline =
+              app
+                Array.$i$Appendable$Array$append
+                access .line
+                  r
+                app
+                  Array.slice
+                  1i32
+                  4i32
+                  row
+          in
+            let
+              $fcount =
+                app
+                  Basics.$i$Num$Int$add
+                  access .count
+                    r
+                  app
+                    Array.length
+                    row
+            in
+              update
+                r
+                .count =
+                  $fcount
+                .line =
+                  $fline
+
+
+piece : (Basics.Int -> String.String)
+piece =
+  \i ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          Basics.$i$Num$Int$mul
+          i
+          7919i32
+      ";"
+
+queue : (Basics.Int, { cells : Array.Transient.Transient Basics.Int, work : Array.Array Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, work : Array.Array Basics.Int })
+queue =
+  \i, w ->
+    record
+      .cells =
+        app
+          Array.Builder.pushLast
+          i
+          access .cells
+            w
+      .work =
+        app
+          Array.pushLast
+          app
+            Basics.$i$Num$Int$mul
+            i
+            5i32
+          access .work
+            w
+
+steps : Array.Array Basics.Int
+steps =
+  app
+    Array.range
+    1i32
+    4500i32
+
+windows : (Basics.Int -> Array.Array { from : Basics.Int, to : Basics.Int })
+windows =
+  \n ->
+    array
+      record
+        .from =
+          0i32
+        .to =
+          1500i32
+      record
+        .from =
+          app
+            Basics.$i$Num$Int$sub
+            app
+              Basics.$i$Integral$Int$idiv
+              n
+              2i32
+            750i32
+        .to =
+          app
+            Basics.$i$Num$Int$add
+            app
+              Basics.$i$Integral$Int$idiv
+              n
+              2i32
+            750i32
+      record
+        .from =
+          app
+            Basics.$i$Num$Int$sub
+            n
+            1500i32
+        .to =
+          n
+
+hash : (String.String -> Basics.Int)
+hash =
+  \s ->
+    let
+      n =
+        app
+          String.count
+          s
+    in
+      app
+        Array.foldl
+        \w, h0 ->
+          app
+            String.foldl
+            \c, h ->
+              app
+                Basics.$i$Integral$Int$modBy
+                1000003i32
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    h
+                    31i32
+                  app
+                    Char.toCode
+                    c
+            h0
+            app
+              String.slice
+              app
+                witapp
+                  Basics.max
+                  Basics.$i$Ord$Int
+                0i32
+                access .from
+                  w
+              app
+                witapp
+                  Basics.max
+                  Basics.$i$Ord$Int
+                0i32
+                access .to
+                  w
+              s
+        7i32
+        app
+          Case.windows
+          n
+
+churn : (Basics.Int -> Basics.Int)
+churn =
+  \seed ->
+    app
+      Case.hash
+      app
+        Array.foldl
+        \i, acc ->
+          app
+            String.$i$Appendable$String$append
+            acc
+            app
+              Case.piece
+              app
+                Basics.$i$Num$Int$add
+                i
+                seed
+        ""
+        app
+          Array.range
+          1i32
+          4000i32
+
+show : (String.String -> String.String)
+show =
+  \s ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          String.count
+          s
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.fromInt
+          app
+            Case.hash
+            s
+
+sumOf : (Array.Array Basics.Int -> Basics.Int)
+sumOf =
+  \a ->
+    let
+      n =
+        app
+          Array.length
+          a
+    in
+      app
+        Array.foldl
+        \w, h0 ->
+          app
+            Array.foldl
+            \x, h ->
+              app
+                Basics.$i$Integral$Int$modBy
+                1000003i32
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    h
+                    31i32
+                  x
+            h0
+            app
+              Array.slice
+              app
+                witapp
+                  Basics.max
+                  Basics.$i$Ord$Int
+                0i32
+                access .from
+                  w
+              app
+                witapp
+                  Basics.max
+                  Basics.$i$Ord$Int
+                0i32
+                access .to
+                  w
+              a
+        7i32
+        app
+          Case.windows
+          n
+
+churnA : (Basics.Int -> Basics.Int)
+churnA =
+  \seed ->
+    app
+      Array.foldl
+      \k, h ->
+        app
+          Basics.$i$Num$Int$add
+          h
+          app
+            Case.sumOf
+            app
+              Array.foldl
+              \i, acc ->
+                app
+                  Array.pushLast
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$mul
+                      i
+                      seed
+                    k
+                  acc
+              array
+              Case.steps
+      0i32
+      array
+        1i32
+        2i32
+        3i32
+
+showA : (Array.Array Basics.Int -> String.String)
+showA =
+  \a ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          Array.length
+          a
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.fromInt
+          app
+            Case.sumOf
+            a
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a string folded from the empty string"
+      .value =
+        let
+          s =
+            app
+              Array.foldl
+              \i, acc ->
+                app
+                  String.$i$Appendable$String$append
+                  acc
+                  app
+                    Case.piece
+                    i
+              ""
+              Case.steps
+        in
+          let
+            c =
+              app
+                Case.churn
+                0i32
+          in
+            app
+              String.$i$Appendable$String$append
+              app
+                Case.show
+                s
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  String.fromInt
+                  c
+    record
+      .name =
+        "an array folded from the empty array"
+      .value =
+        let
+          a =
+            app
+              Array.foldl
+              \i, acc ->
+                app
+                  Array.$i$Appendable$Array$append
+                  acc
+                  app
+                    Case.chunk
+                    i
+              array
+              Case.steps
+        in
+          let
+            c =
+              app
+                Case.churn
+                1i32
+          in
+            app
+              String.$i$Appendable$String$append
+              app
+                Case.showA
+                a
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  String.fromInt
+                  c
+    record
+      .name =
+        "a record's field threaded through a recursion"
+      .value =
+        let
+          r =
+            app
+              Case.grow
+              1i32
+              4500i32
+              record
+                .count =
+                  0i32
+                .line =
+                  array
+        in
+          let
+            c =
+              app
+                Case.churn
+                2i32
+          in
+            app
+              String.$i$Appendable$String$append
+              app
+                Case.showA
+                access .line
+                  r
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    String.fromInt
+                    access .count
+                      r
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.fromInt
+                      c
+    record
+      .name =
+        "an affine record's field"
+      .value =
+        let
+          w =
+            app
+              Array.foldl
+              Case.queue
+              record
+                .cells =
+                  app
+                    Array.Builder.empty
+                    1i32
+                .work =
+                  array
+              Case.steps
+        in
+          let
+            c =
+              app
+                Case.churn
+                3i32
+          in
+            app
+              String.$i$Appendable$String$append
+              app
+                Case.showA
+                access .work
+                  w
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    String.fromInt
+                    app
+                      Array.Builder.length
+                      access .cells
+                        w
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.fromInt
+                      c
+    record
+      .name =
+        "an affine record's field read out before the record is moved"
+      .value =
+        let
+          start =
+            app
+              Array.foldl
+              Case.queue
+              record
+                .cells =
+                  app
+                    Array.Builder.empty
+                    1i32
+                .work =
+                  array
+              Case.steps
+        in
+          let
+            saved =
+              access .work
+                start
+          in
+            let
+              w =
+                app
+                  Case.growWork
+                  1i32
+                  start
+            in
+              let
+                c =
+                  app
+                    Case.churnA
+                    11i32
+              in
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Case.showA
+                    saved
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        Case.showA
+                        access .work
+                          w
+                      app
+                        String.$i$Appendable$String$append
+                        " "
+                        app
+                          String.fromInt
+                          c
+    record
+      .name =
+        "a record's field grown by slices of rows read after"
+      .value =
+        let
+          rows =
+            app
+              Array.map
+              Case.chunk
+              Case.steps
+        in
+          let
+            r =
+              app
+                Case.joinRows
+                0i32
+                rows
+                record
+                  .count =
+                    0i32
+                  .line =
+                    array
+          in
+            let
+              c =
+                app
+                  Case.churn
+                  9i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  Case.showA
+                  access .line
+                    r
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      String.fromInt
+                      access .count
+                        r
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          Case.showA
+                          app
+                            Maybe.withDefault
+                            array
+                            app
+                              Array.get
+                              4000i32
+                              rows
+                        app
+                          String.$i$Appendable$String$append
+                          " "
+                          app
+                            String.fromInt
+                            c
+    record
+      .name =
+        "the pieces of a split appended, the pieces read after"
+      .value =
+        let
+          text =
+            app
+              Array.foldl
+              \i, acc ->
+                app
+                  String.$i$Appendable$String$append
+                  acc
+                  app
+                    Case.piece
+                    i
+              ""
+              Case.steps
+        in
+          let
+            pieces =
+              app
+                String.split
+                ";"
+                text
+          in
+            let
+              s =
+                app
+                  Array.foldl
+                  \p, acc ->
+                    app
+                      String.$i$Appendable$String$append
+                      acc
+                      p
+                  ""
+                  pieces
+            in
+              let
+                c =
+                  app
+                    Case.churn
+                    10i32
+              in
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Case.show
+                    s
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        String.fromInt
+                        app
+                          Array.length
+                          pieces
+                      app
+                        String.$i$Appendable$String$append
+                        " "
+                        app
+                          String.$i$Appendable$String$append
+                          app
+                            Case.show
+                            app
+                              Maybe.withDefault
+                              ""
+                              app
+                                Array.get
+                                4000i32
+                                pieces
+                          app
+                            String.$i$Appendable$String$append
+                            " "
+                            app
+                              String.fromInt
+                              c
+    record
+      .name =
+        "a fold started from a string read after"
+      .value =
+        let
+          base =
+            app
+              Array.foldl
+              \i, acc ->
+                app
+                  String.$i$Appendable$String$append
+                  acc
+                  app
+                    Case.piece
+                    app
+                      Basics.$i$Num$Int$add
+                      i
+                      11i32
+              ""
+              app
+                Array.range
+                1i32
+                3000i32
+        in
+          let
+            s =
+              app
+                Array.foldl
+                \i, acc ->
+                  app
+                    String.$i$Appendable$String$append
+                    acc
+                    app
+                      Case.piece
+                      i
+                base
+                Case.steps
+          in
+            let
+              c =
+                app
+                  Case.churn
+                  4i32
+            in
+              app
+                String.$i$Appendable$String$append
+                app
+                  Case.show
+                  base
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      Case.show
+                      s
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.fromInt
+                        c
+    record
+      .name =
+        "a slice of the accumulator kept past its growth"
+      .value =
+        let
+          r =
+            app
+              Array.foldl
+              \i, acc ->
+                let
+                  s =
+                    app
+                      String.$i$Appendable$String$append
+                      access .s
+                        acc
+                      app
+                        Case.piece
+                        i
+                in
+                  let
+                    $fs$1 =
+                      s
+                  in
+                    let
+                      $fkept$1 =
+                        case
+                          app
+                            Basics.$i$Eq$Int$eq
+                            i
+                            1500i32
+                        of
+                          Basics.True#0 ->
+                            app
+                              String.slice
+                              100i32
+                              5000i32
+                              s
+                          Basics.False#1 ->
+                            access .kept
+                              acc
+
+                    in
+                      record
+                        .kept =
+                          $fkept$1
+                        .s =
+                          $fs$1
+              record
+                .kept =
+                  ""
+                .s =
+                  ""
+              Case.steps
+        in
+          let
+            c =
+              app
+                Case.churn
+                5i32
+          in
+            app
+              String.$i$Appendable$String$append
+              app
+                Case.show
+                access .s
+                  r
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Case.show
+                    access .kept
+                      r
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.fromInt
+                      c
+    record
+      .name =
+        "two appends onto one version"
+      .value =
+        let
+          s =
+            app
+              Array.foldl
+              \i, acc ->
+                app
+                  String.$i$Appendable$String$append
+                  acc
+                  app
+                    Case.piece
+                    i
+              ""
+              app
+                Array.range
+                1i32
+                3000i32
+        in
+          let
+            a =
+              app
+                Array.foldl
+                \i, acc ->
+                  app
+                    String.$i$Appendable$String$append
+                    acc
+                    app
+                      Case.piece
+                      i
+                app
+                  String.$i$Appendable$String$append
+                  s
+                  "a"
+                app
+                  Array.range
+                  1i32
+                  2000i32
+          in
+            let
+              b =
+                app
+                  Array.foldl
+                  \i, acc ->
+                    app
+                      String.$i$Appendable$String$append
+                      acc
+                      app
+                        Case.piece
+                        app
+                          Basics.$i$Num$Int$add
+                          i
+                          5i32
+                  app
+                    String.$i$Appendable$String$append
+                    s
+                    "b"
+                  app
+                    Array.range
+                    1i32
+                    2000i32
+            in
+              let
+                c =
+                  app
+                    Case.churn
+                    6i32
+              in
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Case.show
+                    s
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        Case.show
+                        a
+                      app
+                        String.$i$Appendable$String$append
+                        " "
+                        app
+                          String.$i$Appendable$String$append
+                          app
+                            Case.show
+                            b
+                          app
+                            String.$i$Appendable$String$append
+                            " "
+                            app
+                              String.fromInt
+                              c
+    record
+      .name =
+        "an accumulator started from a piece of a split"
+      .value =
+        let
+          text =
+            app
+              Array.foldl
+              \i, acc ->
+                app
+                  String.$i$Appendable$String$append
+                  acc
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      Case.piece
+                      i
+                    case
+                      app
+                        Basics.$i$Eq$Int$eq
+                        app
+                          Basics.$i$Integral$Int$modBy
+                          500i32
+                          i
+                        0i32
+                    of
+                      Basics.True#0 ->
+                        "|"
+                      Basics.False#1 ->
+                        ""
+
+              ""
+              Case.steps
+        in
+          let
+            pieces =
+              app
+                String.split
+                "|"
+                text
+          in
+            let
+              first =
+                app
+                  Maybe.withDefault
+                  ""
+                  app
+                    Array.get
+                    0i32
+                    pieces
+            in
+              let
+                s =
+                  app
+                    Array.foldl
+                    \i, acc ->
+                      app
+                        String.$i$Appendable$String$append
+                        acc
+                        app
+                          Case.piece
+                          i
+                    first
+                    Case.steps
+              in
+                let
+                  c =
+                    app
+                      Case.churn
+                      7i32
+                in
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      Case.show
+                      s
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          String.fromInt
+                          app
+                            Array.length
+                            pieces
+                        app
+                          String.$i$Appendable$String$append
+                          " "
+                          app
+                            String.$i$Appendable$String$append
+                            app
+                              Case.show
+                              app
+                                Maybe.withDefault
+                                ""
+                                app
+                                  Array.get
+                                  3i32
+                                  pieces
+                            app
+                              String.$i$Appendable$String$append
+                              " "
+                              app
+                                String.$i$Appendable$String$append
+                                app
+                                  Case.show
+                                  text
+                                app
+                                  String.$i$Appendable$String$append
+                                  " "
+                                  app
+                                    String.fromInt
+                                    c
+    record
+      .name =
+        "an accumulator a closure captures"
+      .value =
+        let
+          s =
+            app
+              Array.foldl
+              \i, acc ->
+                app
+                  String.$i$Appendable$String$append
+                  acc
+                  app
+                    Case.piece
+                    i
+              ""
+              app
+                Array.range
+                1i32
+                3000i32
+        in
+          let
+            later =
+              \n ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    String.count
+                    s
+                  n
+          in
+            let
+              t =
+                app
+                  Array.foldl
+                  \i, acc ->
+                    app
+                      String.$i$Appendable$String$append
+                      acc
+                      app
+                        Case.piece
+                        i
+                  s
+                  Case.steps
+            in
+              let
+                c =
+                  app
+                    Case.churn
+                    8i32
+              in
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Case.show
+                    t
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        String.fromInt
+                        app
+                          later
+                          1i32
+                      app
+                        String.$i$Appendable$String$append
+                        " "
+                        app
+                          String.$i$Appendable$String$append
+                          app
+                            Case.show
+                            s
+                          app
+                            String.$i$Appendable$String$append
+                            " "
+                            app
+                              String.fromInt
+                              c
+

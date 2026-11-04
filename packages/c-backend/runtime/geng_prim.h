@@ -359,21 +359,37 @@ static inline int32_t geng_prim_str_length(void *s) {
  * (D607, m3-sweep.md §SW16): `piece ++ acc` and `String.pushFirst` as well
  * as `acc ++ piece`. Each side keeps a quarter, so a string grown at both
  * ends, `"(" ++ s ++ ")"`, is amortized O(1) as well. */
-static inline void *geng_prim_str_append(void *a, void *b) {
+#define GENG_APPEND_PLAIN 0
+#define GENG_APPEND_U 1
+#define GENG_APPEND_UU 2
+void geng_u_outgrown(void *block);
+void geng_u_outgrown_array(void *block);
+
+/* D1056 (geng-lang m4-memory-proofs.md §MP12): the appends pass's two forms
+ * share the ordinary append's body, `mode` a constant so that each is its own
+ * code. `_u` is for a left operand the pass proved nothing else holds or reads
+ * after, and a right one it did not: it never adopts the right one, neither
+ * answering it when the left is empty nor writing into its front room, so the
+ * result's buffer is the left one's or a new one. `_uu` is for both proved: it
+ * adopts as the ordinary append does. Each gives back an operand's buffer the
+ * result does not keep, the left one's for `_u` and either for `_uu`, under
+ * D1051's tests (`geng_u_outgrown`). */
+static inline __attribute__((always_inline)) void *geng_str_append_mode(void *a, void *b, int mode) {
     geng_bytes *x = a;
     geng_bytes *y = b;
-    if (x->length == 0) return b;
+    if (x->length == 0 && mode != GENG_APPEND_U) return b;
     if (y->length == 0) return a;
     if ((int64_t) x->length + y->length > INT32_MAX) geng_crash("String.append: the result is longer than 2^31 - 1 bytes");
     int32_t n = x->length + y->length;
-    geng_buffer *buf = x->buffer;
+    geng_buffer *buf = x->length > 0 ? x->buffer : NULL;
     geng_buffer *ybuf = y->buffer;
+    geng_buffer *xbuf = buf;
     uint8_t *data;
     if (buf && x->data + x->length == (uint8_t *) (buf + 1) + buf->used && (int64_t) buf->used + y->length <= buf->capacity) {
         memcpy((uint8_t *) (buf + 1) + buf->used, y->data, (size_t) y->length);
         buf->used += y->length;
         data = x->data;
-    } else if (ybuf && y->data == (uint8_t *) (ybuf + 1) + ybuf->front && x->length <= ybuf->front) {
+    } else if (mode != GENG_APPEND_U && ybuf && y->data == (uint8_t *) (ybuf + 1) + ybuf->front && x->length <= ybuf->front) {
         buf = ybuf;
         buf->front -= x->length;
         data = (uint8_t *) (buf + 1) + buf->front;
@@ -391,6 +407,8 @@ static inline void *geng_prim_str_append(void *a, void *b) {
         memcpy(data, x->data, (size_t) x->length);
         memcpy(data + x->length, y->data, (size_t) y->length);
     }
+    if (mode != GENG_APPEND_PLAIN && xbuf && xbuf != buf && xbuf != ybuf) geng_u_outgrown(xbuf);
+    if (mode == GENG_APPEND_UU && ybuf && ybuf != buf && ybuf != xbuf) geng_u_outgrown(ybuf);
     /* Made after the buffer, so that a collection in that allocation never
      * sees it half built (D561). */
     geng_bytes *it = geng_alloc(sizeof *it, GENG_HEADER_BYTES(sizeof *it));
@@ -402,6 +420,10 @@ static inline void *geng_prim_str_append(void *a, void *b) {
     it->block = NULL;
     return it;
 }
+
+static inline void *geng_prim_str_append(void *a, void *b) { return geng_str_append_mode(a, b, GENG_APPEND_PLAIN); }
+static inline void *geng_prim_str_append_u(void *a, void *b) { return geng_str_append_mode(a, b, GENG_APPEND_U); }
+static inline void *geng_prim_str_append_uu(void *a, void *b) { return geng_str_append_mode(a, b, GENG_APPEND_UU); }
 
 /* A string of one ASCII character is the runtime's own, one of 128 (D779),
  * as V8 shares its one-character strings: `String.toArray`'s and
@@ -807,19 +829,21 @@ static inline void geng_array_written(geng_array *buf, char *at, int32_t n) {
  * its buffer's written items end, or `a` before `b`'s start when `b` starts
  * where they start; otherwise both copied into a new buffer with room on the
  * longer one's side. */
-static inline void *geng_prim_arr_append(void *x, void *y) {
+static inline __attribute__((always_inline)) void *geng_arr_append_mode(void *x, void *y, int mode) {
     geng_array *a = x;
     geng_array *b = y;
-    if (a->length == 0) return b;
+    if (a->length == 0 && mode != GENG_APPEND_U) return b;
     if (b->length == 0) return a;
     if ((int64_t) a->length + b->length > INT32_MAX) geng_crash("Array.append: the result is longer than 2^31 - 1 items");
     int32_t n = a->length + b->length;
-    size_t size = a->size;
-    geng_array *ablock = geng_array_block(a);
+    geng_array *like = a->length > 0 ? a : b;
+    size_t size = like->size;
+    int pointers = like->pointers;
+    geng_array *ablock = a->length > 0 ? geng_array_block(a) : NULL;
     geng_array *bblock = geng_array_block(b);
     geng_array_buffer *buf;
     char *data;
-    if (ablock->form == GENG_ARRAY_BUFFER &&
+    if (ablock && ablock->form == GENG_ARRAY_BUFFER &&
         GENG_ITEMS(a) + (size_t) a->length * size == GENG_BUFFER_ITEMS(ablock) + (size_t) ((geng_array_buffer *) ablock)->used * size &&
         (int64_t) ((geng_array_buffer *) ablock)->used + b->length <= ablock->length) {
         buf = (geng_array_buffer *) ablock;
@@ -828,7 +852,7 @@ static inline void *geng_prim_arr_append(void *x, void *y) {
         buf->used += b->length;
         geng_array_written(&buf->a, at, b->length);
         data = GENG_ITEMS(a);
-    } else if (bblock->form == GENG_ARRAY_BUFFER &&
+    } else if (mode != GENG_APPEND_U && bblock->form == GENG_ARRAY_BUFFER &&
                GENG_ITEMS(b) == GENG_BUFFER_ITEMS(bblock) + (size_t) ((geng_array_buffer *) bblock)->front * size &&
                a->length <= ((geng_array_buffer *) bblock)->front) {
         buf = (geng_array_buffer *) bblock;
@@ -841,10 +865,10 @@ static inline void *geng_prim_arr_append(void *x, void *y) {
         int32_t room = capacity - n;
         int32_t front = a->length < b->length ? room - room / 4 : room / 4;
         size_t bytes = sizeof(geng_array_buffer) + (size_t) capacity * size;
-        buf = a->pointers ? geng_alloc(bytes, GENG_HEADER_ARRAY) : geng_alloc_atomic(bytes, GENG_HEADER_ARRAY);
+        buf = pointers ? geng_alloc(bytes, GENG_HEADER_ARRAY) : geng_alloc_atomic(bytes, GENG_HEADER_ARRAY);
         buf->a.length = capacity;
         buf->a.size = (uint16_t) size;
-        buf->a.pointers = a->pointers;
+        buf->a.pointers = (uint8_t) pointers;
         buf->a.form = GENG_ARRAY_BUFFER;
         buf->a.data = GENG_BUFFER_ITEMS(buf);
         buf->front = front;
@@ -853,8 +877,16 @@ static inline void *geng_prim_arr_append(void *x, void *y) {
         memcpy(data, GENG_ITEMS(a), (size_t) a->length * size);
         memcpy(data + (size_t) a->length * size, GENG_ITEMS(b), (size_t) b->length * size);
     }
-    return geng_array_view_new(&buf->a, data, n, a);
+    /* Last, and nothing of `a` or `b` read after: either may be the block
+     * given back, when it is a block of its own and not a view. */
+    if (mode != GENG_APPEND_PLAIN && ablock && ablock != &buf->a && ablock != bblock) geng_u_outgrown_array(ablock);
+    if (mode == GENG_APPEND_UU && bblock != &buf->a && bblock != ablock) geng_u_outgrown_array(bblock);
+    return geng_array_view_new(&buf->a, data, n, &buf->a);
 }
+
+static inline void *geng_prim_arr_append(void *x, void *y) { return geng_arr_append_mode(x, y, GENG_APPEND_PLAIN); }
+static inline void *geng_prim_arr_append_u(void *x, void *y) { return geng_arr_append_mode(x, y, GENG_APPEND_U); }
+static inline void *geng_prim_arr_append_uu(void *x, void *y) { return geng_arr_append_mode(x, y, GENG_APPEND_UU); }
 
 static inline void *geng_prim_arr_remove(void *array, int32_t i) {
     geng_array *a = array;

@@ -10466,9 +10466,17 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *Census taken again 2026-11-03 (§MP12.1): `joinLines`' line is 66%
       of what the resize leaves to die old and `evict`'s worklist 28% of
       the frames'. D1056: the proof is a third mode of `InPlace`'s walk,
-      `appends`, native after `drop`; `arr_append_u` and `str_append_u`
-      never adopt and free a pointer-free buffer they outgrow (§MP12.2,
-      §MP12.3).*
+      `appends`, native after `drop` (§MP12.2, §MP12.3).*
+      *D1056 built 2026-11-03 (§MP13): the pass, four primitives (207–210:
+      `_u` never adopts the right operand, `_uu` adopts as an append does,
+      each frees what the result does not keep), `accept/append-accumulator`,
+      `GENG_APPEND_REPORT`; sixteen gates. It gives back nothing on the
+      resize, the frames or the self-compile: the walk's exclusiveness is a
+      root's, and a record with one shared field (`joinLines`' first line,
+      `lineDirectives`' `want`, `evict`'s neighbours) is shared whole. Open:
+      exclusiveness by place. The pass costs 1.45 s of the self-compile
+      driver's 3.31 s build, recorded only (compile time matters less,
+      Gilbert 2026-11-03).*
 - [ ] **D1055: regions** (§MP9): registered, not built; D928–D930
       already give the escape half.
 

@@ -59,6 +59,7 @@ static unsigned long long dropped_buffers, dropped_bytes, dropped_owned, dropped
 /* D1051's: the buffers an owner's write outgrew, given back, and their bytes
  * (m4-memory-proofs.md §MP4.1). */
 static unsigned long long outgrown_buffers, outgrown_bytes;
+static unsigned long long appended_buffers, appended_bytes;
 
 /* ONE ASCII CHARACTER (D779, m3-closeout.md §CL18): a string for each, which
  * `str_slice` and `str_from_codepoints` return for one, as literals are made
@@ -1466,6 +1467,7 @@ static void write_stats(void) {
     fprintf(out, "dropped_buffers %llu\ndropped_bytes %llu\n", dropped_buffers, dropped_bytes);
     fprintf(out, "dropped_owned %llu\ndropped_owned_bytes %llu\n", dropped_owned, dropped_owned_bytes);
     fprintf(out, "outgrown_buffers %llu\noutgrown_bytes %llu\n", outgrown_buffers, outgrown_bytes);
+    fprintf(out, "appended_buffers %llu\nappended_bytes %llu\n", appended_buffers, appended_bytes);
     fprintf(out, "young_bytes %llu\nold_bytes %llu\nallocated_bytes %llu\nboehm_total_bytes %lu\n", young, N.old_bytes, young + N.large + N.any_bytes + N.old_bytes, (unsigned long) GC_get_total_bytes());
     fclose(out);
 }
@@ -1854,6 +1856,33 @@ void geng_tr_outgrown(void *buffer) {
     GC_free(old);
     outgrown_buffers++;
     outgrown_bytes += bytes;
+}
+
+/* D1056 (geng-lang m4-memory-proofs.md §MP12): the buffer an accumulator's
+ * `_u` append outgrew, which the appends pass proved nothing else holds or
+ * reads, given back under D1051's tests: old (a young one is the nursery's)
+ * and the start of a block of Boehm's (a literal's bytes and a static empty
+ * array are in none). A string's buffer is raw bytes. */
+void geng_u_outgrown(void *block) {
+    if (geng_young(block) || GC_base(block) != block) return;
+    size_t bytes = GC_size(block);
+#ifdef GENG_GC_STRESS
+    /* Under the stress build, the block is filled before it is given back, so
+     * that a read after a free the pass should not have made shows whether or
+     * not the allocator hands the block out again. */
+    memset(block, 0xA5, bytes);
+#endif
+    GC_free(block);
+    appended_buffers++;
+    appended_bytes += bytes;
+}
+
+/* The same for an array's block, which also must hold no pointers: an old one
+ * of pointers may have remembered slots in it. */
+void geng_u_outgrown_array(void *block) {
+    geng_array *old = block;
+    if (old->pointers != 0) return;
+    geng_u_outgrown(block);
 }
 
 /* D1031 (geng-lang m4-owned-pages.md): an owned value's block, which the drop

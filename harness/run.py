@@ -145,10 +145,10 @@ FORK_NODE_NAME = "github.com/geng-language/node"
 ALL_PASSES = "specialize,foldspec,inline,float,floatin,mutual,case,tailcall"
 
 # Native's list (D491): every pass, with `mono` after `specialize` and `arraypop`
-# (D713), `inplace` after them (D984) and `drop` last (D1026). There is no
-# native backend yet, so `geng-hs-mono` runs it on node, and `core-golden.py`
-# pins what it makes (`docs/m3-native.md` §NA19).
-NATIVE_PASSES = "specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace,drop"
+# (D713), `inplace` after them (D984), `drop` (D1026) and `appends` last
+# (D1056). There is no native backend yet, so `geng-hs-mono` runs it on node,
+# and `core-golden.py` pins what it makes (`docs/m3-native.md` §NA19).
+NATIVE_PASSES = "specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace,drop,appends"
 
 BEAM_PLATFORM = REPO / "packages" / "beam"
 BEAM_PLATFORM_NAME = "github.com/geng-language/beam"

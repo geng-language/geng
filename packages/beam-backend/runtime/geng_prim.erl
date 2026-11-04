@@ -104,6 +104,10 @@
 -export([bo_from_builder/1, bo_length/1, bo_get_u8/2, bo_append_to/4,
          bo_take_first/2, bo_to_bytes/1, bo_drop/2]).
 
+%% D1056's four (geng-lang m4-memory-proofs.md §MP12): only the native appends
+%% pass makes one, and here each is the append it is made of.
+-export([str_append_u/2, arr_append_u/2, str_append_uu/2, arr_append_uu/2]).
+
 %% TransientOp, all 14: D904's and D905's four (geng-lang m4-visiterm.md
 %% §VA11), §VA16's tr_slice, §VA20's tr_rotate and §VA24's tr_append_slice
 %% last, and D1026's tr_drop after them.
@@ -1848,6 +1852,16 @@ tr_append_slice({geng_tr, Live, G, F}, S, From, To) ->
 %% D1026 (m4-free.md): the value, the transient left to the collector. Only
 %% the native drop pass makes one; a tree has no buffer to give back.
 tr_drop(_T, V) -> V.
+
+%% D1056: an accumulator's append natively; a binary or a tree here, as the
+%% append is.
+str_append_u(A, B) -> str_append(A, B).
+
+arr_append_u(A, B) -> arr_append(A, B).
+
+str_append_uu(A, B) -> str_append(A, B).
+
+arr_append_uu(A, B) -> arr_append(A, B).
 
 %% `F(First)` onward, `First + K` wrapping as an `Int` does.
 tr_generate(T, _First, N, _Fun) when N =< 0 -> T;

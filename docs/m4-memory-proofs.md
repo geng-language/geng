@@ -646,35 +646,69 @@ What the mode adds:
   included), where the marks follow affine records and the drops
   transients. A read of an element is a part of its container and not its
   own, as for the marks (D1036).
-- **The question, at each `arr_append` or `str_append`**: the left
-  operand's `_x`. When it holds, and the element type has no pointers, the
-  primitive becomes its `_u` form (§MP12.3).
+- **The question, at each `arr_append` or `str_append`** whose element type
+  has no pointers: each operand's `_x`. When both hold, the primitive becomes
+  its `_uu` form. When only the left one does, and it is a place under a
+  join's parameter, what a loop carries round (a tail recursion and a fold
+  both become one), it becomes `_u` (§MP12.3).
 - **A `_u` result holds only its left operand's buffer.** The right one is
   copied, never adopted, so the result is exclusive when the left operand
-  was. An ordinary append's result holds both buffers, as `primHolds`
-  already says, and is exclusive only if both were. That is what makes
-  `[] ++ kept` safe: `kept` is not exclusive, so neither is the line it
-  becomes, until a `_u` append copies it.
+  was. A `_uu` result, and an ordinary append's, holds both buffers, as
+  `primHolds` already says, and is exclusive only if both were. That is
+  what makes `[] ++ kept` safe: `kept` is not exclusive, so neither is the
+  line it becomes, until a `_u` append copies it.
 - **Where the accumulator starts**: `[]`, `""` and an array or string just
   built are their own (`ELit`, `EArray`). A global is not, nor an element
   read from an array, nor a parameter a caller may still hold.
+- **Not the drops' `moved` parameters.** D1026's walk takes a parameter
+  marked `moved` as its function's own, since the checker holds an affine
+  value to one owner (D963). That says nothing of a plain field read out of
+  the record before it was moved: an `Array` or a `String` read so may be
+  read after (D933), and it shares the field's buffer. The first build took
+  the drops' rule, and `accept/append-accumulator`'s row "an affine record's
+  field read out before the record is moved" read a buffer it had given
+  back. A parameter is exclusive here only when every call hands it a value
+  nothing else holds, which is the walk's own fact, as for the marks.
 
 ### MP12.3 · The `_u` appends
 
-Two primitives natively, `arr_append_u` and `str_append_u`, appended to
-the table after `str_join`. Only the pass makes them, as only `drop` makes
-`tr_drop`. Each is its append with three changes:
+Four primitives, `str_append_u`, `arr_append_u`, `str_append_uu` and
+`arr_append_uu`, codes 207 to 210 after `str_join`, so the wire's one-past
+is 211. Only the pass makes them, as only `drop` makes `tr_drop`. Natively
+they and the ordinary append are one body (`geng_str_append_mode`,
+`geng_arr_append_mode`), inlined with its mode a constant:
 
-- **It never adopts.** An empty left side copies the right one into a new
-  buffer. The right one's front room is never written: the left one goes
-  into its own room, or both are copied.
-- **The room is behind.** A copy puts all its room after the result, since
-  the left side is the accumulator and grows at its end. The ordinary
-  append puts three quarters on the shorter side.
-- **It gives back what it outgrows.** When it copies, the left side's old
-  buffer is freed under D1051's tests: no pointers, old, and the start of a
-  Boehm block. A static `[]` or `""`, a literal's bytes and a young buffer
-  are never freed.
+- **`_u` never adopts the right operand.** An empty left side copies the
+  right one into a new buffer, and the right one's front room is never
+  written: the left one goes into its own room, or both are copied.
+- **`_uu` adopts as an append does**: the right one is answered when the
+  left is empty, and the left is written into the right's front room when
+  it fits. Both operands are the result's alone.
+- **Each gives back an operand's buffer the result does not keep**: the
+  left one's for `_u`, either for `_uu`, under D1051's tests: old and the
+  start of a Boehm block, and for an array no pointers. A static `[]` or
+  `""`, a literal's bytes and a young buffer are never freed.
+- **The room is the ordinary append's**: three quarters on the shorter
+  operand's side.
+
+The first build had one form, `_u`, made wherever the left operand was
+proved, with all its room behind. Its report showed it made at `" " ++ b`,
+where the left operand is a literal. There an append writes `" "` into
+`b`'s front room, and a `_u` copies `b`. So a fold that builds at its front
+(`piece ++ acc`), or D607's `"(" ++ s ++ ")"`, would copy its whole
+accumulator at each step. `_uu` is the ordinary append when both operands
+are proved, and `_u` is kept to a parameter's place, where an accumulator
+is. The room went back to the ordinary rule for the same reason.
+
+A function's parameter was still too wide. `scaling` failed on
+`library/core-loops` `inspect-nested`: natively 13.6 and 15.3 times the
+bytes at each fourfold step, where the bound is 6. `Inspect.ctor`'s
+`name ++ " " ++ String.join " " args` had become `_u`: `name` is a
+parameter and the rendering after it is not proved, and a `_u` copied the
+whole rendering at each level of the nest where an append writes the name
+into its front room. `_u` is now kept to a join's parameter, the value a
+loop carries, which every site of §MP4.3 is once `tailcall` and `foldspec`
+have run.
 
 Only pointer-free buffers are freed. An old buffer of pointers may have
 remembered slots, which a free would leave pointing at a block handed out
@@ -682,8 +716,9 @@ again (D1051 kept to the same rule). Every site of §MP4.3 is pointer-free:
 `Array Int64`, `Array Int` and `String`. For a pointer element type the pass
 leaves the append as it is.
 
-JavaScript and the BEAM never see the `_u` forms, since the pass is native.
-Their tables still get the names, so that every table stays one table.
+JavaScript and the BEAM never see the four, since the pass is native, but
+`geng-hs-mono` runs native's passes on node. Their tables get the names and
+each is the append it is made of, so that every table stays one table.
 
 ### MP12.4 · How it is checked
 
@@ -699,3 +734,81 @@ Their tables still get the names, so that every table stays one table.
   walk follows, `_u` or why not, in the drops' format.
 - **The census** of §MP12.1, again, after the pass. Its sites should leave
   the table, and §MP4.4's matrix should time it.
+
+## MP13 · D1056 built: the appends pass, which does not yet reach the census sites
+
+`Core.Pass.InPlace.runAppends`, native and last (after `drop`), and the four
+primitives of §MP12.3. `GENG_APPEND_REPORT=<file>` writes each append the
+walk follows, with the form it made or why it made none. It also writes the
+walk's own reasons a value is not handed on as its own: each jump and call
+that hands one shared, and what keeps one.
+
+**The corpus.** `accept/append-accumulator`, twelve rows, passes on all
+twelve targets. Stock Gren skips it, as it does every case that needs
+builders. The rows where the pass makes a form: folds from `""` and `[]`, a
+recursion threading a record's field, an affine record's field (`_uu` for
+each), and a record's field grown by slices of rows read after, and a split's
+pieces appended (`_u`). The rows where the pass must make none: a start the
+caller reads after, an affine record's field read out before the record is
+moved, a slice kept past the growth, two appends onto one version, a split's
+piece as the start, and a closure. Natively the case gives back 14 buffers
+(548 KB). Under `GENG_GC_STRESS` a block an append gives back is filled
+with `0xA5` first (`geng_u_outgrown`), so a wrong free reads the pattern
+whether or not the allocator hands the block out again. The row for `moved`
+was checked to fail that way on a build with the drops' rule put back, and to
+pass without it.
+
+Found on the way, each fixed before the gates ran on it:
+
+- A left operand that is a block of its own, not a view, is the block given
+  back, and the first build read its size and flag after the free to make
+  the result's view. Boehm's free list writes its link into that word, and
+  `geng-c-gc` crashed. The view now takes them from the new buffer.
+- The `moved` rule and the two forms, §MP12.2 and §MP12.3.
+- `_u` at a function's parameter, §MP12.3 (`scaling`'s `inspect-nested`).
+
+**The gates.** Sixteen pass (3,599 s). The wire report counts 318 distinct
+pre-pass modules and 1,004 post-pass ones. `core-golden` moved 222 items: in
+every pinned module the only change is an append made one of the forms,
+2,040 `str_append_uu`, 66 `arr_append_uu` and 2 `str_append_u`, with no
+other line different. `accept/prim-coverage` lists the four as unreachable,
+since its table is the JavaScript build's.
+
+**What it gives back on the workloads: nothing.** With and without the pass,
+interleaved, medians of five:
+
+| workload | ms without | ms with | full GCs | given back |
+|---|---:|---:|---:|---:|
+| `long-10000`, 20 resizes | 22 | 21 | 18, 18 | 0 MB |
+| `gitlog.txt`, 20 resizes | 942 | 961 | 14, 14 | 0 MB |
+| frames, 399 views | 1,082 | 1,078 | 25, 25 | 0 MB |
+| the self-compile | 380 | 385 | 6, 6 | 0 MB |
+
+The times are within their noise. None of §MP4.3's sites gets a form, and
+the report says why. **The walk's exclusiveness is a root's, not a
+place's**: a parameter, a join's parameter or a let is its own or not as a
+whole. One shared field makes every field of the record shared:
+
+- **`joinLines`**: `reflowCols` starts it with `line = prefix.cells`, which
+  its caller still holds, so `j` is not its own at that call and so not at
+  any. Refusing the first line is right, since freeing `prefix.cells`'
+  buffer would be wrong. After the first line `line` is reset to `[]` and
+  is the loop's alone, but one fact per parameter cannot say "after the
+  first line".
+- **`lineDirectives`**: the fold's record holds `want`, a slice of the text,
+  so `acc` is not its own, and `acc.out` is not either.
+- **`evict`**: `Work` comes down `collect` and `collectRow`'s joins beside
+  values that are shared, and its parameter is not its own.
+
+§MP4.3 read each site as a place threaded once, which is what the walk
+would need, field by field. The experiment of §MP4.4 stood in for that
+proof with a side set, and the pass is the first time it was asked of the
+walk.
+
+**What it costs to compile.** The walk runs over the whole program a third
+time. The native self-compile driver's build went from 3.31 to 4.76 s (+1.45
+s, 44%) and visiterm's core-bench about 0.6 s of 8.4 s. Half of the
+backend's samples in that build are GHC's own collector on every core.
+Gilbert, 2026-11-03: compile time matters less than the program's, and
+the Haskell compiler is to be replaced by one in Geng. So these numbers are
+recorded, and nothing is done about them.

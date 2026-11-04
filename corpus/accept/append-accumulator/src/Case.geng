@@ -1,0 +1,325 @@
+module Case exposing (results)
+
+{-| An append whose left operand nothing else holds and nothing reads after is
+made `_u` natively (`m4-memory-proofs.md` D1053, D1056): it never adopts an
+operand, and when it outgrows the left one's buffer it gives that buffer back.
+Each row grows a string or an array of `Int`s past 32 KB in steps of a few
+items, so that its buffers are born old and outgrown, then allocates over what
+was given back before it reads its answer. Under `GENG_GC_STRESS` the smaller
+buffers are promoted first. JavaScript and the BEAM free nothing, and answer
+the same.
+
+The first four rows are accumulators the pass proves: a fold from `""`, a fold
+from `[]`, a record's field threaded through a recursion, and an affine
+record's field. The rest are values something else holds, whose appends must
+stay as they were: a fold started from a string the caller reads after, a
+slice of the accumulator kept past the appends that outgrow it, two appends
+onto one version, an accumulator started from a piece of a split whose other
+pieces are read after, and an accumulator a closure captures and calls after.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+
+
+piece : Int -> String
+piece i =
+    String.fromInt (i * 7919) ++ ";"
+
+
+chunk : Int -> Array Int
+chunk i =
+    [ i, i * 3, modBy 1009 i, 7 ]
+
+
+{-| Three windows of 1,500: the start, the middle and the end. A fold over
+the whole would overflow node's stack on the targets where `core`'s folds are
+not loops. -}
+windows : Int -> Array { from : Int, to : Int }
+windows n =
+    [ { from = 0, to = 1500 }, { from = n // 2 - 750, to = n // 2 + 750 }, { from = n - 1500, to = n } ]
+
+
+hash : String -> Int
+hash s =
+    let
+        n =
+            String.count s
+    in
+    Array.foldl (\w h0 -> String.foldl (\c h -> modBy 1000003 (h * 31 + Char.toCode c)) h0 (String.slice (max 0 w.from) (max 0 w.to) s)) 7 (windows n)
+
+
+sumOf : Array Int -> Int
+sumOf a =
+    let
+        n =
+            Array.length a
+    in
+    Array.foldl (\w h0 -> Array.foldl (\x h -> modBy 1000003 (h * 31 + x)) h0 (Array.slice (max 0 w.from) (max 0 w.to) a)) 7 (windows n)
+
+
+show : String -> String
+show s =
+    String.fromInt (String.count s) ++ " " ++ String.fromInt (hash s)
+
+
+showA : Array Int -> String
+showA a =
+    String.fromInt (Array.length a) ++ " " ++ String.fromInt (sumOf a)
+
+
+{-| Allocation over whatever was given back: a string of its own, grown the
+same way, and its hash. -}
+churn : Int -> Int
+churn seed =
+    hash (Array.foldl (\i acc -> acc ++ piece (i + seed)) "" (Array.range 1 4000))
+
+
+{-| The same for arrays: worklists grown as `queue` grows one, so that a
+block given back is handed out again to one of the same size. -}
+churnA : Int -> Int
+churnA seed =
+    Array.foldl (\k h -> h + sumOf (Array.foldl (\i acc -> Array.pushLast (i * seed + k) acc) [] steps)) 0 [ 1, 2, 3 ]
+
+
+steps : Array Int
+steps =
+    Array.range 1 4500
+
+
+type alias Line =
+    { line : Array Int, count : Int }
+
+
+grow : Int -> Int -> Line -> Line
+grow i n r =
+    if i > n then
+        r
+
+    else
+        grow (i + 1) n { r | line = r.line ++ chunk i, count = r.count + 1 }
+
+
+{-| A line grown by slices of rows something else still holds, as visiterm's
+`joinLines` grows its line by the rows' cells. -}
+joinRows : Int -> Array (Array Int) -> Line -> Line
+joinRows i rows r =
+    when Array.get i rows is
+        Nothing ->
+            r
+
+        Just row ->
+            joinRows (i + 1) rows { r | line = r.line ++ Array.slice 1 4 row, count = r.count + Array.length row }
+
+
+type alias Work =
+    { cells : Builder Int, work : Array Int }
+
+
+queue : Int -> (moved w : Work) -> Work
+queue i w =
+    { cells = Builder.pushLast i w.cells, work = Array.pushLast (i * 5) w.work }
+
+
+{-| The worklist grown past its buffer in one append, in a function whose
+record is `moved`: its worklist was read out before it was handed over, and
+the read shares the worklist's buffer, which `moved` says nothing of. A
+recursion, so that it is not inlined into the caller, where the read shows. -}
+growWork : Int -> (moved w : Work) -> Work
+growWork n w =
+    if n <= 0 then
+        w
+
+    else
+        growWork (n - 1) { cells = Builder.pushLast n w.cells, work = w.work ++ Array.range 1 9000 }
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "a string folded from the empty string"
+      , value =
+            let
+                s =
+                    Array.foldl (\i acc -> acc ++ piece i) "" steps
+
+                c =
+                    churn 0
+            in
+            show s ++ " " ++ String.fromInt c
+      }
+    , { name = "an array folded from the empty array"
+      , value =
+            let
+                a =
+                    Array.foldl (\i acc -> acc ++ chunk i) [] steps
+
+                c =
+                    churn 1
+            in
+            showA a ++ " " ++ String.fromInt c
+      }
+    , { name = "a record's field threaded through a recursion"
+      , value =
+            let
+                r =
+                    grow 1 4500 { line = [], count = 0 }
+
+                c =
+                    churn 2
+            in
+            showA r.line ++ " " ++ String.fromInt r.count ++ " " ++ String.fromInt c
+      }
+    , { name = "an affine record's field"
+      , value =
+            let
+                w =
+                    Array.foldl queue { cells = Builder.empty 1, work = [] } steps
+
+                c =
+                    churn 3
+            in
+            showA w.work ++ " " ++ String.fromInt (Builder.length w.cells) ++ " " ++ String.fromInt c
+      }
+    , { name = "an affine record's field read out before the record is moved"
+      , value =
+            let
+                start =
+                    Array.foldl queue { cells = Builder.empty 1, work = [] } steps
+
+                saved =
+                    start.work
+
+                w =
+                    growWork 1 start
+
+                c =
+                    churnA 11
+            in
+            showA saved ++ " " ++ showA w.work ++ " " ++ String.fromInt c
+      }
+    , { name = "a record's field grown by slices of rows read after"
+      , value =
+            let
+                rows =
+                    Array.map chunk steps
+
+                r =
+                    joinRows 0 rows { line = [], count = 0 }
+
+                c =
+                    churn 9
+            in
+            showA r.line ++ " " ++ String.fromInt r.count ++ " " ++ showA (Maybe.withDefault [] (Array.get 4000 rows)) ++ " " ++ String.fromInt c
+      }
+    , { name = "the pieces of a split appended, the pieces read after"
+      , value =
+            let
+                text =
+                    Array.foldl (\i acc -> acc ++ piece i) "" steps
+
+                pieces =
+                    String.split ";" text
+
+                s =
+                    Array.foldl (\p acc -> acc ++ p) "" pieces
+
+                c =
+                    churn 10
+            in
+            show s ++ " " ++ String.fromInt (Array.length pieces) ++ " " ++ show (Maybe.withDefault "" (Array.get 4000 pieces)) ++ " " ++ String.fromInt c
+      }
+    , { name = "a fold started from a string read after"
+      , value =
+            let
+                base =
+                    Array.foldl (\i acc -> acc ++ piece (i + 11)) "" (Array.range 1 3000)
+
+                s =
+                    Array.foldl (\i acc -> acc ++ piece i) base steps
+
+                c =
+                    churn 4
+            in
+            show base ++ " " ++ show s ++ " " ++ String.fromInt c
+      }
+    , { name = "a slice of the accumulator kept past its growth"
+      , value =
+            let
+                r =
+                    Array.foldl
+                        (\i acc ->
+                            let
+                                s =
+                                    acc.s ++ piece i
+                            in
+                            { s = s
+                            , kept =
+                                if i == 1500 then
+                                    String.slice 100 5000 s
+
+                                else
+                                    acc.kept
+                            }
+                        )
+                        { s = "", kept = "" }
+                        steps
+
+                c =
+                    churn 5
+            in
+            show r.s ++ " " ++ show r.kept ++ " " ++ String.fromInt c
+      }
+    , { name = "two appends onto one version"
+      , value =
+            let
+                s =
+                    Array.foldl (\i acc -> acc ++ piece i) "" (Array.range 1 3000)
+
+                a =
+                    Array.foldl (\i acc -> acc ++ piece i) (s ++ "a") (Array.range 1 2000)
+
+                b =
+                    Array.foldl (\i acc -> acc ++ piece (i + 5)) (s ++ "b") (Array.range 1 2000)
+
+                c =
+                    churn 6
+            in
+            show s ++ " " ++ show a ++ " " ++ show b ++ " " ++ String.fromInt c
+      }
+    , { name = "an accumulator started from a piece of a split"
+      , value =
+            let
+                text =
+                    Array.foldl (\i acc -> acc ++ piece i ++ (if modBy 500 i == 0 then "|" else "")) "" steps
+
+                pieces =
+                    String.split "|" text
+
+                first =
+                    Maybe.withDefault "" (Array.get 0 pieces)
+
+                s =
+                    Array.foldl (\i acc -> acc ++ piece i) first steps
+
+                c =
+                    churn 7
+            in
+            show s ++ " " ++ String.fromInt (Array.length pieces) ++ " " ++ show (Maybe.withDefault "" (Array.get 3 pieces)) ++ " " ++ show text ++ " " ++ String.fromInt c
+      }
+    , { name = "an accumulator a closure captures"
+      , value =
+            let
+                s =
+                    Array.foldl (\i acc -> acc ++ piece i) "" (Array.range 1 3000)
+
+                later =
+                    \n -> String.count s + n
+
+                t =
+                    Array.foldl (\i acc -> acc ++ piece i) s steps
+
+                c =
+                    churn 8
+            in
+            show t ++ " " ++ String.fromInt (later 1) ++ " " ++ show s ++ " " ++ String.fromInt c
+      }
+    ]

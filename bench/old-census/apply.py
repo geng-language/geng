@@ -77,6 +77,8 @@ def main() -> None:
     c = edit(c, "    GC_free(block);\n    dropped_owned++;", "    CENSUS(census_freed(block));\n    GC_free(block);\n    dropped_owned++;")
     # Outgrown (D1051).
     c = edit(c, "    GC_free(old);\n    outgrown_buffers++;", "    CENSUS(census_freed(old));\n    GC_free(old);\n    outgrown_buffers++;")
+    # An accumulator's outgrown buffer (D1056).
+    c = edit(c, "    GC_free(block);\n    appended_buffers++;", "    CENSUS(census_freed(block));\n    GC_free(block);\n    appended_buffers++;")
     # Started after the nursery's reservation.
     c = edit(c, "    geng_nursery_span = RESERVE;\n    take_stock();\n", "    geng_nursery_span = RESERVE;\n    CENSUS(census_start());\n    take_stock();\n")
     c += "\n#ifdef GENG_OLD_CENSUS\n" + (HERE / "census.inc").read_text().replace("static uint32_t census_cur;\n", "") + "#endif\n"
