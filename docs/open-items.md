@@ -10621,6 +10621,17 @@ the way to build the first Geng-written compiler from source.
       (§NA9); an OS string on Windows is UTF-16 units (`m3-os.md`), and
       `os`' process and file APIs are POSIX-shaped. Cross-compiling
       from Linux and running on Windows may come before a native build.
+      *Surveyed 2026-11-04 (`m4-windows.md` §WN1–§WN11), under Wine 11.0
+      with nixpkgs' cached `ucrt64` clang and gcc: all 221 of the accept
+      corpus's emitted programs compile for Windows unchanged, so the work
+      is the runtime, Boehm's threads (`win32_threads.c` was never
+      carried), `os` and the build driver. mingw's `strtod` is correctly
+      rounded on §NA9's 249,995 strings, and that holds on Windows; the
+      UCRT's must be measured there. stdio's text mode would turn `\n`
+      into `\r\n`. The loop's readiness wait (D527) has no Windows
+      equivalent for pipes or the console, which is the main design
+      question (§WN6). Nine questions for Gilbert, with leanings
+      (§WN10).*
 - [ ] **D1063: the compiler on Windows.** The self-hosted compiler,
       cross-compiled from Linux with D1062's target (clang for
       `x86_64-w64-mingw32`, tested on Windows), and from then built on
