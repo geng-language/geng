@@ -10647,7 +10647,10 @@ the way to build the first Geng-written compiler from source.
       hand-written JavaScript. Surveyed the same day (`browser.md`): no
       `main` is accepted on `browser` (D273), stock's virtual DOM is nearly
       self-contained, its architecture stands on what D271–D278 removed.
-      Seven questions in §BR5.*
+      Seven questions in §BR5.* *Decided the same day as D1072–D1078
+      (§BR7): a task `main` on `browser` (amending D273), `packages/browser`,
+      `Command` with no `Sub`, stock's `VirtualDom.js` carried, a Playwright
+      gate. Building from §BR6 step 1.*
 - [ ] **visiterm's ssh client** is visiterm's own item: an ssh
       implementation (written in Geng, or bound through the FFI) and the
       crypto under it. To be registered in visiterm when it starts.

@@ -1,6 +1,7 @@
 # The browser package
 
-Status: **survey §BR1–§BR6, written 2026-11-05.** Nothing is built. §BR5 has
+Status: **survey §BR1–§BR6, written 2026-11-05; §BR5 decided the same day as
+D1072–D1078 (§BR7).** Building starts at §BR6 step 1. §BR5 had
 seven questions for Gilbert, each with a leaning.
 
 This is the first step of **D1066** (`open-items.md`): the collaboration site,
@@ -186,3 +187,46 @@ model**, and **what becomes of `subscriptions`**.
    collaboration spike needs.
 6. Then the spike itself, in `hangil-collab`, and what it finds comes back
    here.
+
+## BR7 · The decisions
+
+Gilbert took all seven leanings on 2026-11-05, after seeing §BR3's
+subscriptions written out (the example below). They are D1072 to D1078.
+
+- **D1072** (Q1) — **A browser `main` is `Task Never {}`**, as on `node`.
+  `runnableOn` answers it for `P.Browser`; `make` writes a script that starts
+  `main` when it loads, and `--output=x.html` the page around it. Amends D273,
+  which accepted none on `browser`.
+- **D1073** (Q2) — **The package is `packages/browser`**, named
+  `github.com/geng-language/browser`, `runtime = "browser"`. The JavaScript
+  carried from `gren-lang/browser` keeps its BSD-3 notice.
+- **D1074** (Q3) — **`update` answers `{ model, command : Command msg }`.**
+  `Command` is opaque, with `none`, `batch` and `perform : Task Never msg ->
+  Command msg`; each task's result goes into the loop's `Source`.
+- **D1075** (Q4) — **No `Sub`.** A listener is a task that registers on a
+  `Source` and answers a `Listener`, and the program removes it:
+
+  ```gren
+  Command.listen : (Source msg -> Task Never Listener) -> (Listener -> msg) -> Command msg
+  Command.remove : Listener -> Command msg
+
+  Browser.Events.onResize : (Int -> Int -> msg) -> Source msg -> Task x Listener
+  ```
+
+  `Command.listen` hands the loop's own `Source` to the task and sends the
+  handle back as a `msg`, so the program keeps it in its model. A WebSocket
+  connection is a listener of the same shape (`WebSocket.connect url
+  { onOpen, onMessage, onClose }`), closed by `Command.remove`. Its costs,
+  accepted: a listener the program forgets stays, and the handle arrives one
+  message after the command, so a program that must not start two keeps a
+  "starting" state.
+- **D1076** (Q5) — **The virtual DOM is stock's `VirtualDom.js`, carried** as
+  the package's extern file. A diff written in Geng waits for a reason, WASM
+  the likeliest.
+- **D1077** (Q6) — **The first step's scope** is the browser `main`; `Html`,
+  `Html.Attributes`, `Html.Events`; `Browser.element` and `Browser.sandbox`;
+  `WebSocket` over `Source`; `Html.foreign` for an element the diff leaves
+  alone. `Http`, `File`, storage, navigation, `Svg` and `Html.Lazy` wait.
+- **D1078** (Q7) — **A gate, `harness/browser.py`**, builds each
+  `corpus/browser/` case and runs it in Playwright's Chromium, Firefox and
+  WebKit, holding what the page writes to an expected file.
