@@ -1,0 +1,203 @@
+module Html.Attributes exposing
+    ( attribute, style, property, classList
+    , class, id, title, href, src, alt, type_, name, placeholder, for, lang, dir, target, rel, value, disabled, checked, selected, readonly, autofocus, hidden, width, height, tabindex
+    )
+
+{-| Attributes, properties and styles of HTML elements. The names are stock
+Gren's and Elm's.
+
+An attribute is what the HTML says (`<input placeholder="…">`); a property is
+what the element object holds (`input.value`). The two differ for an
+element whose state a person changes: `value` and `checked` are properties,
+so they are what the element shows now, not what it started with.
+
+-}
+
+import Html exposing (Attribute)
+import Json.Encode
+import VirtualDom
+
+
+{-| An attribute by its name. A name beginning with `on` is made `data-on…`,
+and a value that is a `javascript:` or `data:text/html` URL is made empty, as
+in stock, since an event belongs in `Html.Events`. -}
+attribute : String -> String -> Attribute msg
+attribute =
+    VirtualDom.attribute
+
+
+{-| One CSS property: `style "color" "red"`. -}
+style : String -> String -> Attribute msg
+style =
+    VirtualDom.style
+
+
+{-| A property of the element object, set to a JSON value. -}
+property : String -> Json.Encode.Value -> Attribute msg
+property key json =
+    VirtualDom.property key (Json.Encode.encode 0 json)
+
+
+{-| The classes whose flag is true: `classList [ { name = "active", on = isActive } ]`. -}
+classList : Array { name : String, on : Bool } -> Attribute msg
+classList classes =
+    classes
+        |> Array.keepIf .on
+        |> Array.map .name
+        |> String.join " "
+        |> class
+
+
+stringProperty : String -> String -> Attribute msg
+stringProperty key string =
+    property key (Json.Encode.string string)
+
+
+boolProperty : String -> Bool -> Attribute msg
+boolProperty key flag =
+    property key (Json.Encode.bool flag)
+
+
+
+{-| `class` -}
+class : String -> Attribute msg
+class =
+    stringProperty "className"
+
+
+{-| `id` -}
+id : String -> Attribute msg
+id =
+    stringProperty "id"
+
+
+{-| `title` -}
+title : String -> Attribute msg
+title =
+    stringProperty "title"
+
+
+{-| `href` -}
+href : String -> Attribute msg
+href =
+    stringProperty "href"
+
+
+{-| `src` -}
+src : String -> Attribute msg
+src =
+    stringProperty "src"
+
+
+{-| `alt` -}
+alt : String -> Attribute msg
+alt =
+    stringProperty "alt"
+
+
+{-| `type` -}
+type_ : String -> Attribute msg
+type_ =
+    stringProperty "type"
+
+
+{-| `name` -}
+name : String -> Attribute msg
+name =
+    stringProperty "name"
+
+
+{-| `placeholder` -}
+placeholder : String -> Attribute msg
+placeholder =
+    stringProperty "placeholder"
+
+
+{-| `for` -}
+for : String -> Attribute msg
+for =
+    stringProperty "htmlFor"
+
+
+{-| `lang` -}
+lang : String -> Attribute msg
+lang =
+    stringProperty "lang"
+
+
+{-| `dir` -}
+dir : String -> Attribute msg
+dir =
+    stringProperty "dir"
+
+
+{-| `target` -}
+target : String -> Attribute msg
+target =
+    stringProperty "target"
+
+
+{-| `rel` -}
+rel : String -> Attribute msg
+rel =
+    stringProperty "rel"
+
+
+{-| `value`, the property: what an input shows now. -}
+value : String -> Attribute msg
+value =
+    stringProperty "value"
+
+
+{-| `disabled` -}
+disabled : Bool -> Attribute msg
+disabled =
+    boolProperty "disabled"
+
+
+{-| `checked` -}
+checked : Bool -> Attribute msg
+checked =
+    boolProperty "checked"
+
+
+{-| `selected` -}
+selected : Bool -> Attribute msg
+selected =
+    boolProperty "selected"
+
+
+{-| `readonly` -}
+readonly : Bool -> Attribute msg
+readonly =
+    boolProperty "readOnly"
+
+
+{-| `autofocus` -}
+autofocus : Bool -> Attribute msg
+autofocus =
+    boolProperty "autofocus"
+
+
+{-| `hidden` -}
+hidden : Bool -> Attribute msg
+hidden =
+    boolProperty "hidden"
+
+
+{-| `width` -}
+width : Int -> Attribute msg
+width n =
+    attribute "width" (String.fromInt n)
+
+
+{-| `height` -}
+height : Int -> Attribute msg
+height n =
+    attribute "height" (String.fromInt n)
+
+
+{-| `tabindex` -}
+tabindex : Int -> Attribute msg
+tabindex n =
+    attribute "tabindex" (String.fromInt n)

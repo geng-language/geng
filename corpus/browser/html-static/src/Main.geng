@@ -1,0 +1,35 @@
+module Main exposing (main)
+
+import Browser
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Json.Encode
+import Task exposing (Task)
+
+
+view : Html Never
+view =
+    Html.main_ [ Attr.id "app" ]
+        [ Html.h1 [ Attr.class "title" ] [ Html.text "A static page" ]
+        , Html.p []
+            [ Html.text "Text is "
+            , Html.strong [] [ Html.text "<escaped>" ]
+            , Html.text ", never read as HTML."
+            ]
+        , Html.ul []
+            (Array.map (\n -> Html.li [] [ Html.text ("item " ++ String.fromInt n) ]) [ 1, 2, 3 ])
+        , Html.div
+            [ Attr.attribute "data-kind" "probe"
+            , Attr.property "lang" (Json.Encode.string "zh-Hans")
+            ]
+            [ Html.text "\u{4E2D}\u{6587}" ]
+        , -- Alone on its element: Chromium and WebKit write a style attribute
+          -- after the others, Firefox where it was set (browser.md §BR9).
+          Html.div [ Attr.style "display" "none" ] [ Html.text "hidden" ]
+        , Html.input [ Attr.value "typed", Attr.disabled True ] []
+        ]
+
+
+main : Task Never {}
+main =
+    Browser.view "root" view

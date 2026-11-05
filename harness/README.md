@@ -372,6 +372,21 @@ once without the variable, which must write no report. `-f` picks cases, `-v`
 prints diffs, and `--show CASE` prints a case's lines as they are now. About
 a minute.
 
+## The browser: `browser.py`
+
+`./harness/browser.py` builds each `corpus/browser/<case>/` as a
+`runtime = "browser"` application, twice: the page `geng make` writes
+(`index.html`) and the script `--output=main.js` writes, loaded by a page of
+the gate's own. Each is loaded in Playwright's Chromium, Firefox and WebKit by
+`browser-runner/run.mjs`, which prints the body's text once it has stopped
+changing, then every uncaught error and `console.error`; that must be the
+case's `expected.txt` in every engine and both shapes (`docs/browser.md`
+§BR8, D1078). The runner is an npm package pinned to Playwright 1.64.1, set up
+once with `npm install && npx playwright install` in `harness/browser-runner`,
+with the devbox's node, since Playwright needs node 20. An engine that cannot
+start here is `UNAVAILABLE` and fails the gate unless `-e` leaves it out. `-f`
+picks cases, `-v` prints diffs. Seconds per case.
+
 ## The checker's solver against Z3: `oracle.py`
 
 `./harness/oracle.py` holds the checker's decision procedure, written in Geng
@@ -724,7 +739,7 @@ Run it by itself: `suites.py`'s timing tests are among what it runs.
 
 `./harness/gates.py` runs `suites` alone first, since some of the packages'
 suites measure wall-clock time (`docs/m1b-test.md` §TS10.6), and then all the
-others at once (seventeen since `quad.py` joined on 2026-11-04 (`docs/m4-quadratic.md` §QD12), sixteen since `own.py` joined on 2026-10-26 (`docs/m4-own.md` §OW27), fifteen since `oracle.py` joined on 2026-10-21 (`docs/m4-refine.md` §RF25), fourteen since `refine.py` joined the same day (§RF21), thirteen since `optimize`, `run.py --optimize`, joined on 2026-10-17 (D659), twelve since `scaling.py` did on 2026-10-15, eleven since `embed.py` joined on 2026-10-08, ten since D410 deleted `repl.py` on 2026-09-21, eleven since
+others at once (eighteen since `browser.py` joined on 2026-11-05 (`docs/browser.md` §BR8), seventeen since `quad.py` joined on 2026-11-04 (`docs/m4-quadratic.md` §QD12), sixteen since `own.py` joined on 2026-10-26 (`docs/m4-own.md` §OW27), fifteen since `oracle.py` joined on 2026-10-21 (`docs/m4-refine.md` §RF25), fourteen since `refine.py` joined the same day (§RF21), thirteen since `optimize`, `run.py --optimize`, joined on 2026-10-17 (D659), twelve since `scaling.py` did on 2026-10-15, eleven since `embed.py` joined on 2026-10-08, ten since D410 deleted `repl.py` on 2026-09-21, eleven since
 `beam.py` joined on 2026-09-20, ten since
 `suites.py` joined on
 2026-09-17, nine since `resolve.py` did the same day; the table below was measured with seven) and writes each one's output to

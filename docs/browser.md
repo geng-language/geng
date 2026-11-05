@@ -1,7 +1,8 @@
 # The browser package
 
 Status: **survey §BR1–§BR6, written 2026-11-05; §BR5 decided the same day as
-D1072–D1078 (§BR7).** Building starts at §BR6 step 1. §BR5 had
+D1072–D1078 (§BR7); steps 1 and 2 built (§BR8), step 3's first half (§BR9),
+with a question on events in §BR9.1.** §BR5 had
 seven questions for Gilbert, each with a leaning.
 
 This is the first step of **D1066** (`open-items.md`): the collaboration site,
@@ -230,3 +231,132 @@ subscriptions written out (the example below). They are D1072 to D1078.
 - **D1078** (Q7) — **A gate, `harness/browser.py`**, builds each
   `corpus/browser/` case and runs it in Playwright's Chromium, Firefox and
   WebKit, holding what the page writes to an expected file.
+
+## BR8 · Steps 1 and 2 built: a browser `main`, and the gate
+
+Built 2026-11-05.
+
+**The compiler** (`Core.Lower.Module`, `Generate.Html`, `Generate`,
+`terminal/Make.hs`):
+
+- `runnableOn P.Browser` is `["Task Never {}"]`, and `mainOf` accepts a task
+  on every platform that `runnableOn` gives one (`runsTasks`), so `browser`
+  and `node` classify `main` by the same rule and the same `BadTask` report
+  (D1072).
+- `--output=x.js` on `browser`, with one `main`, writes a new shape,
+  `BrowserScript`: the bundle and `this.Gren.Main.init({})` after it, a
+  classic script since the bundle finds its global through `this`. Before,
+  it wrote `Bare`, which starts nothing.
+- The page (`index.html`, `--output=x.html`) loses what TEA left: the
+  `<pre id="gren">` node it rendered into, the body's zero margin, and
+  "Initialization Error" with its comment about bad flags. It calls
+  `init({})`; a crash in the task's first slice is thrown inside that call,
+  and the page shows it in a `<pre>` and throws it again.
+
+**What §BR1 left open, measured:** the bundle the JS backend writes for `node`
+runs in a page unchanged. `_TaskPrim_runMain` already asks whether `process`
+exists before it touches it, so in a browser it neither exits when `main`
+ends nor installs node's crash and stall handlers. A crash after the first
+slice is an uncaught error in the console, as any page's is; a `main` that
+ends leaves the page as it is. Whether a browser program should hear that its
+`main` stalled (node's `beforeExit`) has no answer in a browser: there is no
+point at which nothing else can happen.
+
+**The gate** (`harness/browser.py`, D1078): `corpus/browser/task-main`, a
+`main` that writes a line, sleeps and writes another, passes in Chromium and
+Firefox in both shapes, 4 of 4.
+
+**WebKit does not start on this machine yet.** Playwright 1.44's build
+(`webkit-2003`, already in `~/.cache`) wants Ubuntu 22.04's ICU 70 and libvpx
+7, where Linux Mint 22.3 has 74 and 9; 1.64.1's (`webkit-2370`) wants only
+`libavif16`, which needs `sudo apt-get install`. Until it is installed the
+gate reports `UNAVAILABLE webkit` and fails, and runs with
+`-e chromium -e firefox`. Playwright 1.64 needs node 20, so the runner uses
+the devbox's node 22, not the system's 18.
+
+## BR9 · Step 3, first half: static `Html`
+
+Built 2026-11-05: `packages/browser`, with `Browser`, `Html` and
+`Html.Attributes` exposed and `VirtualDom` behind them.
+
+**The carried virtual DOM** (`src/Ext/VirtualDom.js`, D1076). Stock's render,
+diff and patch code is unchanged from `organizeFacts` on, about 1,100 lines.
+What changed is listed at the top of the file:
+
+- the kernel splicer's tag constants are plain variables, curried
+  `F2`/`A2` calls are plain calls (D194), and the PROD/DEBUG blocks are
+  stock's PROD path;
+- `init`, the `href` diversion (both `Browser.application`'s) and the
+  `lazy` family (D1077 leaves `Html.Lazy` out) are not carried;
+- an event handler is `{ passive, run }`, where `run(event)` answers
+  `{ message, stopPropagation, preventDefault }` or `null`, in place of
+  stock's Json decoder of four kinds, since the Json kernel is gone
+  (`m1b-json.md` §O22) and a Geng `Json.Value` does not cross (D192);
+- the root event node emits into the program's `Source` (D1075);
+- the functions at the end are the rows: pure ones build nodes and
+  attributes as host values, `mount` and `redraw` are tasks.
+
+Every Geng value the virtual DOM holds is an `Extern.Handle`, wrapped in
+`VirtualDom.Node`, `Attribute` and `View`; `Html.Html` and `Html.Attribute`
+are aliases of the first two. A keyed node's kids cross as two arrays, since a
+`{ key, node }` record does not.
+
+**`Html`** has `text`, `node`, `map` and 66 element functions with stock's
+names (`main_` for `<main>`). **`Html.Attributes`** has `attribute`, `style`,
+`property`, `classList` and stock's common ones, `value`, `checked` and the
+other state an element shows set as properties. `property` takes a
+`Json.Encode.Value` and hands JavaScript its text, which `JSON.parse` reads:
+`Json.Value.foldHost` would do it without the text, but `Json.Value` is not
+exposed and the register already holds `foldHost` as dead code to delete.
+
+**`Browser.view : String -> Html Never -> Task x {}`** draws a page that does
+not change. It is not in D1077's list; it is the smallest program that shows
+`Html` working, and what `main : Html msg` was before D273. `mount` takes the
+element with the id, or a new `<div>` with it at the end of the body when the
+page has none, so a case runs in the page `geng make` writes without HTML of
+its own.
+
+**The gate holds the DOM as well as the text.** `run.mjs` prints the body's
+text, then `--- html` and its HTML with the scripts and the whitespace beside
+them removed, so the page and script shapes compare equal. Measured on the
+way: Chromium and WebKit write a `style` attribute after the element's
+others when they serialize, and Firefox where it was set, so a case gives a
+styled element no other attribute. `corpus/browser/html-static` (elements,
+escaped text, an attribute, a property that reflects as `lang`, a style,
+Chinese text) passes beside `task-main`: 12 of 12, three engines, two shapes.
+
+**An upstream bug, found in the carrying:** stock's `_VirtualDom_mapHandler`
+discards the decoder it maps, so an event attribute through
+`Html.Attributes.map` throws on the event and sends nothing. Reproduced against
+stock 0.6.6 and `gren-lang/browser` 6.0.2, and still in `main`
+(`upstream/browser-mapattribute-drops-the-decoder.md`, not filed).
+
+### BR9.1 · A question for Gilbert: what an event handler decodes
+
+Stock's `Html.Events.on : String -> Json.Decode.Decoder msg -> Attribute msg`
+runs a JSON decoder over the live event object, which works because stock's
+`Json.Value` *is* any JavaScript value. The fork's is a Geng tree (`m1b-json.md`
+D212), and an event is not one: it is large and refers back to itself
+(`event.target.ownerDocument…`), so it cannot be walked into a tree whole.
+
+- **A. A decoder of events, over the live event.** `Html.Events.Decoder a`,
+  with `Json.Decode`'s names (`field`, `at`, `string`, `int`, `float`,
+  `bool`, `succeed`, `fail`, `map`, `map2`, `andThen`, `oneOf`), written in
+  Geng over an opaque `Event` handle. Its primitives are pure externs that
+  read one property of the live object, handed `Just` and `Nothing` to answer
+  with (D192). Only what a handler asks for is read, so a `pointermove` at
+  120 Hz costs what its handler reads. A program ported from stock changes an
+  import, `Json.Decode` to `Html.Events.Decoder`.
+- **B. The event walked into a `Json.Value`,** to a fixed depth and only
+  through own and prototype properties that are data, and stock's decoders run
+  unchanged. What a handler can see is then whatever the walk took, the cost
+  is the whole walk on every event, and the depth is a number nobody can pick
+  well (`target.value` is depth 2, `target.files[0].name` is 4).
+- **C. No general decoder:** `onClick`, `onInput`, `onCheck`, `onSubmit` and a
+  pointer record, each built in JavaScript with builders handed in. Simplest,
+  and the first event nobody listed needs a package change.
+
+*Leaning:* **A**, with C's functions written over it as stock's are
+(`onInput = on "input" (at [ "target", "value" ] string |> map tagger)`).
+`Event` would also carry `stopPropagation` and `preventDefault` as stock's
+`custom` does. The question decides step 3's second half.

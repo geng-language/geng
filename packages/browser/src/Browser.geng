@@ -1,0 +1,29 @@
+module Browser exposing (view)
+
+{-| Programs in the browser (geng-lang `browser.md` §BR7). A program's `main`
+is a task (D1072), and a `Browser` function is the task that draws it.
+
+@docs view
+
+-}
+
+import Html exposing (Html)
+import Source
+import Task exposing (Task)
+import VirtualDom
+
+
+{-| Draw a page that does not change into the element with this id, or into
+a new `<div>` with that id at the end of the body when the page has none. Its
+events go nowhere, since nothing reads them.
+
+    main : Task Never {}
+    main =
+        Browser.view "app" (Html.p [] [ Html.text "Hello" ])
+
+-}
+view : String -> Html Never -> Task x {}
+view id html =
+    Source.new
+        |> Task.andThen (\source -> VirtualDom.mount id source)
+        |> Task.andThen (\mounted -> VirtualDom.redraw mounted html)
