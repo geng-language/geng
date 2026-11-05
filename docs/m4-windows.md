@@ -746,3 +746,132 @@ with geng-lang at `a8753e07` plus this step, and the fork at `73ed476f`.
 **Next is step 4**: `os`'s rows for Windows (§WN5), each with its corpus
 cases. That brings the 24 `os` cases in, together with `writable`, and with
 D1045 restated for completions.
+
+## WN16 · Step 4a: `Os.Path`, `Os.Error` and `Os.Env` on Windows
+
+Step 4 is `os`'s rows for Windows. They come a module at a time, each at a
+checkpoint of its own: 4a is `Os.Path`, `Os.Error` and `Os.Env`; 4b
+`Os.File` and `Os.Directory`; 4c `Os.Process` and `Os.Signal`; 4d the
+terminal.
+
+**The harness skips what is not written yet.** `geng-c-windows` now has
+`os` among its features. A case whose program reaches an `os` row with no
+Windows C yet fails to link, and the linker names each missing symbol.
+`Target.unbuilt` makes that a skip that names the rows ("no Windows row yet
+for 12 of os's: geng_os_directory_list, …"), as `geng-beam`'s skip names the
+bindings it has no Erlang for. A case is skipped only while every symbol its
+link misses is an `os` row (`geng_os_*`). A link that misses anything else
+fails. Nothing in the harness changes as rows are written.
+
+**D1087: `Os.Path` reads the platform's syntax** (Gilbert, 2026-11-05).
+In a Windows build it reads a path as Rust's `Path` reads one there:
+
+- `\` and `/` both separate components;
+- a path may start with a prefix: a drive (`C:`), a UNC share
+  (`\\server\share`), a device (`\\.\COM1`) or a verbatim path
+  (`\\?\C:\x`, `\\?\UNC\server\share`), in which only `\` separates and `.`
+  is a name;
+- the prefix is part of the root, not a component; every prefix but a drive's
+  has a root whether a separator is written or not, so `\\server\share` is
+  absolute;
+- a path is absolute only with a prefix and a root: `\x` starts at the root
+  of the working directory's drive, and `C:x` in drive `C:`'s working
+  directory, so neither is;
+- two paths are equal when their prefixes are equal (a drive letter compared
+  without its case, a UNC prefix's separators as `\`), their roots are, and
+  their components are by their bytes. `a` and `A` are two paths, as in
+  Rust, though Windows' file systems usually take them for one;
+- a path the module writes (`append`, `withExtension`, `relativeTo`) uses
+  `\`. Appending to a bare drive writes no separator, so `C:` and `b` give
+  `C:b`.
+
+The module stays one module. A pure `c` row of each platform's,
+`geng_os_path_windows`, says which syntax it is built for, and every other
+line is shared. On Linux the prefix is always empty and "rooted" is
+"absolute", so every answer is what it was: `accept/os-path` passes
+unchanged on `geng-c`.
+
+**A case whose spec is the platform's says which.** `posix` and `windows`
+are new corpus features: `geng-c` and `geng-c-gc` have `posix`, and
+`geng-c-windows` has `windows` in its place. A divergence record would be
+the wrong tool here, since it records a target that misses the spec, and
+here each platform's spec is different. `accept/os-path` now requires
+`posix`. `accept/os-path-windows` is its twin: 38 rows over drives, UNC,
+devices, verbatim paths, parents, `append`, `withExtension`, `relativeTo`,
+equality and order. Its expected output was written from the rules above,
+before any run, and the first run matched it.
+
+**`Os.Error` on Windows.** A row fails with `GetLastError`'s code. The kinds
+are Rust's `decode_error_kind` for Windows: `ERROR_FILE_NOT_FOUND`,
+`ERROR_PATH_NOT_FOUND` and the network-path codes are `NotFound`,
+`ERROR_ACCESS_DENIED` is `PermissionDenied`, `ERROR_DIRECTORY` is
+`NotADirectory`, `ERROR_DIRECTORY_NOT_SUPPORTED` is `IsADirectory`, and so
+on. The detail is `FormatMessageW`'s text in the user's language, without its
+line break. A path whose bytes are not WTF-8 names nothing on Windows, and
+fails with a code of the package's own, `InvalidPath`.
+
+**WTF-8 (D1076)** is `windows/geng_os_text.c`. A name that is valid UTF-16
+is its UTF-8. A lone surrogate is the three bytes UTF-8 would give it. A
+surrogate pair is always its code point's four bytes, so that one name has
+one spelling. Going back, a high surrogate's three bytes followed by a low
+one's are refused, since they would be a second spelling of a pair.
+
+**`Os.Env` on Windows.**
+
+- The arguments come from `GetCommandLineW` and are split by the C runtime's
+  rules, as Rust splits them on Windows. `main`'s `argv` has been through
+  the ANSI code page, which loses what it cannot spell, and
+  `CommandLineToArgvW` would make every program import `shell32`.
+- The variables come from `GetEnvironmentStringsW`, split as on Linux, at the
+  first `=` after the first character. So the system's `=C:=C:\x` entries
+  are named `=C:`.
+- The working directory is `GetCurrentDirectoryW`'s. The home directory is
+  `USERPROFILE`, as Rust's `home_dir` answers on Windows; it fails with
+  `NotFound` when that is unset.
+- `standardOutputTerminal` is the console window's size, or `Nothing` when
+  standard output is not a console.
+
+`accept/os-env` hands its program arguments and a variable that are not
+UTF-8. Under Wine they arrive as U+FFFD, because a Windows process's
+arguments are UTF-16, and Wine converts the harness's bytes when it starts
+one. So that case is `posix`. `accept/os-env-windows` is its twin, with
+arguments that test the splitting: a quote inside an argument, a backslash
+before a quote and one at the end, a character outside the BMP, and an empty
+argument. Wine quotes the harness's arguments into a command line, and the
+row splits them back into what was given.
+
+**Still open: a variable's name has no case on Windows.** Windows spells
+`PATH` as `Path`, and `GetEnvironmentVariableW` finds it under either
+spelling. `Os.Env.getEnvironmentVariables` answers a `Dict`, which compares
+names by their bytes. So on Windows itself, `Dict.get "PATH"` finds
+nothing. `os-env-windows` looks for the name ignoring case, which only
+avoids the question. Rust's `env::var` ignores case on Windows, since it
+asks the system for one name. `Os.Env` has no such call; it has the whole
+`Dict`. This is registered in open-items.
+
+**Two corpus cases outside `os` needed a Windows build.**
+
+- `accept/c-post`'s package of C threads used `pthread.h` and `nanosleep`.
+  Its C is now shared, with a sleep and a signal check in `linux/` and
+  `windows/`, by D1078's rule. On Windows the check, that a row's thread never
+  gets a signal the program listens for, holds by construction, since a
+  console's control event runs on a thread the system starts for it. Both
+  `c-post` cases pass under Wine.
+- `accept/native-pkg-config` links zlib through `pkg-config` (D890). devbox's
+  `pkg-config` is nixpkgs' wrapper for Linux, and it answered the Linux zlib
+  whatever `PKG_CONFIG_LIBDIR` said. `scripts/windows-toolchain.sh` now also
+  builds the wrapper for the Windows target and zlib for Windows, and the
+  target points `GENG_PKG_CONFIG` and the wrapper's variable at those. The
+  Windows build links `libz.a`, and the case passes.
+
+**Gates.** All seventeen a change outside the syntax needs. The first run
+passed sixteen in 4,613 s; `fmt` failed on two files `bench/windows-survey/
+posts/` that step 2 committed unformatted, which are formatted now, and
+`fmt` then passed alone in 761 s. `run`
+gave 4,472 case-runs, 3,775 passing, 60 recorded and 637 skipped. On
+`geng-c-windows` 295 cases pass, eleven more than at step 3: the two `c-post`
+cases, `native-pkg-config` and `reject/native-pkg-config-not-a-module`,
+which needed `pkg-config` for Windows, `os-stack-crash` and the two
+native-shape crash cases, which use no `Os` module, `os-exit`,
+`os-exit-status`, `os-path-windows` and `os-env-windows`. Thirteen `os` cases are skipped naming the rows they still
+need, all of them `Os.File`'s, `Os.Directory`'s and `Os.Process`'s.

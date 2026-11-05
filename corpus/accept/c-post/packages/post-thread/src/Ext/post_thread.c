@@ -1,14 +1,14 @@
 /* C threads answering rows through a post (D897). Every thread is started by
- * geng_thread_start and holds nothing of Geng's but its post. */
+ * geng_thread_start and holds nothing of Geng's but its post. What asks the
+ * platform, a sleep and a thread's signals, is in linux/ and windows/
+ * (geng-lang D1078). */
 
-#define _GNU_SOURCE
-#include <errno.h>
-#include <pthread.h>
-#include <signal.h>
 #include <stdlib.h>
-#include <time.h>
 
 #include "geng.h"
+
+void post_thread_sleep(int32_t ms);
+int32_t post_thread_signals_blocked(void);
 
 static int32_t refused;
 
@@ -32,9 +32,7 @@ typedef struct later_job {
 
 static void *later_work(void *arg) {
     later_job *j = arg;
-    struct timespec t = {j->ms / 1000, (long) (j->ms % 1000) * 1000000L};
-    while (nanosleep(&t, &t) != 0 && errno == EINTR) {
-    }
+    post_thread_sleep(j->ms);
     int32_t *answer = malloc(sizeof *answer);
     *answer = j->value;
     if (!geng_post_send(j->post, answer)) {
@@ -128,14 +126,12 @@ geng_cancel post_thread_forgets(int32_t unused, geng_wait *wait) {
     return (geng_cancel) {0};
 }
 
-/* blocked: whether a thread geng_thread_start made blocks SIGTERM and
- * SIGUSR1, which the program has not listened for. */
+/* blocked: whether a thread geng_thread_start made keeps the signals a
+ * program could listen for away from it. */
 
 static void *blocked_work(void *post) {
-    sigset_t mask;
-    pthread_sigmask(SIG_BLOCK, NULL, &mask);
     int32_t *answer = malloc(sizeof *answer);
-    *answer = sigismember(&mask, SIGTERM) && sigismember(&mask, SIGUSR1) && !sigismember(&mask, SIGSEGV);
+    *answer = post_thread_signals_blocked();
     if (!geng_post_send(post, answer)) free(answer);
     geng_post_done(post);
     return NULL;

@@ -1,0 +1,115 @@
+module Case exposing (results)
+
+{-| `Os.Path` in a Windows build (geng-lang `m4-windows.md` D1087), as Rust's
+`Path` reads a path there: `\` and `/` both separate, a prefix (`C:`,
+`\\server\share`, `\\.\COM1`, `\\?\C:`) is part of the root and not a
+component, and a path is absolute only with a prefix and a root, which every
+prefix but a drive's has. A verbatim path is split on `\` alone, and its `.`
+is a name. `os-path` is Linux's twin of this case.
+
+A row shows whether the path is absolute, its components separated by `,`, its
+file name and its extension, separated by `|`.
+-}
+
+import Os.Path as Path exposing (Path)
+
+
+parts : Path -> String
+parts path =
+    [ if Path.isAbsolute path then "/" else ""
+    , String.join "," (Array.map Path.toString (Path.components path))
+    , Path.filename path
+    , Path.extension path
+    ]
+        |> String.join "|"
+
+
+show : Path -> String
+show path =
+    "\"" ++ Path.toString path ++ "\""
+
+
+showMaybe : Maybe Path -> String
+showMaybe maybe =
+    when maybe is
+        Just path ->
+            "Just " ++ show path
+
+        Nothing ->
+            "Nothing"
+
+
+p : String -> Path
+p =
+    Path.fromString
+
+
+parents : Path -> Array String -> Array String
+parents path found =
+    when Path.parent path is
+        Just up ->
+            parents up (Array.pushLast (show up) found)
+
+        Nothing ->
+            found
+
+
+{-| Paths that `append`, `parent` and `withExtension` build, each of which
+should be the path its own bytes are.
+-}
+built : Array Path
+built =
+    [ p "C:" |> Path.append (p "b")
+    , p "C:\\" |> Path.append (p "b")
+    , p "\\\\srv\\sh" |> Path.append (p "x")
+    , Path.withExtension "md" (p "C:a\\b.txt")
+    ]
+        ++ Array.mapAndKeepJust Path.parent [ p "C:\\a\\b", p "C:a", p "\\\\srv\\sh\\a" ]
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "a drive and a root", value = parts (p "C:\\Users\\me\\file.md") }
+    , { name = "forward separators", value = parts (p "C:/Users/me") }
+    , { name = "a root and no drive", value = parts (p "\\Users\\me") }
+    , { name = "a drive and no root", value = parts (p "C:Users\\me") }
+    , { name = "a drive alone", value = parts (p "C:") }
+    , { name = "a drive's root", value = parts (p "C:\\") }
+    , { name = "UNC", value = parts (p "\\\\server\\share\\dir\\f.txt") }
+    , { name = "a UNC share alone", value = parts (p "\\\\server\\share") }
+    , { name = "UNC with forward separators", value = parts (p "//server/share/x") }
+    , { name = "verbatim", value = parts (p "\\\\?\\C:\\a\\.\\b/c") }
+    , { name = "verbatim UNC", value = parts (p "\\\\?\\UNC\\server\\share\\x") }
+    , { name = "a device", value = parts (p "\\\\.\\COM1") }
+    , { name = "mixed separators", value = parts (p "a\\b/c") }
+    , { name = "parents of C:\\a\\b", value = String.join " " (parents (p "C:\\a\\b") []) }
+    , { name = "parents of C:a", value = String.join " " (parents (p "C:a") []) }
+    , { name = "parents in a share", value = String.join " " (parents (p "\\\\srv\\sh\\a") []) }
+    , { name = "append", value = show (p "C:\\a" |> Path.append (p "b")) }
+    , { name = "append onto a drive", value = show (p "C:" |> Path.append (p "b")) }
+    , { name = "append onto a drive's root", value = show (p "C:\\" |> Path.append (p "b")) }
+    , { name = "append onto a share", value = show (p "\\\\srv\\sh" |> Path.append (p "x")) }
+    , { name = "append onto a forward separator", value = show (p "a/" |> Path.append (p "b")) }
+    , { name = "append an absolute path", value = show (p "C:\\a" |> Path.append (p "D:\\x\\y")) }
+    , { name = "append a share's path", value = show (p "C:\\a" |> Path.append (p "\\\\srv\\sh\\y")) }
+    , { name = "built paths read back as themselves", value = boolText (Array.all (\q -> Path.fromBytes (Path.toBytes q) == q) built) }
+    , { name = "withExtension", value = show (Path.withExtension "md" (p "C:\\a\\b.txt")) }
+    , { name = "withExtension under a drive", value = show (Path.withExtension "md" (p "C:a/b.txt")) }
+    , { name = "withExtension, verbatim", value = show (Path.withExtension "x" (p "\\\\?\\C:\\a\\b")) }
+    , { name = "relativeTo, inside", value = showMaybe (p "C:\\a\\b\\c" |> Path.relativeTo (p "C:\\a")) }
+    , { name = "relativeTo, a drive's case", value = showMaybe (p "c:\\a\\b" |> Path.relativeTo (p "C:\\a")) }
+    , { name = "relativeTo, another drive", value = showMaybe (p "D:\\a\\b" |> Path.relativeTo (p "C:\\a")) }
+    , { name = "relativeTo, no drive", value = showMaybe (p "\\a\\b" |> Path.relativeTo (p "C:\\a")) }
+    , { name = "equal: separators, dots, a drive's case", value = boolText (p "C:\\a\\b" == p "c:/a//./b/") }
+    , { name = "equal: a root", value = boolText (p "C:\\a" == p "C:a") }
+    , { name = "equal: a drive", value = boolText (p "\\a" == p "C:\\a") }
+    , { name = "equal: a share's separators", value = boolText (p "\\\\srv\\sh\\a" == p "//srv/sh/a") }
+    , { name = "equal: case", value = boolText (p "a\\B" == p "a\\b") }
+    , { name = "equal: verbatim", value = boolText (p "\\\\?\\C:\\a" == p "C:\\a") }
+    , { name = "order", value = String.join " " (Array.map show (Array.sort [ p "b", p "C:\\a", p "\\a", p "C:a", p "D:\\a", p "a" ])) }
+    ]
+
+
+boolText : Bool -> String
+boolText b =
+    if b then "True" else "False"

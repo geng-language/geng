@@ -10667,6 +10667,14 @@ the way to build the first Geng-written compiler from source.
       own ICU has the same mapping (`ucal_getTimeZoneIDForWindowsID`), but a
       static `.exe` would load it at run time, and Wine may not have it. To
       decide with step 4 or when visiterm on Windows needs it.
+- [ ] **A variable's name has no case on Windows** (`m4-windows.md` §WN16).
+      `Os.Env.getEnvironmentVariables` answers a `Dict` keyed by the
+      names' bytes, and Windows spells `PATH` as `Path`, so a program's
+      `Dict.get "PATH"` finds nothing there. Rust's `env::var` ignores case
+      on Windows, since it asks the system for one name. The choices are
+      a lookup call that asks the system, keys folded to one case on
+      Windows, or a note that says to fold them. To decide before visiterm
+      on Windows reads one.
 - [ ] **D1063: the compiler on Windows.** The self-hosted compiler,
       cross-compiled from Linux with D1062's target (clang for
       `x86_64-w64-mingw32`, tested on Windows), and from then built on

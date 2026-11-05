@@ -1,0 +1,132 @@
+/* What `os`'s rows share on Windows (geng-lang docs/m4-windows.md §WN16):
+ * making a `Bytes`, a path's bytes as UTF-16, a handle, and failing with
+ * `GetLastError`'s code.
+ *
+ * A row the platform refuses fails with the code, an `Int`, and nothing else,
+ * as on Linux, and `Os.Internal.Row` makes the `Os.Error.Error` of it through
+ * `geng_os_error_kind` and `geng_os_error_detail`, which on Windows read a
+ * Win32 error code. A code of their own for what the platform has no code for
+ * is negative, and one about the second of a call's two paths has
+ * `GENG_OS_SECOND` added.
+ *
+ * Text crosses as WTF-8 (D1076): a name that is valid UTF-16 is its UTF-8, and
+ * a lone surrogate, which Windows allows in a name, is the three bytes UTF-8
+ * would give it, so every name the system answers is one it takes back. */
+
+#ifndef GENG_OS_H
+#define GENG_OS_H
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+#include <string.h>
+
+#include "geng.h"
+
+/* A path whose bytes hold a NUL, which no call can be handed: the kind is
+ * `InvalidPath`. */
+#define GENG_OS_NUL_IN_PATH (-1)
+
+/* A path whose bytes are not WTF-8, which names nothing on Windows: the kind
+ * is `InvalidPath`. */
+#define GENG_OS_NOT_WTF8 (-2)
+
+/* Added to a code about the second of a call's two paths. */
+#define GENG_OS_SECOND (1 << 20)
+
+/* `n` bytes, uninitialized, in a block Boehm does not scan. */
+static inline geng_bytes *geng_os_bytes_alloc(size_t n) {
+    geng_bytes *b = geng_alloc_atomic(sizeof *b + n, GENG_HEADER_BYTES(sizeof *b + n));
+    b->length = (int32_t) n;
+    b->pad = 0;
+    b->data = (uint8_t *) (b + 1);
+    b->buffer = NULL;
+    b->block = NULL;
+    return b;
+}
+
+static inline geng_bytes *geng_os_bytes(const void *s, size_t n) {
+    geng_bytes *b = geng_os_bytes_alloc(n);
+    if (n > 0) memcpy(b->data, s, n);
+    return b;
+}
+
+/* UTF-16 to WTF-8: `count` units, or up to the first NUL when `count` is -1. */
+geng_bytes *geng_os_wtf8(const wchar_t *units, ptrdiff_t count);
+
+/* WTF-8 to UTF-16, NUL-terminated, in a block Boehm does not scan, or NULL
+ * with `*code` set: `GENG_OS_NUL_IN_PATH` for a NUL, `GENG_OS_NOT_WTF8` for
+ * bytes that are not WTF-8. */
+wchar_t *geng_os_wide(geng_bytes *bytes, int *code);
+
+/* An open file or pipe, which `Os.File.Handle` wraps as an `Extern.Handle`.
+ * `handle` is NULL once it is closed. `pipe` is 1 for an overlapped pipe
+ * associated with the loop's completion port (a child's), whose reads and
+ * writes are started and answered when they complete. `standard` is 1 for the
+ * program's own standard input, output or error, which the parent set up and
+ * which may be a console, a pipe that cannot be overlapped, or a file: a read
+ * runs on a thread of its own, and closing one gives up the handle without
+ * closing what it names. `terminal` is 1 for a pseudo console's pipe.
+ *
+ * `kept` holds what a read took and then gave back because it lost a race
+ * before its answer was read (D1045, `m3-os.md` §OS27), in the order the
+ * reads took it, and the next read answers it before reading again; a read
+ * still in flight when it lost is `reading`, and what it takes is kept when it
+ * completes. `taken` numbers the reads that took something. */
+typedef struct geng_os_kept {
+    struct geng_os_kept *next;
+    void *bytes;
+    int64_t seq;
+} geng_os_kept;
+
+#define GENG_OS_KEPT_HEADER                                                                     \
+    (GENG_HEADER_WORDS(geng_os_kept) | GENG_HEADER_POINTER(geng_os_kept, next) |                 \
+     GENG_HEADER_POINTER(geng_os_kept, bytes))
+
+typedef struct geng_os_handle {
+    geng_os_kept *kept;
+    void *reading;
+    int64_t taken;
+    HANDLE handle;
+    int pipe;
+    int standard;
+    int terminal;
+    int which;
+} geng_os_handle;
+
+#define GENG_OS_HANDLE_HEADER                                                                   \
+    (GENG_HEADER_WORDS(geng_os_handle) | GENG_HEADER_POINTER(geng_os_handle, kept) |             \
+     GENG_HEADER_POINTER(geng_os_handle, reading))
+
+static inline geng_os_handle *geng_os_handle_new(HANDLE handle, int pipe) {
+    geng_os_handle *h = geng_alloc(sizeof *h, GENG_OS_HANDLE_HEADER);
+    h->kept = NULL;
+    h->reading = NULL;
+    h->taken = 0;
+    h->handle = handle;
+    h->pipe = pipe;
+    h->standard = 0;
+    h->terminal = 0;
+    h->which = -1;
+    return h;
+}
+
+static inline geng_cancel geng_os_fail(geng_wait *wait, int code) {
+    geng_fail(wait, geng_slot_I4(code));
+    return (geng_cancel) {0};
+}
+
+static inline geng_cancel geng_os_fail_last(geng_wait *wait) { return geng_os_fail(wait, (int) GetLastError()); }
+
+static inline geng_cancel geng_os_succeed(geng_wait *wait, geng_slot value) {
+    geng_succeed(wait, value);
+    return (geng_cancel) {0};
+}
+
+/* The UTF-16 of `path`, or the row fails with why it has none. */
+#define GENG_OS_WPATH(name, path, wait)                                     \
+    int name##_code = 0;                                                     \
+    wchar_t *name = geng_os_wide(path, &name##_code);                        \
+    if (name == NULL) return geng_os_fail(wait, name##_code)
+
+#endif
