@@ -1,7 +1,7 @@
 # M4 · A Windows native target: what it takes (survey)
 
 Status: **survey, 2026-11-04 (§WN1–§WN11); answered 2026-11-05 (§WN12,
-D1073–D1081): all nine leanings taken. Nothing built.** D1062 in the
+D1073–D1081): all nine leanings taken. §WN11's step 1 built (§WN13).** D1062 in the
 register: a Windows native target, the first of the Windows work Gilbert
 ordered on 2026-11-04 (the compiler first, then visiterm; read as the target,
 then the self-hosted compiler cross-compiled with it, D1063). As with the
@@ -415,3 +415,99 @@ All nine leanings taken.
   on Gilbert's machine at each step.
 - **D1081**: the library (`runtime = "host"`) comes after the executable,
   when something needs it; its stack switch is then fibers.
+
+## WN13 · Step 1 built: the toolchain, the probes, Boehm's threads
+
+**The toolchain is pinned, but not in devbox.json.** D1073 put it there,
+and that was built first: the four packages, at devbox.json's nixpkgs pin,
+were `pkgsCross.ucrt64.buildPackages.clang`, `pkgsCross.ucrt64.stdenv.cc`,
+`pkgsCross.ucrt64.windows.mcfgthreads` and `wineWow64Packages.stable`. They
+left `cc`, `clang` and `gcc` the Linux ones. But as devbox packages, their
+include and lib directories joined the shell's `NIX_CFLAGS_COMPILE` and
+`NIX_LDFLAGS`. Every Linux compile then got `-isystem` for Wine's headers,
+mcfgthreads' and the mingw compiler-rt's, and `-L` for mcfgthreads' Windows
+library. Sixteen of the seventeen gates passed, but `run` failed one case:
+`accept/os-write-some` on `geng-c-gc`. Its full terminal took 3,584 more bytes
+where it takes none ("then 3584" for "then 0"). It failed three runs of three
+alone, and passed two of two with devbox.json put back. The case's
+mechanism was not found. It fills a pty and writes again at once, so it
+depends on timing.
+
+So the toolchain is `scripts/windows-toolchain.sh`. It builds the same four
+attributes, at the nixpkgs revision devbox.json pins clang at, as out-links in
+`.harness-work/windows-toolchain`. It prints the lines that put their `bin`
+directories on PATH, and `GENG_WINDOWS_LDFLAGS`
+(`-L<mcfgthreads>/lib -static`, §WN2):
+
+    eval "$(scripts/windows-toolchain.sh)"
+
+None of those directories holds an unprefixed `cc`, `clang`, `gcc`, `ld` or
+`as`, so nothing a Linux build runs changes. devbox.json is as it was.
+winpthreads is not pinned, since nothing uses it (below).
+
+**Boehm's threads for Windows.** `packages/c-backend/boehm` now carries
+`win32_threads.c`, the release's file, unmodified: its sha256 is the
+tarball's, and the tarball's is the README's. `geng_gc.c` includes it where
+the release's `extra/gc.c` does, with the pthread files. On Linux it compiles
+to nothing: the threaded object is the same as before, symbol for symbol and
+size for size (text 166,410, bss 1,237,920). On Windows the three pthread
+files, `specific.c` and `gc_dlopen.c` compile to nothing instead.
+
+The Windows defines are what the release's configure gives a static build for
+`x86_64-w64-mingw32`, read from `configure.ac` rather than run (the sandbox
+refuses to run the tarball's code, §WN4.3). nixpkgs' gcc reports thread model
+`mcf`, and configure's `mcf | win32` case defines `GC_THREADS`, parallel
+marking, thread-local allocation and `EMPTY_GETENV_RESULTS` (for Wine's
+`getenv`), and a static build adds `DONT_USE_USER32_DLL`. `HANDLE_FORK` is
+only for POSIX threads. `HAVE_DLADDR`, `HAVE_DL_ITERATE_PHDR` and the pthread
+name are link tests that fail on Windows, and `_REENTRANT` is POSIX's. The rest
+is Linux's list unchanged. §WN4.3 said `USE_MMAP` means nothing on Windows.
+That is wrong: `os_dep.c` refuses `USE_MUNMAP` without it. The heap still
+comes from `VirtualAlloc`, and unused pages are given back with
+`VirtualFree`. The threads are Win32's (`win32_threads.c`), not winpthreads',
+since configure defines `GC_WIN32_PTHREADS` only for the `posix` thread model.
+
+Both compilers build the threaded object with no warning under `-Wall`. It
+leaves 61 symbols undefined, every one a Win32 or C library function
+(`SuspendThread`, `GetThreadContext`, `VirtualAlloc`, `_beginthreadex`, …),
+where §WN4.3's build without the file left 20 of Boehm's own.
+
+`bench/windows-survey/gc-threads.c` holds it to the job. Four threads and the
+main one each keep a list of 500,000 cells live while building and dropping
+twenty more, and then sum the kept list again. Three runs of each:
+
+| build | lost lists | parallel marking | collections | heap |
+|---|---|---|---|---|
+| Linux, clang, pthreads | 0 of 5 | on | 19, 21, 21 | 306–322 MB |
+| Windows, clang, under Wine | 0 of 5 | on | 21–23 | 282–298 MB |
+| Windows, gcc, under Wine | 0 of 5 | on | 21–23 | 242–266 MB |
+
+The probe can fail. With `CreateThread` left unredirected, so that the
+collector never learns of the four threads, three of four runs hung until
+the 60 s timeout and the fourth faulted writing to address 8.
+
+**The probes are in `bench/windows-survey/`**, and
+`devbox run -- bench/windows-survey/run.sh` builds and checks them all, with
+the script's toolchain: 19 checks, all passing, in 23 s. The checks are §WN3's corpus compile (a
+separate script, since it runs `geng-c` first, which gave 0 failures of 442
+compiles per compiler at `-O0` and `-O2`), the CAF section, text mode, TLS,
+the trap, both collectors and both `strtod`s. Writing them found the LLP64
+point of §WN3 in the probes themselves: `gc-single.c` summed into a `long`,
+which overflowed on Windows (the sum printed 949,572,352). Its sums are now
+`long long`, and `gc-threads.c`'s too.
+
+**Wine's debugger** (correcting §WN8): deleting `AeDebug`'s `Debugger` value,
+in the 64-bit and the 32-bit views, does not stop Wine from starting
+`winedbg` on a crash. `WINEDLLOVERRIDES=winedbg.exe=d` does: the crash prints
+Wine's one line and exits. Whichever way, the exit status is the low byte of
+the Windows status, 29 for `0xC000001D`.
+
+**The carried runtime.** `Geng.C.Runtime`'s Boehm bundle is regenerated
+(`native.py --embed`, 53 files), so `geng make` writes `win32_threads.c`
+with the rest.
+
+**Gates.** With the toolchain still in devbox.json, sixteen of the seventeen
+(all but `fmt-fuzz`, since no syntax changed) passed together in 4,076 s, and
+`run` failed only `os-write-some`, as above. With devbox.json back as it was,
+`run.py -t geng-c -t geng-c-gc` gives 684 case-runs: 618 pass, 64 skip and the 2
+recorded diverges, and `os-write-some` passes on both.

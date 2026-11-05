@@ -10633,7 +10633,13 @@ the way to build the first Geng-written compiler from source.
       question (§WN6). Nine questions for Gilbert, with leanings
       (§WN10).*
       *Answered 2026-11-05 (§WN12): all nine leanings taken, D1073–D1081.
-      Next is §WN11's step 1.*
+      Step 1 built the same day (§WN13): the mingw compilers and Wine at
+      devbox.json's pin, through `scripts/windows-toolchain.sh` rather than
+      devbox.json, whose packages put Windows headers into every Linux
+      compile and moved a native case; `bench/windows-survey/`'s probes
+      (19 checks under Wine), and Boehm's `win32_threads.c` carried, with the defines configure gives
+      a static mcf build; four threads keep their lists across every
+      collection under Wine. Next is step 2, a Geng program that prints.*
 - [ ] **D1063: the compiler on Windows.** The self-hosted compiler,
       cross-compiled from Linux with D1062's target (clang for
       `x86_64-w64-mingw32`, tested on Windows), and from then built on

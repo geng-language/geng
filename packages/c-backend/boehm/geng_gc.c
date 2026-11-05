@@ -1,21 +1,24 @@
 /* Boehm 8.2.12 as one unit, for every Geng build's collector: a library's
  * private, single-threaded one (geng-lang docs/m3-embed.md D616, §EM16), and
  * an executable's, threaded (docs/m3-sweep.md D644). Not part of the
- * release: it is the release's extra/gc.c, in the same order, less the three
- * files a build for Linux compiles to nothing (darwin_stop_world.c,
- * win32_threads.c and checksums.c), which are not carried. Without GC_THREADS
- * six more compile to nothing, and are left out here: pthread_support.c,
- * pthread_stop_world.c, pthread_start.c, specific.c, thread_local_alloc.c and
- * gc_dlopen.c. Every other file here is the release's, unmodified.
+ * release: it is the release's extra/gc.c, in the same order, less the two
+ * files neither Linux nor Windows compiles to anything (darwin_stop_world.c
+ * and checksums.c), which are not carried. Without GC_THREADS seven more
+ * compile to nothing, and are left out here: pthread_support.c,
+ * pthread_stop_world.c, pthread_start.c, specific.c, thread_local_alloc.c,
+ * gc_dlopen.c and win32_threads.c. With it, on Linux win32_threads.c
+ * compiles to nothing, and on Windows the three pthread files, specific.c and
+ * gc_dlopen.c do (m4-windows.md §WN13).
+ * Every other file here is the release's, unmodified.
  *
  * Compiled with `-I include/gc` and with every symbol hidden: for a library
  * without GC_THREADS, for an executable with the defines the release's
- * configure gives it on Linux (D644). */
+ * configure gives it on Linux (D644) or on Windows (D1073). */
 
 /* An executable's collector is built as the release's configure builds it
  * on Linux, by the machine's devbox among others: these are its config.h,
  * less the package's names, GC_DLL and what only a header test needs. */
-#if defined(GC_THREADS)
+#if defined(GC_THREADS) && !defined(_WIN32)
 # define _REENTRANT 1
 # define ALL_INTERIOR_POINTERS 1
 # define ENABLE_DISCLAIM 1
@@ -27,6 +30,30 @@
 # define HAVE_DLADDR 1
 # define HAVE_DL_ITERATE_PHDR 1
 # define HAVE_PTHREAD_SETNAME_NP_WITH_TID 1
+# define JAVA_FINALIZATION 1
+# define MUNMAP_THRESHOLD 6
+# define NO_EXECUTE_PERMISSION 1
+# define PARALLEL_MARK 1
+# define THREAD_LOCAL_ALLOC 1
+# define USE_MMAP 1
+# define USE_MUNMAP 1
+#endif
+
+/* On Windows, what the release's configure gives a static build for
+ * x86_64-w64-mingw32 whose gcc's thread model is mcf (geng-lang
+ * m4-windows.md D1073): the defines above less the five that are POSIX's
+ * (_REENTRANT, HANDLE_FORK, HAVE_DLADDR, HAVE_DL_ITERATE_PHDR and the
+ * pthread name), with Wine's getenv allowed for and no user32 import. The
+ * threads are Win32's, win32_threads.c's, not winpthreads'. */
+#if defined(GC_THREADS) && defined(_WIN32)
+# define ALL_INTERIOR_POINTERS 1
+# define DONT_USE_USER32_DLL 1
+# define EMPTY_GETENV_RESULTS 1
+# define ENABLE_DISCLAIM 1
+# define GC_ATOMIC_UNCOLLECTABLE 1
+# define GC_BUILTIN_ATOMIC 1
+# define GC_ENABLE_SUSPEND_THREAD 1
+# define GC_GCJ_SUPPORT 1
 # define JAVA_FINALIZATION 1
 # define MUNMAP_THRESHOLD 6
 # define NO_EXECUTE_PERMISSION 1
@@ -92,6 +119,7 @@
 # endif
 # include "pthread_support.c"
 # include "specific.c"
+# include "win32_threads.c"
 # ifndef GC_PTHREAD_START_STANDALONE
 #   include "pthread_start.c"
 # endif
