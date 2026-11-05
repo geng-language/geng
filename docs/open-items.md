@@ -10632,6 +10632,8 @@ the way to build the first Geng-written compiler from source.
       equivalent for pipes or the console, which is the main design
       question (§WN6). Nine questions for Gilbert, with leanings
       (§WN10).*
+      *Answered 2026-11-05 (§WN12): all nine leanings taken, D1073–D1081.
+      Next is §WN11's step 1.*
 - [ ] **D1063: the compiler on Windows.** The self-hosted compiler,
       cross-compiled from Linux with D1062's target (clang for
       `x86_64-w64-mingw32`, tested on Windows), and from then built on

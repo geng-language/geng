@@ -1,6 +1,7 @@
 # M4 · A Windows native target: what it takes (survey)
 
-Status: **survey, 2026-11-04 (§WN1–§WN11); nothing built.** D1062 in the
+Status: **survey, 2026-11-04 (§WN1–§WN11); answered 2026-11-05 (§WN12,
+D1073–D1081): all nine leanings taken. Nothing built.** D1062 in the
 register: a Windows native target, the first of the Windows work Gilbert
 ordered on 2026-11-04 (the compiler first, then visiterm; read as the target,
 then the self-hosted compiler cross-compiled with it, D1063). As with the
@@ -383,3 +384,34 @@ compiler. What it assumes about Linux:
 6. **The library**, when something needs it.
 7. **D1063**: the self-hosted compiler, cross-compiled with this target,
    once it exists.
+
+## WN12 · Gilbert's answers (2026-11-05)
+
+All nine leanings taken.
+
+- **D1073**: the toolchain is `pkgsCross.ucrt64`'s clang by default and its
+  gcc second, pinned in devbox.json with Wine; the UCRT, linked statically.
+- **D1074**: the platform under `os` is a build input beside `--runtime`,
+  defaulting to the host, with `GENG_CC` naming the cross compiler. Not a
+  manifest key. Each dependency is checked against the platform the build
+  picked: `windows` takes `os` and `windows` packages and refuses `linux`
+  ones by name. `visiterm/packages/x11` is to say `linux`.
+- **D1075**: the loop is §WN6's A: IOCP is the wait, posts go through it,
+  process exits are registered waits, and a thread reads the console.
+  `geng_io_wait` stays Linux's.
+- **D1076**: a path's bytes on Windows are WTF-8, converted to UTF-16 at
+  each call, so every `…AsBytes` function and `Path.toBytes` mean the same
+  on both platforms.
+- **D1077**: `Interrupt` from Ctrl-C and Ctrl-Break, `Terminate` from the
+  console closing and shut-down, `Hangup` from log-off; `listen` fails,
+  naming the signal, for `Quit`, `User1` and `User2`.
+- **D1078**: `os`'s Windows C is in files of its own (`Ext/windows/` beside
+  `Ext/linux/`), and the build compiles its platform's; no conditional
+  compilation.
+- **D1079**: `String.toFloat` uses mingw's parse (`__USE_MINGW_STRTOX`);
+  the UCRT's is measured on Windows only for the record.
+- **D1080**: a `geng-c-windows` harness target, cross-built with clang and
+  run under Wine, joins the gates once it passes; §WN9's list is run by hand
+  on Gilbert's machine at each step.
+- **D1081**: the library (`runtime = "host"`) comes after the executable,
+  when something needs it; its stack switch is then fibers.
