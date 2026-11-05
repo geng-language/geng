@@ -573,3 +573,4 @@ path is the browser's `onclose`, which `/refuse` already takes.
   element whose tag the program changes is made anew, empty.
 
 What is next is D1066's spike itself, in `hangil-collab/spike/beam/`.
+*Built the same day: `collab-spike.md`.*

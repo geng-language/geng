@@ -10663,6 +10663,12 @@ the way to build the first Geng-written compiler from source.
       D1080–D1082 and built the same day (`source-emit.md` §SE5–§SE7,
       `browser.md` §BR12): `Source.emit` and `Source.deliver` in core on
       every target, the extern gone, `Command.map` built. Next, step 5.*
+      *Step 5 built the same day (`browser.md` §BR13): `WebSocket` and
+      `Html.foreign`. Then the app's first spike, in
+      `hangil-collab/spike/beam/` (`collab-spike.md`): a model shared by
+      page and server, the server in Geng but for a cowboy handler and the
+      database glue, a release deployed and upgraded twice. It works; it
+      leaves four items for Gilbert to register or not (§CS3).*
 - [ ] **visiterm's ssh client** is visiterm's own item: an ssh
       implementation (written in Geng, or bound through the FFI) and the
       crypto under it. To be registered in visiterm when it starts.
