@@ -629,6 +629,48 @@ int geng_post_send(geng_post *post, void *message);
 void geng_post_done(geng_post *post);
 void geng_post_close(geng_post *post);
 
+/* WINDOWS: an overlapped operation (D1075, D1086, geng-lang docs/m4-windows.md
+ * §WN17). Declared on every platform and defined only on Windows, as
+ * `geng_io_wait` is only on Linux: a row of one platform's compiled for the
+ * other fails to link rather than stalling.
+ *
+ * Windows answers a read or a write on a pipe when it completes, not when the
+ * pipe is ready, so a row starts the operation and is called back. It binds a
+ * handle opened for overlapped I/O to the loop's completion port once
+ * (`geng_overlapped_bind`, which answers 0 with the system's error set when it
+ * cannot). For each operation it takes a `geng_overlapped` with a buffer of
+ * `size` bytes (`geng_overlapped_new`), and hands its `OVERLAPPED`
+ * (`geng_overlapped_os`) and its buffer (`geng_overlapped_buffer`) to
+ * `ReadFile` or `WriteFile`. Both are malloc's and never move, so the system
+ * and other threads may hold them; `env` is a Geng object, which the runtime
+ * keeps for the row.
+ *
+ * Unless the call failed at once, `done(env, buffer, bytes, error)` then runs
+ * exactly once, on the program's thread from the loop, when the system is
+ * finished with the operation: `error` is 0, or the system's code, which is
+ * `ERROR_OPERATION_ABORTED` for one `CancelIoEx` stopped before it took
+ * anything. Both blocks are freed when `done` returns. A call that failed at
+ * once, with any error but `ERROR_IO_PENDING`, queues nothing, and the row
+ * hands the operation back with `geng_overlapped_drop` instead.
+ *
+ * `geng_overlapped_post` completes an operation from any thread, for work
+ * that is not I/O on a bound handle: a thread's blocking read of a console or
+ * an inherited pipe, which cannot be overlapped, or a wait on a process's
+ * handle. It may be called once, and never for one the system will complete.
+ *
+ * While an operation is outstanding the program has not stalled, unless it is
+ * quiet (`geng_overlapped_quiet`, D774): a read that lost a race and whose
+ * bytes will only be kept, or a child's exit nothing waits for yet. */
+typedef struct geng_overlapped geng_overlapped;
+typedef void (*geng_overlapped_done)(void *env, uint8_t *buffer, uint32_t bytes, uint32_t error);
+int geng_overlapped_bind(void *handle);
+geng_overlapped *geng_overlapped_new(size_t size, geng_overlapped_done done, void *env);
+void *geng_overlapped_os(geng_overlapped *o);
+uint8_t *geng_overlapped_buffer(geng_overlapped *o);
+void geng_overlapped_drop(geng_overlapped *o);
+void geng_overlapped_quiet(geng_overlapped *o, int quiet);
+void geng_overlapped_post(geng_overlapped *o, uint32_t bytes, uint32_t error);
+
 /* A thread for a row's blocking work (D897): detached, and blocking every
  * signal a process is sent but the faults a thread raises in itself, so that
  * a signal the program listens for is never handed to it (D895, §VA5.4).

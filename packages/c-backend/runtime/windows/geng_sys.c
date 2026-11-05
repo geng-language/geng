@@ -20,6 +20,7 @@
 #include <windows.h>
 
 #include <errno.h>
+#include <stddef.h>
 #include <fcntl.h>
 #include <gc.h>
 #include <io.h>
@@ -246,10 +247,126 @@ static int loop_port(void) {
 
 static int posts_any, posts_loud;
 
-int geng_sys_loop_prune(void) { return posts_any && posts_loud; }
+/* ---- OVERLAPPED OPERATIONS (geng.h, §WN17) --------------------------------- */
+
+/* The part the system and other threads hold: malloc's, so it never moves.
+ * `slot` is where its environment is kept in `envs`, which the collectors see
+ * through the static. A packet for it carries `COMPLETION_KEY`. */
+struct geng_overlapped {
+    OVERLAPPED os;
+    geng_overlapped_done done;
+    uint8_t *buffer;
+    int32_t slot;
+    int32_t quiet;
+};
+
+#define COMPLETION_KEY ((ULONG_PTR) 2)
+
+/* A completion's status is an NTSTATUS, and a row reads Win32's codes:
+ * ntdll's own mapping, looked up once, so that the link needs nothing more. */
+typedef ULONG(WINAPI *nt_status_to_error_fn)(LONG status);
+
+static uint32_t status_error(ULONG_PTR status) {
+    static nt_status_to_error_fn map;
+    if ((LONG) status >= 0) return 0;
+    if (map == NULL) map = (nt_status_to_error_fn) (void (*)(void)) GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlNtStatusToDosError");
+    return map != NULL ? (uint32_t) map((LONG) status) : ERROR_GEN_FAILURE;
+}
+
+static geng_array *envs;
+static int32_t *free_slots;
+static int32_t free_count, slot_count, loud_count;
+
+static int32_t slot_take(void *env) {
+    if (free_count == 0) {
+        int32_t grown = envs == NULL ? 16 : envs->length * 2;
+        geng_array *bigger = geng_array_alloc(grown, sizeof(void *), 0);
+        if (envs != NULL) memcpy(GENG_ITEMS(bigger), GENG_ITEMS(envs), (size_t) envs->length * sizeof(void *));
+        int32_t *more = realloc(free_slots, (size_t) grown * sizeof *more);
+        if (more == NULL) geng_crash("out of memory for an overlapped operation");
+        free_slots = more;
+        for (int32_t k = grown - 1; k >= slot_count; k--) free_slots[free_count++] = k;
+        slot_count = grown;
+        envs = bigger;
+    }
+    int32_t slot = free_slots[--free_count];
+    void **item = (void **) GENG_ITEMS(envs) + slot;
+    *item = env;
+    geng_write_barrier(envs, item, env);
+    return slot;
+}
+
+static void slot_give(int32_t slot) {
+    ((void **) GENG_ITEMS(envs))[slot] = NULL;
+    free_slots[free_count++] = slot;
+}
+
+int geng_overlapped_bind(void *handle) {
+    if (!loop_port()) return 0;
+    return CreateIoCompletionPort((HANDLE) handle, port, COMPLETION_KEY, 0) != NULL;
+}
+
+geng_overlapped *geng_overlapped_new(size_t size, geng_overlapped_done done, void *env) {
+    if (!loop_port()) geng_crash("no completion port for an overlapped operation");
+    geng_overlapped *o = calloc(1, sizeof *o);
+    uint8_t *buffer = size > 0 ? malloc(size) : NULL;
+    if (o == NULL || (size > 0 && buffer == NULL)) geng_crash("out of memory for an overlapped operation");
+    o->done = done;
+    o->buffer = buffer;
+    o->slot = slot_take(env);
+    loud_count++;
+    return o;
+}
+
+void *geng_overlapped_os(geng_overlapped *o) { return &o->os; }
+uint8_t *geng_overlapped_buffer(geng_overlapped *o) { return o->buffer; }
+
+static void overlapped_free(geng_overlapped *o) {
+    if (!o->quiet) loud_count--;
+    slot_give(o->slot);
+    free(o->buffer);
+    free(o);
+}
+
+void geng_overlapped_drop(geng_overlapped *o) { overlapped_free(o); }
+
+void geng_overlapped_quiet(geng_overlapped *o, int quiet) {
+    quiet = quiet != 0;
+    if (quiet == o->quiet) return;
+    loud_count += quiet ? -1 : 1;
+    o->quiet = quiet;
+}
+
+void geng_overlapped_post(geng_overlapped *o, uint32_t bytes, uint32_t error) {
+    /* The packet's own fields carry what the operation answered, as a
+     * completion's do: the count in the transfer, the error in `Internal`,
+     * where the system keeps an NTSTATUS, read back below for a post. */
+    o->os.Internal = (ULONG_PTR) error;
+    PostQueuedCompletionStatus(port, bytes, COMPLETION_KEY + 1, &o->os);
+}
+
+/* One packet for an operation: its environment is read before the slot is
+ * given back, `done` is run, and both blocks are freed. */
+static void overlapped_completed(OVERLAPPED_ENTRY *entry) {
+    /* Not `CONTAINING_RECORD`: mingw's takes the field's offset through a
+     * null pointer, which UBSan traps on, and the compiler then drops the
+     * whole function for the trap. */
+    geng_overlapped *o = (geng_overlapped *) (void *) ((char *) entry->lpOverlapped - offsetof(geng_overlapped, os));
+    uint32_t error = 0;
+    if (entry->lpCompletionKey == COMPLETION_KEY + 1) error = (uint32_t) o->os.Internal;
+    else error = status_error(o->os.Internal);
+    void *env = ((void **) GENG_ITEMS(envs))[o->slot];
+    o->done(env, o->buffer, entry->dwNumberOfBytesTransferred, error);
+    overlapped_free(o);
+}
+
+/* ---- THE LOOP'S WAIT ------------------------------------------------------- */
+
+int geng_sys_loop_prune(void) { return (posts_any && posts_loud) || loud_count > 0; }
 
 /* At most `wait` ms, rounded up: the wait's unit is the millisecond, and one
- * rounded down would wake before the timer is due and wait again. */
+ * rounded down would wake before the timer is due and wait again. Each
+ * operation's packet runs its `done`, in the order the port gave them. */
 void geng_sys_loop_wait(double wait) {
     DWORD ms = wait < 0 ? INFINITE : wait >= 4294967294.0 ? 4294967294u : (DWORD) ceil(wait);
     if (port == NULL) {
@@ -260,8 +377,10 @@ void geng_sys_loop_wait(double wait) {
     ULONG n = 0;
     if (!GetQueuedCompletionStatusEx(port, got, 16, &n, ms, FALSE)) return;
     int woken = 0;
-    for (ULONG k = 0; k < n; k++)
+    for (ULONG k = 0; k < n; k++) {
         if (got[k].lpCompletionKey == POST_KEY) woken = 1;
+        else overlapped_completed(&got[k]);
+    }
     /* The packet is taken before the queue is: a message sent between the
      * two is taken now, and one sent after finds the queue empty and wakes
      * the loop again. */

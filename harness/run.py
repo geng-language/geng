@@ -1600,8 +1600,12 @@ class GengCWindows(GengC):
         e.pop("TZ", None)
         return e
 
-    # A case whose answer a Windows clock's resolution decides by chance.
+    # A case whose answer a Windows clock's resolution decides by chance, or
+    # that needs a pseudo console, which is step 4d's (§WN11).
     COARSE = {
+        "accept/os-race-give-back": "its terminal row needs a pseudo console, step 4d's (m4-windows.md §WN17); os-process-spawn-windows races a pipe's read",
+        "accept/os-process-terminal": "a pseudo console is step 4d's (m4-windows.md §WN17)",
+        "accept/os-write-some": "its terminal rows need a pseudo console, step 4d's (m4-windows.md §WN17)",
         "accept/process-work": "Process.work moves in 10 ms steps under Wine (15.6 ms on Windows), and the case's loop takes well under one (the whole run is 10 ms), so whether it adds to the count is whether the loop straddles a step: 20 runs of 20 said no (m4-windows.md §WN15)",
     }
 

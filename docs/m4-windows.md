@@ -875,3 +875,182 @@ which needed `pkg-config` for Windows, `os-stack-crash` and the two
 native-shape crash cases, which use no `Os` module, `os-exit`,
 `os-exit-status`, `os-path-windows` and `os-env-windows`. Thirteen `os` cases are skipped naming the rows they still
 need, all of them `Os.File`'s, `Os.Directory`'s and `Os.Process`'s.
+
+## WN17 · Steps 4b and 4c: `Os.File`, `Os.Directory` and `Os.Process` on Windows
+
+4b and 4c are one checkpoint. A pipe's read and write cannot run without a
+child at the other end, so `Os.File`'s pipe code would otherwise have been
+committed untested.
+
+**The runtime's overlapped operations** (D1075, D1086). Windows answers a
+pipe's read or write when it completes, not when the pipe is ready, so
+`geng.h` has a completion interface beside the posts, declared on every
+platform and defined only in `windows/geng_sys.c`. It mirrors
+`geng_io_wait`, which is Linux's alone: a row of one platform's compiled for
+the other fails to link.
+
+- A row binds a handle opened overlapped to the loop's port once
+  (`geng_overlapped_bind`).
+- For each operation it takes a `geng_overlapped` with a buffer
+  (`geng_overlapped_new`), and hands the operation's `OVERLAPPED` and its
+  buffer to `ReadFile` or `WriteFile`. Both are malloc's and never move, so
+  the system and other threads may hold them. The row's environment, a Geng
+  object, is kept in a slot of an array the collectors see through a static,
+  and the malloc'd block holds only the slot's number.
+- `done(env, buffer, bytes, error)` runs once, on the program's thread, when
+  the packet arrives, and both blocks are freed after it. The error is the
+  packet's NTSTATUS mapped to a Win32 code by ntdll's
+  `RtlNtStatusToDosError`, looked up once, so the link needs no new library.
+- `geng_overlapped_post` completes an operation from any thread. A blocking
+  read on a thread uses it, and so does the thread pool's wait on a process
+  handle.
+- An operation counts for the stall rule unless it is quiet
+  (`geng_overlapped_quiet`, D774): a read that lost a race, or a child's end
+  nothing waits for yet.
+
+**UBSan's trap found a header.** `os-process-run-windows`' first run ended
+with an illegal instruction in `geng_sys_loop_wait`. The compiler had
+replaced the whole of the packet's handler with a trap, so every packet
+that was not a post trapped. The cause was mingw's `CONTAINING_RECORD`,
+which takes a field's offset as `&((type *) 0)->field`. UBSan's `null` and
+`object-size` checks each see a constant null pointer there, and the
+compiler drops the code as always undefined. Without the sanitizer the same
+macro compiles as intended, so a build without UBSan would not have shown
+it. The runtime uses `offsetof` instead. This is what §WN8's trap mode is
+for.
+
+**`Os.File` on Windows.**
+
+- A file on a disk is opened without `FILE_FLAG_OVERLAPPED`, shared for
+  reading, writing and deletion as a POSIX file is, and its calls run in
+  place and answer at once, as Linux's do.
+- A child's pipe is a named pipe, overlapped and bound to the port. A read
+  is started and answered when it completes. A write is copied into the
+  operation's buffer, so the Geng `Bytes` may move meanwhile.
+- A handle that is neither (a standard stream, or a pipe or a device `open`
+  found) is read on a thread of its own, which posts what it read through
+  the same port, and is written in place.
+
+The portable kinds are kept where Windows names a failure less closely
+(`m3-os.md` §OS8):
+
+- `ERROR_ACCESS_DENIED` on a path that is a directory is `IsADirectory`;
+- a path not found because a component on the way is a file is
+  `NotADirectory`;
+- `createAll` through a file reports `NotADirectory` for the file on the way,
+  and `AlreadyExists` only for the last component.
+
+`metadata` reads `GetFileInformationByHandle`, and a link is a reparse
+point tagged `IO_REPARSE_TAG_SYMLINK`. `realPath` is
+`GetFinalPathNameByHandleW`'s verbatim form (`\\?\C:\x`), as Rust's
+`canonicalize` answers on Windows, which `Os.Path` reads (D1087).
+
+**D1045 for completions.** On Linux a read is made only once the descriptor
+is ready, so a read that lost a race has taken nothing unless its answer was
+ready and unread. On Windows a read is in flight from its start, and one that
+lost may still complete with bytes. Its cancel asks the system to stop it
+(`CancelIoEx`; a thread's read cannot be stopped). What it took when it
+completes is kept on the handle for the next read, in the order the reads
+took it. A read started while a lost one is still in flight waits behind it,
+so the bytes stay in order, and the lost one's operation counts for the stall
+rule again while something waits behind it.
+`os-process-spawn-windows`' "a read beside a timer" holds this: the timer
+wins, the read is in flight, and the next read answers "late", which the
+lost read took.
+
+**D1049 restated for completions.** Windows has no readiness to wait for. A
+pipe with no write in flight takes everything `writeSome` hands it, and the
+system writes it as the reader makes room; while a write is in flight it
+takes nothing. `writable` answers once no write is in flight. A failure of a
+write nobody waited for is kept on the handle, and the next write answers
+it. So on Windows a full pipe's `writeSome` answers the whole of the first
+write and then 0, where Linux answers some of it and then 0. That needs
+`os-write-some`'s twin, which comes with the pseudo console in 4d.
+
+**`Os.Directory` on Windows.**
+
+- `createAll` makes directories as Rust's `create_dir_all` does: it makes
+  the last one, and when what is missing is on the way, it makes the parent
+  first and tries again. So a drive, a share or a root is never made, only
+  found.
+- `list` is `FindFirstFileExW`'s, sorted by the names' WTF-8 bytes.
+- `removeAll` walks without following a link.
+- `temporary` is `GetTempPathW`'s, without its trailing separator.
+- `makeTemporary` adds six letters and digits from `rand_s`, as `mkdtemp`
+  does.
+
+**`Os.Process` on Windows.**
+
+- A child starts with `CreateProcessW`. Its command line is quoted by the C
+  runtime's rules, the inverse of §WN16's split.
+- The child inherits only its three handles, through
+  `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`, which Wine honours:
+  `os-process-spawn-windows`' "a second child does not hold the first one's
+  pipes" passes.
+- A replaced or merged environment is a block sorted by name, case ignored,
+  as `CreateProcessW` asks, with a given name replacing the program's
+  whatever its case.
+- The program is looked up as Rust's `Command` looks it up on Windows: a
+  name with a separator or a drive is used as it is, and any other is looked
+  for in the child's `PATH`, then the system directory, the Windows
+  directory and the program's own `PATH`, with `.exe` added when the name
+  has no extension.
+- **A batch file is refused** (`ERROR_BAD_EXE_FORMAT`). `CreateProcessW` would
+  run it through `cmd.exe`, which quotes by other rules than the C runtime's,
+  so an argument could become a command (the "BatBadBut" class of bug). A
+  program that wants `cmd` names it.
+- The child's end is a wait in the system's thread pool
+  (`RegisterWaitForSingleObject`), which posts to the port. The child is
+  reaped when it ends, waited for or not (D774): the wait is quiet until a
+  `waitForExit` parks on it, and the process handle is closed then.
+- `kill` is `TerminateProcess`, which ends the child at once, since Windows
+  has no request to end that any program can catch. A child it ended
+  answers -1, as one a signal ended does on Linux.
+
+**The process cases' twins.** Every process case starts POSIX's programs
+(`sh -c`, `cat`, `sleep`, `true`), so each is now `posix`, and its twin
+runs Windows': `cmd /c` for `sh -c`, `sort` for `cat`, which reads its input
+to the end, and a `cmd` loop for `sleep`.
+
+- `os-process-run-windows` has every row of the POSIX case but "arguments no
+  shell reads". It includes 330,000 bytes to each output, read at once.
+- `os-process-spawn-windows` has every row but "arguments no shell joins",
+  since Windows always joins a child's arguments into one command line. Its
+  integrated child writes with `set /p`, which ends no line, because the
+  harness reads a CR the way a terminal shows one, and `cmd` ends a line
+  with CR LF.
+- `os-process-reaped-windows` forgets a hundred children, not four hundred
+  under a limit of 64 files, and has no row for zombies.
+- `os-stalled-beside-child-windows` is the POSIX case with `sort`.
+- `os-names-windows` is `os-non-utf8-name`'s twin: names outside ASCII and
+  outside the BMP go through a listing, and a Latin-1 name is refused as
+  `InvalidPath`.
+
+Every expected output was written before the case first ran. Two runs failed
+on the cases and passed once the rows were fixed: `createAll`'s kind, and an
+environment block that ended after its first variable because of an empty
+entry.
+
+`os-no-file-leak` is `posix` as well. Its `open-files` limit is
+`ulimit -n 64` around `wine`, and Wine cannot run under it. The Wine server
+that the run started inherited the limit and stalled, and every other
+program sharing that server stalled with it: three unrelated cases timed out
+in the same run.
+
+**Waiting for 4d.** `os-race-give-back`, `os-process-terminal` and
+`os-write-some` run a child on a terminal, which on Windows is a pseudo
+console. Until 4d writes it, `spawn` with `Terminal` and `resize` fail as
+not implemented, and the target skips those cases by name. `os-signal` is
+`posix`. Its twin comes in 4d too, since a console's control events need a
+console.
+
+**Gates.** All seventeen a change outside the syntax needs passed in
+4,978 s. `run` gave 4,537 case-runs: 3,781 pass, 60 are recorded
+divergences and 696 are skipped. The 65 runs more than at 4a are the five
+new twins on each target. On `geng-c-windows`, 301 cases pass, two are
+recorded (`core-time`'s zone names and §CL3.1's `let-generalized-log`,
+the same two as at 4a), and 46 are skipped. No `os` case is skipped any
+longer because a row is missing. Eleven `os` cases are `posix`. Three are
+skipped by name until 4d gives them a pseudo console (`os-process-terminal`,
+`os-race-give-back` and `os-write-some`), and `process-work` is skipped by
+name as at step 3.

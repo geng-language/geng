@@ -72,7 +72,12 @@ wchar_t *geng_os_wide(geng_bytes *bytes, int *code);
  * before its answer was read (D1045, `m3-os.md` §OS27), in the order the
  * reads took it, and the next read answers it before reading again; a read
  * still in flight when it lost is `reading`, and what it takes is kept when it
- * completes. `taken` numbers the reads that took something. */
+ * completes. `taken` numbers the reads that took something.
+ *
+ * `writing` counts the writes in flight on a pipe, `waiters` are the
+ * `writable`s waiting for none to be, and `failed` is the error a write
+ * nobody waited for ended with, which the next write answers (D1049,
+ * restated for completions in §WN17). */
 typedef struct geng_os_kept {
     struct geng_os_kept *next;
     void *bytes;
@@ -86,28 +91,34 @@ typedef struct geng_os_kept {
 typedef struct geng_os_handle {
     geng_os_kept *kept;
     void *reading;
+    void *waiters;
     int64_t taken;
     HANDLE handle;
     int pipe;
     int standard;
     int terminal;
     int which;
+    int writing;
+    int failed;
 } geng_os_handle;
 
 #define GENG_OS_HANDLE_HEADER                                                                   \
     (GENG_HEADER_WORDS(geng_os_handle) | GENG_HEADER_POINTER(geng_os_handle, kept) |             \
-     GENG_HEADER_POINTER(geng_os_handle, reading))
+     GENG_HEADER_POINTER(geng_os_handle, reading) | GENG_HEADER_POINTER(geng_os_handle, waiters))
 
 static inline geng_os_handle *geng_os_handle_new(HANDLE handle, int pipe) {
     geng_os_handle *h = geng_alloc(sizeof *h, GENG_OS_HANDLE_HEADER);
     h->kept = NULL;
     h->reading = NULL;
+    h->waiters = NULL;
     h->taken = 0;
     h->handle = handle;
     h->pipe = pipe;
     h->standard = 0;
     h->terminal = 0;
     h->which = -1;
+    h->writing = 0;
+    h->failed = 0;
     return h;
 }
 
@@ -122,6 +133,10 @@ static inline geng_cancel geng_os_succeed(geng_wait *wait, geng_slot value) {
     geng_succeed(wait, value);
     return (geng_cancel) {0};
 }
+
+/* The portable kind's code for a failure about `path` that Windows names less
+ * closely (`geng_os_file.c`). */
+int geng_os_file_code(const wchar_t *path, DWORD code);
 
 /* The UTF-16 of `path`, or the row fails with why it has none. */
 #define GENG_OS_WPATH(name, path, wait)                                     \

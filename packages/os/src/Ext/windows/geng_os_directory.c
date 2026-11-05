@@ -1,0 +1,283 @@
+/* `Os.Directory`'s rows on Windows (geng-lang docs/m4-windows.md §WN17), in
+ * place as `Os.File`'s are (D527), failing with `GetLastError`'s code, with
+ * the portable kind where Windows names it less closely
+ * (`geng_os_file_code`). */
+
+#define _CRT_RAND_S
+#include <stdlib.h>
+
+#include "geng_os.h"
+
+/* `Os.File.Kind`'s constructors, in order, as `geng_os_file.c` has them. */
+enum { KIND_FILE, KIND_DIRECTORY, KIND_LINK, KIND_OTHER };
+
+static geng_cancel fail_at(geng_wait *wait, const wchar_t *path) {
+    return geng_os_fail(wait, geng_os_file_code(path, GetLastError()));
+}
+
+static int is_separator(wchar_t c) { return c == L'\\' || c == L'/'; }
+
+geng_cancel geng_os_directory_create(void *path, geng_wait *wait) {
+    GENG_OS_WPATH(p, path, wait);
+    if (!CreateDirectoryW(p, NULL)) return fail_at(wait, p);
+    return geng_os_succeed(wait, geng_slot_U(0));
+}
+
+static int is_directory(const wchar_t *path) {
+    DWORD a = GetFileAttributesW(path);
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+/* The directory and every one on the way that is not there, as Rust's
+ * `create_dir_all` makes them: make it, and when what is missing is a
+ * directory on the way, make its parent first and try again. So a drive, a
+ * share or the root is never made, only found. Answers 0 or the code. */
+static DWORD create_all(wchar_t *p) {
+    if (CreateDirectoryW(p, NULL)) return 0;
+    DWORD e = GetLastError();
+    if (e == ERROR_ALREADY_EXISTS) return is_directory(p) ? 0 : e;
+    if (e != ERROR_PATH_NOT_FOUND) return e;
+    size_t n = wcslen(p);
+    while (n > 0 && is_separator(p[n - 1])) n--;
+    while (n > 0 && !is_separator(p[n - 1])) n--;
+    size_t cut = n;
+    while (cut > 0 && is_separator(p[cut - 1])) cut--;
+    if (cut == 0 || p[cut - 1] == L':') return e;
+    wchar_t saved = p[cut];
+    p[cut] = 0;
+    DWORD up = create_all(p);
+    p[cut] = saved;
+    /* A file where a directory on the way should be: `NotADirectory`. */
+    if (up == ERROR_ALREADY_EXISTS) return ERROR_DIRECTORY;
+    if (up != 0) return up;
+    if (CreateDirectoryW(p, NULL)) return 0;
+    e = GetLastError();
+    return e == ERROR_ALREADY_EXISTS && is_directory(p) ? 0 : e;
+}
+
+/* Every directory on the way that is not there, and the last. One that is
+ * there already is left as it is; a file where a directory should be fails,
+ * with `AlreadyExists` when it is the last and `NotADirectory` when it is on
+ * the way. */
+geng_cancel geng_os_directory_createAll(void *path, geng_wait *wait) {
+    GENG_OS_WPATH(p, path, wait);
+    DWORD e = create_all(p);
+    if (e != 0) return geng_os_fail(wait, geng_os_file_code(p, e));
+    return geng_os_succeed(wait, geng_slot_U(0));
+}
+
+typedef struct entry {
+    geng_bytes *name;
+    uint8_t kind;
+} entry;
+
+/* By bytes, a prefix first: the order `Os.Path` gives one component. The
+ * names are WTF-8, whose bytes sort as the code points do. */
+static int by_name(const void *a, const void *b) {
+    const geng_bytes *x = ((const entry *) a)->name;
+    const geng_bytes *y = ((const entry *) b)->name;
+    size_t common = (size_t) (x->length < y->length ? x->length : y->length);
+    int c = memcmp(x->data, y->data, common);
+    if (c != 0) return c;
+    return (x->length > y->length) - (x->length < y->length);
+}
+
+static uint8_t kind_of(const WIN32_FIND_DATAW *d) {
+    if ((d->dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && d->dwReserved0 == IO_REPARSE_TAG_SYMLINK) return KIND_LINK;
+    if (d->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) return KIND_DIRECTORY;
+    if (d->dwFileAttributes & FILE_ATTRIBUTE_DEVICE) return KIND_OTHER;
+    return KIND_FILE;
+}
+
+/* `path` and `\*`, for a search of everything in it. */
+static wchar_t *pattern(const wchar_t *p) {
+    size_t n = wcslen(p);
+    wchar_t *q = geng_alloc_atomic((n + 3) * sizeof *q, GENG_HEADER_RAW((n + 3) * sizeof *q));
+    memcpy(q, p, n * sizeof *q);
+    if (n > 0 && !is_separator(p[n - 1]) && p[n - 1] != L':') q[n++] = L'\\';
+    q[n++] = L'*';
+    q[n] = 0;
+    return q;
+}
+
+static int dots(const wchar_t *name) {
+    return (name[0] == L'.' && name[1] == 0) || (name[0] == L'.' && name[1] == L'.' && name[2] == 0);
+}
+
+/* The names in a directory, `.` and `..` left out, in `by_name`'s order, and
+ * then one more `Bytes` holding each name's kind as a byte, in the same order:
+ * a row cannot build a record (`Os.Internal.Row`). The entries are held in an
+ * array the collector sees while the search goes on, since a name is a Geng
+ * `Bytes` and may move. */
+geng_cancel geng_os_directory_list(void *path, geng_wait *wait) {
+    GENG_OS_WPATH(p, path, wait);
+    DWORD a = GetFileAttributesW(p);
+    if (a == INVALID_FILE_ATTRIBUTES) return fail_at(wait, p);
+    if (!(a & FILE_ATTRIBUTE_DIRECTORY)) return geng_os_fail(wait, ERROR_DIRECTORY);
+    WIN32_FIND_DATAW d;
+    HANDLE search = FindFirstFileExW(pattern(p), FindExInfoBasic, &d, FindExSearchNameMatch, NULL, FIND_FIRST_EX_LARGE_FETCH);
+    if (search == INVALID_HANDLE_VALUE) {
+        if (GetLastError() == ERROR_FILE_NOT_FOUND) {
+            geng_array *answer = geng_array_alloc(1, sizeof(void *), 0);
+            ((void **) geng_array_items(answer))[0] = geng_os_bytes_alloc(0);
+            return geng_os_succeed(wait, geng_slot_P(answer));
+        }
+        return fail_at(wait, p);
+    }
+    int32_t count = 0, capacity = 64;
+    geng_array *names = geng_array_alloc(capacity, sizeof(void *), 0);
+    uint8_t *kinds = malloc((size_t) capacity);
+    if (kinds == NULL) geng_crash("out of memory listing a directory");
+    do {
+        if (dots(d.cFileName)) continue;
+        if (count == capacity) {
+            capacity *= 2;
+            geng_array *bigger = geng_array_alloc(capacity, sizeof(void *), 0);
+            memcpy(geng_array_items(bigger), geng_array_items(names), (size_t) count * sizeof(void *));
+            names = bigger;
+            kinds = realloc(kinds, (size_t) capacity);
+            if (kinds == NULL) geng_crash("out of memory listing a directory");
+        }
+        geng_bytes *name = geng_os_wtf8(d.cFileName, -1);
+        void **item = (void **) geng_array_items(names) + count;
+        *item = name;
+        geng_write_barrier(names, item, name);
+        kinds[count++] = kind_of(&d);
+    } while (FindNextFileW(search, &d));
+    DWORD e = GetLastError();
+    FindClose(search);
+    if (e != ERROR_NO_MORE_FILES) {
+        free(kinds);
+        return geng_os_fail(wait, (int) e);
+    }
+    /* Sorted with nothing allocated, so nothing moves while it is. */
+    entry *entries = malloc((size_t) (count > 0 ? count : 1) * sizeof *entries);
+    if (entries == NULL) geng_crash("out of memory listing a directory");
+    for (int32_t k = 0; k < count; k++) entries[k] = (entry) {((geng_bytes **) geng_array_items(names))[k], kinds[k]};
+    qsort(entries, (size_t) count, sizeof *entries, by_name);
+    uint8_t *sorted = malloc((size_t) (count > 0 ? count : 1));
+    if (sorted == NULL) geng_crash("out of memory listing a directory");
+    for (int32_t k = 0; k < count; k++) {
+        void **item = (void **) geng_array_items(names) + k;
+        *item = entries[k].name;
+        geng_write_barrier(names, item, entries[k].name);
+        sorted[k] = entries[k].kind;
+    }
+    free(entries);
+    free(kinds);
+    geng_array *answer = geng_array_alloc(count + 1, sizeof(void *), 0);
+    geng_bytes *kind_bytes = geng_os_bytes(sorted, (size_t) count);
+    free(sorted);
+    void **items = geng_array_items(answer);
+    for (int32_t k = 0; k < count; k++) {
+        items[k] = ((void **) geng_array_items(names))[k];
+        geng_write_barrier(answer, &items[k], items[k]);
+    }
+    items[count] = kind_bytes;
+    geng_write_barrier(answer, &items[count], kind_bytes);
+    return geng_os_succeed(wait, geng_slot_P(answer));
+}
+
+geng_cancel geng_os_directory_remove(void *path, geng_wait *wait) {
+    GENG_OS_WPATH(p, path, wait);
+    if (!RemoveDirectoryW(p)) return fail_at(wait, p);
+    return geng_os_succeed(wait, geng_slot_U(0));
+}
+
+/* What is at `p` and, when it is a directory, everything under it, after it.
+ * A link is removed and what it leads to is not: a link to a directory is
+ * removed as a directory, which removes the link. Answers 0 or the first
+ * failure, where the walk stops. */
+static DWORD remove_all(const wchar_t *p) {
+    DWORD a = GetFileAttributesW(p);
+    if (a == INVALID_FILE_ATTRIBUTES) return GetLastError();
+    if (!(a & FILE_ATTRIBUTE_DIRECTORY)) return DeleteFileW(p) ? 0 : GetLastError();
+    if (!(a & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        WIN32_FIND_DATAW d;
+        size_t n = wcslen(p);
+        wchar_t *search_for = malloc((n + 3) * sizeof *search_for);
+        if (search_for == NULL) return ERROR_NOT_ENOUGH_MEMORY;
+        memcpy(search_for, p, n * sizeof *search_for);
+        size_t at = n;
+        if (n > 0 && !is_separator(p[n - 1])) search_for[at++] = L'\\';
+        search_for[at] = L'*';
+        search_for[at + 1] = 0;
+        HANDLE search = FindFirstFileExW(search_for, FindExInfoBasic, &d, FindExSearchNameMatch, NULL, 0);
+        if (search != INVALID_HANDLE_VALUE) {
+            DWORD failed = 0;
+            do {
+                if (dots(d.cFileName)) continue;
+                size_t m = wcslen(d.cFileName);
+                wchar_t *child = malloc((at + m + 1) * sizeof *child);
+                if (child == NULL) {
+                    failed = ERROR_NOT_ENOUGH_MEMORY;
+                    break;
+                }
+                memcpy(child, search_for, at * sizeof *child);
+                memcpy(child + at, d.cFileName, (m + 1) * sizeof *child);
+                failed = remove_all(child);
+                free(child);
+            } while (failed == 0 && FindNextFileW(search, &d));
+            FindClose(search);
+            free(search_for);
+            if (failed != 0) return failed;
+        } else {
+            free(search_for);
+        }
+    }
+    return RemoveDirectoryW(p) ? 0 : GetLastError();
+}
+
+geng_cancel geng_os_directory_removeAll(void *path, geng_wait *wait) {
+    GENG_OS_WPATH(p, path, wait);
+    DWORD e = remove_all(p);
+    if (e != 0) return geng_os_fail(wait, geng_os_file_code(p, e));
+    return geng_os_succeed(wait, geng_slot_U(0));
+}
+
+/* The directory temporary files go in: `GetTempPathW`'s, which reads `TMP`,
+ * `TEMP` and `USERPROFILE` in that order, as Rust's `env::temp_dir` answers on
+ * Windows, without the separator it ends with unless that is a root's. */
+static wchar_t *temporary(void) {
+    DWORD size = GetTempPathW(0, NULL);
+    wchar_t *dir = geng_alloc_atomic((size + 1) * sizeof *dir, GENG_HEADER_RAW((size + 1) * sizeof *dir));
+    DWORD n = size == 0 ? 0 : GetTempPathW(size + 1, dir);
+    if (n == 0 || n > size) {
+        dir[0] = L'.';
+        dir[1] = 0;
+        return dir;
+    }
+    if (n > 1 && is_separator(dir[n - 1]) && dir[n - 2] != L':') dir[n - 1] = 0;
+    return dir;
+}
+
+geng_cancel geng_os_directory_temporary(geng_wait *wait) {
+    return geng_os_succeed(wait, geng_slot_P(geng_os_wtf8(temporary(), -1)));
+}
+
+/* A new directory in `temporary()`, named `prefix` and six letters and
+ * digits from `rand_s`, tried again with others when one is taken, as
+ * mkdtemp(3) does. It has the temporary directory's permissions, which on
+ * Windows are its user's. */
+geng_cancel geng_os_directory_makeTemporary(void *prefix, geng_wait *wait) {
+    GENG_OS_WPATH(name, prefix, wait);
+    static const wchar_t letters[] = L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    wchar_t *dir = temporary();
+    size_t d = wcslen(dir), m = wcslen(name);
+    wchar_t *made = geng_alloc_atomic((d + m + 8) * sizeof *made, GENG_HEADER_RAW((d + m + 8) * sizeof *made));
+    memcpy(made, dir, d * sizeof *made);
+    made[d] = L'\\';
+    memcpy(made + d + 1, name, m * sizeof *made);
+    wchar_t *tail = made + d + 1 + m;
+    for (int tries = 0; tries < 100; tries++) {
+        for (int k = 0; k < 6; k++) {
+            unsigned int r = 0;
+            rand_s(&r);
+            tail[k] = letters[r % 62];
+        }
+        tail[6] = 0;
+        if (CreateDirectoryW(made, NULL)) return geng_os_succeed(wait, geng_slot_P(geng_os_wtf8(made, -1)));
+        if (GetLastError() != ERROR_ALREADY_EXISTS) return fail_at(wait, made);
+    }
+    return geng_os_fail(wait, ERROR_ALREADY_EXISTS);
+}
