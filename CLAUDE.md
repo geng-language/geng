@@ -8,7 +8,9 @@ is a separate git checkout at `vendor/gren-lang/compiler`, on branch `geng`,
 remote `gilramir`. Changes there are committed there; changes here are committed
 here, and a piece of work usually touches both.
 
-`scripts/vendor.sh` sets the checkouts up and `scripts/push.sh` backs them up.
+`scripts/vendor.sh` sets the checkouts up, `scripts/push.sh` backs them up,
+and `scripts/pull.sh` brings another machine's checkouts, visiterm's too, up to
+what was pushed (fast-forward only; a dirty or diverged checkout is reported).
 `devbox run build` inside the fork checkout builds it, which the `geng-*`
 harness targets need — and it reads vendored working trees, not one: the
 fork's `geng.toml` takes `core`, `node`, `compiler-common`, `compiler-node`,
