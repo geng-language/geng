@@ -10650,7 +10650,11 @@ the way to build the first Geng-written compiler from source.
       Seven questions in §BR5.* *Decided the same day as D1072–D1078
       (§BR7): a task `main` on `browser` (amending D273), `packages/browser`,
       `Command` with no `Sub`, stock's `VirtualDom.js` carried, a Playwright
-      gate. Building from §BR6 step 1.*
+      gate. Building from §BR6 step 1.* *Steps 1 to 3 built the same day
+      (§BR8–§BR10): a browser `main`, the browser gate, `Html`,
+      `Html.Attributes`, and `Html.Events` over a decoder of the live event
+      (D1079), with `Browser.view` and `Browser.sandbox`. Next, step 4:
+      `Browser.element` and `Command`.*
 - [ ] **visiterm's ssh client** is visiterm's own item: an ssh
       implementation (written in Geng, or bound through the FFI) and the
       crypto under it. To be registered in visiterm when it starts.

@@ -1,0 +1,35 @@
+module Main exposing (main)
+
+import Browser
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events as Events
+import Task exposing (Task)
+
+
+type Msg
+    = Add Int
+
+
+view : Int -> Html Msg
+view count =
+    Html.div []
+        [ Html.p [ Attr.id "count" ] [ Html.text ("count " ++ String.fromInt count) ]
+        , Html.button [ Attr.id "plus", Events.onClick (Add 1) ] [ Html.text "+1" ]
+        , Html.button [ Attr.id "minus", Events.onClick (Add -1) ] [ Html.text "-1" ]
+        -- Html.map: the button's own messages are Ints.
+        , Html.map (\n -> Add (n * 10)) (Html.button [ Attr.id "mapped", Events.onClick 1 ] [ Html.text "+10" ])
+        -- Html.Attributes.map, which stock's mapHandler gets wrong
+        -- (docs/upstream/browser-mapattribute-drops-the-decoder.md).
+        , Html.button [ Attr.id "mapped-attr", Attr.map (\n -> Add (n * 100)) (Events.onClick 1) ] [ Html.text "+100" ]
+        ]
+
+
+main : Task Never {}
+main =
+    Browser.sandbox
+        { node = "app"
+        , init = 0
+        , update = \(Add n) count -> count + n
+        , view = view
+        }

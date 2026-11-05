@@ -3,18 +3,65 @@
 // uncaught error and each console.error, in the order they happened, then
 // "--- html" and the body's HTML without its scripts.
 //
-//   node run.mjs ENGINE URL
+//   node run.mjs ENGINE URL [ACTIONS]
 //
-// A page is settled when its text has not changed for SETTLE ms, or after
-// LIMIT ms whatever it is doing, since a program that never ends (a TEA loop)
-// is the usual browser program.
+// ACTIONS is a case's JSON list (browser.md §BR10), each done in order once
+// the page has settled:
+//
+//   { "click": "#plus" }               a click on the element
+//   { "fill": ["#name", "text"] }      the input's value replaced, with its input event
+//   { "press": ["#name", "Enter"] }    a key pressed while it has focus
+//   { "check": "#agree" }              a checkbox checked
+//
+// A page is settled when its text and HTML have not changed for SETTLE ms, or
+// after LIMIT ms whatever it is doing, since a program that never ends (a TEA
+// loop) is the usual browser program.
 import { chromium, firefox, webkit } from "playwright";
 
 const SETTLE = 250;
 const LIMIT = 5000;
 const engines = { chromium, firefox, webkit };
 
-const [engine, url] = process.argv.slice(2);
+const [engine, url, actionsJson] = process.argv.slice(2);
+const actions = actionsJson ? JSON.parse(actionsJson) : [];
+
+function shown(page) {
+  return page.evaluate(() => {
+    const body = document.body.cloneNode(true);
+    for (const script of body.querySelectorAll("script")) script.remove();
+    for (const child of [...body.childNodes]) {
+      if (child.nodeType === 3 && child.textContent.trim() === "") child.remove();
+    }
+    return { text: document.body.innerText, html: body.innerHTML.trim() };
+  });
+}
+
+async function settle(page) {
+  const start = Date.now();
+  let last = null;
+  let since = Date.now();
+  while (Date.now() - start < LIMIT) {
+    const now = await shown(page);
+    const key = now.text + "\u0000" + now.html;
+    if (last === null || key !== last.key) {
+      last = { key, ...now };
+      since = Date.now();
+    } else if (Date.now() - since >= SETTLE) {
+      break;
+    }
+    await page.waitForTimeout(25);
+  }
+  return last;
+}
+
+async function act(page, action) {
+  if ("click" in action) await page.click(action.click);
+  else if ("fill" in action) await page.fill(action.fill[0], action.fill[1]);
+  else if ("press" in action) await page.press(action.press[0], action.press[1]);
+  else if ("check" in action) await page.check(action.check);
+  else throw new Error("unknown action " + JSON.stringify(action));
+}
+
 const browser = await engines[engine].launch();
 try {
   const page = await browser.newPage();
@@ -24,33 +71,14 @@ try {
     if (m.type() === "error") events.push(`console.error: ${m.text()}`);
   });
   await page.goto(url);
-  const start = Date.now();
-  let last = null;
-  let since = Date.now();
-  while (Date.now() - start < LIMIT) {
-    const text = await page.evaluate(() => document.body.innerText);
-    if (text !== last) {
-      last = text;
-      since = Date.now();
-    } else if (Date.now() - since >= SETTLE) {
-      break;
-    }
-    await page.waitForTimeout(25);
+  let last = await settle(page);
+  for (const action of actions) {
+    await act(page, action);
+    last = await settle(page);
   }
-  let out = last.endsWith("\n") || last === "" ? last : last + "\n";
+  let out = last.text.endsWith("\n") || last.text === "" ? last.text : last.text + "\n";
   for (const e of events) out += e + "\n";
-  // The DOM itself, so that what a page does not show (an attribute, a style,
-  // a property that reflects) is held too. The scripts are left out, since the
-  // page and the script shapes load the program differently.
-  const html = await page.evaluate(() => {
-    const body = document.body.cloneNode(true);
-    for (const script of body.querySelectorAll("script")) script.remove();
-    for (const child of [...body.childNodes]) {
-      if (child.nodeType === 3 && child.textContent.trim() === "") child.remove();
-    }
-    return body.innerHTML.trim();
-  });
-  out += "--- html\n" + (html === "" ? "" : html + "\n");
+  out += "--- html\n" + (last.html === "" ? "" : last.html + "\n");
   process.stdout.write(out);
 } finally {
   await browser.close();

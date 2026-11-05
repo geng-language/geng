@@ -1,6 +1,33 @@
 module Html.Attributes exposing
-    ( attribute, style, property, classList
-    , class, id, title, href, src, alt, type_, name, placeholder, for, lang, dir, target, rel, value, disabled, checked, selected, readonly, autofocus, hidden, width, height, tabindex
+    ( alt
+    , attribute
+    , autofocus
+    , checked
+    , class
+    , classList
+    , dir
+    , disabled
+    , for
+    , height
+    , hidden
+    , href
+    , id
+    , lang
+    , map
+    , name
+    , placeholder
+    , property
+    , readonly
+    , rel
+    , selected
+    , src
+    , style
+    , tabindex
+    , target
+    , title
+    , type_
+    , value
+    , width
     )
 
 {-| Attributes, properties and styles of HTML elements. The names are stock
@@ -24,6 +51,12 @@ in stock, since an event belongs in `Html.Events`. -}
 attribute : String -> String -> Attribute msg
 attribute =
     VirtualDom.attribute
+
+
+{-| Turn the messages an attribute's event handler makes into another type. -}
+map : (a -> b) -> Attribute a -> Attribute b
+map =
+    VirtualDom.mapAttribute
 
 
 {-| One CSS property: `style "color" "red"`. -}
@@ -56,7 +89,6 @@ stringProperty key string =
 boolProperty : String -> Bool -> Attribute msg
 boolProperty key flag =
     property key (Json.Encode.bool flag)
-
 
 
 {-| `class` -}

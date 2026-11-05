@@ -1,0 +1,120 @@
+module Main exposing (main)
+
+import Browser
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events as Events
+import Task exposing (Task)
+
+
+type alias Model =
+    { name : String
+    , agreed : Bool
+    , submitted : Int
+    , keys : Array String
+    , outer : Int
+    , inner : Int
+    , picked : String
+    }
+
+
+type Msg
+    = Name String
+    | Agreed Bool
+    | Submitted
+    | Key String
+    | Outer
+    | Inner
+    | Picked String
+    | Never_
+
+
+update : Msg -> Model -> Model
+update msg model =
+    when msg is
+        Name name ->
+            { model | name = name }
+
+        Agreed agreed ->
+            { model | agreed = agreed }
+
+        Submitted ->
+            { model | submitted = model.submitted + 1 }
+
+        Key k ->
+            { model | keys = Array.pushLast k model.keys }
+
+        Outer ->
+            { model | outer = model.outer + 1 }
+
+        Inner ->
+            { model | inner = model.inner + 1 }
+
+        Picked p ->
+            { model | picked = p }
+
+        Never_ ->
+            { model | name = "the failing decoder sent a message" }
+
+
+line : String -> String -> Html Msg
+line id text =
+    Html.div [ Attr.id id ] [ Html.text text ]
+
+
+view : Model -> Html Msg
+view model =
+    Html.div []
+        [ Html.form [ Attr.id "form", Events.onSubmit Submitted ]
+            [ Html.input [ Attr.id "name", Events.onInput Name, Events.on "keydown" (Events.map Key Events.key) ] []
+            , Html.input [ Attr.id "agree", Attr.type_ "checkbox", Events.onCheck Agreed ] []
+            , Html.button [ Attr.id "submit", Attr.type_ "submit" ] [ Html.text "submit" ]
+            ]
+        , Html.div [ Attr.id "outer", Events.onClick Outer ]
+            [ Html.button
+                [ Attr.id "stops"
+                , Events.stopPropagationOn "click" (Events.succeed { message = Inner, stopPropagation = True })
+                ]
+                [ Html.text "stops" ]
+            , Html.button [ Attr.id "bubbles", Events.onClick Inner ] [ Html.text "bubbles" ]
+            , Html.button
+                [ Attr.id "fails", Events.on "click" (Events.field "noSuchField" Events.string |> Events.map (\_ -> Never_)) ]
+                [ Html.text "fails" ]
+            , Html.button
+                [ Attr.id "picks"
+                , Attr.attribute "data-n" "seven"
+                , Events.on "click"
+                    (Events.oneOf
+                        [ Events.at [ "target", "dataset", "missing" ] Events.string
+                        , Events.at [ "target", "dataset", "n" ] Events.string
+                        ]
+                        |> Events.map Picked
+                    )
+                ]
+                [ Html.text "picks" ]
+            ]
+        , line "show-name" ("name: " ++ model.name)
+        , line "show-agreed"
+            ("agreed: "
+                ++ (if model.agreed then
+                        "yes"
+
+                    else
+                        "no"
+                   )
+            )
+        , line "show-submitted" ("submitted: " ++ String.fromInt model.submitted)
+        , line "show-keys" ("keys: " ++ String.join " " model.keys)
+        , line "show-clicks" ("outer " ++ String.fromInt model.outer ++ ", inner " ++ String.fromInt model.inner)
+        , line "show-picked" ("picked: " ++ model.picked)
+        ]
+
+
+main : Task Never {}
+main =
+    Browser.sandbox
+        { node = "app"
+        , init = { name = "", agreed = False, submitted = 0, keys = [], outer = 0, inner = 0, picked = "" }
+        , update = update
+        , view = view
+        }

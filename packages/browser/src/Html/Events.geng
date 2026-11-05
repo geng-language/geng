@@ -1,0 +1,417 @@
+module Html.Events exposing
+    ( Decoder
+    , andThen
+    , at
+    , bool
+    , custom
+    , fail
+    , field
+    , float
+    , index
+    , int
+    , key
+    , keyCode
+    , length
+    , map
+    , map2
+    , map3
+    , maybe
+    , nullable
+    , on
+    , onBlur
+    , onCheck
+    , onClick
+    , onDoubleClick
+    , onFocus
+    , onInput
+    , onMouseDown
+    , onMouseEnter
+    , onMouseLeave
+    , onMouseOut
+    , onMouseOver
+    , onMouseUp
+    , onSubmit
+    , oneOf
+    , preventDefaultOn
+    , stopPropagationOn
+    , string
+    , succeed
+    , targetChecked
+    , targetValue
+    , value
+    )
+
+{-| Event handlers, and the decoder they read an event with (geng-lang
+`browser.md` §BR10, D1079).
+
+A handler decodes the live event object. Stock Gren decodes it with
+`Json.Decode`, whose `Value` is any JavaScript value; Geng's `Json.Value` is a
+tree of its own, and an event is not one (it is large and refers back to
+itself), so this module has a `Decoder` of its own with `Json.Decode`'s names.
+It reads only what it is asked for, one property at a time, so a handler for
+an event that comes often costs what it reads.
+
+    onInput : (String -> msg) -> Attribute msg
+    onInput tagger =
+        on "input" (map tagger targetValue)
+
+A program ported from stock changes `Json.Decode` to `Html.Events` in its
+decoders, and nothing else.
+
+-}
+
+import Extern exposing (Handle)
+import Html exposing (Attribute)
+import VirtualDom
+
+
+-- HANDLERS
+
+
+{-| Handle an event by its name: when the decoder succeeds, its message goes
+to the program; when it fails, the event is ignored. -}
+on : String -> Decoder msg -> Attribute msg
+on event decoder =
+    handler event True (map (\message -> { message = message, stopPropagation = False, preventDefault = False }) decoder)
+
+
+{-| As `on`, and the decoder also says whether the event stops here. -}
+stopPropagationOn : String -> Decoder { message : msg, stopPropagation : Bool } -> Attribute msg
+stopPropagationOn event decoder =
+    handler event True (map (\r -> { message = r.message, stopPropagation = r.stopPropagation, preventDefault = False }) decoder)
+
+
+{-| As `on`, and the decoder also says whether the browser's own action for
+the event (a form's submission, a link's navigation) is prevented. Such a
+handler is not passive, so the browser waits for it. -}
+preventDefaultOn : String -> Decoder { message : msg, preventDefault : Bool } -> Attribute msg
+preventDefaultOn event decoder =
+    handler event False (map (\r -> { message = r.message, stopPropagation = False, preventDefault = r.preventDefault }) decoder)
+
+
+{-| Both: the message, whether the event stops here, and whether the browser's
+own action is prevented. -}
+custom : String -> Decoder { message : msg, stopPropagation : Bool, preventDefault : Bool } -> Attribute msg
+custom event decoder =
+    handler event False decoder
+
+
+handler : String -> Bool -> Decoder { message : msg, stopPropagation : Bool, preventDefault : Bool } -> Attribute msg
+handler event passive (Decoder decode) =
+    VirtualDom.on event
+        passive
+        (\e ->
+            when decode e is
+                Ok r ->
+                    handledExtern r.message r.stopPropagation r.preventDefault
+
+                Err _ ->
+                    ignoredExtern 0
+        )
+
+
+-- MOUSE
+
+
+onClick : msg -> Attribute msg
+onClick message =
+    on "click" (succeed message)
+
+
+onDoubleClick : msg -> Attribute msg
+onDoubleClick message =
+    on "dblclick" (succeed message)
+
+
+onMouseDown : msg -> Attribute msg
+onMouseDown message =
+    on "mousedown" (succeed message)
+
+
+onMouseUp : msg -> Attribute msg
+onMouseUp message =
+    on "mouseup" (succeed message)
+
+
+onMouseEnter : msg -> Attribute msg
+onMouseEnter message =
+    on "mouseenter" (succeed message)
+
+
+onMouseLeave : msg -> Attribute msg
+onMouseLeave message =
+    on "mouseleave" (succeed message)
+
+
+onMouseOver : msg -> Attribute msg
+onMouseOver message =
+    on "mouseover" (succeed message)
+
+
+onMouseOut : msg -> Attribute msg
+onMouseOut message =
+    on "mouseout" (succeed message)
+
+
+-- FORMS
+
+
+{-| What an input or textarea holds, after every change to it. -}
+onInput : (String -> msg) -> Attribute msg
+onInput tagger =
+    stopPropagationOn "input" (map (\v -> { message = tagger v, stopPropagation = True }) targetValue)
+
+
+{-| Whether a checkbox is checked, after every change to it. -}
+onCheck : (Bool -> msg) -> Attribute msg
+onCheck tagger =
+    on "change" (map tagger targetChecked)
+
+
+{-| A form's submission, which is prevented, so the page stays. -}
+onSubmit : msg -> Attribute msg
+onSubmit message =
+    preventDefaultOn "submit" (succeed { message = message, preventDefault = True })
+
+
+onBlur : msg -> Attribute msg
+onBlur message =
+    on "blur" (succeed message)
+
+
+onFocus : msg -> Attribute msg
+onFocus message =
+    on "focus" (succeed message)
+
+
+-- DECODERS
+
+
+{-| Reads a value out of an event: the event itself, or anything reached from
+it. -}
+type Decoder a
+    = Decoder (Handle -> Result String a)
+
+
+run : Decoder a -> Handle -> Result String a
+run (Decoder decode) h =
+    decode h
+
+
+succeed : a -> Decoder a
+succeed a =
+    Decoder (\_ -> Ok a)
+
+
+fail : String -> Decoder a
+fail why =
+    Decoder (\_ -> Err why)
+
+
+{-| A property of the value. -}
+field : String -> Decoder a -> Decoder a
+field name decoder =
+    Decoder
+        (\h ->
+            when fieldExtern name Just Nothing h is
+                Just inner ->
+                    run decoder inner
+                        |> Result.mapError (\why -> "." ++ name ++ why)
+
+                Nothing ->
+                    Err ("." ++ name ++ ": missing")
+        )
+
+
+{-| A property several steps in: `at [ "target", "value" ] string`. -}
+at : Array String -> Decoder a -> Decoder a
+at names decoder =
+    Array.foldr field decoder names
+
+
+{-| An element of an array, or of a host list such as a `TouchList` or a
+`FileList`. -}
+index : Int -> Decoder a -> Decoder a
+index i decoder =
+    Decoder
+        (\h ->
+            when indexExtern i Just Nothing h is
+                Just inner ->
+                    run decoder inner
+                        |> Result.mapError (\why -> "[" ++ String.fromInt i ++ "]" ++ why)
+
+                Nothing ->
+                    Err ("[" ++ String.fromInt i ++ "]: missing")
+        )
+
+
+{-| The length of an array or a host list. -}
+length : Decoder Int
+length =
+    primitive "a length" lengthExtern
+
+
+string : Decoder String
+string =
+    primitive "a string" stringExtern
+
+
+{-| A number that is a 32-bit integer. -}
+int : Decoder Int
+int =
+    primitive "an Int" intExtern
+
+
+float : Decoder Float
+float =
+    primitive "a number" floatExtern
+
+
+bool : Decoder Bool
+bool =
+    primitive "a boolean" boolExtern
+
+
+primitive : String -> ((a -> Maybe a) -> Maybe a -> Handle -> Maybe a) -> Decoder a
+primitive what read =
+    Decoder
+        (\h ->
+            when read Just Nothing h is
+                Just a ->
+                    Ok a
+
+                Nothing ->
+                    Err (": not " ++ what)
+        )
+
+
+{-| `null` as `Nothing`, anything else by the decoder. -}
+nullable : Decoder a -> Decoder (Maybe a)
+nullable decoder =
+    Decoder
+        (\h ->
+            if isNullExtern h then
+                Ok Nothing
+
+            else
+                run decoder h |> Result.map Just
+        )
+
+
+{-| The host value itself, to hand to an extern: a pointer event for a canvas,
+a `File` for an upload. -}
+value : Decoder Handle
+value =
+    Decoder Ok
+
+
+map : (a -> b) -> Decoder a -> Decoder b
+map f decoder =
+    Decoder (\h -> run decoder h |> Result.map f)
+
+
+map2 : (a -> b -> c) -> Decoder a -> Decoder b -> Decoder c
+map2 f da db =
+    Decoder (\h -> Result.map2 f (run da h) (run db h))
+
+
+map3 : (a -> b -> c -> d) -> Decoder a -> Decoder b -> Decoder c -> Decoder d
+map3 f da db dc =
+    Decoder (\h -> Result.map3 f (run da h) (run db h) (run dc h))
+
+
+andThen : (a -> Decoder b) -> Decoder a -> Decoder b
+andThen f decoder =
+    Decoder (\h -> run decoder h |> Result.andThen (\a -> run (f a) h))
+
+
+{-| The first decoder that succeeds. -}
+oneOf : Array (Decoder a) -> Decoder a
+oneOf decoders =
+    Decoder
+        (\h ->
+            Array.foldl
+                (\decoder found ->
+                    when found is
+                        Ok _ ->
+                            found
+
+                        Err _ ->
+                            run decoder h
+                )
+                (Err ": none of oneOf's decoders")
+                decoders
+        )
+
+
+{-| `Nothing` where the decoder fails, rather than ignoring the event. -}
+maybe : Decoder a -> Decoder (Maybe a)
+maybe decoder =
+    Decoder (\h -> Ok (Result.toMaybe (run decoder h)))
+
+
+{-| `event.target.value`: what an input holds. -}
+targetValue : Decoder String
+targetValue =
+    at [ "target", "value" ] string
+
+
+{-| `event.target.checked`: whether a checkbox is checked. -}
+targetChecked : Decoder Bool
+targetChecked =
+    at [ "target", "checked" ] bool
+
+
+{-| `event.keyCode`, which browsers have deprecated for `key`. -}
+keyCode : Decoder Int
+keyCode =
+    field "keyCode" int
+
+
+{-| `event.key`: `"Enter"`, `"a"`, `"ArrowLeft"`. -}
+key : Decoder String
+key =
+    field "key" string
+
+
+-- EXTERNS
+
+
+@externPure(js, "Events", "field")
+fieldExtern : String -> (Handle -> r) -> r -> Handle -> r
+
+
+@externPure(js, "Events", "index")
+indexExtern : Int -> (Handle -> r) -> r -> Handle -> r
+
+
+@externPure(js, "Events", "length")
+lengthExtern : (Int -> r) -> r -> Handle -> r
+
+
+@externPure(js, "Events", "string")
+stringExtern : (String -> r) -> r -> Handle -> r
+
+
+@externPure(js, "Events", "int")
+intExtern : (Int -> r) -> r -> Handle -> r
+
+
+@externPure(js, "Events", "float")
+floatExtern : (Float -> r) -> r -> Handle -> r
+
+
+@externPure(js, "Events", "bool")
+boolExtern : (Bool -> r) -> r -> Handle -> r
+
+
+@externPure(js, "Events", "isNull")
+isNullExtern : Handle -> Bool
+
+
+@externPure(js, "Events", "handled")
+handledExtern : msg -> Bool -> Bool -> Handle
+
+
+@externPure(js, "Events", "ignored")
+ignoredExtern : Int -> Handle

@@ -1,8 +1,8 @@
 # The browser package
 
 Status: **survey §BR1–§BR6, written 2026-11-05; §BR5 decided the same day as
-D1072–D1078 (§BR7); steps 1 and 2 built (§BR8), step 3's first half (§BR9),
-with a question on events in §BR9.1.** §BR5 had
+D1072–D1078 (§BR7); steps 1 and 2 built (§BR8), step 3 (§BR9, §BR10), its
+question on events decided as D1079 (§BR9.1).** §BR5 had
 seven questions for Gilbert, each with a leaning.
 
 This is the first step of **D1066** (`open-items.md`): the collaboration site,
@@ -360,3 +360,57 @@ D212), and an event is not one: it is large and refers back to itself
 (`onInput = on "input" (at [ "target", "value" ] string |> map tagger)`).
 `Event` would also carry `stopPropagation` and `preventDefault` as stock's
 `custom` does. The question decides step 3's second half.
+
+**Decided 2026-11-05 as D1079: A.** Gilbert took the leaning. An event
+handler decodes the live event with `Html.Events.Decoder`, Geng over an opaque
+handle, with `Json.Decode`'s names; `onClick`, `onInput` and the rest are
+written over it. Since a handler can only be tested by a program that reads
+its messages, step 3's second half builds `Browser.sandbox` too, which needs
+no `Command`; step 4 is then `Browser.element` and the command type.
+
+## BR10 · Step 3, second half: `Html.Events`, and `Browser.sandbox`
+
+Built 2026-11-05 under D1079.
+
+**`Html.Events`** has stock's handlers (`on`, `stopPropagationOn`,
+`preventDefaultOn`, `custom`, the mouse ones, `onInput`, `onCheck`,
+`onSubmit`, `onBlur`, `onFocus`) and a `Decoder` with `Json.Decode`'s names:
+`succeed`, `fail`, `field`, `at`, `index`, `length`, `string`, `int`,
+`float`, `bool`, `nullable`, `map` to `map3`, `andThen`, `oneOf`, `maybe`, and
+`targetValue`, `targetChecked`, `keyCode`, `key`. A decoder is Geng,
+`Decoder (Handle -> Result String a)`, over the live event; its primitives are
+pure externs in `Ext/Events.js` that read one property and answer through the
+`Just` and `Nothing` Geng hands them (D192). `int` takes a number only when it
+is a 32-bit integer (D2). **`value : Decoder Handle`** is new: the host value
+itself, so a handler can hand a pointer event or a `File` to an extern, which
+the canvas will need. A handler's `run` answers what `Ext/Events.js`'s
+`handled` builds, or `ignored`'s `null` when the decoder fails, and the event
+then does nothing. `onInput` stops propagation and is passive; the
+`preventDefault` handlers are not passive, as stock's are not.
+
+**`Browser.sandbox`**, `{ node, init, update, view }`, is a task: it mounts
+the node, draws, and loops on `Source.next`, drawing after every message. It
+draws at once where stock waited for an animation frame, which step 4 can add
+when a program sends many messages a frame. **`Html.Attributes.map`** joins,
+since it is what stock's bug is about.
+
+**The gate acts on a page:** a case's `case.json` can list `actions` (`click`,
+`fill`, `press`, `check`), which `run.mjs` does in order, each once the page
+has settled, and what is held is the page after the last.
+
+**Two cases, 24 of 24 with the earlier two, in all three engines and both
+shapes:**
+
+- `events-click`: a counter, through `onClick`, `Html.map` and
+  `Html.Attributes.map`, reaches 111 from `+1 +1 -1 +10 +100`. The last
+  button is the one stock's `mapHandler` breaks.
+- `events-forms`: typing `田添 Tiantian` reaches `onInput`; Enter is seen by
+  `on "keydown" (map Key key)`; a checkbox by `onCheck`; a button that stops
+  propagation is counted and its parent is not, one that does not is counted
+  by both, and one whose decoder fails sends nothing while its parent still
+  hears the click; `oneOf` falls through a missing `dataset` key to a present
+  one. The form is submitted twice, by Enter in its input (the browser's
+  implicit submission) and by its button, and the page does not reload,
+  which is `onSubmit`'s prevention.
+
+`geng fmt` formats the package and the cases.

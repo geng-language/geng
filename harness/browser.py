@@ -6,7 +6,8 @@ built twice, as the page `geng make` writes (`index.html`) and as a script
 (`--output=main.js`) loaded by a page of the harness's own, and each build is
 loaded in Playwright's Chromium, Firefox and WebKit. What the page shows, and
 every uncaught error and console.error after it (harness/browser-runner/run.mjs),
-must be the case's expected.txt, in every engine and both shapes.
+must be the case's expected.txt, in every engine and both shapes. A case's
+`actions` in case.json (clicks, typing) are done first; run.mjs lists them.
 
 The runner is an npm package pinned to one Playwright release:
 
@@ -21,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import json
 import os
 import shutil
 import subprocess
@@ -94,10 +96,11 @@ def build(case: Path) -> tuple[dict[str, Path], str]:
     return {"page": work / "index.html", "script": work / "script.html"}, ""
 
 
-def load(engine: str, page: Path) -> tuple[str | None, str]:
-    """What the page shows in the engine; None and why if it could not run."""
+def load(engine: str, page: Path, actions: list | None = None) -> tuple[str | None, str]:
+    """What the page shows in the engine after the actions; None and why if it
+    could not run."""
     proc = subprocess.run(
-        ["node", str(RUNNER / "run.mjs"), engine, page.as_uri()],
+        ["node", str(RUNNER / "run.mjs"), engine, page.as_uri(), json.dumps(actions or [])],
         cwd=RUNNER,
         env=env(),
         capture_output=True,
@@ -153,9 +156,10 @@ def main() -> int:
             failed += 1
             continue
         expected = (case / "expected.txt").read_text()
+        actions = json.loads((case / "case.json").read_text()).get("actions", [])
         for engine in runnable:
             for shape, page in pages.items():
-                shown, why = load(engine, page)
+                shown, why = load(engine, page, actions)
                 label = f"{case.name} [{engine}, {shape}]"
                 if shown == expected:
                     passed += 1

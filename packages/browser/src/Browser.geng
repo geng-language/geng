@@ -1,9 +1,9 @@
-module Browser exposing (view)
+module Browser exposing (sandbox, view)
 
 {-| Programs in the browser (geng-lang `browser.md` §BR7). A program's `main`
 is a task (D1072), and a `Browser` function is the task that draws it.
 
-@docs view
+@docs view, sandbox
 
 -}
 
@@ -27,3 +27,60 @@ view id html =
     Source.new
         |> Task.andThen (\source -> VirtualDom.mount id source)
         |> Task.andThen (\mounted -> VirtualDom.redraw mounted html)
+
+
+{-| A program with a model that only its messages change: draw `view` of the
+model into the element `node` (or a new `<div>` with that id), and on every
+message the page makes, `update` the model and draw again.
+
+    main : Task Never {}
+    main =
+        Browser.sandbox
+            { node = "app"
+            , init = 0
+            , update = \msg count -> count + 1
+            , view = \count -> Html.button [ Html.Events.onClick {} ] [ Html.text (String.fromInt count) ]
+            }
+
+Each message is drawn before the next is read, which is stock's order without
+its wait for an animation frame.
+
+-}
+sandbox :
+    { node : String
+    , init : model
+    , update : msg -> model -> model
+    , view : model -> Html msg
+    }
+    -> Task Never {}
+sandbox program =
+    Source.new
+        |> Task.andThen
+            (\source ->
+                VirtualDom.mount program.node source
+                    |> Task.andThen (\mounted -> sandboxLoop program source mounted program.init)
+            )
+
+
+sandboxLoop :
+    { node : String
+    , init : model
+    , update : msg -> model -> model
+    , view : model -> Html msg
+    }
+    -> Source.Source msg
+    -> VirtualDom.View msg
+    -> model
+    -> Task Never {}
+sandboxLoop program source mounted model =
+    VirtualDom.redraw mounted (program.view model)
+        |> Task.andThen (\_ -> Source.next source)
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Just msg ->
+                        sandboxLoop program source mounted (program.update msg model)
+
+                    Nothing ->
+                        Task.succeed {}
+            )

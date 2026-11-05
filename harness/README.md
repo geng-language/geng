@@ -384,7 +384,9 @@ case's `expected.txt` in every engine and both shapes (`docs/browser.md`
 §BR8, D1078). The runner is an npm package pinned to Playwright 1.64.1, set up
 once with `npm install && npx playwright install` in `harness/browser-runner`,
 with the devbox's node, since Playwright needs node 20. An engine that cannot
-start here is `UNAVAILABLE` and fails the gate unless `-e` leaves it out. `-f`
+start here is `UNAVAILABLE` and fails the gate unless `-e` leaves it out. A
+case's `actions` in `case.json` (`click`, `fill`, `press`, `check`) are done
+in order first, each once the page has settled (§BR10). `-f`
 picks cases, `-v` prints diffs. Seconds per case.
 
 ## The checker's solver against Z3: `oracle.py`
