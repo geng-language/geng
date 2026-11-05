@@ -208,6 +208,13 @@ comes first; forcing it first with `-include` broke the runtime's own C. Every
 pointer the program passes is `void *` in the prototype, so the check is of
 arity, scalar types and a row's shape, not of which value a pointer is.
 
+*Platforms, 2026-11-05 (`m4-windows.md` §WN14, D1078, D1082).* A package's C
+that differs between platforms is in `src/Ext/linux/*.c` and
+`src/Ext/windows/*.c`, and a native build compiles `src/Ext/*.c` and then its
+platform's directory, each through the same wrapper. Nothing is compiled
+conditionally: a row a platform does not have is missing from its build and
+fails to link, naming the row.
+
 *Amended 2026-09-18 (`warts.md` X20, `m1b-bracket.md` §E18).* **The arity an
 implementation is checked against is each language's own.** On JavaScript it
 is the declared arguments plus `succeed` and `fail` for a `Task` (D193), since a

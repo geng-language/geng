@@ -35,6 +35,12 @@ layouts — the string and bytes struct, the array and its slices (D703), the tr
 `geng.c` is the spike's bump allocator until step 6 puts Boehm and §E18's
 scheduler behind the same names.
 
+What the runtime asks of the operating system is `geng_sys.h`, defined once
+for each platform in `linux/` and `windows/`, each with its
+`geng_platform.h` (`docs/m4-windows.md` §WN14, D1082). A build compiles
+`geng.c`, `geng_rt.c` and its platform's `geng_sys.c`, with that directory on
+the include path, and nothing shared asks which platform it is on.
+
 `geng_embed.c` and `geng_embed.h` are a library's boundary
 (`docs/m3-embed.md` §EM16, D624): compiled only into a library, with
 `-DGENG_LIBRARY=name`, under which `geng.c` leaves out its program thread and

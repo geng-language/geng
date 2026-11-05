@@ -1,7 +1,9 @@
 # M4 · A Windows native target: what it takes (survey)
 
 Status: **survey, 2026-11-04 (§WN1–§WN11); answered 2026-11-05 (§WN12,
-D1073–D1081): all nine leanings taken. §WN11's step 1 built (§WN13).** D1062 in the
+D1073–D1081): all nine leanings taken. §WN11's step 1 built (§WN13), and
+step 2 (§WN14, D1082–D1086): a Geng program built by `geng make
+--platform=windows` prints under Wine.** D1062 in the
 register: a Windows native target, the first of the Windows work Gilbert
 ordered on 2026-11-04 (the compiler first, then visiterm; read as the target,
 then the self-hosted compiler cross-compiled with it, D1063). As with the
@@ -511,3 +513,157 @@ with the rest.
 `run` failed only `os-write-some`, as above. With devbox.json back as it was,
 `run.py -t geng-c -t geng-c-gc` gives 684 case-runs: 618 pass, 64 skip and the 2
 recorded diverges, and `os-write-some` passes on both.
+
+## WN14 · Step 2 built: a Geng program prints under Wine
+
+`geng make --platform=windows` builds `app.exe`, and it runs under Wine.
+`accept/array-edges` printed its expected output byte for byte, with `\n`
+line endings. The program imports only `KERNEL32.dll` and the UCRT's
+`api-ms-win-crt-*` sets. Measured with geng-lang at `83893333` plus this
+step, and the fork at `a8cbdba3` plus this step.
+
+**D1082: the runtime's platform code is in files of its own.** The shared
+runtime (`geng.c`, `geng_rt.c`) asks the system for nothing directly. It
+calls `geng_sys.h`, which `linux/geng_sys.c` and `windows/geng_sys.c`
+define, and a build compiles the shared files and its platform's, with the
+platform's directory on the include path. That directory also holds
+`geng_platform.h`, which has the one thing that must be a macro: the catch's
+jump. This is D1078's rule, applied to the runtime as well as to `os`. What
+moved into `linux/geng_sys.c` is unchanged: the reservation, `dl_iterate_phdr`,
+D489's thread and its fault handler, D895's signal masks, the loop's `ppoll`,
+the posts' eventfd, and `geng_thread_start`. The scheduler's timers and the
+posts' queue stay shared. The platform supplies the wait, the wake and the
+lock (`geng_sys_loop_wait`, `geng_sys_post_wake`, `geng_sys_post_lock`), and
+calls `geng_posts_ready` when it is woken. `geng_io_wait` is Linux's alone
+(D1075): a Linux row compiled for Windows fails to link, rather than
+stalling. A package's C follows the same rule, as
+`src/Ext/*.c` plus `src/Ext/<platform>/*.c`:
+
+| package | shared | `linux/` | `windows/` |
+|---|---|---|---|
+| `core` | bytes, json, `Process.sleep`, `Time.now` and `every` | console, random, `Process.work`, `Time.monotonic`, `here`, `getZoneName` | the same four: `WriteFile`, `rand_s`, `GetProcessTimes`, the performance counter, `_mkgmtime64` |
+| `os` | none | all of it, moved as it was | none yet: step 4 |
+| `log` | `geng_log.c`, now portable: the runtime's wall clock, and Hinnant's `civil_from_days` instead of `gmtime_r` | none | none |
+
+`os` had to move before any Windows build of the harness's workspace would
+compile, since a build compiles every dependency's C, and `os`'s is POSIX.
+
+**D1083: `--platform` and what a build for Windows is.** `geng make` takes
+`--platform=linux|windows`. Without it the platform is the machine's, and
+`darwin`, which has no runtime, is refused by name. Resolution of an `os`
+application now accepts packages for every platform under `os`, since one
+`geng.lock` serves them all (§NA34's rule for runtimes). The native build
+then refuses a package declared for another platform: "THIS PACKAGE IS FOR
+ANOTHER PLATFORM". Before this, an `os` application refused a `linux`
+package outright, so visiterm's `x11` could not have said `linux` (§WN5). A
+Windows build:
+
+- writes `app.exe` when `--output` names nothing;
+- links `-static` and no `-lpthread` (D1073);
+- compiles with `-D__USE_MINGW_STRTOX=1` (D1079);
+- leaves out `-fstack-clash-protection`, since clang refuses it for this
+  target and `__chkstk` probes the stack instead;
+- adds `GENG_LDFLAGS`, a new variable split on spaces, to the link alone.
+  That is where the toolchain's `-L<mcfgthreads>/lib` goes; in
+  `GENG_CFLAGS` it reached Boehm's `-c` compile too;
+- refuses a library (`runtime = "host"`), which D1081 left for later.
+
+**D1084: the stack exhausted on Windows.** A vectored handler takes
+`EXCEPTION_STACK_OVERFLOW` on the program's thread. It does not run the crash
+there. It changes the faulting context so that the thread goes on in
+`geng_stack_exhausted`, as if the faulting instruction had called it, on stack
+that is free: just below the innermost `geng_catch`'s frame, whose callees
+are all done with, or 64 KiB below the stack's top when there is no catch,
+since the process is then ending. Leaving the handler normally leaves the
+system's dispatch as it expects to be left. Two things were found by running
+it:
+
+- **Wine commits a thread's whole stack before it runs.** `StackLimit` was
+  8 KiB above the reservation's base at the program's first line, with a
+  single guard page at the bottom. Wine's `grow_thread_stack` (read in
+  Wine 11.0's `virtual.c`) raises the overflow only for a guard page inside
+  the guaranteed space, so here it was raised on the last page.
+  `SetThreadStackGuarantee`'s 64 KiB had been taken (it read back 65,536),
+  but there was no guard page inside that space. The exception's own setup
+  then needed 3,392 bytes, faulted on the last page, and Wine ended the
+  thread: "stack overflow 3392 bytes … unrecoverable". Whether there was
+  room depended on where the frames happened to fall, so the same recursion
+  was caught in one binary and not in another. The runtime now places a
+  guard page of its own at the top of the guaranteed space. Wine raises the
+  overflow there and commits the guarantee for the dispatch. On Windows,
+  which grows a stack a page at a time, the system's moving guard would
+  raise the overflow at the same place, so the page only changes Wine. A
+  catch puts the page back (`_resetstkoflw` would place the guard just
+  below the stack pointer instead).
+- **A thread the system ended was status 0.** `geng_sys_program` returned
+  the program's status, which was never written. A thread that ends without
+  finishing is now the crash "the program's thread ended without finishing",
+  with status 1.
+
+A caught exhaustion's pages are not given back, unlike Linux's `madvise`.
+Decommitting stack below the thread's recorded `StackLimit` would leave a
+stack probe that trusts it touching memory that is gone. So on Windows a
+caught 1 GiB recursion stays committed for the rest of the run, a leak and
+not a crash (register M7).
+
+`bench/windows-survey/catch.c` checks it with both compilers: three catches
+in a row, each 1,023 MiB deep, then the uncaught crash with D489's message
+and status 1. `accept/os-stack-crash` built by `geng make` gives status 1,
+the message, and the line it wrote first.
+
+**D1085: the catch's jump on Windows** is `_setjmp(buf, NULL)` and `longjmp`.
+mingw's `setjmp` passes its frame, and `longjmp` then unwinds through the
+system's unwinder, which C frames do not need. Given a null frame,
+`longjmp` restores the registers and nothing else. The compiler's own
+`__builtin_setjmp` was tried first. Built by clang, a `geng_crash` inside a
+catch came back to the catch as if it had just been set, and the job ran
+again, for ever.
+
+**D1086: the loop on Windows is the completion port from the start**
+(D1075). `geng_sys_loop_wait` waits in `GetQueuedCompletionStatusEx`, with the
+timer's wait rounded up to whole milliseconds, since one rounded down would
+wake early and wait again. A post's wake is a packet with its own key. The
+lock is an `SRWLOCK`. The port is made with the first post, and until then a
+timer is a `Sleep`. A row's thread is `_beginthreadex`, not known to the
+collector, as on Linux (D897). The program's thread is `GC_CreateThread`
+with a 1 GiB reservation (`STACK_SIZE_PARAM_IS_A_RESERVATION`). The nursery's
+512 MiB is reserved, and each 32 KiB chunk is committed when it is first
+taken. The statics are the image's writable sections, read from its own
+headers. The standard streams are set to binary before `main` (§WN4.2).
+
+**gcc for Windows did not link a program with no top-level value.** The CAF
+section's bounds were weak references, which GNU ld for PE leaves undefined
+under gcc. The runtime now has an empty slot of its own in the section, so
+the section always exists.
+
+**Checks.** `bench/windows-survey/run.sh` has 26 checks and passes all of
+them. The new ones are the catch with each compiler, and `programs.py`'s
+five: `posts/` built for Linux and for Windows printing the same four lines
+(a timer race, a hundred threads answering through posts while the program
+allocates, fifty races whose losers' answers are refused, and a hundred
+thousand messages in order), `accept/array-edges`, and
+`accept/os-stack-crash`'s status, message and kept line. `posts/` passed
+three runs of three under Wine.
+
+**A first look at step 3.** Every accept case that needs only `core` (198
+of them; no `os`, no packages of its own) was built with `geng make
+--platform=windows` and run under Wine, once, by a scratch script, not a
+harness target yet. 193 printed their expected output and status. Three
+more differ only in a trailing space, which the harness's comparison
+ignores, and the Linux build prints the same. Two differ:
+
+- `core-time`: "the zone is named: no, an offset", which is D1082's
+  `getZoneName` with no `TZ` (below).
+- `process-work`: "a loop adds to it: no". Its loop takes a few
+  milliseconds, and Wine's process times move in steps of 10 ms: a probe
+  reading `GetProcessTimes` around a 0.62 s loop read 0, then exactly
+  620,000 µs. Windows' own counts advance at its clock tick, 15.6 ms, so
+  `Process.work` is likely as coarse there. That is for §WN9 and for step 3
+  to record.
+
+**Still to measure on Windows (§WN9).** Added by this step: a console
+whose code page is not 65001 shows the UTF-8 bytes as its own code page;
+`getZoneName` answers the offset unless `TZ` is set, since Windows' zone
+names are not IANA's and the table is in Windows' ICU; and a `Time.every 1`
+waits whole milliseconds, at the system's 15.6 ms resolution unless it is
+raised.

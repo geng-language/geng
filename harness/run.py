@@ -1183,7 +1183,10 @@ C_FLAGS = [
 # D490's UBSan build, which `geng-c` compiles every case with: undefined
 # behaviour in emitted C, the kernel or the runtime ends the run.
 C_UBSAN = ["-O1", "-g", "-fsanitize=undefined,float-cast-overflow", "-fno-sanitize-recover=all"]
-C_RUNTIME_SOURCES = [C_RUNTIME / "geng.c", C_RUNTIME / "geng_rt.c"]
+# The runtime as a Linux build compiles it: the shared files and Linux's part,
+# whose directory is on the include path (`docs/m4-windows.md` §WN14).
+C_RUNTIME_SOURCES = [C_RUNTIME / "geng.c", C_RUNTIME / "geng_rt.c", C_RUNTIME / "linux" / "geng_sys.c"]
+C_RUNTIME_INCLUDES = [f"-I{C_RUNTIME}", f"-I{C_RUNTIME / 'linux'}"]
 # `core`'s `c` rows, where ffi.md F1 puts them (D499, §NA24).
 C_CORE_ROWS = REPO / "vendor" / "gren-lang" / "core" / "src" / "Ext"
 

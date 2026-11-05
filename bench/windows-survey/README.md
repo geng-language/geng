@@ -11,7 +11,8 @@ answers.
 builds and runs all of them, prints a line for each check, and exits nonzero
 if any fails. The work and Wine's prefix are in `.harness-work/windows-survey`.
 It took 23 s on 2026-11-05, most of it `strtod`'s 249,995 strings, with every
-check passing.
+check passing. Step 2's checks (§WN14) need the fork built, since
+`programs.py` runs `geng make`, and take it to about a minute.
 
 | file | measures | § |
 |---|---|---|
@@ -22,6 +23,8 @@ check passing.
 | `gc-single.c` | `packages/c-backend/boehm` built single-threaded, a library's collector: a list dropped and rebuilt 20 times | WN4.3 |
 | `gc-threads.c` | the same built with `GC_THREADS`, an executable's: four threads and the main one each keep a list live across every collection while building others; it builds on Linux too | WN4.3, WN13 |
 | `../native-survey/float/parse.c` | `String.toFloat`'s `strtod`, mingw's (`__USE_MINGW_STRTOX`, D1079) and the UCRT's, against `parse_check.py`'s correctly rounded answers | WN4.1 |
+| `catch.c` | the stack exhausted on the program's thread, built against the runtime: caught three times in a row, each as deep, then the crash (D1084) | WN14 |
+| `programs.py`, `posts/` | Geng programs through `geng make --platform=windows`: `posts/` (C threads answering through posts, and a timer race) built for Linux and for Windows, both printing `expected.txt`; `accept/array-edges`; `accept/os-stack-crash`'s status, message and kept line | WN14 |
 | `keep-cc.sh`, `keep_run.py`, `compile_kept.py` | every accept case's emitted C, kept from a `geng-c` run and compiled for Windows by both compilers | WN3 |
 
 The corpus check is not in `run.sh`, since it runs `geng-c` over the accept

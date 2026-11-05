@@ -10640,6 +10640,18 @@ the way to build the first Geng-written compiler from source.
       (19 checks under Wine), and Boehm's `win32_threads.c` carried, with the defines configure gives
       a static mcf build; four threads keep their lists across every
       collection under Wine. Next is step 2, a Geng program that prints.*
+      *Step 2 built 2026-11-05 (§WN14, D1082–D1086): `geng make
+      --platform=windows` builds `app.exe`, and a corpus case prints its
+      expected output under Wine. The runtime's platform code is in
+      `linux/` and `windows/` beside the shared files, and so is `core`'s
+      and `os`'s C (D1082). An `os` application resolves every platform's
+      packages, and the build refuses another platform's (D1083). On
+      Windows the stack's exhaustion is caught by a vectored handler that
+      goes on below the innermost catch (D1084), the catch jumps without
+      unwinding (D1085), and the loop waits on a completion port (D1086).
+      Wine commits a thread's whole stack, which hid the overflow until the
+      last page; the runtime's own guard page fixes that. Next is step 3,
+      `geng-c-windows` over the accept corpus.*
 - [ ] **D1063: the compiler on Windows.** The self-hosted compiler,
       cross-compiled from Linux with D1062's target (clang for
       `x86_64-w64-mingw32`, tested on Windows), and from then built on
@@ -10820,6 +10832,12 @@ stays the bar for a release past alpha.
         `block`), with an 8-byte header in the nursery and Boehm's 16-byte
         rounding after promotion; V8 is smaller by having a kind per shape
         (flat, sliced, cons), which a layout here would copy.
+      - *Native, Windows:* a recursion that exhausts the stack inside
+        `geng test`'s catch leaves the pages it used committed for the rest
+        of the run, up to a gigabyte, where Linux gives them back (D1084,
+        `m4-windows.md` §WN14). Until §WN9 is measured, a console whose code
+        page is not 65001 shows a program's UTF-8 in that code page, and
+        `Time.getZoneName` answers the offset unless `TZ` names a zone.
       *Native's are written, 2026-10-20: `docs/user/native.md` gathers the
       native entries above and §CL3.5's (a C compiler, Linux on x86-64, an
       executable tied to the machine that built it, a library's old glibc,

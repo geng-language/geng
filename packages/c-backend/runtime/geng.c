@@ -8,11 +8,11 @@
  * default of 3 collected MapSum 327 times (§NA32.4); GC_FREE_SPACE_DIVISOR in
  * the environment still sets it.
  *
- * D489: the program runs on one thread `GC_pthread_create` makes, with a 1 GiB
- * stack and a 1 MiB guard page, which `main` waits for. The thread has its own
- * `sigaltstack` and a `SIGSEGV`/`SIGBUS` handler: a fault inside the guard is
- * the stack exhausted, a crash like any other, its message written with
- * `write(2)` and exit 1; any other fault takes its default action. §E18's
+ * D489: the program runs on one thread with a 1 GiB stack, which `main` waits
+ * for; a fault in the stack's guard is the stack exhausted, a crash like any
+ * other, its message written straight to standard error and exit 1. How the
+ * thread is made and the fault is caught is the platform's (`geng_sys.h`,
+ * `linux/geng_sys.c`, `windows/geng_sys.c`, m4-windows.md §WN14). §E18's
  * scheduler is `geng_rt.c`, run on the same thread.
  *
  * Built with -DGENG_LIBRARY=name, it is a library's runtime (m3-embed.md
@@ -27,7 +27,7 @@
 #endif
 
 #include "geng.h"
-#include <sys/mman.h>
+#include "geng_sys.h"
 #ifdef GENG_LIBRARY
 #include "geng_embed.h"
 #ifdef GENG_NO_NURSERY
@@ -44,13 +44,9 @@
 
 #include <gc.h>
 #include <gc/gc_inline.h>
-#include <pthread.h>
-#include <setjmp.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 /* D1026's drops so far (geng-lang m4-free.md): the buffers given back and
  * their bytes, for GENG_NURSERY_STATS; and D1031's, the owned values' blocks
@@ -78,7 +74,9 @@ geng_bytes geng_one_ascii[128] = {ONE64(0), ONE64(64)};
 /* CATCHING (D764): the catch `geng_catch` is inside on this thread, if any,
  * and how deep in the runtime's slow path the thread is, where a crash may
  * leave a collection half done and so is never caught. */
-static __thread sigjmp_buf *catching;
+static __thread geng_jump *catching;
+/* The frame of the `geng_catch` `catching` is in. */
+static __thread char *catching_frame;
 static __thread int slow_depth;
 static _Noreturn void caught(const char *where, const char *message, int length);
 #ifndef GENG_LIBRARY
@@ -253,7 +251,6 @@ static void nursery_thread(char *stack_high) { (void) stack_high; }
  * budget's worth of it, as D592's does, until one frees a chunk (D643). */
 
 #include <gc/gc_mark.h>
-#include <link.h>
 
 #ifndef GENG_CHUNK
 #define GENG_CHUNK (32 << 10)
@@ -1104,6 +1101,7 @@ static void take_stock(void) {
     size_t free_count = 0;
     for (size_t k = 0; k < N.active; k++) free_count += N.state[k] == CHUNK_FREE;
     while (free_count < N.budget && N.active < CHUNKS) {
+        geng_sys_commit(chunk_at(N.active), CHUNK);
         N.state[N.active++] = CHUNK_FREE;
         free_count++;
     }
@@ -1123,10 +1121,13 @@ static void remember_again(void *object, geng_header header) {
 /* The static slots of the program's top-level values of a pointer shape
  * (`GENG_CAF`, Print.geng's defineCaf), a section of their own: precise
  * roots, forwarded in place, so that a value computed young is promoted by
- * the next collection and not pinned by its slot for good (D767). Weak, for
- * a program with none. */
-extern void *__start_geng_cafs[] __attribute__((weak));
-extern void *__stop_geng_cafs[] __attribute__((weak));
+ * the next collection and not pinned by its slot for good (D767). The
+ * runtime has one slot of its own, always empty, so that the section is
+ * there in a program with none: they were weak references once, which gcc's
+ * link for Windows leaves undefined (m4-windows.md §WN14). */
+static void *no_caf GENG_CAF;
+extern void *__start_geng_cafs[];
+extern void *__stop_geng_cafs[];
 
 static __attribute__((noinline)) void minor_scan(void) {
     close_chunk();
@@ -1315,11 +1316,7 @@ static struct {
     VECTOR(gc_pause) log;
 } P;
 
-static uint64_t pause_clock(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (uint64_t) t.tv_sec * 1000000000u + (uint64_t) t.tv_nsec;
-}
+static uint64_t pause_clock(void) { return geng_sys_clock_ns(); }
 
 static void pause_event(GC_EventType event) {
     uint64_t now = pause_clock();
@@ -1437,23 +1434,9 @@ static void statics_leave_out(uintptr_t low, uintptr_t high) {
     N.statics.capacity = kept.capacity;
 }
 
-static int program_statics(struct dl_phdr_info *info, size_t size, void *data) {
-    (void) size;
-    int ours = 0;
-    for (int i = 0; i < info->dlpi_phnum; i++) {
-        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
-        uintptr_t low = info->dlpi_addr + ph->p_vaddr;
-        if (ph->p_type == PT_LOAD && (uintptr_t) data >= low && (uintptr_t) data < low + ph->p_memsz) ours = 1;
-    }
-    if (!ours) return 0;
-    for (int i = 0; i < info->dlpi_phnum; i++) {
-        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
-        if (ph->p_type != PT_LOAD || !(ph->p_flags & PF_W)) continue;
-        uintptr_t low = info->dlpi_addr + ph->p_vaddr;
-        PUSH(N.statics, low);
-        PUSH(N.statics, low + ph->p_memsz);
-    }
-    return 1;
+static void program_statics(uintptr_t low, uintptr_t high) {
+    PUSH(N.statics, low);
+    PUSH(N.statics, high);
 }
 
 static void write_stats(void) {
@@ -1477,16 +1460,16 @@ static void nursery_start(void) {
     size_t bytes = budget ? strtoull(budget, NULL, 10) : BUDGET;
     N.least = bytes / CHUNK > 0 ? bytes / CHUNK : 1;
     set_budget(N.least);
-    char *reserve = mmap(NULL, RESERVE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    if (reserve == MAP_FAILED) geng_crash("the nursery: no reservation");
+    char *reserve = geng_sys_reserve(RESERVE, 0);
+    if (reserve == NULL) geng_crash("the nursery: no reservation");
     N.state = calloc(CHUNKS, 1);
     N.pins = calloc(CHUNKS, 1);
     N.marked = calloc(CHUNKS, 1);
-    N.marks = mmap(NULL, RESERVE / 64, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    if (N.marks == MAP_FAILED) geng_crash("the nursery: no reservation");
+    N.marks = geng_sys_reserve(RESERVE / 64, 1);
+    if (N.marks == NULL) geng_crash("the nursery: no reservation");
     N.free = calloc(CHUNKS, sizeof *N.free);
     if (N.state == NULL || N.pins == NULL || N.free == NULL) geng_crash("out of memory");
-    dl_iterate_phdr(program_statics, (void *) &geng_nursery_next);
+    geng_sys_statics((void *) &geng_nursery_next, program_statics);
     statics_leave_out((uintptr_t) geng_gc_tables_low, (uintptr_t) geng_gc_tables_high);
     statics_leave_out((uintptr_t) __start_geng_cafs, (uintptr_t) __stop_geng_cafs);
     pushed_before = GC_get_push_other_roots();
@@ -1546,12 +1529,8 @@ void geng_library_collect(void) {
 
 #else
 
-/* THE PROGRAM'S THREAD (D489) */
+/* THE PROGRAM'S THREAD (D489), which the platform makes (`geng_sys.h`). */
 
-#define GENG_STACK ((size_t) 1 << 30)
-#define GENG_GUARD ((size_t) 1 << 20)
-
-static char *guard_low, *guard_high;
 /* The lowest address of the program thread's stack, above its guard. */
 static char *stack_low;
 
@@ -1572,64 +1551,22 @@ static void slow_enter(void) {
     slow_depth++;
 }
 
-static void on_fault(int sig, siginfo_t *info, void *context) {
-    (void) context;
-    char *at = info->si_addr;
-    if (at >= guard_low && at < guard_high) {
-        if (catching != NULL && slow_depth == 0) {
-            caught_exhausted = 1;
-            caught("", exhausted, (int) sizeof exhausted - 1);
-        }
-        static const char message[] = "stack exhausted: the program recursed deeper than its 1 GiB stack\n";
-        ssize_t ignored = write(2, message, sizeof message - 1);
-        (void) ignored;
-        _exit(1);
-    }
-    signal(sig, SIG_DFL);
+char *geng_catch_frame(void) { return catching != NULL ? catching_frame : NULL; }
+
+void geng_program_stack(char *low, char *high) {
+    stack_low = low;
+    nursery_thread(high);
 }
 
-typedef struct {
-    int (*entry)(int argc, char **argv);
-    int argc;
-    char **argv;
-    int status;
-    sigset_t mask;
-} geng_program;
-
-static void *program_thread(void *arg) {
-    geng_program *p = arg;
-    /* The mask the process started with, which `geng_main`'s thread gave up
-     * so that a signal is the program's thread's alone (D895). */
-    pthread_sigmask(SIG_SETMASK, &p->mask, NULL);
-    pthread_attr_t attr;
-    void *low;
-    size_t size;
-    if (pthread_getattr_np(pthread_self(), &attr) == 0) {
-        pthread_attr_getstack(&attr, &low, &size);
-        pthread_attr_destroy(&attr);
-        guard_low = (char *) low - GENG_GUARD;
-        guard_high = (char *) low + 4096;
-        stack_low = low;
-        nursery_thread((char *) low + size);
-    } else {
-        geng_crash("could not find the program thread's stack");
+/* A fault in the guard: caught, if a catch is open outside the runtime's
+ * slow path, or the crash. */
+_Noreturn void geng_stack_exhausted(void) {
+    if (catching != NULL && slow_depth == 0) {
+        caught_exhausted = 1;
+        caught("", exhausted, (int) sizeof exhausted - 1);
     }
-    stack_t alt;
-    alt.ss_sp = malloc(SIGSTKSZ * 4);
-    alt.ss_size = SIGSTKSZ * 4;
-    alt.ss_flags = 0;
-    sigaltstack(&alt, NULL);
-    struct sigaction on;
-    memset(&on, 0, sizeof on);
-    on.sa_sigaction = on_fault;
-    on.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    sigemptyset(&on.sa_mask);
-    sigaction(SIGSEGV, &on, NULL);
-    sigaction(SIGBUS, &on, NULL);
-    p->status = p->entry(p->argc, p->argv);
-    fflush(stdout);
-    fflush(stderr);
-    return NULL;
+    static const char message[] = "stack exhausted: the program recursed deeper than its 1 GiB stack\n";
+    geng_sys_die(message, sizeof message - 1);
 }
 
 int geng_main(int argc, char **argv, int (*entry)(int argc, char **argv)) {
@@ -1640,33 +1577,7 @@ int geng_main(int argc, char **argv, int (*entry)(int argc, char **argv)) {
     GC_INIT();
     for (size_t n = 1; n < GENG_DISPLACEMENTS; n++) GC_register_displacement(n);
     nursery_start();
-    geng_program program = {.entry = entry, .argc = argc, .argv = argv};
-    /* D895 (m4-visiterm.md §VA5): this thread only waits for the program's,
-     * so it blocks every signal a process is sent, and the kernel hands each
-     * to the program's thread, which starts with the mask the process had
-     * and decides alone. A signal the program reads from a signalfd is then
-     * blocked everywhere, as signalfd needs. Left unblocked here: the faults,
-     * which a thread raises in itself, and Boehm's signals for stopping this
-     * thread during a collection. Blocked before the program's thread is
-     * made, so that no signal finds this thread unblocked after the program
-     * has blocked it. */
-    sigset_t quiet;
-    sigfillset(&quiet);
-    int own[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGTRAP, SIGSYS, SIGABRT,
-                 GC_get_suspend_signal(), GC_get_thr_restart_signal()};
-    for (size_t n = 0; n < sizeof own / sizeof *own; n++) sigdelset(&quiet, own[n]);
-    pthread_sigmask(SIG_BLOCK, &quiet, &program.mask);
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, GENG_STACK);
-    pthread_attr_setguardsize(&attr, GENG_GUARD);
-    pthread_t thread;
-    if (GC_pthread_create(&thread, &attr, program_thread, &program) != 0) {
-        fprintf(stderr, "could not start the program's thread\n");
-        return 1;
-    }
-    GC_pthread_join(thread, NULL);
-    return program.status;
+    return geng_sys_program(entry, argc, argv);
 }
 
 #endif
@@ -1674,35 +1585,39 @@ int geng_main(int argc, char **argv, int (*entry)(int argc, char **argv)) {
 /* CRASHES */
 
 /* Back to the catch with the message, which is kept until it has made it a
- * `String`: the jump restores the signal mask, so a fault's handler jumping
- * out leaves its signal unblocked, at a system call per catch. */
+ * `String`. On Linux the jump restores the signal mask, so a fault's handler
+ * jumping out leaves its signal unblocked (`linux/geng_platform.h`). */
 static __thread char caught_message[1024];
 static __thread int caught_length;
 
 static _Noreturn void caught(const char *where, const char *message, int length) {
     int n = snprintf(caught_message, sizeof caught_message, "%s%s%.*s", where, *where ? ": " : "", length, message);
     caught_length = n < 0 ? 0 : n < (int) sizeof caught_message ? n : (int) sizeof caught_message - 1;
-    siglongjmp(*catching, 1);
+    GENG_LONGJMP(*catching);
 }
 
 #define CATCH(where, message, length) \
     if (catching != NULL && slow_depth == 0) caught((where), (message), (length))
 
 void *geng_catch(void (*job)(void *arg), void *arg) {
-    sigjmp_buf here;
-    sigjmp_buf *outer = catching;
-    if (sigsetjmp(here, 1) == 0) {
+    geng_jump here;
+    geng_jump *outer = catching;
+    char *outer_frame = catching_frame;
+    if (GENG_SETJMP(here) == 0) {
         catching = &here;
+        catching_frame = __builtin_frame_address(0);
         job(arg);
         catching = outer;
+        catching_frame = outer_frame;
         return NULL;
     }
     catching = outer;
+    catching_frame = outer_frame;
 #ifndef GENG_LIBRARY
     if (caught_exhausted) {
         caught_exhausted = 0;
         char *below = (char *) (((uintptr_t) __builtin_frame_address(0) - (64 << 10)) & ~(uintptr_t) 4095);
-        if (below > stack_low) madvise(stack_low, (size_t) (below - stack_low), MADV_DONTNEED);
+        geng_sys_stack_recovered(stack_low, below);
     }
 #endif
     geng_bytes *text = geng_alloc(sizeof *text + (size_t) caught_length, GENG_HEADER_BYTES(sizeof *text + (size_t) caught_length));

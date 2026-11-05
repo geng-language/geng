@@ -9,9 +9,11 @@
  *   - **Values of every shape.** A task's value is a slot (D507); a Geng
  *     closure is called through the adapter the program generated for the
  *     shapes at the call site, so nothing here dispatches on a shape to call.
- *   - **The event loop.** When the run queue is empty the loop waits in
- *     poll(2) on every descriptor a row waits on, until one is ready or the
- *     earliest timer on its heap is due, and hands on what happened (D527).
+ *   - **The event loop.** When the run queue is empty the loop waits, in
+ *     poll(2) on every descriptor a row waits on on Linux (D527) and on a
+ *     completion port on Windows (D1075), until something happens or the
+ *     earliest timer on its heap is due, and hands on what happened. The
+ *     wait is the platform's (`geng_sys.h`); the timers and posts are here.
  *     When there is no timer and no descriptor either, but for quiet ones
  *     (D774), and `main` is still waiting, nothing can wake it: that is the stall, reported as JavaScript
  *     reports it, and exit 1 (D263).
@@ -36,17 +38,11 @@
 #define _GNU_SOURCE
 
 #include "geng.h"
+#include "geng_sys.h"
 
-#include <errno.h>
-#include <poll.h>
-#include <pthread.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/eventfd.h>
-#include <time.h>
-#include <unistd.h>
 
 /* ---- MEMORY ---------------------------------------------------------------- */
 
@@ -941,18 +937,6 @@ static int32_t heap_count;
 #define HEAP(k) (ITEMS(geng_timer *, heap)[k])
 static int64_t timer_order;
 
-double geng_now_monotonic(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (double) t.tv_sec * 1000.0 + (double) t.tv_nsec / 1e6;
-}
-
-int64_t geng_now_wall(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_REALTIME, &t);
-    return (int64_t) t.tv_sec * 1000 + t.tv_nsec / 1000000;
-}
-
 static int earlier(geng_timer *a, geng_timer *b) {
     return a->deadline < b->deadline || (a->deadline == b->deadline && a->order < b->order);
 }
@@ -997,117 +981,14 @@ static geng_timer *heap_pop(void) {
     return top;
 }
 
-/* ---- DESCRIPTORS (D527) ---------------------------------------------------- */
-
-/* A wait on a descriptor, as a timer is one on the clock: one-shot, answered
- * from the loop, and cancelled by marking it, since the loop drops a
- * cancelled one before it next polls. A quiet one is polled like the rest and
- * not counted by the stall rule (D774). */
-struct geng_io {
-    int fd;
-    short events;
-    void (*ready)(void *env, short revents);
-    void *env;
-    int cancelled;
-    int quiet;
-};
-
-/* The waits, how many of them are not quiet as of the last prune, and
- * `io_poll`'s two arrays, each array's length its capacity. */
-static geng_array *ios;
-static int32_t io_count;
-static int32_t io_loud;
-static struct pollfd *polled;
-static geng_array *readied;
-static int32_t polled_capacity;
-#define IO(k) (ITEMS(geng_io *, ios)[k])
-
-geng_io *geng_io_wait(int fd, short events, void (*ready)(void *env, short revents), void *env) {
-    geng_io *io = geng_alloc(sizeof *io, WORDS1(geng_io, env));
-    io->fd = fd;
-    io->events = events;
-    io->ready = ready;
-    io->env = env;
-    io->cancelled = 0;
-    io->quiet = 0;
-    if (ios == NULL || io_count == ios->length) {
-        geng_array *grown = pointers_alloc(ios ? ios->length * 2 : 16);
-        if (io_count) memcpy(GENG_ITEMS(grown), GENG_ITEMS(ios), (size_t) io_count * sizeof(void *));
-        ios = grown;
-    }
-    SET_ITEM(ios, io_count, io);
-    io_count++;
-    return io;
-}
-
-void geng_io_cancel(geng_io *io) {
-    io->cancelled = 1;
-    io->ready = NULL;
-}
-
-void geng_io_quiet(geng_io *io, int quiet) { io->quiet = quiet; }
-
-static void io_prune(void) {
-    int32_t kept = 0;
-    io_loud = 0;
-    for (int32_t k = 0; k < io_count; k++)
-        if (!IO(k)->cancelled) {
-            SET_ITEM(ios, kept, IO(k));
-            kept++;
-            if (!IO(k)->quiet) io_loud++;
-        }
-    for (int32_t k = kept; k < io_count; k++) IO(k) = NULL;
-    io_count = kept;
-}
-
-/* Wait in poll(2) for at most `wait` ms, or without a limit when it is
- * negative, and hand on every descriptor that is ready, in the order they were
- * waited on. A wait registered by a `ready` is polled next time round; one
- * cancelled by an earlier `ready` in the same round is not handed on. */
-static void io_poll(double wait) {
-    if (io_count > polled_capacity) {
-        polled = geng_alloc_atomic((size_t) io_count * sizeof *polled, GENG_HEADER_RAW((size_t) io_count * sizeof *polled));
-        readied = pointers_alloc(io_count);
-        polled_capacity = io_count;
-    }
-    int32_t n = io_count;
-    for (int32_t k = 0; k < n; k++) polled[k] = (struct pollfd) {.fd = IO(k)->fd, .events = IO(k)->events};
-    struct timespec t, *limit = NULL;
-    if (wait >= 0) {
-        long long ns = (long long) (wait * 1e6);
-        t = (struct timespec) {(time_t) (ns / 1000000000LL), (long) (ns % 1000000000LL)};
-        limit = &t;
-    }
-    if (ppoll(polled, (nfds_t) n, limit, NULL) <= 0) return;
-    int32_t count = 0;
-    for (int32_t k = 0; k < n; k++)
-        if (polled[k].revents) {
-            SET_ITEM(readied, count, IO(k));
-            polled[count].revents = polled[k].revents;
-            IO(k)->cancelled = 1;
-            count++;
-        }
-    io_prune();
-    for (int32_t k = 0; k < count; k++) {
-        geng_io *io = ITEMS(geng_io *, readied)[k];
-        ITEMS(geng_io *, readied)[k] = NULL;
-        /* Marked above so that the loop drops it; a cancel since has taken
-         * its `ready` away. */
-        if (io->ready) {
-            void (*ready)(void *, short) = io->ready;
-            io->ready = NULL;
-            ready(io->env, polled[k].revents);
-        }
-    }
-}
-
 /* ---- POSTS (D897) ---------------------------------------------------------- */
 
 /* A post is old, so it never moves, and `posts`, a static, holds it until both
  * its holders have let go, so it never dies under a sender's pointer. Its
- * three counts are the only fields another thread touches, under `post_lock`,
- * as is the queue of what was sent, which is malloc'd and holds no Geng
- * object. Everything else is the program's thread's. */
+ * three counts are the only fields another thread touches, under the
+ * platform's post lock, as is the queue of what was sent, which is malloc'd
+ * and holds no Geng object. Everything else is the program's thread's. How
+ * the loop is woken is the platform's (`geng_sys.h`). */
 struct geng_post {
     void (*ready)(void *env, void *message);
     void (*drop)(void *message);
@@ -1123,76 +1004,51 @@ typedef struct post_message {
     struct post_message *next;
 } post_message;
 
-static pthread_mutex_t post_lock = PTHREAD_MUTEX_INITIALIZER;
 static post_message *post_head, *post_tail;
-static int post_fd = -1;
-static geng_io *post_io;
 static geng_array *posts;
 static int32_t post_count;
 #define POST(k) (ITEMS(geng_post *, posts)[k])
-
-static void post_wake(void) {
-    uint64_t one = 1;
-    while (write(post_fd, &one, sizeof one) < 0 && errno == EINTR) {
-    }
-}
 
 /* Whether some post is still owed something: its senders hold it and it is
  * open, or a message for it is queued. */
 static int posts_loud(void) {
     int loud = 0;
-    pthread_mutex_lock(&post_lock);
+    geng_sys_post_lock();
     for (int32_t k = 0; k < post_count && !loud; k++) {
         geng_post *p = POST(k);
         loud = (!p->closed && !p->done) || p->queued > 0;
     }
-    pthread_mutex_unlock(&post_lock);
+    geng_sys_post_unlock();
     return loud;
 }
 
-static void posts_ready(void *env, short revents);
-
 static void posts_arm(void) {
-    if (post_count == 0) {
-        if (post_io) geng_io_cancel(post_io);
-        post_io = NULL;
-        return;
-    }
-    if (post_io == NULL) post_io = geng_io_wait(post_fd, POLLIN, posts_ready, NULL);
-    geng_io_quiet(post_io, !posts_loud());
+    if (post_count == 0) geng_sys_posts_arm(0, 0);
+    else geng_sys_posts_arm(1, posts_loud());
 }
 
-/* The eventfd is readable: everything queued, each to its post's `ready`, or
- * its `drop` when the post was closed, a `ready` before it in this round
+/* The loop was woken: everything queued, each to its post's `ready`, or its
+ * `drop` when the post was closed, a `ready` before it in this round
  * included; then the posts both holders have let go of are let go here. */
-static void posts_ready(void *env, short revents) {
-    (void) env;
-    (void) revents;
-    post_io = NULL;
-    /* The eventfd is read before the queue is taken: a message sent between
-     * the two is taken now, and one sent after finds the queue empty and
-     * wakes the loop again. The other order could read away that wake. */
-    uint64_t count;
-    while (read(post_fd, &count, sizeof count) < 0 && errno == EINTR) {
-    }
-    pthread_mutex_lock(&post_lock);
+void geng_posts_ready(void) {
+    geng_sys_post_lock();
     post_message *m = post_head;
     post_head = post_tail = NULL;
-    pthread_mutex_unlock(&post_lock);
+    geng_sys_post_unlock();
     while (m != NULL) {
         post_message *next = m->next;
         geng_post *p = m->post;
-        pthread_mutex_lock(&post_lock);
+        geng_sys_post_lock();
         p->queued--;
         int closed = p->closed;
-        pthread_mutex_unlock(&post_lock);
+        geng_sys_post_unlock();
         if (!closed) p->ready(p->env, m->message);
         else if (p->drop) p->drop(m->message);
         free(m);
         m = next;
     }
     int32_t kept = 0;
-    pthread_mutex_lock(&post_lock);
+    geng_sys_post_lock();
     for (int32_t k = 0; k < post_count; k++) {
         geng_post *p = POST(k);
         if (!(p->closed && p->done && p->queued == 0)) {
@@ -1200,17 +1056,14 @@ static void posts_ready(void *env, short revents) {
             kept++;
         }
     }
-    pthread_mutex_unlock(&post_lock);
+    geng_sys_post_unlock();
     for (int32_t k = kept; k < post_count; k++) POST(k) = NULL;
     post_count = kept;
     posts_arm();
 }
 
 geng_post *geng_post_open(void (*ready)(void *env, void *message), void (*drop)(void *message), void *env) {
-    if (post_fd < 0) {
-        post_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
-        if (post_fd < 0) return NULL;
-    }
+    if (!geng_sys_posts_open()) return NULL;
     geng_post *p = geng_alloc_old(sizeof *p, WORDS1(geng_post, env));
     p->ready = ready;
     p->drop = drop;
@@ -1233,9 +1086,9 @@ int geng_post_send(geng_post *post, void *message) {
     m->post = post;
     m->message = message;
     m->next = NULL;
-    pthread_mutex_lock(&post_lock);
+    geng_sys_post_lock();
     if (post->closed) {
-        pthread_mutex_unlock(&post_lock);
+        geng_sys_post_unlock();
         free(m);
         return 0;
     }
@@ -1246,45 +1099,26 @@ int geng_post_send(geng_post *post, void *message) {
     if (post_tail) post_tail->next = m;
     else post_head = m;
     post_tail = m;
-    pthread_mutex_unlock(&post_lock);
-    if (first) post_wake();
+    geng_sys_post_unlock();
+    if (first) geng_sys_post_wake();
     return 1;
 }
 
 void geng_post_done(geng_post *post) {
-    pthread_mutex_lock(&post_lock);
+    geng_sys_post_lock();
     post->done = 1;
-    pthread_mutex_unlock(&post_lock);
-    post_wake();
+    geng_sys_post_unlock();
+    geng_sys_post_wake();
 }
 
 /* What is queued for it is dropped when the loop next drains, which the wake
  * makes the next thing it does. */
 void geng_post_close(geng_post *post) {
-    pthread_mutex_lock(&post_lock);
+    geng_sys_post_lock();
     post->closed = 1;
-    pthread_mutex_unlock(&post_lock);
-    post_wake();
-    if (post_io) geng_io_quiet(post_io, !posts_loud());
-}
-
-/* The mask is the caller's for the moment `pthread_create` copies it, since
- * glibc 2.28, RHEL8's (D889), has no `pthread_attr_setsigmask_np`. A signal
- * sent in that moment waits, pending, until the caller's mask is back. */
-int geng_thread_start(void *(*run)(void *arg), void *arg) {
-    sigset_t all, before;
-    sigfillset(&all);
-    int faults[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGTRAP, SIGSYS, SIGABRT};
-    for (size_t n = 0; n < sizeof faults / sizeof *faults; n++) sigdelset(&all, faults[n]);
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-    pthread_t thread;
-    pthread_sigmask(SIG_BLOCK, &all, &before);
-    int error = pthread_create(&thread, &attr, run, arg);
-    pthread_sigmask(SIG_SETMASK, &before, NULL);
-    pthread_attr_destroy(&attr);
-    return error;
+    geng_sys_post_unlock();
+    geng_sys_post_wake();
+    geng_sys_posts_quiet(!posts_loud());
 }
 
 /* ---- MAIN ------------------------------------------------------------------ */
@@ -1335,20 +1169,14 @@ int geng_run_main(int argc, char **argv, void *task) {
     raw_spawn(then(T_AND_THEN, c_cont(main_ended, NULL), task));
     while (!main_done) {
         while (heap_count > 0 && HEAP(0)->cancelled) heap_pop();
-        io_prune();
-        if (heap_count == 0 && io_loud == 0) {
+        int loud = geng_sys_loop_prune();
+        if (heap_count == 0 && !loud) {
             fflush(stdout);
             fprintf(stderr, "main cannot complete: it is waiting for an event that nothing still running can deliver\n");
             return 1;
         }
         double wait = heap_count > 0 ? HEAP(0)->deadline - geng_now_monotonic() : -1;
-        if (io_count > 0) {
-            io_poll(heap_count > 0 && wait < 0 ? 0 : wait);
-        } else if (wait > 0) {
-            struct timespec t = {(time_t) (wait / 1000.0), (long) (((long long) (wait * 1e6)) % 1000000000LL)};
-            while (nanosleep(&t, &t) != 0 && errno == EINTR) {
-            }
-        }
+        geng_sys_loop_wait(heap_count > 0 && wait < 0 ? 0 : wait);
         /* What a descriptor woke may have ended `main`, or cancelled the
          * timer, and the deadline is read again after the wait. */
         while (heap_count > 0 && HEAP(0)->cancelled) heap_pop();

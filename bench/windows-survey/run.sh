@@ -40,6 +40,16 @@ for cc in "${CC[@]}"; do
   $cc -O2 -I "$B/include/gc" -o "$W/gc-threads-$n.exe" "$here/gc-threads.c" "$W/gct-$n.o" $GENG_WINDOWS_LDFLAGS
   check "threaded collector $n" "lost 0 of 5 kept lists; markers 1" "$(wine "$W/gc-threads-$n.exe" | tr -d '\r' | cut -d';' -f1-2)"
 done
+# The stack exhausted on the program's thread (§WN14, D1084): caught three
+# times in a row, as deep each time, then the crash.
+R=$root/packages/c-backend/runtime
+for cc in "${CC[@]}"; do
+  n=${cc##*-}
+  $cc -std=c11 -O2 -I "$B/include/gc" -I "$B/include" -I "$R" -I "$R/windows" -o "$W/catch-$n.exe" "$here/catch.c" \
+    "$R/geng.c" "$R/geng_rt.c" "$R/windows/geng_sys.c" "$W/gct-$n.o" $GENG_WINDOWS_LDFLAGS 2>/dev/null
+  out=$(wine "$W/catch-$n.exe" crash 2>&1 | tr -d '\r' | sed 's/: stack exhausted.*, \([0-9]*\) MiB deep/ \1/' | tr '\n' ';')
+  check "stack exhausted, caught and not, $n" "catch 1 1023;catch 2 1023;catch 3 1023;stack exhausted: the program recursed deeper than its 1 GiB stack;" "$out"
+done
 x86_64-w64-mingw32-clang -O2 -fsanitize=undefined -fno-sanitize-recover=all -o "$W/ubsan.exe" "$here/overflow.c" $GENG_WINDOWS_LDFLAGS >/dev/null 2>&1
 check "no UBSan runtime" "1" "$?"
 # String.toFloat (§WN4.1): mingw's strtod (D1079) and the UCRT's, against
@@ -51,4 +61,6 @@ for v in mingw ucrt; do
   printf '#!/bin/sh\nexec wine %s\n' "$W/parse-$v.exe" > "$W/parse-$v.sh"; chmod +x "$W/parse-$v.sh"
   check "strtod $v" "0 differ" "$(python3 "$P/parse_check.py" "$W/parse-$v.sh" 200000 2>&1 | grep -oE '[0-9]+ differ' | head -1)"
 done
+# Geng programs through geng make --platform=windows (§WN14).
+python3 "$here/programs.py" || fail=1
 exit $fail
