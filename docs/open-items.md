@@ -10642,6 +10642,12 @@ the way to build the first Geng-written compiler from source.
       first with Geng on both ends of a connection, so code and types
       shared between server and browser. Not started; to begin as a
       survey of what the BEAM and browser targets have and lack for it.
+      *The browser first, Gilbert's choice 2026-11-05: a minimal browser
+      package before the app's spike, rather than a page driven from
+      hand-written JavaScript. Surveyed the same day (`browser.md`): no
+      `main` is accepted on `browser` (D273), stock's virtual DOM is nearly
+      self-contained, its architecture stands on what D271–D278 removed.
+      Seven questions in §BR5.*
 - [ ] **visiterm's ssh client** is visiterm's own item: an ssh
       implementation (written in Geng, or bound through the FFI) and the
       crypto under it. To be registered in visiterm when it starts.
