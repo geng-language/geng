@@ -1510,6 +1510,106 @@ class GengCGc(GengC):
         return self.SLOW.get(f"{case.kind}/{case.name}")
 
 
+WINDOWS_TOOLS = REPO / ".harness-work" / "windows-toolchain"
+
+
+class GengCWindows(GengC):
+    """`geng-c` built for Windows and run under Wine (`docs/m4-windows.md`
+    §WN15, D1080). A case is built with the command a person cross-building
+    would run, and run as Wine runs a Windows program:
+
+        geng make Main --output=app.exe --platform=windows
+        wine ./app.exe
+
+    The compiler is the toolchain `scripts/windows-toolchain.sh` builds,
+    `pkgsCross.ucrt64`'s clang (D1073), and the link takes its
+    `-L<mcfgthreads>/lib` through `GENG_LDFLAGS` (D1083). UBSan's runtime is
+    not in that toolchain (§WN8), so the C is compiled with UBSan in trap mode:
+    undefined behaviour is an illegal instruction, which ends the run with
+    status 29 and no message. That holds the Windows runtime to D490's gate;
+    the message is Linux's to give.
+
+    Wine runs in a prefix of its own, under this target's work directory, with
+    its debugger off (`winedbg.exe=d`, §WN13), so a crash prints Wine's one
+    line and the status is the low byte of the Windows status.
+
+    The features are `geng-c`'s less `os`: `os` has no rows for Windows until
+    step 4 (§WN11), and a case needing it is skipped as asking for it.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-c-windows"
+        self.description = "geng-c built for Windows by geng make --platform=windows: mingw clang (UBSan trapping) -> run under Wine"
+        self.features = self.features - {"os"}
+
+    def available(self) -> str | None:
+        base = super().available()
+        if base:
+            return base
+        for tool in ("clang/bin/x86_64-w64-mingw32-clang", "wine/bin/wine", "mcf/lib"):
+            if not (WINDOWS_TOOLS / tool).exists():
+                return f"no {WINDOWS_TOOLS / tool} (run scripts/windows-toolchain.sh)"
+        return None
+
+    def prefix(self) -> Path:
+        return WORK / self.name / "prefix"
+
+    def env(self) -> dict[str, str]:
+        e = super().env()
+        e["GENG_CC"] = "x86_64-w64-mingw32-clang"
+        e["GENG_CFLAGS"] = " ".join(
+            [
+                "-O1",
+                "-g",
+                "-fsanitize=undefined,float-cast-overflow",
+                "-fsanitize-trap=all",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-Wno-unused-command-line-argument",
+            ]
+        )
+        e["GENG_LDFLAGS"] = f"-L{(WINDOWS_TOOLS / 'mcf').resolve()}/lib"
+        e["PATH"] = f"{WINDOWS_TOOLS / 'clang' / 'bin'}:{WINDOWS_TOOLS / 'wine' / 'bin'}:{e['PATH']}"
+        e["WINEPREFIX"] = str(self.prefix())
+        e["WINEDEBUG"] = "-all"
+        e["WINEDLLOVERRIDES"] = "winedbg.exe=d"
+        # A console program needs no display, and with one Wine's debugger
+        # and its first-run dialogs would try to open windows.
+        e.pop("DISPLAY", None)
+        e.pop("WAYLAND_DISPLAY", None)
+        # `Time.getZoneName` names the zone from `TZ` on Windows and answers
+        # the offset without it (§WN14), so a `TZ` in the harness's shell
+        # would change what `accept/core-time` records.
+        e.pop("TZ", None)
+        return e
+
+    # A case whose answer a Windows clock's resolution decides by chance.
+    COARSE = {
+        "accept/process-work": "Process.work moves in 10 ms steps under Wine (15.6 ms on Windows), and the case's loop takes well under one (the whole run is 10 ms), so whether it adds to the count is whether the loop straddles a step: 20 runs of 20 said no (m4-windows.md §WN15)",
+    }
+
+    def skipped(self, case: "Case") -> str | None:
+        return self.COARSE.get(f"{case.kind}/{case.name}")
+
+    def prepare(self) -> None:
+        # The prefix is made once, before the workers run in it at the same
+        # time: two first runs would each start making it.
+        self.prefix().parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["wineboot", "--init"], env=self.env(), capture_output=True, timeout=600, check=True)
+
+    def compile_cmd(self, root_module: str, output: str | None) -> list[str]:
+        if output is None:
+            return super().compile_cmd(root_module, output) + ["--platform=windows"]
+        return super().compile_cmd(root_module, f"{output}.exe") + ["--platform=windows"]
+
+    def run_cmd(self, output: str) -> list[str]:
+        # Capped as `geng-c`'s runs are: the cap is on Wine's processes,
+        # which is what holds the program here.
+        return ["sh", "-c", f'ulimit -v 4000000; exec wine ./{output}.exe "$@"', "sh"]
+
+
 TARGETS: dict[str, Target] = {
     t.name: t
     for t in [
@@ -1525,6 +1625,7 @@ TARGETS: dict[str, Target] = {
         GengBeam(),
         GengC(),
         GengCGc(),
+        GengCWindows(),
     ]
 }
 

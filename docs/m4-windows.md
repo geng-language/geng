@@ -667,3 +667,82 @@ whose code page is not 65001 shows the UTF-8 bytes as its own code page;
 names are not IANA's and the table is in Windows' ICU; and a `Time.every 1`
 waits whole milliseconds, at the system's 15.6 ms resolution unless it is
 raised.
+
+## WN15 · Step 3 built: `geng-c-windows` over the corpus
+
+**`harness/run.py` has a `geng-c-windows` target** (D1080). It builds each
+case as a person cross-building would, and runs it as Wine runs a Windows
+program:
+
+    geng make Main --output=app.exe --platform=windows
+    wine ./app.exe
+
+The compiler is `scripts/windows-toolchain.sh`'s mingw clang, and the link
+takes `-L<mcfgthreads>/lib` through `GENG_LDFLAGS`. Wine runs in a prefix of
+the target's own, `.harness-work/geng-c-windows/prefix`, made by `wineboot
+--init` before the workers start, since two first runs would each start
+making it. Its debugger is off (`winedbg.exe=d`, §WN13), and `DISPLAY` is not
+passed. A run is capped by `ulimit -v 4000000`, as `geng-c`'s are. The cap is
+on Wine's processes, and the 1 GiB stack reservation, the nursery's 512 MiB
+and `accept/os-stack-crash`'s full recursion all fit under it.
+
+**UBSan traps.** UBSan's runtime is not in this toolchain (§WN8), so the C is
+compiled with `-fsanitize=undefined,float-cast-overflow -fsanitize-trap=all`
+at `-O1`, with `-Wall -Wextra -Werror`. Undefined behaviour is an illegal
+instruction, which ends the run with status 29 and no message. That holds the
+Windows runtime and Boehm's Windows build to D490's gate, and leaves the
+message to Linux. No case trapped.
+
+**Its features are `geng-c`'s less `os`**, which has no rows for Windows
+until step 4. `log` needs nothing more: its C has been portable since D1082,
+and every `log-*` case passes.
+
+**The corpus.** Run whole, accept and reject, at `-j 6`:
+
+| | cases |
+|---|---|
+| pass | 284 (195 accept, 89 reject) |
+| recorded divergence | 2 |
+| skipped by name | 1 |
+| skipped for a feature | 55: `os` 24, and the 31 about JavaScript that `geng-c` skips too |
+| fail | 0 |
+
+The reject cases are compile-time and say nothing new about Windows. They
+run because a build that refuses a program for the wrong platform would show
+there, and they are cheap.
+
+- **`accept/core-time`**, recorded. `Time.getZoneName` answers the offset,
+  since Windows' zone names are not IANA's and `TZ` is the only name the
+  Windows row reads (§WN14). The target takes `TZ` out of its environment,
+  so the record is the same on every machine. A name could come from CLDR's
+  `windowsZones` table, mapping `GetDynamicTimeZoneInformation`'s key
+  ("Pacific Standard Time") to its zone for territory `001`
+  ("America/Los_Angeles"). That is about 140 rows carried in `core`, kept
+  in step with CLDR. It is registered and not built.
+- **`accept/let-generalized-log`**, recorded. This is Mono's copy for each
+  shape, which `geng-c` and `geng-c-gc` record already (§CL3.1). Windows
+  adds nothing to it.
+- **`accept/process-work`**, skipped by name. Wine's process times move in
+  10 ms steps (§WN14), and the case's loop is far shorter than one: the
+  whole run under Wine takes 10 ms of wall time. The answer to "a loop adds
+  to it" is "no" unless the loop happens to straddle a step. Twenty runs of
+  twenty said no. A divergence record would turn stale on the run that
+  straddled one, so it would fail the gate by chance. A probe confirmed that
+  Wine counts every thread (300 ms of spinning read as 300,000 µs on the main
+  thread and on a second one), so the program's thread being
+  `GC_CreateThread`'s is not the cause. `QueryProcessCycleTime`, which on
+  Windows counts cycles exactly, reads 0 under Wine, so it is no way to a
+  finer count that this harness could check. Windows' process times are
+  likely to move at its clock tick, 15.6 ms, so `Process.work` is coarse there
+  too, which §WN9's list is to measure. That goes in
+  the native release notes (register M7).
+
+**Joining the gates.** The target is in `TARGETS`, so the `run` gate runs
+it. A machine without the toolchain skips it, naming
+`scripts/windows-toolchain.sh`. The `run` gate passed with it in 3,363 s:
+4,446 case-runs, 3,764 pass, 60 recorded divergences, 622 skipped. Measured
+with geng-lang at `a8753e07` plus this step, and the fork at `73ed476f`.
+
+**Next is step 4**: `os`'s rows for Windows (§WN5), each with its corpus
+cases. That brings the 24 `os` cases in, together with `writable`, and with
+D1045 restated for completions.

@@ -10652,6 +10652,21 @@ the way to build the first Geng-written compiler from source.
       Wine commits a thread's whole stack, which hid the overflow until the
       last page; the runtime's own guard page fixes that. Next is step 3,
       `geng-c-windows` over the accept corpus.*
+      *Step 3 built 2026-11-05 (§WN15): `geng-c-windows` in `run.py`,
+      mingw clang with UBSan trapping, run under Wine in a prefix of its
+      own. 284 cases pass, two are recorded (`core-time`'s zone name,
+      `let-generalized-log`'s Mono copy), `process-work` is skipped since
+      Wine's 10 ms process times are coarser than its loop, and the 24
+      `os` cases wait for step 4. It is in the `run` gate. Next is step 4,
+      `os`'s Windows rows.*
+- [ ] **Windows zone names.** `Time.getZoneName` on Windows answers the
+      offset unless `TZ` names a zone (§WN14, `accept/core-time`'s
+      record). CLDR's `windowsZones` table maps
+      `GetDynamicTimeZoneInformation`'s key to an IANA name. It is about 140
+      rows carried in `core`'s Windows C and kept in step with CLDR. Windows'
+      own ICU has the same mapping (`ucal_getTimeZoneIDForWindowsID`), but a
+      static `.exe` would load it at run time, and Wine may not have it. To
+      decide with step 4 or when visiterm on Windows needs it.
 - [ ] **D1063: the compiler on Windows.** The self-hosted compiler,
       cross-compiled from Linux with D1062's target (clang for
       `x86_64-w64-mingw32`, tested on Windows), and from then built on
@@ -10837,7 +10852,9 @@ stays the bar for a release past alpha.
         of the run, up to a gigabyte, where Linux gives them back (D1084,
         `m4-windows.md` §WN14). Until §WN9 is measured, a console whose code
         page is not 65001 shows a program's UTF-8 in that code page, and
-        `Time.getZoneName` answers the offset unless `TZ` names a zone.
+        `Time.getZoneName` answers the offset unless `TZ` names a zone. `Process.work` moves at the clock's tick (10 ms under Wine,
+        likely 15.6 ms on Windows), so a cost of a few milliseconds reads as
+        nothing (§WN15).
       *Native's are written, 2026-10-20: `docs/user/native.md` gathers the
       native entries above and §CL3.5's (a C compiler, Linux on x86-64, an
       executable tied to the machine that built it, a library's old glibc,
