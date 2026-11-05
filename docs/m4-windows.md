@@ -319,7 +319,9 @@ compiler. What it assumes about Linux:
    and under Windows Terminal; `standardOutputTerminal`; Ctrl-C's event
    reaching an `Os.Signal` listener.
 4. **ConPTY** for `Os.Process.terminal` (D1024). visiterm on Windows needs it
-   for a local shell, though not for ssh.
+   for a local shell, though not for ssh. §WN18 lists what Wine could not
+   show: a resize, `^C` typed and the close event reaching the program on
+   the console, and Ctrl-Break reaching a handler.
 5. **Timer resolution:** `Time.every 1` and `Time.monotonic` against the
    15.6 ms default.
 6. **Process start time**, with Defender scanning each new `.exe`. That
@@ -1054,3 +1056,156 @@ longer because a row is missing. Eleven `os` cases are `posix`. Three are
 skipped by name until 4d gives them a pseudo console (`os-process-terminal`,
 `os-race-give-back` and `os-write-some`), and `process-work` is skipped by
 name as at step 3.
+
+## WN18 · Step 4d: the pseudo console and signals on Windows
+
+With this step every `os` row has its Windows C, and no case is skipped
+because one is missing.
+
+**`Os.Signal` on Windows (D1077 built).** A console's control events reach
+a handler that the system runs on a thread of its own. While anything
+listens, one handler is installed. The listeners themselves are the loop's,
+as on Linux.
+
+- An event a listener wants is added to a set of pending signals. The
+  first event since the loop last read that set posts an operation to the
+  loop's port (`geng_overlapped_post`, §WN17). Events are therefore counted
+  by kind and not by sending, as Linux's signals are, and the listener
+  gets them on the loop's thread.
+- The handler answers TRUE for Ctrl-C and Ctrl-Break, and the system does
+  nothing more with them. For the console closing, log-off and shut-down,
+  the system ends the program once the handler returns, whatever it
+  answers. So the handler does not return: the program's own end ends it,
+  or the system does when its time is up (five seconds for a console
+  closing). An event nobody listens for is answered FALSE, and Windows'
+  own handler then does its default: Ctrl-C ends the program with
+  `STATUS_CONTROL_C_EXIT`.
+- `Quit`, `User1` and `User2` fail `listen` with a code of their own
+  (`GENG_OS_NO_SIGNAL - n`), whose detail names the POSIX signal: "Windows
+  has no event for SIGQUIT, so it cannot be listened for".
+- A program started with Ctrl-C ignored is not handed Ctrl-C by the system
+  at all, so it stays ignored, as on Linux. That needs no code.
+
+**What Wine does with console events, measured with C programs of their
+own before the rows were written:**
+
+| event | under Wine 11 |
+|---|---|
+| `GenerateConsoleCtrlEvent(CTRL_C_EVENT)` with no console (the harness's pipes) | fails, error 12; the process is attached to a console that refuses it |
+| the same after `FreeConsole` and `AllocConsole` | reaches the handler, every time; with no handler the program ends with status 58, `STATUS_CONTROL_C_EXIT`'s low byte |
+| `CTRL_BREAK_EVENT` the same way | ends the program with status 0 and never reaches the handler |
+| a Unix `SIGINT` sent to the Wine process | reaches the handler as `CTRL_C_EVENT` |
+| `^C` typed into a pseudo console | ends the program on it with status 0, handler not called |
+| `ClosePseudoConsole` | ends the program on it with status 0, handler not called |
+
+**`os-signal-windows`** is `os-signal`'s twin. Ctrl-C is raised by a C
+package of the case's own (`console-event`), on a console it makes once with
+`FreeConsole` and `AllocConsole`, keeping the program's standard handles,
+which `AllocConsole` would replace. On Windows that console opens a window.
+The rows:
+
+- Ctrl-C reaches two listeners.
+- After one source closes, Ctrl-C still reaches the others.
+- `Quit`, and `Hangup`, `User2`, `User1` together, are refused by name.
+- After the last listener stops, Ctrl-C ends the program with status 58.
+
+Ctrl-Break is not raised, since Wine never hands it to a handler.
+`os-signal`'s rows about thread masks and a child's signals have nothing
+like them on Windows. The expected output was written before the case
+first ran, and it passed on the first run.
+
+**The pseudo console (D1088).** `spawn` with `Terminal` makes a pseudo
+console from two named pipes, what is typed and what the console writes.
+The program's ends are overlapped and bound to the port, as a child's pipes
+are (§WN17), and the child is started with
+`PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`.
+
+- `STARTF_USESTDHANDLES` is set with no handles. A child given none at all
+  inherits the program's own redirected handles and writes there instead
+  of to the console: measured under Wine, where the child's output arrived
+  on the harness's pipe.
+- The terminal's one `Os.File.Handle` holds both pipes: a read reads the
+  console's output and a write writes what is typed.
+- A pseudo console does not end when the programs on it do. Its output
+  pipe stays open until `ClosePseudoConsole`, so a read would never answer
+  the end. So the child's end closes the console. The console then writes
+  what it holds and exits, and the read answers the end. A program the
+  child left on the console ends with it, where on Linux it keeps the
+  terminal open. Windows Terminal closes a console the same way when its
+  program ends.
+- Closing the handle closes the pipes and then the console, which Windows
+  tells the program on it as the console closing: `Terminate` (D1077). On
+  Linux the same close sends `SIGHUP`.
+- `ClosePseudoConsole` waits until the console has written what it holds,
+  so it runs on a thread of the system's pool and not the loop.
+- A console's size is a `COORD`, two `SHORT`s, so a size above 32,767
+  fails the spawn and the resize with `ERROR_INVALID_PARAMETER`.
+  `TerminalOptions.utf8` does nothing: a pseudo console reads and writes
+  UTF-8.
+- `resize` is `ResizePseudoConsole`. A console already closed is left as
+  it is, as Linux leaves a terminal whose program has ended. A failed
+  HRESULT becomes a Win32 code (`E_NOTIMPL` becomes
+  `ERROR_CALL_NOT_IMPLEMENTED`).
+
+Under Wine, the probes (a pseudo console of 160 by 50 with a C child)
+found:
+
+- The child's `GetConsoleScreenBufferInfo` says 50 by 160.
+- A line typed is echoed and read.
+- 297,000 bytes written all arrive before the end.
+- `ResizePseudoConsole` answers `E_NOTIMPL`.
+- `^C` and closing the console end the child without its handler, as in
+  the table above.
+
+**The twins whose child is the case's own program (D1089).** Windows has no
+`stty`, `trap` or `cat` to start on a console, and its `sort` reads all its
+input before it writes. So these twins start their own program again, as
+`./app.exe` with an argument naming what it is to do, and the child reports
+with Geng's own API. A console writes what its program writes wrapped in
+escape sequences of its own: Wine's hides and shows the cursor around each
+character written one at a time, and Windows' may position lines with
+escapes rather than CR LF. So a row compares the words left once CSI, OSC
+and two-character escapes are taken out.
+
+- **`os-process-terminal-windows`**, `os-process-terminal`'s twin, has 13
+  rows. A Wine run gives the expected answer on nine of them: the size the
+  console starts with, 300,000 `y`s before the end, the echo, the three
+  sizes refused (0 columns, 65,536 rows, and 40,000 columns, which a
+  console cannot have), a resize to 0 rows, a program that is not there,
+  and pipes apart from a console. Four rows are Wine's, held to a
+  divergence record: the resize, which Wine does not implement, and Ctrl-C
+  typed, closing the console, and closing it with a second child running.
+  On Windows each of those three children says it was signalled and ends
+  with status 7.
+- **`os-race-give-back-windows`** keeps `os-race-give-back`'s four rows
+  that need no terminal, and races two reads of a console while the child
+  writes the 36,364 numbered rows. Every row arrives once and in order.
+- **`os-write-some-windows`** is `os-write-some` on a pipe, since a
+  console's input is a pipe of the same kind. A pipe whose program does
+  not read takes the whole of a 400,004-byte `writeSome`, and then 0,
+  where Linux's terminal takes some and then 0 (§WN17). A paste loop moves
+  every byte through a `cat` written in Geng and back. `writable` raced
+  against a timer, with a write in flight, loses.
+
+`os-process-terminal`, `os-race-give-back` and `os-write-some` start `sh`,
+`cat` and `stty`, so they are `posix`, and `geng-c-windows` no longer skips
+them by name. `process-work` is the one case it still skips that way.
+
+Each expected output was written before its case first ran. The failures
+on the way were the case's own Geng and none was in the rows: `Task.map4`,
+`String.Builder` and tuples, none of which exist, and `Task Never` where
+`Task Error` was due.
+
+**On Windows itself (§WN9's list):** Ctrl-Break reaching the handler, a
+pseudo console's resize, `^C` typed and the close event reaching the
+program on it, the console window `console-event` opens, and how a
+pseudo console on Windows writes the twins' output.
+
+**Gates.** All seventeen a change outside the syntax needs passed in
+4,968 s. `run` gave 4,589 case-runs: 3,784 pass, 61 are recorded
+divergences and 744 are skipped. The 52 runs more than at 4b and 4c are
+the four new twins on each of the thirteen targets, skipped on the twelve
+that are not Windows. On `geng-c-windows`, 304 cases pass, three are
+recorded (`core-time`'s zone names, §CL3.1's `let-generalized-log`, and
+`os-process-terminal-windows`'s resize row under Wine), and 46 are
+skipped. `process-work` is the one case skipped by name.

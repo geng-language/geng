@@ -1,0 +1,514 @@
+module Main exposing (main)
+
+{-| A program on a pseudo console (`m4-windows.md` §WN18): `os-process-terminal`'s
+twin.
+
+The program on the console is this one, started again with an argument
+naming what it is to do, since Windows has no `stty` or `trap` to ask. A
+console writes what its program writes with escape sequences of its own
+around it, which differ between consoles, so a row compares the words left
+once they are taken out.
+
+  - The child's standard output is a console, of the size the spawn gave.
+  - A resize reaches it: it reads a line, and then says the new size.
+  - 300,000 `y`s are all read before the read answers the end.
+  - A line typed comes back twice, the console's echo and the child's.
+  - Ctrl-C typed is the child's `Interrupt`.
+  - Closing the handle closes the console, which is the child's
+    `Terminate`, and it ends with its own status, at once, with a second
+    child started while it runs still running.
+  - A size of 0 or 65,536 fails the spawn, and the resize, before anything
+    starts, and so does one of 40,000, more than a console has.
+  - A terminal child has no pipes, and a piped child no terminal.
+
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Os.Env
+import Os.Error exposing (Error)
+import Os.File as File
+import Os.Path as Path
+import Os.Process as Process exposing (Connection(..))
+import Os.Signal as Signal
+import Process as Sleep
+import Source
+import Array.Builder
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Os.Env.getEnvironment
+        |> Task.andThen
+            (\env ->
+                when Array.get 0 env.args is
+                    Just mode ->
+                        child mode
+
+                    Nothing ->
+                        Process.initialize |> Task.andThen rows
+            )
+
+
+self : String
+self =
+    "./app.exe"
+
+
+
+-- THE CHILD
+
+
+child : String -> Task Never {}
+child mode =
+    when mode is
+        "size" ->
+            size |> Task.andThen say
+
+        "resize" ->
+            say "ready"
+                |> Task.andThen (\_ -> readLine)
+                |> Task.andThen (\_ -> size)
+                |> Task.andThen say
+
+        "echo" ->
+            readLine |> Task.andThen (\got -> say ("got " ++ got))
+
+        "many" ->
+            Console.write (String.repeat 300000 "y")
+
+        "interrupt" ->
+            untilSignal Signal.Interrupt
+
+        "terminate" ->
+            untilSignal Signal.Terminate
+
+        "sleep" ->
+            Sleep.sleep 10000
+
+        _ ->
+            Task.succeed {}
+
+
+say : String -> Task Never {}
+say s =
+    Console.write (s ++ "\n")
+
+
+size : Task Never String
+size =
+    Os.Env.standardOutputTerminal
+        |> Task.map
+            (\got ->
+                when got is
+                    Just terminal ->
+                        String.fromInt terminal.rows ++ " " ++ String.fromInt terminal.columns
+
+                    Nothing ->
+                        "not a console"
+            )
+
+
+readLine : Task Never String
+readLine =
+    File.initialize
+        |> Task.andThen File.standardInput
+        |> Task.andThen File.read
+        |> Task.map (\bytes -> String.trim (text bytes))
+        |> Task.onError (\_ -> Task.succeed "<no line>")
+
+
+{-| Says `ready`, waits for the signal, says its name and ends with status 7. -}
+untilSignal : Signal.Signal -> Task Never {}
+untilSignal signal =
+    Signal.initialize
+        |> Task.andThen
+            (\permission ->
+                Source.new
+                    |> Task.andThen
+                        (\source ->
+                            Signal.listen permission [ signal ] source identity
+                                |> Task.andThen
+                                    (\_ ->
+                                        say "ready"
+                                            |> Task.andThen (\_ -> Source.next source)
+                                            |> Task.andThen (\_ -> say "signalled")
+                                            |> Task.andThen (\_ -> Os.Env.exitWithCode 7)
+                                            |> Task.mapError never
+                                    )
+                        )
+            )
+        |> Task.onError (\e -> say ("failed: " ++ Os.Error.toString e))
+
+
+
+-- THE ROWS
+
+
+rows : Process.Permission -> Task Never {}
+rows cp =
+    [ row "a console of the size it was started with" (onConsole cp "size")
+    , row "a resize the program is told of" (resized cp)
+    , row "300,000 y's before the end" (manyBytes cp)
+    , row "the console's echo" (typed cp "echo" "hi\u{000D}")
+    , row "Ctrl-C typed" (typed cp "interrupt" "\u{0003}")
+    , row "closing the handle closes the console" (hungUp cp)
+    , row "a second child does not hold the console" (notInherited cp)
+    , row "0 columns" (spawnOn cp { columns = 0, rows = 24, utf8 = True } "size" |> Task.map (\_ -> "started"))
+    , row "65,536 rows" (spawnOn cp { columns = 80, rows = 65536, utf8 = True } "size" |> Task.map (\_ -> "started"))
+    , row "40,000 columns" (spawnOn cp { columns = 40000, rows = 24, utf8 = True } "size" |> Task.map (\_ -> "started"))
+    , row "a resize to 0 rows" (badResize cp)
+    , row "a program that is not there" (Process.spawn cp "geng-no-such-program" [] (Process.defaultSpawnOptions (Terminal consoleSize)) |> Task.map (\_ -> "started"))
+    , row "pipes and console apart" (apart cp)
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+row : String -> Task Error String -> Task Never {}
+row name task =
+    task
+        |> Task.onError (\e -> Task.succeed ("failed: " ++ describeError e))
+        |> Task.andThen (\value -> Console.write (name ++ ": " ++ value ++ "\n"))
+
+
+describeError : Error -> String
+describeError e =
+    Os.Error.kindToString e.kind
+        ++ " in "
+        ++ e.operation
+        ++ " at "
+        ++ (e.path |> Maybe.map Path.toString |> Maybe.withDefault "nothing")
+        ++ (if String.startsWith "a terminal" e.detail then
+                ", " ++ e.detail
+
+            else
+                ""
+           )
+
+
+consoleSize : Process.TerminalOptions
+consoleSize =
+    { columns = 160, rows = 50, utf8 = True }
+
+
+spawnOn : Process.Permission -> Process.TerminalOptions -> String -> Task Error { child : Process.Child, terminal : Process.Terminal }
+spawnOn cp options mode =
+    Process.spawn cp self [ mode ] (Process.defaultSpawnOptions (Terminal options))
+        |> Task.andThen
+            (\started ->
+                when Process.terminal started is
+                    Just terminal ->
+                        Task.succeed { child = started, terminal = terminal }
+
+                    Nothing ->
+                        Task.fail { kind = Os.Error.Other, operation = "terminal", path = Nothing, detail = "no terminal" }
+            )
+
+
+onConsole : Process.Permission -> String -> Task Error String
+onConsole cp mode =
+    spawnOn cp consoleSize mode |> Task.andThen (readToEnd "")
+
+
+{-| The words read up to the end, then the child's status. -}
+readToEnd : String -> { child : Process.Child, terminal : Process.Terminal } -> Task Error String
+readToEnd before started =
+    let
+        handle =
+            Process.terminalHandle started.terminal
+    in
+    readAll handle before
+        |> Task.andThen
+            (\out ->
+                File.close handle
+                    |> Task.andThen (\_ -> Process.waitForExit started.child)
+                    |> Task.map (\code -> words out ++ ", exit " ++ String.fromInt code)
+            )
+
+
+readAll : File.Handle -> String -> Task Error String
+readAll handle acc =
+    File.read handle
+        |> Task.andThen
+            (\piece ->
+                if Bytes.isEmpty piece then
+                    Task.succeed acc
+
+                else
+                    readAll handle (acc ++ text piece)
+            )
+
+
+{-| Reads until the words read so far hold `mark`, and answers all of it. -}
+readUntil : String -> File.Handle -> String -> Task Error String
+readUntil mark handle acc =
+    if String.contains mark (words acc) then
+        Task.succeed acc
+
+    else
+        File.read handle
+            |> Task.andThen
+                (\piece ->
+                    if Bytes.isEmpty piece then
+                        Task.succeed (acc ++ "<end before " ++ mark ++ ">")
+
+                    else
+                        readUntil mark handle (acc ++ text piece)
+                )
+
+
+text : Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault "<not UTF-8>"
+
+
+{-| What a console wrote, its escape sequences taken out (CSI, OSC and the
+two-character ones), and the words left, one space between each. -}
+words : String -> String
+words s =
+    plain s
+        |> String.words
+        |> String.join " "
+
+
+type Scan
+    = Text
+    | Escape
+    | Csi
+    | Osc
+    | OscEscape
+
+
+plain : String -> String
+plain s =
+    String.foldl
+        (\c { state, kept } ->
+            when state is
+                Text ->
+                    if c == '\u{001B}' then
+                        { state = Escape, kept = kept }
+
+                    else
+                        { state = Text, kept = Array.Builder.pushLast (String.fromChar c) kept }
+
+                Escape ->
+                    if c == '[' then
+                        { state = Csi, kept = kept }
+
+                    else if c == ']' then
+                        { state = Osc, kept = kept }
+
+                    else
+                        { state = Text, kept = kept }
+
+                Csi ->
+                    if Char.toCode c >= 0x40 && Char.toCode c <= 0x7E then
+                        { state = Text, kept = kept }
+
+                    else
+                        { state = Csi, kept = kept }
+
+                Osc ->
+                    if c == '\u{0007}' then
+                        { state = Text, kept = kept }
+
+                    else if c == '\u{001B}' then
+                        { state = OscEscape, kept = kept }
+
+                    else
+                        { state = Osc, kept = kept }
+
+                OscEscape ->
+                    { state = Text, kept = kept }
+        )
+        { state = Text, kept = Array.Builder.empty 0 }
+        s
+        |> (\r -> String.join "" (Array.Builder.toArray r.kept))
+
+
+resized : Process.Permission -> Task Error String
+resized cp =
+    spawnOn cp consoleSize "resize"
+        |> Task.andThen
+            (\started ->
+                let
+                    handle =
+                        Process.terminalHandle started.terminal
+                in
+                readUntil "ready" handle ""
+                    |> Task.andThen
+                        (\first ->
+                            Process.resize started.terminal { columns = 99, rows = 33 }
+                                |> Task.andThen (\_ -> File.write (Bytes.fromString "\u{000D}") handle)
+                                |> Task.andThen (\_ -> readToEnd first started)
+                        )
+            )
+
+
+manyBytes : Process.Permission -> Task Error String
+manyBytes cp =
+    spawnOn cp consoleSize "many"
+        |> Task.andThen
+            (\started ->
+                let
+                    handle =
+                        Process.terminalHandle started.terminal
+                in
+                readAll handle ""
+                    |> Task.andThen
+                        (\out ->
+                            File.close handle
+                                |> Task.andThen (\_ -> Process.waitForExit started.child)
+                                |> Task.map
+                                    (\code ->
+                                        String.fromInt (String.foldl (\c n -> if c == 'y' then n + 1 else n) 0 out)
+                                            ++ " y's, exit "
+                                            ++ String.fromInt code
+                                    )
+                        )
+            )
+
+
+{-| Starts `mode`, waits for it to be ready when it says so, types `keys`,
+and reads to the end. -}
+typed : Process.Permission -> String -> String -> Task Error String
+typed cp mode keys =
+    spawnOn cp consoleSize mode
+        |> Task.andThen
+            (\started ->
+                let
+                    handle =
+                        Process.terminalHandle started.terminal
+
+                    ready =
+                        if mode == "echo" then
+                            Task.succeed ""
+
+                        else
+                            readUntil "ready" handle ""
+                in
+                ready
+                    |> Task.andThen
+                        (\first ->
+                            File.write (Bytes.fromString keys) handle
+                                |> Task.andThen (\_ -> readToEnd first started)
+                        )
+            )
+
+
+hungUp : Process.Permission -> Task Error String
+hungUp cp =
+    spawnOn cp consoleSize "terminate"
+        |> Task.andThen
+            (\started ->
+                let
+                    handle =
+                        Process.terminalHandle started.terminal
+                in
+                readUntil "ready" handle ""
+                    |> Task.andThen (\_ -> File.close handle)
+                    |> Task.andThen (\_ -> Process.waitForExit started.child)
+                    |> Task.map (\code -> "exit " ++ String.fromInt code)
+            )
+
+
+badResize : Process.Permission -> Task Error String
+badResize cp =
+    spawnOn cp consoleSize "echo"
+        |> Task.andThen
+            (\started ->
+                Process.resize started.terminal { columns = 80, rows = 0 }
+                    |> Task.map (\_ -> "resized")
+                    |> Task.onError (\e -> Task.succeed ("failed: " ++ describeError e))
+                    |> Task.andThen
+                        (\answer ->
+                            File.close (Process.terminalHandle started.terminal)
+                                |> Task.andThen (\_ -> Process.waitForExit started.child)
+                                |> Task.map (\_ -> answer)
+                        )
+            )
+
+
+apart : Process.Permission -> Task Error String
+apart cp =
+    Process.spawn cp self [ "none" ] (Process.defaultSpawnOptions (Terminal consoleSize))
+        |> Task.andThen
+            (\onTerm ->
+                Process.spawn cp self [ "none" ] (Process.defaultSpawnOptions External)
+                    |> Task.andThen
+                        (\piped ->
+                            let
+                                yesNo m =
+                                    when m is
+                                        Just _ ->
+                                            "yes"
+
+                                        Nothing ->
+                                            "no"
+
+                                closeTerminal =
+                                    when Process.terminal onTerm is
+                                        Just t ->
+                                            File.close (Process.terminalHandle t)
+
+                                        Nothing ->
+                                            Task.succeed {}
+
+                                closePipes =
+                                    when Process.pipes piped is
+                                        Just io ->
+                                            [ io.input, io.output, io.error ] |> Array.map File.close |> Task.sequence |> Task.map (\_ -> {})
+
+                                        Nothing ->
+                                            Task.succeed {}
+                            in
+                            closeTerminal
+                                |> Task.andThen (\_ -> closePipes)
+                                |> Task.andThen (\_ -> Process.waitForExit onTerm)
+                                |> Task.andThen (\_ -> Process.waitForExit piped)
+                                |> Task.map
+                                    (\_ ->
+                                        "console child: pipes "
+                                            ++ yesNo (Process.pipes onTerm)
+                                            ++ ", terminal "
+                                            ++ yesNo (Process.terminal onTerm)
+                                            ++ "; piped child: pipes "
+                                            ++ yesNo (Process.pipes piped)
+                                            ++ ", terminal "
+                                            ++ yesNo (Process.terminal piped)
+                                    )
+                        )
+            )
+
+
+notInherited : Process.Permission -> Task Error String
+notInherited cp =
+    spawnOn cp consoleSize "terminate"
+        |> Task.andThen
+            (\started ->
+                let
+                    handle =
+                        Process.terminalHandle started.terminal
+                in
+                readUntil "ready" handle ""
+                    |> Task.andThen (\_ -> Process.spawn cp self [ "sleep" ] (Process.defaultSpawnOptions Ignored))
+                    |> Task.andThen
+                        (\sleeper ->
+                            File.close handle
+                                |> Task.andThen
+                                    (\_ ->
+                                        Task.race
+                                            (Process.waitForExit started.child |> Task.map (\code -> "exit " ++ String.fromInt code))
+                                            [ Sleep.sleep 3000 |> Task.map (\_ -> "still running after three seconds") ]
+                                    )
+                                |> Task.andThen
+                                    (\answer ->
+                                        Process.kill sleeper
+                                            |> Task.andThen (\_ -> Process.kill started.child)
+                                            |> Task.andThen (\_ -> Process.waitForExit sleeper)
+                                            |> Task.map (\_ -> answer)
+                                    )
+                        )
+            )

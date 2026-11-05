@@ -488,6 +488,10 @@ to `False`.
 Each of `columns` and `rows` is 1 to 65,535; a size outside that fails the
 [`spawn`](#spawn) before anything is started.
 
+On Windows the terminal is a pseudo console (geng-lang `m4-windows.md`
+§WN18), whose size is at most 32,767 each, and a larger one fails the spawn.
+A pseudo console reads and writes UTF-8 whatever `utf8` says.
+
 -}
 type alias TerminalOptions =
     { columns : Int
@@ -526,6 +530,12 @@ left on the terminal, has ended; what is written after that is lost.
 [Closing](Os.File#close) it hangs the terminal up: the program on it is sent
 `SIGHUP`. It is this program's to close, and stays open, holding a
 descriptor, until it is.
+
+On Windows a pseudo console does not end when the programs on it do, so it
+is closed when the program started on it ends; the read then answers the end
+once the console has written what it holds, and a program left on it ends
+with it. Closing the handle closes the console, which the program on it is
+told of as the console closing, its `Os.Signal.Terminate`.
 
 -}
 terminalHandle : Terminal -> File.Handle

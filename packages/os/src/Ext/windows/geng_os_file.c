@@ -548,7 +548,7 @@ static void unwaited_done(void *env, uint8_t *buffer, uint32_t bytes, uint32_t e
 static DWORD start_write(geng_os_handle *h, geng_bytes *b, geng_overlapped_done done, void *env, geng_overlapped **started) {
     geng_overlapped *op = geng_overlapped_new((size_t) b->length, done, env);
     if (b->length > 0) memcpy(geng_overlapped_buffer(op), b->data, (size_t) b->length);
-    if (!WriteFile(h->handle, geng_overlapped_buffer(op), (DWORD) b->length, NULL, geng_overlapped_os(op))) {
+    if (!WriteFile(geng_os_write_handle(h), geng_overlapped_buffer(op), (DWORD) b->length, NULL, geng_overlapped_os(op))) {
         DWORD e = GetLastError();
         if (e != ERROR_IO_PENDING) {
             geng_overlapped_drop(op);
@@ -564,7 +564,7 @@ static geng_task *write_stop(void *env) {
     pending *p = env;
     p->cancelled = 1;
     if (p->op != NULL) {
-        if (p->handle->handle != NULL) CancelIoEx(p->handle->handle, geng_overlapped_os(p->op));
+        if (p->handle->handle != NULL) CancelIoEx(geng_os_write_handle(p->handle), geng_overlapped_os(p->op));
         geng_overlapped_quiet(p->op, 1);
     }
     return NULL;
@@ -706,6 +706,17 @@ geng_cancel geng_os_file_close(void *handle, geng_wait *wait) {
     h->kept = NULL;
     if (h->standard && h->which >= 0) return geng_os_succeed(wait, geng_slot_U(0));
     if (h->pipe) CancelIoEx(s, NULL);
-    if (!CloseHandle(s)) return geng_os_fail_last(wait);
+    BOOL closed = CloseHandle(s);
+    DWORD error = closed ? 0 : GetLastError();
+    /* A terminal's: what is typed, then the console, which hangs it up. */
+    if (h->terminal) {
+        if (h->input != NULL) {
+            CancelIoEx(h->input, NULL);
+            CloseHandle(h->input);
+            h->input = NULL;
+        }
+        geng_os_console_close(h);
+    }
+    if (!closed) return geng_os_fail(wait, (int) error);
     return geng_os_succeed(wait, geng_slot_U(0));
 }

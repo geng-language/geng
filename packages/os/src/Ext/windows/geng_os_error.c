@@ -51,6 +51,13 @@ static geng_cancel text(geng_wait *wait, const char *s) {
 geng_cancel geng_os_error_detail(int32_t code, geng_wait *wait) {
     if (code == GENG_OS_NUL_IN_PATH) return text(wait, "the path holds a NUL byte");
     if (code == GENG_OS_NOT_WTF8) return text(wait, "the path's bytes are not WTF-8, so it names nothing on Windows");
+    if (code < GENG_OS_NO_SIGNAL && code > GENG_OS_NO_SIGNAL - 32) {
+        int n = GENG_OS_NO_SIGNAL - code;
+        const char *name = n == 3 ? "SIGQUIT" : n == 10 ? "SIGUSR1" : n == 12 ? "SIGUSR2" : "that signal";
+        char message[96];
+        snprintf(message, sizeof message, "Windows has no event for %s, so it cannot be listened for", name);
+        return text(wait, message);
+    }
     wchar_t *message = NULL;
     DWORD n = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
                              NULL, (DWORD) code, 0, (wchar_t *) &message, 0, NULL);

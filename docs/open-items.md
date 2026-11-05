@@ -10659,6 +10659,18 @@ the way to build the first Geng-written compiler from source.
       Wine's 10 ms process times are coarser than its loop, and the 24
       `os` cases wait for step 4. It is in the `run` gate. Next is step 4,
       `os`'s Windows rows.*
+      *Step 4 built 2026-11-05 (§WN16–§WN18, D1087–D1089): every `os` row
+      has its Windows C. `Os.Path` reads Windows' syntax there (D1087);
+      files, directories and children use overlapped pipes on the loop's
+      port; a child on a terminal is on a pseudo console, closed when the
+      child ends (D1088); `Os.Signal` is a console's control events
+      (D1077). Cases whose spec is the platform's are `posix` or
+      `windows`, with twins, and the twins that need a program Windows
+      lacks start their own program again (D1089). Wine does not resize a
+      pseudo console or hand its Ctrl-C and close to a handler, and ends a
+      program on Ctrl-Break: those rows are held to a divergence record
+      and are on §WN9's list for Windows itself. Next is step 5 (§WN11),
+      §WN9's list run on a Windows machine, which is Gilbert's to run.*
 - [ ] **Windows zone names.** `Time.getZoneName` on Windows answers the
       offset unless `TZ` names a zone (§WN14, `accept/core-time`'s
       record). CLDR's `windowsZones` table maps

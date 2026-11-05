@@ -31,6 +31,10 @@
  * is `InvalidPath`. */
 #define GENG_OS_NOT_WTF8 (-2)
 
+/* A signal Windows has no event for (D1077): `GENG_OS_NO_SIGNAL - n` for
+ * POSIX's signal `n`, so the detail can name it. The kind is `Other`. */
+#define GENG_OS_NO_SIGNAL (-100)
+
 /* Added to a code about the second of a call's two paths. */
 #define GENG_OS_SECOND (1 << 20)
 
@@ -66,7 +70,10 @@ wchar_t *geng_os_wide(geng_bytes *bytes, int *code);
  * program's own standard input, output or error, which the parent set up and
  * which may be a console, a pipe that cannot be overlapped, or a file: a read
  * runs on a thread of its own, and closing one gives up the handle without
- * closing what it names. `terminal` is 1 for a pseudo console's pipe.
+ * closing what it names. `terminal` is 1 for a pseudo console's pipes
+ * (§WN18): `handle` is the one its output is read from and `input` the one
+ * what is typed is written to, both overlapped, and `console` is the pseudo
+ * console, NULL once it is closed.
  *
  * `kept` holds what a read took and then gave back because it lost a race
  * before its answer was read (D1045, `m3-os.md` §OS27), in the order the
@@ -94,6 +101,8 @@ typedef struct geng_os_handle {
     void *waiters;
     int64_t taken;
     HANDLE handle;
+    HANDLE input;
+    void *console;
     int pipe;
     int standard;
     int terminal;
@@ -113,6 +122,8 @@ static inline geng_os_handle *geng_os_handle_new(HANDLE handle, int pipe) {
     h->waiters = NULL;
     h->taken = 0;
     h->handle = handle;
+    h->input = NULL;
+    h->console = NULL;
     h->pipe = pipe;
     h->standard = 0;
     h->terminal = 0;
@@ -133,6 +144,14 @@ static inline geng_cancel geng_os_succeed(geng_wait *wait, geng_slot value) {
     geng_succeed(wait, value);
     return (geng_cancel) {0};
 }
+
+/* The handle a write on `h` goes to: a terminal's input, or `handle`. */
+static inline HANDLE geng_os_write_handle(geng_os_handle *h) { return h->terminal ? h->input : h->handle; }
+
+/* Closes a terminal's pseudo console, if it is still open, on a thread of
+ * the system's pool, since closing waits for the console to finish writing
+ * (`geng_os_process.c`). */
+void geng_os_console_close(geng_os_handle *h);
 
 /* The portable kind's code for a failure about `path` that Windows names less
  * closely (`geng_os_file.c`). */

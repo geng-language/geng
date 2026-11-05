@@ -1,0 +1,25 @@
+# targets: geng-c-windows
+# why: Wine 11's pseudo console does three things Windows' does not, each
+# measured with a C program of its own before this case was written
+# (m4-windows.md §WN18). ResizePseudoConsole answers E_NOTIMPL, so the
+# resize fails as not implemented. A Ctrl-C typed into the console, and the
+# console closing, end the program on it with status 0 without handing its
+# handler the event, so the child never says it was signalled and never
+# ends with its own status; the same holds with a second child running.
+# Ctrl-C raised with GenerateConsoleCtrlEvent does reach the handler under
+# Wine (os-signal-windows). These rows are on the list run on Windows
+# itself (§WN9).
+# resolved-by: Wine's conhost resizing a pseudo console and handing its control events to handlers
+a console of the size it was started with: 50 160, exit 0
+a resize the program is told of: failed: Other in resize at nothing
+300,000 y's before the end: 300000 y's, exit 0
+the console's echo: hi got hi, exit 0
+Ctrl-C typed: ready, exit 0
+closing the handle closes the console: exit 0
+a second child does not hold the console: exit 0
+0 columns: failed: Other in spawn at ./app.exe, a terminal of 0 columns: each of its columns and rows is 1 to 65,535
+65,536 rows: failed: Other in spawn at ./app.exe, a terminal of 65536 rows: each of its columns and rows is 1 to 65,535
+40,000 columns: failed: Other in spawn at ./app.exe
+a resize to 0 rows: failed: Other in resize at nothing, a terminal of 0 rows: each of its columns and rows is 1 to 65,535
+a program that is not there: failed: NotFound in spawn at geng-no-such-program
+pipes and console apart: console child: pipes no, terminal yes; piped child: pipes yes, terminal no

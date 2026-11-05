@@ -1,0 +1,297 @@
+module Main exposing (main)
+
+{-| A write the loop can race (`m3-os.md` §OS30, D1049), on Windows
+(`m4-windows.md` §WN17): `os-write-some`'s twin.
+
+Windows has no readiness to wait for, only writes that complete. A pipe with
+no write in flight takes everything `writeSome` hands it, and the system
+writes it as the reader makes room; while that write is in flight it takes
+nothing. A pseudo console's input is such a pipe, so the rows are a pipe's.
+The program at the other end is this one, started again with an argument
+saying what it is to do.
+
+  - A pipe whose program does not read takes the whole of a large write,
+    and then 0, and does not wait.
+  - A loop that writes with `writeSome` and races `writable` beside its
+    read moves 400,004 bytes through a pipe to this program's `cat` and
+    back, every byte once and in order. The `cat` stops reading while its
+    output is not read, so a loop that waited on `write` would hang here.
+  - `writable` raced against a timer while a write is in flight to a pipe
+    nobody reads loses.
+  - A regular file takes everything, and is always writable.
+  - `writable` on a closed handle fails rather than waiting.
+  - `writeSome` to a pipe whose reader has gone fails with `Other`.
+
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Os.Directory
+import Os.Env
+import Os.Error exposing (Error)
+import Os.File as File exposing (Access(..))
+import Os.Path as Path exposing (Path)
+import Os.Process as Process exposing (Connection(..))
+import Process as Sleep
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Os.Env.getEnvironment
+        |> Task.andThen
+            (\env ->
+                when Array.get 0 env.args is
+                    Just "sleep" ->
+                        Sleep.sleep 30000
+
+                    Just "cat" ->
+                        cat
+
+                    Just _ ->
+                        Task.succeed {}
+
+                    Nothing ->
+                        parent
+            )
+
+
+{-| Copies standard input to standard output until the end. -}
+cat : Task Never {}
+cat =
+    File.initialize
+        |> Task.andThen
+            (\fs ->
+                Task.map2 (\i o -> { input = i, output = o }) (File.standardInput fs) (File.standardOutput fs)
+                    |> Task.andThen (\io -> copy io |> Task.onError (\_ -> Task.succeed {}))
+            )
+
+
+copy : { input : File.Handle, output : File.Handle } -> Task Error {}
+copy io =
+    File.read io.input
+        |> Task.andThen (\piece -> if Bytes.isEmpty piece then Task.succeed {} else File.write piece io.output |> Task.andThen (\_ -> copy io))
+
+
+parent : Task Never {}
+parent =
+    File.initialize
+        |> Task.andThen
+            (\fs ->
+                Process.initialize
+                    |> Task.andThen
+                        (\cp ->
+                            Os.Directory.makeTemporary fs "geng-case-"
+                                |> Task.andThen (\dir -> rows fs cp dir |> Task.andThen (\_ -> Os.Directory.removeAll fs dir))
+                                |> Task.onError (\e -> Console.write ("could not set up: " ++ describe e ++ "\n"))
+                        )
+            )
+
+
+describe : Error -> String
+describe e =
+    Os.Error.kindToString e.kind ++ " in " ++ e.operation
+
+
+rows : File.Permission -> Process.Permission -> Path -> Task Error {}
+rows fs cp dir =
+    [ row "a pipe whose program does not read" (full cp)
+    , row "a paste loop through cat" (pasteLoop cp)
+    , row "writable raced against a timer" (racedAway cp)
+    , row "a regular file" (regular fs dir)
+    , row "a closed handle" (closed fs dir)
+    , row "a pipe whose reader has gone" (gone cp)
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+row : String -> Task Error String -> Task Error {}
+row name task =
+    task
+        |> Task.onError (\e -> Task.succeed ("failed: " ++ describe e))
+        |> Task.andThen (\value -> Console.write (name ++ ": " ++ value ++ "\n"))
+
+
+{-| 36,364 numbered lines of 11 bytes, so that a piece out of order or
+missing shows. -}
+content : Bytes
+content =
+    Array.initialize 36364 0 (\i -> "row " ++ String.padLeft 6 '0' (String.fromInt i) ++ "\n")
+        |> String.join ""
+        |> Bytes.fromString
+
+
+{-| This program, started again on pipes, doing `mode`. -}
+piped : Process.Permission -> String -> Task Error { child : Process.Child, handle : File.Handle, output : File.Handle }
+piped cp mode =
+    Process.spawn cp "./app.exe" [ mode ] (Process.defaultSpawnOptions External)
+        |> Task.andThen
+            (\child ->
+                when Process.pipes child is
+                    Just p ->
+                        Task.succeed { child = child, handle = p.input, output = p.output }
+
+                    Nothing ->
+                        Task.fail { kind = Os.Error.Other, operation = "spawn", path = Nothing, detail = "no pipes" }
+            )
+
+
+{-| Writes `bytes` until the pipe takes no more, and answers how many
+it took. -}
+fill : Bytes -> Int -> File.Handle -> Task Error Int
+fill bytes total h =
+    File.writeSome (Bytes.slice total (Bytes.length bytes) bytes) h
+        |> Task.andThen (\n -> if n == 0 || total + n >= Bytes.length bytes then Task.succeed (total + n) else fill bytes (total + n) h)
+
+
+full : Process.Permission -> Task Error String
+full cp =
+    piped cp "sleep"
+        |> Task.andThen
+            (\t ->
+                fill content 0 t.handle
+                    |> Task.andThen
+                        (\took ->
+                            File.writeSome content t.handle
+                                |> Task.andThen
+                                    (\again ->
+                                        Process.kill t.child
+                                            |> Task.map
+                                                (\_ ->
+                                                    (if took == Bytes.length content then
+                                                        "took all"
+
+                                                     else
+                                                        "took " ++ String.fromInt took
+                                                    )
+                                                        ++ ", then "
+                                                        ++ String.fromInt again
+                                                )
+                                    )
+                        )
+            )
+
+
+type Turn
+    = Read Bytes
+    | Writable
+
+
+pasteLoop : Process.Permission -> Task Error String
+pasteLoop cp =
+    piped cp "cat"
+        |> Task.andThen
+            (\t ->
+                paste t.handle t.output 0 []
+                    |> Task.andThen (\got -> Process.kill t.child |> Task.map (\_ -> verdict got content))
+            )
+
+
+{-| Each turn writes what the pipe takes of what is left, then races a
+read against `writable` while anything is left, until every byte has come
+back. -}
+paste : File.Handle -> File.Handle -> Int -> Array Bytes -> Task Error Bytes
+paste h out written pieces =
+    let
+        back =
+            Array.foldl (\p n -> n + Bytes.length p) 0 pieces
+    in
+    if back >= Bytes.length content then
+        Task.succeed (Bytes.flatten pieces)
+
+    else
+        (if written < Bytes.length content then
+            File.writeSome (Bytes.slice written (Bytes.length content) content) h
+
+         else
+            Task.succeed 0
+        )
+            |> Task.andThen
+                (\n ->
+                    let
+                        now =
+                            written + n
+
+                        branches =
+                            if now < Bytes.length content then
+                                [ File.writable h |> Task.map (\_ -> Writable) ]
+
+                            else
+                                []
+                    in
+                    Task.race (File.read out |> Task.map Read) branches
+                        |> Task.andThen
+                            (\turn ->
+                                when turn is
+                                    Read piece ->
+                                        if Bytes.length piece == 0 then
+                                            Task.succeed (Bytes.flatten pieces)
+
+                                        else
+                                            paste h out now (Array.pushLast piece pieces)
+
+                                    Writable ->
+                                        paste h out now pieces
+                            )
+                )
+
+
+verdict : Bytes -> Bytes -> String
+verdict got expected =
+    if got == expected then
+        "every byte once, in order (" ++ String.fromInt (Bytes.length got) ++ " bytes)"
+
+    else
+        "got " ++ String.fromInt (Bytes.length got) ++ " bytes of " ++ String.fromInt (Bytes.length expected) ++ ", not the same"
+
+
+{-| A pipe nobody reads, with a write in flight: `writable` raced against
+a 20 ms timer loses. -}
+racedAway : Process.Permission -> Task Error String
+racedAway cp =
+    piped cp "sleep"
+        |> Task.andThen
+            (\s ->
+                fill content 0 s.handle
+                    |> Task.andThen
+                        (\_ ->
+                            Task.race (File.writable s.handle |> Task.map (\_ -> "writable")) [ Sleep.sleep 20 |> Task.map (\_ -> "the timer") ]
+                        )
+                    |> Task.andThen (\winner -> Process.kill s.child |> Task.map (\_ -> winner ++ " won"))
+            )
+
+
+regular : File.Permission -> Path -> Task Error String
+regular fs dir =
+    File.withHandle fs (ForWrite File.CreateOrEmpty) (Path.append (Path.fromString "all.txt") dir)
+        (\h ->
+            File.writable h
+                |> Task.andThen (\_ -> File.writeSome content h)
+                |> Task.map (\n -> "writable at once, then took " ++ String.fromInt n)
+        )
+
+
+closed : File.Permission -> Path -> Task Error String
+closed fs dir =
+    File.open fs (ForWrite File.CreateOrEmpty) (Path.append (Path.fromString "closed.txt") dir)
+        |> Task.andThen (\h -> File.close h |> Task.andThen (\_ -> File.writable h))
+        |> Task.map (\_ -> "writable")
+
+
+gone : Process.Permission -> Task Error String
+gone cp =
+    Process.spawn cp "./app.exe" [ "none" ] (Process.defaultSpawnOptions External)
+        |> Task.andThen
+            (\child ->
+                Process.waitForExit child
+                    |> Task.andThen
+                        (\_ ->
+                            when Process.pipes child is
+                                Just p ->
+                                    File.writeSome content p.input |> Task.map (\n -> "took " ++ String.fromInt n)
+
+                                Nothing ->
+                                    Task.succeed "no pipes"
+                        )
+            )

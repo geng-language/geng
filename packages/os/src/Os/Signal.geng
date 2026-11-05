@@ -32,6 +32,15 @@ two `Terminate`s sent close together may arrive as one.
 Another program started from this one starts with every signal as it would
 from a shell, whatever this one listens for.
 
+On Windows, which has no signals one program sends another, these are a
+console's control events (geng-lang `m4-windows.md` §WN18, D1077): Ctrl-C and
+Ctrl-Break are `Interrupt`, the console closing and the system shutting down
+are `Terminate`, and the user logging off is `Hangup`. `Quit`, `User1` and
+`User2` have no event, and listening for one fails, naming it. Windows ends a
+program a few seconds after its console closes, or after it is told of a
+shut-down or a log-off, whatever it does, so a program listening for
+`Terminate` or `Hangup` has that long to finish.
+
 @docs Permission, initialize, Signal, Listener, listen, stop
 
 -}
@@ -87,8 +96,8 @@ the listener is stopped or the source is closed. Several listeners may listen
 for the same signal, and each is handed it.
 
 It fails when the system will not open the descriptor signals are read
-from, as when the program has as many files open as it may; nothing is then
-listened for.
+from, as when the program has as many files open as it may, and on Windows
+for a signal it has no event for; nothing is then listened for.
 
 It costs a few system calls, and while anything listens the scheduler waits
 on one more descriptor.

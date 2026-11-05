@@ -25,9 +25,16 @@
  *
  * `kill` is `TerminateProcess`, which ends the child at once: Windows has no
  * request to end that any program can catch. A child it ended answers -1, as
- * one a signal ended does on Linux. A child on a terminal (§OS25) is a pseudo
- * console, which is step 4d's (§WN11); until then it fails as not
- * implemented. */
+ * one a signal ended does on Linux.
+ *
+ * A child on a terminal (§OS25) is on a pseudo console (§WN18): two named
+ * pipes, what is typed and what the console writes, the program's ends
+ * overlapped as a child's pipes are, and the child started with
+ * `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE` and no handles of its own, so that
+ * the console's are its standard ones. A pseudo console does not end when
+ * its programs do, so the child's end closes it, and the console then
+ * writes what it holds and ends, which the read answers as the end. A
+ * program the child left on it ends with it. */
 
 #include <stdlib.h>
 #include <wchar.h>
@@ -58,6 +65,7 @@ typedef struct exit_wait {
  * and then its exit code; and the `waitForExit`s parked on it. */
 typedef struct geng_os_child {
     exit_wait *waiters;
+    geng_os_handle *terminal;
     HANDLE process;
     HANDLE wait_handle;
     geng_overlapped *op;
@@ -67,7 +75,9 @@ typedef struct geng_os_child {
     int32_t pad;
 } geng_os_child;
 
-#define CHILD_HEADER (GENG_HEADER_WORDS(geng_os_child) | GENG_HEADER_POINTER(geng_os_child, waiters))
+#define CHILD_HEADER                                                                                       \
+    (GENG_HEADER_WORDS(geng_os_child) | GENG_HEADER_POINTER(geng_os_child, waiters) |                        \
+     GENG_HEADER_POINTER(geng_os_child, terminal))
 
 /* TEXT */
 
@@ -360,6 +370,49 @@ static HANDLE inheritable(DWORD which) {
     return copy;
 }
 
+/* TERMINAL */
+
+/* A pseudo console call's HRESULT as a Win32 code. */
+static DWORD hresult_error(HRESULT r) {
+    if (HRESULT_FACILITY(r) == FACILITY_WIN32) return (DWORD) HRESULT_CODE(r);
+    if (r == E_NOTIMPL) return ERROR_CALL_NOT_IMPLEMENTED;
+    if (r == E_OUTOFMEMORY) return ERROR_OUTOFMEMORY;
+    if (r == E_INVALIDARG) return ERROR_INVALID_PARAMETER;
+    return ERROR_GEN_FAILURE;
+}
+
+static DWORD WINAPI console_closing(void *console) {
+    ClosePseudoConsole((HPCON) console);
+    return 0;
+}
+
+void geng_os_console_close(geng_os_handle *h) {
+    void *console = h->console;
+    if (console == NULL) return;
+    h->console = NULL;
+    if (!QueueUserWorkItem(console_closing, console, WT_EXECUTEDEFAULT)) ClosePseudoConsole((HPCON) console);
+}
+
+/* A pseudo console `columns` by `rows`, and the program's ends of its pipes:
+ * 0, or the system's error. */
+static DWORD make_console(int32_t columns, int32_t rows, HPCON *console, HANDLE *typed, HANDLE *written) {
+    HANDLE typed_theirs, written_theirs;
+    if (!make_pipe(1, typed, &typed_theirs)) return GetLastError();
+    if (!make_pipe(0, written, &written_theirs)) {
+        DWORD e = GetLastError();
+        close_all((HANDLE[]) {*typed, typed_theirs}, 2);
+        return e;
+    }
+    HRESULT made = CreatePseudoConsole((COORD) {(SHORT) columns, (SHORT) rows}, typed_theirs, written_theirs, 0, console);
+    /* The console holds its own copies. */
+    close_all((HANDLE[]) {typed_theirs, written_theirs}, 2);
+    if (FAILED(made)) {
+        close_all((HANDLE[]) {*typed, *written}, 2);
+        return hresult_error(made);
+    }
+    return 0;
+}
+
 /* EXIT */
 
 static void watch_done(void *env, uint8_t *buffer, uint32_t bytes, uint32_t error);
@@ -395,6 +448,7 @@ static void watch_done(void *env, uint8_t *buffer, uint32_t bytes, uint32_t erro
     child->process = NULL;
     child->exited = 1;
     child->code = child->killed && status == KILLED_STATUS ? -1 : (int32_t) status;
+    if (child->terminal != NULL) geng_os_console_close(child->terminal);
     for (exit_wait *w = child->waiters; w != NULL; w = w->next) geng_succeed(w->wait, geng_slot_I4(child->code));
     child->waiters = NULL;
 }
@@ -408,10 +462,9 @@ static void watch_done(void *env, uint8_t *buffer, uint32_t bytes, uint32_t erro
 geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, void *cwd, int32_t mode, void *names,
                                   void *values, int32_t connection, int32_t columns, int32_t rows, int32_t utf8,
                                   geng_wait *wait) {
-    (void) columns;
-    (void) rows;
     (void) utf8;
-    if (connection == TERMINAL) return geng_os_fail(wait, ERROR_CALL_NOT_IMPLEMENTED);
+    /* A console's size is a `COORD`'s, two `SHORT`s. */
+    if (connection == TERMINAL && (columns > 32767 || rows > 32767)) return geng_os_fail(wait, ERROR_INVALID_PARAMETER);
     GENG_OS_WPATH(name, program, wait);
     int32_t argc = geng_array_length(args);
     geng_bytes **arg = geng_array_items(args);
@@ -483,6 +536,9 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
         theirs[0] = null_device;
         if (connection == IGNORED) theirs[1] = theirs[2] = null_device;
     }
+    HPCON console = NULL;
+    HANDLE typed = INVALID_HANDLE_VALUE, written = INVALID_HANDLE_VALUE;
+    if (connection == TERMINAL) error = make_console(columns, rows, &console, &typed, &written);
     if (error == 0 && piped) {
         if (connection == EXTERNAL && !make_pipe(1, &ours[0], &theirs[0])) error = GetLastError();
         if (error == 0 && !make_pipe(0, &ours[1], &theirs[1])) error = GetLastError();
@@ -502,8 +558,12 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
         InitializeProcThreadAttributeList(NULL, 1, 0, &size);
         attributes = malloc(size);
         if (attributes == NULL || !InitializeProcThreadAttributeList(attributes, 1, 0, &size)) error = GetLastError();
-        else if (listed > 0 && !UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, list,
-                                                          (SIZE_T) listed * sizeof(HANDLE), NULL, NULL))
+        else if (console != NULL) {
+            if (!UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, console, sizeof console,
+                                           NULL, NULL))
+                error = GetLastError();
+        } else if (listed > 0 && !UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, list,
+                                                            (SIZE_T) listed * sizeof(HANDLE), NULL, NULL))
             error = GetLastError();
     }
     PROCESS_INFORMATION info = {0};
@@ -511,9 +571,11 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
         STARTUPINFOEXW start = {0};
         start.StartupInfo.cb = sizeof start;
         start.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-        start.StartupInfo.hStdInput = theirs[0];
-        start.StartupInfo.hStdOutput = theirs[1];
-        start.StartupInfo.hStdError = theirs[2];
+        /* On a console, none: a child handed the program's own redirected
+         * ones would write there and not to the console. */
+        start.StartupInfo.hStdInput = console != NULL ? NULL : theirs[0];
+        start.StartupInfo.hStdOutput = console != NULL ? NULL : theirs[1];
+        start.StartupInfo.hStdError = console != NULL ? NULL : theirs[2];
         start.lpAttributeList = attributes;
         if (!CreateProcessW(file, line.s, NULL, NULL, listed > 0, EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
                             env, dir, &start.StartupInfo, &info))
@@ -532,6 +594,10 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
         if (theirs[k] != null_device) close_all(&theirs[k], 1);
     if (error != 0) {
         close_all(ours, 3);
+        if (console != NULL) {
+            close_all((HANDLE[]) {typed, written}, 2);
+            ClosePseudoConsole(console);
+        }
         return geng_os_fail(wait, (int) error);
     }
     CloseHandle(info.hThread);
@@ -539,9 +605,19 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
     geng_os_child *child = geng_alloc(sizeof *child, CHILD_HEADER);
     *child = (geng_os_child) {.process = info.hProcess};
     if (!watch(child)) geng_crash("Os.Process: the system would not wait on a child");
-    geng_array *answer = geng_array_alloc(piped ? 4 : 1, sizeof(void *), 0);
+    geng_array *answer = geng_array_alloc(piped ? 4 : console != NULL ? 2 : 1, sizeof(void *), 0);
     void **items = geng_array_items(answer);
     items[0] = child;
+    if (console != NULL) {
+        geng_os_handle *h = geng_os_handle_new(written, 1);
+        h->input = typed;
+        h->console = console;
+        h->terminal = 1;
+        child->terminal = h;
+        geng_write_barrier(child, &child->terminal, h);
+        items[1] = h;
+        geng_write_barrier(answer, &items[1], h);
+    }
     if (piped)
         for (int k = 0; k < 3; k++) {
             geng_os_handle *h = geng_os_handle_new(ours[k] == INVALID_HANDLE_VALUE ? NULL : ours[k], 1);
@@ -551,12 +627,16 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
     return geng_os_succeed(wait, geng_slot_P(answer));
 }
 
-/* A pseudo console's size: step 4d's. */
+/* The pseudo console made `columns` by `rows`. One that was closed, because
+ * its program ended or its handle was, is left as it is. */
 geng_cancel geng_os_process_resize(void *handle, int32_t columns, int32_t rows, geng_wait *wait) {
-    (void) handle;
-    (void) columns;
-    (void) rows;
-    return geng_os_fail(wait, ERROR_CALL_NOT_IMPLEMENTED);
+    geng_os_handle *h = handle;
+    if (columns > 32767 || rows > 32767) return geng_os_fail(wait, ERROR_INVALID_PARAMETER);
+    if (h->console == NULL) return geng_os_succeed(wait, geng_slot_U(0));
+    HRESULT done = ResizePseudoConsole((HPCON) h->console, (COORD) {(SHORT) columns, (SHORT) rows});
+    if (FAILED(done))
+        return geng_os_fail(wait, (int) hresult_error(done));
+    return geng_os_succeed(wait, geng_slot_U(0));
 }
 
 static geng_task *exit_stop(void *env) {
