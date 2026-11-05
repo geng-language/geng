@@ -1,0 +1,175 @@
+module Main exposing (main)
+
+import Console
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| Every event a source has, until it answers `Nothing`. -}
+drain : Source Int -> Array Int -> Task Never (Array Int)
+drain source seen =
+    Source.next source
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Just event ->
+                        drain source (Array.pushLast event seen)
+
+                    Nothing ->
+                        Task.succeed seen
+            )
+
+
+{-| Exactly `n` events, for a source nothing closes. -}
+take : Int -> Source Int -> Array Int -> Task Never (Array Int)
+take n source seen =
+    if n == 0 then
+        Task.succeed seen
+
+    else
+        Source.next source
+            |> Task.andThen
+                (\next ->
+                    when next is
+                        Just event ->
+                            take (n - 1) source (Array.pushLast event seen)
+
+                        Nothing ->
+                            Task.succeed seen
+                )
+
+
+ints : Array Int -> String
+ints events =
+    String.join " " (Array.map String.fromInt events)
+
+
+outcome : Task Source.Closed {} -> Task Never String
+outcome task =
+    task
+        |> Task.map (\_ -> "taken")
+        |> Task.onError (\Source.Closed -> Task.succeed "Closed")
+
+
+emitAll : Source Int -> Array Int -> Task Never {}
+emitAll source events =
+    Array.foldl (\event before -> before |> Task.andThen (\_ -> Source.emit source event)) (Task.succeed {}) events
+
+
+inOrder : Array Int -> Bool
+inOrder events =
+    Array.foldl
+        (\event acc ->
+            { ok = acc.ok && event > acc.last, last = event }
+        )
+        { ok = True, last = 0 }
+        events
+        |> .ok
+
+
+line : String -> Task Never {}
+line text =
+    Console.write (text ++ "\n")
+
+
+{-| A reader parked before anything is emitted, woken by another process's
+emits, and answered `Nothing` once that process closes the source. -}
+woken : Task Never {}
+woken =
+    Source.new
+        |> Task.andThen
+            (\source ->
+                Process.spawn (emitAll source [ 1, 2 ] |> Task.andThen (\_ -> Source.close source))
+                    |> Task.andThen (\_ -> drain source [])
+                    |> Task.andThen (\events -> line ("woken: " ++ ints events ++ ", then the end"))
+            )
+
+
+{-| `deliver` into an open source, then `emit` and `deliver` after `close`. -}
+closing : Task Never {}
+closing =
+    Source.new
+        |> Task.andThen
+            (\source ->
+                outcome (Source.deliver source 5)
+                    |> Task.andThen (\open -> Source.next source |> Task.map (\read -> { open = open, read = read }))
+                    |> Task.andThen
+                        (\r ->
+                            line
+                                ("deliver into an open source: "
+                                    ++ r.open
+                                    ++ ", read "
+                                    ++ (Maybe.map String.fromInt r.read |> Maybe.withDefault "nothing")
+                                )
+                        )
+                    |> Task.andThen (\_ -> Source.close source)
+                    |> Task.andThen (\_ -> Source.emit source 6)
+                    |> Task.andThen (\_ -> line "emit into a closed source: no error")
+                    |> Task.andThen (\_ -> outcome (Source.deliver source 7))
+                    |> Task.andThen (\closed -> line ("deliver into a closed source: " ++ closed))
+                    |> Task.andThen (\_ -> drain source [])
+                    |> Task.andThen (\left -> line ("after close the reader reads: [" ++ ints left ++ "], then the end"))
+            )
+
+
+{-| An event delivered before the close is still read. -}
+queued : Task Never {}
+queued =
+    Source.new
+        |> Task.andThen
+            (\source ->
+                outcome (Source.deliver source 8)
+                    |> Task.andThen (\_ -> Source.close source)
+                    |> Task.andThen (\_ -> drain source [])
+                    |> Task.andThen (\events -> line ("delivered before close: " ++ ints events ++ ", then the end"))
+            )
+
+
+{-| Two processes emit into one source; each one's events arrive in the order
+it emitted them, however the two interleave. -}
+twoEmitters : Task Never {}
+twoEmitters =
+    Source.new
+        |> Task.andThen
+            (\source ->
+                Process.spawn (emitAll source [ 101, 102, 103, 104, 105 ])
+                    |> Task.andThen (\_ -> Process.spawn (emitAll source [ 201, 202, 203, 204, 205 ]))
+                    |> Task.andThen (\_ -> take 10 source [])
+                    |> Task.andThen
+                        (\events ->
+                            let
+                                a =
+                                    Array.keepIf (\e -> e < 200) events
+
+                                b =
+                                    Array.keepIf (\e -> e > 200) events
+                            in
+                            line
+                                ("two emitters: "
+                                    ++ String.fromInt (Array.length events)
+                                    ++ " events, the first's "
+                                    ++ (if inOrder a then
+                                            "in order"
+
+                                        else
+                                            "out of order"
+                                       )
+                                    ++ ", the second's "
+                                    ++ (if inOrder b then
+                                            "in order"
+
+                                        else
+                                            "out of order"
+                                       )
+                                )
+                        )
+            )
+
+
+main : Task Never {}
+main =
+    woken
+        |> Task.andThen (\_ -> closing)
+        |> Task.andThen (\_ -> queued)
+        |> Task.andThen (\_ -> twoEmitters)

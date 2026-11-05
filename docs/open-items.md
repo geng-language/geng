@@ -10659,7 +10659,10 @@ the way to build the first Geng-written compiler from source.
       a core `Source.emit` is the question it leaves. Next, step 5:
       `WebSocket` and `Html.foreign`.* *Gilbert, the same day: fix it
       properly rather than keep the extern. Surveyed in `source-emit.md`,
-      four questions in §SE3; step 5 waits for it.*
+      four questions in §SE3; step 5 waits for it.* *Decided as
+      D1080–D1082 and built the same day (`source-emit.md` §SE5–§SE7,
+      `browser.md` §BR12): `Source.emit` and `Source.deliver` in core on
+      every target, the extern gone, `Command.map` built. Next, step 5.*
 - [ ] **visiterm's ssh client** is visiterm's own item: an ssh
       implementation (written in Geng, or bound through the FFI) and the
       crypto under it. To be registered in visiterm when it starts.

@@ -1,6 +1,12 @@
-module Command.Internal exposing (Command(..), Listener(..), emit, run)
+module Command.Internal exposing (Command(..), Listener(..), Piece(..), map, run)
 
-{-| `Command`'s representation, which `Browser`'s loops read. Not exposed. -}
+{-| `Command`'s representation, which `Browser`'s loops read. Not exposed.
+
+A piece keeps what it was made from: a task whose result is a message, a task
+that stops a listener, or a listener to start. That is what lets `map` change
+a command's messages without a source of its own for anything but a listener
+(geng-lang `browser.md` §BR12).
+-}
 
 import Process
 import Source exposing (Source)
@@ -8,31 +14,97 @@ import Task exposing (Task)
 
 
 type Command msg
-    = Command (Array (Source msg -> Task Never {}))
+    = Command (Array (Piece msg))
+
+
+type Piece msg
+    = Run (Task Never msg)
+    | Stop (Task Never {})
+    | Listen { start : Source msg -> Task Never Listener, toMsg : Listener -> msg }
 
 
 type Listener
     = Listener (Task Never {})
 
 
-{-| Start every piece of a command, each in a process of its own. -}
+{-| Start every piece of a command, each in a process of its own. A result
+that comes after the program's source is closed is dropped (`Source.emit`,
+D1080): the program has stopped, and nothing is wrong. -}
 run : Source msg -> Command msg -> Task Never {}
 run source (Command pieces) =
     pieces
-        |> Array.map (\piece -> Process.spawn (piece source))
+        |> Array.map (\piece -> Process.spawn (step source piece))
         |> Task.sequence
         |> Task.map (\_ -> {})
 
 
--- Geng's `Source` is pushed into only by the host (`ffi.md` F4, D71), so a
--- command's result reaches the loop through this extern
--- (`browser.md` §BR11).
+step : Source msg -> Piece msg -> Task Never {}
+step source piece =
+    when piece is
+        Run task ->
+            task |> Task.andThen (Source.emit source)
+
+        Stop task ->
+            task
+
+        Listen r ->
+            r.start source |> Task.andThen (\l -> Source.emit source (r.toMsg l))
 
 
-emit : Source msg -> msg -> Task x {}
-emit source msg =
-    emitExtern source msg
+map : (a -> b) -> Command a -> Command b
+map f (Command pieces) =
+    Command (Array.map (mapPiece f) pieces)
 
 
-@extern(js, "Command", "emit")
-emitExtern : Source msg -> msg -> Task x {}
+{-| A listener's events reach the program through a source of their own,
+which a forwarding process reads and `deliver`s from with `f` applied.
+Removing the listener closes that source too, and the forwarder ends once it
+is drained; if the program's source is closed first, `deliver` says so and the
+forwarder closes the listener's source and ends, rather than reading it for as
+long as the listener lives. -}
+mapPiece : (a -> b) -> Piece a -> Piece b
+mapPiece f piece =
+    when piece is
+        Run task ->
+            Run (Task.map f task)
+
+        Stop task ->
+            Stop task
+
+        Listen r ->
+            Listen
+                { start =
+                    \outer ->
+                        Source.new
+                            |> Task.andThen
+                                (\inner ->
+                                    Process.spawn (forward f inner outer)
+                                        |> Task.andThen (\_ -> r.start inner)
+                                        |> Task.map (\(Listener stop) -> Listener (stop |> Task.andThen (\_ -> Source.close inner)))
+                                )
+                , toMsg = \l -> f (r.toMsg l)
+                }
+
+
+forward : (a -> b) -> Source a -> Source b -> Task Never {}
+forward f inner outer =
+    Source.next inner
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Nothing ->
+                        Task.succeed {}
+
+                    Just event ->
+                        Source.deliver outer (f event)
+                            |> Task.map (\_ -> True)
+                            |> Task.onError (\Source.Closed -> Source.close inner |> Task.map (\_ -> False))
+                            |> Task.andThen
+                                (\more ->
+                                    if more then
+                                        forward f inner outer
+
+                                    else
+                                        Task.succeed {}
+                                )
+            )

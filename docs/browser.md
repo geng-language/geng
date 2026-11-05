@@ -2,7 +2,7 @@
 
 Status: **survey §BR1–§BR6, written 2026-11-05; §BR5 decided the same day as
 D1072–D1078 (§BR7); steps 1 and 2 built (§BR8), step 3 (§BR9, §BR10), step 4
-(§BR11); step 3's
+(§BR11, §BR12); step 3's
 question on events decided as D1079 (§BR9.1).** §BR5 had
 seven questions for Gilbert, each with a leaning.
 
@@ -441,6 +441,8 @@ it.
 **Not built: `Command.map`.** Mapping a command's messages needs a `Source`
 whose messages are mapped on the way in, which Geng cannot make, and nothing
 in the first program asks for it. It waits for the core question above.
+*Both answered by §BR12: core has `Source.emit` and `Source.deliver`
+(`source-emit.md`, D1080), the extern is gone, and `Command.map` is built.*
 
 **`Browser.element`**, `{ node, init : { model, command }, update, view }`,
 starts `init`'s command once its node is mounted and every `update`'s command
@@ -471,3 +473,31 @@ command without a fixed delay).
 
 What step 5 adds is the last of D1077: `WebSocket` over `Source`, and
 `Html.foreign` over the carried virtual DOM's custom nodes.
+
+## BR12 · The workaround gone: `Source.emit`, and `Command.map`
+
+Built 2026-11-05, after `source-emit.md` (D1080–D1082) gave core
+`Source.emit` and `Source.deliver`.
+
+**`Command.Internal`'s extern is deleted** (`Ext/Command.js` with it). A
+command's result reaches the loop with `Source.emit`: one that comes after the
+program's source is closed is dropped, since the program has stopped and
+nothing is wrong.
+
+**A command's pieces keep what they were made from:** `Run (Task Never msg)`
+for `perform`, `Stop (Task Never {})` for `remove`, and `Listen { start,
+toMsg }` for `listen`. That is what lets **`Command.map`** turn a command's
+messages without a source of its own for anything but a listener: a task is
+`Task.map`ped, a stop is unchanged, and a listener gets a source of its own
+whose events a forwarding process reads and `deliver`s into the program's with
+`f` applied. Removing the listener closes that source too, so the forwarder
+drains it and ends; if the program's source is closed first, `deliver` fails
+with `Closed`, and the forwarder closes the listener's source and ends rather
+than reading it for as long as the listener lives. This replaces §BR11's
+sketch, which gave every mapped piece a source.
+
+`corpus/browser/element-command-map`: a part of a program with messages of its
+own, whose `init` performs a task and starts a resize listener and whose stop
+removes it, mapped into the program by `Command.map` and `Html.map`. The task's
+result arrives, two resizes come through the mapped listener, and one after the
+removal does not. 42 of 42, three runs in a row.

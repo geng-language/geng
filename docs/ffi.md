@@ -546,6 +546,10 @@ first draft of this one.
 
 ### Subscriptions are pull-based: `Source` — **DECIDED (D71)**
 
+*Amended by D1081 (`source-emit.md` §SE5), 2026-11-05: Geng code pushes into
+a source too, with `Source.emit` and `Source.deliver`; the host and Geng push,
+Geng pulls.*
+
 `portable-core.md` P3 removed `effect module` and replaced it with "a package
 that owns a long-lived subscription registers a source through the FFI." The
 first draft of this document sketched that as an extern taking a callback:

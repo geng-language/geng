@@ -1,0 +1,863 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+  1 Array
+  2 Basics
+  3 Maybe
+  4 Source
+  5 String
+
+-- typed
+  drain
+  take
+  ints
+  outcome
+  emitAll
+  inOrder
+  line
+  woken
+  closing
+  queued
+  twoEmitters
+  main
+
+main task
+
+
+drain : (Source.Source Basics.Int, Array.Array Basics.Int -> Task.Internal.Task Basics.Never (Array.Array Basics.Int))
+drain =
+  \source, seen ->
+    app
+      Task.andThen$kPPP
+      \next ->
+        case
+          next
+        of
+          (Maybe.Just#0 _) ->
+            case
+              next
+            of
+              (Maybe.Just#0 event) ->
+                app
+                  Main.drain
+                  source
+                  let
+                    $n0 =
+                      array
+                        event
+                  in
+                    prim arr_append
+                      seen
+                      $n0
+
+          Maybe.Nothing#1 ->
+            app
+              Task.succeed$kPP
+              seen
+
+      app
+        Task.map$kPPP
+        Array.first$kI4
+        app
+          Source.nextPrim$kI4P
+          source
+
+foldlHelp$q421 : (Source.Source Basics.Int, Task.Internal.Task Basics.Never {  }, Array.Array Basics.Int, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
+foldlHelp$q421 =
+  \$q422, acc, array, index, len ->
+    join
+      $t0 =
+        \$q422, acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q426 =
+                    prim arr_get
+                      array
+                      index
+                  $q427 =
+                    acc
+                  $q429 =
+                    app
+                      Task.andThen$kUUP
+                      \$q428 ->
+                        app
+                          Source.emit$kI4P
+                          $q422
+                          $q426
+                      $q427
+                  $q430 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q422
+                    $q429
+                    array
+                    $q430
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q422
+        acc
+        array
+        index
+        len
+
+emitAll : (Source.Source Basics.Int, Array.Array Basics.Int -> Task.Internal.Task Basics.Never {  })
+emitAll =
+  \source, events ->
+    let
+      $q418 =
+        app
+          Task.succeed$kUP
+          record
+    in
+      app
+        Main.foldlHelp$q421
+        source
+        $q418
+        events
+        0i32
+        prim arr_length
+          events
+
+foldlHelp$q435 : ({ last : Basics.Int, ok : Basics.Bool }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { last : Basics.Int, ok : Basics.Bool })
+foldlHelp$q435 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m2 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $q440 =
+                    prim arr_get
+                      array
+                      index
+                  $q441 =
+                    acc
+                  $q442 =
+                    let
+                      $m1 =
+                        access .ok
+                          $q441
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          let
+                            $m0 =
+                              prim i32_lt
+                                $q440
+                                access .last
+                                  $q441
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                Basics.False#1
+                              Basics.False#1 ->
+                                prim i32_lt
+                                  access .last
+                                    $q441
+                                  $q440
+
+                        Basics.False#1 ->
+                          Basics.False#1
+
+                  $q443 =
+                    $q440
+                  $q444 =
+                    record
+                      .last =
+                        $q443
+                      .ok =
+                        $q442
+                  $q445 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q444
+                    array
+                    $q445
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+inOrder : (Array.Array Basics.Int -> Basics.Bool)
+inOrder =
+  \events ->
+    let
+      $q432 =
+        record
+          .last =
+            0i32
+          .ok =
+            Basics.True#0
+      $n0 =
+        app
+          Main.foldlHelp$q435
+          $q432
+          events
+          0i32
+          prim arr_length
+            events
+    in
+      access .ok
+        $n0
+
+ints : (Array.Array Basics.Int -> String.String)
+ints =
+  \events ->
+    app
+      String.join
+      " "
+      let
+        $n0 =
+          String.fromInt
+      in
+        let
+          $n1 =
+            prim arr_length
+              events
+        in
+          let
+            $n2 =
+              app
+                Array.mapHelp$kI4P
+                $n0
+                events
+                0i32
+                $n1
+                prim tr_new
+                  $n1
+          in
+            prim tr_to_array
+              $n2
+
+line : (String.String -> Task.Internal.Task Basics.Never {  })
+line =
+  \text ->
+    app
+      Console.write
+      prim str_append
+        text
+        "
+"
+
+outcome : (Task.Internal.Task Source.Closed {  } -> Task.Internal.Task Basics.Never String.String)
+outcome =
+  \task ->
+    app
+      Task.onError$kPI4P
+      \$0 ->
+        app
+          Task.succeed$kPP
+          "Closed"
+      app
+        Task.map$kUPI4
+        \$0 ->
+          "taken"
+        task
+
+closing : Task.Internal.Task Basics.Never {  }
+closing =
+  app
+    Task.andThen$kPUP
+    \source ->
+      app
+        Task.andThen$kPUP
+        \left ->
+          app
+            Main.line
+            let
+              $n0 =
+                app
+                  Main.ints
+                  left
+              $n1 =
+                prim str_append
+                  $n0
+                  "], then the end"
+            in
+              prim str_append
+                "after close the reader reads: ["
+                $n1
+        app
+          Task.andThen$kUPP
+          \$0 ->
+            app
+              Main.drain
+              source
+              array
+          app
+            Task.andThen$kPUP
+            \closed ->
+              app
+                Main.line
+                prim str_append
+                  "deliver into a closed source: "
+                  closed
+            app
+              Task.andThen$kUPP
+              \$0 ->
+                app
+                  Main.outcome
+                  app
+                    Source.deliver$kI4
+                    source
+                    7i32
+              app
+                Task.andThen$kUUP
+                \$0 ->
+                  app
+                    Main.line
+                    "emit into a closed source: no error"
+                app
+                  Task.andThen$kUUP
+                  \$0 ->
+                    app
+                      Source.emit$kI4P
+                      source
+                      6i32
+                  app
+                    Task.andThen$kUUP
+                    \$0 ->
+                      app
+                        Source.close$kI4P
+                        source
+                    app
+                      Task.andThen$kPUP
+                      \r ->
+                        app
+                          Main.line
+                          let
+                            $n8 =
+                              let
+                                $m1 =
+                                  access .read
+                                    r
+                              in
+                                case
+                                  $m1
+                                of
+                                  (Maybe.Just#0 _) ->
+                                    case
+                                      $m1
+                                    of
+                                      (Maybe.Just#0 $n3) ->
+                                        let
+                                          $n7 =
+                                            let
+                                              $m0 =
+                                                prim i32_lt
+                                                  $n3
+                                                  0i32
+                                            in
+                                              case
+                                                $m0
+                                              of
+                                                Basics.True#0 ->
+                                                  let
+                                                    $n6 =
+                                                      app
+                                                        String.intDigits
+                                                        $n3
+                                                  in
+                                                    prim str_append_uu
+                                                      "-"
+                                                      $n6
+                                                Basics.False#1 ->
+                                                  app
+                                                    String.intDigits
+                                                    prim i32_neg
+                                                      $n3
+
+                                        in
+                                          $n7
+
+                                  Maybe.Nothing#1 ->
+                                    "nothing"
+
+                            $n9 =
+                              prim str_append_uu
+                                ", read "
+                                $n8
+                            $n10 =
+                              prim str_append
+                                access .open
+                                  r
+                                $n9
+                          in
+                            prim str_append
+                              "deliver into an open source: "
+                              $n10
+                      app
+                        Task.andThen$kPPP
+                        \open ->
+                          app
+                            Task.map$kPPP
+                            \read ->
+                              record
+                                .open =
+                                  open
+                                .read =
+                                  read
+                            app
+                              Task.map$kPPP
+                              Array.first$kI4
+                              app
+                                Source.nextPrim$kI4P
+                                source
+                        app
+                          Main.outcome
+                          app
+                            Source.deliver$kI4
+                            source
+                            5i32
+    Source.new$kI4P
+
+queued : Task.Internal.Task Basics.Never {  }
+queued =
+  app
+    Task.andThen$kPUP
+    \source ->
+      app
+        Task.andThen$kPUP
+        \events ->
+          app
+            Main.line
+            let
+              $n0 =
+                app
+                  Main.ints
+                  events
+              $n1 =
+                prim str_append
+                  $n0
+                  ", then the end"
+            in
+              prim str_append
+                "delivered before close: "
+                $n1
+        app
+          Task.andThen$kUPP
+          \$0 ->
+            app
+              Main.drain
+              source
+              array
+          app
+            Task.andThen$kPUP
+            \$0 ->
+              app
+                Source.close$kI4P
+                source
+            app
+              Main.outcome
+              app
+                Source.deliver$kI4
+                source
+                8i32
+    Source.new$kI4P
+
+take : (Basics.Int, Source.Source Basics.Int, Array.Array Basics.Int -> Task.Internal.Task Basics.Never (Array.Array Basics.Int))
+take =
+  \n, source, seen ->
+    let
+      $m0 =
+        prim i32_eq
+          n
+          0i32
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          app
+            Task.succeed$kPP
+            seen
+        Basics.False#1 ->
+          app
+            Task.andThen$kPPP
+            \next ->
+              case
+                next
+              of
+                (Maybe.Just#0 _) ->
+                  case
+                    next
+                  of
+                    (Maybe.Just#0 event) ->
+                      app
+                        Main.take
+                        prim i32_sub
+                          n
+                          1i32
+                        source
+                        let
+                          $n0 =
+                            array
+                              event
+                        in
+                          prim arr_append
+                            seen
+                            $n0
+
+                Maybe.Nothing#1 ->
+                  app
+                    Task.succeed$kPP
+                    seen
+
+            app
+              Task.map$kPPP
+              Array.first$kI4
+              app
+                Source.nextPrim$kI4P
+                source
+
+
+twoEmitters : Task.Internal.Task Basics.Never {  }
+twoEmitters =
+  app
+    Task.andThen$kPUP
+    \source ->
+      app
+        Task.andThen$kPUP
+        \events ->
+          let
+            $n0 =
+              prim arr_length
+                events
+            $n1 =
+              app
+                Array.keepIfHelp$kI4
+                \e ->
+                  prim i32_lt
+                    e
+                    200i32
+                events
+                0i32
+                $n0
+                prim tr_new
+                  $n0
+            a =
+              prim tr_to_array
+                $n1
+          in
+            let
+              $n2 =
+                prim arr_length
+                  events
+              $n3 =
+                app
+                  Array.keepIfHelp$kI4
+                  \e ->
+                    let
+                      $m0 =
+                        prim i32_lt
+                          e
+                          200i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          prim i32_lt
+                            200i32
+                            e
+
+                  events
+                  0i32
+                  $n2
+                  prim tr_new
+                    $n2
+              b =
+                prim tr_to_array
+                  $n3
+            in
+              app
+                Main.line
+                let
+                  $n4 =
+                    prim arr_length
+                      events
+                  $n14 =
+                    let
+                      $m1 =
+                        prim i32_lt
+                          $n4
+                          0i32
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n5 =
+                              app
+                                String.intDigits
+                                $n4
+                          in
+                            prim str_append_uu
+                              "-"
+                              $n5
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n4
+
+                  $n6 =
+                    record
+                      .last =
+                        0i32
+                      .ok =
+                        Basics.True#0
+                  $n7 =
+                    app
+                      Main.foldlHelp$q435
+                      $n6
+                      a
+                      0i32
+                      prim arr_length
+                        a
+                  $n11 =
+                    let
+                      $m2 =
+                        access .ok
+                          $n7
+                    in
+                      case
+                        $m2
+                      of
+                        Basics.True#0 ->
+                          "in order"
+                        Basics.False#1 ->
+                          "out of order"
+
+                  $n8 =
+                    record
+                      .last =
+                        0i32
+                      .ok =
+                        Basics.True#0
+                  $n9 =
+                    app
+                      Main.foldlHelp$q435
+                      $n8
+                      b
+                      0i32
+                      prim arr_length
+                        b
+                  $n10 =
+                    let
+                      $m3 =
+                        access .ok
+                          $n9
+                    in
+                      case
+                        $m3
+                      of
+                        Basics.True#0 ->
+                          "in order"
+                        Basics.False#1 ->
+                          "out of order"
+
+                  $n12 =
+                    prim str_append_uu
+                      ", the second's "
+                      $n10
+                  $n13 =
+                    prim str_append_uu
+                      $n11
+                      $n12
+                  $n15 =
+                    prim str_append_uu
+                      " events, the first's "
+                      $n13
+                  $n16 =
+                    prim str_append_uu
+                      $n14
+                      $n15
+                in
+                  prim str_append_uu
+                    "two emitters: "
+                    $n16
+        app
+          Task.andThen$kPPP
+          \$0 ->
+            app
+              Main.take
+              10i32
+              source
+              array
+          app
+            Task.andThen$kPPP
+            \$0 ->
+              app
+                Process.spawn$kUPP
+                let
+                  $n17 =
+                    array
+                      201i32
+                      202i32
+                      203i32
+                      204i32
+                      205i32
+                in
+                  let
+                    $n18 =
+                      app
+                        Task.succeed$kUP
+                        record
+                  in
+                    app
+                      Main.foldlHelp$q421
+                      source
+                      $n18
+                      $n17
+                      0i32
+                      prim arr_length
+                        $n17
+            app
+              Process.spawn$kUPP
+              let
+                $n19 =
+                  array
+                    101i32
+                    102i32
+                    103i32
+                    104i32
+                    105i32
+              in
+                let
+                  $n20 =
+                    app
+                      Task.succeed$kUP
+                      record
+                in
+                  app
+                    Main.foldlHelp$q421
+                    source
+                    $n20
+                    $n19
+                    0i32
+                    prim arr_length
+                      $n19
+    Source.new$kI4P
+
+woken : Task.Internal.Task Basics.Never {  }
+woken =
+  app
+    Task.andThen$kPUP
+    \source ->
+      app
+        Task.andThen$kPUP
+        \events ->
+          app
+            Main.line
+            let
+              $n0 =
+                app
+                  Main.ints
+                  events
+              $n1 =
+                prim str_append
+                  $n0
+                  ", then the end"
+            in
+              prim str_append
+                "woken: "
+                $n1
+        app
+          Task.andThen$kPPP
+          \$0 ->
+            app
+              Main.drain
+              source
+              array
+          app
+            Process.spawn$kUPP
+            app
+              Task.andThen$kUUP
+              \$0 ->
+                app
+                  Source.close$kI4P
+                  source
+              let
+                $n2 =
+                  array
+                    1i32
+                    2i32
+              in
+                let
+                  $n3 =
+                    app
+                      Task.succeed$kUP
+                      record
+                in
+                  app
+                    Main.foldlHelp$q421
+                    source
+                    $n3
+                    $n2
+                    0i32
+                    prim arr_length
+                      $n2
+    Source.new$kI4P
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Task.andThen$kUUP
+    \$0 ->
+      Main.twoEmitters
+    app
+      Task.andThen$kUUP
+      \$0 ->
+        Main.queued
+      app
+        Task.andThen$kUUP
+        \$0 ->
+          Main.closing
+        Main.woken
+

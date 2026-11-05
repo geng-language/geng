@@ -1255,6 +1255,60 @@ task_rows() ->
                     end,
                     geng_prim:source_new()))
         end),
+    %% D1080: Geng's own emit, and `deliver`, which answers whether the source
+    %% took the event, as `_SourcePrim_deliver` does.
+    row("source_emit: the reader sees the event", {ok, {8}},
+        fun() ->
+            geng_rt:run(
+                geng_prim:task_and_then(
+                    fun(S) ->
+                        geng_prim:task_and_then(
+                            fun(_) -> geng_prim:source_next(S) end,
+                            geng_prim:source_emit(S, 8))
+                    end,
+                    geng_prim:source_new()))
+        end),
+    row("source_emit: into a closed source, dropped and not an error", {ok, {}},
+        fun() ->
+            geng_rt:run(
+                geng_prim:task_and_then(
+                    fun(S) ->
+                        geng_prim:task_and_then(
+                            fun(_) ->
+                                geng_prim:task_and_then(
+                                    fun(_) -> geng_prim:source_next(S) end,
+                                    geng_prim:source_emit(S, 8))
+                            end,
+                            geng_prim:source_close(S))
+                    end,
+                    geng_prim:source_new()))
+        end),
+    row("source_deliver: an open source takes it and answers true", {ok, {true, {9}}},
+        fun() ->
+            geng_rt:run(
+                geng_prim:task_and_then(
+                    fun(S) ->
+                        geng_prim:task_and_then(
+                            fun(Taken) ->
+                                geng_prim:task_and_then(
+                                    fun(Event) -> geng_prim:task_succeed({Taken, Event}) end,
+                                    geng_prim:source_next(S))
+                            end,
+                            geng_prim:source_deliver(S, 9))
+                    end,
+                    geng_prim:source_new()))
+        end),
+    row("source_deliver: a closed source answers false", {ok, false},
+        fun() ->
+            geng_rt:run(
+                geng_prim:task_and_then(
+                    fun(S) ->
+                        geng_prim:task_and_then(
+                            fun(_) -> geng_prim:source_deliver(S, 9) end,
+                            geng_prim:source_close(S))
+                    end,
+                    geng_prim:source_new()))
+        end),
     ok.
 
 %% The messages a row sent itself, newest first, which is how a release and a

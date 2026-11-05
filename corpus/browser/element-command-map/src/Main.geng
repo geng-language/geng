@@ -1,0 +1,92 @@
+module Main exposing (main)
+
+import Browser
+import Browser.Events
+import Command exposing (Command, Listener)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events as Events
+import Task exposing (Task)
+
+
+-- A PART WITH MESSAGES OF ITS OWN
+
+
+type ChildMsg
+    = Loaded Int
+    | Watching Listener
+    | Resized { width : Int, height : Int }
+    | Stop
+
+
+type alias Child =
+    { loaded : Int
+    , listener : Maybe Listener
+    , sizes : Array String
+    }
+
+
+childInit : { model : Child, command : Command ChildMsg }
+childInit =
+    { model = { loaded = 0, listener = Nothing, sizes = [] }
+    , command =
+        Command.batch
+            [ Command.perform (Task.succeed (Loaded 42))
+            , Command.listen (Browser.Events.onResize Resized) Watching
+            ]
+    }
+
+
+childUpdate : ChildMsg -> Child -> { model : Child, command : Command ChildMsg }
+childUpdate msg child =
+    when msg is
+        Loaded n ->
+            { model = { child | loaded = n }, command = Command.none }
+
+        Watching listener ->
+            { model = { child | listener = Just listener }, command = Command.none }
+
+        Resized { width, height } ->
+            { model = { child | sizes = Array.pushLast (String.fromInt width ++ "x" ++ String.fromInt height) child.sizes }
+            , command = Command.none
+            }
+
+        Stop ->
+            when child.listener is
+                Just listener ->
+                    { model = { child | listener = Nothing }, command = Command.remove listener }
+
+                Nothing ->
+                    { model = child, command = Command.none }
+
+
+childView : Child -> Html ChildMsg
+childView child =
+    Html.div []
+        [ Html.p [] [ Html.text ("loaded " ++ String.fromInt child.loaded) ]
+        , Html.p [] [ Html.text ("sizes: " ++ String.join " " child.sizes) ]
+        , Html.button [ Attr.id "stop", Events.onClick Stop ] [ Html.text "stop" ]
+        ]
+
+
+-- THE PROGRAM AROUND IT
+
+
+type Msg
+    = Child ChildMsg
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init = { model = childInit.model, command = Command.map Child childInit.command }
+        , update =
+            \(Child msg) model ->
+                let
+                    next =
+                        childUpdate msg model
+                in
+                { model = next.model, command = Command.map Child next.command }
+        , view = \model -> Html.map Child (childView model)
+        }

@@ -1,0 +1,578 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+
+-- typed
+  drain
+  take
+  ints
+  outcome
+  emitAll
+  inOrder
+  line
+  woken
+  closing
+  queued
+  twoEmitters
+  main
+
+main task
+
+
+drain : (Source.Source Basics.Int, Array.Array Basics.Int -> Task.Internal.Task Basics.Never (Array.Array Basics.Int))
+drain =
+  \source, seen ->
+    app
+      Basics.apR
+      app
+        Source.next
+        source
+      app
+        Task.andThen
+        \next ->
+          case
+            next
+          of
+            (Maybe.Just#0 event) ->
+              app
+                Main.drain
+                source
+                app
+                  Array.pushLast
+                  event
+                  seen
+            Maybe.Nothing#1 ->
+              app
+                Task.succeed
+                seen
+
+
+emitAll : (Source.Source Basics.Int, Array.Array Basics.Int -> Task.Internal.Task Basics.Never {  })
+emitAll =
+  \source, events ->
+    app
+      Array.foldl
+      \event, before ->
+        app
+          Basics.apR
+          before
+          app
+            Task.andThen
+            \$0 ->
+              app
+                Source.emit
+                source
+                event
+      app
+        Task.succeed
+        record
+      events
+
+inOrder : (Array.Array Basics.Int -> Basics.Bool)
+inOrder =
+  \events ->
+    app
+      Basics.apR
+      app
+        Array.foldl
+        \event, acc ->
+          let
+            $fok =
+              case
+                access .ok
+                  acc
+              of
+                Basics.True#0 ->
+                  app
+                    witapp
+                      Basics.gt
+                      Basics.$i$Ord$Int
+                    event
+                    access .last
+                      acc
+                Basics.False#1 ->
+                  Basics.False#1
+
+          in
+            let
+              $flast =
+                event
+            in
+              record
+                .last =
+                  $flast
+                .ok =
+                  $fok
+        record
+          .last =
+            0i32
+          .ok =
+            Basics.True#0
+        events
+      \$r ->
+        access .ok
+          $r
+
+ints : (Array.Array Basics.Int -> String.String)
+ints =
+  \events ->
+    app
+      String.join
+      " "
+      app
+        Array.map
+        String.fromInt
+        events
+
+line : (String.String -> Task.Internal.Task Basics.Never {  })
+line =
+  \text ->
+    app
+      Console.write
+      app
+        String.$i$Appendable$String$append
+        text
+        "
+"
+
+outcome : (Task.Internal.Task Source.Closed {  } -> Task.Internal.Task Basics.Never String.String)
+outcome =
+  \task ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        task
+        app
+          Task.map
+          \$0 ->
+            "taken"
+      app
+        Task.onError
+        \$0 ->
+          case
+            $0
+          of
+            Source.Closed#0 ->
+              app
+                Task.succeed
+                "Closed"
+
+
+closing : Task.Internal.Task Basics.Never {  }
+closing =
+  app
+    Basics.apR
+    Source.new
+    app
+      Task.andThen
+      \source ->
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            Main.outcome
+                            app
+                              Source.deliver
+                              source
+                              5i32
+                          app
+                            Task.andThen
+                            \open ->
+                              app
+                                Basics.apR
+                                app
+                                  Source.next
+                                  source
+                                app
+                                  Task.map
+                                  \read ->
+                                    record
+                                      .open =
+                                        open
+                                      .read =
+                                        read
+                        app
+                          Task.andThen
+                          \r ->
+                            app
+                              Main.line
+                              app
+                                String.$i$Appendable$String$append
+                                "deliver into an open source: "
+                                app
+                                  String.$i$Appendable$String$append
+                                  access .open
+                                    r
+                                  app
+                                    String.$i$Appendable$String$append
+                                    ", read "
+                                    app
+                                      Basics.apR
+                                      app
+                                        Maybe.map
+                                        String.fromInt
+                                        access .read
+                                          r
+                                      app
+                                        Maybe.withDefault
+                                        "nothing"
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            Source.close
+                            source
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Source.emit
+                          source
+                          6i32
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        Main.line
+                        "emit into a closed source: no error"
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Main.outcome
+                      app
+                        Source.deliver
+                        source
+                        7i32
+              app
+                Task.andThen
+                \closed ->
+                  app
+                    Main.line
+                    app
+                      String.$i$Appendable$String$append
+                      "deliver into a closed source: "
+                      closed
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  Main.drain
+                  source
+                  array
+          app
+            Task.andThen
+            \left ->
+              app
+                Main.line
+                app
+                  String.$i$Appendable$String$append
+                  "after close the reader reads: ["
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      Main.ints
+                      left
+                    "], then the end"
+
+queued : Task.Internal.Task Basics.Never {  }
+queued =
+  app
+    Basics.apR
+    Source.new
+    app
+      Task.andThen
+      \source ->
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Main.outcome
+                app
+                  Source.deliver
+                  source
+                  8i32
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    Source.close
+                    source
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  Main.drain
+                  source
+                  array
+          app
+            Task.andThen
+            \events ->
+              app
+                Main.line
+                app
+                  String.$i$Appendable$String$append
+                  "delivered before close: "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      Main.ints
+                      events
+                    ", then the end"
+
+take : (Basics.Int, Source.Source Basics.Int, Array.Array Basics.Int -> Task.Internal.Task Basics.Never (Array.Array Basics.Int))
+take =
+  \n, source, seen ->
+    case
+      app
+        Basics.$i$Eq$Int$eq
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        app
+          Task.succeed
+          seen
+      Basics.False#1 ->
+        app
+          Basics.apR
+          app
+            Source.next
+            source
+          app
+            Task.andThen
+            \next ->
+              case
+                next
+              of
+                (Maybe.Just#0 event) ->
+                  app
+                    Main.take
+                    app
+                      Basics.$i$Num$Int$sub
+                      n
+                      1i32
+                    source
+                    app
+                      Array.pushLast
+                      event
+                      seen
+                Maybe.Nothing#1 ->
+                  app
+                    Task.succeed
+                    seen
+
+
+
+twoEmitters : Task.Internal.Task Basics.Never {  }
+twoEmitters =
+  app
+    Basics.apR
+    Source.new
+    app
+      Task.andThen
+      \source ->
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Process.spawn
+                app
+                  Main.emitAll
+                  source
+                  array
+                    101i32
+                    102i32
+                    103i32
+                    104i32
+                    105i32
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    Process.spawn
+                    app
+                      Main.emitAll
+                      source
+                      array
+                        201i32
+                        202i32
+                        203i32
+                        204i32
+                        205i32
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  Main.take
+                  10i32
+                  source
+                  array
+          app
+            Task.andThen
+            \events ->
+              let
+                a =
+                  app
+                    Array.keepIf
+                    \e ->
+                      app
+                        witapp
+                          Basics.lt
+                          Basics.$i$Ord$Int
+                        e
+                        200i32
+                    events
+              in
+                let
+                  b =
+                    app
+                      Array.keepIf
+                      \e ->
+                        app
+                          witapp
+                            Basics.gt
+                            Basics.$i$Ord$Int
+                          e
+                          200i32
+                      events
+                in
+                  app
+                    Main.line
+                    app
+                      String.$i$Appendable$String$append
+                      "two emitters: "
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          String.fromInt
+                          app
+                            Array.length
+                            events
+                        app
+                          String.$i$Appendable$String$append
+                          " events, the first's "
+                          app
+                            String.$i$Appendable$String$append
+                            case
+                              app
+                                Main.inOrder
+                                a
+                            of
+                              Basics.True#0 ->
+                                "in order"
+                              Basics.False#1 ->
+                                "out of order"
+
+                            app
+                              String.$i$Appendable$String$append
+                              ", the second's "
+                              case
+                                app
+                                  Main.inOrder
+                                  b
+                              of
+                                Basics.True#0 ->
+                                  "in order"
+                                Basics.False#1 ->
+                                  "out of order"
+
+
+woken : Task.Internal.Task Basics.Never {  }
+woken =
+  app
+    Basics.apR
+    Source.new
+    app
+      Task.andThen
+      \source ->
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Process.spawn
+              app
+                Basics.apR
+                app
+                  Main.emitAll
+                  source
+                  array
+                    1i32
+                    2i32
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Source.close
+                      source
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  Main.drain
+                  source
+                  array
+          app
+            Task.andThen
+            \events ->
+              app
+                Main.line
+                app
+                  String.$i$Appendable$String$append
+                  "woken: "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      Main.ints
+                      events
+                    ", then the end"
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Basics.apR
+    app
+      Basics.apR
+      app
+        Basics.apR
+        Main.woken
+        app
+          Task.andThen
+          \$0 ->
+            Main.closing
+      app
+        Task.andThen
+        \$0 ->
+          Main.queued
+    app
+      Task.andThen
+      \$0 ->
+        Main.twoEmitters
+

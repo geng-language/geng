@@ -5306,193 +5306,223 @@ tasks =
                 r
           in
             prim str_append
-              "Source new next close"
+              "Source emit deliver"
               $n0
       app
         Task.andThen$kUPP
         \$0 ->
           app
             Task.bracket$kPPP
-            Source.new$kUP
-            Source.close$kUP
+            Source.new$kPP
+            Source.close$kPP
             \src ->
               app
-                Task.race$kPP
-                app
-                  Task.succeed$kPP
-                  "nothing arrived"
-                array
+                Task.andThen$kPPP
+                \d ->
                   app
-                    Task.map$kPPP
-                    \$0 ->
-                      "an event"
+                    Task.andThen$kPPP
+                    \a ->
+                      app
+                        Task.map$kPPP
+                        \b ->
+                          let
+                            $n2 =
+                              app
+                                Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
+                                a
+                            $n1 =
+                              app
+                                Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
+                                b
+                            $n3 =
+                              prim str_append
+                                " "
+                                $n1
+                            $n4 =
+                              prim str_append
+                                $n2
+                                $n3
+                            $n5 =
+                              prim str_append
+                                " "
+                                $n4
+                          in
+                            prim str_append
+                              d
+                              $n5
+                        app
+                          Task.map$kPPP
+                          Array.first$kP
+                          app
+                            Source.nextPrim$kPP
+                            src
                     app
                       Task.map$kPPP
-                      Array.first$kU
+                      Array.first$kP
                       app
-                        Source.nextPrim$kUP
+                        Source.nextPrim$kPP
                         src
+                app
+                  Task.andThen$kUPP
+                  \$0 ->
+                    app
+                      Task.onError$kPI4P
+                      \$0 ->
+                        app
+                          Task.succeed$kPP
+                          "Closed"
+                      app
+                        Task.map$kUPI4
+                        \$0 ->
+                          "taken"
+                        app
+                          Source.deliver$kP
+                          src
+                          "two"
+                  app
+                    Source.emit$kPP
+                    src
+                    "one"
         app
-          Task.andThen$kUUP
-          \$0 ->
+          Task.andThen$kPUP
+          \r ->
             app
               write
               let
-                $n1 =
-                  prim str_append_uu
+                $n6 =
+                  prim str_append
                     " = "
-                    "done"
+                    r
               in
-                prim str_append_uu
-                  "Process spawn sleep kill"
-                  $n1
+                prim str_append
+                  "Source new next close"
+                  $n6
           app
-            Task.andThen$kUUP
+            Task.andThen$kUPP
             \$0 ->
               app
-                Process.sleep
-                0.0f64
+                Task.bracket$kPPP
+                Source.new$kUP
+                Source.close$kUP
+                \src ->
+                  app
+                    Task.race$kPP
+                    app
+                      Task.succeed$kPP
+                      "nothing arrived"
+                    array
+                      app
+                        Task.map$kPPP
+                        \$0 ->
+                          "an event"
+                        app
+                          Task.map$kPPP
+                          Array.first$kU
+                          app
+                            Source.nextPrim$kUP
+                            src
             app
-              Task.andThen$kPUP
-              \id ->
+              Task.andThen$kUUP
+              \$0 ->
                 app
-                  Process.kill$kP
-                  id
+                  write
+                  let
+                    $n7 =
+                      prim str_append_uu
+                        " = "
+                        "done"
+                  in
+                    prim str_append_uu
+                      "Process spawn sleep kill"
+                      $n7
               app
-                Task.andThen$kUPP
+                Task.andThen$kUUP
                 \$0 ->
                   app
-                    Process.spawn$kUUP
-                    app
-                      Process.sleep
-                      5000.0f64
+                    Process.sleep
+                    0.0f64
                 app
                   Task.andThen$kPUP
-                  \r ->
+                  \id ->
                     app
-                      write
-                      let
-                        $n2 =
-                          prim str_append
-                            " = "
-                            r
-                      in
-                        prim str_append
-                          "Task.fail onError"
-                          $n2
+                      Process.kill$kP
+                      id
                   app
                     Task.andThen$kUPP
                     \$0 ->
                       app
-                        Task.onError$kPPP
-                        \e ->
-                          app
-                            Task.succeed$kPP
-                            prim str_append
-                              "recovered "
-                              e
+                        Process.spawn$kUUP
                         app
-                          Task.fail$kPP
-                          "no"
+                          Process.sleep
+                          5000.0f64
                     app
                       Task.andThen$kPUP
                       \r ->
                         app
                           write
                           let
-                            $n3 =
+                            $n8 =
                               prim str_append
                                 " = "
                                 r
                           in
                             prim str_append
-                              "Task.race"
-                              $n3
+                              "Task.fail onError"
+                              $n8
                       app
                         Task.andThen$kUPP
                         \$0 ->
                           app
-                            Task.race$kPP
-                            app
-                              Task.succeed$kPP
-                              "first"
-                            array
+                            Task.onError$kPPP
+                            \e ->
                               app
-                                Task.map$kUPP
-                                \$0 ->
-                                  "second"
-                                app
-                                  Process.sleep
-                                  5000.0f64
+                                Task.succeed$kPP
+                                prim str_append
+                                  "recovered "
+                                  e
+                            app
+                              Task.fail$kPP
+                              "no"
                         app
                           Task.andThen$kPUP
-                          \v ->
+                          \r ->
                             app
                               write
                               let
-                                $n4 =
-                                  app
-                                    Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
-                                    v
-                              in
-                                let
-                                  $n5 =
-                                    prim str_append
-                                      " = "
-                                      $n4
-                                in
+                                $n9 =
                                   prim str_append
-                                    "Task.Context"
-                                    $n5
+                                    " = "
+                                    r
+                              in
+                                prim str_append
+                                  "Task.race"
+                                  $n9
                           app
                             Task.andThen$kUPP
                             \$0 ->
                               app
-                                Task.Context.with$kPP
-                                Dict.RBNode_gren_builtin#0
-                                  let
-                                    $n6 =
-                                      "k"
-                                  in
-                                    let
-                                      $n7 =
-                                        "v"
-                                    in
-                                      let
-                                        $n8 =
-                                          Dict.RBEmpty_gren_builtin#1
-                                      in
-                                        let
-                                          $n9 =
-                                            Dict.RBEmpty_gren_builtin#1
-                                        in
-                                          record
-                                            .color =
-                                              Dict.Black#1
-                                            .key =
-                                              $n6
-                                            .left =
-                                              $n8
-                                            .right =
-                                              $n9
-                                            .value =
-                                              $n7
+                                Task.race$kPP
                                 app
-                                  Task.map$kPPP
+                                  Task.succeed$kPP
+                                  "first"
+                                array
                                   app
-                                    Dict.get$sa649b667$kP
-                                    "k"
-                                  Task.Context.current$kP
+                                    Task.map$kUPP
+                                    \$0 ->
+                                      "second"
+                                    app
+                                      Process.sleep
+                                      5000.0f64
                             app
                               Task.andThen$kPUP
-                              \cs ->
+                              \v ->
                                 app
                                   write
                                   let
                                     $n10 =
                                       app
-                                        Inspect.$i$Inspect$Array$inspect$sab64de17
-                                        cs
+                                        Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
+                                        v
                                   in
                                     let
                                       $n11 =
@@ -5501,138 +5531,197 @@ tasks =
                                           $n10
                                     in
                                       prim str_append
-                                        "Task.parallel"
+                                        "Task.Context"
                                         $n11
                               app
                                 Task.andThen$kUPP
                                 \$0 ->
                                   app
-                                    Task.parallel$kI4P
-                                    array
+                                    Task.Context.with$kPP
+                                    Dict.RBNode_gren_builtin#0
+                                      let
+                                        $n12 =
+                                          "k"
+                                      in
+                                        let
+                                          $n13 =
+                                            "v"
+                                        in
+                                          let
+                                            $n14 =
+                                              Dict.RBEmpty_gren_builtin#1
+                                          in
+                                            let
+                                              $n15 =
+                                                Dict.RBEmpty_gren_builtin#1
+                                            in
+                                              record
+                                                .color =
+                                                  Dict.Black#1
+                                                .key =
+                                                  $n12
+                                                .left =
+                                                  $n14
+                                                .right =
+                                                  $n15
+                                                .value =
+                                                  $n13
+                                    app
+                                      Task.map$kPPP
                                       app
-                                        Task.succeed$kI4P
-                                        char#99
-                                      app
-                                        Task.succeed$kI4P
-                                        char#100
+                                        Dict.get$sa649b667$kP
+                                        "k"
+                                      Task.Context.current$kP
                                 app
                                   Task.andThen$kPUP
                                   \cs ->
                                     app
                                       write
                                       let
-                                        $n12 =
+                                        $n16 =
                                           app
                                             Inspect.$i$Inspect$Array$inspect$sab64de17
                                             cs
                                       in
                                         let
-                                          $n13 =
+                                          $n17 =
                                             prim str_append
                                               " = "
-                                              $n12
+                                              $n16
                                         in
                                           prim str_append
-                                            "Task.concurrent"
-                                            $n13
+                                            "Task.parallel"
+                                            $n17
                                   app
                                     Task.andThen$kUPP
                                     \$0 ->
                                       app
-                                        Task.concurrent$kI4P
+                                        Task.parallel$kI4P
                                         array
                                           app
                                             Task.succeed$kI4P
-                                            char#97
+                                            char#99
                                           app
                                             Task.succeed$kI4P
-                                            char#98
+                                            char#100
                                     app
                                       Task.andThen$kPUP
-                                      \ns ->
+                                      \cs ->
                                         app
                                           write
                                           let
-                                            $n14 =
+                                            $n18 =
                                               app
-                                                Inspect.$i$Inspect$Array$inspect$s481937b7
-                                                ns
+                                                Inspect.$i$Inspect$Array$inspect$sab64de17
+                                                cs
                                           in
                                             let
-                                              $n15 =
+                                              $n19 =
                                                 prim str_append
                                                   " = "
-                                                  $n14
+                                                  $n18
                                             in
                                               prim str_append
-                                                "Task.sequence"
-                                                $n15
+                                                "Task.concurrent"
+                                                $n19
                                       app
                                         Task.andThen$kUPP
                                         \$0 ->
                                           app
-                                            Task.sequence$kI4P
+                                            Task.concurrent$kI4P
                                             array
                                               app
                                                 Task.succeed$kI4P
-                                                1i32
+                                                char#97
                                               app
                                                 Task.succeed$kI4P
-                                                2i32
+                                                char#98
                                         app
-                                          Task.andThen$kI4UP
-                                          \n ->
+                                          Task.andThen$kPUP
+                                          \ns ->
                                             app
                                               write
                                               let
-                                                $n17 =
-                                                  let
-                                                    $m0 =
-                                                      prim i32_lt
-                                                        n
-                                                        0i32
-                                                  in
-                                                    case
-                                                      $m0
-                                                    of
-                                                      Basics.True#0 ->
-                                                        let
-                                                          $n16 =
-                                                            app
-                                                              String.intDigits
-                                                              n
-                                                        in
-                                                          prim str_append_uu
-                                                            "-"
-                                                            $n16
-                                                      Basics.False#1 ->
-                                                        app
-                                                          String.intDigits
-                                                          prim i32_neg
-                                                            n
-
+                                                $n20 =
+                                                  app
+                                                    Inspect.$i$Inspect$Array$inspect$s481937b7
+                                                    ns
                                               in
                                                 let
-                                                  $n18 =
-                                                    prim str_append_uu
+                                                  $n21 =
+                                                    prim str_append
                                                       " = "
-                                                      $n17
+                                                      $n20
                                                 in
-                                                  prim str_append_uu
-                                                    "Task.map2"
-                                                    $n18
+                                                  prim str_append
+                                                    "Task.sequence"
+                                                    $n21
                                           app
-                                            Task.map2$kI4I4I4P
-                                            \a, b ->
-                                              prim i32_add
-                                                a
-                                                b
+                                            Task.andThen$kUPP
+                                            \$0 ->
+                                              app
+                                                Task.sequence$kI4P
+                                                array
+                                                  app
+                                                    Task.succeed$kI4P
+                                                    1i32
+                                                  app
+                                                    Task.succeed$kI4P
+                                                    2i32
                                             app
-                                              Task.succeed$kI4P
-                                              1i32
-                                            app
-                                              Task.succeed$kI4P
-                                              2i32
+                                              Task.andThen$kI4UP
+                                              \n ->
+                                                app
+                                                  write
+                                                  let
+                                                    $n23 =
+                                                      let
+                                                        $m0 =
+                                                          prim i32_lt
+                                                            n
+                                                            0i32
+                                                      in
+                                                        case
+                                                          $m0
+                                                        of
+                                                          Basics.True#0 ->
+                                                            let
+                                                              $n22 =
+                                                                app
+                                                                  String.intDigits
+                                                                  n
+                                                            in
+                                                              prim str_append_uu
+                                                                "-"
+                                                                $n22
+                                                          Basics.False#1 ->
+                                                            app
+                                                              String.intDigits
+                                                              prim i32_neg
+                                                                n
+
+                                                  in
+                                                    let
+                                                      $n24 =
+                                                        prim str_append_uu
+                                                          " = "
+                                                          $n23
+                                                    in
+                                                      prim str_append_uu
+                                                        "Task.map2"
+                                                        $n24
+                                              app
+                                                Task.map2$kI4I4I4P
+                                                \a, b ->
+                                                  prim i32_add
+                                                    a
+                                                    b
+                                                app
+                                                  Task.succeed$kI4P
+                                                  1i32
+                                                app
+                                                  Task.succeed$kI4P
+                                                  2i32
 
 uint32 : Array.Array String.String
 uint32 =

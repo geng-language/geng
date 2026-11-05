@@ -1,7 +1,7 @@
 # `Source.emit`: Geng code pushing into a `Source`
 
 Status: **survey §SE1–§SE4, written 2026-11-05; decided the same day as
-D1080–D1082 (§SE5).** §SE3 had
+D1080–D1082 (§SE5); built (§SE6, §SE7).** §SE3 had
 four questions for Gilbert, each with a leaning.
 
 Asked for by Gilbert on 2026-11-05, when the browser package's
@@ -143,3 +143,50 @@ for callers that do not care and one for those that do.
   then the browser package, where commands use `emit` (a result after the
   program has stopped is a harmless race) and `Command.map`'s forwarder uses
   `deliver` (a closed source there is a lifetime mistake, and fails).
+
+## SE6 · Steps 1 and 2 built
+
+Built 2026-11-05.
+
+- **The compiler:** `SourceEmit` and `SourceDeliver` appended to `TaskPrim`
+  and to `Core.Prim`'s code list (213, 214), with names, arities and types
+  (`Canonicalize.Prim.sourceType`); the JS backend's `_SourcePrim_emitTask`
+  and `_SourcePrim_deliver` over the existing `_SourcePrim_emit`.
+- **`core-wire`** names them, which the compiler's own Geng parts (the
+  ownership checker among them) read Core through. **Found in the building:**
+  that makes a new primitive a two-build bootstrap. The front end the
+  previous compiler builds cannot read a `core` that already uses the
+  primitive (`NoSuchPrim (214)`), so the table was built first with `core`'s
+  `Source` set aside, and `core` with it after.
+- **The BEAM:** `geng_rt:source_emit/2` is the extern handle's one-way
+  `emit/2` as a task; `source_deliver/2` sends `{deliver, V, Answer}` to the
+  source's process, which answers `false` when closed and otherwise takes the
+  event as an emit does (`source_take/4`, shared, so arrival order holds) and
+  answers `true`; a source that has ended answers `false` at once. Four rows in
+  `geng_prim_rules.erl`. `Geng.Beam.Prim.implemented` lists both.
+- **Native:** `geng_source_emit_task` and `geng_source_deliver` over
+  `geng_source_emit`, their environment laid out for the collector with its
+  slots; `geng_prim_source_emit_S` and `geng_prim_source_deliver_S` per shape,
+  `deliver` handing in `GENG_TRUE` and `GENG_FALSE` since only the program
+  defines `Bool`'s tags; `Geng.C.Low.taskExtras` names both by the event's
+  shape.
+- **`core`'s `Source`:** `emit`, `deliver` and `Closed`, documented with their
+  costs; the module's summary says the host and Geng push.
+- **`accept/source-emit-from-geng`** passes on every target that has sources:
+  the eight `geng-hs` variants, `geng-beam`, `geng-c` and `geng-c-gc`.
+- **What the gates asked for:** `accept/prim-coverage` reaches every live
+  primitive, so it gained a row that emits and delivers into one source and
+  reads both back (`taken Just "one" Just "two"`). `wire`'s `no-such-prim`
+  case named code 213 as one past the table, which is now `source_emit`, so it
+  names 215. The fork's `PrimSpec` pins the table at 215, with `source_emit` at
+  213 and `source_deliver` at 214, after `arr_fresh`. `core-golden` moved only
+  where `core.Source` reaches: its hash, the cases that use a source (their
+  specialised copies), `prim-coverage` and the new case.
+
+## SE7 · Step 3: the browser package
+
+Built 2026-11-05 (`browser.md` §BR12): `Command.Internal`'s extern deleted,
+commands' results emitted with `Source.emit`, and `Command.map` built, whose
+listener forwarder is `deliver`'s first user: `Closed` there means the program
+has stopped, and the forwarder ends rather than reading for as long as the
+listener lives.

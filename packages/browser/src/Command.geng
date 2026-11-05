@@ -4,6 +4,7 @@ module Command exposing
     , batch
     , listen
     , listener
+    , map
     , none
     , perform
     , remove
@@ -16,7 +17,7 @@ A command is work that runs after `update` answers, each piece in a process
 of its own, so a slow one holds up neither the page nor the others. What it
 ends with is a message, which comes back to `update`.
 
-@docs Command, none, batch, perform
+@docs Command, none, batch, perform, map
 
 
 ## Listeners
@@ -51,7 +52,7 @@ after `listen`, so a program that must not start two keeps a state for
 
 -}
 
-import Command.Internal as Internal exposing (emit)
+import Command.Internal as Internal exposing (Piece(..))
 import Source exposing (Source)
 import Task exposing (Task)
 
@@ -76,7 +77,22 @@ batch commands =
 {-| Run a task; its result is the next message. -}
 perform : Task Never msg -> Command msg
 perform task =
-    Internal.Command [ \source -> task |> Task.andThen (emit source) ]
+    Internal.Command [ Run task ]
+
+
+{-| Turn a command's messages into another type, so that a part of a program
+can have commands of its own, as `Html.map` lets it have a view of its own:
+
+    { model = { model | search = next.model }
+    , command = Command.map SearchMsg next.command
+    }
+
+A listener's events are turned as they come, until it is removed.
+
+-}
+map : (a -> b) -> Command a -> Command b
+map =
+    Internal.map
 
 
 {-| A registration on a `Source`, and how to take it back. -}
@@ -102,10 +118,10 @@ listener =
 handle as a message. -}
 listen : (Source msg -> Task Never Listener) -> (Listener -> msg) -> Command msg
 listen start toMsg =
-    Internal.Command [ \source -> start source |> Task.andThen (\l -> emit source (toMsg l)) ]
+    Internal.Command [ Listen { start = start, toMsg = toMsg } ]
 
 
 {-| Stop a listener. -}
 remove : Listener -> Command msg
 remove (Internal.Listener stop) =
-    Internal.Command [ \_ -> stop ]
+    Internal.Command [ Stop stop ]
