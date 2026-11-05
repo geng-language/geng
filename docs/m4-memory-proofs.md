@@ -1228,3 +1228,39 @@ Fewer collections and a larger heap are one effect. Left as it is; should
 it matter (`G7`, or a memory bound), what moves it is Boehm's side: counting
 a give-back toward the next collection, or the heap's growth policy
 (`GC_set_free_space_divisor`), each to be measured, none tried here.
+
+## MP18 · D1072: regions become escape analysis, with nothing written (2026-11-04)
+
+Shown a sketch of §MP6's regions in OxCaml's style, a `region` block and an
+`exclave` result, with an error when a local value escapes, Gilbert: he does
+not like how visible it is, and prefers Go's escape analysis, automatic and
+invisible.
+
+**D1072 · If regions come (D1055), they are an escape analysis, not syntax.**
+Go's model in place of OxCaml's: the compiler proves a value does not outlive
+the call that makes it and allocates it there; where it cannot prove it, the
+value is allocated as it is now. Nothing is written in a program, and nothing
+is refused or warned about.
+
+- **The facts are the ownership checker's.** D929 and D930 infer, for every
+  function, which parameters escape and which results are borrows: the
+  interprocedural summary an escape analysis needs.
+- **An arena per call, not the machine stack.** Go puts a non-escaping value
+  on the stack when its size is known and small; a resize's 57 MB (§MP6) is
+  neither. A value proven not to escape goes to an arena of its call, freed
+  at its return, which the collectors scan as roots, as they scan a chunk in
+  use (D590).
+- **Sound or not at all.** A value goes to an arena only where the proof
+  holds, since a wrong one is a read after free; the fallback is the nursery
+  (correctness first).
+- **A report on request** (D917's kind, `GENG_ESCAPE_REPORT`), as Go's
+  `-gcflags=-m`: what went to an arena, and for what did not, what made it
+  escape. No compiler warning (D719).
+- **What invisibility costs:** a change that makes a value escape moves it
+  back to the heap with nothing to say so, as in Go; the report, the census
+  (§MP2) and the scaling gate are what show it.
+
+D1055's condition stands: measured again after D1051–D1054 and Gilbert's
+daily use of visiterm, with a resize as the first block. What it would free
+depends on what escapes: rows `screenOf` keeps from the layout are part of
+the result and stay on the heap.

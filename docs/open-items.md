@@ -10517,6 +10517,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       so it collects less and grows instead (live data the same, 10–16 MB).*
 - [ ] **D1055: regions** (§MP9): registered, not built; D928–D930
       already give the escape half.
+      *D1072, Gilbert 2026-11-04 (§MP18): if they come, they are an escape
+      analysis in Go's style, invisible: a value proven not to outlive its
+      call goes to that call's arena, anything else to the heap as now;
+      nothing written, refused or warned about; a report on request. Not
+      OxCaml's `local` and `exclave`.*
 
 #### Quadratic shapes, reported (D1060, D1061)
 
