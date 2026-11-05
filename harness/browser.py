@@ -96,11 +96,11 @@ def build(case: Path) -> tuple[dict[str, Path], str]:
     return {"page": work / "index.html", "script": work / "script.html"}, ""
 
 
-def load(engine: str, page: Path, actions: list | None = None) -> tuple[str | None, str]:
-    """What the page shows in the engine after the actions; None and why if it
-    could not run."""
+def load(engine: str, page: Path, actions: list | None = None, server: bool = False) -> tuple[str | None, str]:
+    """What the page shows in the engine after the actions, with the runner's
+    WebSocket server if asked for; None and why if it could not run."""
     proc = subprocess.run(
-        ["node", str(RUNNER / "run.mjs"), engine, page.as_uri(), json.dumps(actions or [])],
+        ["node", str(RUNNER / "run.mjs"), engine, page.as_uri(), json.dumps(actions or []), "websocket" if server else ""],
         cwd=RUNNER,
         env=env(),
         capture_output=True,
@@ -155,11 +155,17 @@ def main() -> int:
                 sys.stdout.write(why)
             failed += 1
             continue
-        expected = (case / "expected.txt").read_text()
-        actions = json.loads((case / "case.json").read_text()).get("actions", [])
+        spec = json.loads((case / "case.json").read_text())
+        actions = spec.get("actions", [])
+        server = spec.get("websocket-server", False)
         for engine in runnable:
+            # An engine whose page shows something the others' do not has
+            # an expected file of its own (§BR13: WebKit reports a refused
+            # WebSocket URL as an error the page threw, though it caught it).
+            own = case / f"expected.{engine}.txt"
+            expected = (own if own.exists() else case / "expected.txt").read_text()
             for shape, page in pages.items():
-                shown, why = load(engine, page, actions)
+                shown, why = load(engine, page, actions, server)
                 label = f"{case.name} [{engine}, {shape}]"
                 if shown == expected:
                     passed += 1

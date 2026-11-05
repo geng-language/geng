@@ -2,7 +2,7 @@
 
 Status: **survey §BR1–§BR6, written 2026-11-05; §BR5 decided the same day as
 D1072–D1078 (§BR7); steps 1 and 2 built (§BR8), step 3 (§BR9, §BR10), step 4
-(§BR11, §BR12); step 3's
+(§BR11, §BR12), step 5 (§BR13), so D1077's scope is built; step 3's
 question on events decided as D1079 (§BR9.1).** §BR5 had
 seven questions for Gilbert, each with a leaning.
 
@@ -501,3 +501,75 @@ own, whose `init` performs a task and starts a resize listener and whose stop
 removes it, mapped into the program by `Command.map` and `Html.map`. The task's
 result arrives, two resizes come through the mapped listener, and one after the
 removal does not. 42 of 42, three runs in a row.
+
+## BR13 · Step 5: `WebSocket`, and `Html.foreign`
+
+Built 2026-11-05, the last of D1077's scope.
+
+**`WebSocket`** is D1075's listener. `connect url { onOpen, onMessage,
+onClose }` is a task for `Command.listen`, and `Command.remove` closes the
+connection (code 1000). Three choices the decisions left open:
+
+- **The connection arrives with `onOpen : WebSocket -> msg`**, and `send :
+  WebSocket -> String -> Task x {}` takes it. A program has nothing to send
+  with until the connection is open, so the browser's `InvalidStateError` for
+  a send before open cannot happen. A send after close is dropped, as the
+  browser's own is and as `Source.emit` is: the `onClose` says so.
+- **Every connection ends with one `onClose`**, `{ code, reason, clean }`,
+  unless the program removed it first: after `Command.remove`, nothing more
+  arrives, the removal's own close among it. A URL the browser refuses
+  (`new WebSocket` throws `SyntaxError`) is a connection that failed, code
+  1006 and not clean, after the listener's handle, so a program has one way
+  to hear that a connection ended rather than a failed task as well.
+- **Text only.** A binary message is not delivered. `Bytes` across the
+  boundary is its own question, and the spike's messages are text; the
+  collaboration site's CRDT updates will want binary, and that is when to
+  build it.
+
+**`Html.foreign tag attributes`** is the carried virtual DOM's custom node
+with no model: its render makes the element, and its diff answers no patch,
+so the diff keeps its attributes, properties, styles and handlers current and
+never looks inside. The render is one function per tag, since the diff
+redraws a custom node whose render changed: a changed tag is a new element.
+A value reaches the element through `Html.Attributes.property`, which a custom
+element takes with a setter, and the element speaks through an event of its
+own (`CustomEvent`, decoded with `Events.at [ "detail", … ]`). The element is
+also new when the diff no longer finds it in the same place among its
+siblings, which a custom element hears through `connectedCallback` and
+`disconnectedCallback`; the documentation says to give it a place that does
+not move. That is the board's channel for the collaboration site: the canvas
+stays JavaScript, a custom element, and Geng hands it the frame and hears its
+strokes.
+
+**The gate's runner** gains a WebSocket server of its own, for a case that
+asks for it (`"websocket-server": true`): Playwright's `routeWebSocket`, on
+`ws://geng.test/`, which echoes each message, closes `/refuse` at once with
+4004, and takes `server-send` and `server-close` actions. Only such a case has
+it, since Playwright does it by putting a `WebSocket` of its own in the page,
+and **found:** that one neither refuses a URL the browser's own refuses nor
+reports anything at all for a URL it does not route. `wait` now waits for the
+element to be attached, not visible, as its comment always said, so an empty
+marker counts. And a case may have **`expected.<engine>.txt`** for an engine
+whose page shows something the others' do not. **Found:** WebKit reports a
+refused WebSocket URL as an error the page threw, `/geng.test/`, though the
+extern caught it; the program's own output is the same in all three.
+
+**Not in the gate:** a connection to a port with no server. Each engine logs a
+console error of its own words for it, and one is a blocked-port list rather
+than a refusal, so it would be three expected files of browser messages. Its
+path is the browser's `onclose`, which `/refuse` already takes.
+
+**Three cases, 60 of 60 with the earlier seven, three runs in a row:**
+
+- `websocket-echo`: the connection opens and the program sends `hello`; its
+  echo, a second send, a message from the server, and the server's close
+  (4001, `bye`, clean) each arrive once; a refused connection closes with
+  4004; a second connection opens and is removed, and a send after the
+  removal brings nothing back.
+- `websocket-failed`: `ftp://` closes once, 1006, not clean.
+- `foreign-element`: a custom element draws inside itself; two redraws with a
+  new `frame` property leave its drawing, connected once, showing `frame 2`;
+  two clicks on it come back as `stroke` events with their counts; and an
+  element whose tag the program changes is made anew, empty.
+
+What is next is D1066's spike itself, in `hangil-collab/spike/beam/`.

@@ -1376,6 +1376,28 @@ function keyedNode(tag, attributes, keys, kids) {
   return _VirtualDom_keyedNodeNS(undefined, _VirtualDom_noScript(tag), attributes, keyed);
 }
 
+// A foreign element (Html.foreign, browser.md §BR13) is stock's custom node
+// with no model: its render makes the element, and its diff answers no patch,
+// so after the first render only its facts are diffed and what JavaScript put
+// inside it stays. The render is one function per tag, since the diff redraws
+// a custom node whose render is not the one before: a changed tag is a new
+// element.
+var _VirtualDom_foreignRenders = Object.create(null);
+
+function _VirtualDom_foreignUnchanged(x, y) {
+  return false;
+}
+
+function foreign(tag, attributes) {
+  var safe = _VirtualDom_noScript(tag);
+  var render =
+    _VirtualDom_foreignRenders[safe] ||
+    (_VirtualDom_foreignRenders[safe] = function (t) {
+      return _VirtualDom_doc.createElement(t);
+    });
+  return _VirtualDom_custom(attributes, safe, render, _VirtualDom_foreignUnchanged);
+}
+
 function map(tagger, html) {
   return _VirtualDom_map(tagger, html);
 }

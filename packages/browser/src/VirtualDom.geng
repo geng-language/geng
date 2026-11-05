@@ -4,6 +4,7 @@ module VirtualDom exposing
     , View
     , attribute
     , attributeNS
+    , foreign
     , keyedNode
     , map
     , mapAttribute
@@ -63,6 +64,13 @@ node tag attributes kids =
 nodeNS : String -> String -> Array (Attribute msg) -> Array (Node msg) -> Node msg
 nodeNS namespace tag attributes kids =
     Node (nodeNSExtern namespace tag (attributeHandles attributes) (handles kids))
+
+
+{-| An element whose contents are JavaScript's: the diff sets its facts and
+never looks inside it (`Ext/VirtualDom.js`, "a foreign element"). -}
+foreign : String -> Array (Attribute msg) -> Node msg
+foreign tag attributes =
+    Node (foreignExtern tag (attributeHandles attributes))
 
 
 keyedNode : String -> Array (Attribute msg) -> Array { key : String, node : Node msg } -> Node msg
@@ -139,6 +147,10 @@ nodeExtern : String -> Array Handle -> Array Handle -> Handle
 
 @externPure(js, "VirtualDom", "nodeNS")
 nodeNSExtern : String -> String -> Array Handle -> Array Handle -> Handle
+
+
+@externPure(js, "VirtualDom", "foreign")
+foreignExtern : String -> Array Handle -> Handle
 
 
 @externPure(js, "VirtualDom", "keyedNode")

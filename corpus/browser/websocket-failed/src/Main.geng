@@ -1,0 +1,81 @@
+module Main exposing (main)
+
+import Browser
+import Command exposing (Command, Listener)
+import Html exposing (Html)
+import Task exposing (Task)
+import WebSocket exposing (WebSocket)
+
+
+type Event
+    = Connecting Listener
+    | Opened WebSocket
+    | Received String
+    | Closed WebSocket.Close
+
+
+type Msg
+    = Refused Event
+
+
+type alias Model =
+    { refused : Array String }
+
+
+connect : (Event -> Msg) -> String -> Command Msg
+connect tag url =
+    Command.listen
+        (WebSocket.connect url
+            { onOpen = \socket -> tag (Opened socket), onMessage = \text -> tag (Received text), onClose = \close -> tag (Closed close) }
+        )
+        (\listener -> tag (Connecting listener))
+
+
+described : Event -> Array String
+described e =
+    when e is
+        Connecting _ ->
+            []
+
+        Opened _ ->
+            [ "open" ]
+
+        Received text ->
+            [ "got " ++ text ]
+
+        Closed { code, clean } ->
+            [ "closed "
+                ++ String.fromInt code
+                ++ (if clean then
+                        " clean"
+
+                    else
+                        " unclean"
+                   )
+            ]
+
+
+update : Msg -> Model -> { model : Model, command : Command Msg }
+update msg model =
+    when msg is
+        Refused e ->
+            { model = { model | refused = model.refused ++ described e }, command = Command.none }
+
+
+view : Model -> Html Msg
+view model =
+    Html.div []
+        [ Html.p [] [ Html.text ("refused URL: " ++ String.join ", " model.refused) ] ]
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init =
+            { model = { refused = [] }
+            , command = connect Refused "ftp://geng.test/"
+            }
+        , update = update
+        , view = view
+        }

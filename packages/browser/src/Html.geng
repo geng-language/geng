@@ -21,6 +21,7 @@ module Html exposing
     , figcaption
     , figure
     , footer
+    , foreign
     , form
     , h1
     , h2
@@ -104,6 +105,31 @@ the program's own business. -}
 node : String -> Array (Attribute msg) -> Array (Html msg) -> Html msg
 node =
     VirtualDom.node
+
+
+{-| An element whose contents are JavaScript's, for a canvas a program draws
+with JavaScript or a custom element (geng-lang `browser.md` §BR13). The diff
+makes it once and then keeps its attributes, properties, styles and handlers
+up to date as for any element, but never looks inside it, so what JavaScript
+puts there stays across redraws.
+
+    Html.foreign "board-canvas"
+        [ Attr.id "board"
+        , Attr.property "frame" (Json.Encode.int model.frame)
+        , Events.on "stroke" (Events.map Stroke strokeDecoder)
+        ]
+
+A value reaches the element through a property, which a custom element can
+take with a setter, and the element tells the program through an event of
+its own, which a handler decodes. The element is new, and what was inside it
+lost, when its tag changes or when the diff no longer finds it in the same
+place among its siblings, so give it a place that does not move. A custom
+element hears both through its `connectedCallback` and
+`disconnectedCallback`.
+-}
+foreign : String -> Array (Attribute msg) -> Html msg
+foreign =
+    VirtualDom.foreign
 
 
 {-| Turn the messages a piece of a page makes into another type, so that a
