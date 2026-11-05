@@ -1,6 +1,7 @@
 # `Source.emit`: Geng code pushing into a `Source`
 
-Status: **survey §SE1–§SE4, written 2026-11-05.** Nothing is built. §SE3 has
+Status: **survey §SE1–§SE4, written 2026-11-05; decided the same day as
+D1080–D1082 (§SE5).** §SE3 had
 four questions for Gilbert, each with a leaning.
 
 Asked for by Gilbert on 2026-11-05, when the browser package's
@@ -106,3 +107,39 @@ map : (a -> b) -> Command a -> Command b
 2. `accept/source-emit-from-geng` on every target, and the gates.
 3. The browser package: `Command.Internal`'s extern deleted, `Command.map`,
    `corpus/browser/element-command-map`, and `browser.md` §BR11 amended.
+
+## SE5 · The decisions
+
+Gilbert, 2026-11-05. Q2 was asked again in session: who closes a source, and
+is an emit after close not Go's send on a closed channel, which crashes? A
+source is closed by its reader as often as by its host (`Task.bracket
+Source.new Source.close`; an extern's `close`; on the BEAM its tree ending,
+D430), and many emit into one (D71's fan-in), so an emit after close is
+usually a race the emitter cannot see rather than its mistake; Go's own advice
+for many senders is not to close at all. Gilbert asked for both: one function
+for callers that do not care and one for those that do.
+
+- **D1080** (Q1, Q2) — **Two functions, `emit` and `deliver`:**
+
+  ```gren
+  emit : Source msg -> msg -> Task x {}
+  -- dropped if the source is closed; never fails
+
+  deliver : Source msg -> msg -> Task Closed {}
+  -- fails with Source.Closed if the source is closed
+  ```
+
+  A successful `deliver` promises the event is queued, and a closed source
+  still delivers what is queued before `next` answers `Nothing`, so a reader
+  that reads to the end sees it. They are two primitives, `source_emit` and
+  `source_deliver`, because on the BEAM `emit` stays a one-way message to the
+  source's process while `deliver` must ask that process and wait for its
+  answer, which is exact since the source process decides. On JavaScript and
+  natively each emitter already answers whether it took the event.
+- **D1081** (Q3) — **They are core's**, on every target, amending D71: the
+  host and Geng push, Geng pulls.
+- **D1082** (Q4) — **The order of §SE4,** with `deliver` beside `emit`: the
+  primitives and `accept/source-emit-from-geng` on every target, the gates,
+  then the browser package, where commands use `emit` (a result after the
+  program has stopped is a harmless race) and `Command.map`'s forwarder uses
+  `deliver` (a closed source there is a lifetime mistake, and fails).
