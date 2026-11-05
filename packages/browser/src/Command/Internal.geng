@@ -1,0 +1,38 @@
+module Command.Internal exposing (Command(..), Listener(..), emit, run)
+
+{-| `Command`'s representation, which `Browser`'s loops read. Not exposed. -}
+
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+type Command msg
+    = Command (Array (Source msg -> Task Never {}))
+
+
+type Listener
+    = Listener (Task Never {})
+
+
+{-| Start every piece of a command, each in a process of its own. -}
+run : Source msg -> Command msg -> Task Never {}
+run source (Command pieces) =
+    pieces
+        |> Array.map (\piece -> Process.spawn (piece source))
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+-- Geng's `Source` is pushed into only by the host (`ffi.md` F4, D71), so a
+-- command's result reaches the loop through this extern
+-- (`browser.md` §BR11).
+
+
+emit : Source msg -> msg -> Task x {}
+emit source msg =
+    emitExtern source msg
+
+
+@extern(js, "Command", "emit")
+emitExtern : Source msg -> msg -> Task x {}

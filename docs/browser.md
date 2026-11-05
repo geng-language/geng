@@ -1,7 +1,8 @@
 # The browser package
 
 Status: **survey §BR1–§BR6, written 2026-11-05; §BR5 decided the same day as
-D1072–D1078 (§BR7); steps 1 and 2 built (§BR8), step 3 (§BR9, §BR10), its
+D1072–D1078 (§BR7); steps 1 and 2 built (§BR8), step 3 (§BR9, §BR10), step 4
+(§BR11); step 3's
 question on events decided as D1079 (§BR9.1).** §BR5 had
 seven questions for Gilbert, each with a leaning.
 
@@ -414,3 +415,59 @@ shapes:**
   which is `onSubmit`'s prevention.
 
 `geng fmt` formats the package and the cases.
+
+## BR11 · Step 4: `Browser.element`, `Command` and `Browser.Events`
+
+Built 2026-11-05 under D1074 and D1075.
+
+**`Command`** is `none`, `batch`, `perform`, and the listeners: `Listener`,
+`listener : Task Never {} -> Listener` (a listener that this task removes),
+`listen` and `remove`. Its representation is `Command.Internal`, not
+exposed: an array of `Source msg -> Task Never {}`, each started by
+`Process.spawn` after `update` answers, so a slow command holds up neither
+the loop nor the others. `listener` is exposed because an application's own
+externs make listeners too (the canvas will), and core's `Time.every` already
+has the shape: `Time.every n source Tick |> Task.map (\t -> Command.listener
+(Time.cancel t))`.
+
+**Found: Geng cannot emit into a `Source`.** Core's `Source` has `new`,
+`next` and `close`, since the host pushes and Geng pulls (`ffi.md` F4, D71).
+A command's result has to reach the loop's `Source`, so `Command.Internal`
+carries a one-line extern, `emit`, that calls the handle's own `emit`. A
+Geng-side `Source.emit` (or `send`) would belong in core, on every target;
+registered here, not built, since the browser is the first program to need
+it.
+
+**Not built: `Command.map`.** Mapping a command's messages needs a `Source`
+whose messages are mapped on the way in, which Geng cannot make, and nothing
+in the first program asks for it. It waits for the core question above.
+
+**`Browser.element`**, `{ node, init : { model, command }, update, view }`,
+starts `init`'s command once its node is mounted and every `update`'s command
+after the update, and draws after every message as `sandbox` does.
+
+**`Browser.Events`**: `onResize`, `onAnimationFrame`, `onVisibilityChange`,
+and `onKeyDown`, `onKeyUp`, `onClick`, `onMouseMove`, `onMouseDown`,
+`onMouseUp` on the document, each over an `Html.Events.Decoder`. Each is
+`… -> Source msg -> Task x Listener`, for `Command.listen`. `Html.Events`
+gains `decodeValue`, which they decode with and which an application can use
+on a handle it kept. **D1075's example changes shape:** a Gren constructor
+takes one argument, so `Resized Int Int` cannot be declared, and `onResize`
+hands its tagger `{ width, height }`, built on the Geng side since a record
+does not cross (D192).
+
+**The gate's runner** gains `key` (a key pressed with nothing focused),
+`resize` and `wait` (until an element exists, so a case can wait for a slow
+command without a fixed delay).
+
+**Two cases, 36 of 36 with the earlier four, three runs in a row:**
+
+- `element-commands`: `init`'s command logs `loaded`; a command that sleeps
+  600 ms is started, then a batch of two that sleep 0 and 10 ms, and the log
+  ends `fast a, fast b, slow`, so the slow one held up nothing.
+- `element-listeners`: a resize before `listen` is not seen, two after it are,
+  one after `remove` is not; a key listener started by `init` hears `q` and
+  `ArrowLeft`.
+
+What step 5 adds is the last of D1077: `WebSocket` over `Source`, and
+`Html.foreign` over the carried virtual DOM's custom nodes.

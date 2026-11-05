@@ -4,6 +4,7 @@ module Html.Events exposing
     , at
     , bool
     , custom
+    , decodeValue
     , fail
     , field
     , float
@@ -193,9 +194,17 @@ type Decoder a
     = Decoder (Handle -> Result String a)
 
 
-run : Decoder a -> Handle -> Result String a
-run (Decoder decode) h =
+{-| Run a decoder over a host value: an event a `value` decoder kept, or one an
+extern handed back. The error says where it failed (`.target.value: not a
+string`). -}
+decodeValue : Decoder a -> Handle -> Result String a
+decodeValue (Decoder decode) h =
     decode h
+
+
+run : Decoder a -> Handle -> Result String a
+run =
+    decodeValue
 
 
 succeed : a -> Decoder a

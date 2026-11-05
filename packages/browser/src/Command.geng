@@ -1,0 +1,111 @@
+module Command exposing
+    ( Command
+    , Listener
+    , batch
+    , listen
+    , listener
+    , none
+    , perform
+    , remove
+    )
+
+{-| What a program's `update` asks for besides its next model (geng-lang
+`browser.md` D1074, D1075).
+
+A command is work that runs after `update` answers, each piece in a process
+of its own, so a slow one holds up neither the page nor the others. What it
+ends with is a message, which comes back to `update`.
+
+@docs Command, none, batch, perform
+
+
+## Listeners
+
+There is no `Sub`. A listener is a task that registers on the program's
+`Source` and answers a `Listener`, which the program keeps in its model and
+removes when it is done listening:
+
+    update msg model =
+        when msg is
+            StartWatching ->
+                { model = model
+                , command = Command.listen (Browser.Events.onResize Resized) Watching
+                }
+
+            Watching listener ->
+                { model = { model | listener = Just listener }, command = Command.none }
+
+            StopWatching ->
+                { model = { model | listener = Nothing }
+                , command = Maybe.map Command.remove model.listener |> Maybe.withDefault Command.none
+                }
+
+            Resized size ->
+                ...
+
+A listener the program forgets keeps delivering. The handle arrives one message
+after `listen`, so a program that must not start two keeps a state for
+"starting".
+
+@docs Listener, listener, listen, remove
+
+-}
+
+import Command.Internal as Internal exposing (emit)
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| Work for after `update`, whose results are `msg`s. -}
+type alias Command msg =
+    Internal.Command msg
+
+
+{-| Nothing to do. -}
+none : Command msg
+none =
+    Internal.Command []
+
+
+{-| Several commands, each run in a process of its own. -}
+batch : Array (Command msg) -> Command msg
+batch commands =
+    Internal.Command (Array.flatten (Array.map (\(Internal.Command pieces) -> pieces) commands))
+
+
+{-| Run a task; its result is the next message. -}
+perform : Task Never msg -> Command msg
+perform task =
+    Internal.Command [ \source -> task |> Task.andThen (emit source) ]
+
+
+{-| A registration on a `Source`, and how to take it back. -}
+type alias Listener =
+    Internal.Listener
+
+
+{-| A listener that this task removes. A package that delivers events into a
+`Source` makes its listeners with this:
+
+    every : Float -> (Time.Posix -> msg) -> Source msg -> Task x Listener
+    every interval tagger ticks =
+        Time.every interval ticks tagger
+            |> Task.map (\timer -> Command.listener (Time.cancel timer))
+
+-}
+listener : Task Never {} -> Listener
+listener =
+    Internal.Listener
+
+
+{-| Start a listener on the program's own `Source`, and hand the program its
+handle as a message. -}
+listen : (Source msg -> Task Never Listener) -> (Listener -> msg) -> Command msg
+listen start toMsg =
+    Internal.Command [ \source -> start source |> Task.andThen (\l -> emit source (toMsg l)) ]
+
+
+{-| Stop a listener. -}
+remove : Listener -> Command msg
+remove (Internal.Listener stop) =
+    Internal.Command [ \_ -> stop ]

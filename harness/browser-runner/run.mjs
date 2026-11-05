@@ -12,6 +12,9 @@
 //   { "fill": ["#name", "text"] }      the input's value replaced, with its input event
 //   { "press": ["#name", "Enter"] }    a key pressed while it has focus
 //   { "check": "#agree" }              a checkbox checked
+//   { "key": "a" }                     a key pressed with nothing focused
+//   { "resize": [640, 480] }           the window's inner size changed
+//   { "wait": "#done" }                until the element exists
 //
 // A page is settled when its text and HTML have not changed for SETTLE ms, or
 // after LIMIT ms whatever it is doing, since a program that never ends (a TEA
@@ -59,6 +62,9 @@ async function act(page, action) {
   else if ("fill" in action) await page.fill(action.fill[0], action.fill[1]);
   else if ("press" in action) await page.press(action.press[0], action.press[1]);
   else if ("check" in action) await page.check(action.check);
+  else if ("key" in action) await page.keyboard.press(action.key);
+  else if ("resize" in action) await page.setViewportSize({ width: action.resize[0], height: action.resize[1] });
+  else if ("wait" in action) await page.waitForSelector(action.wait, { timeout: LIMIT });
   else throw new Error("unknown action " + JSON.stringify(action));
 }
 
