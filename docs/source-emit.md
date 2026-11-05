@@ -1,0 +1,108 @@
+# `Source.emit`: Geng code pushing into a `Source`
+
+Status: **survey §SE1–§SE4, written 2026-11-05.** Nothing is built. §SE3 has
+four questions for Gilbert, each with a leaning.
+
+Asked for by Gilbert on 2026-11-05, when the browser package's
+`Browser.element` needed a command's result to reach its loop and carried a
+JavaScript extern to do it (`browser.md` §BR11): "I would rather fix things
+properly than add workarounds."
+
+Governing decisions: **D71** (`Source`, pull-based: "the host pushes and Geng
+pulls", `ffi.md` F4), **D245** (one reader, unenforced), **D254**
+(`source_next` answers an array), **D377** (an answer given back on a kill),
+**D430** (a source lasts as long as its tree), and `m3-closeout.md` §CL16
+(native's emit is held to its source's element shape).
+
+---
+
+## SE1 · What is true today, measured
+
+**Core's `Source` is `new`, `next` and `close`**, three primitives
+(`source_new`, `source_next`, `source_close`). The only way into one is the
+handle an extern is handed: `{ emit, close }` on JavaScript, `#{emit, close}`
+on the BEAM, `geng_source_emit` natively. Nothing decided against a Geng-side
+emit; every user D71 surveyed was a host subscription (`fs.watch`, a server's
+`request`, a timer), so "the host pushes" was all there was. `Browser.element`
+is the first program in which Geng code has a message for its own loop.
+
+**The workaround it left** (`packages/browser/src/Command/Internal.geng`): an
+`@extern(js, "Command", "emit")` whose three lines call the handle's `emit`.
+It works on JavaScript and nowhere else, it goes around core's API, and
+`Command.map` is not built because of it (a mapped command needs a source of
+its own whose events are forwarded, which is emitting from Geng again).
+
+**Each backend already has the emitter**, used by externs:
+
+| backend | emitter | on a closed source | waking a parked reader |
+|---|---|---|---|
+| JavaScript | `_SourcePrim_emit(source, value)` (`Generate/CoreJS/Prim.hs`) | answers `false`, drops the event | calls the reader's callback, which sets its root and `_TaskPrim_enqueue`s it; while the scheduler is stepping, that only queues it, so calling it from inside a step is safe (read from the scheduler; and the browser cases do it through the workaround, 36 of 36) |
+| BEAM | `geng_rt:emit/2` (`beam-backend/runtime/geng_rt.erl`); `source_handle/1,2` wrap it, the second with the extern's inbound check | dropped | a source is an Erlang process holding a `queue`; emit is a message to it |
+| native | `geng_source_emit(void *source, geng_slot value)` (`c-backend/runtime/geng_rt.c`) | answers 0, drops | answers the parked wait in place; crashes if the slot's shape is not the source's (§CL16) |
+
+**What a Geng-side emit does not need:** the inbound check. An extern's value
+is the host's and is checked where it comes in (`source_handle/2`, D401); a
+Geng value at `Source msg -> msg` is a `msg` by its type.
+
+**What it does need, natively:** a shape. `source_new` is already named by
+its element's shape (`Geng.C.Low.taskExtras`, D505), and an emit would be too,
+so that the slot it hands `geng_source_emit` carries the source's shape.
+
+**Where a new primitive goes:** `Core.Prim`'s `PrimOp` list is append-only,
+and a primitive's code is its place in it ("Everything above keeps its
+code"), so `source_emit` takes the next code at the end, not a place beside
+`SourceClose`. The name is also in `core-wire`'s `Geng.Core.Prim` (held to
+the compiler's table by `beam.py`), the BEAM backend's `Geng.Beam.Prim` and
+runtime (`geng_prim.erl`, with `geng_prim_rules.erl` and `geng_rt_rules.erl`
+for `dialyzer`), the C backend's `Geng.C.Runtime`, `Geng.C.Low.taskExtras`
+and `geng_prim.h`, `Generate.CoreJS.Prim`, and `core.md`'s table. The
+ownership and refinement checkers name no `source_` primitive.
+
+## SE2 · The shape
+
+```gren
+{-| Put an event into a source, for its reader. Emitting into a closed source
+does nothing, as it does for an extern. -}
+emit : Source msg -> msg -> Task x {}
+```
+
+`@prim("source_emit")`, a task like the other three, so it runs in order with
+the emitting process's other steps. The emitter does not wait for the reader
+and does not yield. One process's emits arrive in the order it made them, on
+every backend (one JS queue; one Erlang mailbox; one ring).
+
+With it, `Command.Internal`'s extern goes, and `Command.map` can be built:
+
+```gren
+map : (a -> b) -> Command a -> Command b
+-- each piece gets a source of its own; a forwarding loop reads it and
+-- emits `f event` into the program's, until the piece ends and closes it
+```
+
+## SE3 · Questions for Gilbert
+
+1. **The name.** Leaning: **`emit`**, the name every extern's handle already
+   has, so a reader of an extern and of Geng code sees one word. `send` is the
+   other candidate (Erlang's word, and `Beam.Process.send`'s).
+2. **A closed source.** Leaning: **nothing happens and the task succeeds**,
+   as for an extern. The alternative, answering `Bool` (the JS and native
+   emitters already return whether it was taken), makes every caller handle a
+   case almost none can act on.
+3. **Where it is decided.** Leaning: **core, `Source.emit`**, on every
+   target, amending D71's "the host pushes and Geng pulls" to "the host and
+   Geng push, Geng pulls". It is P1 territory (`portable-core.md`, what core
+   contains), and small: one primitive over code every backend has.
+4. **The order of the work.** Leaning: the primitive and an accept case on
+   every target (`accept/source-emit-from-geng`: a process emits into a source
+   another reads, a parked reader is woken, an emit after close is dropped,
+   two processes' emits each in order); all the gates; then, in the browser
+   package, the extern deleted and `Command.map` built with a case of its own.
+
+## SE4 · Steps, once §SE3 is answered
+
+1. The primitive: `Core.Prim` (appended), the JS backend, `core-wire`, the
+   BEAM backend and runtime with its rules, the C backend and runtime with
+   the shape suffix, `core.md`, `Source.emit` in `core` with its costs.
+2. `accept/source-emit-from-geng` on every target, and the gates.
+3. The browser package: `Command.Internal`'s extern deleted, `Command.map`,
+   `corpus/browser/element-command-map`, and `browser.md` §BR11 amended.

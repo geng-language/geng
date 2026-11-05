@@ -10657,7 +10657,9 @@ the way to build the first Geng-written compiler from source.
       day (§BR11): `Browser.element`, `Command` and `Browser.Events`. Found:
       Geng cannot emit into a `Source`, so the package carries an extern;
       a core `Source.emit` is the question it leaves. Next, step 5:
-      `WebSocket` and `Html.foreign`.*
+      `WebSocket` and `Html.foreign`.* *Gilbert, the same day: fix it
+      properly rather than keep the extern. Surveyed in `source-emit.md`,
+      four questions in §SE3; step 5 waits for it.*
 - [ ] **visiterm's ssh client** is visiterm's own item: an ssh
       implementation (written in Geng, or bound through the FFI) and the
       crypto under it. To be registered in visiterm when it starts.
