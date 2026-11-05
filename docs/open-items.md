@@ -10671,6 +10671,10 @@ the way to build the first Geng-written compiler from source.
       program on Ctrl-Break: those rows are held to a divergence record
       and are on §WN9's list for Windows itself. Next is step 5 (§WN11),
       §WN9's list run on a Windows machine, which is Gilbert's to run.*
+      *Step 5's kit built 2026-11-05 (§WN19): `bench/windows-kit/build.py`
+      packs the 217 accept cases `geng-c-windows` runs, `run.py` to judge
+      them, and probes for each item of §WN9's list into a zip that needs
+      only Python on Windows. Checked under Wine. Waiting on Gilbert's run.*
 - [ ] **Windows zone names.** `Time.getZoneName` on Windows answers the
       offset unless `TZ` names a zone (§WN14, `accept/core-time`'s
       record). CLDR's `windowsZones` table maps

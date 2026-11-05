@@ -1,0 +1,143 @@
+module Main exposing (main)
+
+{-| Timer resolution (`m4-windows.md` §WN9 item 5): what `Time.every`,
+`Process.sleep` and `Time.monotonic` give against Windows' 15.6 ms default
+tick.
+
+Each row prints the gaps the program saw, in whole milliseconds of
+`Time.monotonic`, as `gap×count`, and their mean. A row is a measurement and
+has no expected answer.
+-}
+
+import Console
+import Dict exposing (Dict)
+import Int64
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+import Time
+
+
+main : Task Never {}
+main =
+    [ every 1 200
+    , every 5 100
+    , every 20 50
+    , sleeps 1 100
+    , sleeps 5 50
+    , steps 50
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+line : String -> Task Never {}
+line s =
+    Console.write (s ++ "\n")
+
+
+now : Task Never Int
+now =
+    Time.monotonic |> Task.map (\d -> Int64.toInt (Time.inMilliseconds d))
+
+
+{-| The gaps between successive readings, as `gap×count`, smallest first. -}
+report : String -> Array Int -> Task Never {}
+report label times =
+    let
+        gaps =
+            Array.map2 (\a b -> b - a) times (Array.dropFirst 1 times)
+
+        counts =
+            Array.foldl (\g d -> Dict.updateWithDefault g 1 (\n -> n + 1) d) Dict.empty gaps
+
+        shown =
+            Dict.foldl (\g n acc -> Array.pushLast (String.fromInt g ++ "×" ++ String.fromInt n) acc) [] counts
+
+        total =
+            Array.foldl (+) 0 gaps
+
+        mean =
+            if Array.length gaps == 0 then
+                0
+
+            else
+                toFloat total / toFloat (Array.length gaps)
+    in
+    line (label ++ ": " ++ String.fromInt total ++ " ms, mean gap " ++ String.fromFloat mean ++ " ms; gaps " ++ String.join " " shown)
+
+
+{-| `n` ticks of `Time.every interval`, each read as it arrives. -}
+every : Float -> Int -> Task Never {}
+every interval n =
+    Source.new
+        |> Task.andThen
+            (\ticks ->
+                now
+                    |> Task.andThen
+                        (\start ->
+                            Time.every interval ticks identity
+                                |> Task.andThen
+                                    (\timer ->
+                                        take n ticks [ start ]
+                                            |> Task.andThen (\times -> Time.cancel timer |> Task.map (\_ -> times))
+                                    )
+                        )
+            )
+        |> Task.andThen (report ("Time.every " ++ String.fromFloat interval ++ ", " ++ String.fromInt n ++ " ticks"))
+
+
+take : Int -> Source a -> Array Int -> Task Never (Array Int)
+take n ticks times =
+    if n <= 0 then
+        Task.succeed times
+
+    else
+        Source.next ticks
+            |> Task.andThen (\_ -> now)
+            |> Task.andThen (\t -> take (n - 1) ticks (Array.pushLast t times))
+
+
+{-| `n` sleeps of `ms` one after another. -}
+sleeps : Float -> Int -> Task Never {}
+sleeps ms n =
+    now
+        |> Task.andThen (\start -> sleepLoop ms n [ start ])
+        |> Task.andThen (report ("Process.sleep " ++ String.fromFloat ms ++ ", " ++ String.fromInt n ++ " times"))
+
+
+sleepLoop : Float -> Int -> Array Int -> Task Never (Array Int)
+sleepLoop ms n times =
+    if n <= 0 then
+        Task.succeed times
+
+    else
+        Process.sleep ms
+            |> Task.andThen (\_ -> now)
+            |> Task.andThen (\t -> sleepLoop ms (n - 1) (Array.pushLast t times))
+
+
+{-| `Time.monotonic` read without waiting until it has moved `n` times: the
+steps it moves in. -}
+steps : Int -> Task Never {}
+steps n =
+    now
+        |> Task.andThen (\start -> stepLoop n start [ start ])
+        |> Task.andThen (report ("Time.monotonic, " ++ String.fromInt n ++ " steps"))
+
+
+stepLoop : Int -> Int -> Array Int -> Task Never (Array Int)
+stepLoop n last times =
+    if n <= 0 then
+        Task.succeed times
+
+    else
+        now
+            |> Task.andThen
+                (\t ->
+                    if t == last then
+                        stepLoop n last times
+
+                    else
+                        stepLoop (n - 1) t (Array.pushLast t times)
+                )

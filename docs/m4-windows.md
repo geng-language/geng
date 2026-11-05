@@ -1209,3 +1209,69 @@ that are not Windows. On `geng-c-windows`, 304 cases pass, three are
 recorded (`core-time`'s zone names, §CL3.1's `let-generalized-log`, and
 `os-process-terminal-windows`'s resize row under Wine), and 46 are
 skipped. `process-work` is the one case skipped by name.
+
+## WN19 · Step 5's kit: §WN9's list, packed for a Windows machine
+
+Gilbert asked what Windows needs in order to run step 5. The answer is
+Python 3.11 or later, and nothing more. Every `.exe` is static and imports
+only `KERNEL32.dll` and the UCRT (§WN2). He is installing Python, so the
+kit's runner is Python, and it judges each case with the harness's own code.
+
+`bench/windows-kit/build.py` builds the kit on Linux, inside devbox, into
+`.harness-work/windows-kit/geng-windows-kit.zip`. It holds:
+
+- **Every accept case `geng-c-windows` runs**, built as that target builds
+  it (the same `Workspace`, staging and `compile_cmd`), each `app.exe` beside
+  its `case.json`, `expected.txt` and `divergence.txt`: 217 cases, the 40
+  others skipped for the same reasons as in the `run` gate. The gate's
+  353 for this target also counts the reject cases, which only compile.
+- **`harness/run.py` itself.** The Windows runner, `kit_run.py` (`run.py` in
+  the kit), hands each case to `run_accept` with a workspace that copies the
+  `.exe` into a new folder and runs it there, so a case is judged on Windows
+  by the code that judges it under Wine. What has no Windows form is left
+  off and said on the case's line: `open-files`' `ulimit` and
+  `peak-resident-mb`'s measurement. Every run is timed.
+- **Three probes in Geng** (`bench/windows-kit/probes/`), built as cases:
+  `timer` (item 5: the gaps `Time.every`, `Process.sleep` and
+  `Time.monotonic` give), `paths` (item 7: `\\?\`, `\\localhost\C$`, 365
+  characters deep by the plain and the `\\?\` path, `Name.txt` against
+  `name.txt`, a lone surrogate's WTF-8), and `console` (items 3 and 4, by
+  hand: Ctrl-C and Ctrl-Break, the window closing, and the text under each
+  code page and Windows Terminal, written to `console-events.txt` too).
+- **`run.sh`'s `strtod` and stack probes** (items 1 and 2): mingw's and the
+  UCRT's `parse.exe` with `parse_check.py`, and `catch.exe`.
+- **A start-time probe** (item 6): five copies of one `.exe` made new by
+  appended bytes, each run twice, the first run carrying Defender's scan.
+
+The kit's `README.md` says what to install, to unblock the zip before
+unpacking, what each mark means (`STALE` is Windows doing what Wine did
+not: `os-process-terminal-windows`'s resize is the one expected), how to
+run the console probe three ways, and what to send back.
+
+**Checked under Wine** before it went to Windows. `GENG_KIT_WRAP=wine` puts
+`wine` in front of each program, and the runner ran on Linux. The eleven
+`-windows` twins gave the `run` gate's answers: ten pass, and
+`os-process-terminal-windows` matches its record. `core-time` and
+`let-generalized-log` matched theirs. The stack probe printed its four
+lines. The probes' answers under Wine, to set beside Windows':
+
+| probe | Wine 11.0 |
+|---|---|
+| `Time.every 1`, 200 ticks | 211 ms; gaps of 1 ms ×190, 2 ms ×12 |
+| `Process.sleep 1`, 100 times | 105 ms; 1 ms ×96, 2 ms ×6 |
+| `Time.monotonic` | moves in 1 ms steps |
+| `\\?\` path | wrote and read back |
+| `\\localhost\C$` | `NotFound` |
+| 365 characters, plain path | made, and read back: Wine has no `MAX_PATH` |
+| `Name.txt`, then `name.txt` | one file, holding `lower`, listed as `Name.txt` |
+| lone U+D800 | `NotFound` (§WN9: Wine's file system cannot hold it) |
+| start time | 4.2 s a run, first or second: Wine's own start, which hides the program's |
+
+`strtod`'s checker cannot start a `.exe` from Linux, so its rows ran only
+in `run.sh`.
+
+The probes' Geng failed four times on the way to compiling, every time on
+the probe's own code: `String.left` and `String.length`, which `core` does
+not have; `Task Never` where an error type was due; and `Path.append`'s
+order (it is `base |> Path.append child`), which the first run under Wine
+showed as `file.txt\aaa…\Temp`.
