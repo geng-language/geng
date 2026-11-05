@@ -430,8 +430,11 @@ sizes chosen by `scaling.py measure` and `choose`, and their twelve flags
 are on `expected.tsv`: `dict-union`'s `acc-first` on the three targets
 (instructions 17.4–19.3 times a step against a bound of 7, and natively the
 bytes too), `forked` natively (instructions and bytes, about 15 times),
-`cons-length` and `slice-fold` on all three. `forked` on node is not flagged at
-the sizes node's stack leaves it (500 to 2,000), and on the BEAM it is linear.
+`cons-length` and `slice-fold` on all three. `forked` on node was chosen at
+500, where node's start-up hides most of it: it passed three runs and then
+flagged on one (6.49, 9.82), so it runs from 2,000 now, where it flags at
+about 12 and 17 every time, and is the thirteenth expected flag. On the
+BEAM it is linear.
 No control series flags. The sixteen gates pass, but the first run failed
 `fmt` on `bench/quadratic/Misses.geng`, since formatted, and `scaling` on the
 new probes' missing sizes.

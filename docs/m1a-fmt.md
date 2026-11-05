@@ -1788,3 +1788,26 @@ In this order, since D602's re-indentation relies on D603:
 3. ~~**D604**~~, built (above).
 
 Nothing of §F22 is left but the snippet above, which is registered.
+
+## F23 · An alias's pattern is written bare — **DONE 2026-11-04**
+
+`gren-format-lib`'s `aliasBaseNeedsParens` put parens around any constructor
+or `Int` literal before `as`, and around a record field's aliased value,
+because upstream's parser of July 2026 refused `Nothing as whole`, `0 as n`
+and `Just n as whole` (compiler-common#31) and read `{ b = Just 1 as whole }`
+with the alias outside the record. The fork's parser never had #31
+(`scripts/upstream-seen.tsv`, d8dedc6), and reading compiler-common 4.2.0 and
+4.2.1's fixes (0441fc4, 2a647b6) measured the rest: every bare form, at the
+top of a branch and inside parentheses, arrays, records and a lambda's
+argument, parses in the fork's parser and in the compiler, and gives the same
+Core as its parenthesized form. `p as a as b` does not parse in either.
+
+So on the `geng` branch (802435b) an alias's pattern takes parens only when it
+is an alias itself, and a record field's value takes none; the payload and
+argument rule stays, since `Ctor pat as name` is `(Ctor pat) as name` by the
+grammar. Of the formatter's 387 fixture pairs, seven outputs change, each on
+its alias line, and the two fixtures that pinned the parens are renamed
+`AliasPatternIntBare` and `AliasPatternZeroArgCtorBare`. Three lines of
+formatted source change: `Os.Path`, `Protobuf.Encode` and
+`gren-civil-time`'s `Civil.Date` (b9f46b0). The eighteen gates pass,
+`fmt-fuzz`'s comment in every gap among them.
