@@ -1,0 +1,33 @@
+module Main exposing (main)
+
+{-| What the runtime's manifest (geng-lang `m4-windows.md` D1092) changes
+on this machine: the ANSI code page, and whether long plain paths are
+allowed. The kit's runner also starts a copy named like an installer. -}
+
+import Console
+import ManifestQuery
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Task.map2 (\acp long -> { acp = acp, long = long }) ManifestQuery.ansiCodePage ManifestQuery.longPaths
+        |> Task.andThen
+            (\got ->
+                Console.write
+                    ("ANSI code page: "
+                        ++ String.fromInt got.acp
+                        ++ (if got.acp == 65001 then " (UTF-8, as the manifest asks)\n" else " (the manifest's UTF-8 did not take)\n")
+                        ++ "long plain paths: "
+                        ++ (when got.long is
+                                1 ->
+                                    "allowed\n"
+
+                                0 ->
+                                    "not allowed (the manifest asks, and the machine's LongPathsEnabled must be on too)\n"
+
+                                _ ->
+                                    "this Windows has no RtlAreLongPathsEnabled\n"
+                           )
+                    )
+            )

@@ -30,6 +30,54 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* ---- THE MANIFEST (D1092) -------------------------------------------------- */
+
+/* Every program carries an application manifest, resource 24 number 1, which
+ * the loader reads before the program starts. It says three things:
+ *
+ * - `longPathAware`: a plain path may be longer than 260 characters, where
+ *   the machine's `LongPathsEnabled` setting is on (Windows 10 1607);
+ * - `activeCodePage` UTF-8: the ANSI code page is UTF-8, so a C library a
+ *   package links that takes a narrow path, or `getenv`, reads Geng's UTF-8
+ *   (Windows 10 1903; earlier ones keep the machine's code page);
+ * - `asInvoker`: the program runs with its caller's rights. Without it,
+ *   Windows guesses that a program whose name holds "setup", "install",
+ *   "update" or "patch" is an installer, and asks for an administrator.
+ *
+ * The resource is written here as the tables a resource compiler makes, in
+ * the section the linker gathers resources from, so that every Windows build
+ * has it and no build needs `windres`: the root table names type 24, the next
+ * names resource 1, the next language 0x409, and the entry gives the XML's
+ * address and length. A package whose C carries a manifest of its own clashes
+ * with it. */
+__asm__(
+    ".section .rsrc,\"dr\"\n"
+    ".p2align 2\n"
+    ".long 0, 0, 0\n"
+    ".short 0, 1\n"
+    ".long 24, 0x80000018\n"
+    ".long 0, 0, 0\n"
+    ".short 0, 1\n"
+    ".long 1, 0x80000030\n"
+    ".long 0, 0, 0\n"
+    ".short 0, 1\n"
+    ".long 0x409, 0x48\n"
+    ".rva geng_manifest\n"
+    ".long geng_manifest_end - geng_manifest, 0, 0\n"
+    "geng_manifest:\n"
+    ".ascii \"<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\"\n"
+    ".ascii \"<assembly xmlns='urn:schemas-microsoft-com:asm.v1' manifestVersion='1.0'>\"\n"
+    ".ascii \"<trustInfo xmlns='urn:schemas-microsoft-com:asm.v3'><security><requestedPrivileges>\"\n"
+    ".ascii \"<requestedExecutionLevel level='asInvoker' uiAccess='false'/>\"\n"
+    ".ascii \"</requestedPrivileges></security></trustInfo>\"\n"
+    ".ascii \"<application xmlns='urn:schemas-microsoft-com:asm.v3'><windowsSettings>\"\n"
+    ".ascii \"<longPathAware xmlns='http://schemas.microsoft.com/SMI/2016/WindowsSettings'>true</longPathAware>\"\n"
+    ".ascii \"<activeCodePage xmlns='http://schemas.microsoft.com/SMI/2019/WindowsSettings'>UTF-8</activeCodePage>\"\n"
+    ".ascii \"</windowsSettings></application></assembly>\"\n"
+    "geng_manifest_end:\n"
+    ".p2align 2\n"
+    ".text\n");
+
 /* ---- MEMORY ---------------------------------------------------------------- */
 
 void *geng_sys_reserve(size_t bytes, int commit) {

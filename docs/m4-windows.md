@@ -1467,3 +1467,64 @@ that makes a console.
 **Start time and the rest** are as in §WN20: a new `.exe`'s first run
 129 to 155 ms, its second 14 to 17 ms. The paths, the stack and `strtod`
 give what they gave.
+
+## WN22 · The manifest (D1092)
+
+§WN20's item 7 found a plain path over 260 characters refused, "The
+filename or extension is too long", because the `.exe` had no manifest. A
+Windows program allows a long plain path only when its manifest says
+`longPathAware` and the machine's `LongPathsEnabled` setting is on; the
+setting is the machine owner's, and is off unless someone turned it on.
+
+### D1092 · Every Windows program carries a manifest
+
+The Windows runtime's `geng_sys.c` carries an application manifest,
+resource 24 number 1, which the loader reads before the program starts. It
+says three things:
+
+- **`longPathAware`** (Windows 10 1607): a plain path may be longer than
+  260 characters, where `LongPathsEnabled` is on.
+- **`activeCodePage` UTF-8** (Windows 10 1903; earlier ones ignore it): the
+  ANSI code page is UTF-8. Geng's own rows use the UTF-16 calls and do not
+  read it. A C library a package links, which takes a narrow path or reads
+  `getenv`, then reads the UTF-8 Geng hands it, and the runtime's own narrow
+  calls (`getenv("TZ")`, `fopen` of `GENG_GC_PAUSES`' file) read UTF-8 too.
+  A console's code page is not the ANSI one, and D1090 does not change.
+- **`asInvoker`**: the program runs with its caller's rights. A program
+  with no `requestedExecutionLevel` whose name holds "setup", "install",
+  "update" or "patch" is taken by Windows for an installer, and starting
+  it asks for an administrator.
+
+The resource is written as top-level assembly in the runtime's C, as the
+tables a resource compiler makes (root table, type 24, resource 1,
+language 0x409, then an entry giving the XML's address and length), in the
+`.rsrc` section the linker gathers resources from. So every Windows build
+has it, and no build needs `windres`. `x86_64-w64-mingw32-windres` was used
+once to see the layout, and `objdump -p` reads the program's resource
+directory as it reads `windres`' own. The road not taken was writing a
+`.rc` file and running `windres` from `geng make`: a second tool that
+`GENG_CC` does not name, and nixpkgs' needs a C preprocessor named
+`x86_64-w64-mingw32-gcc` that the toolchain lacks.
+
+A package whose C carries a manifest of its own clashes with this one. None
+does, and a way to give a program its own manifest waits until one is
+wanted.
+
+**Measured under Wine.** A test program carrying the resource reads
+`GetACP()` as 65001, and with the runtime rebuilt the kit's new `manifest`
+probe gives the same. Copies of it named `setup.exe` and `update.exe` start,
+which says nothing of Windows' guess at installers, so that row is
+Windows'. Wine has no `RtlAreLongPathsEnabled`. `geng-c-windows`
+gives what it gave before: 304 pass, three recorded, 46 skipped.
+
+**The kit** has a `manifest` probe. It asks the system for the ANSI code
+page and `RtlAreLongPathsEnabled`, which answers yes only when both the
+manifest and `LongPathsEnabled` allow long paths, and the runner starts its
+copies named `setup.exe` and `update.exe`. The runner also reports the
+machine's `LongPathsEnabled`. With it on, the `paths` probe's plain-path rows
+should pass where §WN20 measured them failing.
+
+**Gates.** All seventeen a change outside the syntax needs passed together
+in 4,985 s. `run` gave 4,589 case-runs, 3,784 pass, 61 recorded and 744
+skipped, the counts of §WN20. `native.py --embed` rewrote `Geng.C.Runtime`
+and the fork was rebuilt.

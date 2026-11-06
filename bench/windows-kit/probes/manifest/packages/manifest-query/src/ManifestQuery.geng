@@ -1,0 +1,18 @@
+module ManifestQuery exposing (ansiCodePage, longPaths)
+
+{-| What the runtime's manifest changes (geng-lang `m4-windows.md` D1092),
+asked of the system. -}
+
+import Task exposing (Task)
+
+
+{-| `GetACP`: 65001 where the manifest's `activeCodePage` took. -}
+@extern(c, "manifest_query_acp")
+ansiCodePage : Task x Int
+
+
+{-| `RtlAreLongPathsEnabled`: 1 when both the manifest and the machine's
+`LongPathsEnabled` allow long plain paths, 0 when not, -1 where the system
+has no such call. -}
+@extern(c, "manifest_query_long_paths")
+longPaths : Task x Int

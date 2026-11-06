@@ -8,8 +8,8 @@ Each case's `app.exe` was built on Linux by `bench/windows-kit/build.py`, as
 `geng-c-windows` builds it. Here it runs in a new folder of its own, and
 `harness/run.py`'s `run_accept`, the harness's own code, judges what it did
 against `expected.txt` and any `divergence.txt`. Every run is timed. Then the
-probes: timer resolution, paths, `strtod`'s two parsers, the stack, and how
-long a new `.exe` takes to start.
+probes: timer resolution, paths, the manifest, `strtod`'s two parsers, the
+stack, and how long a new `.exe` takes to start.
 
 `console` is not run here, since it is a window you type into: see
 README.md.
@@ -125,6 +125,14 @@ def machine() -> None:
 
         k32 = ctypes.windll.kernel32
         say(f"code pages: ANSI {k32.GetACP()}, OEM {k32.GetOEMCP()}, console output {k32.GetConsoleOutputCP()}, console input {k32.GetConsoleCP()}")
+        import winreg
+
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\FileSystem") as key:
+                long_paths = winreg.QueryValueEx(key, "LongPathsEnabled")[0]
+        except OSError:
+            long_paths = "not set"
+        say(f"LongPathsEnabled: {long_paths}")
     say(f"Windows Terminal: {'yes' if os.environ.get('WT_SESSION') else 'no'}")
     say(f"kit: {(KIT / 'built-from.txt').read_text().strip()}")
 
@@ -180,6 +188,22 @@ def probe(name: str, root: Path, timeout: int = TIMEOUT) -> None:
     if proc.stderr:
         say("standard error: " + proc.stderr.decode("utf-8", "backslashreplace").rstrip())
     say(f"exit {proc.returncode}, {secs:.2f}s")
+
+
+def manifest(root: Path) -> None:
+    """The manifest's three settings (D1092): the probe asks for the code
+    page and long paths, and copies named like installers are started, which
+    Windows would refuse without an administrator if `asInvoker` had not
+    taken."""
+    probe("manifest", root)
+    d = root / "probe-manifest"
+    for name in ("setup.exe", "update.exe"):
+        shutil.copy2(d / "app.exe", d / name)
+        try:
+            proc, secs = run_timed([str(d / name)], d)
+            say(f"{name}: started without asking for an administrator, exit {proc.returncode}")
+        except OSError as e:
+            say(f"{name}: not started: {e}")
 
 
 def strtod() -> None:
@@ -241,6 +265,7 @@ def main() -> int:
         if not args.filter:
             probe("timer", root)
             probe("paths", root)
+            manifest(root)
             stack(root)
             start_time(root)
             strtod()

@@ -10699,6 +10699,10 @@ the way to build the first Geng-written compiler from source.
       A manifest with `longPathAware` and `activeCodePage` UTF-8, linked
       into every `.exe`, is the fix; the `LongPathsEnabled` setting still
       has to be on.
+      *Built 2026-11-06 (§WN22, D1092): the Windows runtime carries the
+      manifest as a resource written in assembly, with `asInvoker` too, so
+      a program named like an installer does not ask for an administrator.
+      Measured under Wine; the kit's `manifest` probe waits for Windows.*
 - [ ] **Windows zone names.** `Time.getZoneName` on Windows answers the
       offset unless `TZ` names a zone (§WN14, `accept/core-time`'s
       record). CLDR's `windowsZones` table maps

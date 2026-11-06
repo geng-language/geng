@@ -37,10 +37,23 @@ It prints as it goes and writes everything to `results.txt`. That is:
   (item 5);
 - **`paths`**: `\\?\`, `\\localhost\C$`, a path longer than `MAX_PATH`, two
   names that differ only in case, and a name holding a lone surrogate (item 7);
+- **`manifest`**: the ANSI code page and whether long plain paths are
+  allowed, as a Geng program sees them, and copies of it named `setup.exe`
+  and `update.exe` started (D1092);
 - **`stack`**: the 1 GiB stack exhausted and caught three times, then the
   crash (item 2);
 - **start time**: five new `.exe` files, each run twice (item 6);
 - **`strtod`**: mingw's and the UCRT's against Python's `float()` (item 1).
+
+Long plain paths also need the machine's `LongPathsEnabled` setting, which
+is off unless someone turned it on; the run's first lines say which. To turn
+it on, in a PowerShell started with **Run as administrator**:
+
+    New-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem -Name LongPathsEnabled -Value 1 -PropertyType DWORD -Force
+
+Then open a new window to run the kit from. If the `manifest` probe still
+says long plain paths are not allowed, restart Windows. `-Value 0` turns
+the setting off again.
 
 `python run.py -f os-` runs only the cases whose name holds `os-`, into
 `results-os-.txt`, and no probes. A filter that starts with `-` is
