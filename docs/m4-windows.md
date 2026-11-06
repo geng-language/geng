@@ -1468,7 +1468,7 @@ that makes a console.
 129 to 155 ms, its second 14 to 17 ms. The paths, the stack and `strtod`
 give what they gave.
 
-## WN22 · The manifest (D1092)
+## WN22 · The manifest (Dnene1)
 
 §WN20's item 7 found a plain path over 260 characters refused, "The
 filename or extension is too long", because the `.exe` had no manifest. A
@@ -1476,7 +1476,7 @@ Windows program allows a long plain path only when its manifest says
 `longPathAware` and the machine's `LongPathsEnabled` setting is on; the
 setting is the machine owner's, and is off unless someone turned it on.
 
-### D1092 · Every Windows program carries a manifest
+### Dnene1 · Every Windows program carries a manifest
 
 The Windows runtime's `geng_sys.c` carries an application manifest,
 resource 24 number 1, which the loader reads before the program starts. It
@@ -1533,14 +1533,14 @@ administrator. The `paths` probe made the 366-character directory by its
 plain path and read the file in it back by its plain path, both of which
 §WN20 measured failing. 214 of 217 cases pass, and the other three are the
 two recorded ones and `os-process-terminal-windows`' expected `STALE`. The
-timers read as at §WN21. D1092 holds.
+timers read as at §WN21. Dnene1 holds.
 
 **Gates.** All seventeen a change outside the syntax needs passed together
 in 4,985 s. `run` gave 4,589 case-runs, 3,784 pass, 61 recorded and 744
 skipped, the counts of §WN20. `native.py --embed` rewrote `Geng.C.Runtime`
 and the fork was rebuilt.
 
-## WN23 · A console's input (D1093)
+## WN23 · A console's input (Dnene2)
 
 D1090 wrote a console UTF-16 and left its input as it was: a read of a
 console's standard input answered the console's code page's bytes. Measured
@@ -1549,7 +1549,7 @@ under Wine before the change, with a row added to
 a child's pseudo console: the child read `63 61 66 82 20 3f 3f 3f 20 3f 3f
 0d 0a`. `é` came as 0x82, its byte in code page 437, and the rest as `?`.
 
-### D1093 · A console is read UTF-16
+### Dnene2 · A console is read UTF-16
 
 A read of a handle that is a console (`GetConsoleMode` succeeds) is
 `ReadConsoleW`, and what it read is converted to UTF-8. This is D1090's
@@ -1598,14 +1598,14 @@ that it is tracked. It and the console probe were formatted, and `fmt`'s
 check of them passed. `run` gave 4,589 case-runs, 3,784 pass, 61 recorded,
 744 skipped, as before: the two new rows are in a case already counted.
 
-## WN24 · The zone's name (D1094)
+## WN24 · The zone's name (Dnene3)
 
 `Time.getZoneName` on Windows named the zone from `TZ` and answered the
 offset without it (§WN14), since Windows names its zones itself ("Pacific
 Standard Time") and IANA's names need a table. `accept/core-time` recorded
 it: "the zone is named: no, an offset".
 
-### D1094 · Windows' zone is named from CLDR's table
+### Dnene3 · Windows' zone is named from CLDR's table
 
 Gilbert chose CLDR's table, carried in `core`. Without `TZ`, the Windows
 row asks `GetDynamicTimeZoneInformation` for the zone's key and looks it up

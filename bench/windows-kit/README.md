@@ -39,9 +39,9 @@ It prints as it goes and writes everything to `results.txt`. That is:
   names that differ only in case, and a name holding a lone surrogate (item 7);
 - **`manifest`**: the ANSI code page and whether long plain paths are
   allowed, as a Geng program sees them, and copies of it named `setup.exe`
-  and `update.exe` started (D1092);
+  and `update.exe` started (Dnene1);
 - **`zone`**: the zone's name `Time.getZoneName` answers without `TZ`,
-  beside Windows' own name for the zone and your country (D1094);
+  beside Windows' own name for the zone and your country (Dnene3);
 - **`stack`**: the 1 GiB stack exhausted and caught three times, then the
   crash (item 2);
 - **start time**: five new `.exe` files, each run twice (item 6);

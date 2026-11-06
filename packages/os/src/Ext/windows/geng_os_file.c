@@ -426,7 +426,7 @@ typedef struct thread_read {
     HANDLE handle;
 } thread_read;
 
-/* A console's input, read as UTF-16 and answered as UTF-8 (D1093), so that
+/* A console's input, read as UTF-16 and answered as UTF-8 (Dnene2), so that
  * what is typed reads as typed whatever the console's code page; `ReadFile`
  * would answer the code page's bytes, and `?` for what it cannot hold. At
  * most `CHUNK / 3` units are read, since each becomes at most three bytes (a

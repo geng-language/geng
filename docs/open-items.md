@@ -10694,7 +10694,7 @@ the way to build the first Geng-written compiler from source.
       bytes. `ReadConsoleW`, with a surrogate pair split across reads held
       back, is the other half. A probe that reads typed text comes first
       (§WN20).
-      *Built 2026-11-06 (§WN23, D1093): a console is read with
+      *Built 2026-11-06 (§WN23, Dnene2): a console is read with
       `ReadConsoleW` and answered as UTF-8, a held high surrogate, Ctrl-Z
       at a line's start the end, and a read Ctrl-C interrupts restarted.
       Measured under Wine with a pseudo console; the kit's console probe
@@ -10704,7 +10704,7 @@ the way to build the first Geng-written compiler from source.
       A manifest with `longPathAware` and `activeCodePage` UTF-8, linked
       into every `.exe`, is the fix; the `LongPathsEnabled` setting still
       has to be on.
-      *Built 2026-11-06 (§WN22, D1092): the Windows runtime carries the
+      *Built 2026-11-06 (§WN22, Dnene1): the Windows runtime carries the
       manifest as a resource written in assembly, with `asInvoker` too, so
       a program named like an installer does not ask for an administrator.
       Measured under Wine, and on Gilbert's Windows 11 the same day: the
@@ -10735,7 +10735,7 @@ the way to build the first Geng-written compiler from source.
       own ICU has the same mapping (`ucal_getTimeZoneIDForWindowsID`), but a
       static `.exe` would load it at run time, and Wine may not have it. To
       decide with step 4 or when visiterm on Windows needs it.
-      *Built 2026-11-06 (§WN24, D1094): CLDR's table, 363 rows from CLDR
+      *Built 2026-11-06 (§WN24, Dnene3): CLDR's table, 363 rows from CLDR
       49 with IANA's current names, generated into `core` by
       `scripts/windows-zones.py`; the user's country picks the row. Under
       Wine `core-time` names the zone and its record is gone; the kit's

@@ -1,4 +1,4 @@
-/* What the runtime's manifest changes (geng-lang m4-windows.md D1092). */
+/* What the runtime's manifest changes (geng-lang m4-windows.md Dnene1). */
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>

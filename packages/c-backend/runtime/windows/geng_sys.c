@@ -30,7 +30,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* ---- THE MANIFEST (D1092) -------------------------------------------------- */
+/* ---- THE MANIFEST (Dnene1) -------------------------------------------------- */
 
 /* Every program carries an application manifest, resource 24 number 1, which
  * the loader reads before the program starts. It says three things:

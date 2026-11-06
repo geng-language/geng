@@ -193,7 +193,7 @@ def probe(name: str, root: Path, timeout: int = TIMEOUT) -> None:
 
 
 def manifest(root: Path) -> None:
-    """The manifest's three settings (D1092): the probe asks for the code
+    """The manifest's three settings (Dnene1): the probe asks for the code
     page and long paths, and copies named like installers are started, which
     Windows would refuse without an administrator if `asInvoker` had not
     taken."""
@@ -209,7 +209,7 @@ def manifest(root: Path) -> None:
 
 
 def zone(root: Path) -> None:
-    """The zone's name (D1094), with `TZ` unset as the cases run, beside
+    """The zone's name (Dnene3), with `TZ` unset as the cases run, beside
     Windows' own name for it and the user's country, which pick the row."""
     probe("zone", root)
     if os.name == "nt":
