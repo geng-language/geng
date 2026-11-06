@@ -15,7 +15,10 @@ The runner is an npm package pinned to one Playwright release:
 
 with node from this repository's devbox, since Playwright needs node 20 or
 later. An engine whose browser cannot start on this machine is reported as
-unavailable, and the gate fails unless it is left out with -e.
+unavailable, and the gate fails unless it is left out with -e. Playwright's
+own check of the host's libraries is skipped: it asks devbox's `ldd`, which
+cannot see the system's, and the browser's own launch is the check that
+counts.
 """
 
 from __future__ import annotations
@@ -71,6 +74,12 @@ def env() -> dict[str, str]:
     e["GENG_HOME"] = str(WORK / "home")
     e["GENG_DEP_ERRORS"] = "1"
     e["NO_COLOR"] = "1"
+    # Playwright checks a browser's libraries with the `ldd` on PATH before it
+    # launches one, and devbox's is Nix's, which does not search the system's
+    # library directories: on Linux Mint it reported GTK, glib and libstdc++
+    # missing, all installed, and refused Firefox and WebKit. A library that
+    # is missing still stops the launch, which is reported as unavailable.
+    e["PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS"] = "1"
     return e
 
 
