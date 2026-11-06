@@ -93,8 +93,9 @@ afterwards. Write down what was measured, not what is hoped.
 Decision numbers are per machine (Dgmk1, `docs/releasing.md` RL0), since two
 machines write decisions and their plain numbers collided. On the machine whose
 `hostname` is `gmktec7`, a new decision is `Dgmk<N>`, the next after the
-highest `Dgmk` in `docs/`. The plain `D<N>` numbers up to D1102 stay; another
-machine continues them from D1103 or takes a prefix of its own.
+highest `Dgmk` in `docs/`; on `nene`, it is `Dnene<N>`, the next after the
+highest `Dnene` (Dnene1 to Dnene3 were D1092 to D1094 there before the
+rule). The plain `D<N>` numbers up to D1102 stay, and no machine adds more.
 
 ## The gate
 
