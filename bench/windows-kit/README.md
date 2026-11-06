@@ -60,8 +60,9 @@ How to read a case's mark:
 
 `probes\console\app.exe` prints whether its output is a terminal and a line
 of text outside ASCII, then waits for console events. It writes each event,
-numbered, to the screen and to `console-events.txt` beside it. Run it three
-times, and note what the screen shows each time:
+numbered, to the screen and to `console-events.txt` in the folder it was
+run from. Run it three times from the kit's folder, and note what the screen
+shows each time:
 
 1. **In the old console window**, with the code page left as it is:
    `conhost.exe probes\console\app.exe`. Check that the text line reads as
@@ -78,5 +79,5 @@ start.
 
 ## What to send back
 
-`results.txt`, `probes\console\console-events.txt`, and for each console
-run a line saying whether the text read as written and what the keys printed.
+`results.txt`, `console-events.txt`, and for each console run a line saying
+whether the text read as written and what the keys printed.
