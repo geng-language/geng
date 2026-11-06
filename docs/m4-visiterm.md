@@ -2119,6 +2119,6 @@ on 24 MB of Korean text (C 27.0–27.5), where §VA61 had 15–17 and 120.
 Beside the core, measured interleaved on a loaded machine, that is +6–15%
 and +36–41% (+72% before). What is left on Korean text
 is the loop's own: each byte read through `Bytes.get`'s `Maybe` and the
-index through `Array.get`'s. Reading with `Bytes.getAt` under the checker's
+index through `Array.get`'s. Reading with `Bytes.getProven` under the checker's
 proof that the index is in range changed nothing measurable (62–78 ms,
 ASCII 14–15).

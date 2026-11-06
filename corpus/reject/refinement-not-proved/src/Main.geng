@@ -8,8 +8,8 @@ module Main exposing (main)
 import Task exposing (Task)
 
 
-getAt : (i : Int where 0 <= i && i < Array.length a) -> (a : Array Int) -> Int
-getAt i a =
+getProven : (i : Int where 0 <= i && i < Array.length a) -> (a : Array Int) -> Int
+getProven i a =
     when Array.get i a is
         Just x ->
             x
@@ -21,7 +21,7 @@ getAt i a =
 fine : Array Int -> Int -> Int
 fine a i =
     if 0 <= i && i < Array.length a then
-        getAt i a
+        getProven i a
 
     else
         0
@@ -30,7 +30,7 @@ fine a i =
 tooWeak : Array Int -> Int -> Int
 tooWeak a i =
     if i < Array.length a then
-        getAt i a
+        getProven i a
 
     else
         0
@@ -39,7 +39,7 @@ tooWeak a i =
 wraps : Array Int -> Int -> Int
 wraps a at =
     if 0 <= at && at + 4 <= Array.length a then
-        getAt (at + 3) a
+        getProven (at + 3) a
 
     else
         0
@@ -48,7 +48,7 @@ wraps a at =
 levels : Array Int -> Int -> Int
 levels a level =
     if level < Array.length a then
-        getAt level a + levels a (level - 1)
+        getProven level a + levels a (level - 1)
 
     else
         0
@@ -61,7 +61,7 @@ startLevels a =
 
 mapped : Array Int -> Array Int
 mapped a =
-    Array.map (\i -> getAt i a) a
+    Array.map (\i -> getProven i a) a
 
 
 main : Task Never {}

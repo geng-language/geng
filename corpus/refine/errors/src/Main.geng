@@ -10,8 +10,8 @@ call whose refinement reads differently with the call's values.
 import Task exposing (Task)
 
 
-getAt : (i : Int where 0 <= i && i < Array.length a) -> (a : Array Int) -> Int
-getAt i a =
+getProven : (i : Int where 0 <= i && i < Array.length a) -> (a : Array Int) -> Int
+getProven i a =
     when Array.get i a is
         Just x ->
             x
@@ -23,7 +23,7 @@ getAt i a =
 manyCases : Array Int -> Int -> Int
 manyCases a i =
     if (i == 0 || i == 1) && (i == 0 || i == 2) && (i == 0 || i == 3) && (i == 0 || i == 4) && (i == 0 || i == 5) && (i == 0 || i == 6) && (i == 0 || i == 7) && (i == 0 || i == 8) && (i == 0 || i == 9) && (i == 0 || i == 10) && (i == 0 || i == 11) && 0 < Array.length a then
-        getAt i a
+        getProven i a
 
     else
         0
@@ -35,13 +35,13 @@ functionForm a offset n =
         0
 
     else
-        getAt offset a
+        getProven offset a
 
 
 noRewrite : Array Int -> Int -> Int -> Int
 noRewrite a i j =
     if i + j < Array.length a then
-        getAt 0 a
+        getProven 0 a
 
     else
         j
@@ -49,12 +49,12 @@ noRewrite a i j =
 
 otherWay : (a : Array Int) -> (hi : Int where 0 <= hi) -> (lo : Int where hi <= lo && lo < Array.length a) -> Int
 otherWay arr hi lo =
-    getAt ((lo + hi) // 2) arr
+    getProven ((lo + hi) // 2) arr
 
 
 shifted : (a : Array Int) -> (i : Int where 0 <= i && i + 1 < Array.length a) -> Int
 shifted a i =
-    getAt (i + 2) a
+    getProven (i + 2) a
 
 
 main : Task Never {}

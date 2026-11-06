@@ -11,8 +11,8 @@ beside a read that owes nothing.
 import Task exposing (Task)
 
 
-getAt : (i : Int where 0 <= i && i < Array.length a) -> (a : Array Int) -> Int
-getAt i a =
+getProven : (i : Int where 0 <= i && i < Array.length a) -> (a : Array Int) -> Int
+getProven i a =
     when Array.get i a is
         Just x ->
             x
@@ -24,7 +24,7 @@ getAt i a =
 sumForm : Array Int -> Int -> Int
 sumForm a at =
     if 0 <= at && at + 4 <= Array.length a then
-        getAt (at + 3) a
+        getProven (at + 3) a
 
     else
         0
@@ -32,23 +32,23 @@ sumForm a at =
 
 window : (at : Int where 0 <= at && at + 4 <= Array.length a) -> (a : Array Int) -> Int
 window at arr =
-    getAt (at + 3) arr
+    getProven (at + 3) arr
 
 
 midpoint : (a : Array Int) -> (lo : Int where 0 <= lo) -> (hi : Int where lo <= hi && hi < Array.length a) -> Int
 midpoint arr lo hi =
-    getAt ((lo + hi) // 2) arr
+    getProven ((lo + hi) // 2) arr
 
 
 safeMidpoint : (a : Array Int) -> (lo : Int where 0 <= lo) -> (hi : Int where lo <= hi && hi < Array.length a) -> Int
 safeMidpoint arr lo hi =
-    getAt (lo + (hi - lo) // 2) arr
+    getProven (lo + (hi - lo) // 2) arr
 
 
 nextTest : Array Int -> (i : Int where 0 <= i) -> Int
 nextTest a i =
     if i + 1 < Array.length a then
-        getAt i a
+        getProven i a
 
     else
         0
@@ -85,7 +85,7 @@ hashed a i =
             i * 31 + 7
     in
     if 0 <= i && i < Array.length a then
-        getAt i a + h
+        getProven i a + h
 
     else
         h

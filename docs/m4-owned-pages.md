@@ -175,8 +175,8 @@ and copying them (D1018's `fromUInt8s`), which saves a copy natively. But:
   unless each builder were made at its exact size. `finish` knows the size,
   but `pageOut` does not.
 - **Reads go through `Builder.get`**, which answers a `Maybe` and tests
-  the index. The readers today use `Bytes.getAt`, whose index the
-  refinement checker proves (D863). A refined `Builder.getAt` would be new
+  the index. The readers today use `Bytes.getProven`, whose index the
+  refinement checker proves (D863). A refined `Builder.getProven` would be new
   in `core` too.
 
 **B. A new affine type in `core`, read-only, laid out as `Bytes`.**
@@ -185,7 +185,7 @@ and copying them (D1018's `fromUInt8s`), which saves a copy natively. But:
 | function | what it does |
 |---|---|
 | `fromBuilder : (moved b : Builder UInt8) -> Owned` | its bytes, one copy at their exact size. The builder's buffer goes back at once, since it is taken |
-| `length`, `get`, `getAt` | `getAt`'s index proved, as `Bytes.getAt`'s is |
+| `length`, `get`, `getProven` | `getProven`'s index proved, as `Bytes.getProven`'s is |
 | `appendTo : Int -> Int -> Owned -> (moved b : Builder UInt8) -> Builder UInt8` | a range copied onto a builder, the page only lent. `recut`'s copy |
 | `takeFirst : Int -> (moved o : Owned) -> Owned` | the first `n` bytes, in place. `popLast` |
 | `toBytes : Owned -> Bytes` | a copy, for anything that wants a `Bytes` to keep |
@@ -281,7 +281,7 @@ the first 20 resizes and the cost of each after them.
 ## OP9 · For Gilbert
 
 1. **The owned type: B, a new affine read-only bytes type in `core`**
-   (OP6), with `fromBuilder`, `length`, `get`, `getAt`, `appendTo`,
+   (OP6), with `fromBuilder`, `length`, `get`, `getProven`, `appendTo`,
    `takeFirst` and `toBytes`, laid out as `Bytes` on every backend.
    *Leaning: yes.* A keeps the pages small only natively, and C adds a
    write API the pages do not use. **Its name**: *leaning `Bytes.Owned`.*
@@ -307,7 +307,7 @@ All five leanings of §OP9, as asked.
 
 - **D1031 · `core` gains `Bytes.Owned`, an affine read-only bytes type
   laid out as `Bytes`** on every backend (§OP6 B): `fromBuilder`,
-  `length`, `get`, `getAt`, `appendTo`, `takeFirst` and `toBytes`.
+  `length`, `get`, `getProven`, `appendTo`, `takeFirst` and `toBytes`.
   Natively a `geng_bytes`, on node a `Uint8Array`, on the BEAM a binary.
   No `Bytes` view can be taken out of it without a copy.
 - **D1032 · A value of an affine type dropped is dropped through its
@@ -475,7 +475,7 @@ seven primitives appended to `Core.Prim` as codes 199–205 (`core.md` C13):
 | function | primitive | what it does |
 |---|---|---|
 | `fromBuilder : (moved builder : Builder UInt8) -> Owned` | `bo_from_builder` | the builder's bytes at their exact length, one copy; natively the builder's buffer is given back as `tr_drop` gives one back |
-| `length`, `get`, `getAt` | `bo_length`, `bo_get_u8` | `getAt`'s index proved: `Bytes.Owned.length` is a measure, in the compiler's list (`Canonicalize.Type.measures`) and the refinement checker's |
+| `length`, `get`, `getProven` | `bo_length`, `bo_get_u8` | `getProven`'s index proved: `Bytes.Owned.length` is a measure, in the compiler's list (`Canonicalize.Type.measures`) and the refinement checker's |
 | `appendTo : Int -> Int -> Owned -> (moved builder : Builder UInt8) -> Builder UInt8` | `bo_append_to` | `Array.slice`'s rule for the two indexes, then one `memcpy` natively, as `tr_append_slice` |
 | `takeFirst : Int -> (moved owned : Owned) -> Owned` | `bo_take_first` | in place natively; none for a count of 0 or less |
 | `toBytes : Owned -> Bytes` | `bo_to_bytes` | natively a copy; on JavaScript and the BEAM the same value |

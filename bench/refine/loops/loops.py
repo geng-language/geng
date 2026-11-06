@@ -10,7 +10,7 @@ DIR is a GENG_DUMP_CORE directory. A *read* is a call that indexes a
 container at an `Int`: `Array.get i a`, `Bytes.get i b`, and `core`'s
 unchecked `arr_get`, `bytes_get_u8` and `tr_get` (directly or through a
 one-primitive wrapper). Its goal is `0 <= i < length c`, which is what a
-refined `getAt` would ask of its caller.
+refined `getProven` would ask of its caller.
 
 Facts come from three places:
 

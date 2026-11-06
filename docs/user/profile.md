@@ -128,7 +128,7 @@ read. `--top 40` lists more of each table.
 - **Checks are a cost you can see.** Above, ownership checks and `core`'s
   bounds checks are 18% of the line. A `Builder.get` whose index you know is
   in range still tests it; [refinements.md](refinements.md) says how an
-  index the compiler can prove in range needs no test (`Array.getAt`).
+  index the compiler can prove in range needs no test (`Array.getProven`).
 - **A function call is not always a call.** Most of `core`'s small
   functions are copied into the line that calls them, so their cost is that
   line's, as `library`.

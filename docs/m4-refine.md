@@ -25,7 +25,7 @@ the oracle gate that puts every question the checker asks its solver to Z3
 (D836–D838), and §RF26 the sixth, the errors (D839–D844). §RF27 builds
 the seventh's first piece, `core`'s primitives refined and every goal
 `core` owes proved (D845–D852), and §RF28 its second, `core`'s API, with
-`Array.getAt` and `Bytes.getAt` (D853): step 7 is built. §RF29 builds the
+`Array.getProven` and `Bytes.getProven` (D853): step 7 is built. §RF29 builds the
 eighth and last, semver (D854–D856): every step of §RF14 is built. §RF30
 surveys a package's own goals, which nothing but an application's build
 checked (D857). Gilbert's answers are D858–D861: correctness first, so
@@ -83,7 +83,7 @@ someone writes them. Carrying them is a front-end change of a known size
 
 ## RF2 · The probe
 
-The register's API is `getAt` behind a test the caller writes anyway. The probe
+The register's API is `getProven` behind a test the caller writes anyway. The probe
 writes the three shapes that need it with today's `Maybe` (`byteAt` stands in
 for the refined read):
 
@@ -431,7 +431,7 @@ unwrapping a `TForall` that `recordLayout` beside it does unwrap.
 - **Several defects are not refinement problems.** The `withDefault ""`
   idiom and `SemanticVersion`'s dropped parts are errors thrown away; the
   formatter's double walk is `Array.get`'s negative index, which a refined
-  `getAt` requiring `0 <= i` would have refused at the call.
+  `getProven` requiring `0 <= i` would have refused at the call.
 
 ## RF8 · `Int`'s 32 bits
 
@@ -733,7 +733,7 @@ does not see.
 A **read** is `Array.get i a` or `Bytes.get i b`, which answer `Maybe`, or
 `core`'s unchecked `arr_get`, `bytes_get_u8` and `tr_get`, directly or
 through a one-primitive wrapper such as `Array.unsafeGet`. Its goal is
-`0 <= i < length c`, what a refined `getAt` would ask.
+`0 <= i < length c`, what a refined `getProven` would ask.
 
 **Facts** are read as a checker would read them from Core:
 
@@ -797,7 +797,7 @@ from `Array.initialize`'s signature.
 | **all** | **236** |
 
 **The Gren idiom is to let `get` be the loop's test**: `when Array.get i a
-is Nothing -> done`. A refined `getAt` does not apply to those and is not
+is Nothing -> done`. A refined `getProven` does not apply to those and is not
 wanted; the program stays as it is. Of the 28 open for another reason, most
 are the same idiom with two reads matched at once (`{ a = get i xs, b = get
 i ys }`), which the measurement does not recognise; the rest look ahead
@@ -890,7 +890,7 @@ argument, which makes it a published refinement: `Toml.Literal.key` and
 `Toml.Edit.set` need a non-empty path, `oneOfArgs` a non-empty array. In
 others it is internal to the body: `PackageName.fromString`'s comes from its
 own `String.split`. Add to them the new APIs refinements exist for, such as
-`Bytes.getAt` (§RF1). The measures the 119 use are all `core`'s:
+`Bytes.getProven` (§RF1). The measures the 119 use are all `core`'s:
 `Array.length`, `Bytes.length`, `String.length`, `Dict.count`.
 
 ### RF11.3 · What a published refinement is
@@ -931,9 +931,9 @@ procedure would replace):
 
 | case | old ⇒ new | new ⇒ old | magnitude |
 |---|---|---|---|
-| `getAt`'s `0 <= i && i < len` written `0 <= i && i <= len - 1` | yes | yes | PATCH |
-| `getAt` allowing a negative index from the end, `-len <= i` | yes | no | MINOR |
-| `getAt` keeping back the last four bytes, `i < len - 4` | no | yes | MAJOR |
+| `getProven`'s `0 <= i && i < len` written `0 <= i && i <= len - 1` | yes | yes | PATCH |
+| `getProven` allowing a negative index from the end, `-len <= i` | yes | no | MINOR |
+| `getProven` keeping back the last four bytes, `i < len - 4` | no | yes | MAJOR |
 | an argument refinement added | no | yes | MAJOR |
 | an argument refinement removed | yes | no | MINOR |
 | `fixed32`'s `at <= len - 4` written `at + 4 <= len` | yes | yes | PATCH |
@@ -1015,7 +1015,7 @@ of the problem it solves. `lia FILE 1 --model` prints `sat ((x 3) (y -1))`.
 
 ### RF12.3 · Four drafts
 
-As the errors would read if these sites called refined reads; `getAt`'s
+As the errors would read if these sites called refined reads; `getProven`'s
 signature is for illustration, its syntax being §RF6's item 7.
 
 The cursor's sum, `Protobuf/Wire.geng:264`:
@@ -1067,13 +1067,13 @@ The formatter's loop, `Compiler/Ast/Compare.geng:752`:
 ```
 -- CANNOT SHOW A REFINEMENT ----------------- src/Compiler/Ast/Compare.geng
 
-`getAt` reads inside the array it is given:
+`getProven` reads inside the array it is given:
 
-    getAt : (i : Int) -> (a : Array x where 0 <= i && i < Array.length a) -> x
+    getProven : (i : Int) -> (a : Array x where 0 <= i && i < Array.length a) -> x
 
 and here I cannot show `0 <= level`:
 
-752|     when { fst = Array.getAt level levelsA, snd = Array.getAt level levelsB } is
+752|     when { fst = Array.getProven level levelsA, snd = Array.getProven level levelsB } is
                                   ^^^^^
 What I know here:
 
@@ -1090,10 +1090,10 @@ A condition the procedure gives up on:
 ```
 -- CANNOT DECIDE A REFINEMENT --------------------------------- src/Main.geng
 
-`getAt` reads inside the array it is given, and here I could not decide
+`getProven` reads inside the array it is given, and here I could not decide
 whether `i < Array.length rows` holds:
 
-41|         Array.getAt i rows
+41|         Array.getProven i rows
                         ^
 The facts here need more cases than I try for one call. A test of `i`
 against `Array.length rows` just before the call, or a function of its own
@@ -1136,7 +1136,7 @@ with the fact as a refinement, makes it one I can decide.
 
 **A refinement is written on a named argument or result, `(i : Int where 0
 <= i && i < Bytes.length b)`, and may name any argument of the same
-signature, so Gren's data-last order costs nothing: `getAt`'s index comes
+signature, so Gren's data-last order costs nothing: `getProven`'s index comes
 first and its fact names the bytes after it. The form is free today: both
 parsers refuse `(b : Bytes)` in a type at the colon, so no program that
 compiles now changes meaning. A predicate cannot be parsed by the expression
@@ -1146,7 +1146,7 @@ parser avoids the cycle and is D808's content exactly.**
 
 ### RF13.1 · What both parsers do today
 
-A module with `getAt : (b : Bytes) -> (i : Int where 0
+A module with `getProven : (b : Bytes) -> (i : Int where 0
 <= i && i < Bytes.length b) -> Int`:
 
 - `geng make`, the Haskell parser (`compiler/src/Parse/Type.hs`):
@@ -1187,8 +1187,8 @@ one way. `where` is reserved in both (§RF3) and appears only in `class` and
 
 | function | signature |
 |---|---|
-| `core`'s read, index first as `Bytes.get` is | `getAt : (i : Int where 0 <= i && i < Bytes.length b) -> (b : Bytes) -> UInt8` |
-| `Array`'s | `getAt : (i : Int where 0 <= i && i < Array.length a) -> (a : Array x) -> x` |
+| `core`'s read, index first as `Bytes.get` is | `getProven : (i : Int where 0 <= i && i < Bytes.length b) -> (b : Bytes) -> UInt8` |
+| `Array`'s | `getProven : (i : Int where 0 <= i && i < Array.length a) -> (a : Array x) -> x` |
 | a non-empty array's first | `firstOf : (a : Array x where Array.length a > 0) -> x` |
 | `protobuf`'s fixed read (§RF7.4) | `fixed32 : (b : Bytes) -> (at : Int where 0 <= at && at + 4 <= Bytes.length b) -> Int` |
 | `gren-toml`'s key (§RF7.4) | `key : (parts : Array String where Array.length parts > 0) -> String` |
@@ -1267,7 +1267,7 @@ held to the gates as the rest of the compiler is; none is started.
 | 4 | the checker: conditions from lowered Core (§RF2's table), the Omega procedure (D802) with models, loop inference (D805, D806), D799's obligations | a Geng package the CLI runs after the Haskell process, over `.grenc` (§RF4) |
 | 5 | the oracle gate: every condition the checker decides put to Z3 (D803) | `harness/`, Z3 from nixpkgs |
 | 6 | the errors: D811's five parts, D813's rewrites | the checker |
-| 7 | `core`'s refined API: `getAt` for `Bytes` and `Array` and the rest, its primitives' refinements trusted | `core` |
+| 7 | `core`'s refined API: `getProven` for `Bytes` and `Array` and the rest, its primitives' refinements trusted | `core` |
 | 8 | semver: D807's rule in the CLI over two versions' Core (D810), and the documentation printing refinements | `geng package diff`, `bump`, `validate` |
 
 The census's defects (§RF7.4) are not in this list: each is fixed or left on
@@ -1405,7 +1405,7 @@ in both parsers, as in expressions, so `- 1` is refused.
 
 | check | count |
 |---|---|
-| `reject/refinement-not-checked-yet` | every form of §RF13.3: index-first `getAt`, a non-empty array, a result refinement, a callback's argument, and a predicate with `not`, unary `-`, `*`, `/=`, `True` and `False`. Both parsers read it; `geng make` gives nine errors, one a named type, six refined and three bare |
+| `reject/refinement-not-checked-yet` | every form of §RF13.3: index-first `getProven`, a non-empty array, a result refinement, a callback's argument, and a predicate with `not`, unary `-`, `*`, `/=`, `True` and `False`. Both parsers read it; `geng make` gives nine errors, one a named type, six refined and three bare |
 | `reject/named-argument-not-checked-yet` | a bare `(s : String)`, `NAMED ARGUMENTS NOT CHECKED YET` |
 | `reject/refinement-float-literal`, `reject/refinement-operator-outside-grammar` | `"parses": false`: `BAD REFINEMENT` at the float and at the `\|>`, and `fmt.py` holds the formatter to refusing both |
 | `gren-format-lib`'s `Refinements/RefinementLayout` | six signatures, spaced and broken badly, come back in one shape; 392 tests where 391 |
@@ -1680,7 +1680,7 @@ predicate with the table it reads a body with, as §RF3 wanted.
 
 `probe/refined-signatures` (`harness/core-golden/probe/`) is the only
 program with a signature table, built unchecked: a predicate reading a later
-argument through a measure (`getAt`), a callback's argument reading the
+argument through a measure (`getProven`), a callback's argument reading the
 argument before it and a refined result (`initialize`), a constrained
 definition (`largest`, `Ord x =>`), a `let` two deep reading the arguments
 around it (`sum`'s `go` and `step`), a recursive `let`, and a predicate
@@ -1829,7 +1829,7 @@ measure; D828's record is what would let a build read less.
 ### RF21.3 · Two findings
 
 - **A partial application is not a lambda in lowered Core.** C3 says it is
-  one, and D829 leaned on that; `Array.map (getAt 0) rows` is `app getAt 0i32`,
+  one, and D829 leaned on that; `Array.map (getProven 0) rows` is `app getProven 0i32`,
   one argument of two. The checker refuses it as not checked, which is D829's
   outcome for a call it cannot see, and D829 and C3 now say so.
 - **The definitions come in the order Core has them**, alphabetical, not the
@@ -1866,7 +1866,7 @@ proved, and changed no other line.
   with `s = i + 1` beside the facts, it reaches a goal when the goal or a
   fact in the goal's cone reads `s`. The cone takes in `s`'s definition then,
   and with it `i`. It does not do the reverse: a goal on `i` does not pull
-  in `s` because `s` reads `i`, so `h = i * 31 + 7` beside `getAt i a` owes
+  in `s` because `s` reads `i`, so `h = i * 31 + 7` beside `getProven i a` owes
   nothing. That is D827's hash, and the case `hashed` holds it. Each sum
   owes once, the first time a problem reaches it, before that problem's
   own line. It is decided under the facts on the path where it was done and
@@ -1883,16 +1883,16 @@ proved, and changed no other line.
 
 | definition | what | outcome |
 |---|---|---|
-| `sumForm` | `0 <= at && at + 4 <= Array.length a`, then `getAt (at + 3)` | `at + 4` refuted with `at = 2147483644`. `at + 3` is proved, since the test's `at + 4 <= length` holds once its sum's range is assumed, and so is the read |
+| `sumForm` | `0 <= at && at + 4 <= Array.length a`, then `getProven (at + 3)` | `at + 4` refuted with `at = 2147483644`. `at + 3` is proved, since the test's `at + 4 <= length` holds once its sum's range is assumed, and so is the read |
 | `window` | the same test as a refinement, `(at : Int where 0 <= at && at + 4 <= Array.length a)` | the refinement's own sum owes nothing (D809), and `at + 3` and the read are proved |
-| `midpoint` | `getAt ((lo + hi) // 2)` under `0 <= lo <= hi < length` | `lo + hi` refuted with `lo = hi = 2^30` |
-| `safeMidpoint` | `getAt (lo + (hi - lo) // 2)` | the difference, the sum and the read proved; the quotient carries what `//` says of it |
-| `nextTest` | `if i + 1 < Array.length a then getAt i a` under `0 <= i` | the test's `i + 1` is in the read's cone, since the read needs the test, and is refuted with `i = 2147483647`: the sum wraps, the test passes and the read is out of bounds |
+| `midpoint` | `getProven ((lo + hi) // 2)` under `0 <= lo <= hi < length` | `lo + hi` refuted with `lo = hi = 2^30` |
+| `safeMidpoint` | `getProven (lo + (hi - lo) // 2)` | the difference, the sum and the read proved; the quotient carries what `//` says of it |
+| `nextTest` | `if i + 1 < Array.length a then getProven i a` under `0 <= i` | the test's `i + 1` is in the read's cone, since the read needs the test, and is refuted with `i = 2147483647`: the sum wraps, the test passes and the read is out of bounds |
 | `magnitude` | `if x < 0 then negate x else x` against `r >= 0` | `-x` refuted with `x = -2147483648`; both tails proved |
 | `three` | `a + b + c`, `a` and `b` below 100, `c` at least 0 | `a + b` proved, `(a + b) + c` refuted with `c = 2147483647` |
 | `double` | `2 * i` under `i < 1000` against `r < 2000` | both proved |
 | `area` | `w * h` against `r >= 0` | the product not checked, and the result refuted: nothing says what the product is |
-| `hashed` | `i * 31 + 7` computed beside `getAt i a` | the read proved, no obligation |
+| `hashed` | `i * 31 + 7` computed beside `getProven i a` | the read proved, no obligation |
 
 Each obligation's line is `the sum at + 4 stays within Int`, its operation
 written from its operands by name, so a step 6 error can show the operation as
@@ -2060,7 +2060,7 @@ for the same program with its refinements taken out.** Step 4 is done.
   only. It is registered, with the cheaper fix of writing only the modules
   the checker reads, rather than built before a real program measures it.
 - **D835 · A top-level value is one value wherever a definition mentions
-  it, and a literal one brings what it is.** `getAt (clamp -5 sorted)
+  it, and a literal one brings what it is.** `getProven (clamp -5 sorted)
   sorted` read `sorted` twice, and each read was a fresh atom. That made
   clamp's result unrelated to the second `sorted`'s length, and the report
   named two different `Array.length sorted`s. A global is immutable, so one
@@ -2296,7 +2296,7 @@ It has the shape of §RF12.3's second draft, the decoder's crash.
   result refinement of `clamp`".
 - **D842 · The requirement is shown twice when it reads differently at the
   goal.** The model names the caller's atoms, and the requirement names the
-  callee's. `getAt (i + 1) a` refuted "with `Array.length a = 1` and `i = 0`"
+  callee's. `getProven (i + 1) a` refuted "with `Array.length a = 1` and `i = 0`"
   reads as a wrong answer until the requirement is shown as it is at the
   call, `0 <= i + 1 && i + 1 < Array.length a`. When that folds to `False`,
   as `f n` does for `i < n`, the error says it can never hold with the
@@ -2655,8 +2655,8 @@ The gates moved in four places, each re-recorded and read:
 
 ## RF28 · Step 7's second piece: `core`'s API
 
-Built 2026-10-21, after §RF27 in the same session. **`Array.getAt` and
-`Bytes.getAt` are exposed, each with its index refined and no test of it.
+Built 2026-10-21, after §RF27 in the same session. **`Array.getProven` and
+`Bytes.getProven` are exposed, each with its index refined and no test of it.
 Nine more of `Array`'s functions say the length they answer, and its three
 indexed functions refine the index they give their callback. A refinement
 that gives the caller a fact asks nothing of it, so a module that calls
@@ -2691,7 +2691,7 @@ checked against the callback's facts as a lambda is.**
   made-up name. `$eta` and the argument's place are used otherwise, since
   a binder could capture a name inside an expression.
 
-  **The body of each `getAt` is the primitive, with no test.** D833 builds
+  **The body of each `getProven` is the primitive, with no test.** D833 builds
   a program that calls one only after the checker has proved every call,
   so no unchecked call reaches a backend. A call the checker cannot see,
   where the function is used as a value or partly applied, is refused
@@ -2705,15 +2705,15 @@ checked against the callback's facts as a lambda is.**
 
 | where | what |
 |---|---|
-| `Array` | `getAt : (i : Int where 0 <= i && i < Array.length array) -> (array : Array a) -> a`, `@inline`, its body `unsafeGet array i` |
-| `Bytes` | `getAt : (index : Int where 0 <= index && index < Bytes.length bytes) -> (bytes : Bytes) -> UInt8`, its body `primGetU8 bytes index` |
+| `Array` | `getProven : (i : Int where 0 <= i && i < Array.length array) -> (array : Array a) -> a`, `@inline`, its body `unsafeGet array i` |
+| `Bytes` | `getProven : (index : Int where 0 <= index && index < Bytes.length bytes) -> (bytes : Bytes) -> UInt8`, its body `primGetU8 bytes index` |
 | `Array`, result lengths | `map`, `indexedMap`, `reverse` and `set` the same length; `pushFirst` and `pushLast` one more; `prepend` and `append` the sum |
 | `Array`, callbacks | `indexedMap`, `indexedFoldl` and `indexedFoldr` give `0 <= i && i < Array.length array` |
 | `Array`'s helpers | `mapHelp`, `indexedMapHelp`, `reverseHelp`, `indexedFoldlHelp` and `indexedFoldrHelp` carry the bounds and the transient's length that the results need |
 | the checker | `requires` (D853) in `usedAsValue` and the partial-call refusal; `etaExpand` for a function passed for a refined callback |
 | the fork | `owesCheck` counts a function only when a predicate of it is a requirement |
 | `corpus/refine/callbacks` | `small` passed for `build`'s callback is proved at 3 and refuted at 4; `named` passed for `positive`'s refuted, since it promises no result; `notALambda` now owes nothing |
-| `accept/refinements-checked` | uses `Array.getAt` and `Bytes.getAt` and no `getAt` of its own, and gains `mirrored` (`reverse`'s length read through `indexedMap`'s index), `lastDoubled` (`map`'s length) and `byteSum` |
+| `accept/refinements-checked` | uses `Array.getProven` and `Bytes.getProven` and no `getProven` of its own, and gains `mirrored` (`reverse`'s length read through `indexedMap`'s index), `lastDoubled` (`map`'s length) and `byteSum` |
 
 All 320 goals `core` owes are proved, with 105 loops' invariants inferred.
 More of `core`'s modules call a refined function now, so more are walked.
@@ -2725,22 +2725,22 @@ Warm builds of three small programs with no checker variables set:
 | program | warm build | |
 |---|---|---|
 | calls `Array.map` and `Array.pushLast`, no refinement | 0.43–0.44 s | one run, as before |
-| calls `Array.getAt 0 a` under `0 < Array.length a` | 0.99–1.02 s | checked, built |
-| calls `Array.getAt 1 a` with no test | 0.72 s | refused: `2 <= Array.length a` cannot be shown |
+| calls `Array.getProven 0 a` under `0 < Array.length a` | 0.99–1.02 s | checked, built |
+| calls `Array.getProven 1 a` with no test | 0.72 s | refused: `2 <= Array.length a` cannot be shown |
 
 The oracle asks 7,764 questions over its 12 programs, where it asked 7,088,
 `refine/core` 3,315 of them where 2,767, and Z3 agrees on every one.
 core-golden moves by `core.Array`'s and `core.Bytes`' hashes and by
-`accept/refinements-checked`, whose own `getAt` is gone and whose three new
+`accept/refinements-checked`, whose own `getProven` is gone and whose three new
 functions and `core`'s helpers they reach take its link from 48 bindings
 to 61 before the passes and from 11 to 19 as emitted, which `beam`'s link
 check holds the Geng linker to; no other case's
-Core moves, `getAt` being called by none of them. `fmt` asked for
+Core moves, `getProven` being called by none of them. `fmt` asked for
 `etaExpand`'s two `if`s to be laid out. Of the fifteen gates, these three
 failed on the first run and passed after those recordings, and `scaling`
 failed once on the BEAM's `inspect-nested` (7.58, 6.35 against 6, the series
 registered in §CO10 as stepping ×10 at its last size) beside the others and
-passed alone; `getAt` is the only body in `core` that changed.
+passed alone; `getProven` is the only body in `core` that changed.
 
 ### RF28.3 · What the second piece does not do
 
@@ -2922,7 +2922,7 @@ and §RF31 builds them.
 The probe is a package, `example.com/refined`, with one module and two
 exposed functions, each owing a goal that cannot be proved:
 
-- `third` requires `1 <= Array.length arr` and reads `Array.getAt 2 arr`.
+- `third` requires `1 <= Array.length arr` and reads `Array.getProven 2 arr`.
 - `size` promises `1 <= n` of `Array.length arr`.
 
 An application lists the package by path in `[sources]`.
@@ -3200,7 +3200,7 @@ refined form the checker proves cannot reach it.
 |---|---|---|
 | `Bytes.flatten` | `Bytes.flattenChecked` | — (a sum over an array cannot be stated) |
 | `Bytes.Encode.encode` | `Bytes.Encode.encodeChecked` | — |
-| `Bytes.toHexString` | `Bytes.toHexStringChecked` | `Bytes.toHexStringAt`, `Bytes.length bytes <= 715827882` |
+| `Bytes.toHexString` | `Bytes.toHexStringChecked` | `Bytes.toHexStringProven`, `Bytes.length bytes <= 715827882` |
 | `Bytes.toStringLossy` | `Bytes.toStringLossyChecked` | — |
 | `Protobuf.Encode.encode` | `Protobuf.Encode.encodeChecked` | — |
 
@@ -3218,10 +3218,10 @@ the limit holds -1, which `encode` and `encodeChecked` find.
 
 `accept/bytes-size-limit-checked` holds the checked forms at a sum of exactly
 2^31, at one wrapped to a megabyte, and across nested sequences, and
-`toHexStringAt` under a caller's test; `accept/bytes-size-limit-crash` holds
+`toHexStringProven` under a caller's test; `accept/bytes-size-limit-crash` holds
 the message and status 1 after a written line. Both pass on all eleven Geng
 targets; stock lacks the checked forms (`bytes-checked`) and skips them. A
-call of `toHexStringAt` with no test is refused at build, as the case's first
+call of `toHexStringProven` with no test is refused at build, as the case's first
 draft was.
 
 Warm, the median of seven runs, `--optimize`, built against `core` before and
@@ -3625,7 +3625,7 @@ Surveyed 2026-10-22, the fourth of Gilbert's items before the native
 application (#6, "refined-build speed", §RF24's D834 and §RF30.4's (b)).
 **Today a refined build is paid by almost no program, and by those that pay,
 in proportion to the whole program rather than to what is refined: the
-compiler's own CLI with one `Array.getAt` call added takes 6.65–6.73 s where
+compiler's own CLI with one `Array.getProven` call added takes 6.65–6.73 s where
 it takes 2.81–2.86 s without it.** Three parts of that grow with the
 program, and each has a fix that leaves every goal checked; the record D834
 and D860 registered is not one of them and is not needed for this. Nothing
@@ -3651,7 +3651,7 @@ wrapper in place of the binary logged every start, on warm caches:
 The 15 `os` cases are not counted; they need a package the probe's
 workspace does not list. Of `core`'s exposed functions, 7 ask something of
 an argument, and a call to any of them puts a program on the two-run path:
-`Array.getAt`, `Bytes.getAt`, `Bytes.toHexStringAt`,
+`Array.getProven`, `Bytes.getProven`, `Bytes.toHexStringProven`,
 `Bytes.Transient.new`, `Bytes.Transient.setU8`, `Array.Transient.get` and
 `Array.Transient.set`. Twelve more promise a result or a callback's
 argument only (`Array.map`, `Array.pushLast` and the rest), which owes the
@@ -3772,9 +3772,9 @@ stage has to hold what the walk reads.
 ## RF37 · A refined build's cost, cut
 
 Built 2026-10-23, as §RF36.6 decided. **The compiler's CLI with one
-`Array.getAt` call builds in 3.04–3.09 s, where it took 6.65–6.73 s and takes
+`Array.getProven` call builds in 3.04–3.09 s, where it took 6.65–6.73 s and takes
 2.81–2.86 s with no refinement, and `refinements-checked` in 0.51–0.52 s,
-where it took 1.20–1.23 s. A small program calling `getAt` builds in
+where it took 1.20–1.23 s. A small program calling `getProven` builds in
 0.30–0.33 s against 0.26–0.29 s for one calling `Array.map`, and an
 application listing a refined package in 0.30–0.33 s against 0.26–0.29 s
 without it. No goal that could refuse a program is dropped: `core`'s report
@@ -3833,7 +3833,7 @@ by construction.**
 
 Warm, five runs after one, under devbox's `node`, with nothing else
 running. The CLI is §RF36's large program, the fork's own `src/` with one
-`Array.getAt` call appended to `Main`:
+`Array.getProven` call appended to `Main`:
 
 | build | §RF36 | (B) | (A) and (B) | (A), (B) and (C) | no refinement |
 |---|---|---|---|---|---|
@@ -3852,7 +3852,7 @@ The commands `docs/user/refinements.md` quotes, timed together the same way
 | command | seconds | before |
 |---|---|---|
 | small program, `Array.map` and `pushLast` | 0.26–0.29 | 0.43–0.44 (§RF28.2) |
-| small program, `Array.getAt 0 a` under `0 < Array.length a` | 0.30–0.33 | 0.99–1.02 (§RF28.2) |
+| small program, `Array.getProven 0 a` under `0 < Array.length a` | 0.30–0.33 | 0.99–1.02 (§RF28.2) |
 | application, no dependency | 0.26–0.29 | 0.29–0.30 (§RF30.2) |
 | application listing and importing the refined package | 0.30–0.33 | 0.86–0.88 (§RF30.2) |
 | `geng make` in the package, its refinements taken out | 0.27–0.28 | 0.29–0.32 (§RF31.2) |
@@ -3862,7 +3862,7 @@ The commands `docs/user/refinements.md` quotes, timed together the same way
 The "before" column was measured on other days, and an unrefined build
 moved by up to 0.17 s between them, so only the same day's rows compare.
 `validate` still takes two runs; here it is a first release, where §RF31.2
-timed 2.0.0 over 1.0.0. With `Array.getAt 1 a` under the same test, the
+timed 2.0.0 over 1.0.0. With `Array.getProven 1 a` under the same test, the
 small program is refused through the held run, the error showing
 `2 <= Array.length arr` false at `Array.length arr = 1`.
 
@@ -3985,3 +3985,42 @@ reports it, filed as `compiler#392`, with a reproduction of its own.
 The fifteen gates beside each other pass on the first run, `run` with 3,660
 case-runs and its 55 recorded diverges, and the oracle's 7,909 questions; no
 output moved. fmt-fuzz was not run, the syntax being unchanged.
+
+## RF40 · A proven variant is `…Proven` (Dnene4)
+
+The first refined functions were reads at an index, `Array.getAt` and
+`Bytes.getAt`, and `At` became the suffix of a function whose precondition
+the caller proves. `Bytes.toHexStringAt` then took it for a length limit,
+which reads as "at a position", and a refined `Array.range` would have been
+`rangeAt`. Gilbert asked for a better name on 2026-11-06.
+
+### Dnene4 · `…Proven` names a function whose precondition the caller proves
+
+Beside `…Checked`, which answers a `Maybe`, a function whose refinement
+the caller must prove at compile time, with no check at run time, is named
+`…Proven`: checked at run time against proven at compile time.
+`Array.getAt`, `Bytes.getAt`, `Bytes.Owned.getAt` and `Bytes.toHexStringAt`
+are `getProven` and `toHexStringProven`, in `core`, `gren-diff`, the corpus,
+the goldens and these documents; Geng has no users, so there is no old name
+kept beside the new. The internal helpers whose `…At` is a position
+(`byteAt`, `float64At`, `codeAt`, `intAt`) keep theirs. The survey data
+under `bench/refine/` and the proposals in `m3-bytes-access.md` and
+`m3-sweep.md` keep the names they were written with. The roads not taken:
+`…Sure`, which does not say who is sure of what, and a module of proven
+variants (`Array.Proven.get`), which would move them out of their modules'
+documentation.
+
+The corpus's reports moved only by the name and the columns after it, and
+`core`'s report by the order its lines sort in: each regenerated report,
+with the old names renamed and columns and underlines taken out, equals the
+old one.
+
+**Gates.** The seventeen this machine runs (`browser` needs Playwright,
+not installed on `nene`). The first run failed three, each the rename's:
+`reject/refinement-not-proved`'s recorded error underlines a call four
+characters longer now; a filtered `core-golden.py --update` had rewritten
+the two variants' `deps.sha256` with only the filtered cases in them, so the
+goldens were regenerated whole, which changed the hashes of `core.Array`,
+`core.Bytes` and `core.Bytes.Owned` and nothing else; and `fmt`, which reads
+the goldens, followed. With those, `core-golden` checks 227 items, `fmt`
+changes no Core, and the case passes on every target.

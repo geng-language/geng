@@ -22,11 +22,11 @@ MAX = 2**31 - 1
 # (name, where the refinement is, variables, old, new); a refinement is an
 # SMT-LIB formula over the variables, with "len" a length.
 CASES = [
-    ("getAt, the same fact rewritten", "argument", ["i", "len"],
+    ("getProven, the same fact rewritten", "argument", ["i", "len"],
      "(and (<= 0 i) (< i len))", "(and (<= 0 i) (<= i (- len 1)))"),
-    ("getAt, a negative index from the end allowed", "argument", ["i", "len"],
+    ("getProven, a negative index from the end allowed", "argument", ["i", "len"],
      "(and (<= 0 i) (< i len))", "(and (<= (- len) i) (< i len))"),
-    ("getAt, the last four bytes kept back", "argument", ["i", "len"],
+    ("getProven, the last four bytes kept back", "argument", ["i", "len"],
      "(and (<= 0 i) (< i len))", "(and (<= 0 i) (< i (- len 4)))"),
     ("a refinement added where there was none", "argument", ["i", "len"],
      "true", "(<= 0 i)"),

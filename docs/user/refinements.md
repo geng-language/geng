@@ -5,7 +5,7 @@ could be read the way a user would meet it, and brought up to date as it is.
 For people writing Geng. `geng make` checks refinements on every target and
 refuses a program whose facts it cannot prove, with the errors shown below,
 which are its output. `core`'s own reads are proved the same way, and `core`
-has refined functions of its own, `Array.getAt` and `Bytes.getAt` among them.
+has refined functions of its own, `Array.getProven` and `Bytes.getProven` among them.
 `geng package diff`, `bump` and `validate` give a changed refinement its
 semver magnitude, and `geng make` in a package and `validate` refuse a
 package whose own goals are not proved. Numbers were measured on the code
@@ -15,11 +15,11 @@ A refinement is a fact about an argument or a result, written in its type,
 that the compiler proves at every call before the program runs:
 
 ```gren
-getAt : (i : Int where 0 <= i && i < Bytes.length b) -> (b : Bytes) -> UInt8
+getProven : (i : Int where 0 <= i && i < Bytes.length b) -> (b : Bytes) -> UInt8
 ```
 
-`getAt` needs no `Maybe` and no bounds check, because a call that might read
-outside `b` does not compile. This one is `core`'s `Bytes.getAt`. The facts are checked at compile time and then
+`getProven` needs no `Maybe` and no bounds check, because a call that might read
+outside `b` does not compile. This one is `core`'s `Bytes.getProven`. The facts are checked at compile time and then
 erased: a refined program runs the same code as an unrefined one, with no
 check added at run time.
 
@@ -73,7 +73,7 @@ and a predicate after `where`. A name that no refinement reads is refused
 ```gren
 -- An argument, naming an argument after it: the index stays first, as
 -- `Bytes.get`'s does, and its fact names the bytes.
-getAt : (i : Int where 0 <= i && i < Array.length a) -> (a : Array x) -> x
+getProven : (i : Int where 0 <= i && i < Array.length a) -> (a : Array x) -> x
 
 -- The result, naming the arguments.
 pushLast : x -> (a : Array x) -> (r : Array x where Array.length r == Array.length a + 1)
@@ -129,13 +129,13 @@ half : Nat -> Int
 
 -- Named, so another refinement can read it, and with more asked of it:
 -- this is `0 <= i && i < Array.length a`.
-getAt : (i : Nat) -> (a : Array x where i < Array.length a) -> x
+getProven : (i : Nat) -> (a : Array x where i < Array.length a) -> x
 
 below : (i : Nat where i < 10) -> Int
 ```
 
 Where it is written, its predicate is that argument's or result's, said of
-its name: an error at a call of `getAt` says `0 <= i`. A bare `Nat` has the
+its name: an error at a call of `getProven` says `0 <= i`. A bare `Nat` has the
 alias's own name, `n`, or `n2` when the signature already has an `n`. Its
 predicate reads only its own value, so `Nat` cannot say "an index into this
 array" (D868): write that one out.
@@ -158,7 +158,7 @@ sum arr =
         go : (i : Int where 0 <= i && i <= Array.length a) -> Int -> Int
         go i acc =
             if i < Array.length arr then
-                go (i + 1) (acc + getAt i arr)
+                go (i + 1) (acc + getProven i arr)
 
             else
                 acc
@@ -197,7 +197,7 @@ sum a =
     let
         go i acc =
             if i < Array.length a then
-                go (i + 1) (acc + getAt i a)
+                go (i + 1) (acc + getProven i a)
 
             else
                 acc
@@ -205,7 +205,7 @@ sum a =
     go 0 0
 ```
 
-`getAt i a` needs `0 <= i` and `i < Array.length a`. The test gives the
+`getProven i a` needs `0 <= i` and `i < Array.length a`. The test gives the
 second. The first comes from the loop: `go` starts at 0 and only adds 1, and
 the checker finds that for itself, so nothing in `sum` is written for it.
 
@@ -271,16 +271,16 @@ refinement saying so keeps it, as `core`'s `Array.Builder` does:
 ([`m4-refine.md` §RF28]):
 
 ```gren
-Array.getAt : (i : Int where 0 <= i && i < Array.length array) -> (array : Array a) -> a
-Bytes.getAt : (index : Int where 0 <= index && index < Bytes.length bytes) -> (bytes : Bytes) -> UInt8
+Array.getProven : (i : Int where 0 <= i && i < Array.length array) -> (array : Array a) -> a
+Bytes.getProven : (index : Int where 0 <= index && index < Bytes.length bytes) -> (bytes : Bytes) -> UInt8
 ```
 
 Use them where a test you write anyway keeps the index in range, as a loop
 from 0 while `i < Array.length a` does. Elsewhere, `Array.get` and
-`Bytes.get` answer `Nothing` outside the array. `Array.getAt` does not count
+`Bytes.get` answer `Nothing` outside the array. `Array.getProven` does not count
 a negative index from the end, as `Array.get` does.
 
-`Bytes.toHexStringAt` is `toHexString` for bytes the checker knows are at
+`Bytes.toHexStringProven` is `toHexString` for bytes the checker knows are at
 most 715,827,882 long, so that its `String` is within the largest `Int`
 ([`m4-refine.md` §RF32]):
 
@@ -288,7 +288,7 @@ most 715,827,882 long, so that its `String` is within the largest `Int`
 hexOf : Bytes -> String
 hexOf bytes =
     if Bytes.length bytes <= 715827882 then
-        Bytes.toHexStringAt { padding = False } bytes
+        Bytes.toHexStringProven { padding = False } bytes
 
     else
         "too long"
@@ -317,7 +317,7 @@ mirrored a =
         back =
             Array.reverse a
     in
-    Array.indexedMap (\i x -> x * 100 + Array.getAt i back) a
+    Array.indexedMap (\i x -> x * 100 + Array.getProven i back) a
 ```
 
 **A refinement that tells the caller something asks nothing of it** (D853).
@@ -325,9 +325,9 @@ A program that calls `Array.map` and `Array.pushLast` and has no refinement
 of its own builds exactly as one did before they were refined, and
 `Array.foldl Array.pushLast` or `Array.map (Array.pushLast 0)` can be passed
 around like any other function. A function that asks something of its
-arguments, as `getAt` does, cannot be used that way: the checker could not
+arguments, as `getProven` does, cannot be used that way: the checker could not
 see its calls. Pass a lambda that calls it, so that the call is seen with what
-the lambda is told: `Array.indexedMap (\i _ -> Array.getAt i b) a`, when `b`
+the lambda is told: `Array.indexedMap (\i _ -> Array.getProven i b) a`, when `b`
 is as long as `a`.
 
 **A function passed for a refined callback** is checked as if it were the
@@ -375,13 +375,13 @@ below:
 ```
 -- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
 
-`getAt` requires this of its argument `i`:
+`getProven` requires this of its argument `i`:
 
     0 <= i && i < Array.length a
 
 and I cannot show it here:
 
-160|                 getAt i a + getAt (i + 1) a + go (i + 2)
+160|                 getProven i a + getProven (i + 1) a + go (i + 2)
                      ^^^^^^^^^
 
 What I know here:
@@ -400,13 +400,13 @@ that rather than guessing:
 ```
 -- CANNOT DECIDE A REFINEMENT ------------------------------------ src/Main.geng
 
-`getAt` requires this of its argument `i`:
+`getProven` requires this of its argument `i`:
 
     0 <= i && i < Array.length a
 
 and I could not decide whether it holds here:
 
-26|         getAt i a
+26|         getProven i a
             ^^^^^^^^^
 ...
 
@@ -441,7 +441,7 @@ both versions promise the callback's arguments, so a requirement on it
 rewritten to say the same thing for every argument it can be given is a PATCH
 too.
 
-`getAt`'s `0 <= i && i < len` rewritten as `0 <= i && i <= len - 1` is a
+`getProven`'s `0 <= i && i < len` rewritten as `0 <= i && i <= len - 1` is a
 PATCH. Keeping back the last four bytes, `i < len - 4`, is MAJOR. A published
 refinement names only arguments, literals and `core`'s measures (D808), so
 two versions can always be compared. The package documentation prints each
@@ -454,11 +454,11 @@ This is a MAJOR change.
 ---- Refined - MAJOR ----
 
     Changed:
-      - getAt :
+      - getProven :
             (i : Basics.Int where 0 <= i && i < Array.length array)
             -> (array : Array.Array Basics.Int)
             -> Basics.Int
-      + getAt :
+      + getProven :
             (i : Basics.Int where 0 <= i && i < Array.length array - 4)
             -> (array : Array.Array Basics.Int)
             -> Basics.Int
@@ -491,13 +491,13 @@ That error says so, and whose it is:
 ```
 -- CANNOT SHOW A REFINEMENT --------------------------- ../repo/src/Refined.geng
 
-`getAt` requires this of its argument `i`:
+`getProven` requires this of its argument `i`:
 
     0 <= i && i < Array.length array
 
 and I cannot show it here:
 
-12|     Array.getAt 2 arr
+12|     Array.getProven 2 arr
         ^^^^^^^^^^^^^^^^^
 
 Here, with this call's values for its names, that is:
@@ -535,7 +535,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | 4 | the checker: conditions from Core, the decision procedure, loop inference, `Int`'s wrap | built (§RF20–§RF24) |
 | 5 | a gate that puts every question the checker asks its solver to Z3 as well | built (§RF25) |
 | 6 | the errors above | built (§RF26) |
-| 7 | `core`'s refined functions: its primitives, and then `getAt` for `Bytes` and `Array` and the rest | built (§RF27, §RF28) |
+| 7 | `core`'s refined functions: its primitives, and then `getProven` for `Bytes` and `Array` and the rest | built (§RF27, §RF28) |
 | 8 | semver: the comparison above, and documentation that prints refinements | built (§RF29) |
 | after | refined type aliases, and `core`'s `Nat` | built (§RF35) |
 
@@ -558,8 +558,8 @@ A package is checked the same way, by `geng make` in it and by `validate`.
 A program with no refinement in it, or in any package it uses, is built
 exactly as before, and so is one that calls only `core` functions whose
 refinements tell it something, such as `Array.map`. One that has them, or
-calls `getAt`, is checked partway through its build, the compiler waiting
-for the check: a warm build of a small program calling `Array.getAt` took
+calls `getProven`, is checked partway through its build, the compiler waiting
+for the check: a warm build of a small program calling `Array.getProven` took
 0.30 to 0.33 seconds, against 0.26 to 0.29 for one calling `Array.map`.
 
 **Not in the first design:** refinements on record fields and expression

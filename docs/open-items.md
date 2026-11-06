@@ -7361,7 +7361,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       first, as a survey re-measured first, against the formatter's 12%.*
       *Decided 2026-10-10 as D660 (`m3-sweep.md` §SW32.2): the narrow
       inliner, surveyed; no unchecked read in `core`; the general answer is
-      M4's refinement-typed `getAt`. The survey is not started.*
+      M4's refinement-typed `getProven`. The survey is not started.*
       *Surveyed 2026-10-20, D791 (`m3-js-inline.md`): D660's rule as written
       did not open `get` and made `WordCount` 9% slower; with three rules
       (open only a call the `case` is then decided by, open `core`'s
@@ -8653,12 +8653,12 @@ every milestone piece starts (a survey that is meant to find things):
       of what they would give is reached by refinements with *measures*
       (`Array.length` named in a predicate), where a later argument's type
       names an earlier argument's value, as in
-      `getAt : (arr : Array a) -> (i : Int where 0 <= i && i < Array.length arr) -> a`.
+      `getProven : (arr : Array a) -> (i : Int where 0 <= i && i < Array.length arr) -> a`.
       `where` is already a keyword (classes), and free in a type. Open:
       the solver (Z3, or a decision procedure for linear integer arithmetic
       written in Geng), and whether `Int`'s 32 bits are modelled, since
       `i + 1 > i` is false at 2^31 − 1.
-      **The payoff is as much new APIs as caught bugs**: `Array.getAt`, with
+      **The payoff is as much new APIs as caught bugs**: `Array.getProven`, with
       no `Maybe`, is a refinement type's API, not a dependent type's. Its
       bounds check can be dropped only if every caller was checked. A
       compiler that parses refinements and erases them unchecked, as the
@@ -8703,7 +8703,7 @@ every milestone piece starts (a survey that is meant to find things):
       census should count it as its own class: it marks where plain
       refinements stop.
       *An API to start from, 2026-10-10 (D660, `m3-sweep.md` §SW32.2):
-      `Bytes.getAt : (b : Bytes) -> (i : Int where 0 <= i && i < Bytes.length b) -> UInt8`.
+      `Bytes.getProven : (b : Bytes) -> (i : Int where 0 <= i && i < Bytes.length b) -> UInt8`.
       `Protobuf.Wire.byte` (`packages/protobuf/src/Protobuf/Wire.geng:80`)
       is a size fact for the census: "an offset the caller has checked is
       inside the input", answering 0 for the `Nothing` it cannot meet, where
@@ -8714,13 +8714,13 @@ every milestone piece starts (a survey that is meant to find things):
       Gilbert: done well, this is a feature worth having in Geng, since no
       program can write a read that crashes today and a precondition in the
       type gives one that cannot crash and needs no `Maybe`. The pattern is
-      not `core`'s alone: `core` holds the trusted primitive (`getAt`'s body
+      not `core`'s alone: `core` holds the trusted primitive (`getProven`'s body
       is `primGetU8`, proved from its own refinement), and any package can
       export a function built on it whose refinement its own body proves,
       such as a `Protobuf` `fixed32 : (b : Bytes) -> (at : Int where 0 <= at
       && at + 4 <= Bytes.length b) -> Int`. A caller meets the precondition
       with the test it writes anyway: the checker is path-sensitive, so
-      inside `if at >= 0 && at + 3 < Bytes.length b` four `getAt`s are
+      inside `if at >= 0 && at + 3 < Bytes.length b` four `getProven`s are
       proved, and without the test the call is refused at that call.
       - **`Int` is 32 bits, and the obvious test is unsound.** `at + 4 <=
         Bytes.length b` holds for `at` near 2^31 − 1, where the sum wraps
@@ -8747,7 +8747,7 @@ every milestone piece starts (a survey that is meant to find things):
         is the bar; an error from a solver that names neither is not
         usable.
       - The same pattern turns other `Maybe`s a programmer knows are `Just`
-        into plain values: `Array.getAt`, the first element of an array
+        into plain values: `Array.getProven`, the first element of an array
         known not to be empty, a `Dict` lookup of a key known to be present
         (a membership fact, which needs sets in the solver).
 - [ ] **How long the Haskell compiler is kept, and when the self-hosted,
@@ -8902,7 +8902,7 @@ every milestone piece starts (a survey that is meant to find things):
       defects fixed (D848–D850), and four sums in the merge sort that wrapped
       past 2^30 elements (D851). Next: the API, §RF28.*
       *Step 7's second piece, the API, built 2026-10-21 (`m4-refine.md`
-      §RF28, D853): `Array.getAt` and `Bytes.getAt` with the index refined
+      §RF28, D853): `Array.getProven` and `Bytes.getProven` with the index refined
       and no test, nine `Array` functions' result lengths and the indexed
       callbacks' index; a predicate that gives the caller a fact owes it
       nothing, in the build's cut and in D829's refusal, and a function
@@ -8977,7 +8977,7 @@ every milestone piece starts (a survey that is meant to find things):
       `s.size` is the length of `s.rows` and of `s.extent`, or that an
       extent is at most its row's length. With those as refinements of the
       record's fields, held at every update of it, the reads could be a
-      refined `Builder.getAt` with no test: at most 73 instructions a line
+      refined `Builder.getProven` with no test: at most 73 instructions a line
       of `vte-scrolling` (816 → 743, built unchecked as a bound).
       *Gilbert 2026-10-27 (§VA26): not now; come back once the probe's own
       logic is smaller.*
@@ -9017,14 +9017,14 @@ every milestone piece starts (a survey that is meant to find things):
       checker, is registered here and not built (§RF30.4's (b)).
       *Surveyed 2026-10-22 (`m4-refine.md` §RF36, D873): 2 of 196 accept
       cases, no suite and not the CLI pay it; the CLI with one
-      `Array.getAt` call takes 6.65–6.73 s against 2.81–2.86 s, the front
+      `Array.getProven` call takes 6.65–6.73 s against 2.81–2.86 s, the front
       end run twice (1.2 s), all 210 modules decoded (1.34 s) and `Main`
       walked whole (1.02 s). Three fixes that skip no goal, a stage cut to
       what the checker reads, a walk cut to the owing definitions, one run
       held at the cut, wait on Gilbert (§RF36.5); the record stays
       registered.*
       *The three built 2026-10-23 (§RF37, D874–D876): the CLI with one
-      `getAt` call builds in 3.04–3.09 s, `refinements-checked` in
+      `getProven` call builds in 3.04–3.09 s, `refinements-checked` in
       0.51–0.52 s against 1.20–1.23 s, and an application listing a
       refined package in 0.30–0.33 s against 0.26–0.29 s without it. What
       is left here is D828's record (D877), and `validate`, `bump` and

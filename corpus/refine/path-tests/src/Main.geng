@@ -8,8 +8,8 @@ wildcard and an array literal's own length.
 import Task exposing (Task)
 
 
-getAt : (i : Int where 0 <= i && i < Array.length a) -> (a : Array Int) -> Int
-getAt i a =
+getProven : (i : Int where 0 <= i && i < Array.length a) -> (a : Array Int) -> Int
+getProven i a =
     when Array.get i a is
         Just x ->
             x
@@ -21,7 +21,7 @@ getAt i a =
 both : Array Int -> Int -> Int
 both a i =
     if i >= 0 && i < Array.length a then
-        getAt i a
+        getProven i a
 
     else
         0
@@ -30,7 +30,7 @@ both a i =
 upperOnly : Array Int -> Int -> Int
 upperOnly a i =
     if i < Array.length a then
-        getAt i a
+        getProven i a
 
     else
         0
@@ -39,7 +39,7 @@ upperOnly a i =
 negated : Array Int -> Int -> Int
 negated a i =
     if not (i >= Array.length a) && not (i < 0) then
-        getAt i a
+        getProven i a
 
     else
         0
@@ -51,7 +51,7 @@ elseBranch a i =
         0
 
     else
-        getAt i a
+        getProven i a
 
 
 viaLet : Array Int -> Int -> Int
@@ -61,7 +61,7 @@ viaLet a i =
             0 <= i && i < Array.length a
     in
     if inside then
-        getAt i a
+        getProven i a
 
     else
         0
@@ -70,7 +70,7 @@ viaLet a i =
 halfway : Array Int -> Int -> Int
 halfway a i =
     if 0 <= i && i < Array.length a then
-        getAt (i // 2) a
+        getProven (i // 2) a
 
     else
         0
@@ -79,7 +79,7 @@ halfway a i =
 nextOne : Array Int -> Int -> Int
 nextOne a i =
     if 0 <= i && i < Array.length a then
-        getAt (i + 1) a
+        getProven (i + 1) a
 
     else
         0
@@ -88,7 +88,7 @@ nextOne a i =
 lastOfFour : Array Int -> Int -> Int
 lastOfFour a at =
     if 0 <= at && at <= Array.length a - 4 then
-        getAt (at + 3) a
+        getProven (at + 3) a
 
     else
         0
@@ -97,7 +97,7 @@ lastOfFour a at =
 differs : Array Int -> Int -> Int
 differs a i =
     if 0 <= i && i <= Array.length a && i /= Array.length a then
-        getAt i a
+        getProven i a
 
     else
         0
@@ -110,12 +110,12 @@ notEmpty a =
             0
 
         _ ->
-            getAt 0 a
+            getProven 0 a
 
 
 literal : Int
 literal =
-    getAt 2 [ 1, 2, 3 ] + getAt 3 [ 1, 2, 3 ]
+    getProven 2 [ 1, 2, 3 ] + getProven 3 [ 1, 2, 3 ]
 
 
 main : Task Never {}

@@ -31,13 +31,13 @@ show m =
             "Nothing"
 
 
-{-| `toHexStringAt` where the checker proves the length from the test: without
+{-| `toHexStringProven` where the checker proves the length from the test: without
 it, the call is refused when the program is built.
 -}
 hexOf : Bytes -> String
 hexOf bytes =
     if Bytes.length bytes <= 715827882 then
-        Bytes.toHexStringAt { padding = False } bytes
+        Bytes.toHexStringProven { padding = False } bytes
 
     else
         "too long"
@@ -53,6 +53,6 @@ results =
     , { name = "encodeChecked of 4097 megabytes", value = show (Encode.encodeChecked (Encode.sequence (Array.repeat 4097 (Encode.bytes mb)))) }
     , { name = "encodeChecked of 2048 megabytes in two sequences", value = show (Encode.encodeChecked (Encode.sequence [ Encode.sequence (Array.repeat 1024 (Encode.bytes mb)), Encode.sequence (Array.repeat 1024 (Encode.bytes mb)) ])) }
     , { name = "toHexStringChecked", value = Bytes.toHexStringChecked { padding = True } (Bytes.fromString "Hi") |> Maybe.withDefault "Nothing" }
-    , { name = "toHexStringAt under the caller's test", value = hexOf (Bytes.fromString "Hi") }
+    , { name = "toHexStringProven under the caller's test", value = hexOf (Bytes.fromString "Hi") }
     , { name = "toStringLossyChecked", value = Bytes.toStringLossyChecked (Bytes.fromString "café") |> Maybe.withDefault "Nothing" }
     ]

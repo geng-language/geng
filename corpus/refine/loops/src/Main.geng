@@ -13,8 +13,8 @@ other.
 import Task exposing (Task)
 
 
-getAt : (i : Int where 0 <= i && i < Array.length a) -> (a : Array Int) -> Int
-getAt i a =
+getProven : (i : Int where 0 <= i && i < Array.length a) -> (a : Array Int) -> Int
+getProven i a =
     when Array.get i a is
         Just x ->
             x
@@ -28,7 +28,7 @@ total arr =
     let
         go i acc =
             if i < Array.length arr then
-                go (i + 1) (acc + getAt i arr)
+                go (i + 1) (acc + getProven i arr)
 
             else
                 acc
@@ -39,7 +39,7 @@ total arr =
 sumFrom : Int -> Array Int -> Int -> Int
 sumFrom i arr acc =
     if i < Array.length arr then
-        sumFrom (i + 1) arr (acc + getAt i arr)
+        sumFrom (i + 1) arr (acc + getProven i arr)
 
     else
         acc
@@ -55,7 +55,7 @@ backwards a =
     let
         go i acc =
             if i >= 0 then
-                go (i - 1) (acc + getAt i a)
+                go (i - 1) (acc + getProven i a)
 
             else
                 acc
@@ -66,7 +66,7 @@ backwards a =
 compareLevels : Array Int -> Int -> Int
 compareLevels levels level =
     if level < Array.length levels then
-        getAt level levels + compareLevels levels (level - 1)
+        getProven level levels + compareLevels levels (level - 1)
 
     else
         0
@@ -83,7 +83,7 @@ pairs a =
         go : (i : Int where 0 <= i) -> Int -> Int -> Int
         go i j acc =
             if j < Array.length a then
-                go j (j + 1) (acc + getAt i a)
+                go j (j + 1) (acc + getProven i a)
 
             else
                 acc
@@ -96,7 +96,7 @@ escapes arr =
     let
         go i =
             if i < Array.length arr then
-                getAt i arr + go (i + 1)
+                getProven i arr + go (i + 1)
 
             else
                 0
@@ -114,7 +114,7 @@ search a target =
                         lo + (hi - lo) // 2
 
                     x =
-                        getAt mid a
+                        getProven mid a
                 in
                 if x == target then
                     mid
@@ -139,7 +139,7 @@ grid rows cols =
                 let
                     inner c sum =
                         if c < Array.length cols then
-                            inner (c + 1) (sum + getAt r rows * 0 + getAt c cols)
+                            inner (c + 1) (sum + getProven r rows * 0 + getProven c cols)
 
                         else
                             sum
@@ -157,7 +157,7 @@ byTwos a =
     let
         go i =
             if i < Array.length a then
-                getAt i a + getAt (i + 1) a + go (i + 2)
+                getProven i a + getProven (i + 1) a + go (i + 2)
 
             else
                 0
@@ -170,14 +170,14 @@ pingPong a =
     let
         ping i =
             if i < Array.length a then
-                getAt i a + pong (i + 1)
+                getProven i a + pong (i + 1)
 
             else
                 0
 
         pong j =
             if j < Array.length a then
-                getAt j a + ping (j + 1) + pong (j + 1)
+                getProven j a + ping (j + 1) + pong (j + 1)
 
             else
                 0

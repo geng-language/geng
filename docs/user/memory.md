@@ -310,8 +310,8 @@ pageOut b cols =
 
 It is written into a `Builder UInt8` and made `Owned` with `fromBuilder`,
 which copies the bytes once at their exact length and takes the builder.
-After that it is only read: `length`, `get` and `getAt` (whose index the
-compiler proves, as `Bytes.getAt`'s), `appendTo`, which copies a range of it
+After that it is only read: `length`, `get` and `getProven` (whose index the
+compiler proves, as `Bytes.getProven`'s), `appendTo`, which copies a range of it
 onto another builder, and `takeFirst`, which shortens one it takes. It is
 affine, as a builder is, so a function that only reads a page borrows it, and
 the compiler refuses a program that uses one after handing it on. Nothing

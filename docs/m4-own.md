@@ -968,7 +968,7 @@ primitive's preconditions.
 
 **How often a function answers a borrow**: 15 in `core` and 8 elsewhere.
 All but `rowAt` are generic readers of an element, borrowed only when the
-element type is affine: `Array.get`, `getAt`, `first`, `last`,
+element type is affine: `Array.get`, `getProven`, `first`, `last`,
 `findFirst`, `findLast` and their helpers, `Builder.get` and
 `Transient.get` in `core`; `core-wire`'s `indexAt`, `url`'s `getFirstMatch`,
 `test`'s `arrayClassicGet` and `gren-format-lib`'s four `findIndexed…`

@@ -2,7 +2,7 @@ module Case exposing (results)
 
 {-| A refined program, every goal of it proved (D833, `m4-refine.md` §RF24).
 
-`core`'s `Array.getAt` and `Bytes.getAt` have their index refined (§RF28),
+`core`'s `Array.getProven` and `Bytes.getProven` have their index refined (§RF28),
 and every call of them below is proved: under a test, in a loop whose
 invariant is inferred (D805, D831), in a binary search, from a result
 refinement (`clamp`'s, and `Array.map`'s and `Array.reverse`'s lengths) and
@@ -21,7 +21,7 @@ total arr =
     let
         go i acc =
             if i < Array.length arr then
-                go (i + 1) (acc + Array.getAt i arr)
+                go (i + 1) (acc + Array.getProven i arr)
 
             else
                 acc
@@ -39,7 +39,7 @@ search a target =
                         lo + (hi - lo) // 2
 
                     x =
-                        Array.getAt mid a
+                        Array.getProven mid a
                 in
                 if x == target then
                     mid
@@ -87,7 +87,7 @@ mirrored a =
         back =
             Array.reverse a
     in
-    Array.indexedMap (\i x -> x * 100 + Array.getAt i back) a
+    Array.indexedMap (\i x -> x * 100 + Array.getProven i back) a
 
 
 {-| The last of the doubled, which `map` makes as long as what it is given. -}
@@ -98,7 +98,7 @@ lastDoubled a =
             Array.map (\x -> x * 2) a
     in
     if Array.length a > 0 then
-        Array.getAt (Array.length a - 1) doubled
+        Array.getProven (Array.length a - 1) doubled
 
     else
         0
@@ -109,7 +109,7 @@ byteSum b =
     let
         go i acc =
             if i < Bytes.length b then
-                go (i + 1) (acc + UInt8.toInt (Bytes.getAt i b))
+                go (i + 1) (acc + UInt8.toInt (Bytes.getProven i b))
 
             else
                 acc
@@ -122,9 +122,9 @@ results =
     [ { name = "total", value = String.fromInt (total sorted) }
     , { name = "search 13", value = String.fromInt (search sorted 13) }
     , { name = "search 4", value = String.fromInt (search sorted 4) }
-    , { name = "clamp -5", value = String.fromInt (Array.getAt (clamp -5 sorted) sorted) }
-    , { name = "clamp 99", value = String.fromInt (Array.getAt (clamp 99 sorted) sorted) }
-    , { name = "squares", value = initialize 4 (\i -> Array.getAt i sorted * Array.getAt i sorted) |> Array.map String.fromInt |> String.join ", " }
+    , { name = "clamp -5", value = String.fromInt (Array.getProven (clamp -5 sorted) sorted) }
+    , { name = "clamp 99", value = String.fromInt (Array.getProven (clamp 99 sorted) sorted) }
+    , { name = "squares", value = initialize 4 (\i -> Array.getProven i sorted * Array.getProven i sorted) |> Array.map String.fromInt |> String.join ", " }
     , { name = "mirrored", value = mirrored sorted |> Array.map String.fromInt |> String.join ", " }
     , { name = "last doubled", value = String.fromInt (lastDoubled sorted) }
     , { name = "byte sum", value = String.fromInt (byteSum (Bytes.fromString "abc")) }
