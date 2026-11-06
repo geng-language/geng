@@ -8,8 +8,8 @@ Each case's `app.exe` was built on Linux by `bench/windows-kit/build.py`, as
 `geng-c-windows` builds it. Here it runs in a new folder of its own, and
 `harness/run.py`'s `run_accept`, the harness's own code, judges what it did
 against `expected.txt` and any `divergence.txt`. Every run is timed. Then the
-probes: timer resolution, paths, the manifest, `strtod`'s two parsers, the
-stack, and how long a new `.exe` takes to start.
+probes: timer resolution, paths, the manifest, the zone's name, `strtod`'s
+two parsers, the stack, and how long a new `.exe` takes to start.
 
 `console` is not run here, since it is a window you type into: see
 README.md.
@@ -180,7 +180,9 @@ def probe(name: str, root: Path, timeout: int = TIMEOUT) -> None:
     shutil.copy2(exe, d / "app.exe")
     say(f"\n=== probe: {name}")
     try:
-        proc, secs = run_timed([str(d / "app.exe")], d, timeout=timeout)
+        # Without `TZ`, as the cases run: it names the zone where it is set.
+        env = {k: v for k, v in os.environ.items() if k != "TZ"}
+        proc, secs = run_timed([str(d / "app.exe")], d, env=env, timeout=timeout)
     except subprocess.TimeoutExpired:
         say(f"timed out after {timeout}s")
         return
@@ -204,6 +206,22 @@ def manifest(root: Path) -> None:
             say(f"{name}: started without asking for an administrator, exit {proc.returncode}")
         except OSError as e:
             say(f"{name}: not started: {e}")
+
+
+def zone(root: Path) -> None:
+    """The zone's name (D1094), with `TZ` unset as the cases run, beside
+    Windows' own name for it and the user's country, which pick the row."""
+    probe("zone", root)
+    if os.name == "nt":
+        got = subprocess.run(["tzutil", "/g"], capture_output=True, text=True)
+        say(f"Windows' zone (tzutil /g): {got.stdout.strip() or got.stderr.strip()}")
+        import ctypes
+
+        k32 = ctypes.windll.kernel32
+        buf = ctypes.create_unicode_buffer(8)
+        geo = k32.GetUserGeoID(16)
+        k32.GetGeoInfoW(geo, 4, buf, 8, 0)
+        say(f"the user's country: {buf.value or 'none'}")
 
 
 def strtod() -> None:
@@ -266,6 +284,7 @@ def main() -> int:
             probe("timer", root)
             probe("paths", root)
             manifest(root)
+            zone(root)
             stack(root)
             start_time(root)
             strtod()

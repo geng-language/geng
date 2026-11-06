@@ -1,0 +1,27 @@
+module Main exposing (main)
+
+{-| The zone's name (geng-lang `m4-windows.md` D1094): what
+`Time.getZoneName` answers, the IANA name CLDR's table gives Windows' zone,
+or the offset where it gives none. The kit's runner prints Windows' own
+name for the zone beside it.
+-}
+
+import Console
+import Task exposing (Task)
+import Time
+
+
+main : Task Never {}
+main =
+    Time.getZoneName
+        |> Task.andThen
+            (\zone ->
+                Console.write
+                    (when zone is
+                        Time.Name name ->
+                            "getZoneName: " ++ name ++ "\n"
+
+                        Time.Offset minutes ->
+                            "getZoneName: an offset, " ++ String.fromInt minutes ++ " minutes\n"
+                    )
+            )

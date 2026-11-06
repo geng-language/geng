@@ -1597,3 +1597,54 @@ failed on one of this repository's own sources: the `manifest` probe of
 that it is tracked. It and the console probe were formatted, and `fmt`'s
 check of them passed. `run` gave 4,589 case-runs, 3,784 pass, 61 recorded,
 744 skipped, as before: the two new rows are in a case already counted.
+
+## WN24 · The zone's name (D1094)
+
+`Time.getZoneName` on Windows named the zone from `TZ` and answered the
+offset without it (§WN14), since Windows names its zones itself ("Pacific
+Standard Time") and IANA's names need a table. `accept/core-time` recorded
+it: "the zone is named: no, an offset".
+
+### D1094 · Windows' zone is named from CLDR's table
+
+Gilbert chose CLDR's table, carried in `core`. Without `TZ`, the Windows
+row asks `GetDynamicTimeZoneInformation` for the zone's key and looks it up
+in CLDR's `windowsZones` table: the row for the user's country
+(`GetUserGeoID`, `GetGeoInfoW`) if there is one, else the zone's default
+(territory `001`). A key the table does not hold is answered by the offset,
+and so is a zone with daylight saving whose user has turned it off
+(`DynamicDaylightTimeDisabled`), since no IANA zone keeps standard time all
+year where its zone does not. `TZ`, where set, still names the zone, as on
+Linux. The road not taken was Windows' own ICU
+(`ucal_getTimeZoneIDForWindowsID`, Windows 10 1903): loaded at run time by a
+static `.exe`, missing before 1903, and not measurable under Wine.
+
+`scripts/windows-zones.py` writes the table, `geng_core_time_zones.c` in
+`core`'s Windows rows, from two of CLDR 49's files, pinned by checksum and
+fetched into `vendor/cldr/`, and `--check` says whether the table on disk is
+the pin's. CLDR 49 maps 142 Windows zones in 505 rows. The table keeps each
+zone's default and the 221 territories whose name differs from it, 363 rows,
+and of a row naming several zones the first, CLDR's choice. CLDR names a
+zone by its own identifier, which keeps IANA's older names (`Asia/Calcutta`);
+CLDR's `bcp47/timezone.xml` gives IANA's current name for the 19 that
+differ (`Asia/Kolkata`), and the table holds IANA's, the name Linux's
+`/etc/localtime` gives. Keeping it in step with CLDR is moving the pin.
+
+**Measured under Wine.** With the harness's `TZ` taken out, `core-time`
+names the zone, as the spec says, and its record is gone. The kit's new
+`zone` probe, run under Wine with the host's `TZ` set and the program's
+cleared: New York, Adelaide, London, Tokyo, Kolkata and Kathmandu come back
+as themselves. Wine picks the Windows zone for a host zone by its rules,
+not its name, and some picks are another country's: Berlin and Amsterdam
+became "Central Europe Standard Time", so `Europe/Budapest`; UTC became
+"Greenwich Standard Time", so `Atlantic/Reykjavik`; São Paulo became
+"Argentina Standard Time"; Indianapolis became "Eastern Standard Time",
+so `America/New_York`. Each is the table's right answer for the key Wine
+gave. On Windows the user picks the zone by its key, which the probe's run
+there will show beside the answer (`tzutil /g`).
+
+**Gates.** All seventeen a change outside the syntax needs passed together
+in 4,983 s. `run` gave 4,589 case-runs, 3,785 pass, 60 recorded and 744
+skipped: `core-time` moved from recorded to passing. `Time.getZoneName`'s
+doc comment was edited after the gates had started; a doc comment does not
+change Core.

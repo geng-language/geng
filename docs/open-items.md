@@ -10718,6 +10718,11 @@ the way to build the first Geng-written compiler from source.
       own ICU has the same mapping (`ucal_getTimeZoneIDForWindowsID`), but a
       static `.exe` would load it at run time, and Wine may not have it. To
       decide with step 4 or when visiterm on Windows needs it.
+      *Built 2026-11-06 (§WN24, D1094): CLDR's table, 363 rows from CLDR
+      49 with IANA's current names, generated into `core` by
+      `scripts/windows-zones.py`; the user's country picks the row. Under
+      Wine `core-time` names the zone and its record is gone; the kit's
+      `zone` probe waits for Windows.*
 - [ ] **A variable's name has no case on Windows** (`m4-windows.md` §WN16).
       `Os.Env.getEnvironmentVariables` answers a `Dict` keyed by the
       names' bytes, and Windows spells `PATH` as `Path`, so a program's
