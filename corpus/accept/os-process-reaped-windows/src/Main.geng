@@ -15,6 +15,9 @@ closed when it ends.
   - A wait given up, by losing a race to a timer, leaves the child to be
     waited for again.
 
+The `cmd` loops end in `set x=%i)`, not `rem)`: on Windows `rem` takes the
+rest of the line for its comment, the block's `)` with it (§WN20).
+
 -}
 
 import Console
@@ -86,7 +89,7 @@ reapedFirst cp =
 
 twoWaits : Process.Permission -> Task Error String
 twoWaits cp =
-    Process.spawn cp "cmd" [ "/c", "(for /l %i in (1,1,100000) do @rem)& exit /b 6" ] options
+    Process.spawn cp "cmd" [ "/c", "(for /l %i in (1,1,100000) do @set x=%i)& exit /b 6" ] options
         |> Task.andThen
             (\child ->
                 Task.concurrent [ exitAnswer child, exitAnswer child ]
@@ -96,7 +99,7 @@ twoWaits cp =
 
 givenUp : Process.Permission -> Task Error String
 givenUp cp =
-    Process.spawn cp "cmd" [ "/c", "(for /l %i in (1,1,300000) do @rem)& exit /b 7" ] options
+    Process.spawn cp "cmd" [ "/c", "(for /l %i in (1,1,300000) do @set x=%i)& exit /b 7" ] options
         |> Task.andThen
             (\child ->
                 Task.race

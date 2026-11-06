@@ -1144,8 +1144,8 @@ static geng_task *main_ended(void *env, geng_slot value) {
 void geng_debug_log(void *line) {
     geng_bytes *t = line;
     fflush(stdout);
-    fwrite(t->data, 1, (size_t) t->length, stderr);
-    fputc('\n', stderr);
+    geng_std_write(2, t->data, (size_t) t->length);
+    geng_std_write(2, "\n", 1);
 }
 
 static int program_argc;

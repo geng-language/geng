@@ -584,6 +584,11 @@ geng_cancel geng_os_file_write(void *handle, void *bytes, geng_wait *wait) {
     unkeep(h);
     int failed = take_failure(h);
     if (failed) return geng_os_fail(wait, failed);
+    if (h->standard && (h->which == 1 || h->which == 2)) {
+        int e = geng_std_write(h->which, b->data, (size_t) b->length);
+        if (e != 0) return geng_os_fail(wait, e);
+        return geng_os_succeed(wait, geng_slot_U(0));
+    }
     if (!h->pipe) {
         if (write_all(h->handle, b->data, (size_t) b->length) < 0) return geng_os_fail_last(wait);
         return geng_os_succeed(wait, geng_slot_U(0));
@@ -607,6 +612,11 @@ geng_cancel geng_os_file_writeSome(void *handle, void *bytes, geng_wait *wait) {
     unkeep(h);
     int failed = take_failure(h);
     if (failed) return geng_os_fail(wait, failed);
+    if (h->standard && (h->which == 1 || h->which == 2)) {
+        int e = geng_std_write(h->which, b->data, (size_t) b->length);
+        if (e != 0) return geng_os_fail(wait, e);
+        return geng_os_succeed(wait, geng_slot_I4(b->length));
+    }
     if (!h->pipe) {
         if (write_all(h->handle, b->data, (size_t) b->length) < 0) return geng_os_fail_last(wait);
         return geng_os_succeed(wait, geng_slot_I4(b->length));

@@ -1636,7 +1636,8 @@ _Noreturn void geng_crash(const char *message) {
     geng_embed_crash("", message, (int) strlen(message));
 #endif
     fflush(stdout);
-    fprintf(stderr, "%s\n", message);
+    geng_std_write(2, message, strlen(message));
+    geng_std_write(2, "\n", 1);
     exit(1);
 }
 
@@ -1647,7 +1648,11 @@ _Noreturn void geng_crash_todo(const char *where, void *message) {
     geng_embed_crash(where, (const char *) text->data, (int) text->length);
 #endif
     fflush(stdout);
-    fprintf(stderr, "Error: %s\n\n%.*s\n", where, (int) text->length, text->data);
+    geng_std_write(2, "Error: ", 7);
+    geng_std_write(2, where, strlen(where));
+    geng_std_write(2, "\n\n", 2);
+    geng_std_write(2, text->data, (size_t) text->length);
+    geng_std_write(2, "\n", 1);
     exit(1);
 }
 
@@ -1674,7 +1679,9 @@ static _Noreturn void shape_crash(const char *message, int n) {
     geng_embed_crash("", message, n);
 #endif
     fflush(stdout);
-    fprintf(stderr, "Error: %.*s\n", n, message);
+    geng_std_write(2, "Error: ", 7);
+    geng_std_write(2, message, (size_t) n);
+    geng_std_write(2, "\n", 1);
     exit(1);
 }
 

@@ -7,11 +7,16 @@ The program on the console is this one, started again with an argument
 naming what it is to do, since Windows has no `stty` or `trap` to ask. A
 console writes what its program writes with escape sequences of its own
 around it, which differ between consoles, so a row compares the words left
-once they are taken out.
+once they are taken out. A console may also draw its screen again, after a
+resize or as it scrolls, writing what it showed before a second time (§WN20).
+So a row whose output a redraw could repeat asks for its answer in a form a
+repeat cannot change.
 
   - The child's standard output is a console, of the size the spawn gave.
-  - A resize reaches it: it reads a line, and then says the new size.
-  - 300,000 `y`s are all read before the read answers the end.
+  - A resize reaches it: it reads a line, and then says `size` and the new
+    size, and the row reads the numbers after the last `size`.
+  - 300,000 bytes are all read before the read answers the end: 3,000 lines
+    of 96 `y`s, each ending in its number, and every number is read.
   - A line typed comes back twice, the console's echo and the child's.
   - Ctrl-C typed is the child's `Interrupt`.
   - Closing the handle closes the console, which is the child's
@@ -32,6 +37,7 @@ import Os.Path as Path
 import Os.Process as Process exposing (Connection(..))
 import Os.Signal as Signal
 import Process as Sleep
+import Set exposing (Set)
 import Source
 import Array.Builder
 import Task exposing (Task)
@@ -70,13 +76,16 @@ child mode =
             say "ready"
                 |> Task.andThen (\_ -> readLine)
                 |> Task.andThen (\_ -> size)
-                |> Task.andThen say
+                |> Task.andThen (\got -> say ("size " ++ got))
 
         "echo" ->
             readLine |> Task.andThen (\got -> say ("got " ++ got))
 
         "many" ->
-            Console.write (String.repeat 300000 "y")
+            Array.range 1 manyLines
+                |> Array.map (\n -> String.repeat 96 "y" ++ " " ++ String.fromInt n ++ "\n")
+                |> String.join ""
+                |> Console.write
 
         "interrupt" ->
             untilSignal Signal.Interrupt
@@ -150,7 +159,7 @@ rows : Process.Permission -> Task Never {}
 rows cp =
     [ row "a console of the size it was started with" (onConsole cp "size")
     , row "a resize the program is told of" (resized cp)
-    , row "300,000 y's before the end" (manyBytes cp)
+    , row "300,000 bytes before the end" (manyBytes cp)
     , row "the console's echo" (typed cp "echo" "hi\u{000D}")
     , row "Ctrl-C typed" (typed cp "interrupt" "\u{0003}")
     , row "closing the handle closes the console" (hungUp cp)
@@ -342,9 +351,72 @@ resized cp =
                         (\first ->
                             Process.resize started.terminal { columns = 99, rows = 33 }
                                 |> Task.andThen (\_ -> File.write (Bytes.fromString "\u{000D}") handle)
-                                |> Task.andThen (\_ -> readToEnd first started)
+                                |> Task.andThen (\_ -> readAll handle first)
+                                |> Task.andThen
+                                    (\out ->
+                                        File.close handle
+                                            |> Task.andThen (\_ -> Process.waitForExit started.child)
+                                            |> Task.map (\code -> lastSize out ++ ", exit " ++ String.fromInt code)
+                                    )
                         )
             )
+
+
+{-| The two words after the last `size`: a redraw may repeat the child's
+lines, and the last one it wrote is the answer. -}
+lastSize : String -> String
+lastSize out =
+    String.words (plain out)
+        |> Array.foldl
+            (\word state ->
+                if word == "size" then
+                    { left = 2, got = [] }
+
+                else if state.left > 0 then
+                    { left = state.left - 1, got = Array.pushLast word state.got }
+
+                else
+                    state
+            )
+            { left = 0, got = [] }
+        |> (\state -> if Array.isEmpty state.got then "no size" else String.join " " state.got)
+
+
+manyLines : Int
+manyLines =
+    3000
+
+
+{-| Every run of digits in what the console wrote. A redraw may repeat a
+line, or part of one, but cannot make up a number the child never wrote, and
+a console that moves the cursor over a space rather than writing it leaves
+the digits whole. -}
+numbersIn : String -> Set Int
+numbersIn out =
+    let
+        flush state =
+            if state.digits == "" then
+                state.seen
+
+            else
+                when String.toInt state.digits is
+                    Just n ->
+                        Set.set n state.seen
+
+                    Nothing ->
+                        state.seen
+    in
+    String.foldl
+        (\c state ->
+            if Char.isDigit c then
+                { digits = state.digits ++ String.fromChar c, seen = state.seen }
+
+            else
+                { digits = "", seen = flush state }
+        )
+        { digits = "", seen = Set.empty }
+        (plain out)
+        |> flush
 
 
 manyBytes : Process.Permission -> Task Error String
@@ -363,8 +435,21 @@ manyBytes cp =
                                 |> Task.andThen (\_ -> Process.waitForExit started.child)
                                 |> Task.map
                                     (\code ->
-                                        String.fromInt (String.foldl (\c n -> if c == 'y' then n + 1 else n) 0 out)
-                                            ++ " y's, exit "
+                                        let
+                                            seen =
+                                                numbersIn out
+
+                                            missing =
+                                                Array.range 1 manyLines |> Array.keepIf (\n -> not (Set.member n seen))
+                                        in
+                                        (when Array.first missing is
+                                            Nothing ->
+                                                "every line from 1 to " ++ String.fromInt manyLines
+
+                                            Just first ->
+                                                String.fromInt (Array.length missing) ++ " lines missing, the first " ++ String.fromInt first
+                                        )
+                                            ++ ", exit "
                                             ++ String.fromInt code
                                     )
                         )

@@ -377,6 +377,24 @@ void geng_sys_posts_quiet(int quiet) {
     if (post_io) geng_io_quiet(post_io, quiet);
 }
 
+/* ---- STANDARD OUTPUT AND ERROR (D1090) ------------------------------------- */
+
+/* Every byte, as it is: a terminal on Linux reads UTF-8 itself. */
+int geng_std_write(int which, const void *data, size_t length) {
+    if (which != 1 && which != 2) return EINVAL;
+    const char *d = data;
+    while (length > 0) {
+        ssize_t n = write(which, d, length);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return errno;
+        }
+        d += n;
+        length -= (size_t) n;
+    }
+    return 0;
+}
+
 /* ---- THREADS --------------------------------------------------------------- */
 
 /* The mask is the caller's for the moment `pthread_create` copies it, since

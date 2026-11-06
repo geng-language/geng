@@ -671,6 +671,12 @@ void geng_overlapped_drop(geng_overlapped *o);
 void geng_overlapped_quiet(geng_overlapped *o, int quiet);
 void geng_overlapped_post(geng_overlapped *o, uint32_t bytes, uint32_t error);
 
+/* Writes every byte to standard output (`which` 1) or error (2), unbuffered,
+ * as `Console` writes them, and answers 0 or the system's error (D1090). On
+ * Windows a console is handed the bytes as UTF-16, so that it shows UTF-8 as
+ * written whatever its code page (geng-lang docs/m4-windows.md §WN20). */
+int geng_std_write(int which, const void *data, size_t length);
+
 /* A thread for a row's blocking work (D897): detached, and blocking every
  * signal a process is sent but the faults a thread raises in itself, so that
  * a signal the program listens for is never handed to it (D895, §VA5.4).

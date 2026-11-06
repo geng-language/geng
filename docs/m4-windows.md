@@ -1282,3 +1282,126 @@ Windows reads a file in the ANSI code page unless told otherwise, and
 `harness/run.py` reads its files without saying, which Linux's UTF-8 locale
 had always let it, and Wine ran under Linux's Python. The runner now starts
 itself again in UTF-8 mode (`-X utf8`), and the harness is left as it is.
+
+## WN20 · Step 5 on Windows: what Gilbert's machine measured (D1090, D1091)
+
+Gilbert ran the kit (§WN19) on 2026-11-05 on Windows 11 build 26200,
+AMD64, 16 processors, with Python 3.13.4 in UTF-8 mode and the console's
+code page 437 (ANSI 1252). Then he ran the console probe three times: in the
+old console window started with `conhost.exe cmd`, the same after
+`chcp 65001`, and in Windows Terminal. He sent screenshots of each.
+
+**§WN9's list, as measured:**
+
+| item | Windows 11 |
+|---|---|
+| 1. `strtod` | mingw's: 0 of 249,995 differ. The UCRT's: 13 differ, each by one ulp (`18275082029251.822265625` gives `…d3` for `…d2`). D1079 stands |
+| 2. the stack | caught three times at 1,023 MiB, then the crash, exit 1, as under Wine |
+| 3. a console | sizes right (120×30, and 270×72 in Windows Terminal). UTF-8 text is garbled under code page 437, in both hosts, and right only after `chcp 65001`: D1090. Ctrl-C, Ctrl-Break and the window closing each reach a listener: `Interrupt`, `Interrupt`, `Terminate` |
+| 4. pseudo consoles | resize, typed `^C` and the close event all reach the program, where Wine reached none (§WN18) |
+| 5. timers | `Time.every 1`: gaps of 16 ms. `Time.every 20`: 32 ms. `Process.sleep 1`: 16 ms. `Time.monotonic` moves in 1 ms steps. The wait moves in the system's 15.6 ms tick: D1091 |
+| 6. start time | a new `.exe` 130 to 147 ms the first time, 15 to 21 ms the second: about 125 ms of Defender's scan for each new program |
+| 7. paths | `\\?\` and `\\localhost\C$` work. A 366-character plain path fails, `InvalidPath`, "The filename or extension is too long": the `.exe` has no long-path manifest. `Name.txt` and `name.txt` are one file. A name holding U+D800 alone is written, listed as `ed a0 80` and read back |
+
+The corpus: 211 of 217 cases pass, the two recorded ones match their
+records, and four failed. None of the four was Geng's:
+
+- **`os-process-reaped-windows` and `os-process-spawn-windows`** asked Wine's
+  `cmd` for two things Windows' does not do. In `(for … do @rem)& exit /b 6`,
+  Windows' `rem` takes the rest of the line for its comment, the block's `)`
+  with it, and the command ends with status 1 before it runs. And
+  `<nul set /p =…` ends with status 1 on Windows, since `set /p` read
+  nothing; Wine's ends with 0. The loops now end in `set x=%i)`, which costs
+  what `rem` did and leaves the `)` to close the block, and `set /p` is
+  bracketed with `& exit /b 0` after it.
+- **`os-signal-windows`** wrote the right lines and ended with
+  `STATUS_CONTROL_C_EXIT` itself, 0xC000013A, where the case records its last
+  byte, 58, the status Wine hands the harness. The kit's runner now compares
+  a Windows status by its last byte and prints the whole one on the case's
+  line.
+- **`os-process-terminal-windows`** matched the spec on the rows Wine could
+  not run: typed Ctrl-C, closing, and the second child. Two rows failed
+  because a Windows pseudo console draws its screen again. After the resize
+  it wrote `ready` a second time, and it wrote 301,825 `y`s for 300,000. The
+  twin had compared what the console wrote as a stream of words, which held
+  only under Wine. Now the resize row reads the numbers after the child's
+  last `size`. The 300,000 bytes are 3,000 lines, each ending in its number,
+  and the row asks that every number is read. A repeat changes neither
+  answer.
+
+**Ctrl-C in `conhost.exe`.** Started as `conhost.exe app.exe`, the probe was
+never handed Ctrl-C, though Ctrl-Break and the close reached it. Started as
+`conhost.exe cmd`, with the probe run from that `cmd`, Ctrl-C printed
+`Interrupt`. `conhost.exe` starts its program with Ctrl-C ignored, which a
+process inherits, and the handler then never sees the event. In one later
+run under `conhost.exe cmd`, Ctrl-C again did nothing, and in the next it
+worked. The likeliest cause is the old console's QuickEdit: a click that
+focuses the window starts a selection, and Ctrl-C then copies it. This was
+not tried a second time.
+
+**Closing takes seconds.** Closing the window ends the probe about five
+seconds later. That is the design (D1077, §WN18): the handler does not
+return from a close, the program has until the system's time is up to end
+itself, and the probe never does.
+
+### D1090 · A console is written UTF-16
+
+Gilbert took the recommendation. When standard output or error is a
+console, the runtime converts what a program writes from UTF-8 and hands it
+to `WriteConsoleW`, which every code page shows as written. Rust's and
+Python's standard output do the same. A byte that is not UTF-8 is shown as
+U+FFFD. A sequence split across two writes is held back until the rest of
+it comes. A pipe or a file gets the bytes as they are, as on Linux, so the
+harness, and `os-euc-kr`'s EUC-KR (D546), see what they saw before. The
+road not taken was `SetConsoleOutputCP(65001)` at start: that changes the
+console of the shell that started the program, and it stays changed if the
+program crashes.
+
+`geng_std_write(which, data, length)` in each platform's `geng_sys.c`, and
+declared in `geng.h`, does it. On Linux it is `write` until every byte is
+taken. `Console`'s Windows rows, `os`'s writes on a standard handle, and the
+runtime's crash and `Debug.log` lines all write through it.
+
+Each write is converted whole and handed to `WriteConsoleW` in one call. The
+first version wrote 8 KiB at a time, and under Wine
+`os-race-give-back-windows`' console row then read 399,999 characters of
+words for 400,003, the same on three runs. With 1 KiB pieces it read
+399,967. With 64 KiB pieces, seven calls in all, it read every character.
+Wine's pseudo console loses characters when one write comes in several
+calls. One call is also what `WriteFile` was given before.
+
+What a console types is not changed. A read of a console's standard input
+still answers its code page's bytes. Reading it with `ReadConsoleW` is the
+same decision's other half, and is the register's, unmeasured.
+
+### D1091 · The loop's timer is a high-resolution waitable timer
+
+Gilbert took the recommendation. The loop waits in
+`GetQueuedCompletionStatusEx`, whose timeout moves in the system's tick. Now
+a wait with a timeout sets a waitable timer made with
+`CREATE_WAITABLE_TIMER_HIGH_RESOLUTION` (Windows 10 1803) for it, to the
+100 ns. The port cannot wait on a timer, so a thread of the runtime's waits
+on it and posts a packet when it fires. Only the loop sets or cancels it. A
+packet from a timer set before the loop last woke wakes the loop once more,
+which a wait already allows. Where the system will not make such a timer,
+the port's timeout is the timer, as before. The road not taken was
+`timeBeginPeriod(1)`, which shortens the tick for the whole machine while
+the program runs, and costs every other program's battery. Go took a third
+road, an undocumented `ntdll` call that hands a timer to the port.
+
+Under Wine the timer probe gives what it gave before D1091: `Time.every 1`
+in gaps of 1 and 2 ms, `Time.every 20` in 20 and 21. Wine's own timeouts
+already move in 1 ms steps, so only Windows can show what D1091 changes.
+The kit, rebuilt with both decisions (116 MiB), goes back to Gilbert's
+machine.
+
+**Gates.** All seventeen a change outside the syntax needs. The run of all
+of them at once passed sixteen in 4,989 s. `suites` failed one suite:
+`compiler-node-cli`'s integration tests, two of whose ten subtests wait for
+a file lock ("Lock Aquired"). The JavaScript compiler's lock is nothing this
+change touches, and `suites` run again alone passed 41 of 41 in 110 s.
+`run` gave 4,589 case-runs: 3,784 pass, 61 are recorded and 744 are
+skipped, the same counts as at §WN18. On `geng-c-windows`, 304 pass, three
+are recorded and 46 are skipped. `native.py --embed` rewrote
+`Geng.C.Runtime` from the runtime's files, and the fork was rebuilt, since
+the compiler carries the runtime.

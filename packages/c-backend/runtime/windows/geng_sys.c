@@ -28,6 +28,7 @@
 #include <process.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 /* ---- MEMORY ---------------------------------------------------------------- */
 
@@ -360,15 +361,72 @@ static void overlapped_completed(OVERLAPPED_ENTRY *entry) {
     overlapped_free(o);
 }
 
+/* ---- THE LOOP'S TIMER (D1091) ---------------------------------------------- */
+
+/* A wait's timeout moves in the system's tick, 15.6 ms unless some program
+ * has asked for finer, so a 1 ms timer would wait 16 ms and a 20 ms one 32
+ * (`m4-windows.md` §WN20). A high-resolution waitable timer (Windows 10 1803)
+ * is due when it is set for, and changes nothing for other programs as
+ * `timeBeginPeriod` would. The port cannot wait on a timer, so a thread
+ * waits on it and posts a packet with `TIMER_KEY` when it fires. Only the
+ * loop sets or cancels it. A packet from a timer set before the loop last
+ * woke wakes it once more, which a wait already allows. Where the system
+ * gives no high-resolution timer, the wait's timeout is the timer. */
+
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+
+#define TIMER_KEY ((ULONG_PTR) 4)
+
+static HANDLE timer;
+static int timer_tried;
+
+static unsigned __stdcall timer_thread(void *unused) {
+    (void) unused;
+    for (;;) {
+        if (WaitForSingleObject(timer, INFINITE) != WAIT_OBJECT_0) return 0;
+        PostQueuedCompletionStatus(port, 0, TIMER_KEY, NULL);
+    }
+}
+
+/* The timer, made with the port and its thread the first time a wait has a
+ * timeout; 0 where there is none. */
+static int loop_timer(void) {
+    if (timer_tried) return timer != NULL;
+    timer_tried = 1;
+    if (!loop_port()) return 0;
+    timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    if (timer == NULL) return 0;
+    uintptr_t thread = _beginthreadex(NULL, 0, timer_thread, NULL, 0, NULL);
+    if (thread == 0) {
+        CloseHandle(timer);
+        timer = NULL;
+        return 0;
+    }
+    CloseHandle((HANDLE) thread);
+    return 1;
+}
+
 /* ---- THE LOOP'S WAIT ------------------------------------------------------- */
 
 int geng_sys_loop_prune(void) { return (posts_any && posts_loud) || loud_count > 0; }
 
-/* At most `wait` ms, rounded up: the wait's unit is the millisecond, and one
- * rounded down would wake before the timer is due and wait again. Each
- * operation's packet runs its `done`, in the order the port gave them. */
+/* At most `wait` ms. With the timer, the wait is due to the 100 ns, and the
+ * port waits for its packet or another; without it, the port's timeout is
+ * rounded up to the millisecond, since one rounded down would wake before the
+ * timer is due and wait again. Each operation's packet runs its `done`, in
+ * the order the port gave them. */
 void geng_sys_loop_wait(double wait) {
     DWORD ms = wait < 0 ? INFINITE : wait >= 4294967294.0 ? 4294967294u : (DWORD) ceil(wait);
+    if (wait > 0 && wait < 4294967294.0 && loop_timer()) {
+        LARGE_INTEGER due;
+        /* Negative: relative, in 100 ns. */
+        due.QuadPart = -(LONGLONG) ceil(wait * 10000.0);
+        if (SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE)) ms = INFINITE;
+    } else if (timer != NULL) {
+        CancelWaitableTimer(timer);
+    }
     if (port == NULL) {
         if (wait > 0) Sleep(ms);
         return;
@@ -379,6 +437,7 @@ void geng_sys_loop_wait(double wait) {
     int woken = 0;
     for (ULONG k = 0; k < n; k++) {
         if (got[k].lpCompletionKey == POST_KEY) woken = 1;
+        else if (got[k].lpCompletionKey == TIMER_KEY) continue;
         else overlapped_completed(&got[k]);
     }
     /* The packet is taken before the queue is: a message sent between the
@@ -409,6 +468,120 @@ void geng_sys_posts_arm(int any, int loud) {
 
 void geng_sys_posts_quiet(int quiet) {
     if (posts_any) posts_loud = !quiet;
+}
+
+/* ---- STANDARD OUTPUT AND ERROR (D1090) ------------------------------------- */
+
+/* A console shows what `WriteFile` hands it in its output code page, which is
+ * 437 or 1252 unless someone ran `chcp 65001`, so a Geng program's UTF-8 is
+ * written to one as UTF-16 with `WriteConsoleW`, which every code page shows
+ * as written (`m4-windows.md` §WN20). A byte that is not UTF-8 is shown as
+ * U+FFFD. A sequence split across two writes, as a program writing bytes in
+ * pieces may split one, is held back until the rest of it comes. A pipe or a
+ * file is handed the bytes as they are. */
+
+static SRWLOCK std_lock = SRWLOCK_INIT;
+static uint8_t std_tail[3][4];
+static size_t std_tail_n[3];
+
+static DWORD write_bytes(HANDLE h, const uint8_t *data, size_t left) {
+    while (left > 0) {
+        DWORD wrote = 0;
+        DWORD ask = left > 0x40000000u ? 0x40000000u : (DWORD) left;
+        if (!WriteFile(h, data, ask, &wrote, NULL)) return GetLastError();
+        if (wrote == 0) return ERROR_WRITE_FAULT;
+        data += wrote;
+        left -= wrote;
+    }
+    return 0;
+}
+
+/* How much of `d` ends on a whole sequence: all of it, less a lead byte and
+ * the continuations after it that are fewer than it asks for. Anything else
+ * that is not UTF-8 is whole, and is shown as U+FFFD. */
+static size_t whole_prefix(const uint8_t *d, size_t n) {
+    size_t k = n, back = 0;
+    while (k > 0 && back < 3 && (d[k - 1] & 0xC0) == 0x80) {
+        k--;
+        back++;
+    }
+    if (k == 0) return n;
+    uint8_t lead = d[k - 1];
+    size_t need = lead >= 0xF0 && lead < 0xF8 ? 4 : lead >= 0xE0 && lead < 0xF0 ? 3 : lead >= 0xC0 && lead < 0xE0 ? 2 : 1;
+    return n - (k - 1) < need ? k - 1 : n;
+}
+
+/* The whole write converted at once and handed to `WriteConsoleW` in one
+ * call, as `WriteFile` was handed a pipe's: Wine's pseudo console loses
+ * characters when one write comes in several calls, more the more calls
+ * there are (§WN20). A write over 1 GiB goes in pieces that end on whole
+ * sequences. */
+#define CONSOLE_MOST ((size_t) 1 << 30)
+
+static DWORD write_console(HANDLE h, const uint8_t *d, size_t n) {
+    while (n > 0) {
+        size_t take = n;
+        if (take > CONSOLE_MOST) {
+            take = whole_prefix(d, CONSOLE_MOST);
+            if (take == 0) take = CONSOLE_MOST;
+        }
+        /* With no flags, a byte that is not UTF-8 becomes U+FFFD, and a
+         * sequence never makes more UTF-16 units than it has bytes. */
+        wchar_t *wide = malloc(take * sizeof *wide);
+        if (wide == NULL) return ERROR_NOT_ENOUGH_MEMORY;
+        int units = MultiByteToWideChar(CP_UTF8, 0, (const char *) d, (int) take, wide, (int) take);
+        if (units == 0) {
+            DWORD e = GetLastError();
+            free(wide);
+            return e;
+        }
+        const wchar_t *w = wide;
+        while (units > 0) {
+            DWORD wrote = 0;
+            if (!WriteConsoleW(h, w, (DWORD) units, &wrote, NULL) || wrote == 0) {
+                DWORD e = wrote == 0 ? ERROR_WRITE_FAULT : GetLastError();
+                free(wide);
+                return e;
+            }
+            w += wrote;
+            units -= (int) wrote;
+        }
+        free(wide);
+        d += take;
+        n -= take;
+    }
+    return 0;
+}
+
+int geng_std_write(int which, const void *data, size_t length) {
+    if (which != 1 && which != 2) return ERROR_INVALID_PARAMETER;
+    HANDLE h = GetStdHandle(which == 1 ? STD_OUTPUT_HANDLE : STD_ERROR_HANDLE);
+    if (h == NULL || h == INVALID_HANDLE_VALUE) return ERROR_INVALID_HANDLE;
+    DWORD mode;
+    if (!GetConsoleMode(h, &mode)) return (int) write_bytes(h, data, length);
+    AcquireSRWLockExclusive(&std_lock);
+    const uint8_t *d = data;
+    size_t n = length;
+    uint8_t *joined = NULL;
+    if (std_tail_n[which] > 0) {
+        joined = malloc(std_tail_n[which] + length);
+        if (joined == NULL) {
+            ReleaseSRWLockExclusive(&std_lock);
+            return ERROR_NOT_ENOUGH_MEMORY;
+        }
+        memcpy(joined, std_tail[which], std_tail_n[which]);
+        memcpy(joined + std_tail_n[which], data, length);
+        d = joined;
+        n = std_tail_n[which] + length;
+        std_tail_n[which] = 0;
+    }
+    size_t whole = whole_prefix(d, n);
+    memcpy(std_tail[which], d + whole, n - whole);
+    std_tail_n[which] = n - whole;
+    DWORD error = write_console(h, d, whole);
+    free(joined);
+    ReleaseSRWLockExclusive(&std_lock);
+    return (int) error;
 }
 
 /* ---- THREADS --------------------------------------------------------------- */

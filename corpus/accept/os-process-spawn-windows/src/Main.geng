@@ -7,7 +7,13 @@ POSIX's: `sort` for `cat`, `cmd /c` for `sh -c`, and a `cmd` loop for
 always joins a child's arguments into one command line, which `Os.Env`'s
 split reads back (§WN16). The integrated child writes its line with
 `set /p`, which ends it with no line break, so that what follows it in the
-output is the program's next line.
+output is the program's next line. `set /p` with nothing to read ends with
+status 1 on Windows, so `exit /b 0` follows it; Wine's ends with 0
+(§WN20).
+
+The `cmd` loops end in `set x=%i)`. A `rem` there, as Wine allows, would
+take the `)` that closes the block for its comment on Windows, and the
+command would end with status 1 before it ran.
 
 A read raced against a timer loses, and the bytes it was reading are kept
 for the next read (D1045): on Windows the read is in flight when it loses,
@@ -199,7 +205,7 @@ notADirectory cp =
 
 besideATimer : Process.Permission -> Task Error String
 besideATimer cp =
-    Process.spawn cp "cmd" [ "/c", "(for /l %i in (1,1,300000) do @rem)& echo late" ] (options External)
+    Process.spawn cp "cmd" [ "/c", "(for /l %i in (1,1,300000) do @set x=%i)& echo late" ] (options External)
         |> Task.andThen
             (\child ->
                 child
@@ -262,5 +268,5 @@ brokenPipe cp =
 
 integrated : Process.Permission -> Task Error String
 integrated cp =
-    Process.spawn cp "cmd" [ "/c", "<nul set /p =the integrated child writes this" ] (options Integrated)
+    Process.spawn cp "cmd" [ "/c", "(<nul set /p =the integrated child writes this)& exit /b 0" ] (options Integrated)
         |> Task.andThen exitAnswer

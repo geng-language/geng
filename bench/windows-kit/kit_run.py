@@ -91,6 +91,7 @@ class KitWorkspace:
         self.dir.mkdir(parents=True)
         shutil.copy2(case.path / "app.exe", self.dir / "app.exe")
         self.seconds: float | None = None
+        self.status: int | None = None
 
     def compile(self, root_module: str, output: str | None, timeout: int) -> H.Compile:
         return H.Compile(subprocess.CompletedProcess([], 0, "", ""), None)
@@ -101,6 +102,12 @@ class KitWorkspace:
         if cmd and cmd[0] == "app.exe":
             cmd = [str(self.dir / "app.exe"), *cmd[1:]]
         proc, self.seconds = run_timed(cmd, self.dir, env, stdin, timeout)
+        # Windows hands back the whole status, 0xC000013A for Ctrl-C's
+        # default; Wine hands the harness its last byte, which is what the
+        # corpus records (§WN13). The whole one is kept for the case's line.
+        if proc.returncode > 255:
+            self.status = proc.returncode
+            proc.returncode &= 0xFF
         return H.decoded(proc)
 
 
@@ -137,6 +144,8 @@ def cases(filter_text: str, root: Path) -> list[tuple[H.Result, float | None]]:
         case = H.Case("accept", d.name, d, meta)
         ws = KitWorkspace(target, case, root)
         r = H.run_accept(ws, case, TIMEOUT)
+        if ws.status is not None:
+            notes.append(f"status {ws.status:#010x}, compared by its last byte")
         mark = {H.PASS: "  ok  ", H.FAIL: " FAIL ", H.SKIP: " skip ", H.DIVERGES: " div  ", H.STALE: "STALE "}[r.status]
         detail = "; ".join(([r.detail] if r.detail else []) + notes)
         took = f" {ws.seconds:.2f}s" if ws.seconds is not None else ""

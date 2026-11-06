@@ -53,7 +53,7 @@ How to read a case's mark:
 |---|---|
 | `ok` | the output and status the spec says |
 | `div` | the output a `divergence.txt` records for `geng-c-windows` |
-| `STALE` | the spec's output where a `divergence.txt` records Wine's. Windows does what Wine did not. `os-process-terminal-windows`'s resize row is the one expected |
+| `STALE` | the spec's output where a `divergence.txt` records Wine's. Windows does what Wine did not. `os-process-terminal-windows` is the one expected (§WN20) |
 | `FAIL` | neither. The diff follows |
 
 ## The console probe, by hand (items 3 and 4)
@@ -61,23 +61,35 @@ How to read a case's mark:
 `probes\console\app.exe` prints whether its output is a terminal and a line
 of text outside ASCII, then waits for console events. It writes each event,
 numbered, to the screen and to `console-events.txt` in the folder it was
-run from. Run it three times from the kit's folder, and note what the screen
-shows each time:
+run from. Run it three times from the kit's folder, and each time:
 
-1. **In the old console window**, with the code page left as it is:
-   `conhost.exe probes\console\app.exe`. Check that the text line reads as
-   written. Press **Ctrl-C**, then **Ctrl-Break**: each should print
-   `Interrupt`, and the program should keep going. Then close the window with
-   its **X**, which should add `Terminate` to `console-events.txt`.
-2. **The same after `chcp 65001`**, in a Command Prompt:
-   `chcp 65001`, then `conhost.exe probes\console\app.exe`, and the same keys.
-3. **In Windows Terminal**: open a tab, change to the kit's folder, and run
-   `probes\console\app.exe`. Same keys, then close the tab.
+- check the line starting `text:`, which should read
+  `café · 日本語 · Ωmega · 😀 · ─│┼`, and note any part shown as `?`,
+  boxes or other characters (the old console's font has no colour emoji, so
+  a plain box with a face in it there is right);
+- press **Ctrl-C**, then **Ctrl-Break** (on a laptop, Ctrl+Fn+B or
+  Ctrl+Fn+Pause): each should print `Interrupt`, and the program should keep
+  going;
+- close the window or tab. The program ends a few seconds later, which is
+  the time Windows gives it to end itself, and `Terminate` is added to
+  `console-events.txt`.
 
-Delete `console-events.txt` between runs, or note where each run's lines
-start.
+Do not click inside the old console window: a click there starts a
+selection, and Ctrl-C then copies it instead of reaching the program.
+
+1. **The old console window**: `conhost.exe cmd` opens one. In it, run
+   `probes\console\app.exe`. (`conhost.exe probes\console\app.exe` would start
+   the probe with Ctrl-C switched off, §WN20.) Afterwards, in your first
+   window, `move console-events.txt ce-conhost.txt`.
+2. **The same with code page 65001**: `conhost.exe cmd`, and in it
+   `chcp 65001`, then `probes\console\app.exe`. Afterwards
+   `move console-events.txt ce-conhost-65001.txt`.
+3. **Windows Terminal** (the Start menu's **Terminal**;
+   `winget install --id Microsoft.WindowsTerminal -e` if it is not there):
+   in a tab, change to the kit's folder and run `probes\console\app.exe`.
+   Afterwards, in another window, `move console-events.txt ce-wt.txt`.
 
 ## What to send back
 
-`results.txt`, `console-events.txt`, and for each console run a line saying
-whether the text read as written and what the keys printed.
+`results.txt`, the three `ce-*.txt` files, and for each console run how the
+`text:` line looked and what the keys printed, or a screenshot.

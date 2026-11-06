@@ -10675,6 +10675,23 @@ the way to build the first Geng-written compiler from source.
       packs the 217 accept cases `geng-c-windows` runs, `run.py` to judge
       them, and probes for each item of §WN9's list into a zip that needs
       only Python on Windows. Checked under Wine. Waiting on Gilbert's run.*
+      *Step 5 run 2026-11-05 (§WN20, D1090, D1091): Gilbert's Windows 11
+      machine. 211 of 217 cases passed, and the four failures were the
+      cases' (Wine's `cmd`, a status's last byte, a pseudo console's
+      redraws), fixed. It measured UTF-8 garbled in a console under code
+      page 437, so the runtime writes a console UTF-16 (D1090), and timers
+      in 15.6 ms steps, so the loop waits on a high-resolution timer
+      (D1091). Next: the kit again on Windows, to measure both.*
+- [ ] **A console's input on Windows.** D1090 writes a console UTF-16, but
+      a read of a console's standard input still answers its code page's
+      bytes. `ReadConsoleW`, with a surrogate pair split across reads held
+      back, is the other half. A probe that reads typed text comes first
+      (§WN20).
+- [ ] **A long-path manifest.** A Windows `.exe` Geng makes has no
+      manifest, so a plain path over 260 characters fails (§WN20, item 7).
+      A manifest with `longPathAware` and `activeCodePage` UTF-8, linked
+      into every `.exe`, is the fix; the `LongPathsEnabled` setting still
+      has to be on.
 - [ ] **Windows zone names.** `Time.getZoneName` on Windows answers the
       offset unless `TZ` names a zone (§WN14, `accept/core-time`'s
       record). CLDR's `windowsZones` table maps
