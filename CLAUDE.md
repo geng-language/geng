@@ -90,6 +90,12 @@ JS-on-Core work, `docs/core.md` for the IR, `docs/open-items.md` for the
 register — and decisions are numbered (`D82`) and referenced by number
 afterwards. Write down what was measured, not what is hoped.
 
+Decision numbers are per machine (Dgmk1, `docs/releasing.md` RL0), since two
+machines write decisions and their plain numbers collided. On the machine whose
+`hostname` is `gmktec7`, a new decision is `Dgmk<N>`, the next after the
+highest `Dgmk` in `docs/`. The plain `D<N>` numbers up to D1102 stay; another
+machine continues them from D1103 or takes a prefix of its own.
+
 ## The gate
 
 `./harness/run.py` is the criterion: one corpus program, every target, compare

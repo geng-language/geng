@@ -4642,6 +4642,11 @@ referenced rather than repeated.
       manifest's name must be the identifier it was found under. Which layout
       the organization's repositories take is decided when the first one is
       published, which is also what `geng init` waits for (next item).*
+- [ ] **Releasing the toolchain and the standard library** (`releasing.md`,
+      2026-11-06). A plan, with §RL9's questions for Gilbert: the standard
+      library shipped in the toolchain as Go's is, a tarball per platform
+      from 0.7.0, and CI. It settles the next two items and "`core` in an
+      install".
 - [ ] **Nothing first-party is published** (§MF8.5). `geng init` and `geng
       package install` of a `github.com/geng-language/` package resolve against
       an organization with no repositories, so `init` cannot finish. The tree
