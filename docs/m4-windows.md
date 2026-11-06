@@ -1454,11 +1454,13 @@ control handlers a program has installed; Wine keeps them. So the event
 found only the system's default, which ends the program. The helper now has
 `ConsoleEvent.own`, which makes the console, and the case calls it before it
 listens. `ctrlC` crashes if `own` has not run. Under Wine the case still
-passes. On Windows it waits for the next run of the kit.
+passes, and on Windows, in the kit rebuilt at `7ce39e0d`, it passed
+(`python run.py -f os-signal`, 2026-11-06). With that, all 217 cases pass
+or match their records on Windows.
 
-That `AllocConsole` drops handlers is inferred from this one result: the
-handler that answered Ctrl-C under Wine was not called. It was not tested
-on its own, and the next run of the case is the test. It touches `Os.Signal` only for a
+That `AllocConsole` drops handlers is inferred from these two results: the
+handler installed before it was not called, and the one installed after it
+was. It was not tested apart from the case. It touches `Os.Signal` only for a
 program that makes itself a console after it listens, and Geng has no call
 that makes a console.
 

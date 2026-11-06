@@ -10687,7 +10687,8 @@ the way to build the first Geng-written compiler from source.
       1.7 ms. 213 of 217 cases passed. `os-signal-windows` ended at its
       first Ctrl-C, since its helper made a console after the case listened
       and Windows drops the handlers then; the helper now makes it first.
-      Next: `python run.py -f os-signal` on Windows.*
+      It passed on Windows the same day, so every case passes or matches
+      its record there. Step 5 is done.*
 - [ ] **A console's input on Windows.** D1090 writes a console UTF-16, but
       a read of a console's standard input still answers its code page's
       bytes. `ReadConsoleW`, with a surrogate pair split across reads held
