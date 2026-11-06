@@ -109,24 +109,58 @@ repositories and release them in lockstep by hand, which is the friction K2
 was decided to avoid. **The proposal is Go's model:**
 
 1. **The standard library ships in the toolchain** and versions with it, as
-   `core` does now. Its packages lose the host, as Go's do: `beam`, `browser`,
-   `node`, `os`, `crypto`, `log`, `stream`, `url`, `test` and the test runners.
-   A manifest does not list them under `[dependencies]` (as `core` is not
-   listed); the `geng = "…"` range picks them. This narrows **D59**: the
+   `core` does now. Its packages lose the host, as Go's do (§RL3.1 lists
+   them). A manifest does not list them under `[dependencies]` (as `core` is
+   not listed); the `geng = "…"` range picks them. This narrows **D59**: the
    standard library is privileged in distribution (it comes with the
    compiler) but not in the language (it uses `@extern` like any package).
    K7's rule "a first element with no dot is toolchain-distributed" already
    allows it; only "exactly one such package" changes.
 2. **Development stays in this tree**, on `main`, as now.
 3. **Packages that need not move with the compiler are ordinary hosted
-   packages** under `github.com/geng-language/`, each its own repository with
-   its own tags, Go's `x`: likely `protobuf`, and Gilbert's ported packages
-   (`gren-toml`, `gren-argparse`, …) where they are not needed by the
-   toolchain. A standard library package that depends on one vendors it, as
-   Go's does.
-4. **The compiler's own Geng packages** (`beam-backend`, `c-backend`,
-   `core-wire`, `own`, `refine`) are internal: built into the toolchain, not
-   offered to applications.
+   packages,** each its own repository with its own tags: Go's `x`. A
+   standard library or internal package that depends on one carries a
+   pinned copy of it, as Go's `src/vendor/` does, so a released toolchain
+   fetches nothing to build itself.
+4. **The compiler's own Geng packages are internal:** built into the
+   toolchain, not offered to applications.
+
+### RL3.1 · Which packages — **proposed**
+
+The test: a package is standard if it must change in step with the compiler,
+because it carries a runtime's externs, because the toolchain writes code
+against it, or because another standard package needs it. Anything that
+could be released on its own schedule is hosted.
+
+**Standard (14),** shipped in the toolchain:
+
+| Package | Why |
+|---|---|
+| `core` | tied to one compiler by `@prim` (C13) |
+| `node`, `browser`, `beam`, `os` | the platforms; their externs are the runtimes' |
+| `stream`, `url` | `node` needs both; Go has `net/url` |
+| `log` | OTP's logger on the BEAM, standard error elsewhere; Go has `log` |
+| `crypto` | externs per runtime; Go keeps crypto standard |
+| `protobuf` | `geng protobuf` is in the toolchain and writes code against it, so the two version together (Go keeps protobuf out because its generator is out too) |
+| `test`, `test-tasks`, `test-runner-node`, `test-runner-beam`, `test-runner-os`, `test-tasks-node` | Go's `testing` is standard; the runners are per runtime |
+
+**Internal,** built into the toolchain: `beam-backend`, `c-backend`,
+`core-wire`, `own`, `refine`, `compiler-common`, `compiler-node`. Go exposes
+its parser and syntax tree (`go/ast`, `go/parser`); these could be offered
+later for tools, once their shape settles.
+
+**Hosted,** Gilbert's: `gren-toml`, `gren-argparse`, `gren-bignum`,
+`gren-civil-time`, `gren-diff`, `gren-format-lib`, and the tools
+`gren-unit-node`, `gren-format`, `gren-coverage-node`. The toolchain needs
+`gren-toml` (reading `geng.toml`) and `gren-bignum` (the refinement checker)
+and carries pinned copies of them; applications get them as hosted packages
+at whatever version they ask for.
+
+**Gilbert, 2026-11-06:** some of his libraries should be standard from the
+first release, TOML among them; he will update this list. Go's standard
+library has the counterparts of three (`math/big` for bignum, `time` for
+civil-time, `flag` for argparse), and a library the toolchain itself needs,
+as TOML is, is already tied to its versions.
 
 What it costs: a fix to a standard library package waits for a toolchain
 point release (Go accepts this and makes point releases cheap); the corpus's
@@ -207,10 +241,9 @@ For `hangil-collab`:
 
 1. **The standard library in the toolchain (RL3), or one repository per
    package with a release manifest?** Leaning: in the toolchain, Go's way.
-2. **Which packages are standard, and which are hosted?** Leaning: standard
-   are `core`, `beam`, `browser`, `node`, `os`, `crypto`, `log`, `stream`,
-   `url`, `test` and the test runners; hosted are `protobuf` and the ported
-   packages; internal are the compiler's own.
+2. **Which packages are standard, and which are hosted?** Leaning: §RL3.1's
+   lists. Gilbert will move some of his libraries into the standard list,
+   TOML among them.
 3. **0.7.0 as the first version?** Leaning: yes.
 4. **Does the tree move to `github.com/geng-language/geng`, with the two
    forks?** Leaning: yes, when the organization is set up; until then
