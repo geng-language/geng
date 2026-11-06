@@ -54,13 +54,16 @@ Not registered: for Gilbert to take into `open-items.md`, or not.
    has no user"). This is its first user. The spike serves the page from a
    directory beside the release, named by an environment variable. Wanted:
    a manifest key that copies a directory into the application's `priv/`,
-   found from Erlang with `code:priv_dir/1`.
+   found from Erlang with `code:priv_dir/1`. **Gilbert, 2026-11-05: later,
+   and for the general case**: everything a web application serves (HTML,
+   CSS, JavaScript, fonts, pictures), of which `priv/` is one answer.
 2. **A dynamic child is an atom.** `Supervisor.startChild` registers the
    child under its id, an atom, so a process per board costs an atom per
    board for the node's life. Bounded for a pilot; not for a site. Wanted: a
    dynamic child with no registered name, and a registry keyed by string
    (over `Beam.Table` or `pg`), so a program can have a process per user,
-   per board or per document.
+   per board or per document. **Gilbert, 2026-11-05: the real program
+   needs it**, so it comes before collab's step 1 (the walking skeleton).
 3. **An upgrade restarts every board.** D438's `restart_application` is
    the only upgrade, so every connection drops (the boards come back from
    their log, so nothing is lost). D458's migration is built for a server's
