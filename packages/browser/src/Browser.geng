@@ -1,0 +1,152 @@
+module Browser exposing (element, sandbox, view)
+
+{-| Programs in the browser (geng-lang `browser.md` §BR7). A program's `main`
+is a task (D1092), and a `Browser` function is the task that draws it.
+
+@docs view, sandbox, element
+
+-}
+
+import Command exposing (Command)
+import Command.Internal
+import Html exposing (Html)
+import Source
+import Task exposing (Task)
+import VirtualDom
+
+
+{-| Draw a page that does not change into the element with this id, or into
+a new `<div>` with that id at the end of the body when the page has none. Its
+events go nowhere, since nothing reads them.
+
+    main : Task Never {}
+    main =
+        Browser.view "app" (Html.p [] [ Html.text "Hello" ])
+
+-}
+view : String -> Html Never -> Task x {}
+view id html =
+    Source.new
+        |> Task.andThen (\source -> VirtualDom.mount id source)
+        |> Task.andThen (\mounted -> VirtualDom.redraw mounted html)
+
+
+{-| A program with a model that only its messages change: draw `view` of the
+model into the element `node` (or a new `<div>` with that id), and on every
+message the page makes, `update` the model and draw again.
+
+    main : Task Never {}
+    main =
+        Browser.sandbox
+            { node = "app"
+            , init = 0
+            , update = \msg count -> count + 1
+            , view = \count -> Html.button [ Html.Events.onClick {} ] [ Html.text (String.fromInt count) ]
+            }
+
+Each message is drawn before the next is read, which is stock's order without
+its wait for an animation frame.
+
+-}
+sandbox :
+    { node : String
+    , init : model
+    , update : msg -> model -> model
+    , view : model -> Html msg
+    }
+    -> Task Never {}
+sandbox program =
+    Source.new
+        |> Task.andThen
+            (\source ->
+                VirtualDom.mount program.node source
+                    |> Task.andThen (\mounted -> sandboxLoop program source mounted program.init)
+            )
+
+
+sandboxLoop :
+    { node : String
+    , init : model
+    , update : msg -> model -> model
+    , view : model -> Html msg
+    }
+    -> Source.Source msg
+    -> VirtualDom.View msg
+    -> model
+    -> Task Never {}
+sandboxLoop program source mounted model =
+    VirtualDom.redraw mounted (program.view model)
+        |> Task.andThen (\_ -> Source.next source)
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Just msg ->
+                        sandboxLoop program source mounted (program.update msg model)
+
+                    Nothing ->
+                        Task.succeed {}
+            )
+
+
+{-| A program whose `update` also asks for work: tasks to run, listeners to
+start or stop (`Command`, geng-lang `browser.md` D1094, D1095). Draws as
+`sandbox` does; each command runs in a process of its own, so a slow one does
+not hold up the next message.
+
+    main : Task Never {}
+    main =
+        Browser.element
+            { node = "app"
+            , init = { model = initial, command = Command.perform load }
+            , update = update
+            , view = view
+            }
+
+-}
+element :
+    { node : String
+    , init : { model : model, command : Command msg }
+    , update : msg -> model -> { model : model, command : Command msg }
+    , view : model -> Html msg
+    }
+    -> Task Never {}
+element program =
+    Source.new
+        |> Task.andThen
+            (\source ->
+                VirtualDom.mount program.node source
+                    |> Task.andThen
+                        (\mounted ->
+                            Command.Internal.run source program.init.command
+                                |> Task.andThen (\_ -> elementLoop program source mounted program.init.model)
+                        )
+            )
+
+
+elementLoop :
+    { node : String
+    , init : { model : model, command : Command msg }
+    , update : msg -> model -> { model : model, command : Command msg }
+    , view : model -> Html msg
+    }
+    -> Source.Source msg
+    -> VirtualDom.View msg
+    -> model
+    -> Task Never {}
+elementLoop program source mounted model =
+    VirtualDom.redraw mounted (program.view model)
+        |> Task.andThen (\_ -> Source.next source)
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Just msg ->
+                        let
+                            answer =
+                                program.update msg model
+                        in
+                        Command.Internal.run source answer.command
+                            |> Task.andThen (\_ -> elementLoop program source mounted answer.model)
+
+                    Nothing ->
+                        Task.succeed {}
+            )

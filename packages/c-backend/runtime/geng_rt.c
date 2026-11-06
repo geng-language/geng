@@ -921,6 +921,53 @@ int geng_source_emit(void *source, geng_slot value) {
     return 1;
 }
 
+/* D1100 (geng-lang source-emit.md §SE5) · Geng code pushing into a source,
+ * through the emitter an extern's is: the event when the task runs, and for
+ * `deliver` whether the source took it. */
+typedef struct {
+    void *source;
+    geng_slot value, yes, no;
+} geng_source_push;
+
+static _Alignas(8) const uint32_t push_layout[] = {
+    sizeof(geng_source_push),
+    4,
+    offsetof(geng_source_push, source),
+    GENG_LAYOUT_SLOT(geng_source_push, value),
+    GENG_LAYOUT_SLOT(geng_source_push, yes),
+    GENG_LAYOUT_SLOT(geng_source_push, no),
+};
+
+static geng_source_push *push_env(void *source, geng_slot value, geng_slot yes, geng_slot no) {
+    geng_source_push *p = geng_alloc(sizeof *p, GENG_HEADER_LAYOUT(push_layout));
+    p->source = source;
+    p->value = value;
+    p->yes = yes;
+    p->no = no;
+    return p;
+}
+
+static geng_cancel emit_run(void *env, geng_wait *wait) {
+    geng_source_push *p = env;
+    geng_source_emit(p->source, p->value);
+    geng_answer(wait, geng_task_succeed(geng_slot_U(0)));
+    return (geng_cancel) {0};
+}
+
+static geng_cancel deliver_run(void *env, geng_wait *wait) {
+    geng_source_push *p = env;
+    geng_answer(wait, geng_task_succeed(geng_source_emit(p->source, p->value) ? p->yes : p->no));
+    return (geng_cancel) {0};
+}
+
+geng_task *geng_source_emit_task(void *source, geng_slot value) {
+    return geng_task_binding(emit_run, push_env(source, value, geng_slot_U(0), geng_slot_U(0)));
+}
+
+geng_task *geng_source_deliver(void *source, geng_slot value, geng_slot yes, geng_slot no) {
+    return geng_task_binding(deliver_run, push_env(source, value, yes, no));
+}
+
 /* ---- TIMERS (D495) --------------------------------------------------------- */
 
 struct geng_timer {

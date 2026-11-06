@@ -4642,6 +4642,11 @@ referenced rather than repeated.
       manifest's name must be the identifier it was found under. Which layout
       the organization's repositories take is decided when the first one is
       published, which is also what `geng init` waits for (next item).*
+- [ ] **Releasing the toolchain and the standard library** (`releasing.md`,
+      2026-11-06). A plan, with §RL9's questions for Gilbert: the standard
+      library shipped in the toolchain as Go's is, a tarball per platform
+      from 0.7.0, and CI. It settles the next two items and "`core` in an
+      install".
 - [ ] **Nothing first-party is published** (§MF8.5). `geng init` and `geng
       package install` of a `github.com/geng-language/` package resolve against
       an organization with no repositories, so `init` cannot finish. The tree
@@ -10774,6 +10779,33 @@ the way to build the first Geng-written compiler from source.
       first with Geng on both ends of a connection, so code and types
       shared between server and browser. Not started; to begin as a
       survey of what the BEAM and browser targets have and lack for it.
+      *The browser first, Gilbert's choice 2026-11-05: a minimal browser
+      package before the app's spike, rather than a page driven from
+      hand-written JavaScript. Surveyed the same day (`browser.md`): no
+      `main` is accepted on `browser` (D273), stock's virtual DOM is nearly
+      self-contained, its architecture stands on what D271–D278 removed.
+      Seven questions in §BR5.* *Decided the same day as D1092–D1098
+      (§BR7): a task `main` on `browser` (amending D273), `packages/browser`,
+      `Command` with no `Sub`, stock's `VirtualDom.js` carried, a Playwright
+      gate. Building from §BR6 step 1.* *Steps 1 to 3 built the same day
+      (§BR8–§BR10): a browser `main`, the browser gate, `Html`,
+      `Html.Attributes`, and `Html.Events` over a decoder of the live event
+      (D1099), with `Browser.view` and `Browser.sandbox`; step 4 the same
+      day (§BR11): `Browser.element`, `Command` and `Browser.Events`. Found:
+      Geng cannot emit into a `Source`, so the package carries an extern;
+      a core `Source.emit` is the question it leaves. Next, step 5:
+      `WebSocket` and `Html.foreign`.* *Gilbert, the same day: fix it
+      properly rather than keep the extern. Surveyed in `source-emit.md`,
+      four questions in §SE3; step 5 waits for it.* *Decided as
+      D1100–D1102 and built the same day (`source-emit.md` §SE5–§SE7,
+      `browser.md` §BR12): `Source.emit` and `Source.deliver` in core on
+      every target, the extern gone, `Command.map` built. Next, step 5.*
+      *Step 5 built the same day (`browser.md` §BR13): `WebSocket` and
+      `Html.foreign`. Then the app's first spike, in
+      `hangil-collab/spike/beam/` (`collab-spike.md`): a model shared by
+      page and server, the server in Geng but for a cowboy handler and the
+      database glue, a release deployed and upgraded twice. It works; it
+      leaves four items for Gilbert to register or not (§CS3).*
 - [ ] **visiterm's ssh client** is visiterm's own item: an ssh
       implementation (written in Geng, or bound through the FFI) and the
       crypto under it. To be registered in visiterm when it starts.

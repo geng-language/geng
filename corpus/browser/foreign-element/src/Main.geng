@@ -1,0 +1,76 @@
+module Main exposing (main)
+
+import Browser
+import Command exposing (Command)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events as Events
+import Json.Encode
+import Task exposing (Task)
+
+
+type Msg
+    = Next
+    | Stroke Int
+    | Swap
+
+
+type alias Model =
+    { frame : Int
+    , strokes : Array Int
+    , swapped : Bool
+    }
+
+
+update : Msg -> Model -> { model : Model, command : Command Msg }
+update msg model =
+    when msg is
+        Next ->
+            { model = { model | frame = model.frame + 1 }, command = Command.none }
+
+        Stroke n ->
+            { model = { model | strokes = Array.pushLast n model.strokes }, command = Command.none }
+
+        Swap ->
+            { model = { model | swapped = True }, command = Command.none }
+
+
+view : Model -> Html Msg
+view model =
+    Html.div []
+        [ Html.p [] [ Html.text ("program's frame " ++ String.fromInt model.frame) ]
+        , Html.foreign "test-board"
+            [ Attr.id "board"
+            , Attr.property "frame" (Json.Encode.int model.frame)
+            , Events.on "stroke" (Events.map Stroke (Events.at [ "detail", "n" ] Events.int))
+            ]
+        , Html.foreign
+            (if model.swapped then
+                "div"
+
+             else
+                "test-board"
+            )
+            [ Attr.id "swapped" ]
+        , Html.p [] [ Html.text ("strokes " ++ String.join " " (Array.map String.fromInt model.strokes)) ]
+        , Html.button [ Attr.id "next", Events.onClick Next ] [ Html.text "next frame" ]
+        , Html.button [ Attr.id "swap", Events.onClick Swap ] [ Html.text "swap" ]
+        ]
+
+
+main : Task Never {}
+main =
+    define
+        |> Task.andThen
+            (\_ ->
+                Browser.element
+                    { node = "app"
+                    , init = { model = { frame = 0, strokes = [], swapped = False }, command = Command.none }
+                    , update = update
+                    , view = view
+                    }
+            )
+
+
+@extern(js, "Board", "define")
+define : Task Never {}

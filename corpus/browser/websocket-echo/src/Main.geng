@@ -1,0 +1,181 @@
+module Main exposing (main)
+
+import Browser
+import Command exposing (Command, Listener)
+import Dict exposing (Dict)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events as Events
+import Task exposing (Task)
+import WebSocket exposing (WebSocket)
+
+
+{-| What one connection does. The two run at once, so each has a log of its
+own, whose order is its events' order. -}
+type Event
+    = Connecting Listener
+    | Opened WebSocket
+    | Received String
+    | Closed WebSocket.Close
+
+
+type Msg
+    = Echo Event
+    | Refused Event
+    | Send
+    | Connect
+    | Stop
+    | Sent
+
+
+type alias Model =
+    { socket : Maybe WebSocket
+    , listener : Maybe Listener
+    , opens : Int
+    , logs : Dict String (Array String)
+    }
+
+
+connect : (Event -> Msg) -> String -> Command Msg
+connect tag url =
+    Command.listen
+        (WebSocket.connect url
+            { onOpen = \socket -> tag (Opened socket), onMessage = \text -> tag (Received text), onClose = \close -> tag (Closed close) }
+        )
+        (\listener -> tag (Connecting listener))
+
+
+logged : String -> String -> Model -> Model
+logged name line model =
+    { model
+        | logs =
+            Dict.update name
+                (\before -> Just (Array.pushLast line (Maybe.withDefault [] before)))
+                model.logs
+    }
+
+
+send : Model -> String -> Command Msg
+send model text =
+    when model.socket is
+        Just socket ->
+            Command.perform (WebSocket.send socket text |> Task.map (\_ -> Sent))
+
+        Nothing ->
+            Command.none
+
+
+closed : WebSocket.Close -> String
+closed { code, reason, clean } =
+    "closed "
+        ++ String.fromInt code
+        ++ (if reason == "" then
+                ""
+
+            else
+                " " ++ reason
+           )
+        ++ (if clean then
+                " clean"
+
+            else
+                " unclean"
+           )
+
+
+event : String -> Event -> Model -> { model : Model, command : Command Msg }
+event name e model =
+    when e is
+        Connecting listener ->
+            if name == "echo" then
+                { model = { model | listener = Just listener }, command = Command.none }
+
+            else
+                { model = model, command = Command.none }
+
+        Opened socket ->
+            let
+                opened =
+                    logged name "open" { model | socket = Just socket, opens = model.opens + 1 }
+            in
+            { model = opened, command = send opened "hello" }
+
+        Received text ->
+            { model = logged name ("got " ++ text) model, command = Command.none }
+
+        Closed close ->
+            { model = logged name (closed close) model, command = Command.none }
+
+
+update : Msg -> Model -> { model : Model, command : Command Msg }
+update msg model =
+    when msg is
+        Echo e ->
+            event "echo" e model
+
+        Refused e ->
+            event "refused" e model
+
+        Send ->
+            { model = logged "echo" "send again" model, command = send model "again" }
+
+        Connect ->
+            { model = logged "echo" "connect" model, command = connect Echo "ws://geng.test/echo" }
+
+        Stop ->
+            when model.listener is
+                Just listener ->
+                    { model = logged "echo" "stop" { model | listener = Nothing }, command = Command.remove listener }
+
+                Nothing ->
+                    { model = model, command = Command.none }
+
+        Sent ->
+            { model = model, command = Command.none }
+
+
+lines : String -> Model -> Array String
+lines name model =
+    Maybe.withDefault [] (Dict.get name model.logs)
+
+
+marker : Bool -> String -> Html Msg
+marker shown id =
+    if shown then
+        Html.p [ Attr.id id ] []
+
+    else
+        Html.text ""
+
+
+view : Model -> Html Msg
+view model =
+    Html.div []
+        [ Html.button [ Attr.id "send", Events.onClick Send ] [ Html.text "send" ]
+        , Html.button [ Attr.id "connect", Events.onClick Connect ] [ Html.text "connect" ]
+        , Html.button [ Attr.id "stop", Events.onClick Stop ] [ Html.text "stop" ]
+        , Html.div []
+            (Array.map
+                (\name -> Html.p [] [ Html.text (name ++ ": " ++ String.join ", " (lines name model)) ])
+                [ "echo", "refused" ]
+            )
+        , marker (Array.member "got echo: hello" (lines "echo" model)) "got-hello"
+        , marker (model.opens >= 2) "open-2"
+        ]
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init =
+            { model = { socket = Nothing, listener = Nothing, opens = 0, logs = Dict.empty }
+            , command =
+                Command.batch
+                    [ connect Echo "ws://geng.test/echo"
+                    , connect Refused "ws://geng.test/refuse"
+                    ]
+            }
+        , update = update
+        , view = view
+        }

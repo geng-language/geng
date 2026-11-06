@@ -1,0 +1,251 @@
+# Releasing the toolchain and the standard library
+
+Status: **plan, written 2026-11-06 on gmktec7; questions §RL9 open for
+Gilbert, each with a leaning.** Nothing is built. Gilbert asked for this so
+that applications, starting with `~/prj/hangil-collab`, can build in CI against
+a released Geng instead of a checkout of this tree.
+
+Governing decisions: **D59** (no privileged packages), **D76** (the package
+identifier, `packaging.md` K7), **D78** (where packages come from, K9),
+**D174** (the toolchain is `geng`, K10), **D307** (where `core` is),
+**Dgmk1** (decision numbers per machine, below).
+
+---
+
+## RL0 · Decision numbers per machine — **DECIDED (Dgmk1)**
+
+**Dgmk1** — 2026-11-06, Gilbert. Two machines now write decisions into this
+tree (gmktec7, and the one doing the Windows work), and on 2026-11-06 both had
+taken D1072 onward; gmktec7's were renumbered to D1092–D1102 in the merge
+(`e81f65dc`). From here, a decision made on gmktec7 is **`Dgmk<N>`**, counting
+from 1. The plain `D<N>` numbers up to D1102 stay as they are and are still
+referenced by them. The other machine keeps the plain numbers from D1103, or
+takes a prefix of its own. `CLAUDE.md` says so.
+
+## RL1 · What is true today, measured
+
+- **The toolchain is built from this checkout.** The command is the front end,
+  Gren compiled to JavaScript (`vendor/gren-lang/compiler/app`, 6.3 MB), run on
+  Node; it runs the Haskell backend `vendor/gren-lang/compiler/geng` (37 MB),
+  named by `GENG_BIN`. The front end no longer downloads a backend (K10).
+- **The version is still Gren's.** `vendor/gren-lang/compiler/package.json`
+  says `gren-lang` 0.6.6, and applications ask for `geng = "0.6.0 <= v <
+  0.7.0"` (`hangil-collab/spike/beam/server/geng.toml`).
+- **`core` is a sibling checkout** (`vendor/gren-lang/core`), found beside the
+  front end; the npm package's `files` does not ship it (open item "`core` in
+  an install", D307).
+- **Every first-party package is in `packages/`** (17 of them, all named
+  `github.com/geng-language/<name>`) or `vendor/` (`node` 6.x, `test`,
+  Gilbert's ported packages), and the organization has **no repositories**
+  (open item "Nothing first-party is published"). Every build reaches them
+  through `[sources]` paths.
+- **The resolver's `https://` path has no gate.** `harness/resolve.py` serves
+  `git://` from a local daemon.
+- **The two forks are on Gilbert's account:** `gilramir/gren-compiler` and
+  `gilramir/gren-lang-core`, vendored here.
+- **The gates take long.** All 19 at once ran past the timeouts of `wire` and
+  `scaling` under load on 2026-11-06; alone, `wire` took 615 s and `scaling`
+  1230 s.
+
+So an application's CI today would have to clone this tree and both forks at
+pinned commits, build the Haskell backend and the front end, and point
+`[sources]` at the clones.
+
+## RL2 · How Go does it
+
+Go's standard library is **not a set of modules.** It lives in the main
+repository (`go.googlesource.com/go`, under `src/`) beside the compiler, and
+both are released as one version:
+
+- **One repository, one version.** The standard library has no version of its
+  own; `net/http` in Go 1.23 is whatever `src/net/http` was when `go1.23.0` was
+  tagged. Its import paths have no host (`fmt`, `net/http`), which is how the
+  tool tells it from a module: a first path element without a dot is the
+  standard library.
+- **Development on `master`.** Every change, compiler or library, is reviewed
+  and lands there. A release cycle is six months: about four months open, then
+  a freeze (only fixes), then a release candidate.
+- **Release branches.** At the freeze's end `release-branch.go1.N` is cut; the
+  release is tagged `go1.N.0` on it, and point releases (`go1.N.1`, …) are
+  fixes cherry-picked from `master` onto it. Two releases are supported at a
+  time.
+- **`golang.org/x/…`** (`x/net`, `x/crypto`, `x/text`, `x/tools`, …) are
+  separate repositories and ordinary modules with their own semver tags,
+  released on their own schedule. They are where code goes that should not be
+  tied to the toolchain's cycle, or that is not ready to be frozen into the
+  standard library's compatibility promise; some of it moves into the standard
+  library later (`x/exp/slices` became `slices` in Go 1.21).
+- **The standard library depends on `x` by vendoring.** `src/go.mod` (module
+  `std`) and `src/cmd/go.mod` require pinned versions of a few `x` modules, and
+  their code is copied into `src/vendor/` and `src/cmd/vendor/` and renamed
+  under `vendor/golang.org/x/…`. Updating them is a commit to the main
+  repository, so a released toolchain never fetches anything to build its own
+  library.
+- **The toolchain is itself versioned per project.** Since Go 1.21 a `go.mod`
+  says `go 1.22` (the language and minimum toolchain) and may say `toolchain
+  go1.22.3`; an older `go` command downloads the named toolchain, published as
+  the module `golang.org/toolchain`, and runs it.
+
+The point for Geng: Go keeps **one repository and one version** for everything
+that must move together, and uses **separate repositories only for what must
+not**.
+
+## RL3 · The standard library — **proposed**
+
+Most of what Geng would call its standard library already moves with the
+compiler, not beside it:
+
+- `core` is tied to one compiler version by `@prim` (C13); K7 already makes it
+  the one package without a host.
+- The platform packages carry the runtimes' externs, and the runtimes change
+  with the backends: `os` with the C runtime embedded as `Geng.C.Runtime`
+  (`harness/native.py --embed`), `beam` with the BEAM backend's calling
+  convention, `browser` with the JavaScript the front end emits (`source-emit.md`).
+- They are developed in this one tree today, changed in the same commits as
+  the compiler, and tested by the same gates.
+
+Publishing each as its own repository would split those commits across
+repositories and release them in lockstep by hand, which is the friction K2
+was decided to avoid. **The proposal is Go's model:**
+
+1. **The standard library ships in the toolchain** and versions with it, as
+   `core` does now. Its packages lose the host, as Go's do (§RL3.1 lists
+   them). A manifest does not list them under `[dependencies]` (as `core` is
+   not listed); the `geng = "…"` range picks them. This narrows **D59**: the
+   standard library is privileged in distribution (it comes with the
+   compiler) but not in the language (it uses `@extern` like any package).
+   K7's rule "a first element with no dot is toolchain-distributed" already
+   allows it; only "exactly one such package" changes.
+2. **Development stays in this tree**, on `main`, as now.
+3. **Packages that need not move with the compiler are ordinary hosted
+   packages,** each its own repository with its own tags: Go's `x`. A
+   standard library or internal package that depends on one carries a
+   pinned copy of it, as Go's `src/vendor/` does, so a released toolchain
+   fetches nothing to build itself.
+4. **The compiler's own Geng packages are internal:** built into the
+   toolchain, not offered to applications.
+
+### RL3.1 · Which packages — **proposed**
+
+The test: a package is standard if it must change in step with the compiler,
+because it carries a runtime's externs, because the toolchain writes code
+against it, or because another standard package needs it. Anything that
+could be released on its own schedule is hosted.
+
+**Standard (14),** shipped in the toolchain:
+
+| Package | Why |
+|---|---|
+| `core` | tied to one compiler by `@prim` (C13) |
+| `node`, `browser`, `beam`, `os` | the platforms; their externs are the runtimes' |
+| `stream`, `url` | `node` needs both; Go has `net/url` |
+| `log` | OTP's logger on the BEAM, standard error elsewhere; Go has `log` |
+| `crypto` | externs per runtime; Go keeps crypto standard |
+| `protobuf` | `geng protobuf` is in the toolchain and writes code against it, so the two version together (Go keeps protobuf out because its generator is out too) |
+| `test`, `test-tasks`, `test-runner-node`, `test-runner-beam`, `test-runner-os`, `test-tasks-node` | Go's `testing` is standard; the runners are per runtime |
+
+**Internal,** built into the toolchain: `beam-backend`, `c-backend`,
+`core-wire`, `own`, `refine`, `compiler-common`, `compiler-node`. Go exposes
+its parser and syntax tree (`go/ast`, `go/parser`); these could be offered
+later for tools, once their shape settles.
+
+**Hosted,** Gilbert's: `gren-toml`, `gren-argparse`, `gren-bignum`,
+`gren-civil-time`, `gren-diff`, `gren-format-lib`, and the tools
+`gren-unit-node`, `gren-format`, `gren-coverage-node`. The toolchain needs
+`gren-toml` (reading `geng.toml`) and `gren-bignum` (the refinement checker)
+and carries pinned copies of them; applications get them as hosted packages
+at whatever version they ask for.
+
+**Gilbert, 2026-11-06:** some of his libraries should be standard from the
+first release, TOML among them; he will update this list. Go's standard
+library has the counterparts of three (`math/big` for bignum, `time` for
+civil-time, `flag` for argparse), and a library the toolchain itself needs,
+as TOML is, is already tied to its versions.
+
+What it costs: a fix to a standard library package waits for a toolchain
+point release (Go accepts this and makes point releases cheap); the corpus's
+manifests and goldens rename every `github.com/geng-language/<std>` once.
+
+The alternative kept in view: one repository per package (flat, today's
+names), with a **release manifest** in the toolchain naming the exact version
+of each that a toolchain release was tested with, and the tarball carrying them
+pre-fetched. It keeps D59 whole, at the cost of tagging up to 12 repositories
+per release and of commits that span them.
+
+## RL4 · The toolchain release — **proposed**
+
+- **The version is Geng's own**, starting at **0.7.0**, after Gren's 0.6.6.
+  `core` and the standard library take the same number.
+- **One tarball per platform**, `geng-<version>-<os>-<arch>.tar.gz` (a `.zip`
+  on Windows): the front end, the backend, `core`, the standard library, the
+  C runtime's sources and the licences, laid out so the front end finds
+  everything relative to itself (which settles D307's open item). A
+  `SHA256SUMS` file beside them.
+- **Platforms, first:** `linux-x64`, `darwin-arm64` and `windows-x64` (the
+  Windows work, `m4-windows.md`). `linux-arm64` and `darwin-x64` when asked.
+- **Where:** GitHub releases of this repository (or of
+  `github.com/geng-language/geng` if it moves there), tagged `v0.7.0`.
+- **Installing:** download, check the sum, unpack, put `bin/` on the path. An
+  install script and a devbox or Nix package can come later. An npm package is
+  possible (it is how Gren ships) but would have to carry the backend per
+  platform.
+- **The forks:** a release builds from tagged commits of the compiler and
+  `core` forks; they move to the `geng-language` organization when it is set
+  up.
+
+## RL5 · Development and release flow — **proposed**
+
+Go's, scaled down:
+
+- `main` is development. A release is tagged on `main` while there is no
+  release branch; the first point release that needs one cuts
+  `release-0.7`, and fixes are cherry-picked onto it from `main`.
+- No fixed cycle before 1.0. A release when an application needs something,
+  as hangil-collab does now.
+- Before 1.0 a minor version (0.7 → 0.8) may break; a point release may not.
+
+## RL6 · CI for this tree — **proposed**
+
+- **Every push:** the fast gates, the corpus on every target (`run.py`),
+  `core-golden`, `fmt`, `resolve`, `browser`, on Linux.
+- **A release tag:** every gate, including `wire` and `scaling`, one at a
+  time; then the three platform builds, each running the corpus on its
+  platform before it is uploaded. A gate's failure stops the release.
+- **A gate for fetching over `https://`** against a real host, before any
+  application depends on it (RL1).
+- GitHub's hosted runners for Linux, macOS and Windows.
+
+## RL7 · What changes for an application
+
+For `hangil-collab`:
+
+- `geng.toml` says `geng = "0.7.0 <= v < 0.8.0"`, lists no standard library
+  package, and has no `[sources]` paths into this tree.
+- Its CI downloads `geng-0.7.0-linux-x64.tar.gz`, checks the sum, and builds.
+  The version it downloads is written once, in the repository.
+- `geng.lock` records the commits of any hosted packages it uses, as K9 has it.
+
+## RL8 · Steps
+
+1. Decide §RL9.
+2. Make the toolchain find `core` and the standard library relative to
+   itself, and build the tarball locally (`scripts/dist.py`), on Linux.
+3. Rename the standard library packages (if RL3 is agreed); move the goldens.
+4. A gate that installs the tarball into an empty directory and builds a
+   corpus program with nothing from this tree on the path.
+5. CI: the fast gates on push; the release workflow on a tag, three platforms.
+6. The `https://` resolver gate.
+7. Tag `v0.7.0`; hangil-collab's CI uses it.
+
+## RL9 · Questions for Gilbert
+
+1. **The standard library in the toolchain (RL3), or one repository per
+   package with a release manifest?** Leaning: in the toolchain, Go's way.
+2. **Which packages are standard, and which are hosted?** Leaning: §RL3.1's
+   lists. Gilbert will move some of his libraries into the standard list,
+   TOML among them.
+3. **0.7.0 as the first version?** Leaning: yes.
+4. **Does the tree move to `github.com/geng-language/geng`, with the two
+   forks?** Leaning: yes, when the organization is set up; until then
+   releases on `gilramir/geng-lang`.
+5. **The first platforms:** Linux x64, macOS arm64, Windows x64? Leaning: yes.

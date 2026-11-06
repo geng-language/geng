@@ -1,0 +1,193 @@
+module VirtualDom exposing
+    ( Attribute
+    , Node
+    , View
+    , attribute
+    , attributeNS
+    , foreign
+    , keyedNode
+    , map
+    , mapAttribute
+    , mount
+    , node
+    , nodeNS
+    , on
+    , property
+    , redraw
+    , style
+    , text
+    )
+
+{-| The virtual DOM, as the package's other modules use it: every value is the
+host's (`Extern.Handle`), built and diffed by `Ext/VirtualDom.js`, which is
+stock Gren's carried (geng-lang `browser.md` D1096). Not exposed.
+-}
+
+import Extern exposing (Handle)
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+type Node msg
+    = Node Handle
+
+
+type Attribute msg
+    = Attribute Handle
+
+
+{-| An element the program draws into, and what it last drew there. -}
+type View msg
+    = View Handle
+
+
+handles : Array (Node msg) -> Array Handle
+handles nodes =
+    Array.map (\(Node h) -> h) nodes
+
+
+attributeHandles : Array (Attribute msg) -> Array Handle
+attributeHandles attributes =
+    Array.map (\(Attribute h) -> h) attributes
+
+
+text : String -> Node msg
+text string =
+    Node (textExtern string)
+
+
+node : String -> Array (Attribute msg) -> Array (Node msg) -> Node msg
+node tag attributes kids =
+    Node (nodeExtern tag (attributeHandles attributes) (handles kids))
+
+
+nodeNS : String -> String -> Array (Attribute msg) -> Array (Node msg) -> Node msg
+nodeNS namespace tag attributes kids =
+    Node (nodeNSExtern namespace tag (attributeHandles attributes) (handles kids))
+
+
+{-| An element whose contents are JavaScript's: the diff sets its facts and
+never looks inside it (`Ext/VirtualDom.js`, "a foreign element"). -}
+foreign : String -> Array (Attribute msg) -> Node msg
+foreign tag attributes =
+    Node (foreignExtern tag (attributeHandles attributes))
+
+
+keyedNode : String -> Array (Attribute msg) -> Array { key : String, node : Node msg } -> Node msg
+keyedNode tag attributes kids =
+    Node
+        (keyedNodeExtern tag
+            (attributeHandles attributes)
+            (Array.map .key kids)
+            (handles (Array.map .node kids))
+        )
+
+
+map : (a -> b) -> Node a -> Node b
+map tagger (Node h) =
+    Node (mapExtern tagger h)
+
+
+attribute : String -> String -> Attribute msg
+attribute key value =
+    Attribute (attributeExtern key value)
+
+
+attributeNS : String -> String -> String -> Attribute msg
+attributeNS namespace key value =
+    Attribute (attributeNSExtern namespace key value)
+
+
+style : String -> String -> Attribute msg
+style key value =
+    Attribute (styleExtern key value)
+
+
+{-| A property, its value as JSON text. -}
+property : String -> String -> Attribute msg
+property key json =
+    Attribute (propertyExtern key json)
+
+
+{-| An event handler: whether it may be passive, and what it makes of the event
+(`Ext/VirtualDom.js`, "an event handler is { passive, run }"). -}
+on : String -> Bool -> (Handle -> Handle) -> Attribute msg
+on key passive run =
+    Attribute (onExtern key passive run)
+
+
+mapAttribute : (a -> b) -> Attribute a -> Attribute b
+mapAttribute func (Attribute h) =
+    Attribute (mapAttributeExtern func h)
+
+
+{-| Take over the element with this id; a message an event makes goes into the
+source. -}
+mount : String -> Source msg -> Task x (View msg)
+mount id source =
+    mountExtern id source
+        |> Task.map View
+
+
+redraw : View msg -> Node msg -> Task x {}
+redraw (View view) (Node html) =
+    redrawExtern view html
+
+
+-- EXTERNS
+
+
+@externPure(js, "VirtualDom", "text")
+textExtern : String -> Handle
+
+
+@externPure(js, "VirtualDom", "node")
+nodeExtern : String -> Array Handle -> Array Handle -> Handle
+
+
+@externPure(js, "VirtualDom", "nodeNS")
+nodeNSExtern : String -> String -> Array Handle -> Array Handle -> Handle
+
+
+@externPure(js, "VirtualDom", "foreign")
+foreignExtern : String -> Array Handle -> Handle
+
+
+@externPure(js, "VirtualDom", "keyedNode")
+keyedNodeExtern : String -> Array Handle -> Array String -> Array Handle -> Handle
+
+
+@externPure(js, "VirtualDom", "map")
+mapExtern : (a -> b) -> Handle -> Handle
+
+
+@externPure(js, "VirtualDom", "attribute")
+attributeExtern : String -> String -> Handle
+
+
+@externPure(js, "VirtualDom", "attributeNS")
+attributeNSExtern : String -> String -> String -> Handle
+
+
+@externPure(js, "VirtualDom", "style")
+styleExtern : String -> String -> Handle
+
+
+@externPure(js, "VirtualDom", "property")
+propertyExtern : String -> String -> Handle
+
+
+@externPure(js, "VirtualDom", "on")
+onExtern : String -> Bool -> (Handle -> Handle) -> Handle
+
+
+@externPure(js, "VirtualDom", "mapAttribute")
+mapAttributeExtern : (a -> b) -> Handle -> Handle
+
+
+@extern(js, "VirtualDom", "mount")
+mountExtern : String -> Source msg -> Task x Handle
+
+
+@extern(js, "VirtualDom", "redraw")
+redrawExtern : Handle -> Handle -> Task x {}

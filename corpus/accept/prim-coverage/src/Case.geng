@@ -388,3 +388,5 @@ tasks write =
         |> Task.andThen (\_ -> write (row "Process spawn sleep kill" "done"))
         |> Task.andThen (\_ -> Task.bracket Source.new Source.close (\src -> Task.race (Task.succeed "nothing arrived") [ Source.next src |> Task.map (\_ -> "an event") ]))
         |> Task.andThen (\r -> write (row "Source new next close" r))
+        |> Task.andThen (\_ -> Task.bracket Source.new Source.close (\src -> Source.emit src "one" |> Task.andThen (\_ -> Source.deliver src "two" |> Task.map (\_ -> "taken") |> Task.onError (\Source.Closed -> Task.succeed "Closed")) |> Task.andThen (\d -> Source.next src |> Task.andThen (\a -> Source.next src |> Task.map (\b -> d ++ " " ++ inspect a ++ " " ++ inspect b)))))
+        |> Task.andThen (\r -> write (row "Source emit deliver" r))

@@ -131,7 +131,8 @@
          task_concurrent/1, task_race/2, task_bracket/3, task_map2/3,
          task_spawn/1, task_kill/1, task_parallel/1,
          task_context/0, task_with_context/2, task_map/2,
-         source_new/0, source_next/1, source_close/1]).
+         source_new/0, source_next/1, source_close/1,
+         source_emit/2, source_deliver/2]).
 
 -define(WIDTH32, 16#100000000).
 -define(SIGN32, 16#80000000).
@@ -1960,6 +1961,12 @@ source_next(S) ->
       geng_rt:source_next(S)).
 
 source_close(S) -> geng_rt:source_close(S).
+
+%% D1100: `deliver` answers whether the source took the event, and Geng makes
+%% `false` its `Closed` failure.
+source_emit(S, V) -> geng_rt:source_emit(S, V).
+
+source_deliver(S, V) -> geng_rt:source_deliver(S, V).
 
 %% -- DictOp ------------------------------------------------------------------
 %%

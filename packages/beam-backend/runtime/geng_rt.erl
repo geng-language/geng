@@ -34,7 +34,8 @@
 -export([task_succeed/1, task_fail/1, task_and_then/2, task_on_error/2, task_map/2,
          task_bracket/3, task_concurrent/1, task_race/2, task_map2/3,
          task_spawn/1, task_kill/1, task_context/0, task_with_context/2,
-         source_new/0, source_next/1, source_close/1]).
+         source_new/0, source_next/1, source_close/1,
+         source_emit/2, source_deliver/2]).
 
 %% What an `erlang` extern's wrapper and `Task.parallel` are built out of.
 -export([binding/1, extern/2, extern/3, direct_succeed/1, direct_fail/1,
@@ -1452,6 +1453,24 @@ next_parked(Pid, Answer) ->
 source_close({geng_source, Pid, _}) ->
     {binding, fun(Answer) -> Pid ! close, Answer({succeed, #{}}), none end}.
 
+%% D1100 (geng-lang source-emit.md §SE5) · Geng code pushing into a source.
+%% `emit` is the one-way message an extern's handle sends, and drops what a
+%% closed source will not take. `deliver` asks the source's process, which takes
+%% the event as `emit` does and answers whether it did, so the answer is exact:
+%% the process that holds the closed flag is the one that answers. A source that
+%% has ended answers `false` here, as `emit/2` answers `closed`.
+source_emit(S, V) ->
+    {binding, fun(Answer) -> emit(S, V), Answer({succeed, #{}}), none end}.
+
+source_deliver({geng_source, Pid, _}, V) ->
+    {binding, fun(Answer) ->
+        case ended(Pid) of
+            true -> Answer({succeed, false});
+            false -> Pid ! {deliver, V, Answer}
+        end,
+        none
+    end}.
+
 %% What an `erlang` extern is handed in place of the source itself: the two
 %% things an implementation may do to one, and not the source (F4).
 %% Both hold the whole source, tag and all, so that a handle kept elsewhere
@@ -1589,16 +1608,16 @@ source_loop_entry(Tag) ->
 %% enough.
 source_loop(Q, Parked, Closed, Last) ->
     receive
+        {deliver, _, Answer} when Closed ->
+            Answer({succeed, false}),
+            source_loop(Q, Parked, Closed, Last);
+        {deliver, V, Answer} ->
+            Answer({succeed, true}),
+            source_take(V, Q, Parked, Last);
         {emit, _} when Closed ->
             source_loop(Q, Parked, Closed, Last);
         {emit, V} ->
-            case Parked of
-                none ->
-                    source_loop(queue:in(V, Q), none, false, Last);
-                {Ref, _, Answer} ->
-                    Answer({source_answer, self(), V}),
-                    source_loop(Q, none, false, {Ref, V})
-            end;
+            source_take(V, Q, Parked, Last);
         {next, Ref, From, Answer} ->
             case queue:out(Q) of
                 {{value, V}, Q2} ->
@@ -1648,6 +1667,14 @@ source_loop(Q, Parked, Closed, Last) ->
             put(geng_source_escaped, true),
             source_loop(Q, Parked, Closed, Last)
     end.
+
+%% An event an open source takes, from an `emit` or a `deliver`: to the parked
+%% reader if there is one, onto the queue otherwise.
+source_take(V, Q, none, Last) ->
+    source_loop(queue:in(V, Q), none, false, Last);
+source_take(V, Q, {Ref, _, Answer}, _) ->
+    Answer({source_answer, self(), V}),
+    source_loop(Q, none, false, {Ref, V}).
 
 answer_end({_, Root, _}, Root) -> ok;
 answer_end({_, _, Answer}, _) -> Answer({succeed, []}), ok;

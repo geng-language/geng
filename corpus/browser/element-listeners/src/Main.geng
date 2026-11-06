@@ -1,0 +1,81 @@
+module Main exposing (main)
+
+import Browser
+import Browser.Events
+import Command exposing (Command, Listener)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events as Events
+import Task exposing (Task)
+
+
+type Msg
+    = Toggle
+    | Watching Listener
+    | Resized { width : Int, height : Int }
+    | KeyListening Listener
+    | Key String
+
+
+type alias Model =
+    { resize : Maybe Listener
+    , sizes : Array String
+    , keys : Array String
+    }
+
+
+update : Msg -> Model -> { model : Model, command : Command Msg }
+update msg model =
+    when msg is
+        Toggle ->
+            when model.resize is
+                Nothing ->
+                    { model = model, command = Command.listen (Browser.Events.onResize Resized) Watching }
+
+                Just listener ->
+                    { model = { model | resize = Nothing }, command = Command.remove listener }
+
+        Watching listener ->
+            { model = { model | resize = Just listener }, command = Command.none }
+
+        Resized { width, height } ->
+            { model = { model | sizes = Array.pushLast (String.fromInt width ++ "x" ++ String.fromInt height) model.sizes }
+            , command = Command.none
+            }
+
+        KeyListening _ ->
+            { model = model, command = Command.none }
+
+        Key k ->
+            { model = { model | keys = Array.pushLast k model.keys }, command = Command.none }
+
+
+view : Model -> Html Msg
+view model =
+    Html.div []
+        [ Html.button [ Attr.id "toggle", Events.onClick Toggle ]
+            [ Html.text
+                (when model.resize is
+                    Nothing ->
+                        "watch"
+
+                    Just _ ->
+                        "stop"
+                )
+            ]
+        , Html.p [] [ Html.text ("sizes: " ++ String.join " " model.sizes) ]
+        , Html.p [] [ Html.text ("keys: " ++ String.join " " model.keys) ]
+        ]
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init =
+            { model = { resize = Nothing, sizes = [], keys = [] }
+            , command = Command.listen (Browser.Events.onKeyDown (Events.map Key Events.key)) KeyListening
+            }
+        , update = update
+        , view = view
+        }

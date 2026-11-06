@@ -1,0 +1,94 @@
+module WebSocket exposing
+    ( Close
+    , Events
+    , WebSocket
+    , connect
+    , send
+    )
+
+{-| A WebSocket client (geng-lang `browser.md` D1095, §BR13). A connection is
+a listener: `connect` is started by `Command.listen`, and `Command.remove`
+closes it.
+
+    Command.listen
+        (WebSocket.connect "wss://example.com/live"
+            { onOpen = Opened
+            , onMessage = Received
+            , onClose = Closed
+            }
+        )
+        Connecting
+
+The program is handed the connection when it opens, and sends with it from
+then on, so there is no sending into a connection that is not open yet.
+
+Every connection ends with one `onClose`, whether the server closed it, the
+network failed, or the browser refused the URL (a `Close` with code 1006, as
+for a connection that failed), unless the program removed it first: after
+`Command.remove`, nothing more arrives.
+
+Messages are text; a binary message is not delivered (§BR13).
+
+-}
+
+import Command exposing (Listener)
+import Extern exposing (Handle)
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| An open connection. -}
+type WebSocket
+    = WebSocket Handle
+
+
+{-| How a connection ended: the close frame's code and reason, and whether the
+closing handshake finished (`wasClean`). A connection that failed has code
+1006 and is not clean. -}
+type alias Close =
+    { code : Int
+    , reason : String
+    , clean : Bool
+    }
+
+
+{-| What a connection's events become. -}
+type alias Events msg =
+    { onOpen : WebSocket -> msg
+    , onMessage : String -> msg
+    , onClose : Close -> msg
+    }
+
+
+{-| Open a connection to the URL, for `Command.listen`. -}
+connect : String -> Events msg -> Source msg -> Task x Listener
+connect url events source =
+    connectExtern url
+        (\handle -> events.onOpen (WebSocket handle))
+        events.onMessage
+        (\code reason clean -> events.onClose { code = code, reason = reason, clean = clean })
+        source
+        |> Task.map (\handle -> Command.listener (closeExtern handle))
+
+
+{-| Send a text message. One sent after the connection has closed is dropped,
+as the browser's own `send` drops it: the `onClose` the program is about to
+get, or has had, says so. -}
+send : WebSocket -> String -> Task x {}
+send (WebSocket handle) text =
+    sendExtern handle text
+
+
+-- EXTERNS
+
+
+@extern(js, "WebSocket", "connect")
+connectExtern : String -> (Handle -> msg) -> (String -> msg) -> (Int -> String -> Bool -> msg) -> Source msg -> Task x Handle
+
+
+@extern(js, "WebSocket", "close")
+closeExtern : Handle -> Task x {}
+
+
+@extern(js, "WebSocket", "send")
+sendExtern : Handle -> String -> Task x {}

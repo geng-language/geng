@@ -1,0 +1,147 @@
+module Browser.Events exposing
+    ( Visibility(..)
+    , onAnimationFrame
+    , onClick
+    , onKeyDown
+    , onKeyUp
+    , onMouseDown
+    , onMouseMove
+    , onMouseUp
+    , onResize
+    , onVisibilityChange
+    )
+
+{-| Listeners on the window and the document, for `Command.listen`
+(geng-lang `browser.md` D1095). Each is a task that registers on the
+program's `Source` and answers the `Listener` that removes it:
+
+    Command.listen (Browser.Events.onResize Resized) Watching
+
+The decoders are `Html.Events`', over the live event.
+
+-}
+
+import Command exposing (Listener)
+import Extern exposing (Handle)
+import Html.Events exposing (Decoder)
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| The window's inner width and height in CSS pixels, at every change. -}
+onResize : ({ width : Int, height : Int } -> msg) -> Source msg -> Task x Listener
+onResize tagger source =
+    onResizeExtern (\width height -> tagger { width = width, height = height }) source
+        |> Task.map remover
+
+
+{-| Every animation frame, with the frame's time in milliseconds
+(`performance.now`), until removed. -}
+onAnimationFrame : (Float -> msg) -> Source msg -> Task x Listener
+onAnimationFrame tagger source =
+    onAnimationFrameExtern tagger source
+        |> Task.map remover
+
+
+onKeyDown : Decoder msg -> Source msg -> Task x Listener
+onKeyDown =
+    onDocument "keydown"
+
+
+onKeyUp : Decoder msg -> Source msg -> Task x Listener
+onKeyUp =
+    onDocument "keyup"
+
+
+onClick : Decoder msg -> Source msg -> Task x Listener
+onClick =
+    onDocument "click"
+
+
+onMouseMove : Decoder msg -> Source msg -> Task x Listener
+onMouseMove =
+    onDocument "mousemove"
+
+
+onMouseDown : Decoder msg -> Source msg -> Task x Listener
+onMouseDown =
+    onDocument "mousedown"
+
+
+onMouseUp : Decoder msg -> Source msg -> Task x Listener
+onMouseUp =
+    onDocument "mouseup"
+
+
+type Visibility
+    = Visible
+    | Hidden
+
+
+{-| Whether the page is visible, at every change: a tab put behind another,
+a laptop's lid closed. -}
+onVisibilityChange : (Visibility -> msg) -> Source msg -> Task x Listener
+onVisibilityChange tagger source =
+    onVisibilityExtern
+        (\hidden ->
+            tagger
+                (if hidden then
+                    Hidden
+
+                 else
+                    Visible
+                )
+        )
+        source
+        |> Task.map remover
+
+
+onDocument : String -> Decoder msg -> Source msg -> Task x Listener
+onDocument event decoder source =
+    onDocumentExtern event
+        (\e ->
+            when Html.Events.decodeValue decoder e is
+                Ok msg ->
+                    someExtern msg
+
+                Err _ ->
+                    noneExtern 0
+        )
+        source
+        |> Task.map remover
+
+
+remover : Handle -> Listener
+remover handle =
+    Command.listener (removeExtern handle)
+
+
+-- EXTERNS
+
+
+@extern(js, "BrowserEvents", "onResize")
+onResizeExtern : (Int -> Int -> msg) -> Source msg -> Task x Handle
+
+
+@extern(js, "BrowserEvents", "onAnimationFrame")
+onAnimationFrameExtern : (Float -> msg) -> Source msg -> Task x Handle
+
+
+@extern(js, "BrowserEvents", "onVisibility")
+onVisibilityExtern : (Bool -> msg) -> Source msg -> Task x Handle
+
+
+@extern(js, "BrowserEvents", "onDocument")
+onDocumentExtern : String -> (Handle -> Handle) -> Source msg -> Task x Handle
+
+
+@extern(js, "BrowserEvents", "remove")
+removeExtern : Handle -> Task x {}
+
+
+@externPure(js, "BrowserEvents", "some")
+someExtern : msg -> Handle
+
+
+@externPure(js, "BrowserEvents", "none")
+noneExtern : Int -> Handle

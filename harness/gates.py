@@ -82,6 +82,9 @@ GATES = {
     "own": ["own.py"],
     # The quadratic shapes report over corpus/quad/ (m4-quadratic.md §QD12, D1070).
     "quad": ["quad.py"],
+    # corpus/browser/ in Playwright's Chromium, Firefox and WebKit (browser.md
+    # §BR8, D1098).
+    "browser": ["browser.py"],
     "suites": ["suites.py"],
     "beam": ["beam.py"],
     "embed": ["embed.py"],

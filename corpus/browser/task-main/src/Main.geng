@@ -1,0 +1,15 @@
+module Main exposing (main)
+
+import Process
+import Task exposing (Task)
+
+
+@extern(js, "Page", "writeLine")
+writeLine : String -> Task x {}
+
+
+main : Task Never {}
+main =
+    writeLine "main runs when the page loads"
+        |> Task.andThen (\_ -> Process.sleep 10)
+        |> Task.andThen (\_ -> writeLine "and goes on from a timer callback")

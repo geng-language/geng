@@ -1,0 +1,72 @@
+module Main exposing (main)
+
+import Browser
+import Command exposing (Command)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events as Events
+import Process
+import Task exposing (Task)
+
+
+type Msg
+    = Loaded
+    | Slow
+    | Fast
+    | Done String
+
+
+type alias Model =
+    { log : Array String
+    , pending : Int
+    }
+
+
+after : Float -> String -> Command Msg
+after millis name =
+    Command.perform (Process.sleep millis |> Task.map (\_ -> Done name))
+
+
+update : Msg -> Model -> { model : Model, command : Command Msg }
+update msg model =
+    when msg is
+        Loaded ->
+            { model = { model | log = Array.pushLast "loaded" model.log }, command = Command.none }
+
+        Slow ->
+            { model = { model | pending = model.pending + 1 }, command = after 2500 "slow" }
+
+        Fast ->
+            { model = { model | pending = model.pending + 2 }
+            , command = Command.batch [ after 0 "fast a", after 10 "fast b" ]
+            }
+
+        Done name ->
+            { model = { log = Array.pushLast name model.log, pending = model.pending - 1 }, command = Command.none }
+
+
+view : Model -> Html Msg
+view model =
+    Html.div []
+        ([ Html.button [ Attr.id "slow", Events.onClick Slow ] [ Html.text "slow" ]
+         , Html.button [ Attr.id "fast", Events.onClick Fast ] [ Html.text "fast" ]
+         , Html.p [] [ Html.text ("log: " ++ String.join ", " model.log) ]
+         , Html.p [] [ Html.text ("pending: " ++ String.fromInt model.pending) ]
+         ]
+            ++ (if model.pending == 0 && Array.length model.log > 1 then
+                    [ Html.p [ Attr.id "idle" ] [ Html.text "idle" ] ]
+
+                else
+                    []
+               )
+        )
+
+
+main : Task Never {}
+main =
+    Browser.element
+        { node = "app"
+        , init = { model = { log = [], pending = 0 }, command = Command.perform (Task.succeed Loaded) }
+        , update = update
+        , view = view
+        }
