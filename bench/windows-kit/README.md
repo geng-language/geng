@@ -15,9 +15,12 @@ Nothing else. Every `.exe` is linked statically and imports only
 ## Unpacking
 
 A zip that came through a browser or mail is marked as from the internet, and
-everything unpacked from it carries the mark. Before unpacking, right-click
-the zip, open **Properties**, and tick **Unblock**. Leave Defender on, since
-part of what the kit measures is what its scan costs (§WN9 item 6).
+everything unpacked from it carries the mark. Before unpacking, run
+`Unblock-File .\geng-windows-kit.zip` in PowerShell, or tick **Unblock** at
+the foot of the zip's **Properties**, **General** tab. A zip copied over a
+share, a USB stick, `scp` or WSL has no mark, and Properties then shows no
+Unblock: there is nothing to do. Leave Defender on, since part of what the
+kit measures is what its scan costs (§WN9 item 6).
 
 ## Run it
 
