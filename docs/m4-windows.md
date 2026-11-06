@@ -1524,6 +1524,17 @@ copies named `setup.exe` and `update.exe`. The runner also reports the
 machine's `LongPathsEnabled`. With it on, the `paths` probe's plain-path rows
 should pass where §WN20 measured them failing.
 
+**Measured on Windows.** Gilbert ran the kit rebuilt at `34d68960` on
+2026-11-06, on §WN20's machine, after turning `LongPathsEnabled` on. The
+`manifest` probe read the ANSI code page as 65001, where the Python
+running the kit reads 1252, and `RtlAreLongPathsEnabled` as yes. The
+copies named `setup.exe` and `update.exe` started without asking for an
+administrator. The `paths` probe made the 366-character directory by its
+plain path and read the file in it back by its plain path, both of which
+§WN20 measured failing. 214 of 217 cases pass, and the other three are the
+two recorded ones and `os-process-terminal-windows`' expected `STALE`. The
+timers read as at §WN21. D1092 holds.
+
 **Gates.** All seventeen a change outside the syntax needs passed together
 in 4,985 s. `run` gave 4,589 case-runs, 3,784 pass, 61 recorded and 744
 skipped, the counts of §WN20. `native.py --embed` rewrote `Geng.C.Runtime`

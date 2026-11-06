@@ -10694,7 +10694,7 @@ the way to build the first Geng-written compiler from source.
       bytes. `ReadConsoleW`, with a surrogate pair split across reads held
       back, is the other half. A probe that reads typed text comes first
       (§WN20).
-- [ ] **A long-path manifest.** A Windows `.exe` Geng makes has no
+- [x] **A long-path manifest.** A Windows `.exe` Geng makes has no
       manifest, so a plain path over 260 characters fails (§WN20, item 7).
       A manifest with `longPathAware` and `activeCodePage` UTF-8, linked
       into every `.exe`, is the fix; the `LongPathsEnabled` setting still
@@ -10702,7 +10702,9 @@ the way to build the first Geng-written compiler from source.
       *Built 2026-11-06 (§WN22, D1092): the Windows runtime carries the
       manifest as a resource written in assembly, with `asInvoker` too, so
       a program named like an installer does not ask for an administrator.
-      Measured under Wine; the kit's `manifest` probe waits for Windows.*
+      Measured under Wine, and on Gilbert's Windows 11 the same day: the
+      code page is UTF-8, a 366-character plain path is made and read, and
+      `setup.exe` starts without an administrator.*
 - [ ] **Windows zone names.** `Time.getZoneName` on Windows answers the
       offset unless `TZ` names a zone (§WN14, `accept/core-time`'s
       record). CLDR's `windowsZones` table maps
