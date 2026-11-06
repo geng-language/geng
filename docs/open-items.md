@@ -10710,6 +10710,23 @@ the way to build the first Geng-written compiler from source.
       Measured under Wine, and on Gilbert's Windows 11 the same day: the
       code page is UTF-8, a 366-character plain path is made and read, and
       `setup.exe` starts without an administrator.*
+- [ ] **Stronger refinements** (`m4-refine-next.md`, survey 2026-11-06):
+      T0 reaches 13% of 563 impossible branches and stated properties; a
+      package's own measures and refinements inside records, type arguments
+      and `when` (T1) reach 46%, element predicates 60%, reflection 85%.
+      Arithmetic that is not linear (visiterm's `row * stride`), resources
+      that must be used, and facts the front end established are outside the
+      ladder (RX5). RX7 lists the order the survey suggests; Gilbert to
+      decide.
+- [ ] **`Array.range` past 2³¹ − 1 elements answers `[]`**
+      (`m4-refine-next.md` RX6): `to - from + 1` wraps. It should crash
+      naming the limit, as running out of memory does.
+- [ ] **`Bytes.Builder` is an exposed record alias** (RX6): a forged
+      `count` answers bytes never written. Make it opaque, as
+      `Array.Builder` is.
+- [ ] **visiterm's `Vt.Charset.Decoder` is an exposed record alias** (RX6):
+      a forged `lead` reads the EUC-KR table from its end. visiterm's own
+      item: make it opaque.
 - [ ] **Windows zone names.** `Time.getZoneName` on Windows answers the
       offset unless `TZ` names a zone (§WN14, `accept/core-time`'s
       record). CLDR's `windowsZones` table maps

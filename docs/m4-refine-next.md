@@ -1,0 +1,229 @@
+# Beyond the first refinements: what stronger predicates would reach
+
+A survey, 2026-11-06. Gilbert asked whether research has a stronger predicate
+language than the refinements Geng built (`m4-refine.md`, `docs/user/refinements.md`),
+useful at compile time, and asked for a survey of what it would reach in
+Geng's own code before anything is designed. Nothing here is decided. Section
+numbers are `RX`.
+
+## RX1 · The answer
+
+**Today's checker reaches 75 of the 563 impossible branches and stated
+properties this survey found, 13%. The next rung, a package's own measures and
+refinements that reach into records, type arguments and `when`, reaches 182
+more and brings it to 46%. Sets and element predicates add 82 (60%). Reflecting
+a program's own functions into the logic, with proofs the author writes,
+reaches 140 more (85%), and is where most of a compiler's facts are. Full
+dependent types reach nothing T4 does not, though they would make some of T4's
+proofs free. 50 are better answered by an ordinary type, and 34 by nothing.**
+
+So the order the literature suggests is also the order the code asks for:
+Liquid Haskell's measures first, then abstract refinements, then refinement
+reflection as an opt-in proof layer. Three things the ladder does not describe
+turned out to matter as much as any rung: arithmetic that is not linear
+(visiterm's whole screen is `row * stride + x`), resources that must be used
+(linear, not affine), and facts established by another program (the compiler's
+front end) that the Geng side trusts without checking (RX5).
+
+The survey also found three defects in Geng's own code, each run by hand
+(RX6): `Array.range 0 2147483647` answers `[]`, a `Bytes.Builder` with a forged
+count answers bytes never written, and visiterm's EUC-KR decoder, given a forged
+state, answers a Hangul syllable where U+FFFD belongs.
+
+## RX2 · Method
+
+`bench/refine/beyond/BRIEF.md` is the brief, and `bench/refine/beyond/tally.py`
+counts the four TSVs beside it. The ladder, each rung including those below:
+
+| rung | adds | research |
+|---|---|---|
+| T0 | what is built: linear `Int` arithmetic with wrap obligations, `core`'s measures, refinements on arguments, results and aliases, inferred two-value loop invariants | Liquid Types (Rondon, Kawaguchi, Jhala, PLDI 2008) |
+| T1 | a package's own measures, a constructor as a fact; refinements on record fields and inside type arguments (`Maybe`, `Task`, an array's elements' `Int`s); `when` followed; `//` and `modBy` and bitwise operations by a constant | Liquid Haskell's measures |
+| T2 | sets and maps: a key is in a `Dict`, two dicts have the same keys | SMT set theory |
+| T3 | a predicate over every element, naming other values: every row has length `n + 1`, an array is sorted, `foldl` keeps a fact | abstract refinements (Vazou, Rondon, Jhala, ESOP 2013) |
+| T4 | a program's own function in the logic, with a proof written as code or found by unfolding: well-scoped Core, `decode (encode x) == x` | refinement reflection (Vazou et al., POPL 2018); Stainless |
+| T5 | indexed types, full dependent types | Idris 2, Agda, Lean, F\* |
+| type | an ordinary type answers it: a non-empty record, a custom type that makes the state unbuildable | |
+| none | real, or no rung reaches it | |
+
+Each site was also marked *inferable* (could invariant inference, as Liquid
+Haskell's or Horn-clause solving, find a refinement the rung needs written) and
+*ownership* (would an affine fact help).
+
+Four parts, read by agents, every `reachable` claim then checked by hand:
+
+| part | what | rows |
+|---|---|---|
+| census re-judged | §RF7's rows that T0 does not remove, from `core`, the packages, the libraries and the formatter | 157 |
+| census re-judged | the same from the compiler and the two backends | 125 |
+| visiterm | a new census of `vt/`, `app/` and `packages/` (about 29,000 lines), plus the invariants its code relies on | 214 |
+| properties | what `core` and `os` state or rely on beyond a `Maybe`: invariants, laws, postconditions, termination, protocol order | 120 |
+
+## RX3 · The counts
+
+Of the 616 rows, 53 are real branches handled as they should be; the 563
+others are at stake.
+
+| | rows | T0 | T1 | T2 | T3 | T4 | type | none |
+|---|---|---|---|---|---|---|---|---|
+| census, `core` to the formatter | 157 | 17 | 58 | 6 | 14 | 31 | 26 | 5 |
+| census, compiler and backends | 125 | 2 | 22 | 4 | 14 | 57 | 17 | 9 |
+| visiterm | 214 | 34 | 62 | 0 | 28 | 32 | 4 | 54 |
+| properties, `core` and `os` | 120 | 22 | 40 | 4 | 12 | 20 | 3 | 19 |
+| **at stake, all four** | **563** | **75** | **182** | **14** | **68** | **140** | **50** | **34** |
+
+By class, among the rows at stake:
+
+| class | rows | T0 | T1 | T2 | T3 | T4 | type | none |
+|---|---|---|---|---|---|---|---|---|
+| size | 189 | 52 | 88 | | 18 | 25 | 5 | 1 |
+| membership | 44 | | | 10 | 9 | 24 | | 1 |
+| pairing | 14 | | 4 | | 6 | 4 | | |
+| structural | 145 | | 25 | | 11 | 59 | 39 | 11 |
+| property | 171 | 23 | 65 | 4 | 24 | 28 | 6 | 21 |
+
+T5 has no row: the compiler's agent found every Core fact (kinding, scope,
+arity, a node's type) statable as a T4 predicate, though scope and typing
+would need a weakening or preservation lemma at every binder, which a Core
+indexed by its scope or type would give for free. No rung of the ladder made a
+row T5 rather than T4.
+
+**Invariants.** 126 rows need a refinement written on a loop or a recursive
+function; inference would find 69 of them and not 57. **Ownership** helps 20
+rows, 17 of them `os` protocols and `core`'s transients, which are already
+`moved`; it discharges no bound.
+
+## RX4 · Each rung, what it reaches and what it costs
+
+**T1 is the step.** 182 rows, a third of what is at stake, and it stays inside
+what our own solver decides: linear arithmetic with uninterpreted functions,
+which adds congruence closure beside the Omega test (§RF9). What it reaches:
+
+- the cursor invariant visiterm keeps by hand at five `min (cols - 1)` sites
+  (`Term.geng:264`), its key stack's `modBy 8`, its style cache's `Bitwise.and`;
+- `Dict`'s red-black balance through its own `blackHeight` and `isRed`
+  measures (`Dict.geng:111`, `:527`);
+- a `Builder`'s length, which `core`'s own refinements use but user code may
+  not name; exposing it moves many visiterm rows down to T0;
+- a refinement inside a `Task` (`Git.fetchVersions` answers a non-empty
+  array) and inside `Maybe` (`Toml/Edit.geng:438`);
+- a constructor known in each `when` branch;
+- the prims' own contracts: `UInt8.toInt` in 0..255, `remInt`'s sign. Many T0
+  rows are T0 only once a prim carries its contract as a result refinement.
+
+What it costs: measures are a function per type the checker must know is total
+and cheap, the grammar grows by user names (D808 forbids them today), and
+refinements inside type arguments need variance, which §RF11's published
+interfaces then carry.
+
+**T2, sets, is small here.** 14 rows. Membership is 44 rows, but most need more
+than "a key is in a dict": a key is in a dict *because* a walk over another
+structure put it there (T4), or every key's value names its key (T3). Set
+reasoning on its own would not be worth its solver cost.
+
+**T3, element predicates, is 68 rows** and the natural next step after T1:
+visiterm's style and cluster ids below their tables' lengths, every page the
+screen's width (`vt-core.md` V20), the diff's table rows of length `n + 1`, the
+sorted Unicode tables a generator script checks today. Abstract refinements
+are decidable for the same solver as T1. Several rows are T3 only because the
+code is a fold where an indexed loop would be T0 or T1.
+
+**T4, reflection, is 140 rows, and the compiler's.** 57 of the compiler's and
+backends' 125: Core's kinding, scope, primitive arity, two walks agreeing.
+Elsewhere it is functional correctness: `decode (encode x) == x` for JSON and
+visiterm's UTF-8 pages, `Os.Path`'s names kept equal to its split bytes. The
+cost is that the author writes proofs, and the checker's run time becomes the
+proofs' run time. Liquid Haskell's PLE keeps most proofs short; Stainless shows
+a pure functional language can do it with unfolding alone for many.
+
+**type is 50 rows**, chiefly the compiler's and the formatter's: a non-empty
+array as a record, a `findFirst` then a second `when` that a `findMap` removes,
+an IR whose patterns cannot nest after the case pass. visiterm keeps its parser
+state, key actions and mouse formats as `Int`s for speed (§VC7); a custom type
+is the fix there only if a record update stops costing per field.
+
+## RX5 · What the ladder does not describe
+
+From the four reports, kept where at least two found it or one found it
+decisive:
+
+1. **Arithmetic that is not linear.** visiterm's screen is a ring of
+   `size * stride` cells, and every read is `p * stride + x`; its view's
+   frames are `rows * cols`; it divides and takes `modBy` by `cols`. `core`'s
+   binary searches compute `mid * stride`. No rung's linear arithmetic proves
+   these; 32 visiterm rows were filed T4 because a lemma is the only way, and
+   one `rowOffset` lemma would bring most of them down to T1. A rung for
+   multiplication by a value known positive and bounded, or lemmas `core`
+   ships about multiplication, would reach more of visiterm than T2 and T3
+   together.
+2. **Resources that must be used.** A `Handle` must be closed, a `Child`
+   waited on, a `Listener` stopped, and `bracket` releases exactly once.
+   Geng's affine values may be dropped, which is the leak. Linear types, or a
+   typestate on the handle, state it; refinements do not.
+3. **Facts another program established.** The backends' T4 rows rest on what
+   the Haskell front end proved about Core and Wire does not check again; the
+   C backend's evidence comes back from a worker process as JSON. A predicate
+   needs something on the Geng side that establishes it: a Core checker after
+   Wire, which the self-hosted compiler would make a front end's own fact.
+4. **Other integer widths and floats.** UInt32, UInt64 and their conversions
+   to `Int`, Ryu's "finite and not zero", `Random.int`'s deliberate UInt32
+   wrap. The ladder proves wraps absent; it does not reason about wrapping
+   arithmetic or floats.
+5. **Failures that are not a `Maybe`.** `core`'s `Array.Builder` `set`,
+   `copyWithin` and `fill` do nothing out of range; visiterm's `byteAt`
+   answers -1, `u16At` -257. A count of `Maybe` sites misses them, and a
+   refinement on the call is the only check.
+6. **`Array.get`'s negative index counts from the end.** A bounds refinement
+   must be two-sided, and a one-sided test reads the wrong element instead of
+   failing: the visiterm defect below, and §RF7.4's formatter defect, are
+   this.
+7. **Validate, then build.** Many compiler rows are a check walk followed by a
+   build walk that trusts it, or two walks that must agree. One walk answering
+   a `Result` removes them with no predicate.
+8. **Termination.** 13 property rows; size-change termination or ranking
+   functions over T0 and T1 facts would check all but four: `accountForBias`
+   ends only with probability 1, `Bytes.Decode.loop` and `Parser.loop` may run
+   forever by design, and `powIntegralLoop` halves through a class's method.
+9. **Extern contracts.** About ten rows are facts about what a C or Erlang row
+   answers (a listing sorted, `writeSome`'s bound). They can be trusted, not
+   proved; the corpus's differential runs are their check.
+
+## RX6 · What the survey found
+
+Every row an agent marked reachable was checked; what holds:
+
+| where | what | how found |
+|---|---|---|
+| `core` `Array.geng:145` `range` | **`Array.range 0 2147483647` answers `[]`.** `to - from + 1` wraps to −2³¹ and `initialize` answers empty; any span past 2³¹ − 1 is silently empty where it should crash as running out of memory does. T0's wrap check would refuse the sum | run: `geng-hs`, `geng-c`, `geng-beam` |
+| `core` `Bytes/Builder.geng:43` | **`Bytes.Builder` is an exposed record alias**, so a caller can build one with any `count`. `toBytes { b \| count = -2 }` answers 14 bytes never written, since the slice counts back from the end. `Array.Builder` is opaque; this one should be too | run: the same three |
+| visiterm `Vt/Charset.geng:99` | **`Decoder` is an exposed record alias.** `decode { lead = 0x41 }` reads index −12,160, which `Array.get` takes from the end of the 23,940-entry table, entry 11,780: a Hangul syllable where U+FFFD belongs. visiterm only passes back the decoder `decode` answered | read |
+| `test` `Queue.geng:136`, `:153` | §RF7.4's latent `updateFront` case, still as it was: internal, and nothing calls it | read |
+
+Overturned: an agent read `test`'s "This should never happen!" in
+`Format.geng:161` as reached by `equalArrays [0/0] [0/0]`, since NaN is not
+equal to itself. Geng's `==` on `Float` is total: `0/0 == 0/0` is `True` on all
+three targets, so the branch is not reached that way.
+
+Two census findings are gone since §RF7: `Bytes`' flatten wrap (D863) and
+`Fuzz.frequency`'s weight sum, now `Float` weights. The compiler's
+non-UTF-8 manifest wipe now refuses the bytes.
+
+## RX7 · What it suggests
+
+For Gilbert to decide; nothing is taken.
+
+1. **T1 first**: a package's own measures, refinements on record fields and
+   inside type arguments, `when` followed, division by constants, the prims'
+   contracts. A third of what is at stake, the same solver plus congruence
+   closure, and the grammar change D808 deferred.
+2. **A multiplication rung, or `core` lemmas for it**, measured against
+   visiterm, whose screen it is.
+3. **T3, abstract refinements**, for the element facts, and inference for the
+   57 invariants that need writing today.
+4. **T4 as an opt-in proof layer**, once a Core checker on the Geng side makes
+   the compiler's facts the Geng side's own.
+5. **Linear resources** as their own item, beside affine values, not as a
+   refinement.
+6. **The three defects** fixed apart from any of this: `range` crashing past
+   2³¹ − 1 elements as an out-of-memory does, `Bytes.Builder` opaque, and
+   visiterm's `Decoder` opaque.
