@@ -465,8 +465,10 @@ command without a fixed delay).
 **Two cases, 36 of 36 with the earlier four, three runs in a row:**
 
 - `element-commands`: `init`'s command logs `loaded`; a command that sleeps
-  600 ms is started, then a batch of two that sleep 0 and 10 ms, and the log
-  ends `fast a, fast b, slow`, so the slow one held up nothing.
+  2.5 s is started, then a batch of two that sleep 0 and 10 ms, and the log
+  ends `fast a, fast b, slow`, so the slow one held up nothing. (600 ms at
+  first; with all the gates at once, on 2026-11-06, Playwright's second
+  click in Firefox once came after it, and the log began `slow`.)
 - `element-listeners`: a resize before `listen` is not seen, two after it are,
   one after `remove` is not; a key listener started by `init` hears `q` and
   `ArrowLeft`.
