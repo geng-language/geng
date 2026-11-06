@@ -247,4 +247,10 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # Python on Windows reads a file in the ANSI code page unless told
+    # otherwise, and `harness/run.py` reads `expected.txt` without saying, as
+    # Linux's UTF-8 lets it. UTF-8 mode makes UTF-8 the default for every
+    # read, so the runner starts itself again in it.
+    if not sys.flags.utf8_mode:
+        sys.exit(subprocess.run([sys.executable, "-X", "utf8", *sys.argv]).returncode)
     sys.exit(main())

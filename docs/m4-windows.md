@@ -1275,3 +1275,10 @@ the probe's own code: `String.left` and `String.length`, which `core` does
 not have; `Task Never` where an error type was due; and `Path.append`'s
 order (it is `base |> Path.append child`), which the first run under Wine
 showed as `file.txt\aaa…\Temp`.
+
+**The first run on Windows** stopped at the first case whose expected output
+is not ASCII, with a `UnicodeDecodeError` reading `expected.txt`. Python on
+Windows reads a file in the ANSI code page unless told otherwise, and
+`harness/run.py` reads its files without saying, which Linux's UTF-8 locale
+had always let it, and Wine ran under Linux's Python. The runner now starts
+itself again in UTF-8 mode (`-X utf8`), and the harness is left as it is.
