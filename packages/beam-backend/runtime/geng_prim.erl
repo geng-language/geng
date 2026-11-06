@@ -1962,7 +1962,7 @@ source_next(S) ->
 
 source_close(S) -> geng_rt:source_close(S).
 
-%% D1080: `deliver` answers whether the source took the event, and Geng makes
+%% D1100: `deliver` answers whether the source took the event, and Geng makes
 %% `false` its `Closed` failure.
 source_emit(S, V) -> geng_rt:source_emit(S, V).
 

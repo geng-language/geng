@@ -1255,7 +1255,7 @@ task_rows() ->
                     end,
                     geng_prim:source_new()))
         end),
-    %% D1080: Geng's own emit, and `deliver`, which answers whether the source
+    %% D1100: Geng's own emit, and `deliver`, which answers whether the source
     %% took the event, as `_SourcePrim_deliver` does.
     row("source_emit: the reader sees the event", {ok, {8}},
         fun() ->

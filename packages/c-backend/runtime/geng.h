@@ -559,7 +559,7 @@ static inline geng_slot geng_call(void *f, void *adapter, geng_slot *args) {
  * naming both, at the emit, as JavaScript's wrapper throws there and the BEAM
  * crashes the emitting implementation (m3-closeout.md §CL16). */
 int geng_source_emit(void *source, geng_slot value);
-/* D1080 · Geng's own emit: `Source.emit` drops what a closed source will not
+/* D1100 · Geng's own emit: `Source.emit` drops what a closed source will not
  * take, and `Source.deliver` answers `yes` or `no`, `Bool`'s tags, which the
  * program defines and hands in. */
 geng_task *geng_source_emit_task(void *source, geng_slot value);

@@ -1,9 +1,9 @@
 # The browser package
 
 Status: **survey §BR1–§BR6, written 2026-11-05; §BR5 decided the same day as
-D1072–D1078 (§BR7); steps 1 and 2 built (§BR8), step 3 (§BR9, §BR10), step 4
-(§BR11, §BR12), step 5 (§BR13), so D1077's scope is built; step 3's
-question on events decided as D1079 (§BR9.1).** §BR5 had
+D1092–D1098 (§BR7); steps 1 and 2 built (§BR8), step 3 (§BR9, §BR10), step 4
+(§BR11, §BR12), step 5 (§BR13), so D1097's scope is built; step 3's
+question on events decided as D1099 (§BR9.1).** §BR5 had
 seven questions for Gilbert, each with a leaning.
 
 This is the first step of **D1066** (`open-items.md`): the collaboration site,
@@ -193,19 +193,19 @@ model**, and **what becomes of `subscriptions`**.
 ## BR7 · The decisions
 
 Gilbert took all seven leanings on 2026-11-05, after seeing §BR3's
-subscriptions written out (the example below). They are D1072 to D1078.
+subscriptions written out (the example below). They are D1092 to D1098.
 
-- **D1072** (Q1) — **A browser `main` is `Task Never {}`**, as on `node`.
+- **D1092** (Q1) — **A browser `main` is `Task Never {}`**, as on `node`.
   `runnableOn` answers it for `P.Browser`; `make` writes a script that starts
   `main` when it loads, and `--output=x.html` the page around it. Amends D273,
   which accepted none on `browser`.
-- **D1073** (Q2) — **The package is `packages/browser`**, named
+- **D1093** (Q2) — **The package is `packages/browser`**, named
   `github.com/geng-language/browser`, `runtime = "browser"`. The JavaScript
   carried from `gren-lang/browser` keeps its BSD-3 notice.
-- **D1074** (Q3) — **`update` answers `{ model, command : Command msg }`.**
+- **D1094** (Q3) — **`update` answers `{ model, command : Command msg }`.**
   `Command` is opaque, with `none`, `batch` and `perform : Task Never msg ->
   Command msg`; each task's result goes into the loop's `Source`.
-- **D1075** (Q4) — **No `Sub`.** A listener is a task that registers on a
+- **D1095** (Q4) — **No `Sub`.** A listener is a task that registers on a
   `Source` and answers a `Listener`, and the program removes it:
 
   ```gren
@@ -222,14 +222,14 @@ subscriptions written out (the example below). They are D1072 to D1078.
   accepted: a listener the program forgets stays, and the handle arrives one
   message after the command, so a program that must not start two keeps a
   "starting" state.
-- **D1076** (Q5) — **The virtual DOM is stock's `VirtualDom.js`, carried** as
+- **D1096** (Q5) — **The virtual DOM is stock's `VirtualDom.js`, carried** as
   the package's extern file. A diff written in Geng waits for a reason, WASM
   the likeliest.
-- **D1077** (Q6) — **The first step's scope** is the browser `main`; `Html`,
+- **D1097** (Q6) — **The first step's scope** is the browser `main`; `Html`,
   `Html.Attributes`, `Html.Events`; `Browser.element` and `Browser.sandbox`;
   `WebSocket` over `Source`; `Html.foreign` for an element the diff leaves
   alone. `Http`, `File`, storage, navigation, `Svg` and `Html.Lazy` wait.
-- **D1078** (Q7) — **A gate, `harness/browser.py`**, builds each
+- **D1098** (Q7) — **A gate, `harness/browser.py`**, builds each
   `corpus/browser/` case and runs it in Playwright's Chromium, Firefox and
   WebKit, holding what the page writes to an expected file.
 
@@ -243,7 +243,7 @@ Built 2026-11-05.
 - `runnableOn P.Browser` is `["Task Never {}"]`, and `mainOf` accepts a task
   on every platform that `runnableOn` gives one (`runsTasks`), so `browser`
   and `node` classify `main` by the same rule and the same `BadTask` report
-  (D1072).
+  (D1092).
 - `--output=x.js` on `browser`, with one `main`, writes a new shape,
   `BrowserScript`: the bundle and `this.Gren.Main.init({})` after it, a
   classic script since the bundle finds its global through `this`. Before,
@@ -263,7 +263,7 @@ ends leaves the page as it is. Whether a browser program should hear that its
 `main` stalled (node's `beforeExit`) has no answer in a browser: there is no
 point at which nothing else can happen.
 
-**The gate** (`harness/browser.py`, D1078): `corpus/browser/task-main`, a
+**The gate** (`harness/browser.py`, D1098): `corpus/browser/task-main`, a
 `main` that writes a line, sleeps and writes another, passes in Chromium and
 Firefox in both shapes, 4 of 4.
 
@@ -280,7 +280,7 @@ the devbox's node 22, not the system's 18.
 Built 2026-11-05: `packages/browser`, with `Browser`, `Html` and
 `Html.Attributes` exposed and `VirtualDom` behind them.
 
-**The carried virtual DOM** (`src/Ext/VirtualDom.js`, D1076). Stock's render,
+**The carried virtual DOM** (`src/Ext/VirtualDom.js`, D1096). Stock's render,
 diff and patch code is unchanged from `organizeFacts` on, about 1,100 lines.
 What changed is listed at the top of the file:
 
@@ -288,12 +288,12 @@ What changed is listed at the top of the file:
   `F2`/`A2` calls are plain calls (D194), and the PROD/DEBUG blocks are
   stock's PROD path;
 - `init`, the `href` diversion (both `Browser.application`'s) and the
-  `lazy` family (D1077 leaves `Html.Lazy` out) are not carried;
+  `lazy` family (D1097 leaves `Html.Lazy` out) are not carried;
 - an event handler is `{ passive, run }`, where `run(event)` answers
   `{ message, stopPropagation, preventDefault }` or `null`, in place of
   stock's Json decoder of four kinds, since the Json kernel is gone
   (`m1b-json.md` §O22) and a Geng `Json.Value` does not cross (D192);
-- the root event node emits into the program's `Source` (D1075);
+- the root event node emits into the program's `Source` (D1095);
 - the functions at the end are the rows: pure ones build nodes and
   attributes as host values, `mount` and `redraw` are tasks.
 
@@ -311,7 +311,7 @@ other state an element shows set as properties. `property` takes a
 exposed and the register already holds `foldHost` as dead code to delete.
 
 **`Browser.view : String -> Html Never -> Task x {}`** draws a page that does
-not change. It is not in D1077's list; it is the smallest program that shows
+not change. It is not in D1097's list; it is the smallest program that shows
 `Html` working, and what `main : Html msg` was before D273. `mount` takes the
 element with the id, or a new `<div>` with it at the end of the body when the
 page has none, so a case runs in the page `geng make` writes without HTML of
@@ -362,7 +362,7 @@ D212), and an event is not one: it is large and refers back to itself
 `Event` would also carry `stopPropagation` and `preventDefault` as stock's
 `custom` does. The question decides step 3's second half.
 
-**Decided 2026-11-05 as D1079: A.** Gilbert took the leaning. An event
+**Decided 2026-11-05 as D1099: A.** Gilbert took the leaning. An event
 handler decodes the live event with `Html.Events.Decoder`, Geng over an opaque
 handle, with `Json.Decode`'s names; `onClick`, `onInput` and the rest are
 written over it. Since a handler can only be tested by a program that reads
@@ -371,7 +371,7 @@ no `Command`; step 4 is then `Browser.element` and the command type.
 
 ## BR10 · Step 3, second half: `Html.Events`, and `Browser.sandbox`
 
-Built 2026-11-05 under D1079.
+Built 2026-11-05 under D1099.
 
 **`Html.Events`** has stock's handlers (`on`, `stopPropagationOn`,
 `preventDefaultOn`, `custom`, the mouse ones, `onInput`, `onCheck`,
@@ -418,7 +418,7 @@ shapes:**
 
 ## BR11 · Step 4: `Browser.element`, `Command` and `Browser.Events`
 
-Built 2026-11-05 under D1074 and D1075.
+Built 2026-11-05 under D1094 and D1095.
 
 **`Command`** is `none`, `batch`, `perform`, and the listeners: `Listener`,
 `listener : Task Never {} -> Listener` (a listener that this task removes),
@@ -442,7 +442,7 @@ it.
 whose messages are mapped on the way in, which Geng cannot make, and nothing
 in the first program asks for it. It waits for the core question above.
 *Both answered by §BR12: core has `Source.emit` and `Source.deliver`
-(`source-emit.md`, D1080), the extern is gone, and `Command.map` is built.*
+(`source-emit.md`, D1100), the extern is gone, and `Command.map` is built.*
 
 **`Browser.element`**, `{ node, init : { model, command }, update, view }`,
 starts `init`'s command once its node is mounted and every `update`'s command
@@ -453,7 +453,7 @@ and `onKeyDown`, `onKeyUp`, `onClick`, `onMouseMove`, `onMouseDown`,
 `onMouseUp` on the document, each over an `Html.Events.Decoder`. Each is
 `… -> Source msg -> Task x Listener`, for `Command.listen`. `Html.Events`
 gains `decodeValue`, which they decode with and which an application can use
-on a handle it kept. **D1075's example changes shape:** a Gren constructor
+on a handle it kept. **D1095's example changes shape:** a Gren constructor
 takes one argument, so `Resized Int Int` cannot be declared, and `onResize`
 hands its tagger `{ width, height }`, built on the Geng side since a record
 does not cross (D192).
@@ -471,12 +471,12 @@ command without a fixed delay).
   one after `remove` is not; a key listener started by `init` hears `q` and
   `ArrowLeft`.
 
-What step 5 adds is the last of D1077: `WebSocket` over `Source`, and
+What step 5 adds is the last of D1097: `WebSocket` over `Source`, and
 `Html.foreign` over the carried virtual DOM's custom nodes.
 
 ## BR12 · The workaround gone: `Source.emit`, and `Command.map`
 
-Built 2026-11-05, after `source-emit.md` (D1080–D1082) gave core
+Built 2026-11-05, after `source-emit.md` (D1100–D1102) gave core
 `Source.emit` and `Source.deliver`.
 
 **`Command.Internal`'s extern is deleted** (`Ext/Command.js` with it). A
@@ -504,9 +504,9 @@ removal does not. 42 of 42, three runs in a row.
 
 ## BR13 · Step 5: `WebSocket`, and `Html.foreign`
 
-Built 2026-11-05, the last of D1077's scope.
+Built 2026-11-05, the last of D1097's scope.
 
-**`WebSocket`** is D1075's listener. `connect url { onOpen, onMessage,
+**`WebSocket`** is D1095's listener. `connect url { onOpen, onMessage,
 onClose }` is a task for `Command.listen`, and `Command.remove` closes the
 connection (code 1000). Three choices the decisions left open:
 

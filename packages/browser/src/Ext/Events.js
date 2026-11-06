@@ -1,4 +1,4 @@
-// Html.Events' externs (geng-lang docs/browser.md §BR10, D1079). A decoder
+// Html.Events' externs (geng-lang docs/browser.md §BR10, D1099). A decoder
 // reads the live event one property at a time: each function here looks at
 // one host value and answers through the `found` function or the `missing`
 // value Geng hands it, since a Maybe is not built here (D192).

@@ -925,7 +925,7 @@ int geng_source_emit(void *source, geng_slot value) {
     return 1;
 }
 
-/* D1080 (geng-lang source-emit.md §SE5) · Geng code pushing into a source,
+/* D1100 (geng-lang source-emit.md §SE5) · Geng code pushing into a source,
  * through the emitter an extern's is: the event when the task runs, and for
  * `deliver` whether the source took it. */
 typedef struct {

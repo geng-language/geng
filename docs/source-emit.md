@@ -1,7 +1,7 @@
 # `Source.emit`: Geng code pushing into a `Source`
 
 Status: **survey §SE1–§SE4, written 2026-11-05; decided the same day as
-D1080–D1082 (§SE5); built (§SE6, §SE7).** §SE3 had
+D1100–D1102 (§SE5); built (§SE6, §SE7).** §SE3 had
 four questions for Gilbert, each with a leaning.
 
 Asked for by Gilbert on 2026-11-05, when the browser package's
@@ -119,7 +119,7 @@ usually a race the emitter cannot see rather than its mistake; Go's own advice
 for many senders is not to close at all. Gilbert asked for both: one function
 for callers that do not care and one for those that do.
 
-- **D1080** (Q1, Q2) — **Two functions, `emit` and `deliver`:**
+- **D1100** (Q1, Q2) — **Two functions, `emit` and `deliver`:**
 
   ```gren
   emit : Source msg -> msg -> Task x {}
@@ -136,9 +136,9 @@ for callers that do not care and one for those that do.
   source's process while `deliver` must ask that process and wait for its
   answer, which is exact since the source process decides. On JavaScript and
   natively each emitter already answers whether it took the event.
-- **D1081** (Q3) — **They are core's**, on every target, amending D71: the
+- **D1101** (Q3) — **They are core's**, on every target, amending D71: the
   host and Geng push, Geng pulls.
-- **D1082** (Q4) — **The order of §SE4,** with `deliver` beside `emit`: the
+- **D1102** (Q4) — **The order of §SE4,** with `deliver` beside `emit`: the
   primitives and `accept/source-emit-from-geng` on every target, the gates,
   then the browser package, where commands use `emit` (a result after the
   program has stopped is a harmless race) and `Command.map`'s forwarder uses

@@ -546,7 +546,7 @@ first draft of this one.
 
 ### Subscriptions are pull-based: `Source` — **DECIDED (D71)**
 
-*Amended by D1081 (`source-emit.md` §SE5), 2026-11-05: Geng code pushes into
+*Amended by D1101 (`source-emit.md` §SE5), 2026-11-05: Geng code pushes into
 a source too, with `Source.emit` and `Source.deliver`; the host and Geng push,
 Geng pulls.*
 

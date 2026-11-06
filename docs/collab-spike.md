@@ -7,7 +7,7 @@ shell, a WebSocket, PostgreSQL, a release and a deploy. It is in
 `hangil-collab/spike/beam/`, with its own `FINDINGS.md` for the
 application's side; this is Geng's.
 
-Governing decisions: **D1066**, **D1072–D1082** (the browser package and
+Governing decisions: **D1066**, **D1092–D1102** (the browser package and
 `Source.emit`), **D436** (a tree in Geng), **D437–D438** (`geng release` and
 its upgrade), **D367** (the shapes that cross to Erlang), **D418**
 (`erlang-libraries`). The application's own choices are its decision 21:

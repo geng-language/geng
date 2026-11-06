@@ -381,7 +381,7 @@ the gate's own. Each is loaded in Playwright's Chromium, Firefox and WebKit by
 `browser-runner/run.mjs`, which prints the body's text once it has stopped
 changing, then every uncaught error and `console.error`; that must be the
 case's `expected.txt` in every engine and both shapes (`docs/browser.md`
-§BR8, D1078). The runner is an npm package pinned to Playwright 1.64.1, set up
+§BR8, D1098). The runner is an npm package pinned to Playwright 1.64.1, set up
 once with `npm install && npx playwright install` in `harness/browser-runner`,
 with the devbox's node, since Playwright needs node 20. An engine that cannot
 start here is `UNAVAILABLE` and fails the gate unless `-e` leaves it out. A

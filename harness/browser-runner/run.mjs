@@ -1,5 +1,5 @@
 // Loads one page in one engine and prints what it shows (harness/browser.py,
-// D1078): the body's text once it has stopped changing, then a line for each
+// D1098): the body's text once it has stopped changing, then a line for each
 // uncaught error and each console.error, in the order they happened, then
 // "--- html" and the body's HTML without its scripts.
 //

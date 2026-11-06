@@ -1,5 +1,5 @@
 // The virtual DOM of `gren-lang/browser` 6.0.2 (src/Gren/Kernel/VirtualDom.js),
-// carried as this package's extern file (geng-lang docs/browser.md D1076).
+// carried as this package's extern file (geng-lang docs/browser.md D1096).
 //
 // Original work Copyright 2017-2022 Evan Czaplicki
 // Modified work Copyright 2022-present The Gren CONTRIBUTORS
@@ -21,10 +21,10 @@
 //   (m1b-json.md §O22). Html.map wraps run, so stock's mapHandler bug, which
 //   dropped the mapped decoder, has no counterpart here.
 // - The root event node is the program's Source: a message an event makes is
-//   emitted into it (F4, D1075).
+//   emitted into it (F4, D1095).
 // - init, the href diversion and the `lazy` family are not carried: the first
 //   two belonged to Browser.application and Platform, and Html.Lazy waits
-//   (D1077). The thunk machinery stays, compared with ===.
+//   (D1097). The thunk machinery stays, compared with ===.
 
 var K2_TEXT = 0;
 var K2_NODE = 1;

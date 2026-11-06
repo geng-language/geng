@@ -1,4 +1,4 @@
-// Browser.Events' externs (geng-lang docs/browser.md §BR11, D1075). Each
+// Browser.Events' externs (geng-lang docs/browser.md §BR11, D1095). Each
 // registers a listener that emits into the program's Source and answers a
 // handle; `remove` takes it back. A decoder's answer is { message } or null,
 // built by `some` and `none`, since a Maybe does not cross (D192).

@@ -10647,20 +10647,20 @@ the way to build the first Geng-written compiler from source.
       hand-written JavaScript. Surveyed the same day (`browser.md`): no
       `main` is accepted on `browser` (D273), stock's virtual DOM is nearly
       self-contained, its architecture stands on what D271–D278 removed.
-      Seven questions in §BR5.* *Decided the same day as D1072–D1078
+      Seven questions in §BR5.* *Decided the same day as D1092–D1098
       (§BR7): a task `main` on `browser` (amending D273), `packages/browser`,
       `Command` with no `Sub`, stock's `VirtualDom.js` carried, a Playwright
       gate. Building from §BR6 step 1.* *Steps 1 to 3 built the same day
       (§BR8–§BR10): a browser `main`, the browser gate, `Html`,
       `Html.Attributes`, and `Html.Events` over a decoder of the live event
-      (D1079), with `Browser.view` and `Browser.sandbox`; step 4 the same
+      (D1099), with `Browser.view` and `Browser.sandbox`; step 4 the same
       day (§BR11): `Browser.element`, `Command` and `Browser.Events`. Found:
       Geng cannot emit into a `Source`, so the package carries an extern;
       a core `Source.emit` is the question it leaves. Next, step 5:
       `WebSocket` and `Html.foreign`.* *Gilbert, the same day: fix it
       properly rather than keep the extern. Surveyed in `source-emit.md`,
       four questions in §SE3; step 5 waits for it.* *Decided as
-      D1080–D1082 and built the same day (`source-emit.md` §SE5–§SE7,
+      D1100–D1102 and built the same day (`source-emit.md` §SE5–§SE7,
       `browser.md` §BR12): `Source.emit` and `Source.deliver` in core on
       every target, the extern gone, `Command.map` built. Next, step 5.*
       *Step 5 built the same day (`browser.md` §BR13): `WebSocket` and

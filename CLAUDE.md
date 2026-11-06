@@ -113,7 +113,7 @@ and warm and the warm report held to the cold one byte for byte (`m4-own.md`
 `./harness/quad.py` holds the quadratic shapes report to `corpus/quad/`
 (`m4-quadratic.md` §QD12, D1070),,
 `./harness/browser.py` runs `corpus/browser/` in Playwright's Chromium, Firefox
-and WebKit (`browser.md` §BR8, D1078), and
+and WebKit (`browser.md` §BR8, D1098), and
 `./harness/suites.py` builds the ported packages' own test suites, `core`'s among
 them, and holds each to its count and to the bindings the specializer gives
 up on in it (D356), and six of them to the same count on the BEAM (D459) and natively (D759), `./harness/beam.py` compiles the BEAM runtime and holds

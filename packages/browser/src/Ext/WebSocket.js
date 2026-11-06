@@ -1,4 +1,4 @@
-// WebSocket's externs (geng-lang docs/browser.md §BR13, D1075). A connection
+// WebSocket's externs (geng-lang docs/browser.md §BR13, D1095). A connection
 // is { socket, stopped }: `connect` answers it at once and emits its events
 // into the program's Source, and `close`, the listener's removal, stops them
 // before it closes the socket, so nothing arrives after a removal.

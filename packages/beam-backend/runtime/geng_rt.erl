@@ -1453,7 +1453,7 @@ next_parked(Pid, Answer) ->
 source_close({geng_source, Pid, _}) ->
     {binding, fun(Answer) -> Pid ! close, Answer({succeed, #{}}), none end}.
 
-%% D1080 (geng-lang source-emit.md §SE5) · Geng code pushing into a source.
+%% D1100 (geng-lang source-emit.md §SE5) · Geng code pushing into a source.
 %% `emit` is the one-way message an extern's handle sends, and drops what a
 %% closed source will not take. `deliver` asks the source's process, which takes
 %% the event as `emit` does and answers whether it did, so the answer is exact:

@@ -1471,7 +1471,7 @@ the first included. They are D271 to D277. D278 was taken in the building.
   never reaches the canonicalizer, since the parser already refuses it as
   `INVALID EFFECT MODULE`, so `EFFECT MODULE` is said only to `core` and
   `node`. The task-port breakage §SO17.1 found is moot.
-- **D273** (Q3) — **A task is the only `main`.** *(Amended by D1072,
+- **D273** (Q3) — **A task is the only `main`.** *(Amended by D1092,
   `browser.md` §BR7: `Task Never {}` is a `main` on `browser` too.)* `Core.Main` has one
   constructor, `MainTask`, and it stays a type rather than a flag, because the
   schema's enum is where a later kind would go. `main : String`,

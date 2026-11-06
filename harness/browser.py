@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The browser gate (D1078, docs/browser.md §BR7).
+"""The browser gate (D1098, docs/browser.md §BR7).
 
 Every case in corpus/browser/ is a `runtime = "browser"` application. Each is
 built twice, as the page `geng make` writes (`index.html`) and as a script
