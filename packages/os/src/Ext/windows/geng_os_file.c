@@ -426,11 +426,80 @@ typedef struct thread_read {
     HANDLE handle;
 } thread_read;
 
+/* A console's input, read as UTF-16 and answered as UTF-8 (D1093), so that
+ * what is typed reads as typed whatever the console's code page; `ReadFile`
+ * would answer the code page's bytes, and `?` for what it cannot hold. At
+ * most `CHUNK / 3` units are read, since each becomes at most three bytes (a
+ * surrogate pair, two units, becomes four). A high surrogate that ends a
+ * read is held back for the next one, and a read that would answer nothing
+ * else reads again. One lock covers the held unit, since two handles may
+ * read the one console.
+ *
+ * As `ReadFile` does on a console, a read whose first character is Ctrl-Z
+ * answers the end. A read Ctrl-C or Ctrl-Break interrupts answers no
+ * characters and `ERROR_OPERATION_ABORTED`; a program the event did not end
+ * listens for it, and the read starts again, as a read interrupted by a
+ * signal is restarted on Linux. */
+static SRWLOCK console_lock = SRWLOCK_INIT;
+static wchar_t console_held;
+
+static BOOL read_console(HANDLE handle, uint8_t *into, DWORD *n) {
+    enum { ROOM = CHUNK / 3 };
+    wchar_t *wide = malloc(ROOM * sizeof *wide);
+    if (wide == NULL) {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return FALSE;
+    }
+    BOOL ok = TRUE;
+    DWORD at = 0;
+    AcquireSRWLockExclusive(&console_lock);
+    if (console_held != 0) {
+        wide[at++] = console_held;
+        console_held = 0;
+    }
+    for (;;) {
+        DWORD got = 0;
+        SetLastError(0);
+        if (!ReadConsoleW(handle, wide + at, ROOM - at, &got, NULL)) {
+            ok = FALSE;
+            break;
+        }
+        if (got == 0) {
+            if (GetLastError() == ERROR_OPERATION_ABORTED) continue;
+            break;
+        }
+        if (at == 0 && wide[0] == 0x1A) break;
+        at += got;
+        if (IS_HIGH_SURROGATE(wide[at - 1])) {
+            console_held = wide[--at];
+            if (at == 0) continue;
+        }
+        break;
+    }
+    ReleaseSRWLockExclusive(&console_lock);
+    DWORD error = GetLastError();
+    int bytes = 0;
+    if (ok && at > 0) {
+        bytes = WideCharToMultiByte(CP_UTF8, 0, wide, (int) at, (char *) into, CHUNK, NULL, NULL);
+        if (bytes == 0) {
+            ok = FALSE;
+            error = GetLastError();
+        }
+    }
+    free(wide);
+    *n = (DWORD) bytes;
+    if (!ok) SetLastError(error);
+    return ok;
+}
+
 /* A standard handle's read, on a thread of its own: blocking, then posted. */
 static void *read_on_thread(void *arg) {
     thread_read *t = arg;
     DWORD n = 0;
-    BOOL ok = ReadFile(t->handle, geng_overlapped_buffer(t->op), CHUNK, &n, NULL);
+    DWORD mode;
+    BOOL ok = GetConsoleMode(t->handle, &mode)
+        ? read_console(t->handle, geng_overlapped_buffer(t->op), &n)
+        : ReadFile(t->handle, geng_overlapped_buffer(t->op), CHUNK, &n, NULL);
     geng_overlapped_post(t->op, n, ok ? 0 : GetLastError());
     free(t);
     return NULL;

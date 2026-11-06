@@ -8,8 +8,14 @@ text outside ASCII, which should read as written whatever the console's code
 page. Then it listens for every signal Windows has an event for (D1077) and
 writes each one it is handed, numbered, to the screen and to
 `console-events.txt` in its working directory, since the last one, the
-window closing, leaves no screen to read. Ctrl-C and Ctrl-Break should each print `Interrupt`, and
-the program go on; closing the window should write `Terminate` to the file.
+window closing, leaves no screen to read. Ctrl-C and Ctrl-Break should each
+print `Interrupt`, and the program go on; closing the window should write
+`Terminate` to the file.
+
+Before that it reads one line from the console (D1093), which should read
+as typed whatever the code page, and writes it and its bytes to the screen
+and the file. A Ctrl-C pressed while it waits for the line should not end
+the read: its `Interrupt` is printed after the line.
 -}
 
 import Bytes
@@ -74,10 +80,31 @@ main =
                     |> Task.andThen
                         (\source ->
                             Signal.listen permissions.signals [ Interrupt, Terminate, Hangup ] source identity
+                                |> Task.andThen (\_ -> line "now press Ctrl-C once, then paste  café 日本語 😀  and press Enter")
+                                |> Task.andThen (\_ -> typed permissions.files)
                                 |> Task.andThen (\_ -> line "listening: press Ctrl-C, then Ctrl-Break, then close the window")
                                 |> Task.andThen (\_ -> loop permissions.files source 1)
                         )
                     |> Task.onError (\e -> line ("failed: " ++ Os.Error.toString e))
+            )
+
+
+typed : File.Permission -> Task Os.Error.Error {}
+typed files =
+    File.standardInput files
+        |> Task.andThen File.read
+        |> Task.andThen
+            (\bytes ->
+                let
+                    text =
+                        "read: "
+                            ++ (Bytes.toString bytes |> Maybe.withDefault "<not UTF-8>" |> String.trim)
+                            ++ "\nbytes: "
+                            ++ Bytes.toHexString { padding = True } bytes
+                            ++ "\n"
+                in
+                File.appendFile files (Bytes.fromString text) (Path.fromString "console-events.txt")
+                    |> Task.andThen (\_ -> Console.write text |> Task.mapError never)
             )
 
 

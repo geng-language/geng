@@ -18,6 +18,9 @@ repeat cannot change.
   - 300,000 bytes are all read before the read answers the end: 3,000 lines
     of 96 `y`s, each ending in its number, and every number is read.
   - A line typed comes back twice, the console's echo and the child's.
+  - A line typed outside ASCII is read as UTF-8, whatever the console's code
+    page (§WN23): the child writes the bytes it read in hex, as one word.
+    A line that starts with Ctrl-Z reads as the end.
   - Ctrl-C typed is the child's `Interrupt`.
   - Closing the handle closes the console, which is the child's
     `Terminate`, and it ends with its own status, at once, with a second
@@ -80,6 +83,14 @@ child mode =
 
         "echo" ->
             readLine |> Task.andThen (\got -> say ("got " ++ got))
+
+        "typed" ->
+            File.initialize
+                |> Task.andThen File.standardInput
+                |> Task.andThen File.read
+                |> Task.map (\bytes -> "bytes=" ++ (if Bytes.isEmpty bytes then "end" else Bytes.toHexString { padding = False } bytes))
+                |> Task.onError (\_ -> Task.succeed "<no line>")
+                |> Task.andThen say
 
         "many" ->
             Array.range 1 manyLines
@@ -161,6 +172,8 @@ rows cp =
     , row "a resize the program is told of" (resized cp)
     , row "300,000 bytes before the end" (manyBytes cp)
     , row "the console's echo" (typed cp "echo" "hi\u{000D}")
+    , row "text typed" (typed cp "typed" "café 日本語 😀\u{000D}" |> Task.map lastBytes)
+    , row "Ctrl-Z typed" (typed cp "typed" "\u{001A}\u{000D}" |> Task.map lastBytes)
     , row "Ctrl-C typed" (typed cp "interrupt" "\u{0003}")
     , row "closing the handle closes the console" (hungUp cp)
     , row "a second child does not hold the console" (notInherited cp)
@@ -362,6 +375,20 @@ resized cp =
             )
 
 
+{-| The child's hex after the last `bytes=`, and the status: a redraw may
+repeat the line, and a word of hex digits cannot be split by a cursor moved
+over a space. The words end with the comma before the status, which goes. -}
+lastBytes : String -> String
+lastBytes out =
+    let
+        exit =
+            String.split ", " out |> Array.last |> Maybe.withDefault ""
+    in
+    String.words (plain out)
+        |> Array.foldl (\word got -> if String.startsWith "bytes=" word then String.dropFirst 6 word else got) "no bytes"
+        |> (\got -> String.replace "," "" got ++ ", " ++ exit)
+
+
 {-| The two words after the last `size`: a redraw may repeat the child's
 lines, and the last one it wrote is the answer. -}
 lastSize : String -> String
@@ -468,7 +495,7 @@ typed cp mode keys =
                         Process.terminalHandle started.terminal
 
                     ready =
-                        if mode == "echo" then
+                        if mode == "echo" || mode == "typed" then
                             Task.succeed ""
 
                         else

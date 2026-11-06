@@ -1539,3 +1539,61 @@ timers read as at §WN21. D1092 holds.
 in 4,985 s. `run` gave 4,589 case-runs, 3,784 pass, 61 recorded and 744
 skipped, the counts of §WN20. `native.py --embed` rewrote `Geng.C.Runtime`
 and the fork was rebuilt.
+
+## WN23 · A console's input (D1093)
+
+D1090 wrote a console UTF-16 and left its input as it was: a read of a
+console's standard input answered the console's code page's bytes. Measured
+under Wine before the change, with a row added to
+`os-process-terminal-windows` that types `café 日本語 😀` and a return into
+a child's pseudo console: the child read `63 61 66 82 20 3f 3f 3f 20 3f 3f
+0d 0a`. `é` came as 0x82, its byte in code page 437, and the rest as `?`.
+
+### D1093 · A console is read UTF-16
+
+A read of a handle that is a console (`GetConsoleMode` succeeds) is
+`ReadConsoleW`, and what it read is converted to UTF-8. This is D1090's
+other half, and what Rust's and Python's standard input do. A pipe or a file
+is read with `ReadFile`, its bytes as they are, as before.
+
+- **At most `CHUNK / 3` units** (21,845) are read, since a unit becomes at
+  most three bytes and a surrogate pair, two units, four. A read answers at
+  most the 64 KiB a read answers on any handle.
+- **A high surrogate that ends a read** is held back for the next one, and
+  a read that would answer only it reads again. One lock covers the held
+  unit, since two handles can read the one console.
+- **Ctrl-Z.** `ReadFile` on a console answers the end when a line starts
+  with Ctrl-Z, and `ReadConsoleW` answers the character. So a read whose
+  first character is Ctrl-Z answers the end, as Python's does.
+- **Ctrl-C and Ctrl-Break** interrupt a read: it answers no characters and
+  `ERROR_OPERATION_ABORTED`. A program the event did not end listens for it,
+  so the read starts again, as Linux restarts a read a handled signal
+  interrupts. Without that, a Ctrl-C would read as the end of the input.
+- **Lines** come as the console gives them, ending in `\r\n`, as
+  `ReadFile` gave them.
+
+The read stays in `os`'s `geng_os_file.c`, on the thread a standard handle's
+read already has, since nothing outside `os` reads a console. A conversion
+that fails answers the read's failure.
+
+**Measured under Wine.** The row now reads `63 61 66 c3 a9 20 e6 97 a5 e6 9c
+ac e8 aa 9e 20 f0 9f 98 80 0d 0a`, what was typed, and a second row, a line
+holding only Ctrl-Z, reads as the end. Both rows read the same under Wine
+and in the spec, so both are in `expected.txt` and in the case's Wine record.
+The kit's console probe, given `caf\xc3\xa9 \xff` through a pipe, read
+those bytes as they are. The held surrogate and the restart after Ctrl-C
+are not reached under Wine: a pseudo console hands a typed line whole, and
+Wine does not hand it Ctrl-C (§WN18).
+
+**The kit's console probe** now reads a line before it listens: press Ctrl-C
+once, then paste `café 日本語 😀` and press Enter. The line and its bytes
+are printed and written to `console-events.txt`, and the Ctrl-C's
+`Interrupt` comes after them. That measures the old console under code page
+437, and the restart, on Windows.
+
+**Gates.** The seventeen ran together in 4,676 s, and sixteen passed. `fmt`
+failed on one of this repository's own sources: the `manifest` probe of
+§WN22, committed without `geng fmt`, and checked for the first time now
+that it is tracked. It and the console probe were formatted, and `fmt`'s
+check of them passed. `run` gave 4,589 case-runs, 3,784 pass, 61 recorded,
+744 skipped, as before: the two new rows are in a case already counted.

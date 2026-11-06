@@ -80,6 +80,12 @@ run from. Run it three times from the kit's folder, and each time:
   `café · 日本語 · Ωmega · 😀 · ─│┼`, and note any part shown as `?`,
   boxes or other characters (the old console's font has no colour emoji, so
   a plain box with a face in it there is right);
+- when it says `now press Ctrl-C once, then paste`, press **Ctrl-C** once:
+  nothing should show yet. Then paste `café 日本語 😀` (copy it from here;
+  in the old console window right-click pastes, in Windows Terminal Ctrl-V)
+  and press **Enter**. It should print `read: café 日本語 😀` and the bytes
+  `63 61 66 c3 a9 20 e6 97 a5 e6 9c ac e8 aa 9e 20 f0 9f 98 80 0d 0a`, then
+  `listening`, then `1: Interrupt` for the Ctrl-C you pressed;
 - press **Ctrl-C**, then **Ctrl-Break** (on a laptop, Ctrl+Fn+B or
   Ctrl+Fn+Pause): each should print `Interrupt`, and the program should keep
   going;

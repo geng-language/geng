@@ -452,6 +452,12 @@ close (Internal.Handle h) =
 read, and the rest of the program runs meanwhile; at the end of the input it
 answers no bytes.
 
+On Windows, when standard input is a console, what is typed is read as
+UTF-8 whatever the console's code page, a read answering a line as Windows'
+console gives it, ending in `\r\n`, and a line that starts with Ctrl-Z
+answering the end (geng-lang `m4-windows.md` D1093). A pipe or a file gives
+the bytes as they are, on every platform.
+
 [`close`](#close) gives up the handle and leaves the program's standard input
 as it is, and so for the two below: a later call answers a new handle, and
 `Console` goes on writing.

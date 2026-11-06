@@ -10694,6 +10694,11 @@ the way to build the first Geng-written compiler from source.
       bytes. `ReadConsoleW`, with a surrogate pair split across reads held
       back, is the other half. A probe that reads typed text comes first
       (§WN20).
+      *Built 2026-11-06 (§WN23, D1093): a console is read with
+      `ReadConsoleW` and answered as UTF-8, a held high surrogate, Ctrl-Z
+      at a line's start the end, and a read Ctrl-C interrupts restarted.
+      Measured under Wine with a pseudo console; the kit's console probe
+      waits for Windows' old console.*
 - [x] **A long-path manifest.** A Windows `.exe` Geng makes has no
       manifest, so a plain path over 260 characters fails (§WN20, item 7).
       A manifest with `longPathAware` and `activeCodePage` UTF-8, linked
