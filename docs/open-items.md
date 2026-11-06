@@ -10682,6 +10682,12 @@ the way to build the first Geng-written compiler from source.
       page 437, so the runtime writes a console UTF-16 (D1090), and timers
       in 15.6 ms steps, so the loop waits on a high-resolution timer
       (D1091). Next: the kit again on Windows, to measure both.*
+      *Step 5 again 2026-11-06 (§WN21): D1090 shows the text as written in
+      all three consoles, and D1091 brings `Time.every 1` from 16 ms gaps to
+      1.7 ms. 213 of 217 cases passed. `os-signal-windows` ended at its
+      first Ctrl-C, since its helper made a console after the case listened
+      and Windows drops the handlers then; the helper now makes it first.
+      Next: `python run.py -f os-signal` on Windows.*
 - [ ] **A console's input on Windows.** D1090 writes a console UTF-16, but
       a read of a console's standard input still answers its code page's
       bytes. `ReadConsoleW`, with a surrogate pair split across reads held

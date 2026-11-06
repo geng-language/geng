@@ -1,9 +1,16 @@
-module ConsoleEvent exposing (ctrlC)
+module ConsoleEvent exposing (own, ctrlC)
 
 {-| Raising Ctrl-C on a console of the program's own (geng-lang
-`m4-windows.md` §WN18). -}
+`m4-windows.md` §WN18, §WN20). -}
 
 import Task exposing (Task)
+
+
+{-| Gives up the console the program was started on and makes one of its
+own, keeping the standard handles. It comes before anything listens: on
+Windows a new console drops the control handlers already installed. -}
+@extern(c, "console_event_own")
+own : Task x {}
 
 
 {-| Raises Ctrl-C, then waits `ms` milliseconds before answering, so that an

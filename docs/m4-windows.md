@@ -1314,11 +1314,12 @@ records, and four failed. None of the four was Geng's:
   nothing; Wine's ends with 0. The loops now end in `set x=%i)`, which costs
   what `rem` did and leaves the `)` to close the block, and `set /p` is
   bracketed with `& exit /b 0` after it.
-- **`os-signal-windows`** wrote the right lines and ended with
-  `STATUS_CONTROL_C_EXIT` itself, 0xC000013A, where the case records its last
-  byte, 58, the status Wine hands the harness. The kit's runner now compares
-  a Windows status by its last byte and prints the whole one on the case's
-  line.
+- **`os-signal-windows`** ended with `STATUS_CONTROL_C_EXIT` itself,
+  0xC000013A, where the case records its last byte, 58, the status Wine
+  hands the harness. The kit's runner now compares a Windows status by its
+  last byte and prints the whole one on the case's line. The harness stops
+  at a wrong status before it compares the output, so this run did not show
+  that the case wrote nothing at all: §WN21.
 - **`os-process-terminal-windows`** matched the spec on the rows Wine could
   not run: typed Ctrl-C, closing, and the second child. Two rows failed
   because a Windows pseudo console draws its screen again. After the resize
@@ -1405,3 +1406,62 @@ skipped, the same counts as at §WN18. On `geng-c-windows`, 304 pass, three
 are recorded and 46 are skipped. `native.py --embed` rewrote
 `Geng.C.Runtime` from the runtime's files, and the fork was rebuilt, since
 the compiler carries the runtime.
+
+## WN21 · Step 5 again: D1090 and D1091 on Windows
+
+Gilbert ran the rebuilt kit (geng-lang `a7e91145`) on 2026-11-06, on the
+same machine, from Windows Terminal, with the console's code page still 437.
+He ran the console probe in the same three places and sent a screenshot of
+each.
+
+**D1090 holds.** In all three, the old console under code page 437, the
+same after `chcp 65001`, and Windows Terminal, the probe's line reads
+`café · 日本語 · Ωmega · 😀 · ─│┼` as written. The old console draws the
+emoji as a plain face in a box, which is its font. Each run's log is
+`Interrupt`, `Interrupt`, `Terminate`: Ctrl-C, Ctrl-Break and the close
+all reached the listener, Ctrl-C under `conhost.exe cmd` too.
+
+**D1091 holds.** The waits are now near what was asked, where they were
+the 15.6 ms tick:
+
+| probe | before (§WN20) | with D1091 |
+|---|---|---|
+| `Time.every 1`, 200 ticks | mean gap 15.91 ms | 1.745 ms: 52 of 1 ms, 150 of 2 |
+| `Time.every 5`, 100 ticks | 16.14 ms | 5.52 ms: 49 of 5, 53 of 6 |
+| `Time.every 20`, 50 ticks | 32.26 ms | 20.68 ms: 18 of 20, 33 of 21, 2 of 22 |
+| `Process.sleep 1`, 100 times | 16.21 ms | 1.81 ms: 21 of 1, 80 of 2, 2 of 3 |
+| `Process.sleep 5`, 50 times | 16.16 ms | 5.5 ms: 26 of 5, 26 of 6 |
+
+A wait runs up to a millisecond past what was asked, as under Wine. Where
+that millisecond goes was not measured.
+
+**The corpus: 213 of 217 pass.** The two recorded cases match their
+records. The fixed `cmd` loops pass, but `os-process-reaped-windows` now
+takes 11.9 s and `os-process-spawn-windows` 8.0 s. Before the fix, `cmd`
+stopped at once with status 1; now it runs its loops, and Windows' `cmd`
+runs them slower than Wine's. Both are well inside the runner's 120 s.
+`os-process-terminal-windows` is `STALE`, as expected: Windows does what
+the spec says, where its `divergence.txt` records Wine. The record stays,
+since `geng-c-windows` runs under Wine.
+
+**`os-signal-windows` wrote nothing.** Compared by its status's last byte,
+it now showed that it ended with `STATUS_CONTROL_C_EXIT` at the first
+Ctrl-C, before writing any line. The case's helper raises Ctrl-C on a
+console of the program's own, which it made at the first raise with
+`FreeConsole` and `AllocConsole`. By then the case was listening, and
+`Os.Signal`'s handler was installed. On Windows `AllocConsole` drops the
+control handlers a program has installed; Wine keeps them. So the event
+found only the system's default, which ends the program. The helper now has
+`ConsoleEvent.own`, which makes the console, and the case calls it before it
+listens. `ctrlC` crashes if `own` has not run. Under Wine the case still
+passes. On Windows it waits for the next run of the kit.
+
+That `AllocConsole` drops handlers is inferred from this one result: the
+handler that answered Ctrl-C under Wine was not called. It was not tested
+on its own, and the next run of the case is the test. It touches `Os.Signal` only for a
+program that makes itself a console after it listens, and Geng has no call
+that makes a console.
+
+**Start time and the rest** are as in §WN20: a new `.exe`'s first run
+129 to 155 ms, its second 14 to 17 ms. The paths, the stack and `strtod`
+give what they gave.

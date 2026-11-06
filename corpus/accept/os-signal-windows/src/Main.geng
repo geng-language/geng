@@ -3,9 +3,11 @@ module Main exposing (main)
 {-| `Os.Signal` on Windows (`m4-windows.md` §WN18, D1077): `os-signal`'s
 twin.
 
-Ctrl-C is raised on a console of the program's own (`ConsoleEvent`). The
-system hands it to the handler on a thread of its own, which posts it to the
-loop, so the next `Source.next` waits for it.
+Ctrl-C is raised on a console of the program's own (`ConsoleEvent`), made
+before anything listens, since on Windows a new console drops the handlers
+already installed (§WN20). The system hands Ctrl-C to the handler on a
+thread of its own, which posts it to the loop, so the next `Source.next`
+waits for it.
 
 Then the three signals Windows has no event for, each refused by name. Last,
 Ctrl-C with nothing listening ends the program by its default, so the case's
@@ -65,7 +67,8 @@ refused permission signals =
 
 main : Task Never {}
 main =
-    Signal.initialize
+    ConsoleEvent.own
+        |> Task.andThen (\_ -> Signal.initialize)
         |> Task.andThen
             (\permission ->
                 Task.map3 (\a b c -> { a = a, b = b, c = c }) Source.new Source.new Source.new
