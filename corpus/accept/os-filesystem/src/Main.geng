@@ -69,7 +69,9 @@ steps fs dir =
             Path.append (Path.fromString name) dir
 
         -- A path as the case shows it: relative to the directory, with a NUL
-        -- written so that the expected output is text.
+        -- written so that the expected output is text, and Windows' `\`
+        -- written `/`, since `Os.Path` writes the platform's separator and
+        -- this case is about the file system, not about path text.
         shown path =
             (when Path.relativeTo dir path is
                 Just relative ->
@@ -79,6 +81,7 @@ steps fs dir =
                     Path.toString path
             )
                 |> String.replace "\u{0000}" "<NUL>"
+                |> String.replace "\\" "/"
 
         failure : Error -> String
         failure error =
@@ -160,7 +163,7 @@ steps fs dir =
         |> Task.andThen
             (\_ ->
                 row "real path"
-                    (Task.map2 (\real base -> Path.relativeTo base real |> Maybe.map Path.toString |> Maybe.withDefault "<outside>")
+                    (Task.map2 (\real base -> Path.relativeTo base real |> Maybe.map shown |> Maybe.withDefault "<outside>")
                         (File.realPath fs (at "sub/x/../x/./y"))
                         (File.realPath fs dir)
                     )

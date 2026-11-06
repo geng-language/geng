@@ -465,6 +465,11 @@ standardInput _ =
 
     File.standardOutput permission
         |> Task.andThen (File.write (Path.toBytes path))
+
+On Windows, when standard output or error is a console, what is written to it
+is read as UTF-8 and shown as written whatever the console's code page, a
+byte that is not UTF-8 as `�` (geng-lang `m4-windows.md` D1090). A pipe or a
+file gets the bytes as they are, on every platform.
 -}
 standardOutput : Permission -> Task x Handle
 standardOutput _ =

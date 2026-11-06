@@ -10517,6 +10517,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       so it collects less and grows instead (live data the same, 10–16 MB).*
 - [ ] **D1055: regions** (§MP9): registered, not built; D928–D930
       already give the escape half.
+      *D1072, Gilbert 2026-11-04 (§MP18): if they come, they are an escape
+      analysis in Go's style, invisible: a value proven not to outlive its
+      call goes to that call's arena, anything else to the heap as now;
+      nothing written, refused or warned about; a report on request. Not
+      OxCaml's `local` and `exclave`.*
 
 #### Quadratic shapes, reported (D1060, D1061)
 
@@ -10616,6 +10621,100 @@ the way to build the first Geng-written compiler from source.
       (§NA9); an OS string on Windows is UTF-16 units (`m3-os.md`), and
       `os`' process and file APIs are POSIX-shaped. Cross-compiling
       from Linux and running on Windows may come before a native build.
+      *Surveyed 2026-11-04 (`m4-windows.md` §WN1–§WN11), under Wine 11.0
+      with nixpkgs' cached `ucrt64` clang and gcc: all 221 of the accept
+      corpus's emitted programs compile for Windows unchanged, so the work
+      is the runtime, Boehm's threads (`win32_threads.c` was never
+      carried), `os` and the build driver. mingw's `strtod` is correctly
+      rounded on §NA9's 249,995 strings, and that holds on Windows; the
+      UCRT's must be measured there. stdio's text mode would turn `\n`
+      into `\r\n`. The loop's readiness wait (D527) has no Windows
+      equivalent for pipes or the console, which is the main design
+      question (§WN6). Nine questions for Gilbert, with leanings
+      (§WN10).*
+      *Answered 2026-11-05 (§WN12): all nine leanings taken, D1073–D1081.
+      Step 1 built the same day (§WN13): the mingw compilers and Wine at
+      devbox.json's pin, through `scripts/windows-toolchain.sh` rather than
+      devbox.json, whose packages put Windows headers into every Linux
+      compile and moved a native case; `bench/windows-survey/`'s probes
+      (19 checks under Wine), and Boehm's `win32_threads.c` carried, with the defines configure gives
+      a static mcf build; four threads keep their lists across every
+      collection under Wine. Next is step 2, a Geng program that prints.*
+      *Step 2 built 2026-11-05 (§WN14, D1082–D1086): `geng make
+      --platform=windows` builds `app.exe`, and a corpus case prints its
+      expected output under Wine. The runtime's platform code is in
+      `linux/` and `windows/` beside the shared files, and so is `core`'s
+      and `os`'s C (D1082). An `os` application resolves every platform's
+      packages, and the build refuses another platform's (D1083). On
+      Windows the stack's exhaustion is caught by a vectored handler that
+      goes on below the innermost catch (D1084), the catch jumps without
+      unwinding (D1085), and the loop waits on a completion port (D1086).
+      Wine commits a thread's whole stack, which hid the overflow until the
+      last page; the runtime's own guard page fixes that. Next is step 3,
+      `geng-c-windows` over the accept corpus.*
+      *Step 3 built 2026-11-05 (§WN15): `geng-c-windows` in `run.py`,
+      mingw clang with UBSan trapping, run under Wine in a prefix of its
+      own. 284 cases pass, two are recorded (`core-time`'s zone name,
+      `let-generalized-log`'s Mono copy), `process-work` is skipped since
+      Wine's 10 ms process times are coarser than its loop, and the 24
+      `os` cases wait for step 4. It is in the `run` gate. Next is step 4,
+      `os`'s Windows rows.*
+      *Step 4 built 2026-11-05 (§WN16–§WN18, D1087–D1089): every `os` row
+      has its Windows C. `Os.Path` reads Windows' syntax there (D1087);
+      files, directories and children use overlapped pipes on the loop's
+      port; a child on a terminal is on a pseudo console, closed when the
+      child ends (D1088); `Os.Signal` is a console's control events
+      (D1077). Cases whose spec is the platform's are `posix` or
+      `windows`, with twins, and the twins that need a program Windows
+      lacks start their own program again (D1089). Wine does not resize a
+      pseudo console or hand its Ctrl-C and close to a handler, and ends a
+      program on Ctrl-Break: those rows are held to a divergence record
+      and are on §WN9's list for Windows itself. Next is step 5 (§WN11),
+      §WN9's list run on a Windows machine, which is Gilbert's to run.*
+      *Step 5's kit built 2026-11-05 (§WN19): `bench/windows-kit/build.py`
+      packs the 217 accept cases `geng-c-windows` runs, `run.py` to judge
+      them, and probes for each item of §WN9's list into a zip that needs
+      only Python on Windows. Checked under Wine. Waiting on Gilbert's run.*
+      *Step 5 run 2026-11-05 (§WN20, D1090, D1091): Gilbert's Windows 11
+      machine. 211 of 217 cases passed, and the four failures were the
+      cases' (Wine's `cmd`, a status's last byte, a pseudo console's
+      redraws), fixed. It measured UTF-8 garbled in a console under code
+      page 437, so the runtime writes a console UTF-16 (D1090), and timers
+      in 15.6 ms steps, so the loop waits on a high-resolution timer
+      (D1091). Next: the kit again on Windows, to measure both.*
+      *Step 5 again 2026-11-06 (§WN21): D1090 shows the text as written in
+      all three consoles, and D1091 brings `Time.every 1` from 16 ms gaps to
+      1.7 ms. 213 of 217 cases passed. `os-signal-windows` ended at its
+      first Ctrl-C, since its helper made a console after the case listened
+      and Windows drops the handlers then; the helper now makes it first.
+      It passed on Windows the same day, so every case passes or matches
+      its record there. Step 5 is done.*
+- [ ] **A console's input on Windows.** D1090 writes a console UTF-16, but
+      a read of a console's standard input still answers its code page's
+      bytes. `ReadConsoleW`, with a surrogate pair split across reads held
+      back, is the other half. A probe that reads typed text comes first
+      (§WN20).
+- [ ] **A long-path manifest.** A Windows `.exe` Geng makes has no
+      manifest, so a plain path over 260 characters fails (§WN20, item 7).
+      A manifest with `longPathAware` and `activeCodePage` UTF-8, linked
+      into every `.exe`, is the fix; the `LongPathsEnabled` setting still
+      has to be on.
+- [ ] **Windows zone names.** `Time.getZoneName` on Windows answers the
+      offset unless `TZ` names a zone (§WN14, `accept/core-time`'s
+      record). CLDR's `windowsZones` table maps
+      `GetDynamicTimeZoneInformation`'s key to an IANA name. It is about 140
+      rows carried in `core`'s Windows C and kept in step with CLDR. Windows'
+      own ICU has the same mapping (`ucal_getTimeZoneIDForWindowsID`), but a
+      static `.exe` would load it at run time, and Wine may not have it. To
+      decide with step 4 or when visiterm on Windows needs it.
+- [ ] **A variable's name has no case on Windows** (`m4-windows.md` §WN16).
+      `Os.Env.getEnvironmentVariables` answers a `Dict` keyed by the
+      names' bytes, and Windows spells `PATH` as `Path`, so a program's
+      `Dict.get "PATH"` finds nothing there. Rust's `env::var` ignores case
+      on Windows, since it asks the system for one name. The choices are
+      a lookup call that asks the system, keys folded to one case on
+      Windows, or a note that says to fold them. To decide before visiterm
+      on Windows reads one.
 - [ ] **D1063: the compiler on Windows.** The self-hosted compiler,
       cross-compiled from Linux with D1062's target (clang for
       `x86_64-w64-mingw32`, tested on Windows), and from then built on
@@ -10823,6 +10922,14 @@ stays the bar for a release past alpha.
         `block`), with an 8-byte header in the nursery and Boehm's 16-byte
         rounding after promotion; V8 is smaller by having a kind per shape
         (flat, sliced, cons), which a layout here would copy.
+      - *Native, Windows:* a recursion that exhausts the stack inside
+        `geng test`'s catch leaves the pages it used committed for the rest
+        of the run, up to a gigabyte, where Linux gives them back (D1084,
+        `m4-windows.md` §WN14). Until §WN9 is measured, a console whose code
+        page is not 65001 shows a program's UTF-8 in that code page, and
+        `Time.getZoneName` answers the offset unless `TZ` names a zone. `Process.work` moves at the clock's tick (10 ms under Wine,
+        likely 15.6 ms on Windows), so a cost of a few milliseconds reads as
+        nothing (§WN15).
       *Native's are written, 2026-10-20: `docs/user/native.md` gathers the
       native entries above and §CL3.5's (a C compiler, Linux on x86-64, an
       executable tied to the machine that built it, a library's old glibc,

@@ -1,0 +1,136 @@
+module Main exposing (main)
+
+{-| `Os.Env` on Windows (geng-lang `m4-windows.md` §WN16), `os-env`'s twin.
+
+A Windows program's arguments and variables are UTF-16, so bytes that are not
+UTF-8, which `os-env` hands its program, cannot reach one: the system holds
+U+FFFD where they were. This case hands over what Windows can hold instead.
+The arguments are two plain ones, `café`, a quote inside an argument, a
+backslash before a quote and one at the end (the C runtime's rules for
+splitting a command line, which the harness's Wine quotes by), a character
+outside the BMP, and an empty one. Each is shown as text, with its count of
+characters, and as its WTF-8 bytes.
+
+It sets a variable whose value holds `=`, which only the first `=` splits from
+its name. `PATH` holds a directory, written with `\`; it is looked for
+ignoring case, since Windows' names are, and Windows itself spells it `Path`.
+Every name of the bytes form is in the text form. Then the status is set to 3,
+and a line written after it says setting it does not end the program.
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Decode as Decode exposing (Step(..))
+import Console
+import Dict
+import Os.Env
+import Task exposing (Task)
+import UInt8
+
+
+hex : Bytes -> String
+hex bytes =
+    let
+        digit n =
+            String.slice n (n + 1) "0123456789abcdef"
+
+        step state =
+            if state.left == 0 then
+                Decode.succeed (Done state.found)
+
+            else
+                Decode.map
+                    (\byte ->
+                        let
+                            n =
+                                UInt8.toInt byte
+                        in
+                        Loop { left = state.left - 1, found = Array.pushLast (digit (n // 16) ++ digit (modBy 16 n)) state.found }
+                    )
+                    Decode.unsignedInt8
+    in
+    Decode.decode (Decode.loop { left = Bytes.length bytes, found = [] } step) bytes
+        |> Maybe.withDefault [ "?" ]
+        |> String.join " "
+        |> (\text -> "[" ++ text ++ "]")
+
+
+shown : String -> String
+shown text =
+    "\"" ++ String.replace "\u{FFFD}" "<?>" text ++ "\""
+
+
+main : Task Never {}
+main =
+    Os.Env.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Array.map2
+                    (\text bytes -> shown text ++ " (" ++ String.fromInt (String.count text) ++ ") " ++ hex bytes)
+                    env.args
+                    env.argsAsBytes
+                    |> Array.indexedMap (\i row -> "arg " ++ String.fromInt i ++ " = " ++ row ++ "\n")
+                    |> String.join ""
+                    |> (\text -> "args: " ++ String.fromInt (Array.length env.args) ++ "\n" ++ text)
+                    |> Console.write
+            )
+        |> Task.andThen (\_ -> Task.map2 (\text bytes -> { text = text, bytes = bytes }) Os.Env.getEnvironmentVariables Os.Env.getEnvironmentVariablesAsBytes)
+        |> Task.andThen
+            (\vars ->
+                let
+                    asText name =
+                        when Dict.get name vars.text is
+                            Just value ->
+                                shown value
+
+                            Nothing ->
+                                "absent"
+
+                    asBytes name =
+                        vars.bytes
+                            |> Array.keepIf (\variable -> Bytes.toString variable.name == Just name)
+                            |> Array.map (\variable -> hex variable.value)
+                            |> String.join ", "
+
+                    pathHasDirectory =
+                        vars.text
+                            |> Dict.foldl (\name value found -> found || (String.toUpper name == "PATH" && String.contains "\\" value)) False
+
+                    everyName =
+                        Array.all
+                            (\variable ->
+                                when Bytes.toString variable.name is
+                                    Just name ->
+                                        Dict.member name vars.text
+
+                                    Nothing ->
+                                        True
+                            )
+                            vars.bytes
+                in
+                [ "GENG_OS_PROBE = " ++ asText "GENG_OS_PROBE" ++ " " ++ asBytes "GENG_OS_PROBE"
+                , "GENG_OS_ABSENT = " ++ asText "GENG_OS_ABSENT" ++ " [" ++ asBytes "GENG_OS_ABSENT" ++ "]"
+                , "PATH holds a directory: " ++ (if pathHasDirectory then "True" else "False")
+                , "every name is in the text form: " ++ (if everyName then "True" else "False")
+                ]
+                    |> Array.map (\line -> line ++ "\n")
+                    |> String.join ""
+                    |> Console.write
+            )
+        |> Task.andThen (\_ -> Os.Env.standardOutputTerminal)
+        |> Task.andThen
+            (\terminal ->
+                -- The harness reads standard output through a pipe.
+                Console.write
+                    ("standard output is a terminal: "
+                        ++ (when terminal is
+                                Just _ ->
+                                    "True"
+
+                                Nothing ->
+                                    "False"
+                           )
+                        ++ "\n"
+                    )
+            )
+        |> Task.andThen (\_ -> Os.Env.setExitCode 3)
+        |> Task.andThen (\_ -> Console.write "status set\n")

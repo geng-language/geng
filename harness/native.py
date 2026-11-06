@@ -195,7 +195,7 @@ def check(c_app: Path, program: Program) -> str | None:
     for label, compiler, flags in CONFIGS:
         binary = out / ("program-" + label.replace(" ", "-"))
         cc = sh(
-            [str(run.devbox_bin() / compiler), *run.C_FLAGS, "-Werror", *flags, *program.cflags, f"-I{run.C_RUNTIME}",
+            [str(run.devbox_bin() / compiler), *run.C_FLAGS, "-Werror", *flags, *program.cflags, *run.C_RUNTIME_INCLUDES,
              "-o", str(binary), str(c_file), *[str(f) for f in run.C_RUNTIME_SOURCES], *run.c_boehm(), "-lm"],
             out,
             {**os.environ, **run.c_env(), "PATH": f"{run.devbox_bin()}:{os.environ.get('PATH', '')}"},
@@ -239,7 +239,10 @@ def check(c_app: Path, program: Program) -> str | None:
 # the BEAM's). `--embed` writes it; a plain run holds it to the files.
 
 EMBEDDED = run.C_PKG / "src" / "Geng" / "C" / "Runtime.geng"
-CARRIED = ["geng.h", "geng_prim.h", "geng.c", "geng_rt.c"]
+# Each platform's part is in a directory of its own, which a build compiles
+# the one of (`docs/m4-windows.md` §WN14).
+CARRIED = ["geng.h", "geng_prim.h", "geng.c", "geng_rt.c", "geng_sys.h",
+           "linux/geng_platform.h", "linux/geng_sys.c", "windows/geng_platform.h", "windows/geng_sys.c"]
 # A library's (`docs/m3-embed.md` §EM17): the boundary, and Boehm's source,
 # compressed (D627).
 CARRIED_LIBRARY = ["geng_embed.h", "geng_embed.c"]
@@ -275,8 +278,10 @@ def embedded() -> str:
         "module Geng.C.Runtime exposing (boehm, library, sources)",
         "",
         "{-| The C a native build needs that no program emits: the runtime's header,",
-        "the kernel, the allocator and D489's thread, and §E18's scheduler; and for a",
-        "library (`docs/m3-embed.md` §EM17), its boundary and Boehm's source.",
+        "the kernel, the allocator and D489's thread, and §E18's scheduler, with what",
+        "each platform's part is in a directory of its own (`docs/m4-windows.md`",
+        "§WN14); and for a library (`docs/m3-embed.md` §EM17), its boundary and",
+        "Boehm's source.",
         "",
         "**This module is generated.** `./harness/native.py --embed` writes it from",
         "`packages/c-backend/runtime/` and `packages/c-backend/boehm/`, and a plain",
@@ -292,11 +297,13 @@ def embedded() -> str:
         "-}",
         "",
         "",
-        "{-| The runtime's files, each by the name a build writes it under. -}",
+        "{-| The runtime's files, each by the name a build writes it under, a",
+        "platform's part under the platform's name. -}",
         "sources : Array { name : String, text : String }",
         "sources =",
     ]
-    names = ["gengH", "gengPrimH", "gengC", "gengRtC"]
+    names = ["gengH", "gengPrimH", "gengC", "gengRtC", "gengSysH",
+             "linuxPlatformH", "linuxSysC", "windowsPlatformH", "windowsSysC"]
     for index, (file, name) in enumerate(zip(CARRIED, names)):
         head = "    [ " if index == 0 else "    , "
         lines.append(f'{head}{{ name = "{file}", text = {name} }}')
@@ -382,7 +389,7 @@ def prim_diff() -> str | None:
     for label, compiler, flags in CONFIGS:
         for source, argv in ((PRIM_CHECK, [str(table)]), (PRIM_RULES, [])):
             binary = WORK / (source.stem + "-" + label.replace(" ", "-"))
-            cc = sh([str(run.devbox_bin() / compiler), *run.C_FLAGS, "-Werror", *flags, f"-I{run.C_RUNTIME}",
+            cc = sh([str(run.devbox_bin() / compiler), *run.C_FLAGS, "-Werror", *flags, *run.C_RUNTIME_INCLUDES,
                      "-o", str(binary), str(source), *[str(f) for f in run.C_RUNTIME_SOURCES], *run.c_boehm(), "-lm"], WORK, env)
             if cc.returncode != 0 or cc.stderr.strip():
                 return f"{label} did not compile {source.name} cleanly:\n" + indent(cc.stdout + cc.stderr)
@@ -412,7 +419,7 @@ def runtime_loop() -> str | None:
     env = {**os.environ, **run.c_env()}
     for label, compiler, flags in CONFIGS:
         binary = WORK / ("loop-" + label.replace(" ", "-"))
-        cc = sh([str(run.devbox_bin() / compiler), *run.C_FLAGS, "-Werror", *flags, f"-I{run.C_RUNTIME}",
+        cc = sh([str(run.devbox_bin() / compiler), *run.C_FLAGS, "-Werror", *flags, *run.C_RUNTIME_INCLUDES,
                  "-o", str(binary), str(LOOP), *[str(f) for f in run.C_RUNTIME_SOURCES], *run.c_boehm(), "-lm"], WORK, env)
         if cc.returncode != 0 or cc.stderr.strip():
             return f"{label} did not compile {LOOP.name} cleanly:\n" + indent(cc.stdout + cc.stderr)

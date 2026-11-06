@@ -1,0 +1,114 @@
+module Main exposing (main)
+
+{-| C threads answering through posts, built for Linux and for Windows and
+run under Wine (`docs/m4-windows.md` §WN14): the same lines from both, which
+are `expected.txt`. -}
+
+import Array
+import Console
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+import Threads
+
+
+{-| Allocates: `rounds` arrays of a thousand records, so the nursery is
+collected many times over while the threads sleep. -}
+churn : Int -> Int
+churn rounds =
+    Array.range 1 rounds
+        |> Array.foldl
+            (\r acc ->
+                Array.range 1 1000
+                    |> Array.map (\i -> { a = i, b = r })
+                    |> Array.foldl (\x s -> s + x.a - x.b) acc
+            )
+            0
+
+
+answers : Task x String
+answers =
+    let
+        work =
+            Task.succeed {}
+                |> Task.map (\_ -> churn 3000)
+                |> Task.map (\_ -> 0)
+    in
+    Array.range 1 100
+        |> Array.map (\k -> Threads.later 100 k)
+        |> Array.pushLast work
+        |> Task.concurrent
+        |> Task.map (\all -> "a hundred threads' answers, summed while the program allocates: " ++ String.fromInt (Array.foldl (+) 0 all) ++ "\n")
+
+
+races : Task x String
+races =
+    Array.range 1 50
+        |> Array.map (\k -> Task.race (Threads.later 300 0) [ Threads.later 10 k ])
+        |> Task.concurrent
+        |> Task.andThen
+            (\won ->
+                Process.sleep 500
+                    |> Task.andThen (\_ -> Threads.refused 0)
+                    |> Task.map
+                        (\n ->
+                            "fifty races won by the quick thread, summed: "
+                                ++ String.fromInt (Array.foldl (+) 0 won)
+                                ++ "; the slow threads' answers refused: "
+                                ++ String.fromInt n
+                                ++ "\n"
+                        )
+            )
+
+
+sleeps : Task x String
+sleeps =
+    Task.race (Process.sleep 300 |> Task.map (\_ -> "slow")) [ Process.sleep 10 |> Task.map (\_ -> "quick") ]
+        |> Task.map (\winner -> "a race of a 300 ms sleep and a 10 ms one is won by the " ++ winner ++ " one\n")
+
+
+{-| Reads `left` values from the source, and whether each was one more than
+the last. -}
+readAll : Source Int -> Int -> Int -> Bool -> Task x Bool
+readAll source left last inOrder =
+    if left == 0 then
+        Task.succeed inOrder
+
+    else
+        Source.next source
+            |> Task.andThen
+                (\m ->
+                    when m is
+                        Just k ->
+                            readAll source (left - 1) k (inOrder && k == last + 1)
+
+                        Nothing ->
+                            Task.succeed False
+                )
+
+
+counted : Task x String
+counted =
+    Source.new
+        |> Task.andThen
+            (\source ->
+                Threads.count source 100000
+                    |> Task.andThen (\_ -> readAll source 100000 0 True)
+            )
+        |> Task.map
+            (\inOrder ->
+                "a hundred thousand messages from one thread, in the order sent: "
+                    ++ (if inOrder then
+                            "yes"
+
+                        else
+                            "no"
+                       )
+                    ++ "\n"
+            )
+
+
+main : Task Never {}
+main =
+    Task.sequence [ sleeps, answers, races, counted ]
+        |> Task.andThen (\lines -> Console.write (String.join "" lines))

@@ -1183,7 +1183,10 @@ C_FLAGS = [
 # D490's UBSan build, which `geng-c` compiles every case with: undefined
 # behaviour in emitted C, the kernel or the runtime ends the run.
 C_UBSAN = ["-O1", "-g", "-fsanitize=undefined,float-cast-overflow", "-fno-sanitize-recover=all"]
-C_RUNTIME_SOURCES = [C_RUNTIME / "geng.c", C_RUNTIME / "geng_rt.c"]
+# The runtime as a Linux build compiles it: the shared files and Linux's part,
+# whose directory is on the include path (`docs/m4-windows.md` §WN14).
+C_RUNTIME_SOURCES = [C_RUNTIME / "geng.c", C_RUNTIME / "geng_rt.c", C_RUNTIME / "linux" / "geng_sys.c"]
+C_RUNTIME_INCLUDES = [f"-I{C_RUNTIME}", f"-I{C_RUNTIME / 'linux'}"]
 # `core`'s `c` rows, where ffi.md F1 puts them (D499, §NA24).
 C_CORE_ROWS = REPO / "vendor" / "gren-lang" / "core" / "src" / "Ext"
 
@@ -1412,7 +1415,7 @@ class GengC(GengHaskell):
             # `deep-stack`: D489's 1 GiB stack holds D331's floor for a
             # recursion without a tail call, ten million deep, which node's
             # does not (`accept/recursion-ten-million`).
-        } | {"os", "deep-stack"}
+        } | {"os", "deep-stack", "posix"}
 
     def manifest(
         self,
@@ -1507,6 +1510,139 @@ class GengCGc(GengC):
         return self.SLOW.get(f"{case.kind}/{case.name}")
 
 
+WINDOWS_TOOLS = REPO / ".harness-work" / "windows-toolchain"
+
+
+class GengCWindows(GengC):
+    """`geng-c` built for Windows and run under Wine (`docs/m4-windows.md`
+    §WN15, D1080). A case is built with the command a person cross-building
+    would run, and run as Wine runs a Windows program:
+
+        geng make Main --output=app.exe --platform=windows
+        wine ./app.exe
+
+    The compiler is the toolchain `scripts/windows-toolchain.sh` builds,
+    `pkgsCross.ucrt64`'s clang (D1073), and the link takes its
+    `-L<mcfgthreads>/lib` through `GENG_LDFLAGS` (D1083). UBSan's runtime is
+    not in that toolchain (§WN8), so the C is compiled with UBSan in trap mode:
+    undefined behaviour is an illegal instruction, which ends the run with
+    status 29 and no message. That holds the Windows runtime to D490's gate;
+    the message is Linux's to give.
+
+    Wine runs in a prefix of its own, under this target's work directory, with
+    its debugger off (`winedbg.exe=d`, §WN13), so a crash prints Wine's one
+    line and the status is the low byte of the Windows status.
+
+    The features are `geng-c`'s, with `windows` for `posix`: a case whose
+    spec is the platform's, `Os.Path`'s syntax or what an argument can hold,
+    says which (D1087). `os`'s rows for Windows are written a module at a time
+    (§WN11 step 4), and a case reaching one not written yet is skipped,
+    naming it (`unbuilt`).
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-c-windows"
+        self.description = "geng-c built for Windows by geng make --platform=windows: mingw clang (UBSan trapping) -> run under Wine"
+        # A case whose spec is the platform's says which (D1087): `Os.Path`
+        # reads Windows' syntax here, and arguments, variables and names are
+        # UTF-16 rather than bytes.
+        self.features = self.features - {"posix"} | {"windows"}
+
+    def available(self) -> str | None:
+        base = super().available()
+        if base:
+            return base
+        for tool in ("clang/bin/x86_64-w64-mingw32-clang", "wine/bin/wine", "mcf/lib", "zlib-dev/lib/pkgconfig", "pkg-config/bin/x86_64-w64-mingw32-pkg-config"):
+            if not (WINDOWS_TOOLS / tool).exists():
+                return f"no {WINDOWS_TOOLS / tool} (run scripts/windows-toolchain.sh)"
+        return None
+
+    def prefix(self) -> Path:
+        return WORK / self.name / "prefix"
+
+    def env(self) -> dict[str, str]:
+        e = super().env()
+        e["GENG_CC"] = "x86_64-w64-mingw32-clang"
+        e["GENG_CFLAGS"] = " ".join(
+            [
+                "-O1",
+                "-g",
+                "-fsanitize=undefined,float-cast-overflow",
+                "-fsanitize-trap=all",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-Wno-unused-command-line-argument",
+            ]
+        )
+        e["GENG_LDFLAGS"] = f"-L{(WINDOWS_TOOLS / 'mcf').resolve()}/lib"
+        e["PATH"] = f"{WINDOWS_TOOLS / 'clang' / 'bin'}:{WINDOWS_TOOLS / 'wine' / 'bin'}:{e['PATH']}"
+        # `pkg-config` is nixpkgs' wrapper for the Windows target, answering
+        # from the Windows libraries alone: the devbox profile's wrapper and
+        # its `.pc` files are Linux's (D890, `accept/native-pkg-config`).
+        e["GENG_PKG_CONFIG"] = str(WINDOWS_TOOLS / "pkg-config" / "bin" / "x86_64-w64-mingw32-pkg-config")
+        # The wrapper reads its target's variable inside a nix build and the
+        # plain one outside it, so both are set.
+        windows_pc = str(WINDOWS_TOOLS / "zlib-dev" / "lib" / "pkgconfig")
+        e["PKG_CONFIG_PATH_x86_64_w64_mingw32"] = windows_pc
+        e["PKG_CONFIG_PATH"] = windows_pc
+        e["WINEPREFIX"] = str(self.prefix())
+        e["WINEDEBUG"] = "-all"
+        e["WINEDLLOVERRIDES"] = "winedbg.exe=d"
+        # A console program needs no display, and with one Wine's debugger
+        # and its first-run dialogs would try to open windows.
+        e.pop("DISPLAY", None)
+        e.pop("WAYLAND_DISPLAY", None)
+        # `Time.getZoneName` names the zone from `TZ` on Windows and answers
+        # the offset without it (§WN14), so a `TZ` in the harness's shell
+        # would change what `accept/core-time` records.
+        e.pop("TZ", None)
+        return e
+
+    # A case whose answer a Windows clock's resolution decides by chance.
+    COARSE = {
+        "accept/process-work": "Process.work moves in 10 ms steps under Wine (15.6 ms on Windows), and the case's loop takes well under one (the whole run is 10 ms), so whether it adds to the count is whether the loop straddles a step: 20 runs of 20 said no (m4-windows.md §WN15)",
+    }
+
+    def skipped(self, case: "Case") -> str | None:
+        return self.COARSE.get(f"{case.kind}/{case.name}")
+
+    def unbuilt(self, built: "Compile") -> str | None:
+        """`os`'s rows for Windows are written a module at a time (§WN11
+        step 4), and a program reaching one not written yet fails to link,
+        naming it. That is a measured skip, as `geng-beam`'s is: a case is
+        skipped while every symbol its link misses is an `os` row, and
+        nothing here changes when a row is written. A link missing anything
+        else is a failure."""
+        base = super().unbuilt(built)
+        if base is not None:
+            return base
+        text = built.proc.stdout + built.proc.stderr
+        missing = set(re.findall(r"undefined reference to `([A-Za-z0-9_]+)'", text))
+        if not missing or not all(m.startswith("geng_os_") for m in missing):
+            return None
+        names = sorted(missing)
+        detail = ", ".join(names[:3]) + ("…" if len(names) > 3 else "")
+        return f"no Windows row yet for {len(names)} of os's: {detail}"
+
+    def prepare(self) -> None:
+        # The prefix is made once, before the workers run in it at the same
+        # time: two first runs would each start making it.
+        self.prefix().parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["wineboot", "--init"], env=self.env(), capture_output=True, timeout=600, check=True)
+
+    def compile_cmd(self, root_module: str, output: str | None) -> list[str]:
+        if output is None:
+            return super().compile_cmd(root_module, output) + ["--platform=windows"]
+        return super().compile_cmd(root_module, f"{output}.exe") + ["--platform=windows"]
+
+    def run_cmd(self, output: str) -> list[str]:
+        # Capped as `geng-c`'s runs are: the cap is on Wine's processes,
+        # which is what holds the program here.
+        return ["sh", "-c", f'ulimit -v 4000000; exec wine ./{output}.exe "$@"', "sh"]
+
+
 TARGETS: dict[str, Target] = {
     t.name: t
     for t in [
@@ -1522,6 +1658,7 @@ TARGETS: dict[str, Target] = {
         GengBeam(),
         GengC(),
         GengCGc(),
+        GengCWindows(),
     ]
 }
 

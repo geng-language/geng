@@ -1,0 +1,182 @@
+module Main exposing (main)
+
+{-| Paths on Windows (`m4-windows.md` §WN9 item 7), each row a measurement in
+a new temporary directory:
+
+  - a `\\?\` path, written and read back;
+  - the same directory through `\\localhost\C$`, an administrative share,
+    which may be refused to a user who is not an administrator;
+  - a directory 330 characters deep, longer than `MAX_PATH`: made by its plain
+    path, which fails unless the program is long-path aware, and by its
+    `\\?\` path, and a file in it read back both ways;
+  - `Name.txt` and then `name.txt`, which on a folder that does not tell case
+    apart are one file;
+  - a name holding U+D800 alone, which Windows allows and Wine's file system
+    cannot hold: written by its WTF-8 bytes (`ed a0 80`, D1076), listed, and
+    read back by the path the listing gave.
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Encode as Encode
+import Console
+import Os.Directory as Directory
+import Os.Error exposing (Error)
+import Os.File as File
+import Os.Path as Path exposing (Path)
+import Task exposing (Task)
+import UInt8
+
+
+line : String -> Task x {}
+line s =
+    Console.write (s ++ "\n")
+
+
+describe : Error -> String
+describe error =
+    Os.Error.kindToString error.kind ++ " in " ++ error.operation ++ " (" ++ Os.Error.toString error ++ ")"
+
+
+{-| A row: its label, and what its task answered or why it failed. -}
+row : String -> Task Error String -> Task x {}
+row label task =
+    task
+        |> Task.onError (\e -> Task.succeed ("failed: " ++ describe e))
+        |> Task.andThen (\got -> line (label ++ ": " ++ got))
+
+
+fromOctets : Array Int -> Bytes
+fromOctets octets =
+    Encode.encode (Encode.sequence (Array.map (\octet -> Encode.unsignedInt8 (UInt8.fromInt octet)) octets))
+
+
+concat : Array Bytes -> Bytes
+concat parts =
+    Encode.encode (Encode.sequence (Array.map Encode.bytes parts))
+
+
+hex : Bytes -> String
+hex bytes =
+    Bytes.toHexString { padding = True } bytes
+
+
+{-| `name` inside `base`. -}
+under : Path -> String -> Path
+under base name =
+    base |> Path.append (Path.fromString name)
+
+
+verbatim : Path -> Path
+verbatim path =
+    Path.fromString ("\\\\?\\" ++ Path.toString path)
+
+
+{-| `C:\x` as `\\localhost\C$\x`. -}
+share : Path -> Path
+share path =
+    let
+        s =
+            Path.toString path
+    in
+    Path.fromString ("\\\\localhost\\" ++ String.takeFirst 1 s ++ "$" ++ String.dropFirst 2 s)
+
+
+roundTrip : File.Permission -> Path -> String -> Task Error String
+roundTrip fs path content =
+    File.writeFile fs (Bytes.fromString content) path
+        |> Task.andThen (\_ -> File.readFile fs path)
+        |> Task.map
+            (\got ->
+                if got == Bytes.fromString content then
+                    "wrote and read back"
+
+                else
+                    "read back something else: " ++ Bytes.toStringLossy got
+            )
+
+
+main : Task Never {}
+main =
+    File.initialize
+        |> Task.andThen
+            (\fs ->
+                Directory.makeTemporary fs "geng-paths-"
+                    |> Task.onError (\e -> line ("no temporary directory: " ++ describe e) |> Task.andThen (\_ -> Task.fail e))
+                    |> Task.andThen
+                        (\dir ->
+                            line ("in " ++ Path.toString dir)
+                                |> Task.andThen (\_ -> rows fs dir)
+                                |> Task.andThen (\_ -> row "removed it all by its \\\\?\\ path" (Directory.removeAll fs (verbatim dir) |> Task.map (\_ -> "yes")))
+                        )
+                    |> Task.onError (\_ -> Task.succeed {})
+            )
+
+
+rows : File.Permission -> Path -> Task x {}
+rows fs dir =
+    let
+        segment =
+            String.repeat 50 "a"
+
+        deep =
+            Array.foldl (\_ p -> under p segment) dir (Array.range 1 6)
+
+        deepFile =
+            under deep "file.txt"
+
+        lone =
+            dir |> Path.append (Path.fromBytes (concat [ Bytes.fromString "lone-", fromOctets [ 0xED, 0xA0, 0x80 ], Bytes.fromString ".txt" ]))
+    in
+    [ row "a \\\\?\\ path" (roundTrip fs (under (verbatim dir) "verbatim.txt") "verbatim")
+    , row "through \\\\localhost\\C$" (roundTrip fs (under (share dir) "share.txt") "share")
+    , row ("the deep directory's length") (Task.succeed (String.fromInt (String.foldl (\_ n -> n + 1) 0 (Path.toString deepFile)) ++ " characters"))
+    , row "made by its plain path" (Directory.createAll fs deep |> Task.map (\_ -> "yes"))
+    , row "made by its \\\\?\\ path" (Directory.createAll fs (verbatim deep) |> Task.map (\_ -> "yes"))
+    , row "a file in it, by its \\\\?\\ path" (roundTrip fs (verbatim deepFile) "deep")
+    , row "read by its plain path" (File.readFile fs deepFile |> Task.map Bytes.toStringLossy)
+    , row "Name.txt, then name.txt"
+        (File.writeFile fs (Bytes.fromString "upper") (under dir "Name.txt")
+            |> Task.andThen (\_ -> File.writeFile fs (Bytes.fromString "lower") (under dir "name.txt"))
+            |> Task.andThen (\_ -> File.readFile fs (under dir "NAME.TXT"))
+            |> Task.andThen
+                (\got ->
+                    Directory.list fs dir
+                        |> Task.map
+                            (\entries ->
+                                let
+                                    named =
+                                        entries
+                                            |> Array.map (\e -> Path.filename e.path)
+                                            |> Array.keepIf (\n -> String.toLower n == "name.txt")
+                                in
+                                "NAME.TXT holds " ++ Bytes.toStringLossy got ++ "; listed as " ++ String.join ", " named
+                            )
+                )
+        )
+    , row "a name holding U+D800 alone"
+        (roundTrip fs lone "lone"
+            |> Task.andThen
+                (\wrote ->
+                    Directory.list fs dir
+                        |> Task.andThen
+                            (\entries ->
+                                when Array.findFirst (\e -> String.startsWith "lone-" (Path.filename e.path)) entries is
+                                    Nothing ->
+                                        Task.succeed (wrote ++ "; not listed")
+
+                                    Just found ->
+                                        File.readFile fs found.value.path
+                                            |> Task.map
+                                                (\got ->
+                                                    wrote
+                                                        ++ "; listed as "
+                                                        ++ hex (Path.filenameAsBytes found.value.path)
+                                                        ++ ", which reads back "
+                                                        ++ Bytes.toStringLossy got
+                                                )
+                            )
+                )
+        )
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})

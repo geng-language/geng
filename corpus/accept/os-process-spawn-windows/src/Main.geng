@@ -1,0 +1,272 @@
+module Main exposing (main)
+
+{-| `Os.Process.spawn` on Windows (geng-lang `m4-windows.md` §WN17),
+`os-process-spawn`'s twin, with Windows' programs where that case has
+POSIX's: `sort` for `cat`, `cmd /c` for `sh -c`, and a `cmd` loop for
+`sleep`. Its row about arguments no shell joins has no twin, since Windows
+always joins a child's arguments into one command line, which `Os.Env`'s
+split reads back (§WN16). The integrated child writes its line with
+`set /p`, which ends it with no line break, so that what follows it in the
+output is the program's next line. `set /p` with nothing to read ends with
+status 1 on Windows, so `exit /b 0` follows it; Wine's ends with 0
+(§WN20).
+
+The `cmd` loops end in `set x=%i)`. A `rem` there, as Wine allows, would
+take the `)` that closes the block for its comment on Windows, and the
+command would end with status 1 before it ran.
+
+A read raced against a timer loses, and the bytes it was reading are kept
+for the next read (D1045): on Windows the read is in flight when it loses,
+and what it takes when it completes is kept.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Os.Error exposing (Error)
+import Os.File as File
+import Os.Path as Path
+import Os.Process as Process exposing (Connection(..), RunDuration(..))
+import Process as Sleep
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Process.initialize
+        |> Task.andThen rows
+
+
+rows : Process.Permission -> Task Never {}
+rows cp =
+    [ row "External: write to cat and read it back" (talk cp)
+    , row "Ignored: an exit code" (exitCode cp)
+    , row "waiting twice answers the same code" (waitTwice cp)
+    , row "kill" (killed cp)
+    , row "a run duration" (outOfTime cp)
+    , row "a program that is not there" (missing cp)
+    , row "a working directory that is a file" (notADirectory cp)
+    , row "a read beside a timer" (besideATimer cp)
+    , row "a second child does not hold the first one's pipes" (notInherited cp)
+    , row "writing to a child that has ended" (brokenPipe cp)
+    , Console.write "before the integrated child\n"
+    , row "Integrated" (integrated cp)
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+row : String -> Task Error String -> Task Never {}
+row name task =
+    task
+        |> Task.onError (\e -> Task.succeed ("could not start: " ++ describeError e))
+        |> Task.andThen (\value -> Console.write (name ++ ": " ++ value ++ "\n"))
+
+
+describeError : Error -> String
+describeError e =
+    Os.Error.kindToString e.kind
+        ++ " in "
+        ++ e.operation
+        ++ " at "
+        ++ (e.path |> Maybe.map Path.toString |> Maybe.withDefault "nothing")
+
+
+{-| A child that runs until it is killed: a loop `cmd` takes seconds over,
+where the POSIX case has `sleep 10`.
+-}
+busy : String
+busy =
+    "for /l %i in (1,1,1000000000) do @rem"
+
+
+options : Connection -> Process.SpawnOptions
+options connection =
+    Process.defaultSpawnOptions connection
+
+
+text : Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault "<not UTF-8>"
+
+
+readAll : File.Handle -> Task Error String
+readAll handle =
+    let
+        step acc =
+            File.read handle
+                |> Task.andThen
+                    (\piece ->
+                        if Bytes.isEmpty piece then
+                            Task.succeed acc
+
+                        else
+                            step (acc ++ text piece)
+                    )
+    in
+    step ""
+
+
+exitAnswer : Process.Child -> Task x String
+exitAnswer child =
+    Process.waitForExit child
+        |> Task.map (\code -> "exit " ++ String.fromInt code)
+
+
+withPipes : (Process.Pipes -> Task Error String) -> Process.Child -> Task Error String
+withPipes use child =
+    when Process.pipes child is
+        Nothing ->
+            Task.succeed "no pipes"
+
+        Just io ->
+            Task.finally
+                ([ io.input, io.output, io.error ]
+                    |> Array.map (\h -> File.close h |> Task.onError (\_ -> Task.succeed {}))
+                    |> Task.sequence
+                    |> Task.map (\_ -> {})
+                )
+                (use io)
+
+
+talk : Process.Permission -> Task Error String
+talk cp =
+    Process.spawn cp "sort" [] (options External)
+        |> Task.andThen
+            (\child ->
+                child
+                    |> withPipes
+                        (\io ->
+                            File.write (Bytes.fromString "hello") io.input
+                                |> Task.andThen (\_ -> File.close io.input)
+                                |> Task.andThen (\_ -> readAll io.output)
+                                |> Task.andThen (\out -> exitAnswer child |> Task.map (\code -> "read " ++ String.trim out ++ ", " ++ code))
+                        )
+            )
+
+
+exitCode : Process.Permission -> Task Error String
+exitCode cp =
+    Process.spawn cp "cmd" [ "/c", "exit /b 3" ] (options Ignored)
+        |> Task.andThen
+            (\child ->
+                exitAnswer child
+                    |> Task.map
+                        (\code ->
+                            code
+                                ++ (when Process.pipes child is
+                                        Just _ ->
+                                            ", pipes"
+
+                                        Nothing ->
+                                            ", no pipes"
+                                   )
+                        )
+            )
+
+
+waitTwice : Process.Permission -> Task Error String
+waitTwice cp =
+    Process.spawn cp "cmd" [ "/c", "exit /b 4" ] (options Ignored)
+        |> Task.andThen
+            (\child ->
+                exitAnswer child
+                    |> Task.andThen (\first -> exitAnswer child |> Task.map (\second -> first ++ " then " ++ second))
+            )
+
+
+killed : Process.Permission -> Task Error String
+killed cp =
+    Process.spawn cp "cmd" [ "/c", busy ] (options Ignored)
+        |> Task.andThen
+            (\child ->
+                Process.kill child
+                    |> Task.andThen (\_ -> exitAnswer child)
+                    |> Task.andThen (\code -> Process.kill child |> Task.map (\_ -> code ++ ", killed twice"))
+            )
+
+
+outOfTime : Process.Permission -> Task Error String
+outOfTime cp =
+    Process.spawn cp "cmd" [ "/c", busy ] { (options Ignored) | runDuration = Milliseconds 50 }
+        |> Task.andThen exitAnswer
+
+
+missing : Process.Permission -> Task Error String
+missing cp =
+    Process.spawn cp "geng-no-such-program" [ "x" ] (options Ignored)
+        |> Task.andThen exitAnswer
+
+
+notADirectory : Process.Permission -> Task Error String
+notADirectory cp =
+    Process.spawn cp "cmd" [ "/c", "cd" ] { (options Ignored) | workingDirectory = Just (Path.fromString "C:\\windows\\system32\\cmd.exe") }
+        |> Task.andThen exitAnswer
+
+
+besideATimer : Process.Permission -> Task Error String
+besideATimer cp =
+    Process.spawn cp "cmd" [ "/c", "(for /l %i in (1,1,300000) do @set x=%i)& echo late" ] (options External)
+        |> Task.andThen
+            (\child ->
+                child
+                    |> withPipes
+                        (\io ->
+                            Task.race
+                                (File.read io.output |> Task.map (\piece -> "the read won with " ++ String.trim (text piece)))
+                                [ Sleep.sleep 50 |> Task.map (\_ -> "the timer won") ]
+                                |> Task.andThen
+                                    (\first ->
+                                        readAll io.output
+                                            |> Task.andThen (\out -> exitAnswer child |> Task.map (\code -> first ++ ", then read " ++ String.trim out ++ ", " ++ code))
+                                    )
+                        )
+            )
+
+
+notInherited : Process.Permission -> Task Error String
+notInherited cp =
+    Process.spawn cp "sort" [] (options External)
+        |> Task.andThen
+            (\cat ->
+                Process.spawn cp "cmd" [ "/c", busy ] (options Ignored)
+                    |> Task.andThen
+                        (\sleeper ->
+                            cat
+                                |> withPipes
+                                    (\io ->
+                                        File.close io.input
+                                            |> Task.andThen
+                                                (\_ ->
+                                                    Task.race
+                                                        (exitAnswer cat |> Task.map (\code -> "sort ended, " ++ code))
+                                                        [ Sleep.sleep 3000 |> Task.map (\_ -> "sort still running after three seconds") ]
+                                                )
+                                    )
+                                |> Task.andThen (\answer -> Process.kill sleeper |> Task.map (\_ -> answer))
+                        )
+            )
+
+
+brokenPipe : Process.Permission -> Task Error String
+brokenPipe cp =
+    Process.spawn cp "cmd" [ "/c", "exit /b 0" ] (options External)
+        |> Task.andThen
+            (\child ->
+                child
+                    |> withPipes
+                        (\io ->
+                            exitAnswer child
+                                |> Task.andThen
+                                    (\code ->
+                                        File.write (Bytes.fromString "nobody reads this") io.input
+                                            |> Task.map (\_ -> code ++ ", the write succeeded")
+                                            |> Task.onError (\e -> Task.succeed (code ++ ", the write failed with " ++ Os.Error.kindToString e.kind ++ " in " ++ e.operation))
+                                    )
+                        )
+            )
+
+
+integrated : Process.Permission -> Task Error String
+integrated cp =
+    Process.spawn cp "cmd" [ "/c", "(<nul set /p =the integrated child writes this)& exit /b 0" ] (options Integrated)
+        |> Task.andThen exitAnswer

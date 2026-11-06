@@ -6,15 +6,16 @@
  * level, read at the first line; setLevel moves it. A line is its time in
  * UTC, its level, its message and its fields, which the Geng side renders only
  * for a line `enabled` says is kept; the fields' Handle is the BEAM's and is
- * not read here. Each row answers at once, as D193's convention in C. */
-
-#define _DEFAULT_SOURCE
+ * not read here. Each row answers at once, as D193's convention in C.
+ *
+ * The time is the runtime's wall clock (`geng_now_wall`), made a date here
+ * rather than by the C library, which spells it differently on each platform
+ * (geng-lang m4-windows.md §WN14). */
 
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #include "geng.h"
 
@@ -40,6 +41,20 @@ static int current_threshold(void) {
     return threshold;
 }
 
+/* The proleptic Gregorian date `days` after 1970-01-01, by Howard Hinnant's
+ * `civil_from_days`. */
+static void civil(int64_t days, int64_t *year, int *month, int *day) {
+    days += 719468;
+    int64_t era = (days >= 0 ? days : days - 146096) / 146097;
+    int64_t doe = days - era * 146097;
+    int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    int64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    int64_t mp = (5 * doy + 2) / 153;
+    *day = (int) (doy - (153 * mp + 2) / 5 + 1);
+    *month = (int) (mp < 10 ? mp + 3 : mp - 9);
+    *year = yoe + era * 400 + (*month <= 2);
+}
+
 geng_cancel geng_log_enabled(void *level, geng_wait *wait) {
     geng_bytes *l = level;
     int rank = rank_of(l->data, (size_t) l->length);
@@ -50,14 +65,19 @@ geng_cancel geng_log_enabled(void *level, geng_wait *wait) {
 geng_cancel geng_log_log(void *level, void *message, void *fields, void *rendered, geng_wait *wait) {
     (void) fields;
     geng_bytes *l = level, *m = message;
-    struct timespec now;
-    struct tm utc;
-    char stamp[32];
-    clock_gettime(CLOCK_REALTIME, &now);
-    gmtime_r(&now.tv_sec, &utc);
-    strftime(stamp, sizeof stamp, "%Y-%m-%dT%H:%M:%S", &utc);
+    int64_t now = geng_now_wall();
+    int64_t millis = now % 86400000, days = now / 86400000;
+    if (millis < 0) {
+        millis += 86400000;
+        days--;
+    }
+    int64_t year;
+    int month, day;
+    civil(days, &year, &month, &day);
+    int seconds = (int) (millis / 1000);
     fflush(stdout);
-    fprintf(stderr, "%s.%03ldZ %.*s %.*s", stamp, now.tv_nsec / 1000000, (int) l->length, l->data, (int) m->length, m->data);
+    fprintf(stderr, "%04lld-%02d-%02dT%02d:%02d:%02d.%03dZ %.*s %.*s", (long long) year, month, day, seconds / 3600,
+            seconds / 60 % 60, seconds % 60, (int) (millis % 1000), (int) l->length, l->data, (int) m->length, m->data);
     int32_t count = geng_array_length(rendered);
     void **items = geng_array_items(rendered);
     for (int32_t i = 0; i < count; i++) {

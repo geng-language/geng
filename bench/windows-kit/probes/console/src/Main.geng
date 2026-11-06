@@ -1,0 +1,102 @@
+module Main exposing (main)
+
+{-| A console, by hand (`m4-windows.md` §WN9 item 3, §WN18): run in a
+console window and in Windows Terminal.
+
+It prints whether standard output is a terminal and its size, and a line of
+text outside ASCII, which should read as written whatever the console's code
+page. Then it listens for every signal Windows has an event for (D1077) and
+writes each one it is handed, numbered, to the screen and to
+`console-events.txt` in its working directory, since the last one, the
+window closing, leaves no screen to read. Ctrl-C and Ctrl-Break should each print `Interrupt`, and
+the program go on; closing the window should write `Terminate` to the file.
+-}
+
+import Bytes
+import Console
+import Os.Env
+import Os.Error
+import Os.File as File
+import Os.Path as Path
+import Os.Signal as Signal exposing (Signal(..))
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+name : Signal -> String
+name signal =
+    when signal is
+        Hangup ->
+            "Hangup"
+
+        Interrupt ->
+            "Interrupt"
+
+        Quit ->
+            "Quit"
+
+        Terminate ->
+            "Terminate"
+
+        User1 ->
+            "User1"
+
+        User2 ->
+            "User2"
+
+
+line : String -> Task x {}
+line s =
+    Console.write (s ++ "\n")
+
+
+main : Task Never {}
+main =
+    Os.Env.standardOutputTerminal
+        |> Task.andThen
+            (\terminal ->
+                line
+                    ("standard output is a terminal: "
+                        ++ (when terminal is
+                                Just size ->
+                                    "yes, " ++ String.fromInt size.columns ++ " columns by " ++ String.fromInt size.rows ++ " rows"
+
+                                Nothing ->
+                                    "no"
+                           )
+                    )
+            )
+        |> Task.andThen (\_ -> line "text: café · 日本語 · Ωmega · 😀 · ─│┼ (should read as written)")
+        |> Task.andThen (\_ -> Task.map2 (\s f -> { signals = s, files = f }) Signal.initialize File.initialize)
+        |> Task.andThen
+            (\permissions ->
+                Source.new
+                    |> Task.andThen
+                        (\source ->
+                            Signal.listen permissions.signals [ Interrupt, Terminate, Hangup ] source identity
+                                |> Task.andThen (\_ -> line "listening: press Ctrl-C, then Ctrl-Break, then close the window")
+                                |> Task.andThen (\_ -> loop permissions.files source 1)
+                        )
+                    |> Task.onError (\e -> line ("failed: " ++ Os.Error.toString e))
+            )
+
+
+loop : File.Permission -> Source Signal -> Int -> Task Os.Error.Error {}
+loop files source n =
+    Source.next source
+        |> Task.mapError never
+        |> Task.andThen
+            (\got ->
+                when got is
+                    Nothing ->
+                        line "the source closed" |> Task.mapError never
+
+                    Just signal ->
+                        let
+                            text =
+                                String.fromInt n ++ ": " ++ name signal ++ "\n"
+                        in
+                        File.appendFile files (Bytes.fromString text) (Path.fromString "console-events.txt")
+                            |> Task.andThen (\_ -> Console.write text |> Task.mapError never)
+                            |> Task.andThen (\_ -> loop files source (n + 1))
+            )

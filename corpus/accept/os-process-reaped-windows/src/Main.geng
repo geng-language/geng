@@ -1,0 +1,109 @@
+module Main exposing (main)
+
+{-| `os-process-reaped` on Windows (geng-lang `m4-windows.md` §WN17). A child
+is reaped when it ends, whether anything waits for it or not (`m3-os.md`
+§OS24, D774): the system's thread pool waits on its process handle, which is
+closed when it ends.
+
+  - A hundred children are started and never waited for, twenty at a time
+    with a 40 ms sleep between. The POSIX case starts four hundred under a
+    limit of 64 open files and asks `/proc` for zombies; Windows has neither,
+    and a `cmd` under Wine costs far more to start than `true` does.
+  - A child that has been reaped before anything asks still answers its code,
+    and the same one again.
+  - Two waits on one child at once are both answered.
+  - A wait given up, by losing a race to a timer, leaves the child to be
+    waited for again.
+
+The `cmd` loops end in `set x=%i)`, not `rem)`: on Windows `rem` takes the
+rest of the line for its comment, the block's `)` with it (§WN20).
+
+-}
+
+import Console
+import Os.Error exposing (Error)
+import Os.Process as Process exposing (Connection(..))
+import Process as Sleep
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Process.initialize
+        |> Task.andThen rows
+
+
+rows : Process.Permission -> Task Never {}
+rows cp =
+    [ row "a hundred children nobody waits for" (forgotten cp)
+    , row "reaped before it is asked" (reapedFirst cp)
+    , row "two waits at once" (twoWaits cp)
+    , row "a wait given up, then waited again" (givenUp cp)
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+row : String -> Task Error String -> Task Never {}
+row name task =
+    task
+        |> Task.onError (\e -> Task.succeed ("failed: " ++ Os.Error.kindToString e.kind ++ " in " ++ e.operation))
+        |> Task.andThen (\value -> Console.write (name ++ ": " ++ value ++ "\n"))
+
+
+options : Process.SpawnOptions
+options =
+    Process.defaultSpawnOptions Ignored
+
+
+exitAnswer : Process.Child -> Task x String
+exitAnswer child =
+    Process.waitForExit child
+        |> Task.map (\code -> "exit " ++ String.fromInt code)
+
+
+forgotten : Process.Permission -> Task Error String
+forgotten cp =
+    let
+        batch _ =
+            Array.repeat 20 (Process.spawn cp "cmd" [ "/c", "exit /b 0" ] options)
+                |> Task.sequence
+                |> Task.andThen (\_ -> Sleep.sleep 40)
+    in
+    Array.range 1 5
+        |> Array.map batch
+        |> Task.sequence
+        |> Task.map (\_ -> "all started")
+
+
+reapedFirst : Process.Permission -> Task Error String
+reapedFirst cp =
+    Process.spawn cp "cmd" [ "/c", "exit /b 5" ] options
+        |> Task.andThen
+            (\child ->
+                Sleep.sleep 200
+                    |> Task.andThen (\_ -> exitAnswer child)
+                    |> Task.andThen (\first -> exitAnswer child |> Task.map (\second -> first ++ " then " ++ second))
+            )
+
+
+twoWaits : Process.Permission -> Task Error String
+twoWaits cp =
+    Process.spawn cp "cmd" [ "/c", "(for /l %i in (1,1,100000) do @set x=%i)& exit /b 6" ] options
+        |> Task.andThen
+            (\child ->
+                Task.concurrent [ exitAnswer child, exitAnswer child ]
+                    |> Task.map (String.join " and ")
+            )
+
+
+givenUp : Process.Permission -> Task Error String
+givenUp cp =
+    Process.spawn cp "cmd" [ "/c", "(for /l %i in (1,1,300000) do @set x=%i)& exit /b 7" ] options
+        |> Task.andThen
+            (\child ->
+                Task.race
+                    (exitAnswer child)
+                    [ Sleep.sleep 50 |> Task.map (\_ -> "the timer won") ]
+                    |> Task.andThen (\first -> exitAnswer child |> Task.map (\second -> first ++ ", then " ++ second))
+            )

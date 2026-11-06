@@ -1,0 +1,113 @@
+module Main exposing (main)
+
+{-| `Os.Signal` on Windows (`m4-windows.md` §WN18, D1077): `os-signal`'s
+twin.
+
+Ctrl-C is raised on a console of the program's own (`ConsoleEvent`), made
+before anything listens, since on Windows a new console drops the handlers
+already installed (§WN20). The system hands Ctrl-C to the handler on a
+thread of its own, which posts it to the loop, so the next `Source.next`
+waits for it.
+
+Then the three signals Windows has no event for, each refused by name. Last,
+Ctrl-C with nothing listening ends the program by its default, so the case's
+status is `STATUS_CONTROL_C_EXIT`'s low byte, 0x3A, and nothing after it is
+written.
+-}
+
+import ConsoleEvent
+import Console
+import Os.Error
+import Os.Signal as Signal exposing (Signal(..))
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+name : Signal -> String
+name signal =
+    when signal is
+        Hangup ->
+            "Hangup"
+
+        Interrupt ->
+            "Interrupt"
+
+        Quit ->
+            "Quit"
+
+        Terminate ->
+            "Terminate"
+
+        User1 ->
+            "User1"
+
+        User2 ->
+            "User2"
+
+
+next : Source Signal -> Task Never String
+next source =
+    Source.next source
+        |> Task.map (\got -> got |> Maybe.map name |> Maybe.withDefault "closed")
+
+
+line : String -> Task Never {}
+line s =
+    Console.write (s ++ "\n")
+
+
+refused : Signal.Permission -> Array Signal -> Task Never {}
+refused permission signals =
+    Source.new
+        |> Task.andThen (\source -> Signal.listen permission signals source identity)
+        |> Task.map (\_ -> "listened")
+        |> Task.onError (\e -> Task.succeed (Os.Error.toString e))
+        |> Task.andThen (\got -> line (String.join ", " (Array.map name signals) ++ ": " ++ got))
+
+
+main : Task Never {}
+main =
+    ConsoleEvent.own
+        |> Task.andThen (\_ -> Signal.initialize)
+        |> Task.andThen
+            (\permission ->
+                Task.map3 (\a b c -> { a = a, b = b, c = c }) Source.new Source.new Source.new
+                    |> Task.andThen (\sources -> rows permission sources)
+            )
+        |> Task.onError (\e -> line ("failed: " ++ Os.Error.toString e))
+
+
+rows : Signal.Permission -> { a : Source Signal, b : Source Signal, c : Source Signal } -> Task Os.Error.Error {}
+rows permission sources =
+    Signal.listen permission [ Interrupt, Terminate ] sources.a identity
+        |> Task.andThen
+            (\first ->
+                Signal.listen permission [ Interrupt ] sources.b identity
+                    |> Task.andThen
+                        (\second ->
+                            Signal.listen permission [ Interrupt ] sources.c identity
+                                |> Task.andThen
+                                    (\_ ->
+                                        [ ConsoleEvent.ctrlC 0
+                                            |> Task.andThen (\_ -> Task.map2 (\x y -> x ++ ", " ++ y) (next sources.a) (next sources.b))
+                                            |> Task.andThen (\got -> line ("Ctrl-C to two listeners: " ++ got))
+                                        , Source.close sources.c
+                                            |> Task.andThen (\_ -> ConsoleEvent.ctrlC 0)
+                                            |> Task.andThen (\_ -> next sources.b)
+                                            |> Task.andThen (\got -> line ("Ctrl-C after one source closed: " ++ got))
+                                        , next sources.a |> Task.andThen (\got -> line ("the first listener's: " ++ got))
+                                        , refused permission [ Quit ]
+                                        , refused permission [ Hangup, User2, User1 ]
+                                        , Signal.stop second
+                                            |> Task.andThen (\_ -> Signal.stop first)
+                                            |> Task.andThen (\_ -> Signal.stop first)
+                                            |> Task.andThen (\_ -> line "Ctrl-C after stop ends the program")
+                                            |> Task.andThen (\_ -> ConsoleEvent.ctrlC 5000)
+                                            |> Task.andThen (\_ -> line "the program went on")
+                                        ]
+                                            |> Task.sequence
+                                            |> Task.map (\_ -> {})
+                                            |> Task.mapError never
+                                    )
+                        )
+            )

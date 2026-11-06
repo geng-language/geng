@@ -1,0 +1,27 @@
+module Threads exposing (count, later, refused)
+
+{-| Rows answered from C threads of their own through a post (D897), as
+`corpus/accept/c-post`'s are, less its check of Linux's signal mask. Their C
+is `src/Ext/threads.c`, and the one thing that differs between Linux and
+Windows, a thread's sleep, is in `src/Ext/linux/` and `src/Ext/windows/`
+(D1078). -}
+
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| Answers `value` after `ms` milliseconds, from a thread of its own. A
+cancelled one closes its post, and the thread's answer is refused. -}
+@extern(c, "threads_later")
+later : Int -> Int -> Task x Int
+
+
+{-| How many answers a closed post has refused so far. -}
+@extern(c, "threads_refused")
+refused : Int -> Task x Int
+
+
+{-| Starts a thread that sends 1 to `n` to a post, each emitted into the
+source in the order sent, and answers at once. -}
+@extern(c, "threads_count")
+count : Source Int -> Int -> Task x {}

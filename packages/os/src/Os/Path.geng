@@ -40,6 +40,18 @@ component, each by its bytes, so a directory sorts just before what it holds.
     Path.fromString "src//Main.geng" == Path.fromString "./src/Main.geng"
     Path.fromString "a/../b" /= Path.fromString "b"
 
+**On Windows** a path is read in Windows' syntax (geng-lang `m4-windows.md`
+D1087), as Rust's `Path` reads it there: `\` and `/` both separate
+components, and a path may start with a prefix, a drive (`C:`), a UNC share
+(`\\server\share`), a device (`\\.\COM1`) or a verbatim path
+(`\\?\C:\x`, in which only `\` separates and `.` is a name). The prefix is
+part of the root, not a component, and two paths are equal only when their
+prefixes are, a drive letter compared without its case. Everything else is
+still compared by its bytes, so `a` and `A` are two paths there too, though
+Windows' file systems usually take them for one. A path this module writes
+uses `\`. The bytes are WTF-8, which is UTF-8 for every name that is valid
+UTF-16 (D1076).
+
 `..` is not resolved, because that is not a question of text: when `a` is a
 link to `x/y`, `a/..` is `x`, not the working directory.
 
@@ -80,24 +92,46 @@ from. It is bytes alone, whatever they are; text is only what
 [`fromString`](#fromString) takes and [`toString`](#toString) gives (D541).
 -}
 type Path
-    = Path { absolute : Bool, names : Array Bytes, bytes : Bytes }
+    = Path
+        { absolute : Bool
+        , rooted : Bool
+        , prefix : Bytes
+        , rootEnd : Int
+        , verbatim : Bool
+        , names : Array Bytes
+        , bytes : Bytes
+        }
 
 
 instance Eq Path where
     eq (Path a) (Path b) =
-        a.absolute == b.absolute && a.names == b.names
+        a.absolute == b.absolute && a.rooted == b.rooted && a.prefix == b.prefix && a.names == b.names
 
 
 instance Ord Path where
     compare (Path a) (Path b) =
-        if a.absolute == b.absolute then
-            compareNames a.names b.names 0
+        if a.absolute /= b.absolute then
+            if a.absolute then
+                LT
 
-        else if a.absolute then
-            LT
+            else
+                GT
 
         else
-            GT
+            when compareBytes a.prefix b.prefix 0 is
+                EQ ->
+                    if a.rooted /= b.rooted then
+                        if a.rooted then
+                            LT
+
+                        else
+                            GT
+
+                    else
+                        compareNames a.names b.names 0
+
+                order ->
+                    order
 
 
 instance Inspect Path where
@@ -115,9 +149,17 @@ instance Inspect Path where
 -}
 fromBytes : Bytes -> Path
 fromBytes bytes =
+    let
+        root =
+            rootOf bytes
+    in
     Path
-        { absolute = Bytes.get 0 bytes == Just separator
-        , names = split bytes 0 0 (Array.Builder.empty 8)
+        { absolute = root.absolute
+        , rooted = root.rooted
+        , prefix = root.prefix
+        , rootEnd = root.end
+        , verbatim = root.verbatim
+        , names = split root.verbatim bytes root.end root.end (Array.Builder.empty 8)
         , bytes = bytes
         }
 
@@ -149,8 +191,13 @@ toString (Path { bytes }) =
 -- WHAT A PATH SAYS
 
 
-{-| Whether a path starts at the root, `/`, rather than at the working
-directory.
+{-| Whether a path names the same place whatever the working directory is.
+
+On Linux that is a path that starts at the root, `/`. On Windows it is one
+with a prefix and a root, `C:\Users` or `\\server\share\x`, or one whose
+prefix is not a drive, which always has one; `\Users` starts at the root of
+the working directory's drive, and `C:Users` in the working directory of
+drive `C:`, so neither is absolute.
 -}
 isAbsolute : Path -> Bool
 isAbsolute (Path { absolute }) =
@@ -158,15 +205,15 @@ isAbsolute (Path { absolute }) =
 
 
 {-| The names a path goes through, in order, each as a relative path of one
-component. The root is not one of them; [`isAbsolute`](#isAbsolute) says
-whether there is one.
+component. The root is not one of them, and on Windows neither is the prefix;
+[`isAbsolute`](#isAbsolute) says whether there is one.
 
     Path.components (Path.fromString "/usr//lib/./x.so")
         -- [ "usr", "lib", "x.so" ]
 -}
 components : Path -> Array Path
 components (Path { names }) =
-    Array.map (\name -> Path { absolute = False, names = [ name ], bytes = name }) names
+    Array.map (\name -> one name) names
 
 
 {-| The last component, with its extension, as text. Empty when there is none,
@@ -223,25 +270,20 @@ before the last, as written.
     Path.parent (Path.fromString "/") -- Nothing
 -}
 parent : Path -> Maybe Path
-parent (Path { absolute, names, bytes }) =
+parent (Path ({ verbatim, names, bytes, rootEnd } as path)) =
     if Array.isEmpty names then
         Nothing
 
     else
         let
             end =
-                nameEnd bytes (nameStart bytes (nameEnd bytes (Bytes.length bytes)))
+                nameEnd verbatim rootEnd bytes (nameStart verbatim rootEnd bytes (nameEnd verbatim rootEnd bytes (Bytes.length bytes)))
         in
         Just
             (Path
-                { absolute = absolute
-                , names = Array.dropLast 1 names
-                , bytes =
-                    if end == 0 && absolute then
-                        separatorBytes
-
-                    else
-                        Bytes.slice 0 end bytes
+                { path
+                    | names = Array.dropLast 1 names
+                    , bytes = Bytes.slice 0 end bytes
                 }
             )
 
@@ -261,8 +303,8 @@ replace the base is used in its place. This is not a fence: the first path can
 still name `..`.
 
 The bytes are the second path's as written, a separator if it does not end in
-one, and the first path's as written, less the separators that make it
-absolute.
+one, and the first path's as written, less its root: the separators that make
+it absolute, and on Windows its prefix.
 -}
 append : Path -> Path -> Path
 append (Path child) (Path base) =
@@ -270,26 +312,31 @@ append (Path child) (Path base) =
         -- An absolute child's root is not written, so that the bytes say what
         -- the components do.
         rest =
-            Bytes.slice (afterSeparators child.bytes 0) (Bytes.length child.bytes) child.bytes
+            Bytes.slice (afterSeparators child.verbatim child.bytes child.rootEnd) (Bytes.length child.bytes) child.bytes
 
         baseLength =
             Bytes.length base.bytes
     in
     Path
-        { absolute = base.absolute
-        , names = base.names ++ child.names
-        , bytes =
-            if baseLength == 0 then
-                rest
+        { base
+            | names = base.names ++ child.names
+            , bytes =
+                if baseLength == 0 then
+                    rest
 
-            else if Bytes.isEmpty rest then
-                base.bytes
+                else if Bytes.isEmpty rest then
+                    base.bytes
 
-            else if Bytes.get (baseLength - 1) base.bytes == Just separator then
-                Bytes.flatten [ base.bytes, rest ]
+                else if baseLength == base.rootEnd && not base.rooted then
+                    -- A prefix with no root, `C:`: what follows is in the
+                    -- drive's working directory, and no separator is written.
+                    Bytes.flatten [ base.bytes, rest ]
 
-            else
-                Bytes.flatten [ base.bytes, separatorBytes, rest ]
+                else if isSeparator base.verbatim (Bytes.get (baseLength - 1) base.bytes) then
+                    Bytes.flatten [ base.bytes, rest ]
+
+                else
+                    Bytes.flatten [ base.bytes, separatorBytes, rest ]
         }
 
 
@@ -306,7 +353,7 @@ withExtension newExtension path =
 {-| [`withExtension`](#withExtension), with the extension given as its bytes.
 -}
 withExtensionAsBytes : Bytes -> Path -> Path
-withExtensionAsBytes newExtension (Path { absolute, names } as path) =
+withExtensionAsBytes newExtension (Path ({ names, bytes, rootEnd } as fields) as path) =
     when lastName path is
         Just name ->
             let
@@ -325,7 +372,7 @@ withExtensionAsBytes newExtension (Path { absolute, names } as path) =
                     else
                         Bytes.flatten [ stem, dotBytes, newExtension ]
             in
-            plain absolute (Array.dropLast 1 names |> Array.pushLast named)
+            plain (Path fields) (Bytes.slice 0 rootEnd bytes) (Array.dropLast 1 names |> Array.pushLast named)
 
         Nothing ->
             path
@@ -333,7 +380,8 @@ withExtensionAsBytes newExtension (Path { absolute, names } as path) =
 
 {-| The second path as seen from the first: what follows the first's
 components, when it starts with all of them. `Nothing` when it does not, and
-when one path is absolute and the other is not.
+when the two have different roots: one absolute and the other not, or on
+Windows two prefixes.
 
     Path.fromString "/src/Os/Path.geng"
         |> Path.relativeTo (Path.fromString "/src")
@@ -343,11 +391,11 @@ It compares components, as `==` does, and so does not resolve `..` either.
 -}
 relativeTo : Path -> Path -> Maybe Path
 relativeTo (Path base) (Path path) =
-    if base.absolute /= path.absolute then
+    if base.absolute /= path.absolute || base.rooted /= path.rooted || base.prefix /= path.prefix then
         Nothing
 
     else if Array.takeFirst (Array.length base.names) path.names == base.names then
-        Just (plain False (Array.dropFirst (Array.length base.names) path.names))
+        Just (plain empty Bytes.empty (Array.dropFirst (Array.length base.names) path.names))
 
     else
         Nothing
@@ -356,46 +404,261 @@ relativeTo (Path base) (Path path) =
 -- PARTS
 
 
-{-| A path written plainly from its components.
+{-| Which syntax paths are read in: Windows' when the program is built for
+Windows, and Linux's otherwise. A `c` row of each platform's says, so the
+module is the same on both (geng-lang `m4-windows.md` D1087).
 -}
-plain : Bool -> Array Bytes -> Path
-plain absolute names =
+windows : Bool
+windows =
+    windowsSyntax 0 == 1
+
+
+@externPure(c, "geng_os_path_windows")
+windowsSyntax : Int -> Int
+
+
+{-| The empty path, the working directory.
+-}
+empty : Path
+empty =
+    Path { absolute = False, rooted = False, prefix = Bytes.empty, rootEnd = 0, verbatim = False, names = [], bytes = Bytes.empty }
+
+
+{-| A relative path of one component.
+-}
+one : Bytes -> Path
+one name =
+    Path { absolute = False, rooted = False, prefix = Bytes.empty, rootEnd = 0, verbatim = False, names = [ name ], bytes = name }
+
+
+{-| A path written plainly from its components: `root`, the bytes of the
+root that `like` has, then the names with one separator between two.
+-}
+plain : Path -> Bytes -> Array Bytes -> Path
+plain (Path like) root names =
     let
         count =
             Array.length names
 
-        root =
-            if absolute then
+        -- The root, then each name, with a separator between two: every
+        -- piece at once, so that joining copies each name once.
+        piece index =
+            if index == 0 then
+                root
+
+            else if modBy 2 index == 0 then
+                separatorBytes
+
+            else
+                Array.get ((index - 1) // 2) names |> Maybe.withDefault Bytes.empty
+    in
+    Path
+        { like
+            | rootEnd = Bytes.length root
+            , names = names
+            , bytes = Bytes.flatten (Array.initialize (1 + max 0 (2 * count - 1)) 0 piece)
+        }
+
+
+{-| A path's root: its prefix on Windows, whether a separator follows it,
+where the two end, and whether the path is absolute. The prefix is kept as
+the path compares: a drive letter in upper case and a UNC prefix's
+separators as `\`.
+-}
+rootOf : Bytes -> { prefix : Bytes, rooted : Bool, end : Int, absolute : Bool, verbatim : Bool }
+rootOf bytes =
+    if windows then
+        windowsRoot bytes
+
+    else
+        let
+            rooted =
+                Bytes.get 0 bytes == Just slash
+        in
+        { prefix = Bytes.empty
+        , rooted = rooted
+        , end =
+            if rooted then
                 1
 
             else
                 0
-
-        -- The root's separator if there is one, then each name, with a
-        -- separator between two: every piece at once, so that joining copies
-        -- each name once.
-        piece index =
-            if index < root || modBy 2 (index - root) == 1 then
-                separatorBytes
-
-            else
-                Array.get ((index - root) // 2) names |> Maybe.withDefault Bytes.empty
-    in
-    Path
-        { absolute = absolute
-        , names = names
-        , bytes = Bytes.flatten (Array.initialize (root + max 0 (2 * count - 1)) 0 piece)
+        , absolute = rooted
+        , verbatim = False
         }
 
 
-separator : UInt8
-separator =
+{-| Windows' prefixes, as Rust's `Prefix` reads them: `\\?\UNC\server\share`,
+`\\?\C:` and `\\?\name` (verbatim: only `\` separates, and nothing is
+dropped), `\\.\name` (a device), `\\server\share` (UNC), and `C:` (a drive).
+Every prefix but a drive's makes the path absolute; a drive's does when a
+separator follows it.
+-}
+windowsRoot : Bytes -> { prefix : Bytes, rooted : Bool, end : Int, absolute : Bool, verbatim : Bool }
+windowsRoot bytes =
+    let
+        at index =
+            Bytes.get index bytes
+
+        anySeparator index =
+            isSeparator False (at index)
+
+        -- Every prefix but a drive's has a root, written or not, as Rust's
+        -- `has_root` says: `\\server\share` is the share's root.
+        rootAfter verbatim prefixEnd prefix isDrive =
+            let
+                written =
+                    isSeparator verbatim (at prefixEnd)
+            in
+            { prefix = prefix
+            , rooted = written || not isDrive
+            , end =
+                if written then
+                    prefixEnd + 1
+
+                else
+                    prefixEnd
+            , absolute = not isDrive || written
+            , verbatim = verbatim
+            }
+
+        -- Where the run of bytes from `index` that are not separators ends.
+        nameFrom verbatim index =
+            when at index is
+                Just byte ->
+                    if isSeparator verbatim (Just byte) then
+                        index
+
+                    else
+                        nameFrom verbatim (index + 1)
+
+                Nothing ->
+                    index
+
+        driveAt index =
+            (when at index is
+                Just byte ->
+                    isLetter byte
+
+                Nothing ->
+                    False
+            )
+                && at (index + 1) == Just colon
+
+        -- The drive's bytes with its letter in upper case.
+        drive before index =
+            Bytes.flatten [ before, Bytes.fromString (String.toUpper (Bytes.toStringLossy (Bytes.slice index (index + 2) bytes))) ]
+
+        -- A UNC prefix's server and share from `index`, with `\` between
+        -- them, and where they end.
+        unc verbatim before index =
+            let
+                serverEnd =
+                    nameFrom verbatim index
+
+                shareEnd =
+                    if isSeparator verbatim (at serverEnd) then
+                        nameFrom verbatim (serverEnd + 1)
+
+                    else
+                        serverEnd
+
+                shareBytes =
+                    if shareEnd > serverEnd then
+                        Bytes.flatten [ backslashBytes, Bytes.slice (serverEnd + 1) shareEnd bytes ]
+
+                    else
+                        Bytes.empty
+            in
+            rootAfter verbatim shareEnd (Bytes.flatten [ before, Bytes.slice index serverEnd bytes, shareBytes ]) False
+
+        verbatimStart =
+            at 0 == Just backslash && at 1 == Just backslash && at 2 == Just question && at 3 == Just backslash
+    in
+    if verbatimStart then
+        if Bytes.slice 4 8 bytes == Bytes.fromString "UNC\\" then
+            unc True (Bytes.fromString "\\\\?\\UNC\\") 8
+
+        else if driveAt 4 then
+            rootAfter True 6 (drive (Bytes.fromString "\\\\?\\") 4) False
+
+        else
+            let
+                end =
+                    nameFrom True 4
+            in
+            rootAfter True end (Bytes.slice 0 end bytes) False
+
+    else if anySeparator 0 && anySeparator 1 then
+        if (at 2 == Just dot || at 2 == Just question) && anySeparator 3 then
+            let
+                end =
+                    nameFrom False 4
+            in
+            rootAfter False end (Bytes.flatten [ backslashBytes, backslashBytes, Bytes.slice 2 3 bytes, backslashBytes, Bytes.slice 4 end bytes ]) False
+
+        else
+            unc False (Bytes.flatten [ backslashBytes, backslashBytes ]) 2
+
+    else if driveAt 0 then
+        rootAfter False 2 (drive Bytes.empty 0) True
+
+    else
+        rootAfter False 0 Bytes.empty True
+            |> (\root -> { root | absolute = False })
+
+
+isLetter : UInt8 -> Bool
+isLetter byte =
+    (byte >= 0x41 && byte <= 0x5A) || (byte >= 0x61 && byte <= 0x7A)
+
+
+{-| Whether a byte separates components: `/` on Linux; `\` and `/` on
+Windows, and in a verbatim path `\` alone.
+-}
+isSeparator : Bool -> Maybe UInt8 -> Bool
+isSeparator verbatim byte =
+    if windows then
+        byte == Just backslash || (not verbatim && byte == Just slash)
+
+    else
+        byte == Just slash
+
+
+slash : UInt8
+slash =
     0x2F
 
 
+backslash : UInt8
+backslash =
+    0x5C
+
+
+colon : UInt8
+colon =
+    0x3A
+
+
+question : UInt8
+question =
+    0x3F
+
+
+backslashBytes : Bytes
+backslashBytes =
+    Bytes.fromString "\\"
+
+
+{-| The separator a path `Os.Path` writes has: `\` on Windows, `/` on Linux.
+-}
 separatorBytes : Bytes
 separatorBytes =
-    Bytes.fromString "/"
+    if windows then
+        backslashBytes
+
+    else
+        Bytes.fromString "/"
 
 
 dot : UInt8
@@ -414,25 +677,26 @@ dotDot =
 
 
 {-| The components from `index` on: the runs between separators, less the
-empty ones and `.`, gathered in a builder so that each is added in place.
+empty ones and, unless the path is verbatim, `.`, gathered in a builder so
+that each is added in place.
 -}
-split : Bytes -> Int -> Int -> (moved found : Array.Builder.Builder Bytes) -> Array Bytes
-split bytes start index found =
+split : Bool -> Bytes -> Int -> Int -> (moved found : Array.Builder.Builder Bytes) -> Array Bytes
+split verbatim bytes start index found =
     when Bytes.get index bytes is
         Just byte ->
-            if byte == separator then
-                split bytes (index + 1) (index + 1) (keep bytes start index found)
+            if isSeparator verbatim (Just byte) then
+                split verbatim bytes (index + 1) (index + 1) (keep verbatim bytes start index found)
 
             else
-                split bytes start (index + 1) found
+                split verbatim bytes start (index + 1) found
 
         Nothing ->
-            Array.Builder.toArray (keep bytes start index found)
+            Array.Builder.toArray (keep verbatim bytes start index found)
 
 
-keep : Bytes -> Int -> Int -> (moved found : Array.Builder.Builder Bytes) -> Array.Builder.Builder Bytes
-keep bytes start end found =
-    if start == end || (end - start == 1 && Bytes.get start bytes == Just dot) then
+keep : Bool -> Bytes -> Int -> Int -> (moved found : Array.Builder.Builder Bytes) -> Array.Builder.Builder Bytes
+keep verbatim bytes start end found =
+    if start == end || (not verbatim && end - start == 1 && Bytes.get start bytes == Just dot) then
         found
 
     else
@@ -441,44 +705,46 @@ keep bytes start end found =
 
 {-| Where the separators that start at `index` end.
 -}
-afterSeparators : Bytes -> Int -> Int
-afterSeparators bytes index =
-    if Bytes.get index bytes == Just separator then
-        afterSeparators bytes (index + 1)
+afterSeparators : Bool -> Bytes -> Int -> Int
+afterSeparators verbatim bytes index =
+    if isSeparator verbatim (Bytes.get index bytes) then
+        afterSeparators verbatim bytes (index + 1)
 
     else
         index
 
 
 {-| Where the last component that ends at or before `end` ends: back past the
-separators and the `.`s before `end`.
+separators and the `.`s before `end`, and never into the root, which ends at
+`floor`.
 -}
-nameEnd : Bytes -> Int -> Int
-nameEnd bytes end =
-    if Bytes.get (end - 1) bytes == Just separator then
-        nameEnd bytes (end - 1)
+nameEnd : Bool -> Int -> Bytes -> Int -> Int
+nameEnd verbatim floor bytes end =
+    if end <= floor then
+        floor
 
-    else if Bytes.get (end - 1) bytes == Just dot && (end == 1 || Bytes.get (end - 2) bytes == Just separator) then
-        nameEnd bytes (end - 1)
+    else if isSeparator verbatim (Bytes.get (end - 1) bytes) then
+        nameEnd verbatim floor bytes (end - 1)
+
+    else if not verbatim && Bytes.get (end - 1) bytes == Just dot && (end - 1 == floor || isSeparator verbatim (Bytes.get (end - 2) bytes)) then
+        nameEnd verbatim floor bytes (end - 1)
 
     else
         end
 
 
-{-| Where the component that ends at `end` starts.
+{-| Where the component that ends at `end` starts, never before `floor`.
 -}
-nameStart : Bytes -> Int -> Int
-nameStart bytes end =
-    when Bytes.get (end - 1) bytes is
-        Just byte ->
-            if byte == separator then
-                end
+nameStart : Bool -> Int -> Bytes -> Int -> Int
+nameStart verbatim floor bytes end =
+    if end <= floor then
+        floor
 
-            else
-                nameStart bytes (end - 1)
+    else if isSeparator verbatim (Bytes.get (end - 1) bytes) then
+        end
 
-        Nothing ->
-            end
+    else
+        nameStart verbatim floor bytes (end - 1)
 
 
 {-| The last component, unless it is `..`, which names a directory by where it
