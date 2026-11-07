@@ -227,3 +227,179 @@ For Gilbert to decide; nothing is taken.
 6. **The three defects** fixed apart from any of this: `range` crashing past
    2³¹ − 1 elements as an out-of-memory does, `Bytes.Builder` opaque, and
    visiterm's `Decoder` opaque.
+
+## RX8 · Proposed syntax, not decided
+
+Written 2026-11-06 with Gilbert, as a starting point for when RX7's order is
+chosen. Every form follows what is built: `(name : Type where predicate)`,
+refined aliases (D867), and `@` annotations as `@prim` and `@affine` are
+written. Gilbert agrees some of it needs improving; nothing here is a
+decision. `moved` is written as it is today, though Gilbert may rename it
+`taken` (`open-items.md`).
+
+### RX8.1 · T1: a package's own measures, refinements inside values
+
+A **measure** is an ordinary function the checker may use in a predicate,
+total and recursing only on smaller pieces:
+
+```gren
+@measure
+size : Tree a -> Int
+size tree =
+    when tree is
+        Leaf -> 0
+        Node left _ right -> size left + 1 + size right
+
+insert : comparable -> (t : Tree comparable) -> (r : Tree comparable where size r <= size t + 1)
+```
+
+**A constructor as a fact**, and `when` followed, need no syntax: matching
+`Node left _ right` tells the checker `size tree == size left + 1 + size
+right`.
+
+**A refined record field**: the field's name is the refinement's, and its
+predicate may name the record's other fields.
+
+```gren
+type alias Move =
+    { items : Array Item
+    , index : Int where 0 <= index && index < Array.length items
+    }
+
+apply : Move -> Item
+apply move =
+    Array.getProven move.index move.items
+```
+
+**Refinements inside type arguments**, lifting D869's refusal, so `Maybe
+Nat` and `Array Percent` are allowed, and an inline form:
+
+```gren
+findIndex : (x -> Bool) -> (a : Array x) -> Maybe (i : Int where 0 <= i && i < Array.length a)
+
+decodeMove : (items : Array Item) -> Json.Decoder (i : Int where 0 <= i && i < Array.length items)
+```
+
+`decodeMove` is the shape that brings refinements to data a program reads
+(RX5 item 3): one test at run time, in a decoder the checker holds to its
+result type, and every use after it proved.
+
+### RX8.2 · T2: sets and maps
+
+```gren
+Dict.getProven : (k : comparable where Dict.member k d) -> (d : Dict comparable v) -> v
+
+merge : (a : Dict k v) -> (b : Dict k v where Dict.keySet b == Dict.keySet a) -> Dict k (v, v)
+```
+
+### RX8.3 · T3: a predicate over every element
+
+An element's fact naming another value is T1's inline form:
+
+```gren
+type alias Grid =
+    { width : Nat
+    , rows : Array (r : Array Cell where Array.length r == width)
+    }
+```
+
+A relation between elements is a measure `core` gives, with lemmas about it:
+
+```gren
+search : comparable -> (a : Array comparable where Array.isSorted a) -> Maybe Int
+```
+
+A fold that keeps a fact takes a predicate at compile time only, in braces,
+usually inferred:
+
+```gren
+foldl : {keeps : b -> Bool}
+    -> (x -> (acc : b where keeps acc) -> (r : b where keeps r))
+    -> (init : b where keeps init)
+    -> Array x
+    -> (r : b where keeps r)
+```
+
+The braces are the least settled form here; Liquid Haskell's abstract
+refinements are hard to read, and this needs its own design.
+
+### RX8.4 · T4: reflection, proofs as code
+
+`@reflect` puts a function's definition in the logic. A proof is a function
+answering `{}` with a refinement, checked at compile time and removed:
+
+```gren
+@reflect
+encode : Core -> Bytes
+
+@reflect
+decode : Bytes -> Maybe Core
+
+@lemma
+roundTrip : (x : Core) -> (r : {} where decode (encode x) == Just x)
+roundTrip x =
+    when x is
+        Leaf -> {}
+        Node l r -> roundTrip l |> always (roundTrip r)
+```
+
+The recursion is the induction; a termination check holds it to ending.
+
+### RX8.5 · Lemmas for multiplication (RX5 item 1)
+
+The same `@lemma`, with `@trusted` where the body is not checked, as a
+primitive's refined signature is trusted today (`tr_new_or_crash`'s, §RF41):
+
+```gren
+@lemma @trusted
+rowOffsetFits : (p : Nat where p < size) -> (x : Nat where x < stride) -> (size : Int) -> (stride : Int)
+    -> (r : {} where p * stride + x < size * stride)
+
+cellAt : Int -> Int -> Screen -> Cell
+cellAt p x screen =
+    let
+        _ = rowOffsetFits p x screen.size screen.stride
+    in
+    Array.getProven (p * screen.stride + x) screen.cells
+```
+
+The checker treats `p * stride` as one term, so the use is linear. Without
+`@trusted` the body proves it by induction, multiplication defined by `0 * s
+== 0` and `(p + 1) * s == p * s + s`, which needs T4. A few trusted `core`
+lemmas first, proved ones when T4 comes.
+
+### RX8.6 · Must-use resources (RX5 item 2)
+
+`@linear` beside `@affine`: used exactly once, so dropping it is an error.
+
+```gren
+@linear
+type Handle = ...
+
+open : Path -> Task Error Handle
+close : (moved h : Handle) -> Task Never {}
+```
+
+Or typestate, the state in the type, where only some states may be dropped:
+
+```gren
+@linear
+type Handle state = ...
+
+open : Path -> Task Error (Handle Open)
+read : Handle Open -> Task Error Bytes
+close : (moved h : Handle Open) -> Task Never (Handle Closed)
+```
+
+`@linear` alone is simpler; typestate also refuses a protocol's order
+broken (a read after the close, a write before the connect), for more
+ceremony. Either makes `Task.bracket` the easy way to close rather than the
+only guard.
+
+### RX8.7 · Facts another program established (RX5 item 3)
+
+No syntax of its own: T1's refined results, and a T4 measure.
+
+```gren
+checkCore : Core.Raw -> Result CoreError (c : Core where Core.wellScoped c)
+```

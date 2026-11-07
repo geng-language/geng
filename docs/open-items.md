@@ -10733,6 +10733,11 @@ the way to build the first Geng-written compiler from source.
       *Done 2026-11-06 (§RF41, Dnene5): it ends the program naming the
       limit on every backend, through a new primitive, `tr_new_or_crash`,
       and `Array.rangeChecked` answers `Nothing`.*
+- [ ] **Rename `moved` to `taken`?** Gilbert, 2026-11-06: `taken` was the
+      first suggestion for D920's mark, and `moved` was chosen as Rust's
+      word; written in code, `(taken b : Builder Line)` reads more
+      naturally. Gilbert to decide; it touches the fork's parser, `core`,
+      the corpus and `affine.md`.
 - [ ] **`Bytes.Builder` is an exposed record alias** (RX6): a forged
       `count` answers bytes never written. Make it opaque, as
       `Array.Builder` is.
