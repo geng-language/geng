@@ -1,14 +1,15 @@
 # Releasing the toolchain and the standard library
 
-Status: **plan, written 2026-11-06 on gmktec7; questions §RL9 open for
-Gilbert, each with a leaning.** Nothing is built. Gilbert asked for this so
+Status: **plan, written 2026-11-06 on gmktec7; Gilbert answered §RL9 the
+same day on nene (§RL10, Dnene8–Dnene11), all but the final package list.**
+Nothing is built. Gilbert asked for this so
 that applications, starting with `~/prj/hangil-collab`, can build in CI against
 a released Geng instead of a checkout of this tree.
 
 Governing decisions: **D59** (no privileged packages), **D76** (the package
 identifier, `packaging.md` K7), **D78** (where packages come from, K9),
 **D174** (the toolchain is `geng`, K10), **D307** (where `core` is),
-**Dgmk1** (decision numbers per machine, below).
+**Dgmk1** (decision numbers per machine, below), **Dnene8–Dnene11** (§RL10).
 
 ---
 
@@ -90,7 +91,7 @@ The point for Geng: Go keeps **one repository and one version** for everything
 that must move together, and uses **separate repositories only for what must
 not**.
 
-## RL3 · The standard library — **proposed**
+## RL3 · The standard library — **DECIDED (Dnene8)**
 
 Most of what Geng would call its standard library already moves with the
 compiler, not beside it:
@@ -174,17 +175,18 @@ per release and of commits that span them.
 
 ## RL4 · The toolchain release — **proposed**
 
-- **The version is Geng's own**, starting at **0.7.0**, after Gren's 0.6.6.
-  `core` and the standard library take the same number.
+- **The version is Geng's own**, starting at **0.1.0** (Dnene9), not
+  continuing from Gren's 0.6.6. `core` and the standard library take the
+  same number.
 - **One tarball per platform**, `geng-<version>-<os>-<arch>.tar.gz` (a `.zip`
   on Windows): the front end, the backend, `core`, the standard library, the
   C runtime's sources and the licences, laid out so the front end finds
   everything relative to itself (which settles D307's open item). A
   `SHA256SUMS` file beside them.
-- **Platforms, first:** `linux-x64`, `darwin-arm64` and `windows-x64` (the
-  Windows work, `m4-windows.md`). `linux-arm64` and `darwin-x64` when asked.
-- **Where:** GitHub releases of this repository (or of
-  `github.com/geng-language/geng` if it moves there), tagged `v0.7.0`.
+- **Platforms, first:** `linux-x64` and `windows-x64` (the Windows work,
+  `m4-windows.md`); macOS later (Dnene11). `linux-arm64` when asked.
+- **Where:** GitHub releases of `github.com/geng-language/geng` (Dnene10),
+  tagged `v0.1.0`.
 - **Installing:** download, check the sum, unpack, put `bin/` on the path. An
   install script and a devbox or Nix package can come later. An npm package is
   possible (it is how Gren ships) but would have to carry the backend per
@@ -199,45 +201,46 @@ Go's, scaled down:
 
 - `main` is development. A release is tagged on `main` while there is no
   release branch; the first point release that needs one cuts
-  `release-0.7`, and fixes are cherry-picked onto it from `main`.
+  `release-0.1`, and fixes are cherry-picked onto it from `main`.
 - No fixed cycle before 1.0. A release when an application needs something,
   as hangil-collab does now.
-- Before 1.0 a minor version (0.7 → 0.8) may break; a point release may not.
+- Before 1.0 a minor version (0.1 → 0.2) may break; a point release may not.
 
 ## RL6 · CI for this tree — **proposed**
 
 - **Every push:** the fast gates, the corpus on every target (`run.py`),
   `core-golden`, `fmt`, `resolve`, `browser`, on Linux.
 - **A release tag:** every gate, including `wire` and `scaling`, one at a
-  time; then the three platform builds, each running the corpus on its
+  time; then the two platform builds, each running the corpus on its
   platform before it is uploaded. A gate's failure stops the release.
 - **A gate for fetching over `https://`** against a real host, before any
   application depends on it (RL1).
-- GitHub's hosted runners for Linux, macOS and Windows.
+- GitHub's hosted runners for Linux and Windows; macOS's with macOS.
 
 ## RL7 · What changes for an application
 
 For `hangil-collab`:
 
-- `geng.toml` says `geng = "0.7.0 <= v < 0.8.0"`, lists no standard library
+- `geng.toml` says `geng = "0.1.0 <= v < 0.2.0"`, lists no standard library
   package, and has no `[sources]` paths into this tree.
-- Its CI downloads `geng-0.7.0-linux-x64.tar.gz`, checks the sum, and builds.
+- Its CI downloads `geng-0.1.0-linux-x64.tar.gz`, checks the sum, and builds.
   The version it downloads is written once, in the repository.
 - `geng.lock` records the commits of any hosted packages it uses, as K9 has it.
 
 ## RL8 · Steps
 
-1. Decide §RL9.
+1. Decide §RL9. *Done but for §RL3.1's list (§RL10).*
 2. Make the toolchain find `core` and the standard library relative to
    itself, and build the tarball locally (`scripts/dist.py`), on Linux.
 3. Rename the standard library packages (if RL3 is agreed); move the goldens.
 4. A gate that installs the tarball into an empty directory and builds a
    corpus program with nothing from this tree on the path.
-5. CI: the fast gates on push; the release workflow on a tag, three platforms.
+5. CI: the fast gates on push; the release workflow on a tag, Linux and
+   Windows.
 6. The `https://` resolver gate.
-7. Tag `v0.7.0`; hangil-collab's CI uses it.
+7. Tag `v0.1.0` in `geng-language/geng`; hangil-collab's CI uses it.
 
-## RL9 · Questions for Gilbert
+## RL9 · Questions for Gilbert — **answered (§RL10)**
 
 1. **The standard library in the toolchain (RL3), or one repository per
    package with a release manifest?** Leaning: in the toolchain, Go's way.
@@ -249,3 +252,22 @@ For `hangil-collab`:
    forks?** Leaning: yes, when the organization is set up; until then
    releases on `gilramir/geng-lang`.
 5. **The first platforms:** Linux x64, macOS arm64, Windows x64? Leaning: yes.
+
+## RL10 · Gilbert's answers (2026-11-06, on nene)
+
+1. **Dnene8 · The standard library ships inside the toolchain** (§RL3), Go's
+   way, as leaned. Which packages are in it is not decided: §RL3.1's lists
+   stand as the proposal, and Gilbert will move some of his libraries, TOML
+   among them, into the standard one.
+2. **Dnene9 · The first release is 0.1.0**, not 0.7.0: Geng's numbers start
+   again rather than continuing Gren's. Every manifest in this tree and
+   visiterm says `geng = "0.6.0 <= v < 0.7.0"` (151 of them, counted
+   2026-11-06), and the front end's `package.json` says 0.6.6; the release
+   moves them all, beside §RL8 step 3's renaming.
+3. **Dnene10 · The tree moves to the `geng-language` organization**, most
+   likely as `github.com/geng-language/geng`, with the two forks. Releases
+   come from there, so §RL8 step 7 waits on the organization.
+4. **Dnene11 · The first platforms are Linux x64 and Windows x64**; macOS
+   comes later. §RL4 and §RL6 drop macOS from the first release and its CI.
+
+Open: §RL3.1's final list.
