@@ -11,6 +11,8 @@ here, and a piece of work usually touches both.
 `scripts/vendor.sh` sets the checkouts up, `scripts/push.sh` backs them up,
 and `scripts/pull.sh` brings another machine's checkouts, visiterm's too, up to
 what was pushed (fast-forward only; a dirty or diverged checkout is reported).
+`scripts/fetch.sh` fetches the same checkouts and only reports: behind,
+ahead or diverged, with nothing moved.
 `devbox run build` inside the fork checkout builds it, which the `geng-*`
 harness targets need — and it reads vendored working trees, not one: the
 fork's `geng.toml` takes `core`, `node`, `compiler-common`, `compiler-node`,
