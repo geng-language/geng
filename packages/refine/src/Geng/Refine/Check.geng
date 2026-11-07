@@ -4211,6 +4211,14 @@ predicate names e =
                 _ ->
                     Nothing
 
+        EAccess _ ->
+            when pathValue names e is
+                Just (VBool f) ->
+                    Just f
+
+                _ ->
+                    Nothing
+
         ECase { scrutinee, alts, fallback = Nothing } ->
             let
                 test =
@@ -4272,6 +4280,14 @@ term names e =
                 _ ->
                     Nothing
 
+        EAccess _ ->
+            when pathValue names e is
+                Just (VInt l) ->
+                    Just l
+
+                _ ->
+                    Nothing
+
         EApp { fn, args } ->
             let
                 terms =
@@ -4298,17 +4314,33 @@ term names e =
                     Just (Lin.negate a)
 
                 { op = Just (OMeasure m) } ->
-                    when Array.map .node args is
-                        [ EVar name ] ->
-                            when Dict.get name names is
-                                Just (VContainer key) ->
-                                    Just (Lin.variable (measureKey m key))
-
-                                _ ->
-                                    Nothing
+                    when Array.map (pathValue names) args is
+                        [ Just (VContainer key) ] ->
+                            Just (Lin.variable (measureKey m key))
 
                         _ ->
                             Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A name a predicate reads, or a name's field (`m4-refine-t1.md` TO5,
+Dnene13): its value, a field's as `fieldOf` makes it.
+-}
+pathValue : Dict String Value -> Expr -> Maybe Value
+pathValue names e =
+    when e.node is
+        EVar name ->
+            Dict.get name names
+
+        EAccess { base, field } ->
+            when pathValue names base is
+                Just (VRecord r) ->
+                    Just (fieldValue r field e.type_)
 
                 _ ->
                     Nothing
@@ -4444,38 +4476,53 @@ freshFor display type_ state =
 -}
 fieldOf : Record -> String -> Core.Type -> State -> Walked
 fieldOf r field type_ state =
+    let
+        value =
+            fieldValue r field type_
+
+        key =
+            r.key ++ "." ++ field
+    in
+    if Dict.member field r.known then
+        { value = value, state = state }
+
+    else
+        { value = value
+        , state =
+            when { value = value, measure = measureOf type_ } is
+                { value = VContainer _, measure = Just m } ->
+                    { state | measures = Dict.set key m state.measures }
+
+                _ ->
+                    state
+        }
+
+
+{-| A record's field as a value, with nothing remembered: what was written
+there, or the value `key.field` names. -}
+fieldValue : Record -> String -> Core.Type -> Value
+fieldValue r field type_ =
     when Dict.get field r.known is
         Just v ->
-            { value = v, state = state }
+            v
 
         Nothing ->
             let
                 key =
                     r.key ++ "." ++ field
-
-                shown =
-                    { state | display = Dict.set key ((Dict.get r.key state.display |> Maybe.withDefault r.key) ++ "." ++ field) state.display }
             in
             when containerOrInt type_ is
                 IsInt ->
-                    { value = VInt (Lin.variable key), state = shown }
+                    VInt (Lin.variable key)
 
                 IsContainer ->
-                    { value = VContainer key
-                    , state =
-                        when measureOf type_ is
-                            Just m ->
-                                { shown | measures = Dict.set key m shown.measures }
-
-                            Nothing ->
-                                shown
-                    }
+                    VContainer key
 
                 IsRecord ->
-                    { value = VRecord { key = key, known = Dict.empty }, state = shown }
+                    VRecord { key = key, known = Dict.empty }
 
                 Neither ->
-                    { value = VOther, state = state }
+                    VOther
 
 
 type Kind
@@ -4566,10 +4613,35 @@ displayOf : State -> String -> String
 displayOf state atom =
     when String.split " " atom is
         [ measure, key ] ->
-            measure ++ " " ++ (Dict.get key state.display |> Maybe.withDefault key)
+            measure ++ " " ++ keyDisplay state key
 
         _ ->
-            Dict.get atom state.display |> Maybe.withDefault atom
+            keyDisplay state atom
+
+
+{-| A key as it is shown: its own name, or a field's, `v3.index`, as its
+record is shown with the field after it, when no walk has named it.
+-}
+keyDisplay : State -> String -> String
+keyDisplay state key =
+    when Dict.get key state.display is
+        Just shown ->
+            shown
+
+        Nothing ->
+            when String.split "." key is
+                [ only ] ->
+                    only
+
+                parts ->
+                    let
+                        record =
+                            Array.dropLast 1 parts |> String.join "."
+
+                        field =
+                            Array.last parts |> Maybe.withDefault ""
+                    in
+                    keyDisplay state record ++ "." ++ field
 
 
 know : Formula -> String -> State -> State

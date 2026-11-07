@@ -1,0 +1,67 @@
+module Case exposing (results)
+
+{-| A program whose records carry refinements, every goal proved, builds and
+runs on every target (`m4-refine-t1.md` TO5, Dnene13): `Move`'s index is
+within its items, a refined alias over a record whose predicate reads its
+fields. `first` makes one, `next` keeps the invariant as it steps, `apply`
+reads with `Array.getProven` on its word alone, and `walk` steps one to the end.
+A record taken apart by a pattern and a field of a field are read too. Then
+the refinements are erased, and it runs as any other program does.
+
+-}
+
+
+type alias Move =
+    (m : { items : Array Int, index : Int } where 0 <= m.index && m.index < Array.length m.items)
+
+
+first : (items : Array Int where Array.length items > 0) -> Move
+first items =
+    { items = items, index = 0 }
+
+
+next : Move -> Move
+next move =
+    if move.index + 1 < Array.length move.items then
+        { move | index = move.index + 1 }
+
+    else
+        move
+
+
+apply : Move -> Int
+apply move =
+    Array.getProven move.index move.items
+
+
+atEnd : Move -> Bool
+atEnd { items, index } =
+    index + 1 >= Array.length items
+
+
+walk : Move -> Array Int -> Array Int
+walk move seen =
+    if atEnd move then
+        Array.pushLast (apply move) seen
+
+    else
+        walk (next move) (Array.pushLast (apply move) seen)
+
+
+deep : (o : { move : { items : Array Int, index : Int }, scale : Int } where 0 <= o.move.index && o.move.index < Array.length o.move.items) -> Int
+deep o =
+    Array.getProven o.move.index o.move.items * o.scale
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        start =
+            first [ 3, 1, 4, 1, 5 ]
+    in
+    [ { name = "first", value = String.fromInt (apply start) }
+    , { name = "after two steps", value = String.fromInt (apply (next (next start))) }
+    , { name = "walked", value = walk start [] |> Array.map String.fromInt |> String.join ", " }
+    , { name = "stays at the end", value = String.fromInt (apply (next (next (next (next (next (next start))))))) }
+    , { name = "a field of a field", value = String.fromInt (deep { move = { items = [ 2, 7 ], index = 1 }, scale = 6 }) }
+    ]

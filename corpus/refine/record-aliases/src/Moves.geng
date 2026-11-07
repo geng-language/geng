@@ -1,0 +1,41 @@
+module Moves exposing (Move, apply, broken, deep, first, next)
+
+{-| A record's invariant as a refined alias over the record (m4-refine-t1.md
+TO5, Dnene13): its predicate reads the record's fields, and every signature
+that names `Move` asks it of a caller or a result and knows it in the body.
+`next` keeps it on both of its tails; `broken` does not, and is refuted. `deep`
+reads a field of a field.
+-}
+
+
+type alias Move =
+    (m : { items : Array Int, index : Int } where 0 <= m.index && m.index < Array.length m.items)
+
+
+apply : Move -> Int
+apply move =
+    Array.getProven move.index move.items
+
+
+first : (items : Array Int where Array.length items > 0) -> Move
+first items =
+    { items = items, index = 0 }
+
+
+next : Move -> Move
+next move =
+    if move.index + 1 < Array.length move.items then
+        { move | index = move.index + 1 }
+
+    else
+        move
+
+
+broken : Move -> Move
+broken move =
+    { move | index = move.index + 1 }
+
+
+deep : (o : { move : { items : Array Int, index : Int }, k : Int } where 0 <= o.move.index && o.move.index < Array.length o.move.items) -> Int
+deep o =
+    Array.getProven o.move.index o.move.items + o.k

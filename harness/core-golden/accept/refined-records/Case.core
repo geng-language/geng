@@ -1,0 +1,423 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Move = { index : Basics.Int, items : Array.Array Basics.Int }
+
+-- files
+  0 Case
+
+-- typed
+  first
+  next
+  apply
+  atEnd
+  walk
+  deep
+  results
+
+signature first at 19:1 : (Array.Array Basics.Int -> { index : Basics.Int, items : Array.Array Basics.Int })
+  arg 0 items : Array.Array Basics.Int where "Array.length items > 0"
+    app
+      witapp
+        Basics.gt
+        Basics.$i$Ord$Int
+      app
+        Array.length
+        items
+      0i32
+  result m : { index : Basics.Int, items : Array.Array Basics.Int } where "0 <= m.index && m.index < Array.length m.items"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        access .index
+          m
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          access .index
+            m
+          app
+            Array.length
+            access .items
+              m
+      Basics.False#1 ->
+        Basics.False#1
+
+
+signature next at 24:1 : ({ index : Basics.Int, items : Array.Array Basics.Int } -> { index : Basics.Int, items : Array.Array Basics.Int })
+  arg 0 m : { index : Basics.Int, items : Array.Array Basics.Int } where "0 <= m.index && m.index < Array.length m.items"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        access .index
+          m
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          access .index
+            m
+          app
+            Array.length
+            access .items
+              m
+      Basics.False#1 ->
+        Basics.False#1
+
+  result m2 : { index : Basics.Int, items : Array.Array Basics.Int } where "0 <= m2.index && m2.index < Array.length m2.items"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        access .index
+          m2
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          access .index
+            m2
+          app
+            Array.length
+            access .items
+              m2
+      Basics.False#1 ->
+        Basics.False#1
+
+
+signature apply at 33:1 : ({ index : Basics.Int, items : Array.Array Basics.Int } -> Basics.Int)
+  arg 0 m : { index : Basics.Int, items : Array.Array Basics.Int } where "0 <= m.index && m.index < Array.length m.items"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        access .index
+          m
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          access .index
+            m
+          app
+            Array.length
+            access .items
+              m
+      Basics.False#1 ->
+        Basics.False#1
+
+
+signature atEnd at 38:1 : ({ index : Basics.Int, items : Array.Array Basics.Int } -> Basics.Bool)
+  arg 0 m : { index : Basics.Int, items : Array.Array Basics.Int } where "0 <= m.index && m.index < Array.length m.items"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        access .index
+          m
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          access .index
+            m
+          app
+            Array.length
+            access .items
+              m
+      Basics.False#1 ->
+        Basics.False#1
+
+
+signature walk at 43:1 : ({ index : Basics.Int, items : Array.Array Basics.Int }, Array.Array Basics.Int -> Array.Array Basics.Int)
+  arg 0 m : { index : Basics.Int, items : Array.Array Basics.Int } where "0 <= m.index && m.index < Array.length m.items"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        access .index
+          m
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          access .index
+            m
+          app
+            Array.length
+            access .items
+              m
+      Basics.False#1 ->
+        Basics.False#1
+
+
+signature deep at 52:1 : ({ move : { index : Basics.Int, items : Array.Array Basics.Int }, scale : Basics.Int } -> Basics.Int)
+  arg 0 o : { move : { index : Basics.Int, items : Array.Array Basics.Int }, scale : Basics.Int } where "0 <= o.move.index && o.move.index < Array.length o.move.items"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        access .index
+          access .move
+            o
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          access .index
+            access .move
+              o
+          app
+            Array.length
+            access .items
+              access .move
+                o
+      Basics.False#1 ->
+        Basics.False#1
+
+
+
+apply : ({ index : Basics.Int, items : Array.Array Basics.Int } -> Basics.Int)
+apply =
+  \move ->
+    app
+      Array.getProven
+      access .index
+        move
+      access .items
+        move
+
+atEnd : ({ index : Basics.Int, items : Array.Array Basics.Int } -> Basics.Bool)
+atEnd =
+  \$0 ->
+    case
+      $0
+    of
+      { index = index, items = items } ->
+        app
+          witapp
+            Basics.ge
+            Basics.$i$Ord$Int
+          app
+            Basics.$i$Num$Int$add
+            index
+            1i32
+          app
+            Array.length
+            items
+
+
+deep : ({ move : { index : Basics.Int, items : Array.Array Basics.Int }, scale : Basics.Int } -> Basics.Int)
+deep =
+  \o ->
+    app
+      Basics.$i$Num$Int$mul
+      app
+        Array.getProven
+        access .index
+          access .move
+            o
+        access .items
+          access .move
+            o
+      access .scale
+        o
+
+first : (Array.Array Basics.Int -> { index : Basics.Int, items : Array.Array Basics.Int })
+first =
+  \items ->
+    record
+      .index =
+        0i32
+      .items =
+        items
+
+next : ({ index : Basics.Int, items : Array.Array Basics.Int } -> { index : Basics.Int, items : Array.Array Basics.Int })
+next =
+  \move ->
+    case
+      app
+        witapp
+          Basics.lt
+          Basics.$i$Ord$Int
+        app
+          Basics.$i$Num$Int$add
+          access .index
+            move
+          1i32
+        app
+          Array.length
+          access .items
+            move
+    of
+      Basics.True#0 ->
+        update
+          move
+          .index =
+            app
+              Basics.$i$Num$Int$add
+              access .index
+                move
+              1i32
+      Basics.False#1 ->
+        move
+
+
+walk : ({ index : Basics.Int, items : Array.Array Basics.Int }, Array.Array Basics.Int -> Array.Array Basics.Int)
+walk =
+  \move, seen ->
+    case
+      app
+        Case.atEnd
+        move
+    of
+      Basics.True#0 ->
+        app
+          Array.pushLast
+          app
+            Case.apply
+            move
+          seen
+      Basics.False#1 ->
+        app
+          Case.walk
+          app
+            Case.next
+            move
+          app
+            Array.pushLast
+            app
+              Case.apply
+              move
+            seen
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    start =
+      app
+        Case.first
+        array
+          3i32
+          1i32
+          4i32
+          1i32
+          5i32
+  in
+    array
+      record
+        .name =
+          "first"
+        .value =
+          app
+            String.fromInt
+            app
+              Case.apply
+              start
+      record
+        .name =
+          "after two steps"
+        .value =
+          app
+            String.fromInt
+            app
+              Case.apply
+              app
+                Case.next
+                app
+                  Case.next
+                  start
+      record
+        .name =
+          "walked"
+        .value =
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Case.walk
+                start
+                array
+              app
+                Array.map
+                String.fromInt
+            app
+              String.join
+              ", "
+      record
+        .name =
+          "stays at the end"
+        .value =
+          app
+            String.fromInt
+            app
+              Case.apply
+              app
+                Case.next
+                app
+                  Case.next
+                  app
+                    Case.next
+                    app
+                      Case.next
+                      app
+                        Case.next
+                        app
+                          Case.next
+                          start
+      record
+        .name =
+          "a field of a field"
+        .value =
+          app
+            String.fromInt
+            app
+              Case.deep
+              record
+                .move =
+                  record
+                    .index =
+                      1i32
+                    .items =
+                      array
+                        2i32
+                        7i32
+                .scale =
+                  6i32
+

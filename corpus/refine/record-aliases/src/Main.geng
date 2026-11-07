@@ -1,0 +1,39 @@
+module Main exposing (main)
+
+{-| `Moves.Move` used in another module, its predicate read from the
+interface (D871): a `Move` passed on is proved, a record literal is held to
+the predicate at the call, and one whose index is past its items is refuted.
+-}
+
+import Moves exposing (Move)
+import Task exposing (Task)
+
+
+fromOutside : Move -> Int
+fromOutside move =
+    Moves.apply move + Array.getProven move.index move.items
+
+
+uses : Int
+uses =
+    let
+        made =
+            Moves.apply (Moves.first [ 1, 2, 3 ])
+
+        written =
+            Moves.apply { items = [ 5 ], index = 0 }
+
+        past =
+            Moves.apply { items = [ 5 ], index = 1 }
+    in
+    made + written + past
+
+
+nested : Int
+nested =
+    Moves.deep { move = { items = [ 1, 2 ], index = 1 }, k = 3 }
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

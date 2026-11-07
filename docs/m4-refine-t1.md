@@ -192,3 +192,68 @@ goals among them.
 **Gates.** The eighteen non-syntax gates pass, none moved: `refine` has the
 new case, 17 of 17; `oracle` puts 9,202 questions to Z3, seven more, and
 agrees; `run` is 4641 case-runs, 3833 pass, 60 diverge, as before.
+
+## TO5 · Piece 2 built: a predicate reads a field
+
+Built 2026-11-07. **A predicate may read a field of a value it names, to any
+depth, and apply a measure to one, so a refined alias over a record states
+the record's invariant, and every signature that names the alias asks it and
+knows it.**
+
+### Dnene13 · A predicate reads a named value's fields
+
+D808 kept a predicate to literals, names, `core`'s measures and the
+operators. It now reads `m.index`, `o.move.index` and `Array.length m.items`
+too: a name followed by fields, each `.field` glued to what it reads, as in an
+expression. The field must be the record's, and an `Int` read directly or a
+container under a measure, as a name must. A published refinement may name a
+field; semver compares it as any other atom (§RF11), the field's atom keyed
+by its record's.
+
+### TO5.1 · What was built
+
+| where | what |
+|---|---|
+| fork, `Parse/Type.hs` | `predicateFields` after a name, and after a measure's argument |
+| fork, `Canonicalize/Type.hs` | `predicatePath` types each field through its record's type (aliases looked through); a path is an `Int` read directly, or a measure's argument; `renamePredicate` and `predicateLocals` walk `Access` |
+| fork, `Reporting/Error/Canonicalize.hs` | `NO SUCH FIELD IN A REFINEMENT`, naming the record's fields, or saying it is not a record; `NOT A MEASURE`'s text admits a field |
+| fork, `Reporting/Error/Syntax.hs` | `BAD REFINEMENT` lists fields among what a predicate holds |
+| fork, `AST/Canonical.hs` | D871's encoding writes `Access` as node 7, so an alias over a record is read from another module's interface |
+| `compiler-common` | the same grammar in `Compiler.Parse.Type` (`predicateFields`) |
+| `gren-format-lib` | `InsertTypes` prints a field path as one leaf; `Refinements/RefinementFields` is a fixture pair |
+| `packages/refine` | `pathValue` reads a path in a callee's predicate from the call's values, `fieldValue` a record's field with nothing remembered, and `keyDisplay` shows a field's atom by its record's name when no walk named it |
+
+Type checking and lowering needed nothing: a predicate is typed and lowered
+as an expression, and both already took `Access`.
+
+### TO5.2 · What holds it
+
+- **`corpus/refine/record-aliases`**: `Move` in one module, used in another.
+  `first` makes one, `next` keeps it on both tails, `broken` steps past the
+  end and is refuted with `move.index = 0` beside a length of 1, `deep` reads
+  a field of a field, and in `Main` a `Move` passed on, a record literal that
+  keeps the predicate and one whose index is past its one item, refuted. 16
+  goals, 2 errors.
+- **`corpus/accept/refined-records`**: a `Move` made, stepped, read and
+  walked to its end, a record pattern, and a field of a field, every goal
+  proved, so it builds and runs: the same five lines on the twelve targets
+  that run it.
+- **`corpus/reject/refinement-fields`**: a field the record has not got, a
+  field of an `Int`, and a container field read without a measure, each
+  refused with its message. Three reject recordings took the new wording of
+  `BAD REFINEMENT` and `NOT A MEASURE`.
+
+Two things read less well than they could, left as they are. A bare alias's
+fact is named as the alias names its value (D872), so `broken`'s error says
+"from the refinement on `m`" of an argument written `move`. And an array
+literal in a record literal is "the array at 27:35" in a counterexample, as
+any array literal is.
+
+**Gates.** All nineteen run, `fmt-fuzz` among them since the grammar grew,
+and pass, none moved but by the new cases: `refine` 18 of 18; `oracle` 9,218
+questions, sixteen more, agreed with; `run` 4667 case-runs, 3857 pass, 60
+diverge as before, the 24 new ones passing; `optimize` 786, three more, its
+4 diverges as before; `embed` 166 pass, one more; `cache` 230. `core-golden`
+and `fmt` failed only for want of the new case's goldens, recorded here, one
+line added to `mono/deps.sha256` and nothing else moved; the wire reports
+count one module more. `fmt-fuzz`'s four fuzzers pass.

@@ -90,17 +90,20 @@ firstOf : (a : Array x where Array.length a > 0) -> x
 - integer literals, and the names of the signature's arguments, or the
   result's own name in the result's predicate, or a callback's arguments in
   the callback's own predicates; never a value in scope;
-- a name read directly is an `Int` (D822); an argument of any other type is
+- a record's fields, `m.index` and `o.move.index`, of a name that is a
+  record (Dnene13, below);
+- a name or field read directly is an `Int` (D822); one of any other type is
   read through a measure: `core`'s sizes, `Array.length`, `Bytes.length`,
-  `String.count`, `Dict.count` and `Set.count`, each applied to a name;
+  `String.count`, `Dict.count` and `Set.count`, each applied to a name or a
+  field, `Array.length m.items`;
 - `+`, `-`, unary `-`, and `*` with a literal on one side;
 - `<`, `<=`, `>`, `>=`, `==` and `/=`, each comparing two numbers, never two
   conditions;
 - `&&`, `||`, `not`, `True`, `False` and parentheses.
 
-Nothing else: no function calls of your own, no records, no floats. Both
-parsers refuse anything outside the list where it stands, with `BAD
-REFINEMENT`.
+Nothing else: no function calls of your own, no record built in a
+predicate, no floats. Both parsers refuse anything outside the list where it
+stands, with `BAD REFINEMENT`.
 
 **A predicate's arithmetic is exact** (D809). It is never run, so
 `at + 4 <= Bytes.length b` means what it says over the integers, and is the
@@ -109,8 +112,10 @@ arithmetic that wraps, and the checker that watches it (below).
 
 **Where you may write one** (D814, D816): on the arguments and the result of
 a top-level or `let` signature, callbacks included, and as the whole of a
-type alias (below). Not yet on a record field or an expression's
-annotation. Those wait until real programs show whether they are wanted.
+type alias (below). A record's fields are refined through a refined alias
+over the whole record (below); a refinement written on one field, RX8.1's
+form, is not built yet. Not on an expression's annotation, which waits until
+real programs show it is wanted.
 
 **A refined type alias** names a refinement to write it once (D867–D872,
 [`m4-refine.md` §RF35]). `core` gives you `Nat`, an `Int` that is never
@@ -145,6 +150,37 @@ Nat`, `Maybe Nat`, `{ count : Nat }`, a variant's argument, another alias's
 body and `(x : Nat)` in an expression are refused, since nothing there is a
 value its predicate is about, and dropping it there would promise you what
 nothing checks.
+
+**A record's invariant** is a refined alias over the record, its predicate
+reading the fields ([`m4-refine-t1.md` TO5], Dnene13):
+
+```gren
+type alias Move =
+    (m : { items : Array Item, index : Int } where 0 <= m.index && m.index < Array.length m.items)
+
+-- asked of every caller, known in the body: the read needs no test
+apply : Move -> Item
+apply move =
+    Array.getProven move.index move.items
+
+-- promised of the result, at each tail
+next : Move -> Move
+next move =
+    if move.index + 1 < Array.length move.items then
+        { move | index = move.index + 1 }
+
+    else
+        move
+```
+
+A record literal passed where a `Move` is asked is held to the predicate with
+the values it was written with; an update is held with the fields it wrote
+and the rest of its base. The checker reads a record's fields wherever they
+are read, so a field tested and then used is the same value, with or without
+an alias: `if 0 <= m.index && m.index < Array.length m.items then
+Array.getProven m.index m.items` is proved of any record. A refined record
+alias goes where any refined alias goes (D869): a `Move` inside another
+record, an array or a `Maybe` is refused for now.
 
 **Inside a `let`** (D823), a predicate may also name an argument of the
 signatures around it: the name the signature gives, not the name the body's
@@ -538,6 +574,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | 7 | `core`'s refined functions: its primitives, and then `getProven` for `Bytes` and `Array` and the rest | built (§RF27, §RF28) |
 | 8 | semver: the comparison above, and documentation that prints refinements | built (§RF29) |
 | after | refined type aliases, and `core`'s `Nat` | built (§RF35) |
+| T1 | records: the checker reads fields, and a predicate reads a record's fields | built (`m4-refine-t1.md` TO4, TO5) |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
 resolves each predicate's names and type-checks it, then proves every call,
@@ -581,3 +618,4 @@ has used the first design.
 [`m4-refine.md` §RF32]: ../m4-refine.md#rf32--bytes-sizes-checked
 [`m4-refine.md` §RF30]: ../m4-refine.md#rf30--survey-a-packages-own-goals
 [`m4-refine.md` §RF35]: ../m4-refine.md#rf35--refined-type-aliases-built
+[`m4-refine-t1.md` TO5]: ../m4-refine-t1.md#to5--piece-2-built-a-predicate-reads-a-field
