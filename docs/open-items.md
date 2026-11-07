@@ -10727,6 +10727,11 @@ the way to build the first Geng-written compiler from source.
       that must be used, and facts the front end established are outside the
       ladder (RX5). RX7 lists the order the survey suggests; Gilbert to
       decide.
+      *Begun 2026-11-06 (`m4-refine-t1.md`): Gilbert left the order to the
+      work; Dnene12 takes T1 records first, then measures with
+      constructors, contracts with `modBy`, and type arguments last (30,
+      84, 116, 164 of 182 rows). Refined records are surveyed (TO2) and
+      planned (TO3).*
 - [x] **`Array.range` past 2³¹ − 1 elements answers `[]`**
       (`m4-refine-next.md` RX6): `to - from + 1` wraps. It should crash
       naming the limit, as running out of memory does.

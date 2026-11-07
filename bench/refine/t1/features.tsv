@@ -1,0 +1,183 @@
+tsv	file	line	what	needs	primary	why
+properties-core-os.tsv	vendor/gren-lang/core/src/Dict.geng	111	invariant	measure,ctor	measure	blackHeight/isRed: recursive measures over Dict's constructors
+properties-core-os.tsv	vendor/gren-lang/core/src/Dict.geng	417	invariant	measure,ctor	ctor	root colour as a constructor fact on set/remove's result
+properties-core-os.tsv	vendor/gren-lang/core/src/Dict.geng	448	precondition	measure,ctor	measure	almost-RB predicate written over Dict's own measures
+properties-core-os.tsv	vendor/gren-lang/core/src/Dict.geng	192	measure	measure,ctor	measure	count as Dict's own recursive measure
+properties-core-os.tsv	vendor/gren-lang/core/src/Dict.geng	236	termination	measure,ctor,other	other	termination: ranking on count - limit (plus countUpTo == min l count)
+properties-core-os.tsv	vendor/gren-lang/core/src/Array.geng	493	postcondition	ctor	ctor	'r is Just' when Array.length a > 0: constructor fact on a Maybe result
+properties-core-os.tsv	vendor/gren-lang/core/src/Array.geng	1041	postcondition	field,typearg,ctor	typearg	Just iff length > 0, and rest's length on a record field inside Maybe
+properties-core-os.tsv	vendor/gren-lang/core/src/String.geng	1677	postcondition	field,typearg,ctor	typearg	as Array.popFirst: record field inside Maybe, Just iff count > 0
+properties-core-os.tsv	vendor/gren-lang/core/src/String.geng	939	postcondition	prim	prim	String.repeat's count contract (count (repeat k ch) == max 0 k)
+properties-core-os.tsv	vendor/gren-lang/core/src/String.geng	360	termination	prim,other	other	termination; str_find/str_end contracts are prim
+properties-core-os.tsv	vendor/gren-lang/core/src/String.geng	252	termination	divmod,other	other	termination; shiftRightZfBy 1 is divmod
+properties-core-os.tsv	vendor/gren-lang/core/src/String/Ryu.geng	883	precondition	divmod,field,other	divmod	exponent is UInt64.toInt (Bitwise.and .. 2047) on UInt64, carried in the e2 record field
+properties-core-os.tsv	vendor/gren-lang/core/src/String/Ryu.geng	900	termination	divmod,other	other	termination of // 5 at UInt64 width
+properties-core-os.tsv	vendor/gren-lang/core/src/Time.geng	646	postcondition	divmod,field	divmod	// by constants; ranges on toCivil's result record fields
+properties-core-os.tsv	vendor/gren-lang/core/src/Unicode/Lookup.geng	338	termination	divmod,other	other	termination; mid by // 2
+properties-core-os.tsv	vendor/gren-lang/core/src/Unicode/Lookup.geng	315	pairing	toplevel	toplevel	equal lengths of module-level Tables.* constants
+properties-core-os.tsv	vendor/gren-lang/core/src/Unicode/Grapheme.geng	66	invariant	divmod	divmod	packed Int State: bitwise with constant masks
+properties-core-os.tsv	vendor/gren-lang/core/src/Bytes.geng	994	precondition	prim,measure	measure	uninterpreted Bool measure utf8Valid made a fact by primUtf8Valid's result
+properties-core-os.tsv	vendor/gren-lang/core/src/Bytes/Builder.geng	200	postcondition	field,measure	field	roomFor's result record fields, with Transient.length a library measure
+properties-core-os.tsv	vendor/gren-lang/core/src/Bytes/Decode.geng	66	invariant	field,typearg	typearg	refinement inside the function type a Decoder constructor holds, and Res's fields
+properties-core-os.tsv	vendor/gren-lang/core/src/String/Parser/Advanced.geng	126	invariant	field	field	0 <= offset <= Array.length chars on State's record fields
+properties-core-os.tsv	vendor/gren-lang/core/src/String/Parser/Advanced.geng	487	termination	field,typearg,other	other	termination; contract on closures inside Parser over record fields
+properties-core-os.tsv	vendor/gren-lang/core/src/String/Parser/Advanced.geng	792	termination	prim,ctor,other	other	termination; Array.get Just => offset < length is prim+ctor
+properties-core-os.tsv	vendor/gren-lang/core/src/Source.geng	144	postcondition	prim,typearg	typearg	source_next's trusted contract inside Task
+properties-core-os.tsv	vendor/gren-lang/core/src/Task.geng	291	postcondition	typearg	typearg	Array.length r == Array.length tasks inside Task
+properties-core-os.tsv	vendor/gren-lang/core/src/Random.geng	304	postcondition	typearg	typearg	Array.length r == max 0 n inside Generator
+properties-core-os.tsv	packages/os/src/Os/Internal.geng	21	postcondition	prim,typearg	typearg	array of Ints refined 0..255, from the byte primitive's range
+properties-core-os.tsv	packages/os/src/Os/Process.geng	264	invariant	typearg	typearg	count <= limit must cross a closure inside Task.andThen
+properties-core-os.tsv	packages/os/src/Os/Process.geng	264	postcondition	field,typearg	typearg	Bytes.length r.bytes <= limit: record field inside Task
+properties-core-os.tsv	packages/os/src/Os/Process.geng	239	pairing	typearg	typearg	outputs length 2 from Task.concurrent's length refinement
+properties-core-os.tsv	packages/os/src/Os/Process.geng	558	precondition	typearg	typearg	columns/rows 1..65535 must ride the Task result of sizeChecked
+properties-core-os.tsv	packages/os/src/Os/File.geng	374	postcondition	prim,typearg	typearg	writeSome's trusted extern contract inside Task
+properties-core-os.tsv	packages/os/src/Os/File.geng	348	postcondition	prim,typearg	typearg	read's trusted extern contract (<= 65,536) inside Task
+properties-core-os.tsv	packages/os/src/Os/File.geng	227	pairing	prim,typearg	typearg	toMetadata's extern row length 4 inside Task
+properties-core-os.tsv	packages/os/src/Os/Path.geng	150	law	field	field	toBytes reads back fromBytes' record field
+properties-core-os.tsv	packages/os/src/Os/Path.geng	437	precondition	divmod	divmod	(index - 1) // 2 < count with modBy 2
+properties-core-os.tsv	packages/os/src/Os/Path.geng	683	termination	prim,ctor,other	other	termination; Bytes.get Just => index < length is prim+ctor
+properties-core-os.tsv	packages/os/src/Os/Signal.geng	105	precondition	ctor	ctor	`when` over Signal's seven constructors gives number in 1..15
+properties-core-os.tsv	packages/os/src/Os/Internal/Row.geng	31	precondition	prim,typearg	typearg	trusted extern contract on Task's error type
+properties-core-os.tsv	packages/os/src/Os/Path.geng	94	invariant	field	field	0 <= rootEnd <= Bytes.length bytes on Path's record fields
+retier-compiler-backends.tsv	vendor/gren-lang/compiler/src/Proto/Parser.geng	53	Array.get+clamp	typearg	typearg	tokenize's Ok result refined length >= 1 inside Result
+retier-compiler-backends.tsv	vendor/gren-lang/compiler/src/Git.geng	830	Array.last	typearg	typearg	fetchVersions' Task result refined length >= 1
+retier-compiler-backends.tsv	vendor/gren-lang/compiler/src/Terminal/PackageDiff.geng	101	Array.last	typearg	typearg	uses Git.geng:830's Task-result refinement
+retier-compiler-backends.tsv	vendor/gren-lang/compiler-common/src/Compiler/Parse/Variable.geng	280	Array.get	divmod,toplevel	divmod	// 3 and // 2 by constants; bound names the top-level Letters.ranges
+retier-compiler-backends.tsv	vendor/gren-lang/compiler-node/src/Compiler/Paths.geng	35	withDefault	field,typearg,measure,ctor	measure	parentPath-is-Just measure over Path's record fields; checkAccess's Task result names its argument
+retier-compiler-backends.tsv	vendor/gren-lang/compiler-node/src/Compiler/Outline.geng	604	withDefault	field,measure,ctor	measure	runtime field refined isBuilt, a measure over Runtime's constructors
+retier-compiler-backends.tsv	vendor/gren-lang/compiler-node/src/Compiler/Outline.geng	1236	Array.get	prim,divmod	divmod	n // 16 and modBy 16; String.toArray of a literal has its count
+retier-compiler-backends.tsv	vendor/gren-lang/compiler-node/src/FileSystem/Lock.geng	157	withDefault	field,measure,ctor	measure	Path measure of Paths.geng:35 carried from toLockPath's result
+retier-compiler-backends.tsv	vendor/gren-lang/compiler/src/Terminal/Beam.geng	959	Array.first	field	field	packages : {a | Array.length a >= 1} on a record field
+retier-compiler-backends.tsv	packages/c-backend/src/Geng/C/Build.geng	243	Array.get	divmod	divmod	parity by modBy 2
+retier-compiler-backends.tsv	packages/c-backend/src/Geng/C/Low.geng	1743	Array.get	measure,ctor	measure	childCount: a package measure over Expr's constructors
+retier-compiler-backends.tsv	packages/c-backend/src/Geng/C/Low.geng	3805	funParts	measure,ctor	ctor	funParts answers Just when peel is EWitLam: postcondition over a constructor
+retier-compiler-backends.tsv	packages/c-backend/src/Geng/C/Low.geng	4471	withDefault	field,measure	measure	ctorArity measure of CtorInfo; result refinements on ctor.fields
+retier-compiler-backends.tsv	packages/c-backend/src/Geng/C/Low.geng	4492	Array.get	prim,field,typearg	field	XRecord fields/layout same length; findFirst's index < length inside Maybe
+retier-compiler-backends.tsv	packages/c-backend/src/Geng/C/Low.geng	4572	withDefault	field	field	ExternRow field invariant relating slots/adapted/params lengths
+retier-compiler-backends.tsv	packages/core-wire/src/Geng/Core/Wire.geng	540	Array.get	prim,other	other	UInt32->Int64 and UInt32->Int exact conversions; Int64 comparison in the logic
+retier-compiler-backends.tsv	packages/core-wire/src/Geng/Core/Wire.geng	559	Array.get	prim,other	other	as Wire.geng:540
+retier-compiler-backends.tsv	packages/beam-backend/src/Geng/Beam/Emit.geng	236	CorePrim.name	field,ctor,other	field	EPrim's op field refined below the table size; a UInt32 comparison
+retier-compiler-backends.tsv	packages/beam-backend/src/Geng/Beam/Emit.geng	636	Array.get	field,typearg,ctor	field	names length 2 conditioned on the language field's constructor; findFirst carries the record's refinement
+retier-compiler-backends.tsv	packages/beam-backend/src/Geng/Beam/Emit.geng	2172	CorePrim.name	field,ctor,other	field	the op-field refinement of Emit.geng:236 (UInt32)
+retier-compiler-backends.tsv	packages/beam-backend/src/Geng/Beam/Erl.geng	144	String.popFirst	field	field	String.count > 0 on QualName.name
+retier-compiler-backends.tsv	packages/beam-backend/src/Geng/Beam/Erl.geng	446	Array.get	prim,divmod	divmod	code // 16 with Char.toCode >= 0; 16-char literal's toArray length
+retier-core-libraries-format.tsv	vendor/gren-lang/core/src/String.geng	2051	trusted:primCharAt/primNext	prim,measure	prim	trusted str_ primitive contracts over primEnd and an uninterpreted isBoundary
+retier-core-libraries-format.tsv	vendor/gren-lang/core/src/String.geng	518	trusted:primNext	prim,measure	prim	uninterpreted cpIndex with axioms on primNext/primEnd; written invariant
+retier-core-libraries-format.tsv	vendor/gren-lang/core/src/Json/Value.geng	1695	Array.get	field,ctor	ctor	refined record payload of a constructor in a five-arm `when`
+retier-core-libraries-format.tsv	vendor/gren-lang/core/src/Json/Value.geng	351	trusted:codeAt	prim,measure	prim	primCharAt under i < primEnd: offset measure and boundary axiom on primitives
+retier-core-libraries-format.tsv	vendor/gren-lang/core/src/Random.geng	443	withDefault	prim,typearg	typearg	Random.int's Generator refined; Char.fromCode's contract
+retier-core-libraries-format.tsv	vendor/gren-lang/core/src/Unicode/Lookup.geng	306	Array.get	divmod	divmod	Array.length table // 3 - 1 bound
+retier-core-libraries-format.tsv	vendor/gren-lang/core/src/Unicode/Lookup.geng	351	Array.get	divmod,other	other	mid * stride non-linear unless stride specialised to a literal
+retier-core-libraries-format.tsv	vendor/gren-lang/core/src/String/Ryu.geng	925	withDefault	divmod,toplevel,other	other	UInt64 bit fields to Int; tables' literal lengths; shifts by constants
+retier-core-libraries-format.tsv	vendor/gren-lang/core/src/Math/Fdlibm.geng	2156	Array.get	divmod,field	field	(e0-3)//24 and lengths carried in a { jz, q0, iq } record
+retier-core-libraries-format.tsv	vendor/gren-lang/core/src/Dict.geng	527	pattern _	measure,ctor	measure	root colour and black height, recursive measures over Dict
+retier-core-libraries-format.tsv	packages/os/src/Os/Path.geng	453	withDefault	prim,divmod,typearg	divmod	Array.initialize's callback argument refined (inside a function type); modBy 2 and // 2
+retier-core-libraries-format.tsv	vendor/gilramir/gren-toml/src/Toml.geng	294	Array.popFirst	typearg,measure,ctor	measure	bagSize measure, Bad's bag refined, Err payload refined inside Result
+retier-core-libraries-format.tsv	vendor/gilramir/gren-toml/src/Toml/Edit.geng	438	Array.get	prim,typearg	typearg	indexOf's Maybe Int refined; indexedFoldl callback index and map2 length contracts
+retier-core-libraries-format.tsv	vendor/gilramir/gren-toml/src/Toml/Edit.geng	559	Array.get	prim,typearg	typearg	indexOf's refined Maybe Int (Edit.geng:438)
+retier-core-libraries-format.tsv	vendor/gilramir/gren-toml/src/Toml/Edit.geng	724	withDefault	prim,typearg	typearg	indexOf/headerIndexOf's refined Maybe Int
+retier-core-libraries-format.tsv	vendor/gilramir/gren-toml/src/Toml/Edit.geng	2162	withDefault	prim,field,typearg	typearg	accumulator record field plus indexOf's refined Maybe
+retier-core-libraries-format.tsv	vendor/gilramir/gren-toml/src/Toml/Edit.geng	2490	Array.get	prim,typearg	typearg	callers' index from indexOf's refined Maybe
+retier-core-libraries-format.tsv	vendor/gilramir/gren-toml/src/Toml/Edit.geng	2638	Array.get	prim,typearg	typearg	lastOf's refined Maybe Int via map2/indexedFoldl
+retier-core-libraries-format.tsv	vendor/gilramir/gren-diff/src/UnifiedDiff.geng	171	Array.get	prim,typearg	typearg	Array.range answers an array of refined Ints, passed through foldl
+retier-core-libraries-format.tsv	vendor/gilramir/gren-diff/src/UnifiedDiff.geng	176	Array.get	prim,field,typearg,measure	measure	range elements, prevRow a fold record field, Builder length measure
+retier-core-libraries-format.tsv	vendor/gilramir/gren-diff/src/UnifiedDiff.geng	380	Array.get	prim,typearg	typearg	refined Array.range elements inside keepIf's callback
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format/src/RemoveUnusedImports.geng	569	Array.popLast	field	field	ScanState fields: Array.length cuts == Array.length removedImports
+retier-core-libraries-format.tsv	vendor/gilramir/gren-unit-node/src/Test/Runner/UnitNode/Glob.geng	57	Array.get	field	field	0 <= state.s on the loop's record state
+retier-core-libraries-format.tsv	vendor/gilramir/gren-bignum/src/BigDecimal.geng	259	comment	measure,ctor	measure	BigInt isZero/sign measure; quotRemBy Just when divisor nonzero
+retier-core-libraries-format.tsv	vendor/gilramir/gren-bignum/src/BigDecimal.geng	354	withDefault	measure,ctor	measure	powerOfTen refined sign == 1, quotBy then Just
+retier-core-libraries-format.tsv	vendor/gilramir/gren-bignum/src/BigDecimal.geng	906	comment	measure	measure	divisor nonzero as a BigInt isZero measure
+retier-core-libraries-format.tsv	vendor/gilramir/gren-bignum/src/BigDecimal.geng	1028	comment	measure	measure	argument refinement over BigInt.isZero
+retier-core-libraries-format.tsv	vendor/gilramir/gren-bignum/src/BigInt.geng	1268	withDefault	measure,ctor	measure	powerOfTwo nonzero via BigInt measure; divModBy then Just
+retier-core-libraries-format.tsv	vendor/gren-lang/test/src/Fuzz.geng	1173	Array.popFirst	ctor	ctor	three-arm `when` over popFirst's Maybe with an array-literal pattern
+retier-core-libraries-format.tsv	vendor/gren-lang/test/src/Fuzz.geng	1215	overflow	typearg	typearg	rollDice's Fuzzer Int refined 0 <= v <= maxValue
+retier-core-libraries-format.tsv	vendor/gren-lang/test/src/Fuzz.geng	1219	Array.get	typearg,other	typearg	Fuzzer Int refined; a UInt32 comparison must be in the logic
+retier-core-libraries-format.tsv	vendor/gren-lang/test/src/Fuzz.geng	1288	Array.get	typearg	typearg	uniformInt n : Fuzzer {v | 0 <= v <= n}
+retier-core-libraries-format.tsv	vendor/gren-lang/test/src/Fuzz.geng	1500	withDefault	typearg	typearg	values through intRange's Fuzzer refined
+retier-core-libraries-format.tsv	vendor/gren-lang/test/src/Diff.geng	282	withDefault	typearg	typearg	ks's elements refined (array of refined Ints); v's length an accumulator invariant
+retier-core-libraries-format.tsv	vendor/gren-lang/test/src/MicroBitwiseExtra.geng	105	withDefault	prim,divmod,toplevel,other	divmod	Bitwise.and 0xFF on UInt32 and UInt32.toIntWrap; top-level table length 256
+retier-core-libraries-format.tsv	vendor/gren-lang/test/src/Queue.geng	136	Array.popFirst	field	field	Queue payload record: length front == 0 => length rear == 0
+retier-core-libraries-format.tsv	vendor/gren-lang/test/src/Queue.geng	153	Array.first	field	field	same Queue record-field invariant
+retier-core-libraries-format.tsv	vendor/gren-lang/test/src/Fuzz/Float.geng	33	withDefault	measure,ctor	measure	Encoder width / Decoder need measures; decode answers Just
+retier-core-libraries-format.tsv	vendor/gren-lang/test/src/Fuzz/Float.geng	159	withDefault	divmod,toplevel	divmod	(hi >> 20) & 0x7FF; exponentMapping top-level length 2048
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format-lib/src/Formatter/Render/BinopLayout.geng	77	Array.popFirst	field,ctor	field	shape == OpAndRhs => length children >= 1 on the node record
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format-lib/src/Formatter/Render/BinopLayout.geng	153	Array.popFirst	field,typearg	typearg	accumulator fields and Builder elements' parts field refined
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format-lib/src/Formatter/Render/BoxOps.geng	93	Array.popFirst	measure	measure	Builder length measure (toArray (pushLast x b))
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format-lib/src/Formatter/Logical/InsertExpressions.geng	202	Array.popFirst	field	field	flattenBinop's result record field length >= 1
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format-lib/src/Formatter/Logical/InsertExpressions.geng	256	Array.popFirst	field,typearg	typearg	flattenBinop's field kept through traverseResult inside Result
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format-lib/src/Formatter/Logical/InsertExpressions.geng	741	comment+isEmpty	field,typearg,ctor	field	Src constructor's record field length >= 1, kept inside Result
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format-lib/src/Formatter/Logical/InsertExpressions.geng	995	withDefault	field,ctor	field	Src lambda's patterns field length >= 1
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format-lib/src/Formatter/Logical/InsertExpressions.geng	1089	Array.popFirst	field,ctor	field	Src If's branches field length >= 1
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format-lib/src/Formatter/RenderTree.geng	387	Array.get	divmod	divmod	mid = (lo + hi) // 2 bisection
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format-lib/src/Formatter/Render/FlowAssembly.geng	1325	Array.popFirst	field,ctor	field	flattenBinopNodes' result field; Binop => children non-empty on the node type
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format-lib/src/Formatter/Render/FlowAssembly.geng	1363	Array.popFirst	measure	measure	Builder length measure
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format-lib/src/Formatter/Render/MakeRenderBox.geng	522	Array.popFirst	field	field	operands result record field length >= 1
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format-lib/src/Formatter/Render/MakeRenderBox.geng	576	Array.popFirst	field	field	same as MakeRenderBox.geng:522
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format-lib/src/Formatter/Render/MakeRenderBox.geng	1248	Array.popFirst	field,measure	measure	Bool result refined over the package's rnChildren accessor measure
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format-lib/src/Formatter/Render/MakeRenderBox.geng	2212	comment+Array.popLast	field,ctor	field	fold state canGlue => length lines >= 1; GluesPrevious only when canGlue
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format-lib/src/Formatter/Render/MakeRenderBox.geng	2541	comment+Err	field,ctor	ctor	hasLast <=> isJust and a constructor-valued result refinement
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format-lib/src/Formatter/Render/MakeRenderBox.geng	3359	Array.first	field,typearg,ctor	field	ParenBlock => children non-empty; insertExpressionWith's Result refined
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format-lib/src/Formatter/Render/MakeRenderBox.geng	4143	withDefault	field,ctor	field	isJust item.comment => node shape is a comment: two record fields
+retier-core-libraries-format.tsv	vendor/gilramir/gren-format-lib/src/Formatter/Logical/Comments.geng	308	clamp	divmod,field,typearg,measure	measure	// 2 bisection, found.index in a Maybe record, splitLength package measure
+visiterm.tsv	visiterm/vt/src/Vt.geng	160	comment	field	field	first/count bounds over the Term argument's record fields
+visiterm.tsv	visiterm/vt/src/Vt.geng	345	Array.get	field,other	other	(k-top)*cols + c < (bottom-top+1)*cols is non-linear
+visiterm.tsv	visiterm/vt/src/Vt.geng	1207	Builder.get	measure	measure	Builder.length of cells, given o's argument refinement
+visiterm.tsv	visiterm/vt/src/Vt.geng	1229	Builder.get	measure	measure	Builder.length, given o's refinement
+visiterm.tsv	visiterm/vt/src/Vt.geng	1348	min	field	field	0 <= t.x < t.cols on Term's fields
+visiterm.tsv	visiterm/vt/src/Vt.geng	1637	Builder.get	field,measure	measure	Builder length, Term's x and Run.x result record field
+visiterm.tsv	visiterm/vt/src/Vt.geng	1754	invariant	divmod	divmod	wellFormed's range from bitwise with constants
+visiterm.tsv	visiterm/vt/src/Vt.geng	1869	invariant	divmod,field	field	UTF-8 decoder state on Term's record fields
+visiterm.tsv	visiterm/vt/src/Vt.geng	2283	Builder.get	measure	measure	i < Builder.length str tested
+visiterm.tsv	visiterm/vt/src/Vt.geng	3983	Builder.get	measure	measure	Builder length, given o and e as arguments
+visiterm.tsv	visiterm/vt/src/Vt.geng	3999	Builder.get	measure	measure	Builder length, given o's refinement
+visiterm.tsv	visiterm/vt/src/Vt.geng	4680	withDefault	divmod,field	field	t.keys.at = modBy 8 and stack keeps 8 elements
+visiterm.tsv	visiterm/vt/src/Vt.geng	4727	Builder.get	field,measure	measure	t.right < t.cols == Builder.length t.tabs
+visiterm.tsv	visiterm/vt/src/Vt.geng	4813	withDefault	divmod,field,measure,toplevel	measure	2 * (key & (styleCacheSize-1)) < Builder.length styleCache; styleCacheSize top-level
+visiterm.tsv	visiterm/vt/src/Vt.geng	5225	Builder.get	measure	measure	Builder length, given o's refinement
+visiterm.tsv	visiterm/vt/src/Vt.geng	5489	Builder.get	measure	measure	Builder length; argument refinement on to
+visiterm.tsv	visiterm/vt/src/Vt.geng	5572	Builder.get	measure	measure	Builder length; x < ext <= cols
+visiterm.tsv	visiterm/vt/src/Vt/Term.geng	160	withDefault	divmod,field	field	Keys record: 0 <= at < 8 == Array.length stack; modBy 8
+visiterm.tsv	visiterm/vt/src/Vt/Term.geng	138	invariant	divmod,field	field	Keys record invariant; modBy 8 of a negative
+visiterm.tsv	visiterm/vt/src/Vt/Term.geng	249	invariant	field	field	Screen record-field invariants, linear
+visiterm.tsv	visiterm/vt/src/Vt/Term.geng	264	invariant	field	field	Term record-field invariants, linear
+visiterm.tsv	visiterm/vt/src/Vt/Term.geng	236	modBy	divmod	divmod	modBy 8 (at - 1) at at == 0 gives 7
+visiterm.tsv	visiterm/vt/src/Vt/Screen.geng	108	invariant	field	field	-size <= base + y < 2*size over Screen's fields
+visiterm.tsv	visiterm/vt/src/Vt/Screen.geng	132	withDefault	field,measure	measure	Builder.get (o + s.cols) s.cells
+visiterm.tsv	visiterm/vt/src/Vt/Screen.geng	143	withDefault	field,measure	measure	x < extent <= cols with s.cells' Builder length
+visiterm.tsv	visiterm/vt/src/Vt/Screen.geng	176	withDefault	field,measure	measure	meta slot o + cols of s.cells
+visiterm.tsv	visiterm/vt/src/Vt/Pages.geng	63	invariant	field	field	s.hist >= back.pageRows across Screen and Back records
+visiterm.tsv	visiterm/vt/src/Vt/Pages.geng	406	Builder.get	field,measure	measure	head < Builder.length back.pages
+visiterm.tsv	visiterm/vt/src/Vt/Pages.geng	514	invariant	field,measure	field	Owned.length page.heads >= 2 on a record field
+visiterm.tsv	visiterm/vt/src/Vt/Pages.geng	539	Array.first	ctor	ctor	`when` over three array patterns followed
+visiterm.tsv	visiterm/vt/src/Vt/Recut.geng	165	invariant	divmod,field,measure	field	Builder.length o.heads <= 2*pageRows; len // 2
+visiterm.tsv	visiterm/vt/src/Vt/Recut.geng	401	invariant	field,measure	field	every page has >= 1 row: Owned.length of a record field
+visiterm.tsv	visiterm/vt/src/Vt/Recut.geng	452	Array.last	field,measure	measure	acc non-empty or h < Owned.length of page pi's heads
+visiterm.tsv	visiterm/vt/src/Vt/Recut.geng	510	Array.last	typearg	typearg	plainSpans' Just carries a non-empty spans array
+visiterm.tsv	visiterm/vt/src/Vt/Resize.geng	306	clamp	field	field	Flow record invariant length rows = hist + rows
+visiterm.tsv	visiterm/vt/src/Vt/Resize.geng	391	withDefault	field	field	Flow record invariant, y decreasing from finalRow
+visiterm.tsv	visiterm/vt/src/Vt/Resize.geng	518	clamp	field	field	Flow's cursor x < cols
+visiterm.tsv	visiterm/vt/src/Vt/Resize.geng	609	withDefault	prim,field,typearg	typearg	Array.range's refined elements; Joined's marks/lines lengths
+visiterm.tsv	visiterm/vt/src/Vt/Resize.geng	817	withDefault	field	field	cursor.line < Array.length joined.lines
+visiterm.tsv	visiterm/vt/src/Vt/Resize.geng	883	Array.get	prim,typearg	typearg	refined elements of Array.range
+visiterm.tsv	visiterm/vt/src/Vt/Resize.geng	1236	withDefault	prim,typearg	typearg	indexedMap's callback index refined; length found == length marks
+visiterm.tsv	visiterm/vt/src/Vt/Resize.geng	1317	withDefault	field	field	Flow record invariant
+visiterm.tsv	visiterm/vt/src/Vt/Resize.geng	1302	invariant	field	field	keep == False => flow.hist == 0 over record fields
+visiterm.tsv	visiterm/vt/src/Vt/View.geng	450	invariant	field	field	sh.cols == t.cols && sh.rows == t.rows
+visiterm.tsv	visiterm/vt/src/Vt/View.geng	251	invariant	field	field	t.cols >= 1 on Term for divide/modBy by t.cols
+visiterm.tsv	visiterm/vt/src/Vt/View.geng	602	Array.get	measure	measure	Builder.length acc == y in hashRows' loop
+visiterm.tsv	visiterm/vt/src/Vt/View.geng	604	Builder.get	field,measure	measure	y+k < Builder.length sh.hashes on Shadow
+visiterm.tsv	visiterm/vt/src/Vt/View.geng	1213	Builder.get	divmod,field,measure	measure	0x8000 + and 0x7FFF < Builder.length stamps
+visiterm.tsv	visiterm/vt/src/Vt/View.geng	1288	invariant	field	field	0 <= t.x < t.cols on Term
+visiterm.tsv	visiterm/vt/src/Vt/Palette.geng	45	Array.get	field	field	Array.length t.named == 16 on Term
+visiterm.tsv	visiterm/vt/src/Vt/Base64.geng	90	byteAt	divmod	divmod	modBy 4 (n - i) /= 1 loop invariant
+visiterm.tsv	visiterm/vt/src/Vt/Base64.geng	167	byteAt	prim,divmod,toplevel	divmod	shifts/ands of a byte (UInt8.toInt 0..255) < length of the top-level alphabet
+visiterm.tsv	visiterm/vt/src/Vt/Charset.geng	99	Array.get	field,toplevel	field	Decoder.lead in 0x81..0xFE; the top-level index's length 23940
+visiterm.tsv	visiterm/vt/src/Vt/Charset.geng	53	invariant	field	field	Decoder.lead == 0 or 0x81..0xFE
+visiterm.tsv	visiterm/vt/src/Vt/Width.geng	18	Array.get	divmod,toplevel	divmod	shiftRightZfBy 4 cp < length of the top-level table
+visiterm.tsv	visiterm/vt/src/Vt/Width.geng	52	Array.get	divmod,toplevel	toplevel	(lo+hi)//2 and equal lengths of top-level starts/ends
+visiterm.tsv	visiterm/app/src/Outbox.geng	32	invariant	measure,ctor	measure	size == sum of pieces' lengths: recursive measure on Pieces
+visiterm.tsv	visiterm/app/src/Outbox.geng	121	invariant	prim,typearg,ctor	typearg	writeSome's count inside Task makes drop's Nil arm impossible (affine half separate)
+visiterm.tsv	visiterm/app/src/Outbox.geng	131	invariant	ctor	ctor	a Cons arm gives taken >= 1
+visiterm.tsv	visiterm/app/src/Main.geng	657	invariant	field,measure	measure	scrollbackRows, a user measure, bounding the m.back field
+visiterm.tsv	visiterm/app/src/Main.geng	960	withDefault	prim,field	field	Clip.letter a byte; Char.fromCode Just on 0..255
+visiterm.tsv	visiterm/app/src/Config.geng	366	invariant	typearg	typearg	refinements inside Decoder's type argument
