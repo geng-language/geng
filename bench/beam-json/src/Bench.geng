@@ -1,0 +1,99 @@
+module Bench exposing
+    ( decodeTyped
+    , decodeValue
+    , floatsAsJson
+    , floatsAsStrings
+    , reencodeAt
+    , encodeValue
+    , reencode
+    )
+
+{-| `Json` on the BEAM, timed by `run.erl`: parsing to a `Value`, decoding
+into records as an application does, and encoding a `Value` to text. -}
+
+import Json.Decode as Decode exposing (Decoder)
+import Json.Encode as Encode
+
+
+decodeValue : String -> Result String Decode.Value
+decodeValue text =
+    Decode.decodeString Decode.value text
+        |> Result.mapError Decode.errorToString
+
+
+encodeValue : Decode.Value -> String
+encodeValue value =
+    Encode.encode 0 value
+
+
+{-| Parse, then encode what was parsed. -}
+reencode : String -> String
+reencode text =
+    when Decode.decodeString Decode.value text is
+        Ok value ->
+            Encode.encode 0 value
+
+        Err _ ->
+            ""
+
+
+type alias Item =
+    { id : String
+    , x : Float
+    , y : Float
+    , w : Float
+    , h : Float
+    , z : String
+    , kind : String
+    , points : Array Float
+    , text : String
+    }
+
+
+itemDecoder : Decoder Item
+itemDecoder =
+    Decode.succeed (\id x y w h z kind points text -> { id = id, x = x, y = y, w = w, h = h, z = z, kind = kind, points = points, text = text })
+        |> Decode.andMap (Decode.field "id" Decode.string)
+        |> Decode.andMap (Decode.field "x" Decode.float)
+        |> Decode.andMap (Decode.field "y" Decode.float)
+        |> Decode.andMap (Decode.field "w" Decode.float)
+        |> Decode.andMap (Decode.field "h" Decode.float)
+        |> Decode.andMap (Decode.field "z" Decode.string)
+        |> Decode.andMap (Decode.at [ "k", "t" ] Decode.string)
+        |> Decode.andMap (Decode.oneOf [ Decode.at [ "k", "pts" ] (Decode.array Decode.float), Decode.succeed [] ])
+        |> Decode.andMap (Decode.oneOf [ Decode.at [ "k", "text" ] Decode.string, Decode.succeed "" ])
+
+
+{-| Decode the items into records, as an application would; answers how
+many. -}
+decodeTyped : String -> Int
+decodeTyped text =
+    when Decode.decodeString (Decode.field "items" (Decode.array itemDecoder)) text is
+        Ok items ->
+            Array.length items
+
+        Err _ ->
+            -1
+
+
+{-| Floats as `Json.Encode` writes them, and as `String.fromFloat` does, for
+`floats.erl` to hold the rows to the bodies. -}
+floatsAsJson : Array Float -> String
+floatsAsJson floats =
+    Encode.encode 0 (Encode.array Encode.float floats)
+
+
+floatsAsStrings : Array Float -> String
+floatsAsStrings floats =
+    String.join "," (Array.map String.fromFloat floats)
+
+
+{-| Parse, then encode at an indentation. -}
+reencodeAt : Int -> String -> String
+reencodeAt indent text =
+    when Decode.decodeString Decode.value text is
+        Ok value ->
+            Encode.encode indent value
+
+        Err _ ->
+            ""

@@ -1141,7 +1141,9 @@ Geng everywhere else. Three shapes:
 - **D226** — §O16.5.5. `bench/json/fast` grows a differential run over generated
   documents, run by hand whenever `Json`'s implementation file changes. It is
   not a gate.
-- **D227** — §O16.5.6. The fast path is `decodeString`'s and nothing else's.
+- **D227** — §O16.5.6. The fast path is `decodeString`'s and nothing else's. *Amended on the BEAM by Dgmk4 (`m2-beam-toptier.md` §TT50): `encode` has
+  an `erlang` row there; and Dgmk3 gives the BEAM a fast path for
+  `decodeString` like JavaScript's.*
 
 ---
 
