@@ -153,3 +153,42 @@ Each piece a checkpoint held to the gates:
    TO2.1, accept and reject cases on every target, the per-shape rows of the
    survey re-judged with the checker's report, and the guide's section.
 4. **The per-field form**, as TO2.3 item 4 says, when 1–3 hold.
+
+## TO4 · Piece 1 built: the checker reads a record's fields
+
+Built 2026-11-06. **A record is a value the checker sees into.** `Check`'s
+`Value` gains `VRecord { key, known }`: `known` holds the fields a literal or
+an update wrote, and any other field is the value its key and name make,
+`v3.index` for an `Int`, a container `v3.items` whose `Array.length v3.items`
+is a measure like any other, or a record keyed `v3.move`. Nothing is
+remembered between reads: the key makes two reads of one field the same atom.
+
+- an argument, a call's result and a `case`'s joined value of a closed record
+  type are records with fresh keys and nothing known;
+- a literal knows each field it writes; an update is its base with the fields
+  it writes replaced, so the others are still the base's;
+- a field read answers what was written, or the field's atom;
+- a record pattern binds each field's pattern to the field's value, where its
+  binder says the type;
+- a field's atom is shown as its record is, `move.index`, and is in its
+  record's place in the order facts are listed.
+
+A loop's invariant is not inferred over a record's fields yet: a record
+parameter is not one of the candidates' shapes, and a call that passes a
+record where a fact names one of its fields gives the fact up, as it gives up
+any argument of another kind (`substitute`, `mentionsValue`).
+
+**What it proves.** `corpus/refine/records` holds six shapes, each a field
+tested and then passed to `Array.getProven`: a record argument, one taken
+apart by a pattern, one built in place, one updated, one inside another, one
+a call answered; and `wrong`, which tests one side of the bound and is
+refuted. Built with the checker before this piece, five of the six were
+refuted, each with a counterexample naming two unrelated "field at" atoms;
+only the pattern was proved, since its binders were already one value each.
+Now all six are proved, and `wrong`'s counterexample is `Array.length
+move.items = 0, move.index = -1`. No other case's report moved, `core`'s 651
+goals among them.
+
+**Gates.** The eighteen non-syntax gates pass, none moved: `refine` has the
+new case, 17 of 17; `oracle` puts 9,202 questions to Z3, seven more, and
+agrees; `run` is 4641 case-runs, 3833 pass, 60 diverge, as before.

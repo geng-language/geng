@@ -1,0 +1,95 @@
+module Main exposing (main)
+
+{-| A record's fields, read by the checker (`m4-refine-t1.md` TO3 piece 1): a
+field tested and then used is one value, in a record taken as an argument, one
+taken apart by a pattern, one built in place, one updated, one inside another
+and one a call answered. `wrong` tests one side of the bound only, and is
+refuted with the record's fields in the counterexample.
+-}
+
+import Task exposing (Task)
+
+
+type alias Move =
+    { items : Array Int, index : Int }
+
+
+tested : Move -> Int
+tested move =
+    if 0 <= move.index && move.index < Array.length move.items then
+        Array.getProven move.index move.items
+
+    else
+        0
+
+
+destructured : Move -> Int
+destructured { items, index } =
+    if 0 <= index && index < Array.length items then
+        Array.getProven index items
+
+    else
+        0
+
+
+builtHere : Int
+builtHere =
+    let
+        m =
+            { items = [ 10, 20, 30 ], index = 1 }
+    in
+    Array.getProven m.index m.items
+
+
+updated : Move -> Int
+updated move =
+    if Array.length move.items > 0 then
+        let
+            m =
+                { move | index = 0 }
+        in
+        Array.getProven m.index m.items
+
+    else
+        0
+
+
+nested : { move : Move, k : Int } -> Int
+nested outer =
+    if 0 <= outer.move.index && outer.move.index < Array.length outer.move.items then
+        Array.getProven outer.move.index outer.move.items
+
+    else
+        outer.k
+
+
+fromCall : Int -> Int
+fromCall n =
+    let
+        m =
+            makeMove n
+    in
+    if 0 <= m.index && m.index < Array.length m.items then
+        Array.getProven m.index m.items
+
+    else
+        0
+
+
+makeMove : Int -> Move
+makeMove n =
+    { items = Array.repeat n 0, index = n - 1 }
+
+
+wrong : Move -> Int
+wrong move =
+    if move.index < Array.length move.items then
+        Array.getProven move.index move.items
+
+    else
+        0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

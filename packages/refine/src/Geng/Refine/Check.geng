@@ -648,8 +648,21 @@ type Value
     = VInt Lin
     | VBool Formula
     | VContainer String
+    | VRecord Record
     | VFunction Callable
     | VOther
+
+
+{-| A record (`m4-refine-t1.md` TO2.3): the fields a literal or an update
+wrote, and its key, which every other field is read from. A field nothing
+wrote is the value `key.field` names: an `Int`'s atom, a container whose
+measures are atoms of their own, or a record whose key is that, so two reads
+of one field are one value.
+-}
+type alias Record =
+    { key : String
+    , known : Dict String Value
+    }
 
 
 {-| A function whose calls the checker sees: its names, with their paths
@@ -1220,6 +1233,9 @@ nameMade name value before after =
         VContainer key ->
             rename key
 
+        VRecord r ->
+            rename r.key
+
         VInt l ->
             when Lin.variables l is
                 [ key ] ->
@@ -1370,17 +1386,57 @@ leaf ctx env e state =
                 { value = VOther, state = evalAll ctx env args state |> .state }
 
         ERecord { fields } ->
-            { value = VOther, state = evalAll ctx env (Array.map .value fields) state |> .state }
+            let
+                walked =
+                    evalAll ctx env (Array.map .value fields) state
+
+                made =
+                    freshKey ("the record at " ++ spanText e.span) walked.state
+
+                known =
+                    Array.map2 (\f v -> { field = f.field, value = v }) fields walked.values
+                        |> Array.foldl (\pair acc -> Dict.set pair.field pair.value acc) Dict.empty
+            in
+            { value = VRecord { key = made.key, known = known }, state = made.state }
 
         EUpdate { base, fields } ->
-            { value = VOther, state = evalAll ctx env (Array.pushFirst base (Array.map .value fields)) state |> .state }
+            let
+                walked =
+                    evalAll ctx env (Array.pushFirst base (Array.map .value fields)) state
 
-        EAccess { base } ->
+                written =
+                    Array.map2 (\f v -> { field = f.field, value = v }) fields (Array.dropFirst 1 walked.values)
+
+                record =
+                    when Array.first walked.values is
+                        Just (VRecord r) ->
+                            { value = r, state = walked.state }
+
+                        _ ->
+                            let
+                                made =
+                                    freshKey ("the record at " ++ spanText base.span) walked.state
+                            in
+                            { value = { key = made.key, known = Dict.empty }, state = made.state }
+
+                r0 =
+                    record.value
+            in
+            { value = VRecord { r0 | known = Array.foldl (\pair acc -> Dict.set pair.field pair.value acc) r0.known written }
+            , state = record.state
+            }
+
+        EAccess { base, field } ->
             let
                 walked =
                     eval ctx env Nothing base state
             in
-            freshFor ("the field at " ++ spanText e.span) e.type_ walked.state
+            when walked.value is
+                VRecord r ->
+                    fieldOf r field e.type_ walked.state
+
+                _ ->
+                    freshFor ("the field at " ++ spanText e.span) e.type_ walked.state
 
         EArray { items } ->
             let
@@ -2544,7 +2600,8 @@ atomIndex atom =
                 _ ->
                     atom
     in
-    String.dropFirst 1 key |> String.toInt |> Maybe.withDefault 0
+    -- a field's atom, `v3.index`, is in its record's order
+    String.split "." key |> Array.first |> Maybe.withDefault key |> String.dropFirst 1 |> String.toInt |> Maybe.withDefault 0
 
 
 isSum : String -> Bool
@@ -2729,6 +2786,20 @@ patternFacts subject pattern prior =
             { here = prior, after = prior, known = False }
 
 
+{-| The type of what a pattern matches, when its binder says it. -}
+patternType : Pattern -> Maybe Core.Type
+patternType pattern =
+    when pattern is
+        PVar b ->
+            Just b.type_
+
+        PAs { binder } ->
+            Just binder.type_
+
+        _ ->
+            Nothing
+
+
 {-| A pattern's binders in scope: the subject itself for a variable or an
 `as`, a fresh value for each binder inside a constructor, a record or an
 array.
@@ -2783,7 +2854,27 @@ bindPattern subject pattern env state =
             Array.foldl inner { env = env, state = state } args
 
         PRecord { fields } ->
-            Array.foldl (\field acc -> inner field.pattern acc) { env = env, state = state } fields
+            when subject is
+                VRecord r ->
+                    -- each field's pattern over what the record holds there
+                    Array.foldl
+                        (\field acc ->
+                            when patternType field.pattern is
+                                Just t ->
+                                    let
+                                        read =
+                                            fieldOf r field.field t acc.state
+                                    in
+                                    bindPattern read.value field.pattern acc.env read.state
+
+                                Nothing ->
+                                    inner field.pattern acc
+                        )
+                        { env = env, state = state }
+                        fields
+
+                _ ->
+                    Array.foldl (\field acc -> inner field.pattern acc) { env = env, state = state } fields
 
         PArray { items, tail } ->
             let
@@ -3966,6 +4057,11 @@ mentionsValue value atom =
         VContainer k ->
             String.endsWith (" " ++ k) atom
 
+        VRecord r ->
+            String.startsWith (r.key ++ ".") atom
+                || String.contains (" " ++ r.key ++ ".") atom
+                || Array.any (\v -> mentionsValue v atom) (Dict.values r.known)
+
         _ ->
             False
 
@@ -4238,6 +4334,9 @@ predicateOver keys e =
                 IsContainer ->
                     VContainer entry.key
 
+                IsRecord ->
+                    VRecord { key = entry.key, known = Dict.empty }
+
                 Neither ->
                     VOther
     in
@@ -4329,13 +4428,60 @@ freshFor display type_ state =
                         st
             }
 
+        IsRecord ->
+            let
+                made =
+                    freshKey display state
+            in
+            { value = VRecord { key = made.key, known = Dict.empty }, state = made.state }
+
         Neither ->
             { value = VOther, state = state }
+
+
+{-| A record's field: what was written there, or the value its key names
+(`Record`), shown as the record is with the field after it.
+-}
+fieldOf : Record -> String -> Core.Type -> State -> Walked
+fieldOf r field type_ state =
+    when Dict.get field r.known is
+        Just v ->
+            { value = v, state = state }
+
+        Nothing ->
+            let
+                key =
+                    r.key ++ "." ++ field
+
+                shown =
+                    { state | display = Dict.set key ((Dict.get r.key state.display |> Maybe.withDefault r.key) ++ "." ++ field) state.display }
+            in
+            when containerOrInt type_ is
+                IsInt ->
+                    { value = VInt (Lin.variable key), state = shown }
+
+                IsContainer ->
+                    { value = VContainer key
+                    , state =
+                        when measureOf type_ is
+                            Just m ->
+                                { shown | measures = Dict.set key m shown.measures }
+
+                            Nothing ->
+                                shown
+                    }
+
+                IsRecord ->
+                    { value = VRecord { key = key, known = Dict.empty }, state = shown }
+
+                Neither ->
+                    { value = VOther, state = state }
 
 
 type Kind
     = IsInt
     | IsContainer
+    | IsRecord
     | Neither
 
 
@@ -4351,6 +4497,9 @@ containerOrInt type_ =
 
             else
                 Neither
+
+        Core.TRecord { row = Nothing } ->
+            IsRecord
 
         _ ->
             Neither
