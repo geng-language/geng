@@ -10763,7 +10763,9 @@ the way to build the first Geng-written compiler from source.
       work; Dnene12 takes T1 records first, then measures with
       constructors, contracts with `modBy`, and type arguments last (30,
       84, 116, 164 of 182 rows). Refined records are surveyed (TO2) and
-      planned (TO3).*
+      planned (TO3), and built (TO4–TO8, Dnene13–Dnene15); measures with
+      constructors are surveyed (TO9) and ordered into six pieces
+      (Dnene16), reaching 45 of their 86 rows.*
 - [x] **`Array.range` past 2³¹ − 1 elements answers `[]`**
       (`m4-refine-next.md` RX6): `to - from + 1` wraps. It should crash
       naming the limit, as running out of memory does.

@@ -5,7 +5,8 @@ work in the order you wish").** TO1 chooses the order (Dnene12); TO2 surveys
 the first step, refined records, and TO3 is its plan. Pieces 1 and 2 are
 built (TO4, TO5); TO6 is what the rows' code needed of the checker besides,
 and TO7 the rows re-judged with it, which ends piece 3. TO8 is piece 4, the
-per-field form (Dnene15).
+per-field form (Dnene15). TO9 surveys the second step, measures with
+constructors, and orders it into six pieces (Dnene16).
 
 `m4-refine-next.md` is the survey this follows: its ladder (RX2), the 182 rows
 it filed at T1 (RX3), and RX7's suggested order, which put T1 first. RX8's
@@ -501,3 +502,137 @@ that fixed and the two tests added, it passes 41 of 41. `fmt-fuzz` failed in
 `gen-random` on the `--remove-unused-imports` bug above; with `gren-format`
 fixed, its four fuzzers pass, seed 900046 among them.
 
+
+## TO9 · Survey: measures with constructors
+
+Begun 2026-11-07, the second step of Dnene12's order. TO1's tags were too
+coarse for this step: `measure` covered a tree's size and `Builder`'s length
+alike, and TO7 found 10 `field` rows that wait on a custom type's payload.
+So the 76 rows of `features.tsv` that need `measure` or `ctor`, and those 10,
+were tagged again by what each needs of this step
+(`bench/refine/t1/ctor-measure.tsv`; an agent read about 30 rows' source and
+the survey's notes for the rest, and a sample was checked by hand).
+`bench/refine/t1/tally-ctor.py` counts the file.
+
+### TO9.1 · What the rows need
+
+| sub-feature | what | rows that need it | rows that need only it |
+|---|---|---:|---:|
+| `which` | which constructor matched, in its branch and in the ones after it; "`r` is `Just`"; an array pattern's length (`[]`, `[p]`) | 51 | 1 |
+| `maybefact` | a `core` function's `Maybe` tied to a length: `Array.first a` is `Just` exactly when `Array.length a > 0`, `Array.get i a` when `i` is in range | 30 | 0 |
+| `payload` | a constructor's payload is one value: two matches of `Decoder lead` give one `lead`, and `Foo x` matched gives back `x` | 23 | 0 |
+| `libmeasure` | `Array.Builder.length` as a measure user code may name, and `Builder`'s functions' length contracts | 23 | 16 |
+| `refpayload` | a refinement on a variant's argument, asked where the constructor is applied and known where it is matched | 21 | 3 |
+| `measure1` | a package's own measure that does not recurse: a `when` over constructors, an accessor | 19 | 0 |
+| `measurerec` | a package's own recursive measure: `Dict`'s black height and count, `Outbox`'s total | 10 | 0 |
+
+41 of the 86 need a step after this one besides: `typearg` 25 (15 of them
+nothing else), `prim` 10, `other` 7, a `Bool` in a predicate 5 (D822), a
+measure with no body whose facts come from primitives' contracts 4, `divmod`
+4, `toplevel` 2. 2 are provable already. **This step reaches the other 43.**
+
+Every `maybefact` row can be stated on the `Maybe` itself, as which
+constructor it is; none needs a refinement inside it, but for the length of
+`popFirst`'s `rest` (`Array.geng:1041`, `String.geng:1677`), which is
+`typearg`.
+
+**Where TO1's premise was wrong.** `Os/Signal.geng:105` needs nothing: its
+`when` answers a literal in each arm, and a result refinement is asked arm by
+arm (judged from the checker, not built to confirm). `Low.geng:4471`'s "measure" is `Array.length info.fields`, and
+`Comments.geng:308`'s is a record field. `Bytes/Builder.geng:200` has been
+`field` alone since `Bytes.Builder` became opaque, and `Pages.geng:514` and
+`Recut.geng:401` need the page invariant held for every page in a container,
+which is `typearg`. The 10 rows TO7 sent here are single-constructor wrappers
+(`Path`, `Queue`, `RenderNode`, the parser's `State`) whose invariant belongs
+on the payload: `refpayload` more than `which`.
+
+### TO9.2 · What Core and the checker have, measured
+
+- **Core keeps constructors.** `ECtor` and `PCtor` carry the constructor's
+  tag, and each module's `dataDecls` lists a type's constructors, so the
+  checker can know how many there are without the source.
+- **The checker knows nothing of a custom-type value.** It is `VOther`;
+  `bindPattern` binds each binder inside a `PCtor` to a fresh atom, and
+  `patternFacts` states a fact only for `True`, `False` and an `Int`
+  literal. Two matches of one value are unrelated, and a value built with
+  `Decoder 0` says nothing of its `lead` when matched.
+- **An array pattern says nothing of the length either**: `[p]` matched and
+  `_` after it know nothing.
+- **A refinement on a variant's argument is refused** (D869, Dnene15 item 4).
+  Core expands every alias, so a refined alias written as a variant's
+  argument would be lost at lowering. It need not change the wire format: a
+  module's `signatures` holds a function's named arguments by binder, and a
+  constructor applied is a call; the constructor's own signature,
+  `Decoder : (lead : Lead) -> Decoder`, can be one of them.
+- **`Builder`'s length is `Array.Transient.length`**, a measure only `core`
+  may name (D846): `type alias Builder a = T.Transient a`. `Array.Builder`
+  exposes `length`, but the measure table does not list it, and `get`
+  answers a `Maybe`.
+
+### TO9.3 · The design
+
+1. **A custom-type value is a value the checker sees into**, as TO4 made a
+   record one. It has a key; its constructor is an atom, the tag, between 0
+   and the count of the type's constructors less one; and each argument of
+   each constructor is the value the key, the constructor and the argument's
+   place name, read lazily, so two matches of one value give one payload. A
+   value built in place knows its tag and its arguments. Matching
+   constructor `k` states `tag == k` in the alternative and `tag /= k` in
+   the ones after; a `case` that answers a custom type in each branch merges
+   them as TO6 merges records. `Maybe`, `Result` and `Order` are custom types
+   like any other, so "`r` is `Just`" is a fact the checker can hold.
+2. **An array pattern states its length**: `[]`, `[p]`, `[p, q]` that it is
+   0, 1, 2 in the alternative, and that it is not in the ones after.
+3. **`Array.Builder.length` is a measure** user code may name, the same atom
+   as `Array.Transient.length`; `Builder`'s functions carry their length
+   contracts, as `Array`'s do, and `Builder.getProven` reads under them.
+4. **A `Maybe`'s constructor in a predicate** (`maybefact`): `core`'s
+   `Array.first`, `last`, `get`, `popFirst`, `popLast`, `Bytes.get` and
+   `Bytes.Decode.decode` say when they answer `Just`. That needs a predicate
+   to name which constructor a value is, which D808's grammar cannot: the
+   form is a question for when the piece begins (TO9.5).
+5. **A refined alias or a refined record as a variant's argument**
+   (`refpayload`), lifting D869's refusal there: `type Decoder = Decoder
+   Lead`, `type Path = Path { bytes : Bytes, sep : Int where ... }`. The
+   lowering gives the constructor a signature; the checker asks it where the
+   constructor is applied and knows it where it is matched.
+6. **A package's own measures**, RX8.1's `@measure`: a function the checker
+   may use in a predicate, a `when` over its argument's constructors whose
+   arms are predicates over the payload. Matching or building constructor
+   `k` states the measure's value as arm `k` says. One that recurses only on
+   its argument's payload (`measurerec`) is an atom per value, unfolded one
+   level at each match, as Liquid Haskell's measures are.
+
+### Dnene16 · Measures with constructors are built in six pieces: `Builder`'s length, constructors in the checker, a `Maybe`'s constructor in `core`'s contracts, refined payloads, measures, recursive measures
+
+Taken in that order, the rows fully provable after each piece are 18, 19,
+24, 32, 39 and 45 of the 86; of the 720 orders of the six, none reaches
+more rows summed over the pieces, and one other reaches as many.
+`Builder`'s length is independent of the rest and reaches 16 visiterm rows
+alone, so it comes first. Constructors in the checker reach one row alone,
+but every later piece is built on them. Recursive measures come last: they
+add 6 rows, `Dict`'s red-black rows and `Outbox`'s total, and need everything
+before them. The first two pieces need no syntax.
+
+### TO9.4 · What it touches
+
+| piece | where |
+|---|---|
+| `Builder`'s length | the fork's measure table (`Canonicalize/Type.hs` `measures`), the checker's (`measureOf`, `isOperator`'s list), `core`'s `Array.Builder` contracts and `getProven` |
+| constructors | `packages/refine`'s `Value`, `patternFacts`, `bindPattern`, `ECtor`, the `case` merge, `substitute` for a call's custom-type argument; the module's `dataDecls` into the checker's context |
+| a `Maybe`'s constructor | the predicate grammar in both parsers, the formatter, D871's encoding, `core`'s contracts |
+| refined payloads | canonicalization's refusal (`MISPLACED REFINEMENT`), the lowering's `signatures`, the checker's `ECtor` and `PCtor` |
+| measures | `@measure` in both parsers and the formatter, canonicalization's check that a measure is total and recurses only on its argument's payload, the interface, the checker's unfolding |
+
+### TO9.5 · Questions, each for when its piece begins
+
+1. **How a predicate names a constructor** (piece 3). Leaning: `core`
+   gives `Maybe.isJust` as a measure, and a measure that answers a `Bool` is
+   a predicate's atom, so `Array.first`'s result is `(r : Maybe a where
+   Maybe.isJust r == (Array.length a > 0))`. It is one node more in D808,
+   and the same node piece 5's `Bool` measures (`isRed`) need.
+2. **An inline refinement on a variant's argument** (piece 4), `type Decoder
+   = Decoder (lead : Int where lead == 0 || (0x81 <= lead && lead <= 0xFE))`,
+   beside the alias and the per-field record. Leaning: not at first; the
+   alias and the record need no grammar.
+3. **`@measure`'s form** (piece 5), as RX8.1 proposed it.
