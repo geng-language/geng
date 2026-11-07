@@ -327,6 +327,28 @@ checkWith options own modules =
                 Dict.empty
                 modules
 
+        ctorTags =
+            Array.foldl
+                (\m acc ->
+                    Array.foldl
+                        (\data inner ->
+                            let
+                                tags =
+                                    Array.map (\c -> UInt32.toInt c.tag) data.ctors
+
+                                range =
+                                    { lo = Array.minimum tags |> Maybe.withDefault 0
+                                    , hi = Array.maximum tags |> Maybe.withDefault 0
+                                    }
+                            in
+                            Array.foldl (\c most -> Dict.set (qualKey c.name) range most) inner data.ctors
+                        )
+                        acc
+                        m.dataDecls
+                )
+                Dict.empty
+                modules
+
         prims =
             Array.foldl
                 (\m acc ->
@@ -351,7 +373,7 @@ checkWith options own modules =
             (\m acc ->
                 let
                     checked =
-                        checkModule options { globals = globals, constants = constants, prims = prims } m
+                        checkModule options { globals = globals, constants = constants, prims = prims, ctorTags = ctorTags } m
                 in
                 { goals = acc.goals ++ checked.goals, queries = acc.queries ++ checked.queries }
             )
@@ -537,8 +559,8 @@ walked to infer their invariants, with goals off, and then walked again
 knowing them; the second walk's atoms start where the first's stopped, so the
 loops' parameters keep the atoms their invariants are about.
 -}
-checkModule : { recording : Bool, everyModule : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper } -> Core.Module -> { goals : Array Goal, queries : Array Query }
-checkModule { recording, everyModule } { globals, constants, prims } m =
+checkModule : { recording : Bool, everyModule : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int } } -> Core.Module -> { goals : Array Goal, queries : Array Query }
+checkModule { recording, everyModule } { globals, constants, prims, ctorTags } m =
     let
         exported =
             Array.foldl (\q acc -> Dict.set (qualKey q) {} acc) Dict.empty m.exports
@@ -590,6 +612,7 @@ checkModule { recording, everyModule } { globals, constants, prims } m =
             { globals = globals
             , constants = constants
             , prims = prims
+            , ctorTags = ctorTags
             , local = local
             , module_ = m.name.module_
             , home = m.name
@@ -649,6 +672,7 @@ type Value
     | VBool Formula
     | VContainer String
     | VRecord Record
+    | VCustom Custom
     | VFunction Callable
     | VOther
 
@@ -661,6 +685,21 @@ of one field are one value.
 -}
 type alias Record =
     { key : String
+    , known : Dict String Value
+    }
+
+
+{-| A custom type's value (`m4-refine-t1.md` TO9.3 item 1): its key, its
+constructor's tag, and, for a constructor written in place, its name and the
+arguments it was given, under `Ctor.i`. The tag of a value not built in
+place is the atom `key.#tag`, and an argument nothing wrote is the value
+`key.Ctor.i` names, so two matches of one value give one payload, as two
+reads of a record's field do.
+-}
+type alias Custom =
+    { key : String
+    , tag : Lin
+    , ctor : Maybe String
     , known : Dict String Value
     }
 
@@ -710,6 +749,7 @@ type alias Context =
     { globals : Dict String Core.Signature
     , constants : Dict String Constant
     , prims : Dict String PrimWrapper
+    , ctorTags : Dict String { lo : Int, hi : Int }
     , local : Dict String Core.Signature
     , module_ : String
     , home : Core.ModuleName
@@ -765,11 +805,13 @@ type alias State =
 
 
 {-| A call of a loop seen while its invariant is inferred: the facts there,
-its arguments, and whether it is made inside the loop's own body.
+the scope it was made in, its arguments, and whether it is made inside the
+loop's own body.
 -}
 type alias Recorded =
     { key : String
     , facts : Array Formula
+    , scope : Array Int
     , args : Array Value
     , recursive : Bool
     }
@@ -1256,6 +1298,9 @@ nameMade name value before after =
         VRecord r ->
             rename r.key
 
+        VCustom c ->
+            rename c.key
+
         VInt l ->
             when Lin.variables l is
                 [ key ] ->
@@ -1401,12 +1446,23 @@ leaf ctx env e state =
         EApp { fn, args } ->
             call ctx env e fn args state
 
-        ECtor { name, args } ->
+        ECtor { name, tag, args } ->
             if name.home.module_ == "Basics" && Array.isEmpty args && (name.name == "True" || name.name == "False") then
                 { value = VBool (F.Truth (name.name == "True")), state = state }
 
             else
-                { value = VOther, state = evalAll ctx env args state |> .state }
+                let
+                    walked =
+                        evalAll ctx env args state
+
+                    made =
+                        freshKey ("the constructor at " ++ spanText e.span) walked.state
+
+                    known =
+                        Array.indexedMap (\i v -> { at = name.name ++ "." ++ String.fromInt i, value = v }) walked.values
+                            |> Array.foldl (\pair acc -> Dict.set pair.at pair.value acc) Dict.empty
+                in
+                { value = VCustom { key = made.key, tag = Lin.fromInt (UInt32.toInt tag), ctor = Just name.name, known = known }, state = made.state }
 
         ERecord { fields } ->
             let
@@ -1855,6 +1911,7 @@ callRefined ctx env e callable args state =
                         Array.pushLast
                             { key = callable.key
                             , facts = Array.map .formula env.facts
+                            , scope = env.scope
                             , args = plain.values
                             , recursive = Dict.member callable.key env.inLoops
                             }
@@ -2740,10 +2797,10 @@ evalCase ctx env tail e scrutinee alts fallback state =
         branch alt acc =
             let
                 facts =
-                    patternFacts subject alt.pattern acc.prior
+                    patternFacts ctx subject alt.pattern acc.prior acc.state
 
                 entered =
-                    enter env acc.state
+                    enter env facts.state
 
                 bound =
                     bindPattern subject alt.pattern entered.env entered.state
@@ -2913,6 +2970,9 @@ valueKeys value =
         VRecord r ->
             Array.pushFirst r.key (Array.mapAndFlatten valueKeys (Dict.values r.known))
 
+        VCustom c ->
+            Array.pushFirst c.key (Lin.variables c.tag ++ Array.mapAndFlatten valueKeys (Dict.values c.known))
+
         _ ->
             []
 
@@ -2985,6 +3045,7 @@ mergeValue display line at type_ branches state =
                     { ints = every asInt
                     , containers = every asContainer
                     , records = every asRecord
+                    , customs = every asCustom
                     , measure = measureOf type_
                     }
                 is
@@ -3027,6 +3088,13 @@ mergeValue display line at type_ branches state =
                         else
                             unknown
 
+                    { customs = Just cs } ->
+                        if two then
+                            mergeCustoms origin keyed cs state
+
+                        else
+                            unknown
+
                     { records = Just rs } ->
                         when type_ is
                             Core.TRecord { fields } ->
@@ -3037,6 +3105,130 @@ mergeValue display line at type_ branches state =
 
                     _ ->
                         unknown
+
+
+{-| A custom type's values merged under one key: its tag is each branch's
+under that branch's condition, as an `Int` is (D850), and so is each `Int`
+argument a branch built in place, read from the value's own key in a branch
+that did not; any other argument is kept when every branch built it as one
+value, and is otherwise the merged value's own, with nothing known of it.
+-}
+mergeCustoms : String -> (State -> { key : String, state : State }) -> Array { condition : Formula, x : Custom } -> State -> Walked
+mergeCustoms origin keyed cs state0 =
+    let
+        made =
+            keyed state0
+
+        tagAtom =
+            tagKey made.key
+
+        named =
+            Array.foldl
+                (\c st ->
+                    when { ctor = c.x.ctor, tag = constantTag c.x.tag } is
+                        { ctor = Just n, tag = Just t } ->
+                            nameTag tagAtom t n st
+
+                        _ ->
+                            st
+                )
+                made.state
+                cs
+
+        tagged =
+            define tagAtom
+                (F.any (Array.map (\c -> F.all [ c.condition, F.eq (Lin.variable tagAtom) c.x.tag ]) cs))
+                origin
+                named
+
+        ats =
+            Array.foldl (\c acc -> Array.foldl (\k inner -> Dict.set k {} inner) acc (Dict.keys c.x.known)) Dict.empty cs
+                |> Dict.keys
+
+        -- A branch that built another constructor in place says nothing
+        -- of this one's argument; one whose constructor is not known
+        -- reads it from its own key.
+        intOf at c =
+            when Dict.get at c.x.known is
+                Just (VInt l) ->
+                    Just (Just l)
+
+                Just _ ->
+                    Nothing
+
+                Nothing ->
+                    if Lin.isConstant c.x.tag then
+                        Just Nothing
+
+                    else
+                        Just (Just (Lin.variable (c.x.key ++ "." ++ at)))
+
+        payload at acc =
+            let
+                ints =
+                    Array.foldl
+                        (\c inner ->
+                            when { inner = inner, l = intOf at c } is
+                                { inner = Just ls, l = Just l } ->
+                                    Just (Array.pushLast { condition = c.condition, tag = c.x.tag, value = l } ls)
+
+                                _ ->
+                                    Nothing
+                        )
+                        (Just [])
+                        cs
+
+                shared =
+                    when Array.first cs |> Maybe.andThen (\c -> Dict.get at c.x.known) is
+                        Just v ->
+                            if Array.all (\c -> Dict.get at c.x.known |> Maybe.map (sameValue v) |> Maybe.withDefault False) cs then
+                                Just v
+
+                            else
+                                Nothing
+
+                        Nothing ->
+                            Nothing
+            in
+            when { shared = shared, ints = ints } is
+                { shared = Just v } ->
+                    { acc | known = Dict.set at v acc.known }
+
+                { ints = Just ls } ->
+                    let
+                        atom =
+                            made.key ++ "." ++ at
+
+                        r =
+                            Lin.variable atom
+                    in
+                    { known = Dict.set at (VInt r) acc.known
+                    , state =
+                        define atom
+                            (F.any
+                                (Array.map
+                                    (\b ->
+                                        F.all
+                                            (Array.pushFirst b.condition
+                                                (Array.pushFirst (F.eq (Lin.variable tagAtom) b.tag)
+                                                    (b.value |> Maybe.map (\v -> [ F.eq r v ]) |> Maybe.withDefault [])
+                                                )
+                                            )
+                                    )
+                                    ls
+                                )
+                            )
+                            origin
+                            acc.state
+                    }
+
+                _ ->
+                    acc
+
+        merged =
+            Array.foldl payload { known = Dict.empty, state = tagged } ats
+    in
+    { value = VCustom { key = made.key, tag = Lin.variable tagAtom, ctor = Nothing, known = merged.known }, state = merged.state }
 
 
 {-| Records merged field by field under one key: a field the same in every
@@ -3158,51 +3350,261 @@ sameValue a b =
             x == y
 
         { a = VRecord x, b = VRecord y } ->
-            x.key == y.key
-                && Dict.count x.known == Dict.count y.known
-                && Array.all
-                    (\k ->
-                        when { l = Dict.get k x.known, r = Dict.get k y.known } is
-                            { l = Just l, r = Just r } ->
-                                sameValue l r
+            x.key == y.key && sameKnown x.known y.known
 
-                            _ ->
-                                False
-                    )
-                    (Dict.keys x.known)
+        { a = VCustom x, b = VCustom y } ->
+            x.key == y.key && x.tag == y.tag && sameKnown x.known y.known
 
         _ ->
             False
 
 
-{-| What an alternative's pattern says of the subject where its body runs,
-what the next alternatives know from its not having matched, and whether the
-pattern is one whose condition this states exactly.
--}
-patternFacts : Value -> Pattern -> Array Formula -> { here : Array Formula, after : Array Formula, known : Bool }
-patternFacts subject pattern prior =
-    when { subject = subject, pattern = pattern } is
-        { subject = VBool f, pattern = PCtor { name, args = [] } } ->
-            if isCore "Basics" "True" name then
-                { here = Array.pushLast f prior, after = Array.pushLast (F.not f) prior, known = True }
+sameKnown : Dict String Value -> Dict String Value -> Bool
+sameKnown x y =
+    Dict.count x == Dict.count y
+        && Array.all
+            (\k ->
+                when { l = Dict.get k x, r = Dict.get k y } is
+                    { l = Just l, r = Just r } ->
+                        sameValue l r
 
-            else if isCore "Basics" "False" name then
-                { here = Array.pushLast (F.not f) prior, after = Array.pushLast f prior, known = True }
+                    _ ->
+                        False
+            )
+            (Dict.keys x)
 
-            else
-                { here = prior, after = prior, known = False }
 
-        { subject = VInt l, pattern = PLit (Core.LInt k) } ->
-            { here = Array.pushLast (F.eq l (Lin.fromInt k)) prior, after = Array.pushLast (F.ne l (Lin.fromInt k)) prior, known = True }
-
-        { pattern = PWild } ->
-            { here = prior, after = prior, known = True }
-
-        { pattern = PVar _ } ->
-            { here = prior, after = prior, known = True }
+asCustom : Value -> Maybe Custom
+asCustom v =
+    when v is
+        VCustom c ->
+            Just c
 
         _ ->
-            { here = prior, after = prior, known = False }
+            Nothing
+
+
+{-| What an alternative's pattern says of the subject where its body runs,
+what the next alternatives know from its not having matched, and whether the
+pattern is one whose condition this states exactly: a `Bool`'s constructor,
+an `Int` literal, a custom type's constructor (its tag, and what its
+arguments' patterns say of the payload), an array pattern (the array's
+length), and a record pattern (what its fields' patterns say), nested in any
+of them (`m4-refine-t1.md` TO9.3 items 1 and 2). A constructor's tag is also
+known to be one of its type's, wherever the pattern is.
+-}
+patternFacts : Context -> Value -> Pattern -> Array Formula -> State -> { here : Array Formula, after : Array Formula, known : Bool, state : State }
+patternFacts ctx subject pattern prior state =
+    let
+        c =
+            patternCondition ctx subject pattern state
+
+        always =
+            prior ++ c.always
+    in
+    { here = always ++ c.holds
+    , after =
+        if c.exact && Basics.not (Array.isEmpty c.holds) then
+            Array.pushLast (F.not (F.all c.holds)) always
+
+        else
+            always
+    , known = c.exact
+    , state = c.state
+    }
+
+
+type alias Condition =
+    { holds : Array Formula, always : Array Formula, exact : Bool, state : State }
+
+
+{-| What a pattern's match says of the value it matches: `holds` where it
+matched, `exact` when it matched exactly where `holds` does, and `always`,
+what holds whether or not it did.
+-}
+patternCondition : Context -> Value -> Pattern -> State -> Condition
+patternCondition ctx subject pattern state =
+    let
+        none =
+            { holds = [], always = [], exact = True, state = state }
+
+        unknown =
+            { holds = [], always = [], exact = False, state = state }
+
+        parts items =
+            Array.foldl
+                (\item acc ->
+                    let
+                        inner =
+                            patternCondition ctx item.value item.pattern acc.state
+                    in
+                    { holds = acc.holds ++ inner.holds
+                    , always = acc.always ++ inner.always
+                    , exact = acc.exact && inner.exact
+                    , state = inner.state
+                    }
+                )
+                { holds = [], always = [], exact = True, state = state }
+                items
+    in
+    when { subject = subject, pattern = pattern } is
+        { pattern = PWild } ->
+            none
+
+        { pattern = PVar _ } ->
+            none
+
+        { pattern = PAs { pattern = p } } ->
+            patternCondition ctx subject p state
+
+        { subject = VBool f, pattern = PCtor { name, args = [] } } ->
+            if isCore "Basics" "True" name then
+                { none | holds = [ f ] }
+
+            else if isCore "Basics" "False" name then
+                { none | holds = [ F.not f ] }
+
+            else
+                unknown
+
+        { subject = VInt l, pattern = PLit (Core.LInt k) } ->
+            { none | holds = [ F.eq l (Lin.fromInt k) ] }
+
+        { subject = VCustom v, pattern = PCtor { name, tag, args } } ->
+            let
+                inner =
+                    parts (Array.indexedMap (\i arg -> { value = customPart v name.name i arg, pattern = arg }) args)
+
+                bounds =
+                    when Dict.get (qualKey name) ctx.ctorTags is
+                        Just range ->
+                            [ F.le (Lin.fromInt range.lo) v.tag, F.le v.tag (Lin.fromInt range.hi) ]
+
+                        Nothing ->
+                            []
+            in
+            { inner
+                | holds = Array.pushFirst (F.eq v.tag (Lin.fromInt (UInt32.toInt tag))) inner.holds
+                , always = bounds ++ inner.always
+                , state =
+                    Array.foldl (\arg st -> notePart v.key arg st)
+                        (when Lin.variables v.tag is
+                            [ atom ] ->
+                                nameTag atom (UInt32.toInt tag) name.name inner.state
+
+                            _ ->
+                                inner.state
+                        )
+                        args
+            }
+
+        { subject = VContainer k, pattern = PArray { items, tail } } ->
+            let
+                inner =
+                    parts (Array.map (\item -> { value = VOther, pattern = item }) items)
+
+                length =
+                    Lin.variable (measureKey "Array.length" k)
+
+                n =
+                    Lin.fromInt (Array.length items)
+            in
+            { inner
+                | holds =
+                    Array.pushFirst
+                        (when tail is
+                            Nothing ->
+                                F.eq length n
+
+                            Just _ ->
+                                F.le n length
+                        )
+                        inner.holds
+            }
+
+        { subject = VRecord r, pattern = PRecord { fields } } ->
+            let
+                inner =
+                    parts (Array.map (\f -> { value = recordPart r f.field f.pattern, pattern = f.pattern }) fields)
+            in
+            { inner | state = Array.foldl (\f st -> notePart (r.key ++ "." ++ f.field) f.pattern st) inner.state fields }
+
+        _ ->
+            unknown
+
+
+{-| The value a constructor pattern's argument matches: what the
+constructor written in place gave, or the value the payload's key names. -}
+customPart : Custom -> String -> Int -> Pattern -> Value
+customPart v ctor i arg =
+    let
+        at =
+            ctor ++ "." ++ String.fromInt i
+    in
+    when Dict.get at v.known is
+        Just value ->
+            value
+
+        Nothing ->
+            lazyFor (v.key ++ "." ++ at) arg
+
+
+{-| The value a record pattern's field matches. -}
+recordPart : Record -> String -> Pattern -> Value
+recordPart r field p =
+    when Dict.get field r.known is
+        Just value ->
+            value
+
+        Nothing ->
+            lazyFor (r.key ++ "." ++ field) p
+
+
+{-| The value `key` names, of the type a pattern matches: its binder's, or
+what its shape says. -}
+lazyFor : String -> Pattern -> Value
+lazyFor key p =
+    when p is
+        PVar b ->
+            lazyValue key b.type_
+
+        PAs { binder } ->
+            lazyValue key binder.type_
+
+        PCtor { name } ->
+            if isCore "Basics" "True" name || isCore "Basics" "False" name then
+                boolAtom key
+
+            else
+                customAt key
+
+        PRecord _ ->
+            VRecord { key = key, known = Dict.empty }
+
+        PArray _ ->
+            VContainer key
+
+        PLit (Core.LInt _) ->
+            VInt (Lin.variable key)
+
+        _ ->
+            VOther
+
+
+{-| A container a pattern's part names, its measure noted. -}
+notePart : String -> Pattern -> State -> State
+notePart key p state =
+    when p is
+        PArray _ ->
+            { state | measures = Dict.set key "Array.length" state.measures }
+
+        _ ->
+            when patternType p is
+                Just t ->
+                    noteMeasure key t state
+
+                Nothing ->
+                    state
 
 
 {-| The type of what a pattern matches, when its binder says it. -}
@@ -3220,8 +3622,10 @@ patternType pattern =
 
 
 {-| A pattern's binders in scope: the subject itself for a variable or an
-`as`, a fresh value for each binder inside a constructor, a record or an
-array.
+`as`; a constructor's arguments and a record's fields as `patternCondition`
+reads them, so what it said of them is said of the binders; an array's
+items as fresh values, and its tail as a fresh array whose length is the
+array's less the items'.
 -}
 bindPattern : Value -> Pattern -> Env -> State -> { env : Env, state : State }
 bindPattern subject pattern env state =
@@ -3269,26 +3673,22 @@ bindPattern subject pattern env state =
         PLit _ ->
             { env = env, state = state }
 
-        PCtor { args } ->
-            Array.foldl inner { env = env, state = state } args
+        PCtor { name, args } ->
+            when subject is
+                VCustom v ->
+                    Array.foldl
+                        (\item acc -> bindPattern (customPart v name.name item.i item.arg) item.arg acc.env (notePart (v.key ++ "." ++ name.name ++ "." ++ String.fromInt item.i) item.arg acc.state))
+                        { env = env, state = state }
+                        (Array.indexedMap (\i arg -> { i = i, arg = arg }) args)
+
+                _ ->
+                    Array.foldl inner { env = env, state = state } args
 
         PRecord { fields } ->
             when subject is
                 VRecord r ->
-                    -- each field's pattern over what the record holds there
                     Array.foldl
-                        (\field acc ->
-                            when patternType field.pattern is
-                                Just t ->
-                                    let
-                                        read =
-                                            fieldOf r field.field t acc.state
-                                    in
-                                    bindPattern read.value field.pattern acc.env read.state
-
-                                Nothing ->
-                                    inner field.pattern acc
-                        )
+                        (\field acc -> bindPattern (recordPart r field.field field.pattern) field.pattern acc.env (notePart (r.key ++ "." ++ field.field) field.pattern acc.state))
                         { env = env, state = state }
                         fields
 
@@ -3302,7 +3702,31 @@ bindPattern subject pattern env state =
             in
             when tail is
                 Just b ->
-                    fresh b walked
+                    let
+                        bound =
+                            fresh b walked
+
+                        e =
+                            bound.env
+                    in
+                    when { subject = subject, tail = Dict.get b.name e.locals } is
+                        { subject = VContainer k, tail = Just (VContainer t) } ->
+                            { bound
+                                | env =
+                                    { e
+                                        | facts =
+                                            Array.pushLast
+                                                { formula =
+                                                    F.eq (Lin.variable (measureKey "Array.length" t))
+                                                        (Lin.sub (Lin.variable (measureKey "Array.length" k)) (Lin.fromInt (Array.length items)))
+                                                , origin = "an array pattern's rest"
+                                                }
+                                                e.facts
+                                    }
+                            }
+
+                        _ ->
+                            bound
 
                 Nothing ->
                     walked
@@ -3487,10 +3911,10 @@ renderFormula state f =
                 side state sides.negative BigInt.zero ++ " <= " ++ side state sides.positive k
 
         F.Zero l ->
-            equation state " == " l
+            tagFact state True l |> Maybe.withDefault (equation state " == " l)
 
         F.NonZero l ->
-            equation state " /= " l
+            tagFact state False l |> Maybe.withDefault (equation state " /= " l)
 
         F.And fs ->
             String.join " && " (Array.map nested fs)
@@ -3759,7 +4183,7 @@ gather facts { sums, defined } goal =
                     Array.keepIf
                         (\h ->
                             Basics.not (Dict.member (String.fromInt h.index) chosen)
-                                && (Dict.isEmpty h.atoms || Dict.any (\name _ -> Dict.member name reached) h.atoms)
+                                && (Dict.all (\name _ -> isTag name) h.atoms || Dict.any (\name _ -> Dict.member name reached) h.atoms)
                         )
                         each
 
@@ -3834,7 +4258,7 @@ solve kind definitionName problem goal state =
 
                 F.Refuted model ->
                     problem.atoms
-                        |> Array.keepIf (\a -> (Basics.not (isSum a) || isNothing (Dict.get a state.sums |> Maybe.andThen .exact)) && Basics.not (String.startsWith "c" a))
+                        |> Array.keepIf (\a -> (Basics.not (isSum a) || isNothing (Dict.get a state.sums |> Maybe.andThen .exact)) && Basics.not (String.startsWith "c" a) && Basics.not (isTag a))
                         |> Array.map
                             (\a ->
                                 let
@@ -4120,10 +4544,14 @@ infer probed key captured =
                     -- below the largest `Int`, and a candidate that held only
                     -- by a sum's range would owe an obligation no goal asked
                     -- for (D848).
-                    holds facts goal queries =
+                    -- Only the facts the walk learned in scope at the call:
+                    -- one learned in another alternative, as a crashing
+                    -- primitive's in a branch that never answers, can
+                    -- contradict the others and prove every candidate.
+                    holds scope facts goal queries =
                         let
                             known =
-                                Array.map (\f -> { formula = f, origin = "" }) (facts ++ Array.map .formula probed.known)
+                                Array.map (\f -> { formula = f, origin = "" }) facts ++ visible scope probed.known
 
                             problem =
                                 gather known probed goal
@@ -4167,7 +4595,7 @@ infer probed key captured =
                                 if acc.ok then
                                     when substitute values site.args c.formula is
                                         Just f ->
-                                            holds (site.facts ++ extra) f acc.queries
+                                            holds site.scope (site.facts ++ extra) f acc.queries
 
                                         Nothing ->
                                             { ok = False, queries = acc.queries, wrap = Nothing }
@@ -4494,6 +4922,12 @@ mentionsValue value atom =
                 || String.contains (" " ++ r.key ++ ".") atom
                 || Array.any (\v -> mentionsValue v atom) (Dict.values r.known)
 
+        VCustom c ->
+            String.startsWith (c.key ++ ".") atom
+                || String.contains (" " ++ c.key ++ ".") atom
+                || Array.member atom (Lin.variables c.tag)
+                || Array.any (\v -> mentionsValue v atom) (Dict.values c.known)
+
         _ ->
             False
 
@@ -4804,6 +5238,9 @@ predicateOver keys e =
                 IsBool ->
                     boolAtom entry.key
 
+                IsCustom ->
+                    customAt entry.key
+
                 Neither ->
                     VOther
     in
@@ -4909,6 +5346,13 @@ freshFor display type_ state =
             in
             { value = boolAtom made.key, state = made.state }
 
+        IsCustom ->
+            let
+                made =
+                    freshKey display state
+            in
+            { value = customAt made.key, state = made.state }
+
         Neither ->
             { value = VOther, state = state }
 
@@ -4968,8 +5412,98 @@ lazyValue key type_ =
         IsBool ->
             boolAtom key
 
+        IsCustom ->
+            customAt key
+
         Neither ->
             VOther
+
+
+{-| A custom type's value nothing is known of: its tag the atom `key.tag`. -}
+customAt : String -> Value
+customAt key =
+    VCustom { key = key, tag = Lin.variable (tagKey key), ctor = Nothing, known = Dict.empty }
+
+
+{-| A tag's value named by its constructor, so that `key.#tag == k` is shown
+as `m is Just`. -}
+nameTag : String -> Int -> String -> State -> State
+nameTag atom k name state =
+    { state | display = Dict.set (tagNameKey atom k) name state.display }
+
+
+tagNameKey : String -> Int -> String
+tagNameKey atom k =
+    "tag:" ++ atom ++ "=" ++ String.fromInt k
+
+
+{-| `atom == k` or `atom /= k` for a tag's atom whose constructor `k` is
+named, as `m is Just` or `m is not Just`. -}
+tagFact : State -> Bool -> Lin -> Maybe String
+tagFact state equal l =
+    when Lin.variables l is
+        [ atom ] ->
+            let
+                c =
+                    Lin.coefficient atom l
+
+                k =
+                    if c == BigInt.one then
+                        Just (BigInt.negate l.const)
+
+                    else if c == BigInt.negate BigInt.one then
+                        Just l.const
+
+                    else
+                        Nothing
+
+                verb =
+                    if equal then
+                        " is "
+
+                    else
+                        " is not "
+            in
+            if isTag atom then
+                k
+                    |> Maybe.andThen BigInt.toInt
+                    |> Maybe.andThen (\n -> Dict.get (tagNameKey atom n) state.display)
+                    |> Maybe.map
+                        (\name ->
+                            keyDisplay state (String.dropLast 5 atom)
+                                ++ verb
+                                ++ name
+                        )
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A tag known to be one constructor's: a constructor written in place. -}
+constantTag : Lin -> Maybe Int
+constantTag tag =
+    if Lin.isConstant tag then
+        BigInt.toInt tag.const
+
+    else
+        Nothing
+
+
+{-| The atom a custom type's tag is, `key.#tag`: never a field's name. -}
+tagKey : String -> String
+tagKey key =
+    key ++ ".#tag"
+
+
+{-| A tag's atom (`tagKey`). A fact over tags alone joins every problem
+(`gather`): what the alternatives on the way say of which constructor a
+value is, so that an alternative no value reaches is known to be one. -}
+isTag : String -> Bool
+isTag atom =
+    String.endsWith ".#tag" atom
 
 
 {-| A container's measure, noted for its key. -}
@@ -4988,6 +5522,7 @@ type Kind
     | IsContainer
     | IsRecord
     | IsBool
+    | IsCustom
     | Neither
 
 
@@ -5016,7 +5551,7 @@ containerOrInt type_ =
                 IsContainer
 
             else
-                Neither
+                IsCustom
 
         -- An extensible record's fields are read as a closed one's: the
         -- row is fields this code does not name, never read here.

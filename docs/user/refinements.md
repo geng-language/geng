@@ -345,7 +345,7 @@ nothing.
 `clamp` on `Int` are understood, and so is a value chosen by an `if`:
 `let mid = if width < len - lo then lo + width else len` is known to be one
 of the two (D849, D850), and a record or an array chosen by one, field by
-field. A `when` over more cases is not followed. A `Bool` is followed too:
+field. A `when` over more cases does not merge `Int`s. A `Bool` is followed too:
 `if wrap && x < cols - 1` knows `x < cols - 1` inside, whatever `wrap` is.
 `f <| x` and `x |> f` are the call `f x`. What a call's result refinement
 says holds where the call was made: after `if b then below n else need n`,
@@ -364,6 +364,47 @@ let
 in
 if fromEnd < 0 then 0 else fromEnd
 ```
+
+**Patterns are facts** ([`m4-refine-t1.md` TO11]). An array pattern says
+the array's length, in its alternative and, by its not having matched, in
+the ones after; a constructor says which one the value is, and a value
+matched twice gives the same payload both times, so the second match's
+other alternatives are never taken and owe nothing. A constructor written in
+place, or chosen by an `if`, is matched as written. A record pattern inside
+a constructor says what it does of the payload:
+
+```gren
+second : Array Int -> Int
+second xs =
+    when xs is
+        [] ->
+            0
+
+        [ x ] ->
+            x
+
+        _ ->
+            -- proved: xs is neither empty nor one long
+            Array.getProven 1 xs
+
+
+rest : Array Int -> Int
+rest a =
+    when Array.popFirst a is
+        Nothing ->
+            0
+
+        Just { first, rest = [] } ->
+            first
+
+        Just { rest = more } ->
+            -- proved: more is not the empty array the last pattern matched
+            Array.getProven 0 more
+```
+
+An error says which constructor it knows a value to be, `m is Just`. A
+predicate cannot yet name a constructor itself, nor say when a function
+answers `Just`; that is the next piece (Dnene17).
 
 A value inside a `Maybe` cannot be refined, so a helper that answers
 `Maybe Int` loses what its caller tested. Answering a sentinel with a
@@ -644,6 +685,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | 8 | semver: the comparison above, and documentation that prints refinements | built (§RF29) |
 | after | refined type aliases, and `core`'s `Nat` | built (§RF35) |
 | T1 | records: the checker reads fields, and a predicate reads a record's fields | built (`m4-refine-t1.md` TO4, TO5); a refined alias in a signature's record (TO6, Dnene14); 13 of the 30 rows proved, 10 waiting on constructors (TO7); a predicate on a field (TO8, Dnene15) |
+| T1 | measures with constructors, in six pieces (Dnene16, Dnene17) | `Array.Builder.length` (TO10) and constructors and array patterns as facts (TO11) built; a `Maybe`'s constructor in `core`'s contracts, refined payloads, `@measure` and recursive measures to come |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
 resolves each predicate's names and type-checks it, then proves every call,
@@ -690,3 +732,4 @@ has used the first design.
 [`m4-refine-t1.md` TO5]: ../m4-refine-t1.md#to5--piece-2-built-a-predicate-reads-a-field
 [`m4-refine-t1.md` TO6]: ../m4-refine-t1.md#to6--the-checker-keeps-an-invariant-through-the-code-that-keeps-it
 [`m4-refine-t1.md` TO8]: ../m4-refine-t1.md#to8--the-per-field-form
+[`m4-refine-t1.md` TO11]: ../m4-refine-t1.md#to11--piece-2-built-constructors-in-the-checker

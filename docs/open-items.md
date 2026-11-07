@@ -10765,7 +10765,9 @@ the way to build the first Geng-written compiler from source.
       84, 116, 164 of 182 rows). Refined records are surveyed (TO2) and
       planned (TO3), and built (TO4–TO8, Dnene13–Dnene15); measures with
       constructors are surveyed (TO9) and ordered into six pieces
-      (Dnene16), reaching 45 of their 86 rows.*
+      (Dnene16), reaching 45 of their 86 rows; Gilbert took TO9.5's three
+      syntax leanings (Dnene17); a builder's length (TO10) and
+      constructors in the checker (TO11) are built.*
 - [x] **`Array.range` past 2³¹ − 1 elements answers `[]`**
       (`m4-refine-next.md` RX6): `to - from + 1` wraps. It should crash
       naming the limit, as running out of memory does.

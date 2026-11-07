@@ -6,8 +6,9 @@ the first step, refined records, and TO3 is its plan. Pieces 1 and 2 are
 built (TO4, TO5); TO6 is what the rows' code needed of the checker besides,
 and TO7 the rows re-judged with it, which ends piece 3. TO8 is piece 4, the
 per-field form (Dnene15). TO9 surveys the second step, measures with
-constructors, and orders it into six pieces (Dnene16); TO10 is the first,
-a builder's length.
+constructors, and orders it into six pieces (Dnene16), whose syntax
+questions Dnene17 answers; TO10 is the first, a builder's length, and TO11
+the second, constructors in the checker.
 
 `m4-refine-next.md` is the survey this follows: its ladder (RX2), the 182 rows
 it filed at T1 (RX3), and RX7's suggested order, which put T1 first. RX8's
@@ -607,7 +608,8 @@ on the payload: `refpayload` more than `which`.
 ### Dnene16 · Measures with constructors are built in six pieces: `Builder`'s length, constructors in the checker, a `Maybe`'s constructor in `core`'s contracts, refined payloads, measures, recursive measures
 
 Taken in that order, the rows fully provable after each piece are 18, 19,
-24, 32, 39 and 45 of the 86; of the 720 orders of the six, none reaches
+24, 32, 39 and 45 of the 86 (18, 18, 23, 31, 39 and 45 once TO11.3 re-tagged
+a row); of the 720 orders of the six, none reaches
 more rows summed over the pieces, and one other reaches as many.
 `Builder`'s length is independent of the rest and reaches 16 visiterm rows
 alone, so it comes first. Constructors in the checker reach one row alone,
@@ -637,6 +639,28 @@ before them. The first two pieces need no syntax.
    beside the alias and the per-field record. Leaning: not at first; the
    alias and the record need no grammar.
 3. **`@measure`'s form** (piece 5), as RX8.1 proposed it.
+
+### Dnene17 · TO9.5's three answers are its leanings: `Maybe.isJust` a `Bool` measure, no inline variant refinement at first, `@measure` as RX8.1 has it
+
+Gilbert, 2026-11-07, after the three were walked through: "Take all your
+leanings." So, when each piece begins:
+
+1. **Piece 3**: `core` gives `Maybe.isJust` (and `Result.isOk`) as
+   measures, and a measure answering a `Bool` is an atom of a predicate:
+   `(r : Maybe a where Maybe.isJust r == (Array.length a > 0))`. One node
+   more in D808, the node piece 5's `Bool` measures need. What is inside a
+   `Just` stays the step after this one's (refinements inside type
+   arguments).
+2. **Piece 4**: a variant's argument is refined through a refined alias or
+   a refined record (`type Decoder = Decoder Lead`); the inline form waits
+   until code written with the alias asks for it.
+3. **Piece 5**: `@measure` on an ordinary function, as RX8.1's `size`:
+   answering an `Int` or a `Bool`; its body one `when` over its argument,
+   each arm a predicate's term or another measure's call; recursing only
+   into its argument's payload (piece 6); anything else refused with the
+   rule it breaks, never silently not a measure. A measure is declared in
+   its type's own module, as `core`'s are (D846), so its facts are known at
+   every match of the type, not only where it is imported.
 
 ## TO10 · Piece 1 built: a builder's length
 
@@ -702,3 +726,65 @@ whose moved lines are `core.Array.Builder`'s hashes and the new case in
 wire reports count one module more. `suites` (41 of 41), `own`, `quad`,
 `beam`, `native`, `wire`, `scaling`, `proto`, `resolve` and `browser` did
 not move.
+
+## TO11 · Piece 2 built: constructors in the checker
+
+Built 2026-11-07, the second of Dnene16's pieces, with no syntax. **A custom
+type's value is one the checker sees into**, as TO4 made a record one, and
+**an array pattern says the array's length**: TO9.3 items 1 and 2.
+
+### TO11.1 · What was built
+
+All in `packages/refine`'s `Check.geng`.
+
+| what | how |
+|---|---|
+| the value | `VCustom { key, tag, ctor, known }`: a constructor written in place has its tag as a constant, its name, and its arguments under `Ctor.i`; any other value of a type that is not an `Int`, a `Bool`, a record or a measured container has the atom `key.#tag`, and an argument nothing wrote is the value `key.Ctor.i` names, read lazily, so two matches of one value give one payload |
+| a pattern's facts | `patternCondition`: a constructor states `tag == k`, and its type's range of tags wherever it is matched (from every module's `dataDecls`); an array pattern `[p, q]` states its length is 2, and one with a rest at least 2; a record pattern and a constructor's arguments state what their own patterns do of the field or payload, to any depth; a pattern holds exactly when its parts do, so the alternatives after it know its negation |
+| a pattern's binders | `bindPattern` binds a constructor's arguments and a record's fields to the values `patternCondition` read, so what it said of them is said of the names; an array's rest is a fresh array whose length is the array's less the items' |
+| merging | a `case` whose two branches each answer a custom type answers one whose tag is each branch's under the branch's condition, as D850's `Int`; an `Int` argument likewise, its definition naming the tag, so a payload's goal reaches the fact that says which constructor matched; any other argument kept when both branches built it as one value |
+| the cone | a fact over tags alone joins every problem (`gather`): an alternative no value reaches, `Nothing` after a `Just` of the same value, is known to be one |
+| the error | `key.#tag == k` is shown `m is Just`, by the constructor's name noted where it was matched or built; tags are left out of a counterexample |
+
+**A defect it showed, fixed.** Inferring a loop's invariant asked each
+candidate over every fact the walk had learned, whatever scope it was
+learned in. `Bytes.fromCodePoints`' alternative `size == -1` makes
+`primNewOrCrash -1`, whose result's length is `-1`: true only in a branch
+that crashes. Once `Ok`'s merged value tied that branch's facts to the
+others', the facts were contradictory, and `Bytes.utf8From` was inferred
+`offset == size && size < offset`, refused at its call on line 389. An
+invariant is held to at every call, so this could only refuse a program,
+never accept a wrong one; each call's candidates are now asked over the
+facts in scope at the call (`visible`), and `core`'s report is as it was.
+
+### TO11.2 · What holds it
+
+- **`corpus/refine/constructors`**: the third item of an array read under
+  `[] -> ..; [x] -> ..; _ ->`; a `Maybe` matched twice, its second `Nothing`,
+  which reads past the end, proved because no value reaches it; `Just 2`
+  matched as written; a `Maybe` chosen by an `if`; `Array.popFirst`'s
+  `Just { rest = more }` after `Just { rest = [] }`, so `more` is not empty;
+  and a type of the program's own, whose `Box` alternative no value
+  reaches. `wrong` reads a payload nothing tested and is refuted with `m is
+  Just` among what is known. 8 goals proved, 1 refused.
+- **`core`'s report** does not move: no goal in `core` was waiting on a
+  constructor alone.
+
+### TO11.3 · The rows
+
+`Outbox.geng:131`, the one row TO9 counted for this piece alone, needs a
+predicate to say `pieces is Cons`, which over visiterm's own `Pieces` is a
+`Bool` measure (Dnene17 item 3): re-tagged `measure1`. Dnene16's order now
+reaches 18, 18, 23, 31, 39 and 45 of the 86 rows; this piece proves none
+alone, and every piece after it is built on it. Taking piece 4 before
+piece 3 would reach 21 and then 31, so the order stands.
+
+**Gates.** The eighteen non-syntax gates run (`fmt-fuzz` not: the grammar
+did not change) and pass. `refine` 22 of 22, the new case among them and
+`core`'s report unchanged; `oracle` 25 programs, 9,374 questions, agreed
+with (TO10's 24 and 9,365, the new case the difference); `run` 4745
+case-runs, 3929 pass, 60 diverge as before; `optimize` 792, its 4 diverges
+as before; `embed` 168 pass; `cache` 232; `core-golden` 233 items; `suites`
+41 of 41. `fmt` first failed on `Check.geng` itself, unformatted; formatted,
+it passes. Nothing else moved: no golden, wire report or expected file was
+re-recorded but the new case's.

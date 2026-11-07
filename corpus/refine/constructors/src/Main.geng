@@ -1,0 +1,135 @@
+module Main exposing (main)
+
+{-| Constructors the checker sees into (`m4-refine-t1.md` TO9.3 items 1 and
+2), with no syntax of their own: an array pattern says the array's length,
+in its alternative and in the ones after; two matches of one `Maybe` give
+one payload, and the second match's `Nothing`, which reads past the end, is
+never taken; a constructor written in place is matched as written; a value
+chosen by an `if` is the branch's constructor and payload under the
+branch's condition; a record pattern inside a constructor says what it does
+of the payload; and a type of the program's own is matched as `Maybe` is,
+its `Box` alternative, which no value reaches, proved for that. `wrong`
+reads a payload nothing tested and is refuted, with `m is Just` among what
+is known.
+-}
+
+import Task exposing (Task)
+
+
+second : Array Int -> Int
+second xs =
+    when xs is
+        [] ->
+            0
+
+        [ x ] ->
+            x
+
+        _ ->
+            Array.getProven 1 xs
+
+
+again : Maybe Int -> Array Int -> Int
+again m a =
+    when m is
+        Just i ->
+            if 0 <= i && i < Array.length a then
+                when m is
+                    Just j ->
+                        Array.getProven j a
+
+                    Nothing ->
+                        Array.getProven (Array.length a) a
+
+            else
+                0
+
+        Nothing ->
+            0
+
+
+built : Int
+built =
+    let
+        m =
+            Just 2
+    in
+    when m is
+        Just i ->
+            Array.getProven i [ 10, 20, 30 ]
+
+        Nothing ->
+            0
+
+
+chosen : Array Int -> Int
+chosen a =
+    let
+        m =
+            if Array.length a > 0 then
+                Just 0
+
+            else
+                Nothing
+    in
+    when m is
+        Just i ->
+            Array.getProven i a
+
+        Nothing ->
+            -1
+
+
+rest : Array Int -> Int
+rest a =
+    when Array.popFirst a is
+        Nothing ->
+            0
+
+        Just { first, rest = [] } ->
+            first
+
+        Just { rest = more } ->
+            Array.getProven 0 more
+
+
+type Shape
+    = Dot
+    | Line Int
+    | Box { w : Int, h : Int }
+
+
+picked : Array Int -> Int
+picked a =
+    let
+        s =
+            if Array.length a > 2 then
+                Line 2
+
+            else
+                Dot
+    in
+    when s is
+        Line i ->
+            Array.getProven i a
+
+        Box { w } ->
+            Array.getProven w a
+
+        Dot ->
+            0
+
+
+wrong : Maybe Int -> Array Int -> Int
+wrong m a =
+    when m is
+        Just i ->
+            Array.getProven i a
+
+        Nothing ->
+            0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
