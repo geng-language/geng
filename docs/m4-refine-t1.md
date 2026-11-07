@@ -6,7 +6,8 @@ the first step, refined records, and TO3 is its plan. Pieces 1 and 2 are
 built (TO4, TO5); TO6 is what the rows' code needed of the checker besides,
 and TO7 the rows re-judged with it, which ends piece 3. TO8 is piece 4, the
 per-field form (Dnene15). TO9 surveys the second step, measures with
-constructors, and orders it into six pieces (Dnene16).
+constructors, and orders it into six pieces (Dnene16); TO10 is the first,
+a builder's length.
 
 `m4-refine-next.md` is the survey this follows: its ladder (RX2), the 182 rows
 it filed at T1 (RX3), and RX7's suggested order, which put T1 first. RX8's
@@ -636,3 +637,68 @@ before them. The first two pieces need no syntax.
    beside the alias and the per-field record. Leaning: not at first; the
    alias and the record need no grammar.
 3. **`@measure`'s form** (piece 5), as RX8.1 proposed it.
+
+## TO10 · Piece 1 built: a builder's length
+
+Built 2026-11-07, the first of Dnene16's pieces. **`Array.Builder.length` is
+a measure a program may name**, and `Array.Builder`'s functions say what
+they do to it, so an index read out of a builder is proved as one read out
+of an array is.
+
+### TO10.1 · What was built
+
+| where | what |
+|---|---|
+| fork, `Canonicalize/Type.hs` | `Array.Builder.length` in `measures`; `ownsType` lets `Array.Builder` apply it, inside its own module (D846), to the transient its `Builder` is an alias of |
+| fork, `Reporting/Error/Canonicalize.hs` | `NOT A MEASURE` lists it |
+| `core`, `Array.Builder` | result refinements on `empty`, `repeat`, `fromArray`, `pushLast`, `append`, `set`, `update`, `swap` (its record's `builder`), `fill`, `copyWithin`, `moveWithin`, `rotate` and `toArray`; `getProven`, exposed, a read the caller proves in range, as `Array.getProven` is |
+| `packages/refine` | `Array.Builder.length` is the transient's atom, so the facts `core`'s primitives state of a `T.length` are a program's facts of its `Builder.length`; outside `core` the atom is shown as `Array.Builder.length` (`measureNames`), in a counterexample and in an inferred invariant alike |
+
+`fromArray` and `toArray` are primitives, so theirs are trusted (D847); the
+other eleven are proved from their bodies and the transient's contracts.
+`setMany`, `appendSlice` and `copy` say nothing yet: no row needs them, and
+`setMany`'s length is a maximum the predicate grammar cannot write.
+
+### TO10.2 · What holds it
+
+- **`corpus/refine/builders`**: an index tested against the length, an
+  offset refined by it (visiterm's `o + cols <= Builder.length cells`), a
+  read after two pushes, after a `set` and after `toArray`, a record whose
+  `cols` field is bounded by its builder's length, and a loop that pushes
+  once a step, whose invariant `y == Array.Builder.length acc` is inferred.
+  `wrong` reads at the length and is refuted, with `Array.Builder.length b =
+  1`. 15 goals and the invariant, 1 error.
+- **`corpus/accept/builder-lengths`**: the same shapes built and run, every
+  goal proved: 12 targets pass, the stock one skips.
+- **`core`'s report** gains 37 goals, every one proved, and one inferred
+  invariant gains a conjunct: `Bytes.toArrayFrom`'s loop now knows `index ==
+  Array.Transient.length builder`.
+- `reject/refinement-content` takes `NOT A MEASURE`'s new list.
+
+### TO10.3 · Two rows re-judged
+
+In a copy of visiterm's `vt`:
+
+- **`Vt.geng:2283`** (`dcsHeader`): the read is `Builder.getProven i str`
+  under the test `i >= Builder.length str` already there, and `i` is
+  refined `0 <= i`. Proved, its loop's invariant `0 <= i && i <=
+  Array.Builder.length str` inferred, and each of its three calls of itself
+  proved to keep `0 <= i`.
+- **`Screen.geng:132`** (`metaAt`): with `o` refined `0 <= o && o + s.cols <
+  Builder.length s.cells`, the read is refuted only for want of `0 <=
+  s.cols`, which is `Screen`'s invariant (TO7's `Screen.geng:108`), and its
+  14 callers owe the offset fact, as TO7 found of `slot`'s 44. The measure no
+  longer blocks it.
+
+**Gates.** The eighteen non-syntax gates run (`fmt-fuzz` not: the grammar
+did not change) and pass, moved only by the new cases and `Array.Builder`'s
+Core. `refine` 21 of 21, `core`'s report as above; `oracle` 24 programs,
+9,365 questions, agreed with; `run` 4745 case-runs, 3929 pass, 60 diverge as
+before, `reject/refinement-content` re-recorded; `optimize` 792, its 4
+diverges as before; `embed` 168 pass; `cache` 232. `core-golden` and `fmt`
+failed only for want of `builder-lengths`' goldens and for `deps.sha256`,
+whose moved lines are `core.Array.Builder`'s hashes and the new case in
+`core.Array`'s and `core.Array.Transient`'s lists; recorded, both pass. The
+wire reports count one module more. `suites` (41 of 41), `own`, `quad`,
+`beam`, `native`, `wire`, `scaling`, `proto`, `resolve` and `browser` did
+not move.

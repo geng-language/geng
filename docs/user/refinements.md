@@ -94,8 +94,11 @@ firstOf : (a : Array x where Array.length a > 0) -> x
   record (Dnene13, below);
 - a name or field read directly is an `Int` (D822); one of any other type is
   read through a measure: `core`'s sizes, `Array.length`, `Bytes.length`,
-  `String.count`, `Dict.count` and `Set.count`, each applied to a name or a
-  field, `Array.length m.items`;
+  `Bytes.Owned.length`, `String.count`, `Dict.count`, `Set.count` and
+  `Array.Builder.length`, each applied to a name or a field, `Array.length
+  m.items`. A builder is read in range with `Array.Builder.getProven`, and
+  its functions say what they do to its length: `pushLast` adds one, `set`
+  keeps it, `toArray`'s array has it;
 - `+`, `-`, unary `-`, and `*` with a literal on one side;
 - `<`, `<=`, `>`, `>=`, `==` and `/=`, each comparing two numbers, never two
   conditions;

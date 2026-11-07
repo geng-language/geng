@@ -1,0 +1,453 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Screen = { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int }
+
+-- files
+  0 Case
+
+-- typed
+  tested
+  row
+  pushed
+  kept
+  finished
+  lastCol
+  counted
+  results
+
+signature row at 26:1 : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient Basics.Int -> Basics.Int)
+  arg 0 cols : Basics.Int where "1 <= cols"
+    app
+      witapp
+        Basics.le
+        Basics.$i$Ord$Int
+      1i32
+      cols
+  arg 1 o : Basics.Int where "0 <= o && o + cols <= Builder.length cells"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        o
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.le
+            Basics.$i$Ord$Int
+          app
+            Basics.$i$Num$Int$add
+            o
+            cols
+          app
+            Array.Builder.length
+            cells
+      Basics.False#1 ->
+        Basics.False#1
+
+  arg 2 x : Basics.Int where "0 <= x && x < cols"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        x
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          x
+          cols
+      Basics.False#1 ->
+        Basics.False#1
+
+  arg 3 cells : Array.Transient.Transient Basics.Int
+
+signature kept at 42:1 : (Basics.Int, Array.Transient.Transient Basics.Int -> Basics.Int)
+  arg 0 i : Basics.Int where "0 <= i && i < Builder.length b"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        i
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          i
+          app
+            Array.Builder.length
+            b
+      Basics.False#1 ->
+        Basics.False#1
+
+  arg 1 moved b : Array.Transient.Transient Basics.Int
+
+signature finished at 51:1 : (Basics.Int, Array.Transient.Transient Basics.Int -> Basics.Int)
+  arg 1 moved b : Array.Transient.Transient Basics.Int
+
+signature lastCol at 66:1 : ({ cells : Array.Transient.Transient Basics.Int, cols : Basics.Int } -> Basics.Int)
+  arg 0 screen : { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int } where "1 <= screen.cols && screen.cols <= Builder.length screen.cells"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        1i32
+        access .cols
+          screen
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.le
+            Basics.$i$Ord$Int
+          access .cols
+            screen
+          app
+            Array.Builder.length
+            access .cells
+              screen
+      Basics.False#1 ->
+        Basics.False#1
+
+
+
+counted : (Basics.Int -> Array.Array Basics.Int)
+counted =
+  \n ->
+    letrec
+      go =
+        \wit $w0 ->
+          \y, acc ->
+            case
+              app
+                witapp
+                  Basics.lt
+                  Basics.$i$Ord$Int
+                y
+                n
+            of
+              Basics.True#0 ->
+                let
+                  previous =
+                    case
+                      app
+                        witapp
+                          Basics.gt
+                          Basics.$i$Ord$Int
+                        y
+                        0i32
+                    of
+                      Basics.True#0 ->
+                        app
+                          Array.Builder.getProven
+                          app
+                            Basics.$i$Num$Int$sub
+                            y
+                            1i32
+                          acc
+                      Basics.False#1 ->
+                        app
+                          access .fromInt
+                            $w0
+                          0i32
+
+                in
+                  app
+                    witapp
+                      go
+                      $w0
+                    app
+                      Basics.$i$Num$Int$add
+                      y
+                      1i32
+                    app
+                      Array.Builder.pushLast
+                      app
+                        access .add
+                          $w0
+                        previous
+                        app
+                          access .fromInt
+                            $w0
+                          2i32
+                      acc
+              Basics.False#1 ->
+                app
+                  Array.Builder.toArray
+                  acc
+
+    in
+      app
+        witapp
+          go
+          Basics.$i$Num$Int
+        0i32
+        app
+          Array.Builder.empty
+          n
+
+finished : (Basics.Int, Array.Transient.Transient Basics.Int -> Basics.Int)
+finished =
+  \x, b ->
+    let
+      len =
+        app
+          Array.Builder.length
+          b
+    in
+      app
+        Array.getProven
+        len
+        app
+          Array.Builder.toArray
+          app
+            Array.Builder.pushLast
+            x
+            b
+
+kept : (Basics.Int, Array.Transient.Transient Basics.Int -> Basics.Int)
+kept =
+  \i, b ->
+    let
+      written =
+        app
+          Array.Builder.set
+          i
+          7i32
+          b
+    in
+      app
+        Array.Builder.getProven
+        i
+        written
+
+lastCol : ({ cells : Array.Transient.Transient Basics.Int, cols : Basics.Int } -> Basics.Int)
+lastCol =
+  \s ->
+    app
+      Array.Builder.getProven
+      app
+        Basics.$i$Num$Int$sub
+        access .cols
+          s
+        1i32
+      access .cells
+        s
+
+pushed : Basics.Int
+pushed =
+  let
+    b =
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Array.Builder.empty
+            4i32
+          app
+            Array.Builder.pushLast
+            10i32
+        app
+          Array.Builder.pushLast
+          20i32
+  in
+    app
+      Array.Builder.getProven
+      1i32
+      b
+
+row : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient Basics.Int -> Basics.Int)
+row =
+  \cols, o, x, cells ->
+    app
+      Basics.$i$Num$Int$add
+      app
+        Basics.$i$Num$Int$mul
+        app
+          Array.Builder.getProven
+          app
+            Basics.$i$Num$Int$add
+            o
+            x
+          cells
+        100i32
+      app
+        Array.Builder.getProven
+        app
+          Basics.$i$Num$Int$sub
+          app
+            Basics.$i$Num$Int$add
+            o
+            cols
+          1i32
+        cells
+
+tested : (Basics.Int, Array.Transient.Transient Basics.Int -> Basics.Int)
+tested =
+  \i, b ->
+    case
+      case
+        app
+          witapp
+            Basics.ge
+            Basics.$i$Ord$Int
+          i
+          app
+            Array.Builder.length
+            b
+      of
+        Basics.True#0 ->
+          Basics.True#0
+        Basics.False#1 ->
+          app
+            witapp
+              Basics.lt
+              Basics.$i$Ord$Int
+            i
+            0i32
+
+    of
+      Basics.True#0 ->
+        -1i32
+      Basics.False#1 ->
+        app
+          Array.Builder.getProven
+          i
+          b
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    cells =
+      app
+        Array.Builder.fromArray
+        array
+          1i32
+          2i32
+          3i32
+          4i32
+          5i32
+          6i32
+  in
+    array
+      record
+        .name =
+          "tested"
+        .value =
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              app
+                Case.tested
+                2i32
+                cells
+            app
+              String.$i$Appendable$String$append
+              ", "
+              app
+                String.fromInt
+                app
+                  Case.tested
+                  6i32
+                  cells
+      record
+        .name =
+          "row"
+        .value =
+          app
+            String.fromInt
+            app
+              Case.row
+              3i32
+              3i32
+              1i32
+              cells
+      record
+        .name =
+          "pushed"
+        .value =
+          app
+            String.fromInt
+            Case.pushed
+      record
+        .name =
+          "kept"
+        .value =
+          app
+            String.fromInt
+            app
+              Case.kept
+              0i32
+              app
+                Array.Builder.fromArray
+                array
+                  1i32
+                  2i32
+      record
+        .name =
+          "finished"
+        .value =
+          app
+            String.fromInt
+            app
+              Case.finished
+              9i32
+              app
+                Array.Builder.fromArray
+                array
+                  1i32
+                  2i32
+      record
+        .name =
+          "lastCol"
+        .value =
+          app
+            String.fromInt
+            app
+              Case.lastCol
+              record
+                .cells =
+                  app
+                    Array.Builder.fromArray
+                    array
+                      4i32
+                      5i32
+                      6i32
+                .cols =
+                  2i32
+      record
+        .name =
+          "counted"
+        .value =
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Case.counted
+                4i32
+              app
+                Array.map
+                String.fromInt
+            app
+              String.join
+              ", "
+

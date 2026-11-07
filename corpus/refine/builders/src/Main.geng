@@ -1,0 +1,100 @@
+module Main exposing (main)
+
+{-| A builder's length, a measure a program may name (`m4-refine-t1.md`
+TO10): an index tested against it, an offset refined by it, the lengths
+`pushLast`, `set` and `toArray` keep, a record's builder field, and a loop
+that pushes once a step. `wrong` reads one past the end and is refuted with
+the builder's length in the counterexample.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Task exposing (Task)
+
+
+tested : Int -> Builder Int -> Int
+tested i b =
+    if i >= Builder.length b || i < 0 then
+        0
+
+    else
+        Builder.getProven i b
+
+
+row : (cols : Int where 1 <= cols) -> (o : Int where 0 <= o && o + cols <= Builder.length cells) -> (x : Int where 0 <= x && x < cols) -> (cells : Builder Int) -> Int
+row cols o x cells =
+    Builder.getProven (o + x) cells + Builder.getProven (o + cols - 1) cells
+
+
+pushed : Int
+pushed =
+    let
+        b =
+            Builder.empty 4
+                |> Builder.pushLast 10
+                |> Builder.pushLast 20
+    in
+    Builder.getProven 1 b
+
+
+kept : (i : Int where 0 <= i && i < Builder.length b) -> (moved b : Builder Int) -> Int
+kept i b =
+    let
+        written =
+            Builder.set i 7 b
+    in
+    Builder.getProven i written
+
+
+finished : Int -> (moved b : Builder Int) -> Int
+finished x b =
+    let
+        len =
+            Builder.length b
+    in
+    Array.getProven len (Builder.toArray (Builder.pushLast x b))
+
+
+type alias Screen =
+    { cells : Builder Int
+    , cols : Int where 1 <= cols && cols <= Builder.length cells
+    }
+
+
+lastCol : Screen -> Int
+lastCol s =
+    Builder.getProven (s.cols - 1) s.cells
+
+
+counted : Int -> Array Int
+counted n =
+    let
+        go y acc =
+            if y < n then
+                let
+                    previous =
+                        if y > 0 then
+                            Builder.getProven (y - 1) acc
+
+                        else
+                            0
+                in
+                go (y + 1) (Builder.pushLast (previous + 1) acc)
+
+            else
+                Builder.toArray acc
+    in
+    go 0 (Builder.empty n)
+
+
+wrong : Builder Int -> Int
+wrong b =
+    if Builder.length b > 0 then
+        Builder.getProven (Builder.length b) b
+
+    else
+        0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

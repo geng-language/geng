@@ -1,0 +1,104 @@
+module Case exposing (results)
+
+{-| A program that reads a builder with `Builder.getProven`, every index
+proved against `Builder.length` (`m4-refine-t1.md` TO10), builds and runs on
+every target: `tested` reads under a test of the length, `row` under an
+offset refined by it, `pushed` after two pushes, `kept` after a `set`,
+`finished` after `toArray`, `lastCol` through a record's refined field, and
+`counted` in a loop that pushes once a step. Then the refinements are erased,
+and it runs as any other program does.
+
+-}
+
+import Array.Builder as Builder exposing (Builder)
+
+
+tested : Int -> Builder Int -> Int
+tested i b =
+    if i >= Builder.length b || i < 0 then
+        -1
+
+    else
+        Builder.getProven i b
+
+
+row : (cols : Int where 1 <= cols) -> (o : Int where 0 <= o && o + cols <= Builder.length cells) -> (x : Int where 0 <= x && x < cols) -> (cells : Builder Int) -> Int
+row cols o x cells =
+    Builder.getProven (o + x) cells * 100 + Builder.getProven (o + cols - 1) cells
+
+
+pushed : Int
+pushed =
+    let
+        b =
+            Builder.empty 4
+                |> Builder.pushLast 10
+                |> Builder.pushLast 20
+    in
+    Builder.getProven 1 b
+
+
+kept : (i : Int where 0 <= i && i < Builder.length b) -> (moved b : Builder Int) -> Int
+kept i b =
+    let
+        written =
+            Builder.set i 7 b
+    in
+    Builder.getProven i written
+
+
+finished : Int -> (moved b : Builder Int) -> Int
+finished x b =
+    let
+        len =
+            Builder.length b
+    in
+    Array.getProven len (Builder.toArray (Builder.pushLast x b))
+
+
+type alias Screen =
+    { cells : Builder Int
+    , cols : Int where 1 <= cols && cols <= Builder.length cells
+    }
+
+
+lastCol : Screen -> Int
+lastCol s =
+    Builder.getProven (s.cols - 1) s.cells
+
+
+counted : Int -> Array Int
+counted n =
+    let
+        go y acc =
+            if y < n then
+                let
+                    previous =
+                        if y > 0 then
+                            Builder.getProven (y - 1) acc
+
+                        else
+                            0
+                in
+                go (y + 1) (Builder.pushLast (previous + 2) acc)
+
+            else
+                Builder.toArray acc
+    in
+    go 0 (Builder.empty n)
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        cells =
+            Builder.fromArray [ 1, 2, 3, 4, 5, 6 ]
+    in
+    [ { name = "tested", value = String.fromInt (tested 2 cells) ++ ", " ++ String.fromInt (tested 6 cells) }
+    , { name = "row", value = String.fromInt (row 3 3 1 cells) }
+    , { name = "pushed", value = String.fromInt pushed }
+    , { name = "kept", value = String.fromInt (kept 0 (Builder.fromArray [ 1, 2 ])) }
+    , { name = "finished", value = String.fromInt (finished 9 (Builder.fromArray [ 1, 2 ])) }
+    , { name = "lastCol", value = String.fromInt (lastCol { cells = Builder.fromArray [ 4, 5, 6 ], cols = 2 }) }
+    , { name = "counted", value = counted 4 |> Array.map String.fromInt |> String.join ", " }
+    ]

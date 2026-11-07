@@ -597,7 +597,7 @@ checkModule { recording, everyModule } { globals, constants, prims } m =
             }
 
         initial =
-            emptyState recording
+            measureNames m.name.package (emptyState recording)
 
         walkAll c start first =
             Array.foldl
@@ -2156,6 +2156,7 @@ operation prims head args =
             , { module_ = "Array.Transient", name = "length" }
             , { module_ = "Bytes.Transient", name = "length" }
             , { module_ = "Bytes.Owned", name = "length" }
+            , { module_ = "Array.Builder", name = "length" }
             ]
     in
     when head.fn.node is
@@ -2217,6 +2218,10 @@ operation prims head args =
 
                 else
                     Nothing
+
+            else if arity == 1 && Basics.not (isJust head.witness) && isCore "Array.Builder" "length" q then
+                -- A builder is the transient (`m4-refine-t1.md` TO10): one atom.
+                Just (OMeasure "Array.Transient.length")
 
             else if arity == 1 && Basics.not (isJust head.witness) && Array.any (\m -> isCore m.module_ m.name q) measures then
                 Just (OMeasure (q.home.module_ ++ "." ++ q.name))
@@ -4314,7 +4319,7 @@ candidates probed key params captured =
                     when v.value is
                         VContainer k ->
                             Dict.get k probed.measures
-                                |> Maybe.map (\m -> { name = m ++ " " ++ v.name, lin = Lin.variable (measureKey m k), param = v.param })
+                                |> Maybe.map (\m -> { name = measureShown probed m ++ " " ++ v.name, lin = Lin.variable (measureKey m k), param = v.param })
 
                         _ ->
                             Nothing
@@ -5083,6 +5088,31 @@ measureKey measure key =
     measure ++ " " ++ key
 
 
+{-| Outside `core`, a builder's length is shown by the name a program may
+write, `Array.Builder.length`, and not by the transient's, which only `core`
+may name (D846, `m4-refine-t1.md` TO10).
+-}
+measureNames : String -> State -> State
+measureNames package state =
+    if package == "core" then
+        state
+
+    else
+        { state | display = Dict.set (measureDisplayKey "Array.Transient.length") "Array.Builder.length" state.display }
+
+
+{-| A measure as it is shown (`measureNames`). -}
+measureShown : State -> String -> String
+measureShown state measure =
+    Dict.get (measureDisplayKey measure) state.display |> Maybe.withDefault measure
+
+
+{-| The key a measure's own display is kept under, beside the atoms'. -}
+measureDisplayKey : String -> String
+measureDisplayKey measure =
+    "measure:" ++ measure
+
+
 isMeasure : String -> Bool
 isMeasure atom =
     String.contains " " atom
@@ -5092,7 +5122,7 @@ displayOf : State -> String -> String
 displayOf state atom =
     when String.split " " atom is
         [ measure, key ] ->
-            measure ++ " " ++ keyDisplay state key
+            measureShown state measure ++ " " ++ keyDisplay state key
 
         _ ->
             keyDisplay state atom
