@@ -4887,5 +4887,6 @@ cases. Two failed on timeouts in code this change does not reach: `wire`,
 its codec worker (`harness/core-pass/worker.js`) past 900 s on the
 `accessor-through-shape-copy` dump, and `scaling`, `source/declarations
 SHAPE=chain native-make` at 64,000 and `source/records SHAPE=update
-native-bin` at 4,000. Neither builds a `Beam` module. They are to be run
-again alone on an idle machine.
+native-bin` at 4,000. Neither builds a `Beam` module. Run again alone on
+an idle machine the same day, both pass: `wire` in 617 s, `scaling` in
+1,245 s with 0 failures. All eighteen hold.
