@@ -25,8 +25,9 @@ repeat cannot change.
   - Closing the handle closes the console, which is the child's
     `Terminate`, and it ends with its own status, at once, with a second
     child started while it runs still running.
-  - A size of 0 or 65,536 fails the spawn, and the resize, before anything
-    starts, and so does one of 40,000, more than a console has.
+  - A size of 0 or 32,768 fails the spawn, and the resize, before anything
+    starts, and so does one of 40,000, which once reached Windows as
+    -25,536 and started a child that could not start (§WN25).
   - A terminal child has no pipes, and a piped child no terminal.
 
 -}
@@ -178,7 +179,7 @@ rows cp =
     , row "closing the handle closes the console" (hungUp cp)
     , row "a second child does not hold the console" (notInherited cp)
     , row "0 columns" (spawnOn cp { columns = 0, rows = 24, utf8 = True } "size" |> Task.map (\_ -> "started"))
-    , row "65,536 rows" (spawnOn cp { columns = 80, rows = 65536, utf8 = True } "size" |> Task.map (\_ -> "started"))
+    , row "32,768 rows" (spawnOn cp { columns = 80, rows = 32768, utf8 = True } "size" |> Task.map (\_ -> "started"))
     , row "40,000 columns" (spawnOn cp { columns = 40000, rows = 24, utf8 = True } "size" |> Task.map (\_ -> "started"))
     , row "a resize to 0 rows" (badResize cp)
     , row "a program that is not there" (Process.spawn cp "geng-no-such-program" [] (Process.defaultSpawnOptions (Terminal consoleSize)) |> Task.map (\_ -> "started"))

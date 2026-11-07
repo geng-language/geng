@@ -1557,6 +1557,8 @@ a lower spawn `os` exposed for it, and its handle needs `os`'s own (an
 - **D1044 · A terminal's size is 1 to 65,535 each**, and a size outside it
   fails the spawn or the resize with `Other` before anything starts, the
   detail naming it.
+  *Replaced 2026-11-06 by Dnene6 (`m4-windows.md` §WN25): 1 to 32,767,
+  what a Windows console can have, on every platform.*
 - The pixel size is left at 0, registered until visiterm draws images.
 
 ## OS26 · D1042–D1044 built: a program on a terminal

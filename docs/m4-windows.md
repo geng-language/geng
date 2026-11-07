@@ -1648,3 +1648,56 @@ in 4,983 s. `run` gave 4,589 case-runs, 3,785 pass, 60 recorded and 744
 skipped: `core-time` moved from recorded to passing. `Time.getZoneName`'s
 doc comment was edited after the gates had started; a doc comment does not
 change Core.
+
+## WN25 · The kit's fourth run, and a terminal's size (Dnene6)
+
+Gilbert ran the kit built at 57259ff5 on his Windows 11 machine on
+2026-11-06 (`results5.txt`). 215 of 217 cases passed, `let-generalized-log`
+matched its record, and `os-process-terminal-windows` was `STALE`: every
+row the spec's, the two typed rows of §WN23 among them, the bytes of
+`café 日本語 😀` and a return, and Ctrl-Z as the end. The `zone` probe,
+without `TZ`, answered `America/Chicago`, where `tzutil /g` said "Central
+Standard Time" and the user's country is the US (Dnene3). The `manifest`
+probe gave code page 65001 again; `LongPathsEnabled` was off on this run, so
+long plain paths were refused, as the probe says they are then. Timers,
+paths, the stack and `strtod` were as at §WN21.
+
+**The console probe by hand** (`/tmp/ce5`), in the old console under code
+page 437, again under 65001, and in Windows Terminal. Gilbert pressed Ctrl-C
+while it waited to read, then pasted `café 日本語 😀` and a return. Each
+time the `text:` line showed as written, and the probe read `63 61 66 c3 a9
+20 e6 97 a5 e6 9c ac e8 aa 9e 20 f0 9f 98 80 0d 0a`, the line's UTF-8 with
+CR LF, whatever the code page: the emoji's surrogate pair whole, and the
+Ctrl-C during the read restarting it and arriving afterwards as `1:
+Interrupt` (Dnene2). Ctrl-C and Ctrl-Break then gave `Interrupt` twice
+more, and closing the window `Terminate`. A console's input is done.
+
+**A dialog.** While `os-process-terminal-windows` ran, Windows showed
+"app.exe - Application Error: The application was unable to start correctly
+(0xc0000142)" (`STATUS_DLL_INIT_FAILED`). The row asking for a terminal of
+40,000 columns did it. `Os.Process` held a size to 1 to 65,535, Linux's
+`unsigned short` (D1044), and the Windows C cast 40,000 to the `SHORT` of a
+`COORD`, −25,536. Windows' `CreatePseudoConsole` took it, the child it then
+started could not attach to the console, and its loader stopped it with the
+dialog. The spawn still failed, so the row matched; under Wine the size was
+refused with no child, and nothing showed.
+
+### Dnene6 · A terminal's size is 1 to 32,767 each, on every platform
+
+Gilbert's choice: one limit, the smaller, rather than one per platform. A
+Windows console's size is a signed 16-bit number, so 32,767 is the most it
+can be; a terminal that size is wider than any screen, and a program that
+works on Linux works on Windows. `Os.Process`'s check, before anything
+starts, says `1 to 32,767`, and the Windows C no longer sees a size it
+would wrap. D1044's 65,535 is replaced.
+
+`os-process-terminal` and its Windows twin refuse 32,768 rows where they
+refused 65,536, and the twin's 40,000 columns now fail with the check's
+reason, not the system's. `os-process-terminal` starts a terminal of 32,767
+columns, which `stty size` reports. Both pass on Linux (`geng-c`,
+`geng-c-gc`); the twin matches its Wine record.
+
+**Gates.** The eighteen a change outside the syntax needs passed together in
+5,040 s. `run`: 4,628 case-runs, 3,821 pass, 60 recorded, as at §RF41;
+`os-process-terminal`'s new row is one of the passes on `geng-c` and
+`geng-c-gc`, and its twin matches its Wine record.

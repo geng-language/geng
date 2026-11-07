@@ -17,7 +17,8 @@ Each row holds one of §OS25's rules:
     ends with its own status, and does so at once with a second child,
     started while it runs, still running: a master that child inherited
     would hold the terminal open until it ended.
-  - A size of 0 or 65,536 fails the spawn, and the resize, before anything
+  - A size of 32,767 is the largest a terminal starts with (Dnene6).
+  - A size of 0 or 32,768 fails the spawn, and the resize, before anything
     starts, and says why.
   - A terminal child has no pipes, and a piped child no terminal.
 
@@ -51,7 +52,8 @@ rows cp =
     , row "closing the handle hangs up" (hungUp cp)
     , row "a second child does not hold the terminal" (notInherited cp)
     , row "0 columns" (shOn cp { columns = 0, rows = 24, utf8 = True } "true" |> Task.map (\_ -> "started"))
-    , row "65,536 rows" (shOn cp { columns = 80, rows = 65536, utf8 = True } "true" |> Task.map (\_ -> "started"))
+    , row "32,768 rows" (shOn cp { columns = 80, rows = 32768, utf8 = True } "true" |> Task.map (\_ -> "started"))
+    , row "32,767 columns" (shOn cp { columns = 32767, rows = 24, utf8 = True } "stty size" |> Task.andThen (readToEnd ""))
     , row "a resize to 0 rows" (badResize cp)
     , row "a program that is not there" (Process.spawn cp "geng-no-such-program" [] (Process.defaultSpawnOptions (Terminal size)) |> Task.map (\_ -> "started"))
     , row "pipes and terminal apart" (apart cp)

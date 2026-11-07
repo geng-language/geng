@@ -239,7 +239,7 @@ static int open_master(int32_t columns, int32_t rows, int32_t utf8, char *slave,
  * `CAPTURED`), output and error, and for `TERMINAL` the master's. `cwd` is
  * the working directory's bytes when `has_cwd` is 1. `mode`, `names` and
  * `values` are `environment`'s. `columns`, `rows` and `utf8` are a terminal's,
- * its size already held to 1 to 65,535 by `Os.Process`. */
+ * its size already held to 1 to 32,767 by `Os.Process`. */
 geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, void *cwd, int32_t mode, void *names,
                                   void *values, int32_t connection, int32_t columns, int32_t rows, int32_t utf8,
                                   geng_wait *wait) {

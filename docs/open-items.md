@@ -10694,7 +10694,7 @@ the way to build the first Geng-written compiler from source.
       and Windows drops the handlers then; the helper now makes it first.
       It passed on Windows the same day, so every case passes or matches
       its record there. Step 5 is done.*
-- [ ] **A console's input on Windows.** D1090 writes a console UTF-16, but
+- [x] **A console's input on Windows.** D1090 writes a console UTF-16, but
       a read of a console's standard input still answers its code page's
       bytes. `ReadConsoleW`, with a surrogate pair split across reads held
       back, is the other half. A probe that reads typed text comes first
@@ -10704,6 +10704,10 @@ the way to build the first Geng-written compiler from source.
       at a line's start the end, and a read Ctrl-C interrupts restarted.
       Measured under Wine with a pseudo console; the kit's console probe
       waits for Windows' old console.*
+      *On Windows 11 2026-11-06 (§WN25): the pseudo console's two typed
+      rows pass, and the console probe reads `café 日本語 😀` as its UTF-8
+      bytes in the old console, under code page 65001 and in Windows
+      Terminal, a Ctrl-C pressed during the read restarting it.*
 - [x] **A long-path manifest.** A Windows `.exe` Geng makes has no
       manifest, so a plain path over 260 characters fails (§WN20, item 7).
       A manifest with `longPathAware` and `activeCodePage` UTF-8, linked
@@ -10735,7 +10739,7 @@ the way to build the first Geng-written compiler from source.
 - [ ] **visiterm's `Vt.Charset.Decoder` is an exposed record alias** (RX6):
       a forged `lead` reads the EUC-KR table from its end. visiterm's own
       item: make it opaque.
-- [ ] **Windows zone names.** `Time.getZoneName` on Windows answers the
+- [x] **Windows zone names.** `Time.getZoneName` on Windows answers the
       offset unless `TZ` names a zone (§WN14, `accept/core-time`'s
       record). CLDR's `windowsZones` table maps
       `GetDynamicTimeZoneInformation`'s key to an IANA name. It is about 140
@@ -10748,6 +10752,8 @@ the way to build the first Geng-written compiler from source.
       `scripts/windows-zones.py`; the user's country picks the row. Under
       Wine `core-time` names the zone and its record is gone; the kit's
       `zone` probe waits for Windows.*
+      *Measured on Gilbert's Windows 11 2026-11-06 (§WN25): "Central
+      Standard Time" in the US is `America/Chicago`.*
 - [ ] **A variable's name has no case on Windows** (`m4-windows.md` §WN16).
       `Os.Env.getEnvironmentVariables` answers a `Dict` keyed by the
       names' bytes, and Windows spells `PATH` as `Path`, so a program's

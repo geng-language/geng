@@ -485,12 +485,12 @@ what is typed as UTF-8, so that erasing a character erases all of its bytes
 (`IUTF8`). A terminal showing another encoding, such as EUC-KR, sets `utf8`
 to `False`.
 
-Each of `columns` and `rows` is 1 to 65,535; a size outside that fails the
+Each of `columns` and `rows` is 1 to 32,767, the most a Windows console
+can have, on every platform; a size outside that fails the
 [`spawn`](#spawn) before anything is started.
 
 On Windows the terminal is a pseudo console (geng-lang `m4-windows.md`
-§WN18), whose size is at most 32,767 each, and a larger one fails the spawn.
-A pseudo console reads and writes UTF-8 whatever `utf8` says.
+§WN18). A pseudo console reads and writes UTF-8 whatever `utf8` says.
 
 -}
 type alias TerminalOptions =
@@ -500,7 +500,7 @@ type alias TerminalOptions =
     }
 
 
-{-| A terminal's size, for [`resize`](#resize): 1 to 65,535 each.
+{-| A terminal's size, for [`resize`](#resize): 1 to 32,767 each.
 -}
 type alias TerminalSize =
     { columns : Int
@@ -552,21 +552,22 @@ resize (TerminalOf (Handle.Handle handle)) size =
         |> Task.andThen (\_ -> resizeExtern handle.handle size.columns size.rows |> Row.attempt "resize" Nothing)
 
 
-{-| A terminal's size held to what the platform can say, 1 to 65,535 each
-(the kernel's `unsigned short`).
+{-| A terminal's size held to what every platform can say, 1 to 32,767 each:
+Linux's `unsigned short` holds 65,535, but a Windows console's size is a
+signed `SHORT` (geng-lang `m4-windows.md` §WN25, Dnene6).
 -}
 sizeChecked : String -> Maybe Path -> TerminalSize -> Task Error {}
 sizeChecked operation path given =
     let
         outside n =
-            n < 1 || n > 65535
+            n < 1 || n > 32767
 
         failed what n =
             Task.fail
                 { kind = Os.Error.Other
                 , operation = operation
                 , path = path
-                , detail = "a terminal of " ++ String.fromInt n ++ " " ++ what ++ ": each of its columns and rows is 1 to 65,535"
+                , detail = "a terminal of " ++ String.fromInt n ++ " " ++ what ++ ": each of its columns and rows is 1 to 32,767"
                 }
     in
     if outside given.columns then
