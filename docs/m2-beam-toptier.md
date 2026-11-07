@@ -4812,3 +4812,80 @@ since D893 that it has. Fourteen pass. `optimize` failed one case-run,
 2` where 1 of 2 is recorded: D895's case, not these rules, and alone it holds
 five runs of five with `--optimize` and three of three without. It is
 registered.
+
+## TT49 · Processes named by string, `Beam.Registry` — built 2026-11-07
+
+### TT49.1 · Why
+
+The collab spike's finding (`collab-spike.md` CS3 item 2): a dynamic child is
+registered under its id, an atom, so a process per board costs an atom per
+board for the node's life. Gilbert, 2026-11-05: the real program needs a
+registry keyed by string before its walking skeleton.
+
+**Dgmk2** — 2026-11-07, Gilbert. **A registry is OTP's `via`, over a
+`Beam.Table`-style ETS table, and a supervisor names a child in it.** Picked
+over a child with no name that the program registers itself (with
+`Process.register`'s shape over a table), because a supervisor that restarts
+a child names the new process itself, with nothing for the program to do and
+no moment in which the restarted child has no name; and over `pg`, whose
+groups are many processes to a name, not one.
+
+### TT49.2 · What was built
+
+```
+-- Beam.Supervisor
+registry : String -> Child                 -- a registry, registered locally under its id
+withRegistry : String -> Child -> Child    -- name the child by its id in that registry
+
+-- Beam.Registry
+whereis : String -> String -> Task x (Maybe Pid)   -- registry, name
+count : String -> Task x Int
+```
+
+- **`geng_registry`** (`packages/beam/src/Ext/geng_registry.erl`) is a
+  `gen_server`, locally registered under the registry's name, owning a
+  `protected`, `read_concurrency` ETS table of the same name with rows
+  `{Name, Pid, Monitor}`. It is the `via` module: `register_name` is a call to
+  it, which monitors the process and adds the row unless a live process has
+  the name (`no`, which OTP makes `already_started`); a `'DOWN'` takes out
+  only the row that monitor made. `whereis_name` reads the table with no
+  call, and answers `undefined` for a process that has ended before its
+  `'DOWN'` was handled.
+- **A child `withRegistry`** starts with `{via, geng_registry, {Registry,
+  Id}}`: a server and a state machine through `gen_server`'s and
+  `gen_statem`'s own `via` start, so the name is theirs before `init`; a
+  worker and a tree once started (`geng_registry:enrol/2`, which kills a new
+  process whose name is taken and answers `already_started`). **Under a
+  dynamic supervisor its child id is the string**, where any other child's is
+  its atom; `terminateChild` looks the string up first and an atom only if one
+  already exists, so it makes no atom either. A dynamic supervisor is always
+  registered locally, since `startChild` finds it by that name, and so is a
+  registry.
+- **`Child` gained a field**, `registry : Maybe String`, so its D443 tuple is
+  `{child, Id, Registry, Restart, Shutdown, Start}`; `geng_upgrade` reads the
+  new shape, matches a worker's or a tree's start with or without the `via`
+  argument, and finds a new build's spec by a child's string id as well as by
+  its atom. A server's or a machine's id in its messages may be either.
+- **A registry that restarts has forgotten every name.** The documentation
+  says to put it before the children it names in a `restForOne` supervisor.
+
+### TT49.3 · The case
+
+`corpus/interop/registry` (`beam.py`'s interop step): fifty children named by
+strings no atom has, with child ids the same strings; found from Geng and
+from Erlang through `via`; a second start of a name, a server's or a
+worker's, `AlreadyStarted`; a child killed and restarted under its name; one
+terminated by its string and forgotten; an unknown name and an unknown
+registry finding nothing and making no atom; and the registry killed, the
+pool restarted after it empty, a name opened again from 0.
+
+### TT49.4 · The gates
+
+The eighteen beside each other, fmt-fuzz left out since no syntax moved, in
+7,125 s, on a machine also in use: sixteen pass, `beam` with all 34 interop
+cases. Two failed on timeouts in code this change does not reach: `wire`,
+its codec worker (`harness/core-pass/worker.js`) past 900 s on the
+`accessor-through-shape-copy` dump, and `scaling`, `source/declarations
+SHAPE=chain native-make` at 64,000 and `source/records SHAPE=update
+native-bin` at 4,000. Neither builds a `Beam` module. They are to be run
+again alone on an idle machine.

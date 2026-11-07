@@ -64,6 +64,8 @@ Not registered: for Gilbert to take into `open-items.md`, or not.
    (over `Beam.Table` or `pg`), so a program can have a process per user,
    per board or per document. **Gilbert, 2026-11-05: the real program
    needs it**, so it comes before collab's step 1 (the walking skeleton).
+   **Built 2026-11-07 as Dgmk2** (`m2-beam-toptier.md` §TT49):
+   `Supervisor.registry`, `Supervisor.withRegistry`, `Beam.Registry`.
 3. **An upgrade restarts every board.** D438's `restart_application` is
    the only upgrade, so every connection drops (the boards come back from
    their log, so nothing is lost). D458's migration is built for a server's

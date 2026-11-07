@@ -40,6 +40,9 @@ start_link(Name, Module, Argument) ->
 
 %% A server a `Beam.Supervisor` tree declares, registered under its id.
 start_spec({local, Id} = Name, Spec) ->
+    gen_server:start_link(Name, ?MODULE, {{spec, Id, Spec}, none}, heap(Spec));
+%% Or in a registry, under its string id (Dgmk2).
+start_spec({via, geng_registry, {_, Id}} = Name, Spec) ->
     gen_server:start_link(Name, ?MODULE, {{spec, Id, Spec}, none}, heap(Spec)).
 
 %% D448 · the process's heap, when the spec asks for more than the default.
@@ -206,7 +209,7 @@ upgraded(S) ->
     {ok, S}.
 
 changed(Id, {spec, _, _, _, _, Keep, Migration, _, _} = New, #{state := State, parent := Parent} = S) ->
-    Place = <<"the server ", (erlang:atom_to_binary(Id, utf8))/binary, "'s state, after an upgrade">>,
+    Place = <<"the server ", (id_text(Id))/binary, "'s state, after an upgrade">>,
     case geng_upgrade:state(Keep, Migration, Place, State, Parent) of
         {restart, Why} ->
             geng_upgrade:restart(server, Id, Parent, Why),
@@ -282,7 +285,7 @@ callback(Module, Name, Given) ->
 just({just, F}) -> F.
 
 place(Id, Name) ->
-    <<"the server ", (erlang:atom_to_binary(Id, utf8))/binary, "'s ", (what(Name))/binary>>.
+    <<"the server ", (id_text(Id))/binary, "'s ", (what(Name))/binary>>.
 
 label({spec, Id, _}) -> Id;
 label(Module) -> Module.
@@ -305,3 +308,7 @@ parent() ->
         [Name | _] when is_atom(Name) -> whereis(Name);
         _ -> undefined
     end.
+
+%% An id is its tree's atom, or a string in a registry (Dgmk2).
+id_text(Id) when erlang:is_atom(Id) -> erlang:atom_to_binary(Id, utf8);
+id_text(Id) -> Id.

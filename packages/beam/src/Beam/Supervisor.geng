@@ -6,6 +6,7 @@ module Beam.Supervisor exposing
     , dynamic
     , oneForAll
     , oneForOne
+    , registry
     , restForOne
     , server
     , startChild
@@ -13,6 +14,7 @@ module Beam.Supervisor exposing
     , terminateChild
     , tree
     , withIntensity
+    , withRegistry
     , withRestart
     , withShutdown
     , worker
@@ -45,6 +47,26 @@ replies. It is registered locally under its id, so Erlang and
 [`Beam.Client`](Beam-Client) reach it by name; an id is an atom, and an atom is
 never freed, so ids are fixed names, not ones a program makes up as it goes.
 
+**A child made up as the program goes**, a process per user, per board or per
+document, is named in a [`registry`](#registry) instead, by its id as a
+string, with [`withRegistry`](#withRegistry), and found with
+[`Beam.Registry.whereis`](Beam-Registry#whereis) (geng-lang
+`m2-beam-toptier.md` Dgmk2, §TT49):
+
+    supervisor : Supervisor
+    supervisor =
+        Supervisor.restForOne
+            [ Supervisor.registry "boards-by-name"
+            , Supervisor.dynamic "boards"
+            ]
+
+    open : String -> Task Supervisor.StartError Pid
+    open name =
+        Supervisor.server name Board.spec
+            |> Supervisor.withRegistry "boards-by-name"
+            |> Supervisor.withRestart Supervisor.Transient
+            |> Supervisor.startChild "boards"
+
 A task started this way is an OTP child, which is the one way a Geng task is
 given a life of its own (D368): its supervisor is its parent, its errors are
 handled before it starts (`Task Never`), and a shutdown cancels it with its
@@ -57,6 +79,10 @@ release handlers run.
 ## Children
 
 @docs Child, server, stateMachine, worker, tree, dynamic, Restart, withRestart, withShutdown
+
+## Names made up as the program goes
+
+@docs registry, withRegistry
 
 ## Dynamic children
 
@@ -126,6 +152,7 @@ withIntensity limit (Supervisor s) =
 type Child
     = Child
         { id : String
+        , registry : Maybe String
         , start : Start
         , restart : Restart
         , shutdown : Int
@@ -138,6 +165,7 @@ type Start
     | StartWorker Handle
     | StartTree Supervisor
     | StartDynamic
+    | StartRegistry
 
 
 {-| When a child that has ended is started again: `Permanent` always,
@@ -185,9 +213,40 @@ dynamic id =
     childOf id StartDynamic 0
 
 
+{-| A registry: a table of processes by name, any string, registered locally
+under its id, which is a fixed name. A child [`withRegistry`](#withRegistry)
+is named in it by its own id, and [`Beam.Registry`](Beam-Registry) finds it.
+
+The registry forgets a process when it ends, and a supervisor that restarts
+the child starts it under the same name. A registry that is restarted has
+forgotten every name, so it goes before the children it names in a
+[`restForOne`](#restForOne) supervisor, which restarts them after it.
+-}
+registry : String -> Child
+registry id =
+    childOf id StartRegistry 5000
+
+
 childOf : String -> Start -> Int -> Child
 childOf id start shutdown =
-    Child { id = id, start = start, restart = Permanent, shutdown = shutdown }
+    Child { id = id, registry = Nothing, start = start, restart = Permanent, shutdown = shutdown }
+
+
+{-| Name a child by its id in the [`registry`](#registry) of that name instead
+of registering it locally, so that its id can be any string and costs no atom:
+under a dynamic supervisor its id is that string too, where a child without
+one is an atom. A server, a state machine, a worker or a tree may be named
+so. A dynamic supervisor is always registered locally, since
+[`startChild`](#startChild) finds it by its name, and a registry is too.
+
+A second child with the same name in the same registry does not start:
+[`startChild`](#startChild) answers `AlreadyStarted`. A server or a state
+machine has its name before its `init` runs; a worker or a tree once it has
+started.
+-}
+withRegistry : String -> Child -> Child
+withRegistry name (Child c) =
+    Child { c | registry = Just name }
 
 
 {-| When the child is started again once it has ended. `Permanent` unless
@@ -208,8 +267,9 @@ withShutdown ms (Child c) =
 
 
 {-| Why [`startChild`](#startChild) did not start the child: there is no dynamic
-supervisor of that name, a child with that id is already there, or the child's
-start failed, as Erlang prints the reason.
+supervisor of that name, a child with that id is already there (or its name
+in its registry is another process's), or the child's start failed, as Erlang
+prints the reason.
 -}
 type StartError
     = NoSupervisor

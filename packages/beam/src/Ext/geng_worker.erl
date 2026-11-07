@@ -9,7 +9,7 @@
 %% supervisor, which is the tree's parent (D376, D404).
 
 -module(geng_worker).
--export([start_link/3, start_task/1, start_task/2]).
+-export([start_link/3, start_task/1, start_task/2, start_task/3]).
 
 start_link(Module, Function, Arguments) ->
     {module, Module} = code:ensure_loaded(Module),
@@ -39,3 +39,8 @@ start_task(Id, Task) ->
         none
     end),
     {ok, geng_rt:spawn_tree(geng_rt:task_and_then(fun(_) -> Task end, Labelled), fun(_) -> ok end)}.
+
+%% The same, named in a registry once it has started (Dgmk2): OTP has no
+%% `via` start for a process that is not a `gen_*`.
+start_task(Id, Task, Via) ->
+    geng_registry:enrol(Via, start_task(Id, Task)).

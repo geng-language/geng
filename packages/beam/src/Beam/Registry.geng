@@ -1,0 +1,66 @@
+module Beam.Registry exposing
+    ( count
+    , whereis
+    )
+
+{-| Processes named by any string, for a program with a process per user, per
+board or per document (geng-lang `m2-beam-toptier.md` Dgmk2, §TT49).
+
+A name registered with [`Beam.Process.register`](Beam-Process#register) is an
+atom, and an atom is never freed, so it suits the fixed names of a program's
+parts and not names made up as the program goes. A registry holds those: a
+[`Supervisor.registry`](Beam-Supervisor#registry) in the tree, and children
+named in it with
+[`Supervisor.withRegistry`](Beam-Supervisor#withRegistry).
+
+    Registry.whereis "boards-by-name" "kitchen"
+        |> Task.andThen
+            (\found ->
+                when found is
+                    Just board ->
+                        Client.call board Board.Snapshot
+
+                    Nothing ->
+                        open "kitchen"
+                            |> Task.andThen (\board -> Client.call board Board.Snapshot)
+            )
+
+A lookup reads the registry's ETS table without a call, so it is cheap
+enough for every request. A process that has ended is not found, even in the
+moment before the registry has heard. In Erlang the same names are
+`{via, geng_registry, {Registry, Name}}`, the registry's name an atom and the
+process's a binary, which every OTP behaviour accepts.
+
+@docs whereis, count
+
+-}
+
+import Beam.Process exposing (Pid)
+import Task exposing (Task)
+
+
+{-| The process named so in the registry of that name, if there is one. A
+registry that is not there finds nothing.
+-}
+whereis : String -> String -> Task x (Maybe Pid)
+whereis registry name =
+    whereisExtern registry name
+
+
+{-| How many processes the registry of that name holds: 0 for a registry that
+is not there.
+-}
+count : String -> Task x Int
+count registry =
+    countExtern registry
+
+
+-- EXTERNS
+
+
+@extern(erlang, "geng_registry", "whereis")
+whereisExtern : String -> String -> Task x (Maybe Pid)
+
+
+@extern(erlang, "geng_registry", "count")
+countExtern : String -> Task x Int

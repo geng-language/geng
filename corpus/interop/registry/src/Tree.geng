@@ -1,0 +1,100 @@
+module Tree exposing
+    ( bump
+    , count
+    , found
+    , open
+    , openWorker
+    , stop
+    , supervisor
+    )
+
+{-| Dgmk2: a registry and a dynamic supervisor whose children it names, in a
+`restForOne` tree so that a registry that restarts restarts them too.
+-}
+
+import Beam.Client as Client
+import Beam.Process exposing (Pid)
+import Beam.Registry as Registry
+import Beam.Supervisor as Supervisor exposing (Supervisor)
+import Counter
+import Process as Sleep
+import Task exposing (Task)
+
+
+supervisor : Supervisor
+supervisor =
+    Supervisor.restForOne
+        [ Supervisor.registry "counters"
+        , Supervisor.dynamic "pool"
+        ]
+        |> Supervisor.withIntensity { restarts = 5, seconds = 10 }
+
+
+open : String -> Task String Pid
+open name =
+    Supervisor.server name Counter.spec
+        |> Supervisor.withRegistry "counters"
+        |> Supervisor.withRestart Supervisor.Transient
+        |> Supervisor.startChild "pool"
+        |> Task.mapError startError
+
+
+openWorker : String -> Task String Pid
+openWorker name =
+    Supervisor.worker name (Sleep.sleep 3600000)
+        |> Supervisor.withRegistry "counters"
+        |> Supervisor.withRestart Supervisor.Temporary
+        |> Supervisor.startChild "pool"
+        |> Task.mapError startError
+
+
+startError : Supervisor.StartError -> String
+startError problem =
+    when problem is
+        Supervisor.NoSupervisor ->
+            "NoSupervisor"
+
+        Supervisor.AlreadyStarted ->
+            "AlreadyStarted"
+
+        Supervisor.StartFailed why ->
+            "StartFailed " ++ why
+
+
+found : String -> String -> Task String Bool
+found registry name =
+    Registry.whereis registry name
+        |> Task.map
+            (\pid ->
+                when pid is
+                    Just _ ->
+                        True
+
+                    Nothing ->
+                        False
+            )
+
+
+bump : String -> Task String Int
+bump name =
+    Registry.whereis "counters" name
+        |> Task.andThen
+            (\pid ->
+                when pid is
+                    Just counter ->
+                        Client.call counter Counter.Bump
+                            |> Task.mapError (\_ -> "the call failed")
+
+                    Nothing ->
+                        Task.fail ("no counter " ++ name)
+            )
+
+
+count : Task String Int
+count =
+    Registry.count "counters"
+
+
+stop : String -> Task String {}
+stop name =
+    Supervisor.terminateChild "pool" name
