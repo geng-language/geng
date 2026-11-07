@@ -2,7 +2,9 @@
 
 Status: **begun 2026-11-06 on nene, at Gilbert's word ("Begin the refinement
 work in the order you wish").** TO1 chooses the order (Dnene12); TO2 surveys
-the first step, refined records, and TO3 is its plan. Nothing is built yet.
+the first step, refined records, and TO3 is its plan. Pieces 1 and 2 are
+built (TO4, TO5); TO6 is what the rows' code needed of the checker besides,
+and TO7 the rows re-judged with it, which ends piece 3.
 
 `m4-refine-next.md` is the survey this follows: its ladder (RX2), the 182 rows
 it filed at T1 (RX3), and RX7's suggested order, which put T1 first. RX8's
@@ -257,3 +259,148 @@ diverge as before, the 24 new ones passing; `optimize` 786, three more, its
 and `fmt` failed only for want of the new case's goldens, recorded here, one
 line added to `mono/deps.sha256` and nothing else moved; the wire reports
 count one module more. `fmt-fuzz`'s four fuzzers pass.
+
+## TO6 · The checker keeps an invariant through the code that keeps it
+
+Built 2026-11-07. Piece 3 began by writing the palette row's invariant,
+`Array.length t.named == 16`, on visiterm's `Term` (TO7.1) and reading the
+errors; four agents then did the same for the other 29 rows, each in a copy
+of the row's package, and handed back a reproduction for each thing the
+checker got wrong. These are what they found, each fixed and held by a case.
+
+| what | before | now | held by |
+|---|---|---|---|
+| a record-valued `if` or `when`, `t = if c then { t1 \| x = 0 } else t1` | a record nothing is known of | merged field by field: a field the same in every branch is that value, one that is not is `key.field` defined under one atom for the branch taken | `record-branches` `updatedOrNot`, `calledOrNot`, `chosen` |
+| `f <\| x`, `x \|> f` | a refined `f` "used as a value" (D829) | the call `f x` | `piped`, `backwards` |
+| a signature's record with a refined alias for a field, `{ term : Term, replies : Array Bytes }` | refused, a record's field (D869) | Dnene14, below | `split`, `fromSplit`, `given`, `emptied` |
+| a `Bool` argument or an unrefined call's `Bool` | nothing: `w && x < cols - 1` lost `x < cols - 1` with `w` | an atom `b`, the formula `b == 1`, so a test of it is a formula, a value chosen by `if w` is the branch's, and two reads of one `Bool` field are one | the agents' `gap1`s; a counterexample shows it `True` or `False` |
+| an extensible record, `{ r \| s : Int }` or a `let` function's inferred argument | each read of `r.s` a fresh atom | read as a closed record is | agent D's `gap1b` |
+| `a ++ b` at `Array` | an array of no known length: the instance's `append` has the class's signature | its module's own `append`, `Array.append`'s refinement | agents C's and D's `gap2`/`gap3` |
+| a goal whose conjuncts are hypotheses | the search's leaves multiplied by each, undecided at 1024 with eight | proved with no search; a conjunct of constants that holds (`start <= start`) too | agent A's `repro2` |
+
+**A soundness defect, older than T1.** A call's result refinement was a fact
+of the whole definition (`state.known`), so it held in branches the call was
+not in: `if b then below n else need n`, with `below : (n : Int) -> (r : Int
+where 0 <= r && r < n)`, proved `need`'s `1 <= n` in the `else` branch from
+`below`'s result in the `then` branch (agent B's `gap4`, and visiterm's
+`resizeScreen` at 170, which proved `keepPages`'s `1 <= cols` of an unrefined
+`cols` that way). A result refinement's fact now holds only in the scope the
+call was made in: each alternative of a `case`, each lambda's body and each
+definition's has its own. An alternative's facts leave it as `c => fact`
+when its condition `c` is exact (its pattern's and every earlier
+alternative's are all the checker states), and only those about the
+alternative's own value, which a merge after the `case` reaches; leaving all
+of them, every `setU8` result in `Bytes.Builder.pushCodePoint`'s branches,
+was a disjunction more in each later goal and left 15 undecided. With the
+scoping alone `core`'s report did not move.
+
+### Dnene14 · A record at a signature's position may have a refined alias for a field
+
+D869 kept a refined alias to the positions a signature names a value at,
+since a predicate must be about a value. A field of a record at such a
+position is a value there too: `{ term : Term, replies : Array Bytes }`, as
+an argument or a result, is the record position refined by `Term`'s
+predicate read through the field, `Array.length t2.term.named == 16`, asked
+of a result and known of an argument as the bare `Term` would be. A record
+of such records is read the same way, to any depth, and the record is named
+as its first refined field's alias names its value (D872's bare naming). A
+refined alias in a record's field anywhere else, in a type argument
+(`Maybe { total : Nat }`) or another alias's body, is refused as before, and
+D869's message now says where it may go. In the fork, `Canonicalize/Type.hs`'s
+`recordRefinement` builds the predicate from each field's alias
+(`throughField`).
+
+### TO6.1 · What is still not right
+
+- **A fact defined after it is tested is not found**: `cp = if len > room then
+  -1 else len`, then `if cp >= 0 then need (room - len)` is refuted (agent
+  A's `repro3`). The goal's cone follows a definition from the atom it
+  defines and never back (D1069), so the test on `cp` is never reached from
+  `room` and `len`. Following definitions back is a choice about the cone's
+  size, not made here.
+- **A sum is owed where a test reaches it**, so `min t.cols (t.x + count)`
+  owes `t.x + count`'s range once a later test shares an atom with a goal,
+  and not before (agent A's `repro1`). That is D827 as designed; `count` is
+  unbounded, and the sum can wrap.
+- **`core` gives no length for** `Array.dropLast`, `dropFirst`, `repeat`,
+  `takeFirst`, `range` or `slice`, nor a contract for `String.popFirst`:
+  TO1's `prim` step.
+
+**Gates.** All nineteen run, `fmt-fuzz` among them since the fork's
+canonicalizer changed, and pass. `refine` is 19 of 19, the new case
+`record-branches` among them, and `core`'s report gained one line, proved:
+`Bytes.Builder.pushCodePoint`'s `buffer0 - 4`, a goal the record merge now
+reaches. `oracle` agreed with 9,241 questions, 23 more, over 22 programs.
+`reject` holds `refinement-alias-misplaced` with D869's new wording.
+`run` (4667 case-runs, 3857 pass, 60 diverge), `optimize` (786, 4 diverge),
+`embed` (166 pass), `cache` (230), `core-golden` (231), `suites` (41 of 41),
+`own`, `quad`, `beam`, `native`, `wire`, `scaling` and `browser` did not
+move.
+
+## TO7 · The rows re-judged
+
+The 30 rows TO1 tagged `field` alone, each with its invariant written as a
+programmer would, the site made a checked read (`Array.getProven`) or the
+fact stated there by a refined helper, and the package built with the
+report. Measured with TO6's checker.
+
+| row | verdict | what it took, or what blocks it |
+|---|---|---|
+| visiterm `Palette.geng:45` | proved | `Array.length t.named == 16` on `Term`; the read is `getProven i t.named` under `0 <= i && i < 16` |
+| `View.geng:251` | proved, 4 changes | `t.cols >= 1`, and on `fresh`, `resizeTo`, `resized` and `t.config`; a `positive` helper at the 7 `modBy`/`//` sites, there being no `modBy` fact |
+| `Vt.geng:1348` | proved, about 6 changes | `0 <= t.x < t.cols` and the margins; the caller `ground` owes a `0 <= i` no record holds |
+| `View.geng:1288` | proved | the same predicate; two dead tests went |
+| `Screen.geng:108` | proved in `slot` and `phys`; 44 callers owe | `s.size <= 2^30` had to be added for `s.base + y`; the callers' `y` comes from loops with no inferred range |
+| `Pages.geng:63` | proved in `pageOut`; 4 callers owe | the callers need a `Term` conjunct that holds only on the main screen |
+| `Resize.geng:1317` | proved, 1 change | `0 <= f.hist <= Array.length f.rows` on `Flow` |
+| `Resize.geng:306` | proved, 3 changes | `Array.length rows == hist + rows`, written on 9 signatures, since the height is not `Flow`'s field |
+| `Resize.geng:391` | proved, 3 changes | the same, and `finalRow`'s result |
+| `Resize.geng:518` | proved, 2 changes | `0 <= p.x < cols` on `offEdge`'s argument and result |
+| compiler `Terminal/Beam.geng:959` | proved, 3 changes | `Array.length c.packages >= 1` on `Config`; `[a, b] ++ ...` needed TO6's `++` |
+| `Glob.geng:57` | proved, 3 changes | signatures on `loop` and `backtrack`, which call each other, so nothing is inferred |
+| `InsertExpressions.geng:205` | proved, 4 changes | `flattenBinop`'s result; a `let` function's signature |
+| `Term.geng:264` | partly; blocked | 16 errors are CSI parameters, facts of an array's elements (not T1); `Saved` inside `Maybe Screen` (`typearg`) |
+| `Term.geng:249` | blocked | `Screen` refined is a field of `Term`'s alias and of `View`'s (D869); `other : Maybe Screen` (`typearg`) |
+| `Charset.geng:53` | blocked by `ctor` | `Decoder` is now `type Decoder = Decoder Int`; with the predicate on `go`'s `lead` both reads are proved, and `decode`'s match of `(Decoder lead)` knows nothing |
+| `Resize.geng:817` | blocked by `typearg` | `li` is an element of `Array.range 0 used` in a fold |
+| `Resize.geng:1302` | blocked, D822 | `keep \|\| flow.hist == 0` reads a `Bool` |
+| `View.geng:450` | not a record invariant | it relates two values, and the reads it serves need `cols * rows` |
+| `Vt.geng:160` | not judged | the shape of `Pages.geng:63`, across `t.screen` and `t.back` |
+| core `String/Parser/Advanced.geng:126` | blocked by `ctor` | `State` reaches each combinator through `Parser`'s function and `PStep`'s `Good` record; a probe taking a refined `PState` proves all 6 goals |
+| os `Path.geng:94` | blocked by `ctor` | `type Path = Path Fields`; every read inside is proved |
+| os `Path.geng:150` | outside T1 | `r.bytes == b` is an equality of `Bytes`; only its length is T1 |
+| c-backend `Low.geng:4572` | blocked by `ctor`, `prim`, `measure` | `e` comes from `Just (GExtern e)`; `takeFirst` has no length; params come from a `Core.Type`'s arity |
+| beam `Erl.geng:144` | blocked by `ctor`, `typearg` | the names come from `ECtor`/`PCtor`/`TCon` payloads and from fold callbacks; `String.popFirst` has no contract |
+| gren-format `RemoveUnusedImports.geng:569` | blocked by `ctor`, `typearg` | `Array.last` answering `Just` does not say the length; `initScanState` is a fold's accumulator |
+| test `Queue.geng:136`, `:153` | blocked by `ctor` | `type Queue a = Queue (Payload a)`; with `Queue` an alias, `popFirst`'s `Nothing` does not say the length is 0. It found a defect: `updateFront` leaves an empty front before a non-empty rear (`docs/upstream/test-queue-updatefront-loses-items.md`) |
+| format-lib `MakeRenderBox.geng:524`, `:576` | blocked; the premise is wrong | `flattenBinopNodes` answers no operands for no children; the fact holds only through a `RenderNode` tree invariant (`ctor`), then a `Result`'s payload and a fold (`typearg`) |
+
+**13 of the 30 are proved at their site**, 4 of them owing facts at their
+callers (`Screen.geng:108`, `Pages.geng:63`, `Vt.geng:1348`, and
+`Resize.geng:306`'s length fact further up). Of the other 17, by the first
+thing each waits on, **10 wait on `ctor`** (a custom type's payload, or which
+constructor matched), 3 on `typearg` or a refined alias in another alias's
+field, and 4 are outside T1 or not judged (a `Bool` in a predicate, `Bytes`
+equality, a relation of two values, `Vt.geng:160`). TO1 counted all of them
+`field` alone: the tagging read a custom type's record payload (`Path`,
+`Queue`, the parser's `State`) as a record. The order Dnene12 chose is the
+one these rows ask for: its next step, measures with constructors, is what
+10 of the 17 wait on first.
+
+### TO7.1 · What it costs
+
+- **The checker's time grows with an invariant's size.** visiterm's `vt`
+  checks in 1.8 s with `Term`'s first predicate, 39 s with 17 conjuncts, and
+  4 min 21 s with agent A's final 31 conjuncts on `Term` and 12 on `Screen`
+  (1822 goals, 143 errors, 26 undecided; before TO6's last fixes 146 and
+  31). The undecided are invariants asked of an updated record, whose atoms
+  are not the hypotheses'.
+- **Frame facts are most of the writing.** Once `t.screen.rows == t.rows`
+  ties two records, each of the 35 `Screen -> Screen` functions a caller
+  adjusts after needs `r.rows == s.rows && r.cols == s.cols` on its result.
+  A function that only updates other fields keeps them; inferring that, or a
+  shorthand for it, would remove most of the 35.
+- **visiterm's app cannot hold a refined `Term`** until a refined alias may
+  be another alias's field and a type argument (`Model`'s `term : Vt.Term`,
+  threaded through `Task Error Model`): `typearg`, TO1's last step. A record
+  invariant that crosses a package boundary waits for it.

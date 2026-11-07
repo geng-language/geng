@@ -145,11 +145,12 @@ alias's own name, `n`, or `n2` when the signature already has an `n`. Its
 predicate reads only its own value, so `Nat` cannot say "an index into this
 array" (D868): write that one out.
 
-A refined alias goes only where a signature names a value (D869). `Array
-Nat`, `Maybe Nat`, `{ count : Nat }`, a variant's argument, another alias's
-body and `(x : Nat)` in an expression are refused, since nothing there is a
-value its predicate is about, and dropping it there would promise you what
-nothing checks.
+A refined alias goes only where a signature names a value (D869), or in a
+field of a record there (Dnene14, below). `Array Nat`, `Maybe Nat`,
+`Maybe { count : Nat }`, a variant's argument, another alias's body and
+`(x : Nat)` in an expression are refused, since nothing there is a value its
+predicate is about, and dropping it there would promise you what nothing
+checks.
 
 **A record's invariant** is a refined alias over the record, its predicate
 reading the fields ([`m4-refine-t1.md` TO5], Dnene13):
@@ -178,9 +179,33 @@ the values it was written with; an update is held with the fields it wrote
 and the rest of its base. The checker reads a record's fields wherever they
 are read, so a field tested and then used is the same value, with or without
 an alias: `if 0 <= m.index && m.index < Array.length m.items then
-Array.getProven m.index m.items` is proved of any record. A refined record
-alias goes where any refined alias goes (D869): a `Move` inside another
-record, an array or a `Maybe` is refused for now.
+Array.getProven m.index m.items` is proved of any record. A record chosen by
+an `if`, `m = if reset then { move | index = 0 } else move`, is either
+branch's, field by field, so its other fields keep what was known of them
+([`m4-refine-t1.md` TO6]).
+
+**A record at a signature's position may have a refined alias for a field**
+(Dnene14): the predicate is asked of that field, and known of it, as it
+would be of the alias alone.
+
+```gren
+split : Move -> { move : Move, rest : Int }
+split move =
+    { move = next move, rest = Array.length move.items - move.index }
+
+-- the result's `move` is a `Move`: `apply` needs no test
+fromSplit : Move -> Int
+fromSplit move =
+    let
+        parts =
+            split move
+    in
+    apply parts.move + parts.rest
+```
+
+A refined record alias goes where any refined alias goes: a `Move` in a type
+alias's field, an array or a `Maybe` is refused for now, so an application's
+`Model` cannot yet hold one (`m4-refine-t1.md` TO7.1).
 
 **Inside a `let`** (D823), a predicate may also name an argument of the
 signatures around it: the name the signature gives, not the name the body's
@@ -280,7 +305,12 @@ nothing.
 **The checker reads what it can see, and each `+` once.** `min`, `max` and
 `clamp` on `Int` are understood, and so is a value chosen by an `if`:
 `let mid = if width < len - lo then lo + width else len` is known to be one
-of the two (D849, D850). A `when` over more cases is not followed. The same
+of the two (D849, D850), and a record or an array chosen by one, field by
+field. A `when` over more cases is not followed. A `Bool` is followed too:
+`if wrap && x < cols - 1` knows `x < cols - 1` inside, whatever `wrap` is.
+`f <| x` and `x |> f` are the call `f x`. What a call's result refinement
+says holds where the call was made: after `if b then below n else need n`,
+nothing `below` promised is known in the `else` branch. The same
 sum written twice is two values, and the second knows nothing of the tests on
 the first, so test a sum once and use the name:
 
@@ -574,7 +604,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | 7 | `core`'s refined functions: its primitives, and then `getProven` for `Bytes` and `Array` and the rest | built (§RF27, §RF28) |
 | 8 | semver: the comparison above, and documentation that prints refinements | built (§RF29) |
 | after | refined type aliases, and `core`'s `Nat` | built (§RF35) |
-| T1 | records: the checker reads fields, and a predicate reads a record's fields | built (`m4-refine-t1.md` TO4, TO5) |
+| T1 | records: the checker reads fields, and a predicate reads a record's fields | built (`m4-refine-t1.md` TO4, TO5); a refined alias in a signature's record (TO6, Dnene14); 13 of the 30 rows proved, 10 waiting on constructors (TO7) |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
 resolves each predicate's names and type-checks it, then proves every call,
@@ -619,3 +649,4 @@ has used the first design.
 [`m4-refine.md` §RF30]: ../m4-refine.md#rf30--survey-a-packages-own-goals
 [`m4-refine.md` §RF35]: ../m4-refine.md#rf35--refined-type-aliases-built
 [`m4-refine-t1.md` TO5]: ../m4-refine-t1.md#to5--piece-2-built-a-predicate-reads-a-field
+[`m4-refine-t1.md` TO6]: ../m4-refine-t1.md#to6--the-checker-keeps-an-invariant-through-the-code-that-keeps-it

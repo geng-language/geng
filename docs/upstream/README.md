@@ -85,6 +85,7 @@ corpus entry changes colour on its own.
 | `compiler-common-semver-fromstring-drops-parts.md` | `gren-lang/compiler-common` | — | not filed; fixed upstream 2026-10-22 by `d510bb9`, the same fix as the fork's D817, so it need not be filed; found by the refinement census (`m4-refine.md` §RF7) |
 | `compiler-build-reporter-wait-can-pass-early.md` | `gren-lang/compiler` | `reject/extern-erlang-not-found` (under load) | [compiler#392](https://github.com/gren-lang/compiler/issues/392); follows up `compiler#304`, which `compiler#326` closed; the fork's fix is D887 (`m4-refine.md` §RF39) |
 | `browser-mapattribute-drops-the-decoder.md` | `gren-lang/browser` | — | not yet |
+| `test-queue-updatefront-loses-items.md` | `gren-lang/test` | — | not yet filed — waiting for review (2026-11-07); latent, `Queue` is internal and nothing calls `updateFront`; found by the refinement checker (`m4-refine-t1.md` TO7) |
 
 Sixty-seven of the sixty-eight were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against

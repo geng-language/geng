@@ -731,13 +731,23 @@ type alias Env =
     , definition : String
     , inLoops : Dict String {}
     , notes : Array String
+    , scope : Array Int
     }
+
+
+{-| A fact the walk learned, and the scope it holds in: a result
+refinement's fact holds only where the call was made, inside the
+alternative, lambda or definition that made it (`enter`); one with no scope
+holds everywhere, as a definition of a value of its own does.
+-}
+type alias Known =
+    { formula : Formula, origin : String, scope : Array Int }
 
 
 type alias State =
     { fresh : Int
     , goals : Array Goal
-    , known : Array Fact
+    , known : Array Known
     , display : Dict String String
     , sums : Dict String Sum
     , owed : Dict String {}
@@ -779,6 +789,7 @@ type alias Sum =
     , text : String
     , facts : Array Fact
     , known : Int
+    , scope : Array Int
     , definition : String
     , span : Core.Span
     , parts : Maybe { left : Lin, right : Lin }
@@ -801,7 +812,7 @@ type SumUse
 -}
 emptyEnv : Env
 emptyEnv =
-    { locals = Dict.empty, names = Dict.empty, facts = [], definition = "", inLoops = Dict.empty, notes = [] }
+    { locals = Dict.empty, names = Dict.empty, facts = [], definition = "", inLoops = Dict.empty, notes = [], scope = [] }
 
 
 emptyState : Bool -> State
@@ -843,8 +854,17 @@ type alias Walked =
 and its result's made the tails' goal; any other walked as an expression.
 -}
 definition : Context -> Env -> Core.Bind -> State -> State
-definition ctx outer bind state =
+definition ctx outer0 bind state0 =
     let
+        entered =
+            enter outer0 state0
+
+        outer =
+            entered.env
+
+        state =
+            entered.state
+
         env =
             if outer.definition == "" then
                 { outer | definition = bind.binder.name }
@@ -1370,8 +1390,11 @@ leaf ctx env e state =
 
         ELam { binders, body } ->
             let
+                entered =
+                    enter env state
+
                 bound =
-                    bindFresh binders env state
+                    bindFresh binders entered.env entered.state
             in
             { value = VOther, state = (eval ctx bound.env Nothing body bound.state).state }
 
@@ -1588,6 +1611,44 @@ call ctx env e fn args state =
         head =
             headOf fn
     in
+    when piped head.fn args e is
+        Just direct ->
+            leaf ctx env direct state
+
+        Nothing ->
+            callDirect ctx env e head args state
+
+
+{-| `f <| x` and `x |> f` as the call `f x` they are, so a refined function
+written in a pipeline is a call the checker sees and not a value (D829). -}
+piped : Expr -> Array Expr -> Expr -> Maybe Expr
+piped fn args e =
+    let
+        applied f x =
+            when f.node is
+                EApp inner ->
+                    Just { e | node = EApp { fn = inner.fn, args = Array.pushLast x inner.args } }
+
+                _ ->
+                    Just { e | node = EApp { fn = f, args = [ x ] } }
+    in
+    when { node = fn.node, args = args } is
+        { node = EGlobal q, args = [ first, second ] } ->
+            if isCore "Basics" "apL" q then
+                applied first second
+
+            else if isCore "Basics" "apR" q then
+                applied second first
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+callDirect : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
+callDirect ctx env e head args state =
     when operation ctx.prims head args is
         Just op ->
             let
@@ -1620,8 +1681,18 @@ call ctx env e fn args state =
 callableOf : Context -> Env -> Expr -> Maybe Callable
 callableOf ctx env fn =
     when fn.node is
-        EGlobal q ->
+        EGlobal q0 ->
             let
+                -- `a ++ b` is an instance's `append`, which may carry no
+                -- refinement (a method's signature is the class's); its
+                -- module's own `append`, `Array.append`, says the length.
+                q =
+                    if String.startsWith "$i$Appendable$" q0.name && String.endsWith "$append" q0.name && Dict.member (qualKey { q0 | name = "append" }) ctx.globals then
+                        { q0 | name = "append" }
+
+                    else
+                        q0
+
                 top =
                     Dict.get (qualKey q) ctx.tops
             in
@@ -1811,19 +1882,19 @@ callRefined ctx env e callable args state =
         made =
             freshFor (callable.name ++ "'s result at " ++ spanText e.span) e.type_ recordedOrOwed
     in
-    { made | state = knowResult callable.name callable.named names made.value made.state }
+    { made | state = knowResult env callable.name callable.named names made.value made.state }
 
 
 {-| What a result refinement says about the value a call gave. -}
-knowResult : String -> Array Core.Named -> Dict String Value -> Value -> State -> State
-knowResult name named names value state =
+knowResult : Env -> String -> Array Core.Named -> Dict String Value -> Value -> State -> State
+knowResult env name named names value state =
     when Array.findFirst (\n -> isResult n.path) named is
         Just { value = result } ->
             when result.predicate is
                 Just p ->
                     when predicate (Dict.set result.binder.name value names) p is
                         Just f ->
-                            know f ("from the result refinement of `" ++ name ++ "`") state
+                            knowHere env f ("from the result refinement of `" ++ name ++ "`") state
 
                         Nothing ->
                             state
@@ -1844,8 +1915,11 @@ callbackLambda ctx env callee names callbacks lambda state =
     when lambda.node is
         ELam { binders, body } ->
             let
+                entered =
+                    enter env state
+
                 bound =
-                    bindFresh binders env state
+                    bindFresh binders entered.env entered.state
 
                 valueOf b =
                     Dict.get b.name bound.env.locals |> Maybe.withDefault VOther
@@ -2503,6 +2577,7 @@ newSum env e kind text exact state =
             , text = text
             , facts = env.facts
             , known = Array.length state.known
+            , scope = env.scope
             , definition = env.definition
             , span = e.span
             , parts = Nothing
@@ -2662,22 +2737,30 @@ evalCase ctx env tail e scrutinee alts fallback state =
                 facts =
                     patternFacts subject alt.pattern acc.prior
 
+                entered =
+                    enter env acc.state
+
                 bound =
-                    bindPattern subject alt.pattern env acc.state
+                    bindPattern subject alt.pattern entered.env entered.state
 
                 inner =
                     bound.env
 
                 walked =
                     eval ctx { inner | facts = env.facts ++ Array.map (\f -> { formula = f, origin = caseOrigin subject e }) facts.here } tail alt.body bound.state
+
+                exact =
+                    acc.exact && facts.known
             in
             { prior = facts.after
+            , exact = exact
             , state = walked.state
+            , leaving = acc.leaving ++ leaveBranch entered.env.scope exact (F.all facts.here) (Array.length bound.state.known) walked.value walked.state
             , branches = Array.pushLast { condition = F.all facts.here, known = facts.known, value = walked.value } acc.branches
             }
 
         walkedAlts =
-            Array.foldl branch { prior = [], state = scrutinized.state, branches = [] } alts
+            Array.foldl branch { prior = [], exact = True, state = scrutinized.state, leaving = [], branches = [] } alts
 
         walkedAll =
             when fallback is
@@ -2686,13 +2769,26 @@ evalCase ctx env tail e scrutinee alts fallback state =
 
                 Just body ->
                     let
+                        entered =
+                            enter env walkedAlts.state
+
+                        inner =
+                            entered.env
+
                         walked =
-                            eval ctx { env | facts = env.facts ++ Array.map (\f -> { formula = f, origin = caseOrigin subject e }) walkedAlts.prior } tail body walkedAlts.state
+                            eval ctx { inner | facts = env.facts ++ Array.map (\f -> { formula = f, origin = caseOrigin subject e }) walkedAlts.prior } tail body entered.state
                     in
                     { walkedAlts
                         | state = walked.state
+                        , leaving = walkedAlts.leaving ++ leaveBranch inner.scope walkedAlts.exact (F.all walkedAlts.prior) (Array.length entered.state.known) walked.value walked.state
                         , branches = Array.pushLast { condition = F.all walkedAlts.prior, known = True, value = walked.value } walkedAlts.branches
                     }
+
+        -- What the alternatives learned that holds after the `case`,
+        -- known once every alternative is walked, so that none sees
+        -- another's.
+        settled =
+            { walkedAll | state = Array.foldl (\f acc -> knowHere env f.formula f.origin acc) walkedAll.state walkedAll.leaving }
 
         asFormula =
             Array.foldl
@@ -2705,7 +2801,7 @@ evalCase ctx env tail e scrutinee alts fallback state =
                             Nothing
                 )
                 (Just [])
-                walkedAll.branches
+                settled.branches
 
         -- An `Int`-valued `if` is a value equal to each branch's under that
         -- branch's condition, so `mid = if ... then lo + width else len`
@@ -2721,11 +2817,11 @@ evalCase ctx env tail e scrutinee alts fallback state =
                             Nothing
                 )
                 (Just [])
-                walkedAll.branches
+                settled.branches
     in
     when { formula = asFormula, ints = asInts } is
         { formula = Just fs, ints = _ } ->
-            { value = VBool (F.any fs), state = walkedAll.state }
+            { value = VBool (F.any fs), state = settled.state }
 
         { formula = Nothing, ints = Just ls } ->
             -- Only an `if`'s two branches: a `when` over many literals, as
@@ -2733,13 +2829,13 @@ evalCase ctx env tail e scrutinee alts fallback state =
             -- every question reaching it splits on. Not in the probe walk:
             -- inference asks a question for each candidate at each call, and
             -- over `core` the merged values made that 25 s from 4.
-            if Array.length ls /= 2 || walkedAll.state.probing then
-                freshFor ("the case at " ++ spanText e.span) e.type_ walkedAll.state
+            if Array.length ls /= 2 || settled.state.probing then
+                freshFor ("the case at " ++ spanText e.span) e.type_ settled.state
 
             else
                 let
                     made =
-                        freshKey ("the case at " ++ spanText e.span) walkedAll.state
+                        freshKey ("the case at " ++ spanText e.span) settled.state
 
                     r =
                         Lin.variable made.key
@@ -2753,7 +2849,325 @@ evalCase ctx env tail e scrutinee alts fallback state =
                 }
 
         _ ->
-            freshFor ("the case at " ++ spanText e.span) e.type_ walkedAll.state
+            mergeValue ("the case at " ++ spanText e.span) (UInt32.toInt e.span.startRow) Nothing e.type_ settled.branches settled.state
+
+
+{-| The facts an alternative learned in its own scope, a call's result
+refinement's, kept after the `case` under the alternative's condition:
+`c => fact` holds wherever the `case` was walked, when `c` holds exactly
+where the alternative runs (`exact`: its pattern's and every earlier
+alternative's conditions are all the checker states). `if again then step
+move else move` then knows `step`'s result after the `if`, and `when m is
+Just _ -> below n` says nothing of `n` after it. Only a fact about the
+alternative's own value is kept, since a merge of the values is all that
+reaches it from after the `case`: every `setU8` result in
+`Bytes.Builder.pushCodePoint`'s branches, kept, was a disjunction more in
+every later goal there and left them undecided.
+-}
+leaveBranch : Array Int -> Bool -> Formula -> Int -> Value -> State -> Array Fact
+leaveBranch scope exact condition before value state =
+    let
+        keys =
+            valueKeys value
+
+        about atom =
+            let
+                key =
+                    when String.split " " atom is
+                        [ _, k ] ->
+                            k
+
+                        _ ->
+                            atom
+            in
+            Array.any (\k -> key == k || String.startsWith (k ++ ".") key) keys
+    in
+    if exact && Basics.not (Array.isEmpty keys) then
+        Array.dropFirst before state.known
+            |> Array.keepIf (\k -> k.scope == scope && Array.any about (F.atoms k.formula))
+            |> Array.map (\k -> { formula = F.any [ F.not condition, k.formula ], origin = k.origin })
+
+    else
+        []
+
+
+{-| The keys a value is made of: an `Int`'s atoms, a container's key, a
+record's key and its known fields'. -}
+valueKeys : Value -> Array String
+valueKeys value =
+    when value is
+        VInt l ->
+            Lin.variables l
+
+        VBool f ->
+            F.atoms f
+
+        VContainer k ->
+            [ k ]
+
+        VRecord r ->
+            Array.pushFirst r.key (Array.mapAndFlatten valueKeys (Dict.values r.known))
+
+        _ ->
+            []
+
+
+type alias Branch =
+    { condition : Formula, known : Bool, value : Value }
+
+
+{-| A `case`'s value from its branches' values, each under its branch's
+condition: the one value every branch gives; an `Int`, or a container's
+measure, equal to each branch's under that branch's condition, from an
+`if`'s two branches as D850 merges an `Int`; and a record field by
+field, so that `t = if c then { t1 | x = 0 } else t1` keeps what is known of
+`t1`'s other fields (`m4-refine-t1.md` TO6). Any other is a value nothing is
+known of. `at` is the key a record's field is merged under, `room.count`; a
+`case` itself takes a fresh one.
+-}
+mergeValue : String -> Int -> Maybe String -> Core.Type -> Array Branch -> State -> Walked
+mergeValue display line at type_ branches state =
+    let
+        -- A branch's condition holds wherever the branch runs, whether or
+        -- not it is all that does (`known`), so each value under its
+        -- branch's condition is sound with either; only two branches, as
+        -- D850's `Int` is, and not in the probe walk.
+        two =
+            Array.length branches == 2 && Basics.not state.probing
+
+        origin =
+            "from the case on line " ++ String.fromInt line
+
+        keyed st =
+            when at is
+                Just k ->
+                    { key = k, state = st }
+
+                Nothing ->
+                    freshKey display st
+
+        unknown =
+            when at is
+                Just k ->
+                    { value = lazyValue k type_, state = noteMeasure k type_ state }
+
+                Nothing ->
+                    freshFor display type_ state
+
+        every pick =
+            Array.foldl
+                (\b acc ->
+                    when { acc = acc, picked = pick b.value } is
+                        { acc = Just xs, picked = Just x } ->
+                            Just (Array.pushLast { condition = b.condition, x = x } xs)
+
+                        _ ->
+                            Nothing
+                )
+                (Just [])
+                branches
+    in
+    when Array.first branches is
+        Nothing ->
+            unknown
+
+        Just first ->
+            if Array.all (\b -> sameValue first.value b.value) branches then
+                { value = first.value, state = state }
+
+            else
+                when
+                    { ints = every asInt
+                    , containers = every asContainer
+                    , records = every asRecord
+                    , measure = measureOf type_
+                    }
+                is
+                    { ints = Just ls } ->
+                        if two then
+                            let
+                                made =
+                                    keyed state
+
+                                r =
+                                    Lin.variable made.key
+                            in
+                            { value = VInt r
+                            , state = define made.key (F.any (Array.map (\b -> F.all [ b.condition, F.eq r b.x ]) ls)) origin made.state
+                            }
+
+                        else
+                            unknown
+
+                    { containers = Just ks, measure = Just m } ->
+                        if two then
+                            let
+                                made =
+                                    keyed state
+
+                                atom =
+                                    measureKey m made.key
+
+                                size k =
+                                    Lin.variable (measureKey m k)
+                            in
+                            { value = VContainer made.key
+                            , state =
+                                define atom
+                                    (F.any (Array.map (\b -> F.all [ b.condition, F.eq (Lin.variable atom) (size b.x) ]) ks))
+                                    origin
+                                    (noteMeasure made.key type_ made.state)
+                            }
+
+                        else
+                            unknown
+
+                    { records = Just rs } ->
+                        when type_ is
+                            Core.TRecord { fields } ->
+                                mergeRecords display line keyed fields branches rs two state
+
+                            _ ->
+                                unknown
+
+                    _ ->
+                        unknown
+
+
+{-| Records merged field by field under one key: a field the same in every
+branch is that value, and one that is not is merged under `key.field`. One
+atom says which branch was taken, so that each field's definition reads it
+and not the branch's whole condition again: the conditions multiplied out
+field by field were past the solver's budget in
+`Bytes.Builder.pushCodePoint`.
+-}
+mergeRecords : String -> Int -> (State -> { key : String, state : State }) -> Array Core.FieldType -> Array Branch -> Array { condition : Formula, x : Record } -> Bool -> State -> Walked
+mergeRecords display line keyed fields branches0 rs two state0 =
+    let
+        made =
+            keyed state0
+
+        selected =
+            if two then
+                let
+                    branch =
+                        freshKeyAs "c" (display ++ "'s branch") made.state
+
+                    s =
+                        Lin.variable branch.key
+                in
+                { branches = Array.indexedMap (\i b -> { b | condition = F.eq s (Lin.fromInt i) }) branches0
+                , state =
+                    define branch.key
+                        (F.any (Array.indexedMap (\i b -> F.all [ withoutRepeats b.condition, F.eq s (Lin.fromInt i) ]) branches0))
+                        ("from the case on line " ++ String.fromInt line)
+                        branch.state
+                }
+
+            else
+                { branches = branches0, state = made.state }
+
+        merged =
+            Array.foldl
+                (\f acc ->
+                    let
+                        read =
+                            Array.foldl
+                                (\pair inner ->
+                                    let
+                                        got =
+                                            fieldOf pair.r.x f.field f.type_ inner.state
+                                    in
+                                    { values = Array.pushLast { condition = pair.b.condition, known = pair.b.known, value = got.value } inner.values
+                                    , state = got.state
+                                    }
+                                )
+                                { values = [], state = acc.state }
+                                (Array.map2 (\b r -> { b = b, r = r }) selected.branches rs)
+
+                        one =
+                            mergeValue (display ++ "." ++ f.field) line (Just (made.key ++ "." ++ f.field)) f.type_ read.values read.state
+                    in
+                    { known = Dict.set f.field one.value acc.known, state = one.state }
+                )
+                { known = Dict.empty, state = selected.state }
+                fields
+    in
+    { value = VRecord { key = made.key, known = merged.known }, state = merged.state }
+
+
+asInt : Value -> Maybe Lin
+asInt v =
+    when v is
+        VInt l ->
+            Just l
+
+        _ ->
+            Nothing
+
+
+asContainer : Value -> Maybe String
+asContainer v =
+    when v is
+        VContainer k ->
+            Just k
+
+        _ ->
+            Nothing
+
+
+asRecord : Value -> Maybe Record
+asRecord v =
+    when v is
+        VRecord r ->
+            Just r
+
+        _ ->
+            Nothing
+
+
+{-| A conjunction with each conjunct once (`distinct`): an `else` branch's
+condition has its test's negation twice. -}
+withoutRepeats : Formula -> Formula
+withoutRepeats f =
+    when f is
+        F.And fs ->
+            F.all (distinct fs)
+
+        _ ->
+            f
+
+
+{-| Two values the checker knows to be one: the same form, the same atom,
+the same container, the same record with the same fields written. -}
+sameValue : Value -> Value -> Bool
+sameValue a b =
+    when { a = a, b = b } is
+        { a = VInt x, b = VInt y } ->
+            x == y
+
+        { a = VBool x, b = VBool y } ->
+            x == y
+
+        { a = VContainer x, b = VContainer y } ->
+            x == y
+
+        { a = VRecord x, b = VRecord y } ->
+            x.key == y.key
+                && Dict.count x.known == Dict.count y.known
+                && Array.all
+                    (\k ->
+                        when { l = Dict.get k x.known, r = Dict.get k y.known } is
+                            { l = Just l, r = Just r } ->
+                                sameValue l r
+
+                            _ ->
+                                False
+                    )
+                    (Dict.keys x.known)
+
+        _ ->
+            False
 
 
 {-| What an alternative's pattern says of the subject where its body runs,
@@ -2949,7 +3363,7 @@ decideHow always env span about source goal state =
     else
         let
             problem =
-                gather (env.facts ++ state.known) state goal
+                gather (env.facts ++ visible env.scope state.known) state goal
 
             owing =
                 oweSums problem.sums state
@@ -3415,11 +3829,24 @@ solve kind definitionName problem goal state =
 
                 F.Refuted model ->
                     problem.atoms
-                        |> Array.keepIf (\a -> Basics.not (isSum a) || isNothing (Dict.get a state.sums |> Maybe.andThen .exact))
+                        |> Array.keepIf (\a -> (Basics.not (isSum a) || isNothing (Dict.get a state.sums |> Maybe.andThen .exact)) && Basics.not (String.startsWith "c" a))
                         |> Array.map
                             (\a ->
+                                let
+                                    number =
+                                        Dict.get a model |> Maybe.withDefault BigInt.zero
+                                in
                                 { name = displayOf state a
-                                , value = Dict.get a model |> Maybe.map BigInt.toString |> Maybe.withDefault "0"
+                                , value =
+                                    if String.startsWith "b" a then
+                                        if BigInt.compare number BigInt.one == EQ then
+                                            "True"
+
+                                        else
+                                            "False"
+
+                                    else
+                                        BigInt.toString number
                                 }
                             )
                         |> Array.sortBy .name
@@ -3508,7 +3935,7 @@ oweSum sum state =
         Just l ->
             let
                 facts =
-                    sum.facts ++ Array.takeFirst sum.known state.known
+                    sum.facts ++ visible sum.scope (Array.takeFirst sum.known state.known)
 
                 problem =
                     gather facts state (withinInt l)
@@ -4369,6 +4796,9 @@ predicateOver keys e =
                 IsRecord ->
                     VRecord { key = entry.key, known = Dict.empty }
 
+                IsBool ->
+                    boolAtom entry.key
+
                 Neither ->
                     VOther
     in
@@ -4467,6 +4897,13 @@ freshFor display type_ state =
             in
             { value = VRecord { key = made.key, known = Dict.empty }, state = made.state }
 
+        IsBool ->
+            let
+                made =
+                    freshKeyAs "b" display state
+            in
+            { value = boolAtom made.key, state = made.state }
+
         Neither ->
             { value = VOther, state = state }
 
@@ -4507,29 +4944,57 @@ fieldValue r field type_ =
             v
 
         Nothing ->
-            let
-                key =
-                    r.key ++ "." ++ field
-            in
-            when containerOrInt type_ is
-                IsInt ->
-                    VInt (Lin.variable key)
+            lazyValue (r.key ++ "." ++ field) type_
 
-                IsContainer ->
-                    VContainer key
 
-                IsRecord ->
-                    VRecord { key = key, known = Dict.empty }
+{-| The value `key` names, with nothing known of it. -}
+lazyValue : String -> Core.Type -> Value
+lazyValue key type_ =
+    when containerOrInt type_ is
+        IsInt ->
+            VInt (Lin.variable key)
 
-                Neither ->
-                    VOther
+        IsContainer ->
+            VContainer key
+
+        IsRecord ->
+            VRecord { key = key, known = Dict.empty }
+
+        IsBool ->
+            boolAtom key
+
+        Neither ->
+            VOther
+
+
+{-| A container's measure, noted for its key. -}
+noteMeasure : String -> Core.Type -> State -> State
+noteMeasure key type_ state =
+    when measureOf type_ is
+        Just m ->
+            { state | measures = Dict.set key m state.measures }
+
+        Nothing ->
+            state
 
 
 type Kind
     = IsInt
     | IsContainer
     | IsRecord
+    | IsBool
     | Neither
+
+
+{-| A `Bool` the checker knows nothing of, an argument's or an unrefined
+call's, as the formula `key == 1` over an atom of its own: a test of it is
+then a formula like any comparison, so `w && x < cols - 1` keeps
+`x < cols - 1`, a value chosen by `if w` is the branch's under `w` or
+`not w`, and two reads of one `Bool` field are one value.
+-}
+boolAtom : String -> Value
+boolAtom key =
+    VBool (F.eq (Lin.variable key) (Lin.fromInt 1))
 
 
 containerOrInt : Core.Type -> Kind
@@ -4539,13 +5004,18 @@ containerOrInt type_ =
             if isCore "Basics" "Int" name then
                 IsInt
 
+            else if isCore "Basics" "Bool" name then
+                IsBool
+
             else if isJust (measureOf type_) then
                 IsContainer
 
             else
                 Neither
 
-        Core.TRecord { row = Nothing } ->
+        -- An extensible record's fields are read as a closed one's: the
+        -- row is fields this code does not name, never read here.
+        Core.TRecord _ ->
             IsRecord
 
         _ ->
@@ -4590,9 +5060,18 @@ measureOf type_ =
 
 freshKey : String -> State -> { key : String, state : State }
 freshKey display state =
+    freshKeyAs "v" display state
+
+
+{-| A fresh key with its kind as its first letter: `v` a value's, `b` a
+`Bool`'s (`boolAtom`), shown as `True` or `False`, and `c` the branch a
+merged `case` took, never shown; `s` is a sum's (`newSum`).
+-}
+freshKeyAs : String -> String -> State -> { key : String, state : State }
+freshKeyAs prefix display state =
     let
         key =
-            "v" ++ String.fromInt state.fresh
+            prefix ++ String.fromInt state.fresh
     in
     { key = key
     , state = { state | fresh = state.fresh + 1, display = Dict.set key display state.display }
@@ -4646,7 +5125,39 @@ keyDisplay state key =
 
 know : Formula -> String -> State -> State
 know f origin state =
-    { state | known = Array.pushLast { formula = f, origin = origin } state.known }
+    { state | known = Array.pushLast { formula = f, origin = origin, scope = [] } state.known }
+
+
+{-| A fact that holds only where it was learned: a result refinement's,
+which says something of the call's arguments only if the call was made.
+`if b then below n else need n` must not prove `need`'s `1 <= n` from
+`below`'s result `0 <= r && r < n` in the other branch.
+-}
+knowHere : Env -> Formula -> String -> State -> State
+knowHere env f origin state =
+    { state | known = Array.pushLast { formula = f, origin = origin, scope = env.scope } state.known }
+
+
+{-| The known facts that hold in `scope`: those learned in it or in a scope
+around it. -}
+visible : Array Int -> Array Known -> Array Fact
+visible scope known =
+    Array.mapAndKeepJust
+        (\k ->
+            if Array.length k.scope <= Array.length scope && Array.takeFirst (Array.length k.scope) scope == k.scope then
+                Just { formula = k.formula, origin = k.origin }
+
+            else
+                Nothing
+        )
+        known
+
+
+{-| A scope of its own for code that runs only sometimes: a `case`'s
+alternative, a lambda's body, a definition's. -}
+enter : Env -> State -> { env : Env, state : State }
+enter env state =
+    { env = { env | scope = Array.pushLast state.fresh env.scope }, state = { state | fresh = state.fresh + 1 } }
 
 
 {-| What an atom is, followed only from it (D850). -}

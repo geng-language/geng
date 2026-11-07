@@ -1,0 +1,51 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`apply` requires this of its argument `m`:
+
+    0 <= m.index && m.index < Array.length m.items
+
+and I cannot show it here:
+
+72|     apply m
+        ^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= m.index && m.index < Array.length move.items
+
+What I know here:
+
+    0 <= move.index && move.index < Array.length move.items
+        from the refinement on `m`
+    (past == 1 && the case at 66:13's branch == 0)
+        || (past /= 1 && the case at 66:13's branch == 1)
+        from the case on line 66
+    (the case at 66:13's branch == 0 && Array.length move.items == m.index)
+        || (the case at 66:13's branch == 1 && move.index == m.index)
+        from the case on line 66
+
+With `Array.length move.items = 1`, `m.index = 1`, `move.index = 0` and `past =
+True`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`emptied` promises this of its result:
+
+    0 <= m2.move.index && m2.move.index < Array.length m2.move.items
+
+and I cannot show it here:
+
+106|     { move = { items = [], index = 0 }, rest = 0 }
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 < Array.length the array at 106:24
+
+What I know here:
+
+    Array.length the array at 106:24 == 0    an array's own length
+
+With `Array.length the array at 106:24 = 0`, it is False.
+

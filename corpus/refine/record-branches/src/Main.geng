@@ -1,0 +1,125 @@
+module Main exposing (main)
+
+{-| A record's invariant kept through the code that keeps it
+(m4-refine-t1.md TO6): an `if` whose branches are records is the record of
+either, field by field; `|>` and `<|` are calls; and a signature's record
+with a refined alias for a field asks and knows the alias's predicate of the
+field (Dnene14). `dropped` writes past the end in one branch and is refuted;
+`emptied` answers a record whose `move` breaks the invariant, and is refuted.
+-}
+
+import Task exposing (Task)
+
+
+type alias Move =
+    (m : { items : Array Int, index : Int } where 0 <= m.index && m.index < Array.length m.items)
+
+
+apply : Move -> Int
+apply move =
+    Array.getProven move.index move.items
+
+
+step : Move -> Move
+step move =
+    if move.index + 1 < Array.length move.items then
+        { move | index = move.index + 1 }
+
+    else
+        move
+
+
+{-| One branch updates a field, the other is the record itself: every other
+field is known in both. -}
+updatedOrNot : Bool -> Move -> Int
+updatedOrNot reset move =
+    let
+        m =
+            if reset then
+                { move | index = 0 }
+
+            else
+                move
+    in
+    apply m
+
+
+{-| One branch is a call's result, the other the argument: two records,
+merged field by field. -}
+calledOrNot : Bool -> Move -> Int
+calledOrNot again move =
+    let
+        m =
+            if again then
+                step move
+
+            else
+                move
+    in
+    apply m
+
+
+dropped : Bool -> Move -> Int
+dropped past move =
+    let
+        m =
+            if past then
+                { move | index = Array.length move.items }
+
+            else
+                move
+    in
+    apply m
+
+
+{-| A container chosen by an `if` has the length of the branch taken. -}
+chosen : Bool -> Int
+chosen short =
+    let
+        items =
+            if short then
+                [ 1, 2 ]
+
+            else
+                [ 3, 4, 5 ]
+    in
+    apply { items = items, index = 1 }
+
+
+piped : Move -> Int
+piped move =
+    move |> step |> step |> apply
+
+
+backwards : Move -> Int
+backwards move =
+    apply <| step <| move
+
+
+split : Move -> { move : Move, rest : Int }
+split move =
+    { move = step move, rest = Array.length move.items - move.index }
+
+
+emptied : Move -> { move : Move, rest : Int }
+emptied move =
+    { move = { items = [], index = 0 }, rest = 0 }
+
+
+fromSplit : Move -> Int
+fromSplit move =
+    let
+        parts =
+            split move
+    in
+    apply parts.move + parts.rest
+
+
+given : { move : Move, weight : Int } -> Int
+given r =
+    Array.getProven r.move.index r.move.items * r.weight
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

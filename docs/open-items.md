@@ -8981,6 +8981,31 @@ every milestone piece starts (a survey that is meant to find things):
       of `vte-scrolling` (816 → 743, built unchecked as a bound).
       *Gilbert 2026-10-27 (§VA26): not now; come back once the probe's own
       logic is smaller.*
+      *2026-11-07 (`m4-refine-t1.md` TO7): `Screen`'s invariant written as a
+      refined alias over its record (12 conjuncts) proves `slot` and `phys`;
+      it cannot be `Term`'s field (D869), so `Term` repeats it, and its 44
+      callers owe a `y` range their loops do not infer.*
+- [ ] **A refined alias cannot be renamed or be another alias's field**
+      (`m4-refine-t1.md` TO7, D869): `type alias Term = State.Term`, a
+      package's re-export, is refused, and so is `{ screen : Screen }` in
+      `Term`'s own alias and `term : Vt.Term` in an application's `Model`.
+      A rename is the same alias, and a field of an alias could carry its
+      predicate as Dnene14's signature record does; until then a refined
+      record is held only inside the package that defines it.
+- [ ] **Frame facts are most of a record invariant's writing**
+      (`m4-refine-t1.md` TO7.1): once `t.screen.rows == t.rows` ties two
+      records, each of visiterm's 35 `Screen -> Screen` functions needs
+      `r.rows == s.rows && r.cols == s.cols` on its result, though each only
+      updates other fields. Inferring what a function keeps, or a shorthand
+      for it, would remove most of them.
+- [ ] **The checker's time grows with an invariant's conjuncts**
+      (`m4-refine-t1.md` TO7.1): `vt` checks in 1.8 s with one, 39 s with
+      17 and 4 min 21 s with 43 over two records, with 26 goals undecided at
+      the 1024-case budget, each an invariant asked of an updated record.
+- [ ] **A fact defined after it is tested is not reached**
+      (`m4-refine-t1.md` TO6.1): `cp = if len > room then -1 else len`, then
+      `if cp >= 0 then need (room - len)` is refuted, since the goal's cone
+      follows a definition from its atom and never back (D1069).
 - [ ] **An exposed operator is compared by its type only** (`m4-refine.md`
       §RF29.3, §RF33.2): a `Binop` in the docs carries no names. It cannot
       arise today: only `core` declares an operator, and none of its

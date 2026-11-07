@@ -143,16 +143,67 @@ branchBudget =
 goal's negation have no solution.
 -}
 valid : Array Formula -> Formula -> Verdict
-valid hypotheses goal =
-    when satisfiable (Array.pushLast (Not goal) hypotheses) is
-        Unsat ->
-            Proved
+valid hypotheses goal0 =
+    let
+        -- A conjunct of the goal that is a conjunct of a hypothesis holds
+        -- with no search. Left in, its negation is one more branch on every
+        -- case the hypotheses split into: a record's invariant of eight
+        -- conjuncts asked of the record it was given went past the budget
+        -- (`m4-refine-t1.md` TO7).
+        given =
+            Array.foldl (\h acc -> Array.foldl (\c inner -> Dict.set (toString c) {} inner) acc (conjuncts h)) Dict.empty hypotheses
 
-        Sat m ->
-            Refuted m
+        left =
+            Array.keepIf (\c -> Basics.not (Dict.member (toString c) given || constantTrue c)) (conjuncts goal0)
 
-        Unknown ->
-            Undecided
+        goal =
+            all left
+    in
+    if Array.isEmpty left then
+        Proved
+
+    else
+        when satisfiable (Array.pushLast (Not goal) hypotheses) is
+            Unsat ->
+                Proved
+
+            Sat m ->
+                Refuted m
+
+            Unknown ->
+                Undecided
+
+
+{-| A comparison of constants that holds: `start <= start`, once a call's
+values are put for its names. -}
+constantTrue : Formula -> Bool
+constantTrue f =
+    when f is
+        AtLeastZero l ->
+            Lin.isConstant l && BigInt.compare l.const BigInt.zero /= LT
+
+        Zero l ->
+            Lin.isConstant l && BigInt.isZero l.const
+
+        NonZero l ->
+            Lin.isConstant l && Basics.not (BigInt.isZero l.const)
+
+        _ ->
+            False
+
+
+{-| A formula's conjuncts, through nested conjunctions. -}
+conjuncts : Formula -> Array Formula
+conjuncts f =
+    when f is
+        And fs ->
+            Array.mapAndFlatten conjuncts fs
+
+        Truth True ->
+            []
+
+        _ ->
+            [ f ]
 
 
 {-| Whether every one of `fs` can hold at once. -}
