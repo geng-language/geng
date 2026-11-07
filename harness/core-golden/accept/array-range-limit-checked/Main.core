@@ -1,0 +1,184 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+
+-- typed
+  show
+  row
+  main
+
+main task
+
+
+show : (Maybe.Maybe (Array.Array Basics.Int) -> String.String)
+show =
+  \got ->
+    case
+      got
+    of
+      (Maybe.Just#0 a) ->
+        app
+          String.$i$Appendable$String$append
+          "Just "
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              app
+                Array.length
+                a
+            app
+              String.$i$Appendable$String$append
+              " from "
+              app
+                String.$i$Appendable$String$append
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Array.first
+                      a
+                    app
+                      Maybe.map
+                      String.fromInt
+                  app
+                    Maybe.withDefault
+                    "-"
+                app
+                  String.$i$Appendable$String$append
+                  " to "
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Array.last
+                        a
+                      app
+                        Maybe.map
+                        String.fromInt
+                    app
+                      Maybe.withDefault
+                      "-"
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+row : (String.String, Basics.Int, Basics.Int -> String.String)
+row =
+  \label, from, to ->
+    app
+      String.$i$Appendable$String$append
+      label
+      app
+        String.$i$Appendable$String$append
+        ": "
+        app
+          String.$i$Appendable$String$append
+          app
+            Main.show
+            app
+              Array.rangeChecked
+              from
+              to
+          "
+"
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Console.write
+    app
+      String.$i$Appendable$String$append
+      app
+        Main.row
+        "0 to the largest Int, 2^31 elements"
+        0i32
+        2147483647i32
+      app
+        String.$i$Appendable$String$append
+        app
+          Main.row
+          "the smallest Int to 0, 2^31 + 1"
+          -2147483648i32
+          0i32
+        app
+          String.$i$Appendable$String$append
+          app
+            Main.row
+            "the smallest Int to the largest, 2^32"
+            -2147483648i32
+            2147483647i32
+          app
+            String.$i$Appendable$String$append
+            app
+              Main.row
+              "the largest Int alone"
+              2147483647i32
+              2147483647i32
+            app
+              String.$i$Appendable$String$append
+              app
+                Main.row
+                "the top eight"
+                2147483640i32
+                2147483647i32
+              app
+                String.$i$Appendable$String$append
+                app
+                  Main.row
+                  "the bottom four"
+                  -2147483648i32
+                  -2147483645i32
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Main.row
+                    "3 to 6"
+                    3i32
+                    6i32
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      Main.row
+                      "6 to 3"
+                      6i32
+                      3i32
+                    app
+                      String.$i$Appendable$String$append
+                      "range at the top: "
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          String.fromInt
+                          app
+                            Array.length
+                            app
+                              Array.range
+                              2147483645i32
+                              2147483647i32
+                        app
+                          String.$i$Appendable$String$append
+                          "
+"
+                          app
+                            String.$i$Appendable$String$append
+                            "range 6 3: "
+                            app
+                              String.$i$Appendable$String$append
+                              app
+                                String.fromInt
+                                app
+                                  Array.length
+                                  app
+                                    Array.range
+                                    6i32
+                                    3i32
+                              "
+"
+

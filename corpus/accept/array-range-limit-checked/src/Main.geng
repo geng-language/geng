@@ -1,0 +1,43 @@
+module Main exposing (main)
+
+{-| `Array.range` past 2^31 − 1 elements (`docs/m4-refine.md` §RF41): the
+span `to - from` wraps below 0 exactly when it is 2^31 or more, and before
+Dnene5 the count wrapped with it, so `range 0 2147483647` answered `[]`.
+`rangeChecked` answers `Nothing` for those, and both build a range that fits
+at either end of `Int`.
+
+-}
+
+import Console
+import Task exposing (Task)
+
+
+show : Maybe (Array Int) -> String
+show got =
+    when got is
+        Just a ->
+            "Just " ++ String.fromInt (Array.length a) ++ " from " ++ (Array.first a |> Maybe.map String.fromInt |> Maybe.withDefault "-") ++ " to " ++ (Array.last a |> Maybe.map String.fromInt |> Maybe.withDefault "-")
+
+        Nothing ->
+            "Nothing"
+
+
+row : String -> Int -> Int -> String
+row label from to =
+    label ++ ": " ++ show (Array.rangeChecked from to) ++ "\n"
+
+
+main : Task Never {}
+main =
+    Console.write
+        (row "0 to the largest Int, 2^31 elements" 0 2147483647
+            ++ row "the smallest Int to 0, 2^31 + 1" -2147483648 0
+            ++ row "the smallest Int to the largest, 2^32" -2147483648 2147483647
+            ++ row "the largest Int alone" 2147483647 2147483647
+            ++ row "the top eight" 2147483640 2147483647
+            ++ row "the bottom four" -2147483648 -2147483645
+            ++ row "3 to 6" 3 6
+            ++ row "6 to 3" 6 3
+            ++ "range at the top: " ++ String.fromInt (Array.length (Array.range 2147483645 2147483647)) ++ "\n"
+            ++ "range 6 3: " ++ String.fromInt (Array.length (Array.range 6 3)) ++ "\n"
+        )

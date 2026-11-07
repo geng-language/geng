@@ -4024,3 +4024,51 @@ goldens were regenerated whole, which changed the hashes of `core.Array`,
 `core.Bytes` and `core.Bytes.Owned` and nothing else; and `fmt`, which reads
 the goldens, followed. With those, `core-golden` checks 227 items, `fmt`
 changes no Core, and the case passes on every target.
+
+## RF41 · `Array.range` past the limit ends the program (Dnene5)
+
+The survey of stronger refinements (`m4-refine-next.md` RX6) ran
+`Array.range 0 2147483647` and got `[]` on JavaScript, the BEAM and natively:
+the count `to - from + 1` wrapped to −2³¹, and `initialize` answers empty for
+a count below one. Any range of 2³¹ elements or more answered empty, and a
+caller had no way to tell a wrong `[]` from a right one. Stock Gren's `Int`
+does not wrap there, so stock tries to build the elements and runs out of
+memory.
+
+### Dnene5 · A range past 2^31 − 1 elements ends the program; `rangeChecked` answers `Nothing`
+
+Gilbert's choice, after D864's pattern for `Bytes`: `range` keeps its type
+and ends the program with `Error: Array: the result is longer than 2^31 - 1
+elements`, the same on every backend, and `Array.rangeChecked` answers
+`Nothing` instead. The span `to - from` is computed once: with `from < to`
+its exact value is from 1 to 2³² − 1, it wraps below 0 exactly when it is
+2³¹ or more, and at 2³¹ − 1 the count, one more, is past the limit too.
+
+`Array` had no way to end the program naming a limit, and Gilbert chose a
+primitive over `Debug.todo`'s crash, whose report is a TODO rather than a
+limit. **`tr_new_or_crash`**, code 215, is `tr_new` where a count below 0
+stands for one past the limit and ends the program, as `bt_new` does for
+bytes: it throws on JavaScript, raises `geng_limit` on the BEAM, which the
+runtime reports in node's words, and calls `geng_crash` natively, per shape
+as `tr_new` is. It is appended after D1100's `source_deliver`, and the
+transient group's range in `allPrims` now ends at `tr_drop`, so that no
+earlier code moved; `PrimSpec` holds both. `core-wire` names it, and the
+BEAM's rules hold its two behaviours.
+
+Like prim 214, it was a two-build bootstrap: the front end the previous
+compiler built cannot read a `core` whose `Array` uses it, so the front end
+was built first with `Array.geng` as it was, and again with it.
+
+`corpus/accept/array-range-limit-checked` holds `rangeChecked` at the edges
+of `Int`, and `array-range-limit-crash` the crash, on every target but stock,
+which lacks them (feature `array-checked`). Both pass on all twelve targets
+that run them. `prim-coverage` reaches the new primitive's path.
+
+**Gates.** The eighteen non-syntax gates pass. Two first failed, and both
+are the change's own effect: `refine`'s `core` report moved by line number
+only, 651 goals with the same text and verdicts, since `Array.geng` grew;
+and `wire`'s malformed `no-such-prim` file named code 215, one past the
+table, which is now a primitive, so it names 216. `Geng.Core.Wire`'s
+`primCount` follows `Prim.count` and needed nothing. `harness/wire/`'s
+coverage and size reports move with `Array`'s new binding. `run`: 4628
+case-runs, 3821 pass, 60 diverge, as before plus the two cases.

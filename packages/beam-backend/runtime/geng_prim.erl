@@ -115,7 +115,7 @@
 %% TransientOp, all 14: D904's and D905's four (geng-lang m4-visiterm.md
 %% §VA11), §VA16's tr_slice, §VA20's tr_rotate and §VA24's tr_append_slice
 %% last, and D1026's tr_drop after them.
--export([tr_new/1, tr_from_array/1, tr_push/2, tr_set/3, tr_get/2,
+-export([tr_new/1, tr_new_or_crash/1, tr_from_array/1, tr_push/2, tr_set/3, tr_get/2,
          tr_length/1, tr_to_array/1,
          tr_fill/4, tr_set_array/3, tr_copy_within/4, tr_generate/4, tr_slice/3,
          tr_rotate/4, tr_append_slice/4, tr_drop/2]).
@@ -1726,6 +1726,13 @@ poke(Filled, I, Chunk) ->
 %% passes 0 and then pushes; a tree needs no capacity.
 
 tr_new(_Capacity) -> {geng_tr, 0, empty, none}.
+
+%% Dnene5: `tr_new`, where a count below 0 stands for one past 2^31 - 1 and
+%% ends the program naming the limit, as `bt_new` does for bytes (geng-lang
+%% m4-refine.md §RF41).
+tr_new_or_crash(Capacity) when Capacity < 0 ->
+    erlang:error({geng_limit, <<"Array: the result is longer than 2^31 - 1 elements">>});
+tr_new_or_crash(Capacity) -> tr_new(Capacity).
 
 tr_from_array(A) when A =:= {} -> {geng_tr, 0, empty, none};
 tr_from_array(A) when erlang:is_tuple(A) -> {geng_tr, erlang:tuple_size(A), ga_from_tuple(A), none};

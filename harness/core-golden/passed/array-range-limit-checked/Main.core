@@ -1,0 +1,455 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+  1 Array
+  2 Maybe
+  3 String
+
+-- typed
+  show
+  row
+  main
+
+main task
+
+
+show : (Maybe.Maybe (Array.Array Basics.Int) -> String.String)
+show =
+  \got ->
+    case
+      got
+    of
+      (Maybe.Just#0 _) ->
+        case
+          got
+        of
+          (Maybe.Just#0 a) ->
+            let
+              $n0 =
+                prim arr_length
+                  a
+              $n25 =
+                let
+                  $m0 =
+                    prim i32_lt
+                      $n0
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n1 =
+                          app
+                            String.intDigits
+                            $n0
+                      in
+                        prim str_append
+                          "-"
+                          $n1
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n0
+
+              $n2 =
+                prim arr_length
+                  a
+              $n22 =
+                let
+                  $m2 =
+                    prim i32_lt
+                      0i32
+                      $n2
+                in
+                  case
+                    $m2
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n6 =
+                          prim arr_get
+                            a
+                            0i32
+                      in
+                        let
+                          $n10 =
+                            let
+                              $m1 =
+                                prim i32_lt
+                                  $n6
+                                  0i32
+                            in
+                              case
+                                $m1
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n9 =
+                                      app
+                                        String.intDigits
+                                        $n6
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n9
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      $n6
+
+                        in
+                          $n10
+                    Basics.False#1 ->
+                      "-"
+
+              $n11 =
+                prim arr_length
+                  a
+              $n12 =
+                prim i32_add
+                  $n11
+                  -1i32
+              $n21 =
+                let
+                  $m5 =
+                    prim i32_lt
+                      $n12
+                      0i32
+                in
+                  case
+                    $m5
+                  of
+                    Basics.True#0 ->
+                      "-"
+                    Basics.False#1 ->
+                      let
+                        $m4 =
+                          prim i32_lt
+                            $n12
+                            $n11
+                      in
+                        case
+                          $m4
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n16 =
+                                prim arr_get
+                                  a
+                                  $n12
+                            in
+                              let
+                                $n20 =
+                                  let
+                                    $m3 =
+                                      prim i32_lt
+                                        $n16
+                                        0i32
+                                  in
+                                    case
+                                      $m3
+                                    of
+                                      Basics.True#0 ->
+                                        let
+                                          $n19 =
+                                            app
+                                              String.intDigits
+                                              $n16
+                                        in
+                                          prim str_append
+                                            "-"
+                                            $n19
+                                      Basics.False#1 ->
+                                        app
+                                          String.intDigits
+                                          prim i32_neg
+                                            $n16
+
+                              in
+                                $n20
+                          Basics.False#1 ->
+                            "-"
+
+
+              $n23 =
+                prim str_append
+                  " to "
+                  $n21
+              $n24 =
+                prim str_append
+                  $n22
+                  $n23
+              $n26 =
+                prim str_append
+                  " from "
+                  $n24
+              $n27 =
+                prim str_append
+                  $n25
+                  $n26
+            in
+              prim str_append
+                "Just "
+                $n27
+
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+row : (String.String, Basics.Int, Basics.Int -> String.String)
+row =
+  \label, from, to ->
+    let
+      $n1 =
+        app
+          Main.show
+          let
+            $m2 =
+              let
+                $m1 =
+                  prim i32_lt
+                    from
+                    to
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    let
+                      $n0 =
+                        prim i32_sub
+                          to
+                          from
+                    in
+                      let
+                        $m0 =
+                          prim i32_lt
+                            $n0
+                            0i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            Basics.True#0
+                          Basics.False#1 ->
+                            prim i32_eq
+                              $n0
+                              2147483647i32
+
+                  Basics.False#1 ->
+                    Basics.False#1
+
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                Maybe.Nothing#1
+              Basics.False#1 ->
+                Maybe.Just#0
+                  app
+                    Array.range
+                    from
+                    to
+
+      $n2 =
+        prim str_append
+          $n1
+          "
+"
+      $n3 =
+        prim str_append
+          ": "
+          $n2
+    in
+      prim str_append
+        label
+        $n3
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Console.write
+    let
+      $n26 =
+        app
+          Main.row
+          "0 to the largest Int, 2^31 elements"
+          0i32
+          2147483647i32
+    in
+      let
+        $n24 =
+          app
+            Main.row
+            "the smallest Int to 0, 2^31 + 1"
+            -2147483648i32
+            0i32
+        $n22 =
+          app
+            Main.row
+            "the smallest Int to the largest, 2^32"
+            -2147483648i32
+            2147483647i32
+        $n20 =
+          app
+            Main.row
+            "the largest Int alone"
+            2147483647i32
+            2147483647i32
+        $n18 =
+          app
+            Main.row
+            "the top eight"
+            2147483640i32
+            2147483647i32
+        $n16 =
+          app
+            Main.row
+            "the bottom four"
+            -2147483648i32
+            -2147483645i32
+        $n14 =
+          app
+            Main.row
+            "3 to 6"
+            3i32
+            6i32
+        $n12 =
+          app
+            Main.row
+            "6 to 3"
+            6i32
+            3i32
+        $n0 =
+          app
+            Array.range
+            2147483645i32
+            2147483647i32
+        $n1 =
+          prim arr_length
+            $n0
+        $n9 =
+          let
+            $m0 =
+              prim i32_lt
+                $n1
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n2 =
+                    app
+                      String.intDigits
+                      $n1
+                in
+                  prim str_append
+                    "-"
+                    $n2
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n1
+
+        $n3 =
+          app
+            Array.range
+            6i32
+            3i32
+        $n4 =
+          prim arr_length
+            $n3
+        $n6 =
+          let
+            $m1 =
+              prim i32_lt
+                $n4
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n5 =
+                    app
+                      String.intDigits
+                      $n4
+                in
+                  prim str_append
+                    "-"
+                    $n5
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n4
+
+        $n7 =
+          prim str_append
+            $n6
+            "
+"
+        $n8 =
+          prim str_append
+            "range 6 3: "
+            $n7
+        $n10 =
+          prim str_append
+            "
+"
+            $n8
+        $n11 =
+          prim str_append
+            $n9
+            $n10
+        $n13 =
+          prim str_append
+            "range at the top: "
+            $n11
+        $n15 =
+          prim str_append
+            $n12
+            $n13
+        $n17 =
+          prim str_append
+            $n14
+            $n15
+        $n19 =
+          prim str_append
+            $n16
+            $n17
+        $n21 =
+          prim str_append
+            $n18
+            $n19
+        $n23 =
+          prim str_append
+            $n20
+            $n21
+        $n25 =
+          prim str_append
+            $n22
+            $n23
+        $n27 =
+          prim str_append
+            $n24
+            $n25
+      in
+        prim str_append
+          $n26
+          $n27
+

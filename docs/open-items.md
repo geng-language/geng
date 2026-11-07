@@ -10723,9 +10723,12 @@ the way to build the first Geng-written compiler from source.
       that must be used, and facts the front end established are outside the
       ladder (RX5). RX7 lists the order the survey suggests; Gilbert to
       decide.
-- [ ] **`Array.range` past 2³¹ − 1 elements answers `[]`**
+- [x] **`Array.range` past 2³¹ − 1 elements answers `[]`**
       (`m4-refine-next.md` RX6): `to - from + 1` wraps. It should crash
       naming the limit, as running out of memory does.
+      *Done 2026-11-06 (§RF41, Dnene5): it ends the program naming the
+      limit on every backend, through a new primitive, `tr_new_or_crash`,
+      and `Array.rangeChecked` answers `Nothing`.*
 - [ ] **`Bytes.Builder` is an exposed record alias** (RX6): a forged
       `count` answers bytes never written. Make it opaque, as
       `Array.Builder` is.

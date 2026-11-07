@@ -970,6 +970,17 @@ tr_rows() ->
         fun() ->
             geng_prim:tr_to_array(geng_prim:tr_push(geng_prim:tr_push(geng_prim:tr_new(0), 1), 2))
         end),
+    %% Dnene5: `tr_new_or_crash` is `tr_new` until its count is below 0,
+    %% which stands for one past 2^31 - 1 and ends the program naming the
+    %% limit (geng-lang m4-refine.md §RF41).
+    row("tr_new_or_crash: a count of 0 or more is tr_new", {1},
+        fun() -> geng_prim:tr_to_array(geng_prim:tr_push(geng_prim:tr_new_or_crash(0), 1)) end),
+    row("tr_new_or_crash: a count below 0 is the limit's error", <<"Array: the result is longer than 2^31 - 1 elements">>,
+        fun() ->
+            try geng_prim:tr_new_or_crash(-1)
+            catch error:{geng_limit, Message} -> Message
+            end
+        end),
     row("tr_from_array then to_array is the array", {10, 20, 30},
         fun() -> geng_prim:tr_to_array(geng_prim:tr_from_array({10, 20, 30})) end),
     row("tr_get: is 0-based", 20,

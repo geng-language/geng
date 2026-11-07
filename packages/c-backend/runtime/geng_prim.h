@@ -978,6 +978,15 @@ static inline void *geng_prim_tr_new(int32_t capacity) {
     return geng_transient_new(0, GENG_TR_MINE, geng_array_alloc(capacity < 0 ? 0 : capacity, 0, 1));
 }
 
+/* Dnene5: `tr_new`, where a count below 0 stands for one past 2^31 - 1 and
+ * ends the program naming the limit, as `bt_new` does for bytes (geng-lang
+ * m4-refine.md §RF41). */
+#define GENG_ARRAY_TOO_LONG "Error: Array: the result is longer than 2^31 - 1 elements"
+static inline void *geng_prim_tr_new_or_crash(int32_t capacity) {
+    if (capacity < 0) geng_crash(GENG_ARRAY_TOO_LONG);
+    return geng_prim_tr_new(capacity);
+}
+
 static inline void *geng_prim_tr_from_array(void *a) {
     return geng_transient_new(((geng_array *) a)->length, GENG_TR_FROZEN, a);
 }
@@ -1288,6 +1297,10 @@ static inline void *geng_prim_tr_to_array(void *transient) {
      * Plain `tr_new` is the one for an element no shape is known for. */                                   \
     static inline void *geng_prim_tr_new_##S(int32_t capacity) {                                             \
         return geng_transient_new(0, GENG_TR_MINE, geng_array_alloc(capacity < 0 ? 0 : capacity, sizeof(T), !(POINTERS)));  \
+    }                                                                                                        \
+    static inline void *geng_prim_tr_new_or_crash_##S(int32_t capacity) {                                    \
+        if (capacity < 0) geng_crash(GENG_ARRAY_TOO_LONG);                                                   \
+        return geng_prim_tr_new_##S(capacity);                                                               \
     }                                                                                                        \
     GENG_TR_INLINE T geng_prim_tr_get_##S(void *transient, int32_t i) {                                      \
         return ((T *) ((geng_transient *) transient)->items)[i];                                             \

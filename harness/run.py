@@ -687,10 +687,15 @@ class GengHaskell(GrenJsTarget):
                 # `core` has (m4-owned-pages.md §OP13).
                 "bytes-owned",
                 # D863: `Bytes.flattenChecked`, `Bytes.Encode.encodeChecked`,
-                # `Bytes.toHexStringChecked`, `Bytes.toHexStringAt` and
+                # `Bytes.toHexStringChecked`, `Bytes.toHexStringProven` and
                 # `Bytes.toStringLossyChecked` (m4-refine.md §RF32). Stock has
                 # none of them.
                 "bytes-checked",
+                # Dnene5: `Array.rangeChecked`, and `Array.range` past 2^31 - 1
+                # elements ending the program naming the limit (m4-refine.md
+                # §RF41). Stock has no `rangeChecked`, and its `range` tries to
+                # build the elements.
+                "array-checked",
                 # D641: `String.Parser.keyword` ends a word at a letter or
                 # number in any script (m3-sweep.md §SW25). Stock 7.4.2 ends it
                 # at ASCII, so `let` matches the front of `letés`.
