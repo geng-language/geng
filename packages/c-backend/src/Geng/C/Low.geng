@@ -148,11 +148,16 @@ arguments: `data` is the C name of the datatype at those shapes, and `fields`
 the constructor's fields' shapes. A constructor is a struct of its own whose
 first member is the tag, so a leading field of four bytes or less sits in the
 tag's padding (D488) without `Low` moving anything.
+
+The only constructor of its datatype has no tag (`tagged` is `False`): nothing
+tests which constructor it is, since [`cases`](#cases) takes its arm without a
+switch, so its struct is its fields alone, as a record's is (Dnene7).
 -}
 type alias Ctor =
     { data : String
     , name : String
     , tag : Int
+    , tagged : Bool
     , fields : Array Shape
     }
 
@@ -813,8 +818,17 @@ ctorAt t info type_ =
     { data = dataName info.data.name argShapes
     , name = info.name.name
     , tag = info.tag
+    , tagged = tagged info.data
     , fields = Array.map (\f -> shapeOf t (substitute subst f)) info.fields
     }
+
+
+{-| Whether a datatype's constructors carry a tag: all but the only
+constructor of one, and a type the runtime provides, whose layout is its own
+(Dnene7). -}
+tagged : Core.DataDecl -> Bool
+tagged decl =
+    Array.length decl.ctors /= 1 || Set.member (Link.key decl.name) provided
 
 
 resultType : Core.Type -> Core.Type
@@ -5044,12 +5058,37 @@ cases ctx on onShape type_ alts fallback shape =
 
                         Nothing ->
                             XCrash { crash = Because "incomplete match", shape = shape }
+
+        -- the arm of a datatype's only constructor, which every value of it
+        -- is (Dnene7)
+        single =
+            when type_ is
+                Core.TCon c ->
+                    when Dict.get (Link.key c.name) ctx.tables.datas is
+                        Just decl ->
+                            if tagged decl then
+                                Nothing
+
+                            else
+                                Maybe.map .body (Array.first classified.arms)
+
+                        Nothing ->
+                            Nothing
+
+                _ ->
+                    Nothing
     in
     if Array.length classified.arms == 0 then
         default
 
     else if kind == "data" then
-        XSwitch { id = spellPath ctx.path, on = XTag { on = on }, onShape = I4, arms = classified.arms, default = default, shape = shape }
+        when single is
+            Just arm ->
+                -- the only constructor, which has no tag to test (Dnene7)
+                arm
+
+            Nothing ->
+                XSwitch { id = spellPath ctx.path, on = XTag { on = on }, onShape = I4, arms = classified.arms, default = default, shape = shape }
 
     else if kind == "array" then
         XSwitch { id = spellPath ctx.path, on = XArrayLength { on = on }, onShape = I4, arms = classified.arms, default = default, shape = shape }

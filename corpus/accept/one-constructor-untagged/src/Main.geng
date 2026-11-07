@@ -1,0 +1,171 @@
+module Main exposing (main)
+
+{-| A type's only constructor has no tag natively (`m4-refine.md` §RF42,
+Dnene7): its struct is its fields alone, ordered as a record's, and a `when`
+on it takes its arm without a test. Each row is one shape that layout meets:
+
+  - one field of each width, a `Bool`, an `Int`, a `Float` and a `String`,
+    each the struct's first member, read back;
+  - a flat record payload of mixed widths, read, updated, and compared with
+    one built alike and one updated;
+  - a polymorphic box at a one-byte, a four-byte, an eight-byte and a pointer
+    shape;
+  - a literal inside the pattern, with a fallback arm;
+  - a function as the field, called;
+  - a recursive tree of them, 100,000 nodes, so that collections run while
+    it is built and the pointers in each node must be found, then each
+    node's value modulo 1,000 summed;
+  - one inside a `Maybe` and an `Array`.
+
+Every expected line was worked out from the rule, not captured from a run.
+-}
+
+import Console
+import Task exposing (Task)
+
+
+type Flag
+    = Flag Bool
+
+
+type Count
+    = Count Int
+
+
+type Ratio
+    = Ratio Float
+
+
+type Name
+    = Name String
+
+
+type Mixed
+    = Mixed { on : Bool, n : Int, x : Float, label : String }
+
+
+type Box a
+    = Box a
+
+
+type Fn
+    = Fn (Int -> Int)
+
+
+type Tree
+    = Tree { value : Int, kids : Array Tree }
+
+
+flag : Flag -> String
+flag (Flag b) =
+    if b then "True" else "False"
+
+
+count : Count -> Int
+count (Count n) =
+    n
+
+
+ratio : Ratio -> Float
+ratio (Ratio x) =
+    x
+
+
+name : Name -> String
+name (Name s) =
+    s
+
+
+mixed : Mixed -> String
+mixed (Mixed m) =
+    (if m.on then "on" else "off") ++ " " ++ String.fromInt m.n ++ " " ++ String.fromFloat m.x ++ " " ++ m.label
+
+
+bump : Mixed -> Mixed
+bump (Mixed m) =
+    Mixed { m | n = m.n + 1, on = not m.on }
+
+
+unbox : Box a -> a
+unbox (Box a) =
+    a
+
+
+{-| `Count 0` matched by its literal, anything else by the fallback. -}
+zero : Count -> String
+zero c =
+    when c is
+        Count 0 ->
+            "zero"
+
+        Count n ->
+            "not zero: " ++ String.fromInt n
+
+
+apply : Fn -> Int -> Int
+apply (Fn f) n =
+    f n
+
+
+{-| A tree `depth` levels deep, each node `width` kids; values number the
+nodes as they are made. -}
+build : Int -> Int -> Int -> { tree : Tree, next : Int }
+build width depth next =
+    if depth == 0 then
+        { tree = Tree { value = next, kids = [] }, next = next + 1 }
+
+    else
+        let
+            kids =
+                Array.foldl
+                    (\_ acc ->
+                        let
+                            k =
+                                build width (depth - 1) acc.next
+                        in
+                        { kids = Array.pushLast k.tree acc.kids, next = k.next }
+                    )
+                    { kids = [], next = next + 1 }
+                    (Array.repeat width {})
+        in
+        { tree = Tree { value = next, kids = kids.kids }, next = kids.next }
+
+
+sizeAndSum : Tree -> { size : Int, sum : Int }
+sizeAndSum (Tree t) =
+    Array.foldl
+        (\k acc ->
+            let
+                s =
+                    sizeAndSum k
+            in
+            { size = acc.size + s.size, sum = acc.sum + s.sum }
+        )
+        { size = 1, sum = modBy 1000 t.value }
+        t.kids
+
+
+main : Task Never {}
+main =
+    let
+        -- 10 kids, 5 levels: 1 + 10 + 100 + 1,000 + 10,000 + 100,000 nodes
+        built =
+            build 10 5 0
+
+        tree =
+            sizeAndSum built.tree
+
+        m =
+            Mixed { on = True, n = 41, x = 0.5, label = "m" }
+    in
+    [ "fields: " ++ flag (Flag True) ++ " " ++ String.fromInt (count (Count -7)) ++ " " ++ String.fromFloat (ratio (Ratio 2.25)) ++ " " ++ name (Name "geng")
+    , "record payload: " ++ mixed m ++ "; bumped: " ++ mixed (bump m)
+    , "equal to one built alike: " ++ (if Mixed { on = True, n = 41, x = 0.5, label = "m" } == m then "yes" else "no") ++ ", after one bump: " ++ (if bump m == m then "equal" else "unequal")
+    , "boxes: " ++ (if unbox (Box False) then "True" else "False") ++ " " ++ String.fromInt (unbox (Box 3)) ++ " " ++ String.fromFloat (unbox (Box 1.5)) ++ " " ++ unbox (Box "s")
+    , "literal pattern: " ++ zero (Count 0) ++ ", " ++ zero (Count 5)
+    , "function field: " ++ String.fromInt (apply (Fn (\n -> n * 3 + 1)) 4)
+    , "tree: " ++ String.fromInt tree.size ++ " nodes, values modulo 1,000 summing to " ++ String.fromInt tree.sum
+    , "in a Maybe: " ++ (Maybe.map count (Just (Count 9)) |> Maybe.withDefault 0 |> String.fromInt)
+    , "in an Array: " ++ ([ Name "a", Name "b", Name "c" ] |> Array.map name |> String.join "")
+    ]
+        |> Array.foldl (\line acc -> acc |> Task.andThen (\_ -> Console.write (line ++ "\n"))) (Task.succeed {})

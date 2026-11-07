@@ -558,7 +558,7 @@ program options low =
                 )
             , "\n/* records */\n"
             , String.join "" (Array.map recordStruct (Dict.values found.records))
-            , "/* constructors: the tag, then the fields (D488) */\n"
+            , "/* constructors: the tag, then the fields (D488); a type's only constructor has no tag (Dnene7) */\n"
             , String.join "" (Array.map ctorStructDef (Dict.values found.ctors))
             , String.join "" (Array.map (staticCtor (Dict.values found.ctors)) (Set.toArray found.statics |> Array.mapAndKeepJust (\n -> Dict.get n found.ctors)))
             , "/* closures */\n"
@@ -814,8 +814,25 @@ ctorStructDef c =
         ++ ctorStruct c
         ++ " { /* "
         ++ c.name
-        ++ " */\n    int32_t tag;\n"
-        ++ String.join "" (Array.map (\f -> "    " ++ decl f.shape f.name ++ ";\n") (packed [ 4, 2, 1, 8 ] .shape fields))
+        ++ (if c.tagged then
+                " */\n    int32_t tag;\n"
+
+            else
+                " */\n"
+           )
+        ++ String.join ""
+            (Array.map (\f -> "    " ++ decl f.shape f.name ++ ";\n")
+                (packed
+                    (if c.tagged then
+                        [ 4, 2, 1, 8 ]
+
+                     else
+                        [ 8, 4, 2, 1 ]
+                    )
+                    .shape
+                    fields
+                )
+            )
         ++ "};\n\n"
         ++ layoutTable (ctorStruct c) (ctorMembers c)
 
@@ -825,7 +842,8 @@ the alignment of their shapes, in the order given, and otherwise as they came.
 Every member is read and written by name, so only the declaration moves. A
 record takes its eight-byte members first; a constructor its four-byte ones,
 which fill the four bytes after its tag, then the smaller, then the
-eight-byte ones. A `Dict` node, a tag, a colour, an `Int` key and value and
+eight-byte ones; the only constructor of its type, which has no tag (Dnene7),
+a record's order. A `Dict` node, a tag, a colour, an `Int` key and value and
 two subtrees, is 32 bytes where it was 40, one of Boehm's 16-byte size classes
 less.
 -}
@@ -1776,9 +1794,12 @@ ctorMaker c =
         ++ allocator c.fields
         ++ "(sizeof *geng_it, "
         ++ header (ctorStruct c) (ctorMembers c)
-        ++ ");\n    geng_it->tag = "
-        ++ String.fromInt c.tag
-        ++ ";\n"
+        ++ (if c.tagged then
+                ");\n    geng_it->tag = " ++ String.fromInt c.tag ++ ";\n"
+
+            else
+                ");\n"
+           )
         ++ String.join "" (Array.indexedMap (\i _ -> "    geng_it->f" ++ String.fromInt i ++ " = f" ++ String.fromInt i ++ ";\n") c.fields)
         ++ "    return geng_it;\n}\n\n"
 

@@ -1,0 +1,1464 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+
+-- typed
+  flag
+  count
+  ratio
+  name
+  mixed
+  bump
+  unbox
+  zero
+  apply
+  build
+  sizeAndSum
+  main
+
+data Main.Box a
+  | 0 Main.Box a
+
+data Main.Count
+  | 0 Main.Count Basics.Int
+
+data Main.Flag
+  | 0 Main.Flag Basics.Bool
+
+data Main.Fn
+  | 0 Main.Fn ((Basics.Int -> Basics.Int))
+
+data Main.Mixed
+  | 0 Main.Mixed { label : String.String, n : Basics.Int, on : Basics.Bool, x : Basics.Float }
+
+data Main.Name
+  | 0 Main.Name String.String
+
+data Main.Ratio
+  | 0 Main.Ratio Basics.Float
+
+data Main.Tree
+  | 0 Main.Tree { kids : Array.Array Main.Tree, value : Basics.Int }
+
+
+derived instance forall a. (Basics.Eq a) => Basics.Eq (Main.Box a)
+  eq =
+    Main.$i$Eq$Box$eq
+
+derived instance Basics.Eq Main.Count
+  eq =
+    Main.$i$Eq$Count$eq
+
+derived instance Basics.Eq Main.Flag
+  eq =
+    Main.$i$Eq$Flag$eq
+
+derived instance Basics.Eq Main.Mixed
+  eq =
+    Main.$i$Eq$Mixed$eq
+
+derived instance Basics.Eq Main.Name
+  eq =
+    Main.$i$Eq$Name$eq
+
+derived instance Basics.Eq Main.Ratio
+  eq =
+    Main.$i$Eq$Ratio$eq
+
+derived instance Basics.Eq Main.Tree
+  eq =
+    Main.$i$Eq$Tree$eq
+
+derived instance forall a. (Basics.Ord a) => Basics.Ord (Main.Box a)
+  compare =
+    Main.$i$Ord$Box$compare
+
+derived instance Basics.Ord Main.Count
+  compare =
+    Main.$i$Ord$Count$compare
+
+derived instance Basics.Ord Main.Flag
+  compare =
+    Main.$i$Ord$Flag$compare
+
+derived instance Basics.Ord Main.Mixed
+  compare =
+    Main.$i$Ord$Mixed$compare
+
+derived instance Basics.Ord Main.Name
+  compare =
+    Main.$i$Ord$Name$compare
+
+derived instance Basics.Ord Main.Ratio
+  compare =
+    Main.$i$Ord$Ratio$compare
+
+derived instance Basics.Ord Main.Tree
+  compare =
+    Main.$i$Ord$Tree$compare
+
+derived instance forall a. (Inspect.Inspect a) => Inspect.Inspect (Main.Box a)
+  inspect =
+    Main.$i$Inspect$Box$inspect
+  inspectAnnotation =
+    Main.$i$Inspect$Box$inspectAnnotation
+
+derived instance Inspect.Inspect Main.Count
+  inspect =
+    Main.$i$Inspect$Count$inspect
+  inspectAnnotation =
+    Main.$i$Inspect$Count$inspectAnnotation
+
+derived instance Inspect.Inspect Main.Flag
+  inspect =
+    Main.$i$Inspect$Flag$inspect
+  inspectAnnotation =
+    Main.$i$Inspect$Flag$inspectAnnotation
+
+derived instance Inspect.Inspect Main.Mixed
+  inspect =
+    Main.$i$Inspect$Mixed$inspect
+  inspectAnnotation =
+    Main.$i$Inspect$Mixed$inspectAnnotation
+
+derived instance Inspect.Inspect Main.Name
+  inspect =
+    Main.$i$Inspect$Name$inspect
+  inspectAnnotation =
+    Main.$i$Inspect$Name$inspectAnnotation
+
+derived instance Inspect.Inspect Main.Ratio
+  inspect =
+    Main.$i$Inspect$Ratio$inspect
+  inspectAnnotation =
+    Main.$i$Inspect$Ratio$inspectAnnotation
+
+derived instance Inspect.Inspect Main.Tree
+  inspect =
+    Main.$i$Inspect$Tree$inspect
+  inspectAnnotation =
+    Main.$i$Inspect$Tree$inspectAnnotation
+
+
+main task
+
+
+$i$Eq$Box$eq : forall a. (Basics.Eq a) => (Main.Box a, Main.Box a -> Basics.Bool)
+$i$Eq$Box$eq =
+  \wit $w0 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Main.Box#0 $l0) ->
+          case
+            $1
+          of
+            (Main.Box#0 $r0) ->
+              app
+                access .eq
+                  $w0
+                $l0
+                $r0
+
+
+
+$i$Eq$Box : forall a. (Basics.Eq a) => { eq : (Main.Box a, Main.Box a -> Basics.Bool) }
+$i$Eq$Box =
+  \wit $w0 ->
+    record
+      .eq =
+        witapp
+          Main.$i$Eq$Box$eq
+          $w0
+
+$i$Eq$Count$eq : (Main.Count, Main.Count -> Basics.Bool)
+$i$Eq$Count$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Count#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Count#0 $r0) ->
+            app
+              Basics.$i$Eq$Int$eq
+              $l0
+              $r0
+
+
+
+$i$Eq$Count : { eq : (Main.Count, Main.Count -> Basics.Bool) }
+$i$Eq$Count =
+  record
+    .eq =
+      Main.$i$Eq$Count$eq
+
+$i$Eq$Flag$eq : (Main.Flag, Main.Flag -> Basics.Bool)
+$i$Eq$Flag$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Flag#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Flag#0 $r0) ->
+            app
+              Basics.$i$Eq$Bool$eq
+              $l0
+              $r0
+
+
+
+$i$Eq$Flag : { eq : (Main.Flag, Main.Flag -> Basics.Bool) }
+$i$Eq$Flag =
+  record
+    .eq =
+      Main.$i$Eq$Flag$eq
+
+$i$Eq$Mixed$eq : (Main.Mixed, Main.Mixed -> Basics.Bool)
+$i$Eq$Mixed$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Mixed#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Mixed#0 $r0) ->
+            case
+              app
+                String.$i$Eq$String$eq
+                access .label
+                  $l0
+                access .label
+                  $r0
+            of
+              Basics.True#0 ->
+                case
+                  app
+                    Basics.$i$Eq$Int$eq
+                    access .n
+                      $l0
+                    access .n
+                      $r0
+                of
+                  Basics.True#0 ->
+                    case
+                      app
+                        Basics.$i$Eq$Bool$eq
+                        access .on
+                          $l0
+                        access .on
+                          $r0
+                    of
+                      Basics.True#0 ->
+                        app
+                          Basics.$i$Eq$Float$eq
+                          access .x
+                            $l0
+                          access .x
+                            $r0
+                      Basics.False#1 ->
+                        Basics.False#1
+
+                  Basics.False#1 ->
+                    Basics.False#1
+
+              Basics.False#1 ->
+                Basics.False#1
+
+
+
+
+$i$Eq$Mixed : { eq : (Main.Mixed, Main.Mixed -> Basics.Bool) }
+$i$Eq$Mixed =
+  record
+    .eq =
+      Main.$i$Eq$Mixed$eq
+
+$i$Eq$Name$eq : (Main.Name, Main.Name -> Basics.Bool)
+$i$Eq$Name$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Name#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Name#0 $r0) ->
+            app
+              String.$i$Eq$String$eq
+              $l0
+              $r0
+
+
+
+$i$Eq$Name : { eq : (Main.Name, Main.Name -> Basics.Bool) }
+$i$Eq$Name =
+  record
+    .eq =
+      Main.$i$Eq$Name$eq
+
+$i$Eq$Ratio$eq : (Main.Ratio, Main.Ratio -> Basics.Bool)
+$i$Eq$Ratio$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Ratio#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Ratio#0 $r0) ->
+            app
+              Basics.$i$Eq$Float$eq
+              $l0
+              $r0
+
+
+
+$i$Eq$Ratio : { eq : (Main.Ratio, Main.Ratio -> Basics.Bool) }
+$i$Eq$Ratio =
+  record
+    .eq =
+      Main.$i$Eq$Ratio$eq
+
+rec $i$Eq$Tree : { eq : (Main.Tree, Main.Tree -> Basics.Bool) }
+$i$Eq$Tree =
+  record
+    .eq =
+      Main.$i$Eq$Tree$eq
+
+rec $i$Eq$Tree$eq : (Main.Tree, Main.Tree -> Basics.Bool)
+$i$Eq$Tree$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Tree#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Tree#0 $r0) ->
+            case
+              app
+                Basics.$i$Eq$Int$eq
+                access .value
+                  $l0
+                access .value
+                  $r0
+            of
+              Basics.True#0 ->
+                app
+                  witapp
+                    Array.$i$Eq$Array$eq
+                    Main.$i$Eq$Tree
+                  access .kids
+                    $l0
+                  access .kids
+                    $r0
+              Basics.False#1 ->
+                Basics.False#1
+
+
+
+
+$i$Inspect$Box$inspect : forall a. (Inspect.Inspect a) => (Main.Box a -> String.String)
+$i$Inspect$Box$inspect =
+  \wit $w2 ->
+    \$0 ->
+      case
+        $0
+      of
+        (Main.Box#0 $c0) ->
+          app
+            Inspect.ctor
+            "Box"
+            array
+              app
+                Inspect.arg
+                app
+                  access .inspect
+                    $w2
+                  $c0
+
+
+$i$Inspect$Box$inspectAnnotation : forall a. (Inspect.Inspect a) => (Inspect.Proxy (Main.Box a) -> Maybe.Maybe String.String)
+$i$Inspect$Box$inspectAnnotation =
+  \wit $w3 ->
+    \$0 ->
+      Inspect.none
+
+$i$Inspect$Box : forall a. (Inspect.Inspect a) => { inspect : (Main.Box a -> String.String), inspectAnnotation : (Inspect.Proxy (Main.Box a) -> Maybe.Maybe String.String) }
+$i$Inspect$Box =
+  \wit $w0 ->
+    record
+      .inspect =
+        witapp
+          Main.$i$Inspect$Box$inspect
+          $w0
+      .inspectAnnotation =
+        witapp
+          Main.$i$Inspect$Box$inspectAnnotation
+          $w0
+
+$i$Inspect$Count$inspect : (Main.Count -> String.String)
+$i$Inspect$Count$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Count#0 $c0) ->
+        app
+          Inspect.ctor
+          "Count"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$Int$inspect
+                $c0
+
+
+$i$Inspect$Count$inspectAnnotation : (Inspect.Proxy Main.Count -> Maybe.Maybe String.String)
+$i$Inspect$Count$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Count : { inspect : (Main.Count -> String.String), inspectAnnotation : (Inspect.Proxy Main.Count -> Maybe.Maybe String.String) }
+$i$Inspect$Count =
+  record
+    .inspect =
+      Main.$i$Inspect$Count$inspect
+    .inspectAnnotation =
+      Main.$i$Inspect$Count$inspectAnnotation
+
+$i$Inspect$Flag$inspect : (Main.Flag -> String.String)
+$i$Inspect$Flag$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Flag#0 $c0) ->
+        app
+          Inspect.ctor
+          "Flag"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$Bool$inspect
+                $c0
+
+
+$i$Inspect$Flag$inspectAnnotation : (Inspect.Proxy Main.Flag -> Maybe.Maybe String.String)
+$i$Inspect$Flag$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Flag : { inspect : (Main.Flag -> String.String), inspectAnnotation : (Inspect.Proxy Main.Flag -> Maybe.Maybe String.String) }
+$i$Inspect$Flag =
+  record
+    .inspect =
+      Main.$i$Inspect$Flag$inspect
+    .inspectAnnotation =
+      Main.$i$Inspect$Flag$inspectAnnotation
+
+$i$Inspect$Mixed$inspect : (Main.Mixed -> String.String)
+$i$Inspect$Mixed$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Mixed#0 $c0) ->
+        app
+          Inspect.ctor
+          "Mixed"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "label"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$String$inspect
+                        access .label
+                          $c0
+                  record
+                    .name =
+                      "n"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .n
+                          $c0
+                  record
+                    .name =
+                      "on"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Bool$inspect
+                        access .on
+                          $c0
+                  record
+                    .name =
+                      "x"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Float$inspect
+                        access .x
+                          $c0
+
+
+$i$Inspect$Mixed$inspectAnnotation : (Inspect.Proxy Main.Mixed -> Maybe.Maybe String.String)
+$i$Inspect$Mixed$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Mixed : { inspect : (Main.Mixed -> String.String), inspectAnnotation : (Inspect.Proxy Main.Mixed -> Maybe.Maybe String.String) }
+$i$Inspect$Mixed =
+  record
+    .inspect =
+      Main.$i$Inspect$Mixed$inspect
+    .inspectAnnotation =
+      Main.$i$Inspect$Mixed$inspectAnnotation
+
+$i$Inspect$Name$inspect : (Main.Name -> String.String)
+$i$Inspect$Name$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Name#0 $c0) ->
+        app
+          Inspect.ctor
+          "Name"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$String$inspect
+                $c0
+
+
+$i$Inspect$Name$inspectAnnotation : (Inspect.Proxy Main.Name -> Maybe.Maybe String.String)
+$i$Inspect$Name$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Name : { inspect : (Main.Name -> String.String), inspectAnnotation : (Inspect.Proxy Main.Name -> Maybe.Maybe String.String) }
+$i$Inspect$Name =
+  record
+    .inspect =
+      Main.$i$Inspect$Name$inspect
+    .inspectAnnotation =
+      Main.$i$Inspect$Name$inspectAnnotation
+
+$i$Inspect$Ratio$inspect : (Main.Ratio -> String.String)
+$i$Inspect$Ratio$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Ratio#0 $c0) ->
+        app
+          Inspect.ctor
+          "Ratio"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$Float$inspect
+                $c0
+
+
+$i$Inspect$Ratio$inspectAnnotation : (Inspect.Proxy Main.Ratio -> Maybe.Maybe String.String)
+$i$Inspect$Ratio$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Ratio : { inspect : (Main.Ratio -> String.String), inspectAnnotation : (Inspect.Proxy Main.Ratio -> Maybe.Maybe String.String) }
+$i$Inspect$Ratio =
+  record
+    .inspect =
+      Main.$i$Inspect$Ratio$inspect
+    .inspectAnnotation =
+      Main.$i$Inspect$Ratio$inspectAnnotation
+
+$i$Inspect$Tree$inspectAnnotation : (Inspect.Proxy Main.Tree -> Maybe.Maybe String.String)
+$i$Inspect$Tree$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+rec $i$Inspect$Tree : { inspect : (Main.Tree -> String.String), inspectAnnotation : (Inspect.Proxy Main.Tree -> Maybe.Maybe String.String) }
+$i$Inspect$Tree =
+  record
+    .inspect =
+      Main.$i$Inspect$Tree$inspect
+    .inspectAnnotation =
+      Main.$i$Inspect$Tree$inspectAnnotation
+
+rec $i$Inspect$Tree$inspect : (Main.Tree -> String.String)
+$i$Inspect$Tree$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Tree#0 $c0) ->
+        app
+          Inspect.ctor
+          "Tree"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "kids"
+                    .value =
+                      app
+                        witapp
+                          Inspect.$i$Inspect$Array$inspect
+                          Main.$i$Inspect$Tree
+                        access .kids
+                          $c0
+                  record
+                    .name =
+                      "value"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .value
+                          $c0
+
+
+$i$Ord$Box$compare : forall a. (Basics.Ord a) => (Main.Box a, Main.Box a -> Basics.Order)
+$i$Ord$Box$compare =
+  \wit $w1 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Main.Box#0 $l0) ->
+          case
+            $1
+          of
+            (Main.Box#0 $r0) ->
+              app
+                access .compare
+                  $w1
+                $l0
+                $r0
+
+
+
+$i$Ord$Box : forall a. (Basics.Ord a) => { compare : (Main.Box a, Main.Box a -> Basics.Order) }
+$i$Ord$Box =
+  \wit $w0 ->
+    record
+      .compare =
+        witapp
+          Main.$i$Ord$Box$compare
+          $w0
+
+$i$Ord$Count$compare : (Main.Count, Main.Count -> Basics.Order)
+$i$Ord$Count$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Count#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Count#0 $r0) ->
+            app
+              Basics.$i$Ord$Int$compare
+              $l0
+              $r0
+
+
+
+$i$Ord$Count : { compare : (Main.Count, Main.Count -> Basics.Order) }
+$i$Ord$Count =
+  record
+    .compare =
+      Main.$i$Ord$Count$compare
+
+$i$Ord$Flag$compare : (Main.Flag, Main.Flag -> Basics.Order)
+$i$Ord$Flag$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Flag#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Flag#0 $r0) ->
+            app
+              Basics.$i$Ord$Bool$compare
+              $l0
+              $r0
+
+
+
+$i$Ord$Flag : { compare : (Main.Flag, Main.Flag -> Basics.Order) }
+$i$Ord$Flag =
+  record
+    .compare =
+      Main.$i$Ord$Flag$compare
+
+$i$Ord$Mixed$compare : (Main.Mixed, Main.Mixed -> Basics.Order)
+$i$Ord$Mixed$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Mixed#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Mixed#0 $r0) ->
+            case
+              app
+                String.$i$Ord$String$compare
+                access .label
+                  $l0
+                access .label
+                  $r0
+            of
+              Basics.EQ#1 ->
+                case
+                  app
+                    Basics.$i$Ord$Int$compare
+                    access .n
+                      $l0
+                    access .n
+                      $r0
+                of
+                  Basics.EQ#1 ->
+                    case
+                      app
+                        Basics.$i$Ord$Bool$compare
+                        access .on
+                          $l0
+                        access .on
+                          $r0
+                    of
+                      Basics.EQ#1 ->
+                        app
+                          Basics.$i$Ord$Float$compare
+                          access .x
+                            $l0
+                          access .x
+                            $r0
+                      $o ->
+                        $o
+
+                  $o ->
+                    $o
+
+              $o ->
+                $o
+
+
+
+
+$i$Ord$Mixed : { compare : (Main.Mixed, Main.Mixed -> Basics.Order) }
+$i$Ord$Mixed =
+  record
+    .compare =
+      Main.$i$Ord$Mixed$compare
+
+$i$Ord$Name$compare : (Main.Name, Main.Name -> Basics.Order)
+$i$Ord$Name$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Name#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Name#0 $r0) ->
+            app
+              String.$i$Ord$String$compare
+              $l0
+              $r0
+
+
+
+$i$Ord$Name : { compare : (Main.Name, Main.Name -> Basics.Order) }
+$i$Ord$Name =
+  record
+    .compare =
+      Main.$i$Ord$Name$compare
+
+$i$Ord$Ratio$compare : (Main.Ratio, Main.Ratio -> Basics.Order)
+$i$Ord$Ratio$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Ratio#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Ratio#0 $r0) ->
+            app
+              Basics.$i$Ord$Float$compare
+              $l0
+              $r0
+
+
+
+$i$Ord$Ratio : { compare : (Main.Ratio, Main.Ratio -> Basics.Order) }
+$i$Ord$Ratio =
+  record
+    .compare =
+      Main.$i$Ord$Ratio$compare
+
+rec $i$Ord$Tree : { compare : (Main.Tree, Main.Tree -> Basics.Order) }
+$i$Ord$Tree =
+  record
+    .compare =
+      Main.$i$Ord$Tree$compare
+
+rec $i$Ord$Tree$compare : (Main.Tree, Main.Tree -> Basics.Order)
+$i$Ord$Tree$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Tree#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Tree#0 $r0) ->
+            case
+              app
+                witapp
+                  Array.$i$Ord$Array$compare
+                  Main.$i$Ord$Tree
+                access .kids
+                  $l0
+                access .kids
+                  $r0
+            of
+              Basics.EQ#1 ->
+                app
+                  Basics.$i$Ord$Int$compare
+                  access .value
+                    $l0
+                  access .value
+                    $r0
+              $o ->
+                $o
+
+
+
+
+apply : (Main.Fn, Basics.Int -> Basics.Int)
+apply =
+  \$0, n ->
+    case
+      $0
+    of
+      (Main.Fn#0 f) ->
+        app
+          f
+          n
+
+
+build : (Basics.Int, Basics.Int, Basics.Int -> { next : Basics.Int, tree : Main.Tree })
+build =
+  \width, depth, next ->
+    case
+      app
+        Basics.$i$Eq$Int$eq
+        depth
+        0i32
+    of
+      Basics.True#0 ->
+        let
+          $ftree =
+            Main.Tree#0
+              let
+                $fvalue$1 =
+                  next
+              in
+                let
+                  $fkids$1 =
+                    array
+                in
+                  record
+                    .kids =
+                      $fkids$1
+                    .value =
+                      $fvalue$1
+        in
+          let
+            $fnext =
+              app
+                Basics.$i$Num$Int$add
+                next
+                1i32
+          in
+            record
+              .next =
+                $fnext
+              .tree =
+                $ftree
+      Basics.False#1 ->
+        let
+          kids =
+            app
+              Array.foldl
+              \$0, acc ->
+                let
+                  k =
+                    app
+                      Main.build
+                      width
+                      app
+                        Basics.$i$Num$Int$sub
+                        depth
+                        1i32
+                      access .next
+                        acc
+                in
+                  record
+                    .kids =
+                      app
+                        Array.pushLast
+                        access .tree
+                          k
+                        access .kids
+                          acc
+                    .next =
+                      access .next
+                        k
+              record
+                .kids =
+                  array
+                .next =
+                  app
+                    Basics.$i$Num$Int$add
+                    next
+                    1i32
+              app
+                Array.repeat
+                width
+                record
+        in
+          let
+            $ftree =
+              Main.Tree#0
+                let
+                  $fvalue$1 =
+                    next
+                in
+                  let
+                    $fkids$1 =
+                      access .kids
+                        kids
+                  in
+                    record
+                      .kids =
+                        $fkids$1
+                      .value =
+                        $fvalue$1
+          in
+            let
+              $fnext =
+                access .next
+                  kids
+            in
+              record
+                .next =
+                  $fnext
+                .tree =
+                  $ftree
+
+
+bump : (Main.Mixed -> Main.Mixed)
+bump =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Mixed#0 m) ->
+        Main.Mixed#0
+          update
+            m
+            .n =
+              app
+                Basics.$i$Num$Int$add
+                access .n
+                  m
+                1i32
+            .on =
+              app
+                Basics.not
+                access .on
+                  m
+
+
+count : (Main.Count -> Basics.Int)
+count =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Count#0 n) ->
+        n
+
+
+flag : (Main.Flag -> String.String)
+flag =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Flag#0 b) ->
+        case
+          b
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
+
+
+
+mixed : (Main.Mixed -> String.String)
+mixed =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Mixed#0 m) ->
+        app
+          String.$i$Appendable$String$append
+          case
+            access .on
+              m
+          of
+            Basics.True#0 ->
+              "on"
+            Basics.False#1 ->
+              "off"
+
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.$i$Appendable$String$append
+              app
+                String.fromInt
+                access .n
+                  m
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    String.fromFloat
+                    access .x
+                      m
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    access .label
+                      m
+
+
+name : (Main.Name -> String.String)
+name =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Name#0 s) ->
+        s
+
+
+ratio : (Main.Ratio -> Basics.Float)
+ratio =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Ratio#0 x) ->
+        x
+
+
+sizeAndSum : (Main.Tree -> { size : Basics.Int, sum : Basics.Int })
+sizeAndSum =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Tree#0 t) ->
+        app
+          Array.foldl
+          \k, acc ->
+            let
+              s =
+                app
+                  Main.sizeAndSum
+                  k
+            in
+              record
+                .size =
+                  app
+                    Basics.$i$Num$Int$add
+                    access .size
+                      acc
+                    access .size
+                      s
+                .sum =
+                  app
+                    Basics.$i$Num$Int$add
+                    access .sum
+                      acc
+                    access .sum
+                      s
+          record
+            .size =
+              1i32
+            .sum =
+              app
+                Basics.$i$Integral$Int$modBy
+                1000i32
+                access .value
+                  t
+          access .kids
+            t
+
+
+unbox : (Main.Box a -> a)
+unbox =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Box#0 a) ->
+        a
+
+
+zero : (Main.Count -> String.String)
+zero =
+  \c ->
+    case
+      c
+    of
+      (Main.Count#0 0i32) ->
+        "zero"
+      (Main.Count#0 n) ->
+        app
+          String.$i$Appendable$String$append
+          "not zero: "
+          app
+            String.fromInt
+            n
+
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  let
+    built =
+      app
+        Main.build
+        10i32
+        5i32
+        0i32
+  in
+    let
+      tree =
+        app
+          Main.sizeAndSum
+          access .tree
+            built
+    in
+      let
+        m =
+          Main.Mixed#0
+            record
+              .label =
+                "m"
+              .n =
+                41i32
+              .on =
+                Basics.True#0
+              .x =
+                0.5f64
+      in
+        app
+          Basics.apR
+          array
+            app
+              String.$i$Appendable$String$append
+              "fields: "
+              app
+                String.$i$Appendable$String$append
+                app
+                  Main.flag
+                  Main.Flag#0
+                    Basics.True#0
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      String.fromInt
+                      app
+                        Main.count
+                        Main.Count#0
+                          -7i32
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          String.fromFloat
+                          app
+                            Main.ratio
+                            Main.Ratio#0
+                              2.25f64
+                        app
+                          String.$i$Appendable$String$append
+                          " "
+                          app
+                            Main.name
+                            Main.Name#0
+                              "geng"
+            app
+              String.$i$Appendable$String$append
+              "record payload: "
+              app
+                String.$i$Appendable$String$append
+                app
+                  Main.mixed
+                  m
+                app
+                  String.$i$Appendable$String$append
+                  "; bumped: "
+                  app
+                    Main.mixed
+                    app
+                      Main.bump
+                      m
+            app
+              String.$i$Appendable$String$append
+              "equal to one built alike: "
+              app
+                String.$i$Appendable$String$append
+                case
+                  app
+                    Main.$i$Eq$Mixed$eq
+                    Main.Mixed#0
+                      record
+                        .label =
+                          "m"
+                        .n =
+                          41i32
+                        .on =
+                          Basics.True#0
+                        .x =
+                          0.5f64
+                    m
+                of
+                  Basics.True#0 ->
+                    "yes"
+                  Basics.False#1 ->
+                    "no"
+
+                app
+                  String.$i$Appendable$String$append
+                  ", after one bump: "
+                  case
+                    app
+                      Main.$i$Eq$Mixed$eq
+                      app
+                        Main.bump
+                        m
+                      m
+                  of
+                    Basics.True#0 ->
+                      "equal"
+                    Basics.False#1 ->
+                      "unequal"
+
+            app
+              String.$i$Appendable$String$append
+              "boxes: "
+              app
+                String.$i$Appendable$String$append
+                case
+                  app
+                    Main.unbox
+                    Main.Box#0
+                      Basics.False#1
+                of
+                  Basics.True#0 ->
+                    "True"
+                  Basics.False#1 ->
+                    "False"
+
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      String.fromInt
+                      app
+                        Main.unbox
+                        Main.Box#0
+                          3i32
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          String.fromFloat
+                          app
+                            Main.unbox
+                            Main.Box#0
+                              1.5f64
+                        app
+                          String.$i$Appendable$String$append
+                          " "
+                          app
+                            Main.unbox
+                            Main.Box#0
+                              "s"
+            app
+              String.$i$Appendable$String$append
+              "literal pattern: "
+              app
+                String.$i$Appendable$String$append
+                app
+                  Main.zero
+                  Main.Count#0
+                    0i32
+                app
+                  String.$i$Appendable$String$append
+                  ", "
+                  app
+                    Main.zero
+                    Main.Count#0
+                      5i32
+            app
+              String.$i$Appendable$String$append
+              "function field: "
+              app
+                String.fromInt
+                app
+                  Main.apply
+                  Main.Fn#0
+                    \n ->
+                      app
+                        Basics.$i$Num$Int$add
+                        app
+                          Basics.$i$Num$Int$mul
+                          n
+                          3i32
+                        1i32
+                  4i32
+            app
+              String.$i$Appendable$String$append
+              "tree: "
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  access .size
+                    tree
+                app
+                  String.$i$Appendable$String$append
+                  " nodes, values modulo 1,000 summing to "
+                  app
+                    String.fromInt
+                    access .sum
+                      tree
+            app
+              String.$i$Appendable$String$append
+              "in a Maybe: "
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Maybe.map
+                    Main.count
+                    Maybe.Just#0
+                      Main.Count#0
+                        9i32
+                  app
+                    Maybe.withDefault
+                    0i32
+                String.fromInt
+            app
+              String.$i$Appendable$String$append
+              "in an Array: "
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  array
+                    Main.Name#0
+                      "a"
+                    Main.Name#0
+                      "b"
+                    Main.Name#0
+                      "c"
+                  app
+                    Array.map
+                    Main.name
+                app
+                  String.join
+                  ""
+          app
+            Array.foldl
+            \line, acc ->
+              app
+                Basics.apR
+                acc
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Console.write
+                      app
+                        String.$i$Appendable$String$append
+                        line
+                        "
+"
+            app
+              Task.succeed
+              record
+

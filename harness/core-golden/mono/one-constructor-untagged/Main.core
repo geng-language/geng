@@ -1,0 +1,2694 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Inspect
+  5 String
+
+-- typed
+  flag
+  count
+  ratio
+  name
+  mixed
+  bump
+  unbox
+  zero
+  apply
+  build
+  sizeAndSum
+  main
+
+data Main.Box a
+  | 0 Main.Box a
+
+data Main.Count
+  | 0 Main.Count Basics.Int
+
+data Main.Flag
+  | 0 Main.Flag Basics.Bool
+
+data Main.Fn
+  | 0 Main.Fn ((Basics.Int -> Basics.Int))
+
+data Main.Mixed
+  | 0 Main.Mixed { label : String.String, n : Basics.Int, on : Basics.Bool, x : Basics.Float }
+
+data Main.Name
+  | 0 Main.Name String.String
+
+data Main.Ratio
+  | 0 Main.Ratio Basics.Float
+
+data Main.Tree
+  | 0 Main.Tree { kids : Array.Array Main.Tree, value : Basics.Int }
+
+
+derived instance forall a. (Basics.Eq a) => Basics.Eq (Main.Box a)
+  eq =
+    Main.$i$Eq$Box$eq
+
+derived instance Basics.Eq Main.Count
+  eq =
+    Main.$i$Eq$Count$eq
+
+derived instance Basics.Eq Main.Flag
+  eq =
+    Main.$i$Eq$Flag$eq
+
+derived instance Basics.Eq Main.Mixed
+  eq =
+    Main.$i$Eq$Mixed$eq
+
+derived instance Basics.Eq Main.Name
+  eq =
+    Main.$i$Eq$Name$eq
+
+derived instance Basics.Eq Main.Ratio
+  eq =
+    Main.$i$Eq$Ratio$eq
+
+derived instance Basics.Eq Main.Tree
+  eq =
+    Main.$i$Eq$Tree$eq
+
+derived instance forall a. (Basics.Ord a) => Basics.Ord (Main.Box a)
+  compare =
+    Main.$i$Ord$Box$compare
+
+derived instance Basics.Ord Main.Count
+  compare =
+    Main.$i$Ord$Count$compare
+
+derived instance Basics.Ord Main.Flag
+  compare =
+    Main.$i$Ord$Flag$compare
+
+derived instance Basics.Ord Main.Mixed
+  compare =
+    Main.$i$Ord$Mixed$compare
+
+derived instance Basics.Ord Main.Name
+  compare =
+    Main.$i$Ord$Name$compare
+
+derived instance Basics.Ord Main.Ratio
+  compare =
+    Main.$i$Ord$Ratio$compare
+
+derived instance Basics.Ord Main.Tree
+  compare =
+    Main.$i$Ord$Tree$compare
+
+derived instance forall a. (Inspect.Inspect a) => Inspect.Inspect (Main.Box a)
+  inspect =
+    Main.$i$Inspect$Box$inspect
+  inspectAnnotation =
+    Main.$i$Inspect$Box$inspectAnnotation
+
+derived instance Inspect.Inspect Main.Count
+  inspect =
+    Main.$i$Inspect$Count$inspect
+  inspectAnnotation =
+    Main.$i$Inspect$Count$inspectAnnotation
+
+derived instance Inspect.Inspect Main.Flag
+  inspect =
+    Main.$i$Inspect$Flag$inspect
+  inspectAnnotation =
+    Main.$i$Inspect$Flag$inspectAnnotation
+
+derived instance Inspect.Inspect Main.Mixed
+  inspect =
+    Main.$i$Inspect$Mixed$inspect
+  inspectAnnotation =
+    Main.$i$Inspect$Mixed$inspectAnnotation
+
+derived instance Inspect.Inspect Main.Name
+  inspect =
+    Main.$i$Inspect$Name$inspect
+  inspectAnnotation =
+    Main.$i$Inspect$Name$inspectAnnotation
+
+derived instance Inspect.Inspect Main.Ratio
+  inspect =
+    Main.$i$Inspect$Ratio$inspect
+  inspectAnnotation =
+    Main.$i$Inspect$Ratio$inspectAnnotation
+
+derived instance Inspect.Inspect Main.Tree
+  inspect =
+    Main.$i$Inspect$Tree$inspect
+  inspectAnnotation =
+    Main.$i$Inspect$Tree$inspectAnnotation
+
+
+main task
+
+
+$i$Eq$Box$eq : forall a. (Basics.Eq a) => (Main.Box a, Main.Box a -> Basics.Bool)
+$i$Eq$Box$eq =
+  \wit $w0 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Main.Box#0 $l0) ->
+          case
+            $1
+          of
+            (Main.Box#0 $r0) ->
+              app
+                access .eq
+                  $w0
+                $l0
+                $r0
+
+
+
+$i$Eq$Box : forall a. (Basics.Eq a) => { eq : (Main.Box a, Main.Box a -> Basics.Bool) }
+$i$Eq$Box =
+  \wit $w0 ->
+    record
+      .eq =
+        witapp
+          Main.$i$Eq$Box$eq
+          $w0
+
+$i$Eq$Count$eq : (Main.Count, Main.Count -> Basics.Bool)
+$i$Eq$Count$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Count#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Count#0 $r0) ->
+            prim i32_eq
+              $l0
+              $r0
+
+
+
+$i$Eq$Count : { eq : (Main.Count, Main.Count -> Basics.Bool) }
+$i$Eq$Count =
+  record
+    .eq =
+      Main.$i$Eq$Count$eq
+
+$i$Eq$Flag$eq : (Main.Flag, Main.Flag -> Basics.Bool)
+$i$Eq$Flag$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Flag#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Flag#0 $r0) ->
+            case
+              $l0
+            of
+              Basics.True#0 ->
+                $r0
+              Basics.False#1 ->
+                case
+                  $r0
+                of
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
+                    Basics.True#0
+
+
+
+
+
+$i$Eq$Flag : { eq : (Main.Flag, Main.Flag -> Basics.Bool) }
+$i$Eq$Flag =
+  record
+    .eq =
+      Main.$i$Eq$Flag$eq
+
+$i$Eq$Mixed$eq : (Main.Mixed, Main.Mixed -> Basics.Bool)
+$i$Eq$Mixed$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Mixed#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Mixed#0 $r0) ->
+            let
+              $m4 =
+                prim str_eq
+                  access .label
+                    $l0
+                  access .label
+                    $r0
+            in
+              case
+                $m4
+              of
+                Basics.True#0 ->
+                  let
+                    $m3 =
+                      prim i32_eq
+                        access .n
+                          $l0
+                        access .n
+                          $r0
+                  in
+                    case
+                      $m3
+                    of
+                      Basics.True#0 ->
+                        let
+                          $m2 =
+                            let
+                              $m1 =
+                                access .on
+                                  $l0
+                            in
+                              case
+                                $m1
+                              of
+                                Basics.True#0 ->
+                                  access .on
+                                    $r0
+                                Basics.False#1 ->
+                                  let
+                                    $m0 =
+                                      access .on
+                                        $r0
+                                  in
+                                    case
+                                      $m0
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.False#1
+                                      Basics.False#1 ->
+                                        Basics.True#0
+
+
+                        in
+                          case
+                            $m2
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n0 =
+                                  prim f64_eq
+                                    access .x
+                                      $l0
+                                    access .x
+                                      $r0
+                              in
+                                case
+                                  $n0
+                                of
+                                  Basics.True#0 ->
+                                    Basics.True#0
+                                  Basics.False#1 ->
+                                    let
+                                      $n1 =
+                                        prim f64_isnan
+                                          access .x
+                                            $l0
+                                    in
+                                      let
+                                        $n2 =
+                                          prim f64_isnan
+                                            access .x
+                                              $r0
+                                      in
+                                        let
+                                          $n3 =
+                                            case
+                                              $n1
+                                            of
+                                              Basics.True#0 ->
+                                                $n2
+                                              Basics.False#1 ->
+                                                Basics.False#1
+
+                                        in
+                                          $n3
+
+                            Basics.False#1 ->
+                              Basics.False#1
+
+                      Basics.False#1 ->
+                        Basics.False#1
+
+                Basics.False#1 ->
+                  Basics.False#1
+
+
+
+
+$i$Eq$Mixed : { eq : (Main.Mixed, Main.Mixed -> Basics.Bool) }
+$i$Eq$Mixed =
+  record
+    .eq =
+      Main.$i$Eq$Mixed$eq
+
+$i$Eq$Name$eq : (Main.Name, Main.Name -> Basics.Bool)
+$i$Eq$Name$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Name#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Name#0 $r0) ->
+            prim str_eq
+              $l0
+              $r0
+
+
+
+$i$Eq$Name : { eq : (Main.Name, Main.Name -> Basics.Bool) }
+$i$Eq$Name =
+  record
+    .eq =
+      Main.$i$Eq$Name$eq
+
+$i$Eq$Ratio$eq : (Main.Ratio, Main.Ratio -> Basics.Bool)
+$i$Eq$Ratio$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Ratio#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Ratio#0 $r0) ->
+            let
+              $n0 =
+                prim f64_eq
+                  $l0
+                  $r0
+            in
+              case
+                $n0
+              of
+                Basics.True#0 ->
+                  Basics.True#0
+                Basics.False#1 ->
+                  let
+                    $n1 =
+                      prim f64_isnan
+                        $l0
+                  in
+                    let
+                      $n2 =
+                        prim f64_isnan
+                          $r0
+                    in
+                      let
+                        $n3 =
+                          case
+                            $n1
+                          of
+                            Basics.True#0 ->
+                              $n2
+                            Basics.False#1 ->
+                              Basics.False#1
+
+                      in
+                        $n3
+
+
+
+
+$i$Eq$Ratio : { eq : (Main.Ratio, Main.Ratio -> Basics.Bool) }
+$i$Eq$Ratio =
+  record
+    .eq =
+      Main.$i$Eq$Ratio$eq
+
+$i$Eq$Tree$eq : (Main.Tree, Main.Tree -> Basics.Bool)
+$i$Eq$Tree$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Tree#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Tree#0 $r0) ->
+            let
+              $m0 =
+                prim i32_eq
+                  access .value
+                    $l0
+                  access .value
+                    $r0
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  app
+                    Array.$i$Eq$Array$eq$s0e92c3a6
+                    access .kids
+                      $l0
+                    access .kids
+                      $r0
+                Basics.False#1 ->
+                  Basics.False#1
+
+
+
+
+$i$Eq$Tree : { eq : (Main.Tree, Main.Tree -> Basics.Bool) }
+$i$Eq$Tree =
+  record
+    .eq =
+      Main.$i$Eq$Tree$eq
+
+$i$Inspect$Box$inspect : forall a. (Inspect.Inspect a) => (Main.Box a -> String.String)
+$i$Inspect$Box$inspect =
+  \wit $w2 ->
+    \$0 ->
+      case
+        $0
+      of
+        (Main.Box#0 $c0) ->
+          app
+            Inspect.ctor
+            "Box"
+            array
+              let
+                $n0 =
+                  app
+                    access .inspect
+                      $w2
+                    $c0
+              in
+                let
+                  $m0 =
+                    app
+                      Inspect.hasTopLevelSpace
+                      0i32
+                      Maybe.Nothing#1
+                      $n0
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n1 =
+                          prim str_append
+                            $n0
+                            ")"
+                      in
+                        prim str_append
+                          "("
+                          $n1
+                    Basics.False#1 ->
+                      $n0
+
+
+
+$i$Inspect$Box$inspectAnnotation : forall a. (Inspect.Inspect a) => (Inspect.Proxy (Main.Box a) -> Maybe.Maybe String.String)
+$i$Inspect$Box$inspectAnnotation =
+  \wit $w3 ->
+    \$0 ->
+      Maybe.Nothing#1
+
+$i$Inspect$Box : forall a. (Inspect.Inspect a) => { inspect : (Main.Box a -> String.String), inspectAnnotation : (Inspect.Proxy (Main.Box a) -> Maybe.Maybe String.String) }
+$i$Inspect$Box =
+  \wit $w0 ->
+    record
+      .inspect =
+        witapp
+          Main.$i$Inspect$Box$inspect
+          $w0
+      .inspectAnnotation =
+        witapp
+          Main.$i$Inspect$Box$inspectAnnotation
+          $w0
+
+$i$Inspect$Count$inspect : (Main.Count -> String.String)
+$i$Inspect$Count$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Count#0 $c0) ->
+        app
+          Inspect.ctor
+          "Count"
+          array
+            let
+              $n1 =
+                let
+                  $m0 =
+                    prim i32_lt
+                      $c0
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n0 =
+                          app
+                            String.intDigits
+                            $c0
+                      in
+                        prim str_append_uu
+                          "-"
+                          $n0
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $c0
+
+            in
+              let
+                $m1 =
+                  app
+                    Inspect.hasTopLevelSpace
+                    0i32
+                    Maybe.Nothing#1
+                    $n1
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    let
+                      $n2 =
+                        prim str_append_uu
+                          $n1
+                          ")"
+                    in
+                      prim str_append_uu
+                        "("
+                        $n2
+                  Basics.False#1 ->
+                    $n1
+
+
+
+$i$Inspect$Count$inspectAnnotation : (Inspect.Proxy Main.Count -> Maybe.Maybe String.String)
+$i$Inspect$Count$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Count : { inspect : (Main.Count -> String.String), inspectAnnotation : (Inspect.Proxy Main.Count -> Maybe.Maybe String.String) }
+$i$Inspect$Count =
+  record
+    .inspect =
+      Main.$i$Inspect$Count$inspect
+    .inspectAnnotation =
+      Main.$i$Inspect$Count$inspectAnnotation
+
+$i$Inspect$Flag$inspect : (Main.Flag -> String.String)
+$i$Inspect$Flag$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Flag#0 $c0) ->
+        app
+          Inspect.ctor
+          "Flag"
+          array
+            let
+              $n0 =
+                case
+                  $c0
+                of
+                  Basics.True#0 ->
+                    "True"
+                  Basics.False#1 ->
+                    "False"
+
+            in
+              let
+                $m0 =
+                  app
+                    Inspect.hasTopLevelSpace
+                    0i32
+                    Maybe.Nothing#1
+                    $n0
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n1 =
+                        prim str_append_uu
+                          $n0
+                          ")"
+                    in
+                      prim str_append_uu
+                        "("
+                        $n1
+                  Basics.False#1 ->
+                    $n0
+
+
+
+$i$Inspect$Flag$inspectAnnotation : (Inspect.Proxy Main.Flag -> Maybe.Maybe String.String)
+$i$Inspect$Flag$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Flag : { inspect : (Main.Flag -> String.String), inspectAnnotation : (Inspect.Proxy Main.Flag -> Maybe.Maybe String.String) }
+$i$Inspect$Flag =
+  record
+    .inspect =
+      Main.$i$Inspect$Flag$inspect
+    .inspectAnnotation =
+      Main.$i$Inspect$Flag$inspectAnnotation
+
+$i$Inspect$Mixed$inspect : (Main.Mixed -> String.String)
+$i$Inspect$Mixed$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Mixed#0 $c0) ->
+        app
+          Inspect.ctor
+          "Mixed"
+          array
+            let
+              $n1 =
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "label"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$String$inspect
+                          access .label
+                            $c0
+                    record
+                      .name =
+                        "n"
+                      .value =
+                        let
+                          $m0 =
+                            prim i32_lt
+                              access .n
+                                $c0
+                              0i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n0 =
+                                  app
+                                    String.intDigits
+                                    access .n
+                                      $c0
+                              in
+                                prim str_append_uu
+                                  "-"
+                                  $n0
+                            Basics.False#1 ->
+                              app
+                                String.intDigits
+                                prim i32_neg
+                                  access .n
+                                    $c0
+
+                    record
+                      .name =
+                        "on"
+                      .value =
+                        let
+                          $m1 =
+                            access .on
+                              $c0
+                        in
+                          case
+                            $m1
+                          of
+                            Basics.True#0 ->
+                              "True"
+                            Basics.False#1 ->
+                              "False"
+
+                    record
+                      .name =
+                        "x"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Float$inspect
+                          access .x
+                            $c0
+            in
+              let
+                $m2 =
+                  app
+                    Inspect.hasTopLevelSpace
+                    0i32
+                    Maybe.Nothing#1
+                    $n1
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    let
+                      $n2 =
+                        prim str_append
+                          $n1
+                          ")"
+                    in
+                      prim str_append
+                        "("
+                        $n2
+                  Basics.False#1 ->
+                    $n1
+
+
+
+$i$Inspect$Mixed$inspectAnnotation : (Inspect.Proxy Main.Mixed -> Maybe.Maybe String.String)
+$i$Inspect$Mixed$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Mixed : { inspect : (Main.Mixed -> String.String), inspectAnnotation : (Inspect.Proxy Main.Mixed -> Maybe.Maybe String.String) }
+$i$Inspect$Mixed =
+  record
+    .inspect =
+      Main.$i$Inspect$Mixed$inspect
+    .inspectAnnotation =
+      Main.$i$Inspect$Mixed$inspectAnnotation
+
+$i$Inspect$Name$inspect : (Main.Name -> String.String)
+$i$Inspect$Name$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Name#0 $c0) ->
+        app
+          Inspect.ctor
+          "Name"
+          array
+            let
+              $n0 =
+                app
+                  Inspect.$i$Inspect$String$inspect
+                  $c0
+            in
+              let
+                $m0 =
+                  app
+                    Inspect.hasTopLevelSpace
+                    0i32
+                    Maybe.Nothing#1
+                    $n0
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n1 =
+                        prim str_append
+                          $n0
+                          ")"
+                    in
+                      prim str_append
+                        "("
+                        $n1
+                  Basics.False#1 ->
+                    $n0
+
+
+
+$i$Inspect$Name$inspectAnnotation : (Inspect.Proxy Main.Name -> Maybe.Maybe String.String)
+$i$Inspect$Name$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Name : { inspect : (Main.Name -> String.String), inspectAnnotation : (Inspect.Proxy Main.Name -> Maybe.Maybe String.String) }
+$i$Inspect$Name =
+  record
+    .inspect =
+      Main.$i$Inspect$Name$inspect
+    .inspectAnnotation =
+      Main.$i$Inspect$Name$inspectAnnotation
+
+$i$Inspect$Ratio$inspect : (Main.Ratio -> String.String)
+$i$Inspect$Ratio$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Ratio#0 $c0) ->
+        app
+          Inspect.ctor
+          "Ratio"
+          array
+            let
+              $n0 =
+                app
+                  Inspect.$i$Inspect$Float$inspect
+                  $c0
+            in
+              let
+                $m0 =
+                  app
+                    Inspect.hasTopLevelSpace
+                    0i32
+                    Maybe.Nothing#1
+                    $n0
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n1 =
+                        prim str_append
+                          $n0
+                          ")"
+                    in
+                      prim str_append
+                        "("
+                        $n1
+                  Basics.False#1 ->
+                    $n0
+
+
+
+$i$Inspect$Ratio$inspectAnnotation : (Inspect.Proxy Main.Ratio -> Maybe.Maybe String.String)
+$i$Inspect$Ratio$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Ratio : { inspect : (Main.Ratio -> String.String), inspectAnnotation : (Inspect.Proxy Main.Ratio -> Maybe.Maybe String.String) }
+$i$Inspect$Ratio =
+  record
+    .inspect =
+      Main.$i$Inspect$Ratio$inspect
+    .inspectAnnotation =
+      Main.$i$Inspect$Ratio$inspectAnnotation
+
+$i$Inspect$Tree$inspect : (Main.Tree -> String.String)
+$i$Inspect$Tree$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Tree#0 $c0) ->
+        app
+          Inspect.ctor
+          "Tree"
+          array
+            let
+              $n1 =
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "kids"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Array$inspect$s7449f433
+                          access .kids
+                            $c0
+                    record
+                      .name =
+                        "value"
+                      .value =
+                        let
+                          $m0 =
+                            prim i32_lt
+                              access .value
+                                $c0
+                              0i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n0 =
+                                  app
+                                    String.intDigits
+                                    access .value
+                                      $c0
+                              in
+                                prim str_append_uu
+                                  "-"
+                                  $n0
+                            Basics.False#1 ->
+                              app
+                                String.intDigits
+                                prim i32_neg
+                                  access .value
+                                    $c0
+
+            in
+              let
+                $m1 =
+                  app
+                    Inspect.hasTopLevelSpace
+                    0i32
+                    Maybe.Nothing#1
+                    $n1
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    let
+                      $n2 =
+                        prim str_append
+                          $n1
+                          ")"
+                    in
+                      prim str_append
+                        "("
+                        $n2
+                  Basics.False#1 ->
+                    $n1
+
+
+
+$i$Inspect$Tree$inspectAnnotation : (Inspect.Proxy Main.Tree -> Maybe.Maybe String.String)
+$i$Inspect$Tree$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Tree : { inspect : (Main.Tree -> String.String), inspectAnnotation : (Inspect.Proxy Main.Tree -> Maybe.Maybe String.String) }
+$i$Inspect$Tree =
+  record
+    .inspect =
+      Main.$i$Inspect$Tree$inspect
+    .inspectAnnotation =
+      Main.$i$Inspect$Tree$inspectAnnotation
+
+$i$Ord$Box$compare : forall a. (Basics.Ord a) => (Main.Box a, Main.Box a -> Basics.Order)
+$i$Ord$Box$compare =
+  \wit $w1 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Main.Box#0 $l0) ->
+          case
+            $1
+          of
+            (Main.Box#0 $r0) ->
+              app
+                access .compare
+                  $w1
+                $l0
+                $r0
+
+
+
+$i$Ord$Box : forall a. (Basics.Ord a) => { compare : (Main.Box a, Main.Box a -> Basics.Order) }
+$i$Ord$Box =
+  \wit $w0 ->
+    record
+      .compare =
+        witapp
+          Main.$i$Ord$Box$compare
+          $w0
+
+$i$Ord$Count$compare : (Main.Count, Main.Count -> Basics.Order)
+$i$Ord$Count$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Count#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Count#0 $r0) ->
+            let
+              $m1 =
+                prim i32_lt
+                  $l0
+                  $r0
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
+                  Basics.LT#0
+                Basics.False#1 ->
+                  let
+                    $m0 =
+                      prim i32_lt
+                        $r0
+                        $l0
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        Basics.GT#2
+                      Basics.False#1 ->
+                        Basics.EQ#1
+
+
+
+
+
+$i$Ord$Count : { compare : (Main.Count, Main.Count -> Basics.Order) }
+$i$Ord$Count =
+  record
+    .compare =
+      Main.$i$Ord$Count$compare
+
+$i$Ord$Flag$compare : (Main.Flag, Main.Flag -> Basics.Order)
+$i$Ord$Flag$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Flag#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Flag#0 $r0) ->
+            case
+              $l0
+            of
+              Basics.True#0 ->
+                case
+                  $r0
+                of
+                  Basics.True#0 ->
+                    Basics.EQ#1
+                  Basics.False#1 ->
+                    Basics.GT#2
+
+              Basics.False#1 ->
+                case
+                  $r0
+                of
+                  Basics.True#0 ->
+                    Basics.LT#0
+                  Basics.False#1 ->
+                    Basics.EQ#1
+
+
+
+
+
+$i$Ord$Flag : { compare : (Main.Flag, Main.Flag -> Basics.Order) }
+$i$Ord$Flag =
+  record
+    .compare =
+      Main.$i$Ord$Flag$compare
+
+$i$Ord$Mixed$compare : (Main.Mixed, Main.Mixed -> Basics.Order)
+$i$Ord$Mixed$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Mixed#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Mixed#0 $r0) ->
+            let
+              $n0 =
+                prim str_cmp
+                  access .label
+                    $l0
+                  access .label
+                    $r0
+            in
+              let
+                $m13 =
+                  prim i32_lt
+                    $n0
+                    0i32
+              in
+                case
+                  $m13
+                of
+                  Basics.True#0 ->
+                    Basics.LT#0
+                  Basics.False#1 ->
+                    let
+                      $m12 =
+                        let
+                          $m0 =
+                            prim i32_lt
+                              $n0
+                              0i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              Basics.False#1
+                            Basics.False#1 ->
+                              prim i32_lt
+                                0i32
+                                $n0
+
+                    in
+                      case
+                        $m12
+                      of
+                        Basics.True#0 ->
+                          Basics.GT#2
+                        Basics.False#1 ->
+                          let
+                            $m11 =
+                              prim i32_lt
+                                access .n
+                                  $l0
+                                access .n
+                                  $r0
+                          in
+                            case
+                              $m11
+                            of
+                              Basics.True#0 ->
+                                Basics.LT#0
+                              Basics.False#1 ->
+                                let
+                                  $m10 =
+                                    prim i32_lt
+                                      access .n
+                                        $r0
+                                      access .n
+                                        $l0
+                                in
+                                  case
+                                    $m10
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.GT#2
+                                    Basics.False#1 ->
+                                      let
+                                        $m9 =
+                                          let
+                                            $m3 =
+                                              access .on
+                                                $l0
+                                          in
+                                            case
+                                              $m3
+                                            of
+                                              Basics.True#0 ->
+                                                let
+                                                  $m1 =
+                                                    access .on
+                                                      $r0
+                                                in
+                                                  case
+                                                    $m1
+                                                  of
+                                                    Basics.True#0 ->
+                                                      Basics.EQ#1
+                                                    Basics.False#1 ->
+                                                      Basics.GT#2
+
+                                              Basics.False#1 ->
+                                                let
+                                                  $m2 =
+                                                    access .on
+                                                      $r0
+                                                in
+                                                  case
+                                                    $m2
+                                                  of
+                                                    Basics.True#0 ->
+                                                      Basics.LT#0
+                                                    Basics.False#1 ->
+                                                      Basics.EQ#1
+
+
+                                      in
+                                        case
+                                          $m9
+                                        of
+                                          Basics.EQ#1 ->
+                                            let
+                                              $m8 =
+                                                prim f64_isnan
+                                                  access .x
+                                                    $l0
+                                            in
+                                              case
+                                                $m8
+                                              of
+                                                Basics.True#0 ->
+                                                  let
+                                                    $m4 =
+                                                      prim f64_isnan
+                                                        access .x
+                                                          $r0
+                                                  in
+                                                    case
+                                                      $m4
+                                                    of
+                                                      Basics.True#0 ->
+                                                        Basics.EQ#1
+                                                      Basics.False#1 ->
+                                                        Basics.GT#2
+
+                                                Basics.False#1 ->
+                                                  let
+                                                    $m7 =
+                                                      prim f64_isnan
+                                                        access .x
+                                                          $r0
+                                                  in
+                                                    case
+                                                      $m7
+                                                    of
+                                                      Basics.True#0 ->
+                                                        Basics.LT#0
+                                                      Basics.False#1 ->
+                                                        let
+                                                          $m6 =
+                                                            prim f64_lt
+                                                              access .x
+                                                                $l0
+                                                              access .x
+                                                                $r0
+                                                        in
+                                                          case
+                                                            $m6
+                                                          of
+                                                            Basics.True#0 ->
+                                                              Basics.LT#0
+                                                            Basics.False#1 ->
+                                                              let
+                                                                $m5 =
+                                                                  prim f64_lt
+                                                                    access .x
+                                                                      $r0
+                                                                    access .x
+                                                                      $l0
+                                                              in
+                                                                case
+                                                                  $m5
+                                                                of
+                                                                  Basics.True#0 ->
+                                                                    Basics.GT#2
+                                                                  Basics.False#1 ->
+                                                                    Basics.EQ#1
+
+
+
+
+                                          _ ->
+                                            case
+                                              $m9
+                                            of
+                                              $n2 ->
+                                                $n2
+
+
+
+
+
+
+
+
+
+$i$Ord$Mixed : { compare : (Main.Mixed, Main.Mixed -> Basics.Order) }
+$i$Ord$Mixed =
+  record
+    .compare =
+      Main.$i$Ord$Mixed$compare
+
+$i$Ord$Name$compare : (Main.Name, Main.Name -> Basics.Order)
+$i$Ord$Name$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Name#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Name#0 $r0) ->
+            let
+              $n0 =
+                prim str_cmp
+                  $l0
+                  $r0
+            in
+              let
+                $m2 =
+                  prim i32_lt
+                    $n0
+                    0i32
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    Basics.LT#0
+                  Basics.False#1 ->
+                    let
+                      $m1 =
+                        let
+                          $m0 =
+                            prim i32_lt
+                              $n0
+                              0i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              Basics.False#1
+                            Basics.False#1 ->
+                              prim i32_lt
+                                0i32
+                                $n0
+
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          Basics.GT#2
+                        Basics.False#1 ->
+                          Basics.EQ#1
+
+
+
+
+
+$i$Ord$Name : { compare : (Main.Name, Main.Name -> Basics.Order) }
+$i$Ord$Name =
+  record
+    .compare =
+      Main.$i$Ord$Name$compare
+
+$i$Ord$Ratio$compare : (Main.Ratio, Main.Ratio -> Basics.Order)
+$i$Ord$Ratio$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Ratio#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Ratio#0 $r0) ->
+            let
+              $m4 =
+                prim f64_isnan
+                  $l0
+            in
+              case
+                $m4
+              of
+                Basics.True#0 ->
+                  let
+                    $m0 =
+                      prim f64_isnan
+                        $r0
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        Basics.EQ#1
+                      Basics.False#1 ->
+                        Basics.GT#2
+
+                Basics.False#1 ->
+                  let
+                    $m3 =
+                      prim f64_isnan
+                        $r0
+                  in
+                    case
+                      $m3
+                    of
+                      Basics.True#0 ->
+                        Basics.LT#0
+                      Basics.False#1 ->
+                        let
+                          $m2 =
+                            prim f64_lt
+                              $l0
+                              $r0
+                        in
+                          case
+                            $m2
+                          of
+                            Basics.True#0 ->
+                              Basics.LT#0
+                            Basics.False#1 ->
+                              let
+                                $m1 =
+                                  prim f64_lt
+                                    $r0
+                                    $l0
+                              in
+                                case
+                                  $m1
+                                of
+                                  Basics.True#0 ->
+                                    Basics.GT#2
+                                  Basics.False#1 ->
+                                    Basics.EQ#1
+
+
+
+
+
+
+
+$i$Ord$Ratio : { compare : (Main.Ratio, Main.Ratio -> Basics.Order) }
+$i$Ord$Ratio =
+  record
+    .compare =
+      Main.$i$Ord$Ratio$compare
+
+$i$Ord$Tree$compare : (Main.Tree, Main.Tree -> Basics.Order)
+$i$Ord$Tree$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Main.Tree#0 $l0) ->
+        case
+          $1
+        of
+          (Main.Tree#0 $r0) ->
+            let
+              $m2 =
+                app
+                  Array.$i$Ord$Array$compare$s419a1e08
+                  access .kids
+                    $l0
+                  access .kids
+                    $r0
+            in
+              case
+                $m2
+              of
+                Basics.EQ#1 ->
+                  let
+                    $m1 =
+                      prim i32_lt
+                        access .value
+                          $l0
+                        access .value
+                          $r0
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        Basics.LT#0
+                      Basics.False#1 ->
+                        let
+                          $m0 =
+                            prim i32_lt
+                              access .value
+                                $r0
+                              access .value
+                                $l0
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              Basics.GT#2
+                            Basics.False#1 ->
+                              Basics.EQ#1
+
+
+                _ ->
+                  case
+                    $m2
+                  of
+                    $o ->
+                      $o
+
+
+
+
+
+$i$Ord$Tree : { compare : (Main.Tree, Main.Tree -> Basics.Order) }
+$i$Ord$Tree =
+  record
+    .compare =
+      Main.$i$Ord$Tree$compare
+
+apply : (Main.Fn, Basics.Int -> Basics.Int)
+apply =
+  \$0, n ->
+    case
+      $0
+    of
+      (Main.Fn#0 f) ->
+        app
+          f
+          n
+
+
+rec build : (Basics.Int, Basics.Int, Basics.Int -> { next : Basics.Int, tree : Main.Tree })
+build =
+  \width, depth, next ->
+    let
+      $m1 =
+        prim i32_eq
+          depth
+          0i32
+    in
+      case
+        $m1
+      of
+        Basics.True#0 ->
+          let
+            $ftree =
+              Main.Tree#0
+                let
+                  $fvalue$1 =
+                    next
+                in
+                  let
+                    $fkids$1 =
+                      array
+                  in
+                    record
+                      .kids =
+                        $fkids$1
+                      .value =
+                        $fvalue$1
+          in
+            let
+              $fnext =
+                prim i32_add
+                  next
+                  1i32
+            in
+              record
+                .next =
+                  $fnext
+                .tree =
+                  $ftree
+        Basics.False#1 ->
+          let
+            $q418 =
+              record
+                .kids =
+                  array
+                .next =
+                  prim i32_add
+                    next
+                    1i32
+            $n0 =
+              record
+            $q419 =
+              let
+                $m0 =
+                  prim i32_lt
+                    width
+                    1i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    array
+                  Basics.False#1 ->
+                    let
+                      $n1 =
+                        prim tr_new
+                          width
+                      $n2 =
+                        prim tr_fill
+                          $n1
+                          0i32
+                          width
+                          $n0
+                    in
+                      prim tr_to_array
+                        $n2
+
+            kids =
+              app
+                Main.foldlHelp$q421
+                depth
+                width
+                $q418
+                $q419
+                0i32
+                prim arr_length
+                  $q419
+          in
+            let
+              $ftree =
+                Main.Tree#0
+                  let
+                    $fvalue$1 =
+                      next
+                  in
+                    let
+                      $fkids$1 =
+                        access .kids
+                          kids
+                    in
+                      record
+                        .kids =
+                          $fkids$1
+                        .value =
+                          $fvalue$1
+            in
+              let
+                $fnext =
+                  access .next
+                    kids
+              in
+                record
+                  .next =
+                    $fnext
+                  .tree =
+                    $ftree
+
+
+rec foldlHelp$q421 : (Basics.Int, Basics.Int, { kids : Array.Array Main.Tree, next : Basics.Int }, Array.Array {  }, Basics.Int, Basics.Int -> { kids : Array.Array Main.Tree, next : Basics.Int })
+foldlHelp$q421 =
+  \$q422, $q423, acc, array, index, len ->
+    join
+      $t0 =
+        \$q422, $q423, acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q428 =
+                    acc
+                  $q429 =
+                    app
+                      Main.build
+                      $q423
+                      prim i32_sub
+                        $q422
+                        1i32
+                      access .next
+                        $q428
+                  $q430 =
+                    record
+                      .kids =
+                        let
+                          $n0 =
+                            array
+                              access .tree
+                                $q429
+                        in
+                          prim arr_append
+                            access .kids
+                              $q428
+                            $n0
+                      .next =
+                        access .next
+                          $q429
+                  $q431 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q422
+                    $q423
+                    $q430
+                    array
+                    $q431
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q422
+        $q423
+        acc
+        array
+        index
+        len
+
+bump : (Main.Mixed -> Main.Mixed)
+bump =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Mixed#0 m) ->
+        Main.Mixed#0
+          update
+            m
+            .n =
+              prim i32_add
+                access .n
+                  m
+                1i32
+            .on =
+              let
+                $m0 =
+                  access .on
+                    m
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
+                    Basics.True#0
+
+
+
+count : (Main.Count -> Basics.Int)
+count =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Count#0 n) ->
+        n
+
+
+flag : (Main.Flag -> String.String)
+flag =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Flag#0 b) ->
+        case
+          b
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
+
+
+
+foldlHelp$q437 : (Task.Internal.Task Basics.Never {  }, Array.Array String.String, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
+foldlHelp$q437 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q441 =
+                    prim arr_get
+                      array
+                      index
+                  $q442 =
+                    acc
+                  $q444 =
+                    app
+                      Task.andThen$kUUP
+                      \$q443 ->
+                        app
+                          Console.write
+                          prim str_append
+                            $q441
+                            "
+"
+                      $q442
+                  $q445 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q444
+                    array
+                    $q445
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+rec foldlHelp$q450 : ({ size : Basics.Int, sum : Basics.Int }, Array.Array Main.Tree, Basics.Int, Basics.Int -> { size : Basics.Int, sum : Basics.Int })
+foldlHelp$q450 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q454 =
+                    prim arr_get
+                      array
+                      index
+                  $q455 =
+                    acc
+                  $q456 =
+                    app
+                      Main.sizeAndSum
+                      $q454
+                  $q457 =
+                    record
+                      .size =
+                        prim i32_add
+                          access .size
+                            $q455
+                          access .size
+                            $q456
+                      .sum =
+                        prim i32_add
+                          access .sum
+                            $q455
+                          access .sum
+                            $q456
+                  $q458 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q457
+                    array
+                    $q458
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+rec sizeAndSum : (Main.Tree -> { size : Basics.Int, sum : Basics.Int })
+sizeAndSum =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Tree#0 t) ->
+        let
+          $q447 =
+            record
+              .size =
+                1i32
+              .sum =
+                let
+                  $n1 =
+                    prim i32_rem
+                      access .value
+                        t
+                      1000i32
+                in
+                  let
+                    $m0 =
+                      app
+                        Basics.signsDisagree
+                        $n1
+                        1000i32
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        prim i32_add
+                          $n1
+                          1000i32
+                      Basics.False#1 ->
+                        $n1
+
+          $q448 =
+            access .kids
+              t
+        in
+          app
+            Main.foldlHelp$q450
+            $q447
+            $q448
+            0i32
+            prim arr_length
+              $q448
+
+
+mixed : (Main.Mixed -> String.String)
+mixed =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Mixed#0 m) ->
+        let
+          $n7 =
+            let
+              $m0 =
+                access .on
+                  m
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  "on"
+                Basics.False#1 ->
+                  "off"
+
+        in
+          let
+            $n4 =
+              let
+                $m1 =
+                  prim i32_lt
+                    access .n
+                      m
+                    0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    let
+                      $n0 =
+                        app
+                          String.intDigits
+                          access .n
+                            m
+                    in
+                      prim str_append_uu
+                        "-"
+                        $n0
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        access .n
+                          m
+
+            $n1 =
+              app
+                String.fromFloat
+                access .x
+                  m
+            $n2 =
+              prim str_append
+                " "
+                access .label
+                  m
+            $n3 =
+              prim str_append
+                $n1
+                $n2
+            $n5 =
+              prim str_append
+                " "
+                $n3
+            $n6 =
+              prim str_append
+                $n4
+                $n5
+            $n8 =
+              prim str_append
+                " "
+                $n6
+          in
+            prim str_append
+              $n7
+              $n8
+
+
+name : (Main.Name -> String.String)
+name =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Name#0 s) ->
+        s
+
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  let
+    built =
+      app
+        Main.build
+        10i32
+        5i32
+        0i32
+  in
+    let
+      tree =
+        app
+          Main.sizeAndSum
+          access .tree
+            built
+    in
+      let
+        m =
+          Main.Mixed#0
+            record
+              .label =
+                "m"
+              .n =
+                41i32
+              .on =
+                Basics.True#0
+              .x =
+                0.5f64
+      in
+        let
+          $q432 =
+            array
+              let
+                $n5 =
+                  app
+                    String.intDigits
+                    -7i32
+                $n13 =
+                  prim str_append_uu
+                    "-"
+                    $n5
+                $n10 =
+                  app
+                    String.fromFloat
+                    2.25f64
+                $n11 =
+                  prim str_append_uu
+                    " "
+                    "geng"
+                $n12 =
+                  prim str_append
+                    $n10
+                    $n11
+                $n14 =
+                  prim str_append
+                    " "
+                    $n12
+                $n15 =
+                  prim str_append
+                    $n13
+                    $n14
+                $n16 =
+                  prim str_append
+                    " "
+                    $n15
+                $n17 =
+                  prim str_append
+                    "True"
+                    $n16
+              in
+                prim str_append
+                  "fields: "
+                  $n17
+              let
+                $n20 =
+                  app
+                    Main.mixed
+                    m
+                $n19 =
+                  app
+                    Main.mixed
+                    case
+                      m
+                    of
+                      (Main.Mixed#0 $n18) ->
+                        Main.Mixed#0
+                          update
+                            $n18
+                            .n =
+                              prim i32_add
+                                access .n
+                                  $n18
+                                1i32
+                            .on =
+                              let
+                                $m0 =
+                                  access .on
+                                    $n18
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    Basics.False#1
+                                  Basics.False#1 ->
+                                    Basics.True#0
+
+
+                $n21 =
+                  prim str_append
+                    "; bumped: "
+                    $n19
+                $n22 =
+                  prim str_append
+                    $n20
+                    $n21
+              in
+                prim str_append
+                  "record payload: "
+                  $n22
+              let
+                $n25 =
+                  let
+                    $m1 =
+                      app
+                        Main.$i$Eq$Mixed$eq
+                        Main.Mixed#0
+                          record
+                            .label =
+                              "m"
+                            .n =
+                              41i32
+                            .on =
+                              Basics.True#0
+                            .x =
+                              0.5f64
+                        m
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        "yes"
+                      Basics.False#1 ->
+                        "no"
+
+                $n24 =
+                  let
+                    $m3 =
+                      app
+                        Main.$i$Eq$Mixed$eq
+                        case
+                          m
+                        of
+                          (Main.Mixed#0 $n23) ->
+                            Main.Mixed#0
+                              update
+                                $n23
+                                .n =
+                                  prim i32_add
+                                    access .n
+                                      $n23
+                                    1i32
+                                .on =
+                                  let
+                                    $m2 =
+                                      access .on
+                                        $n23
+                                  in
+                                    case
+                                      $m2
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.False#1
+                                      Basics.False#1 ->
+                                        Basics.True#0
+
+
+                        m
+                  in
+                    case
+                      $m3
+                    of
+                      Basics.True#0 ->
+                        "equal"
+                      Basics.False#1 ->
+                        "unequal"
+
+                $n26 =
+                  prim str_append_uu
+                    ", after one bump: "
+                    $n24
+                $n27 =
+                  prim str_append_uu
+                    $n25
+                    $n26
+              in
+                prim str_append_uu
+                  "equal to one built alike: "
+                  $n27
+              let
+                $n40 =
+                  app
+                    String.intDigits
+                    -3i32
+                $n37 =
+                  app
+                    String.fromFloat
+                    1.5f64
+                $n38 =
+                  prim str_append_uu
+                    " "
+                    "s"
+                $n39 =
+                  prim str_append
+                    $n37
+                    $n38
+                $n41 =
+                  prim str_append
+                    " "
+                    $n39
+                $n42 =
+                  prim str_append
+                    $n40
+                    $n41
+                $n43 =
+                  prim str_append
+                    " "
+                    $n42
+                $n44 =
+                  prim str_append
+                    "False"
+                    $n43
+              in
+                prim str_append
+                  "boxes: "
+                  $n44
+              let
+                $n54 =
+                  let
+                    $m5 =
+                      Main.Count#0
+                        0i32
+                  in
+                    case
+                      $m5
+                    of
+                      (Main.Count#0 $m6) ->
+                        case
+                          $m6
+                        of
+                          0i32 ->
+                            "zero"
+                          _ ->
+                            case
+                              $m5
+                            of
+                              (Main.Count#0 $n46) ->
+                                let
+                                  $n48 =
+                                    let
+                                      $m4 =
+                                        prim i32_lt
+                                          $n46
+                                          0i32
+                                    in
+                                      case
+                                        $m4
+                                      of
+                                        Basics.True#0 ->
+                                          let
+                                            $n47 =
+                                              app
+                                                String.intDigits
+                                                $n46
+                                          in
+                                            prim str_append_uu
+                                              "-"
+                                              $n47
+                                        Basics.False#1 ->
+                                          app
+                                            String.intDigits
+                                            prim i32_neg
+                                              $n46
+
+                                in
+                                  prim str_append_uu
+                                    "not zero: "
+                                    $n48
+
+
+
+                $n53 =
+                  let
+                    $m8 =
+                      Main.Count#0
+                        5i32
+                  in
+                    case
+                      $m8
+                    of
+                      (Main.Count#0 $m9) ->
+                        case
+                          $m9
+                        of
+                          0i32 ->
+                            "zero"
+                          _ ->
+                            case
+                              $m8
+                            of
+                              (Main.Count#0 $n50) ->
+                                let
+                                  $n52 =
+                                    let
+                                      $m7 =
+                                        prim i32_lt
+                                          $n50
+                                          0i32
+                                    in
+                                      case
+                                        $m7
+                                      of
+                                        Basics.True#0 ->
+                                          let
+                                            $n51 =
+                                              app
+                                                String.intDigits
+                                                $n50
+                                          in
+                                            prim str_append_uu
+                                              "-"
+                                              $n51
+                                        Basics.False#1 ->
+                                          app
+                                            String.intDigits
+                                            prim i32_neg
+                                              $n50
+
+                                in
+                                  prim str_append_uu
+                                    "not zero: "
+                                    $n52
+
+
+
+                $n55 =
+                  prim str_append_uu
+                    ", "
+                    $n53
+                $n56 =
+                  prim str_append_uu
+                    $n54
+                    $n55
+              in
+                prim str_append_uu
+                  "literal pattern: "
+                  $n56
+              let
+                $n62 =
+                  app
+                    String.intDigits
+                    -13i32
+              in
+                prim str_append_uu
+                  "function field: "
+                  $n62
+              let
+                $n66 =
+                  let
+                    $m10 =
+                      prim i32_lt
+                        access .size
+                          tree
+                        0i32
+                  in
+                    case
+                      $m10
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n63 =
+                            app
+                              String.intDigits
+                              access .size
+                                tree
+                        in
+                          prim str_append_uu
+                            "-"
+                            $n63
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            access .size
+                              tree
+
+                $n65 =
+                  let
+                    $m11 =
+                      prim i32_lt
+                        access .sum
+                          tree
+                        0i32
+                  in
+                    case
+                      $m11
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n64 =
+                            app
+                              String.intDigits
+                              access .sum
+                                tree
+                        in
+                          prim str_append_uu
+                            "-"
+                            $n64
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            access .sum
+                              tree
+
+                $n67 =
+                  prim str_append_uu
+                    " nodes, values modulo 1,000 summing to "
+                    $n65
+                $n68 =
+                  prim str_append_uu
+                    $n66
+                    $n67
+              in
+                prim str_append_uu
+                  "tree: "
+                  $n68
+              let
+                $n78 =
+                  app
+                    String.intDigits
+                    -9i32
+              in
+                prim str_append_uu
+                  "in a Maybe: "
+                  $n78
+              let
+                $n79 =
+                  Main.name
+                $n80 =
+                  array
+                    Main.Name#0
+                      "a"
+                    Main.Name#0
+                      "b"
+                    Main.Name#0
+                      "c"
+                $n81 =
+                  prim arr_length
+                    $n80
+                $n82 =
+                  app
+                    Array.mapHelp$kPP
+                    $n79
+                    $n80
+                    0i32
+                    $n81
+                    prim tr_new
+                      $n81
+                $n83 =
+                  prim tr_to_array
+                    $n82
+                $n85 =
+                  app
+                    String.join
+                    ""
+                    $n83
+              in
+                prim str_append
+                  "in an Array: "
+                  $n85
+        in
+          let
+            $q434 =
+              app
+                Task.succeed$kUP
+                record
+          in
+            app
+              Main.foldlHelp$q437
+              $q434
+              $q432
+              0i32
+              prim arr_length
+                $q432
+
+ratio : (Main.Ratio -> Basics.Float)
+ratio =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Ratio#0 x) ->
+        x
+
+
+unbox : (Main.Box a -> a)
+unbox =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Box#0 a) ->
+        a
+
+
+unbox$kF8 : (Main.Box Basics.$F8 -> Basics.$F8)
+unbox$kF8 =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Box#0 a) ->
+        a
+
+
+unbox$kI4 : (Main.Box Basics.$I4 -> Basics.$I4)
+unbox$kI4 =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Box#0 a) ->
+        a
+
+
+unbox$kP : (Main.Box Basics.$P -> Basics.$P)
+unbox$kP =
+  \$0 ->
+    case
+      $0
+    of
+      (Main.Box#0 a) ->
+        a
+
+
+zero : (Main.Count -> String.String)
+zero =
+  \c ->
+    case
+      c
+    of
+      (Main.Count#0 $m1) ->
+        case
+          $m1
+        of
+          0i32 ->
+            "zero"
+          _ ->
+            case
+              c
+            of
+              (Main.Count#0 n) ->
+                let
+                  $n1 =
+                    let
+                      $m0 =
+                        prim i32_lt
+                          n
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n0 =
+                              app
+                                String.intDigits
+                                n
+                          in
+                            prim str_append_uu
+                              "-"
+                              $n0
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              n
+
+                in
+                  prim str_append_uu
+                    "not zero: "
+                    $n1
+
+
+
+

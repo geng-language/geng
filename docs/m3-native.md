@@ -2861,7 +2861,8 @@ constructor's four-byte members first, into the four bytes after its tag,
 then its two- and one-byte ones, then the eight-byte ones. A record's members
 go from largest to smallest. Every member is read and written by name, and
 the only positional initializer, a static nullary constructor's, sets just the
-tag, so only the declarations move. The node is 32 bytes, one of Boehm's
+tag, so only the declarations move. Since Dnene7 (`m4-refine.md` §RF42) a
+type's only constructor has no tag, and its members go in a record's order. The node is 32 bytes, one of Boehm's
 16-byte size classes smaller. A node with `String` keys is 40 bytes either
 way (three pointers), and `word_count` does not move.
 

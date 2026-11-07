@@ -23,7 +23,7 @@ module Main
 main task
 
 
-foldlHelp$q421 : ({ buffer : Bytes.Transient.Transient, count : Basics.Int }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { buffer : Bytes.Transient.Transient, count : Basics.Int })
+foldlHelp$q421 : (Bytes.Builder.Builder, Array.Array Basics.Int, Basics.Int, Basics.Int -> Bytes.Builder.Builder)
 foldlHelp$q421 =
   \acc, array, index, len ->
     join
@@ -61,7 +61,7 @@ foldlHelp$q421 =
         index
         len
 
-foldlHelp$q428 : ({ buffer : Bytes.Transient.Transient, count : Basics.Int }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { buffer : Bytes.Transient.Transient, count : Basics.Int })
+foldlHelp$q428 : (Bytes.Builder.Builder, Array.Array Basics.Int, Basics.Int, Basics.Int -> Bytes.Builder.Builder)
 foldlHelp$q428 =
   \acc, array, index, len ->
     join
@@ -161,12 +161,13 @@ grown =
         Bytes.Builder.toBytes
         let
           $q418 =
-            record
-              .buffer =
-                prim bt_new
-                  16i32
-              .count =
-                0i32
+            Bytes.Builder.Builder#0
+              record
+                .buffer =
+                  prim bt_new
+                    16i32
+                .count =
+                  0i32
           $n1 =
             Basics.identity$kI4
           $n4 =
@@ -481,12 +482,13 @@ main =
                   app
                     Bytes.Builder.pushLast
                     256i32
-                    record
-                      .buffer =
-                        prim bt_new
-                          16i32
-                      .count =
-                        0i32
+                    Bytes.Builder.Builder#0
+                      record
+                        .buffer =
+                          prim bt_new
+                            16i32
+                        .count =
+                          0i32
           $n3 =
             app
               Bytes.toHexString
@@ -513,12 +515,13 @@ main =
                       app
                         Bytes.Builder.pushLast
                         1i32
-                        record
-                          .buffer =
-                            prim bt_new
-                              16i32
-                          .count =
-                            0i32
+                        Bytes.Builder.Builder#0
+                          record
+                            .buffer =
+                              prim bt_new
+                                16i32
+                            .count =
+                              0i32
                   in
                     app
                       Bytes.Builder.append
@@ -543,12 +546,13 @@ main =
               Bytes.Builder.toBytes
               let
                 $q425 =
-                  record
-                    .buffer =
-                      prim bt_new
-                        16i32
-                    .count =
-                      0i32
+                  Bytes.Builder.Builder#0
+                    record
+                      .buffer =
+                        prim bt_new
+                          16i32
+                      .count =
+                        0i32
                 $q426 =
                   array
                     0i32
@@ -588,12 +592,13 @@ main =
                     Bytes.Builder.toBytes
                     let
                       $q430 =
-                        record
-                          .buffer =
-                            prim bt_new
-                              16i32
-                          .count =
-                            0i32
+                        Bytes.Builder.Builder#0
+                          record
+                            .buffer =
+                              prim bt_new
+                                16i32
+                            .count =
+                              0i32
                       $q431 =
                         array
                           65i32
@@ -630,12 +635,13 @@ main =
               Bytes.Builder.toBytes
               let
                 $q434 =
-                  record
-                    .buffer =
-                      prim bt_new
-                        16i32
-                    .count =
-                      0i32
+                  Bytes.Builder.Builder#0
+                    record
+                      .buffer =
+                        prim bt_new
+                          16i32
+                      .count =
+                        0i32
                 $q435 =
                   array
                     55296i32
@@ -669,69 +675,35 @@ main =
               app
                 Bytes.Builder.pushLast
                 1i32
-                record
-                  .buffer =
-                    prim bt_new
-                      16i32
-                  .count =
-                    0i32
-          $n16 =
-            app
-              Bytes.Builder.append
-              app
-                Bytes.fromString
-                "xyz"
-              $q437
-          $n17 =
-            access .count
-              $n16
-          $n19 =
+                Bytes.Builder.Builder#0
+                  record
+                    .buffer =
+                      prim bt_new
+                        16i32
+                    .count =
+                      0i32
+          $n18 =
             let
               $m1 =
-                prim i32_lt
-                  $n17
-                  0i32
+                app
+                  Bytes.Builder.append
+                  app
+                    Bytes.fromString
+                    "xyz"
+                  $q437
             in
               case
                 $m1
               of
-                Basics.True#0 ->
-                  let
-                    $n18 =
-                      app
-                        String.intDigits
-                        $n17
-                  in
-                    prim str_append_uu
-                      "-"
-                      $n18
-                Basics.False#1 ->
-                  app
-                    String.intDigits
-                    prim i32_neg
-                      $n17
+                (Bytes.Builder.Builder#0 $n17) ->
+                  access .count
+                    $n17
 
-        in
-          prim str_append_uu
-            "length: "
-            $n19
-        let
-          $n21 =
-            app
-              Bytes.length
-              app
-                Bytes.Builder.toBytes
-                record
-                  .buffer =
-                    prim bt_new
-                      100i32
-                  .count =
-                    0i32
-          $n23 =
+          $n20 =
             let
               $m2 =
                 prim i32_lt
-                  $n21
+                  $n18
                   0i32
             in
               case
@@ -739,24 +711,67 @@ main =
               of
                 Basics.True#0 ->
                   let
-                    $n22 =
+                    $n19 =
                       app
                         String.intDigits
-                        $n21
+                        $n18
                   in
                     prim str_append_uu
                       "-"
-                      $n22
+                      $n19
                 Basics.False#1 ->
                   app
                     String.intDigits
                     prim i32_neg
-                      $n21
+                      $n18
+
+        in
+          prim str_append_uu
+            "length: "
+            $n20
+        let
+          $n22 =
+            app
+              Bytes.length
+              app
+                Bytes.Builder.toBytes
+                Bytes.Builder.Builder#0
+                  record
+                    .buffer =
+                      prim bt_new
+                        100i32
+                    .count =
+                      0i32
+          $n24 =
+            let
+              $m3 =
+                prim i32_lt
+                  $n22
+                  0i32
+            in
+              case
+                $m3
+              of
+                Basics.True#0 ->
+                  let
+                    $n23 =
+                      app
+                        String.intDigits
+                        $n22
+                  in
+                    prim str_append_uu
+                      "-"
+                      $n23
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      $n22
 
         in
           prim str_append_uu
             "empty: "
-            $n23
+            $n24
   in
     let
       $q439 =

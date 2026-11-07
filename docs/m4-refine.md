@@ -4072,3 +4072,65 @@ table, which is now a primitive, so it names 216. `Geng.Core.Wire`'s
 `primCount` follows `Prim.count` and needed nothing. `harness/wire/`'s
 coverage and size reports move with `Array`'s new binding. `run`: 4628
 case-runs, 3821 pass, 60 diverge, as before plus the two cases.
+
+## RF42 · `Bytes.Builder` and `Vt.Charset.Decoder` are opaque (Dnene7)
+
+The other two defects of `m4-refine-next.md` RX6. Both were record aliases a
+caller could forge: `Bytes.toBytes { b | count = -2 }` answered bytes never
+written, and visiterm's `decode { lead = 0x41 }` read the EUC-KR index from
+its end.
+
+- **`Bytes.Builder`** is `type Builder = Builder State`, with `State` the
+  record it was, kept to the module; `roomFor` works on the `State`. Nothing
+  outside `core` read its fields, so no caller changed.
+- **visiterm's `Decoder`** is `type Decoder = Decoder Int`. visiterm's app
+  only passes back what `decode` answered. Its charset harness asked whether a
+  lead was kept by reading the field, so `Vt.Charset` gains
+  `pending : Decoder -> Bool`; the EUC-KR probe carries a `Decoder` beside
+  its own decoders' lead, where it had built one from that lead.
+
+### Dnene7 · A type's only constructor has no tag natively
+
+Wrapped, the builder cost 7% natively: the EUC-KR probe's `charset` mode on
+24 MB of Korean text went from 393 to 421 million cycles
+(`perf stat -r 15`, interleaved, twice), and its instructions from 1,849.8
+to 1,867.1 million. The C was the same but for the struct. A record is its
+fields; a constructor's struct began with a tag, written on every push, which
+nothing in the probe's C read: a one-constructor match there was already
+opened without a test. The generated C with the tag deleted by
+hand ran 393 million cycles and 1,849.8 million instructions, the record's
+numbers.
+
+So `Geng.C.Low.Ctor` carries `tagged`, false for the only constructor of a
+type the runtime does not provide. `Geng.C.Print` declares such a struct
+without the tag, its members in a record's order (D523), and writes no tag
+when it builds one; `Low.cases` takes the only arm of a switch on such a type
+instead of reading a tag. A type of one constructor without fields was
+already an enumeration, and the runtime reads no constructor's tag, so
+nothing else read it. The host interface passes data as handles and asks
+which constructor through a Core function, which this lowers too.
+
+Rebuilt with it, the probe ran 400.2 and 400.5 million cycles and 1,855.5
+million instructions, beside 399.9 for the record built by the same compiler.
+Its `charset`, `bytewise` and `runs` modes check what they decode against the
+UTF-8 and agree, and visiterm's charset gate passes its 17 lines. JavaScript and the BEAM do not
+change: JavaScript keeps a one-constructor type's tag, and `--optimize` unboxes
+a one-field one as it did.
+
+`corpus/accept/one-constructor-untagged` holds the shapes the layout meets:
+one field of each width as the struct's first member, a flat record payload
+read, updated and compared, a polymorphic box at four shapes, a literal
+inside the pattern with a fallback, a function field, and a recursive tree of
+111,111 nodes built across collections.
+It passes on the twelve targets that run it. It guards the layout, not the
+saving: a tagless struct read at the wrong offset, or a pointer the collector
+missed, would show in its lines.
+
+**Gates.** The eighteen non-syntax gates pass. Four first failed, each the
+change's own effect: `core-golden` and `beam`'s link check, since
+`Bytes.Builder`'s Core and the link of `accept/bytes-builder` gain the
+`Builder` type (data 2 to 3), re-recorded; `refine`'s `core` report, the
+same 651 goals with the same verdicts at new lines; and `fmt`, `Print.geng`
+until it was formatted. `harness/wire/`'s coverage and size reports move with
+the new case. `run`: 4641 case-runs, 3833 pass, 60 diverge, as before plus
+the case.

@@ -195,8 +195,8 @@ Every row an agent marked reachable was checked; what holds:
 | where | what | how found |
 |---|---|---|
 | `core` `Array.geng:145` `range` | **`Array.range 0 2147483647` answers `[]`.** `to - from + 1` wraps to −2³¹ and `initialize` answers empty; any span past 2³¹ − 1 is silently empty where it should crash as running out of memory does. T0's wrap check would refuse the sum | run: `geng-hs`, `geng-c`, `geng-beam` |
-| `core` `Bytes/Builder.geng:43` | **`Bytes.Builder` is an exposed record alias**, so a caller can build one with any `count`. `toBytes { b \| count = -2 }` answers 14 bytes never written, since the slice counts back from the end. `Array.Builder` is opaque; this one should be too | run: the same three |
-| visiterm `Vt/Charset.geng:99` | **`Decoder` is an exposed record alias.** `decode { lead = 0x41 }` reads index −12,160, which `Array.get` takes from the end of the 23,940-entry table, entry 11,780: a Hangul syllable where U+FFFD belongs. visiterm only passes back the decoder `decode` answered | read |
+| `core` `Bytes/Builder.geng:43` | **`Bytes.Builder` is an exposed record alias**, so a caller can build one with any `count`. `toBytes { b \| count = -2 }` answers 14 bytes never written, since the slice counts back from the end. `Array.Builder` is opaque; this one should be too. *Opaque since `m4-refine.md` §RF42* | run: the same three |
+| visiterm `Vt/Charset.geng:99` | **`Decoder` is an exposed record alias.** `decode { lead = 0x41 }` reads index −12,160, which `Array.get` takes from the end of the 23,940-entry table, entry 11,780: a Hangul syllable where U+FFFD belongs. visiterm only passes back the decoder `decode` answered. *Opaque since `m4-refine.md` §RF42* | read |
 | `test` `Queue.geng:136`, `:153` | §RF7.4's latent `updateFront` case, still as it was: internal, and nothing calls it | read |
 
 Overturned: an agent read `test`'s "This should never happen!" in
@@ -226,7 +226,8 @@ For Gilbert to decide; nothing is taken.
    refinement.
 6. **The three defects** fixed apart from any of this: `range` crashing past
    2³¹ − 1 elements as an out-of-memory does, `Bytes.Builder` opaque, and
-   visiterm's `Decoder` opaque.
+   visiterm's `Decoder` opaque. *All three done: `m4-refine.md` §RF41
+   (Dnene5) and §RF42 (Dnene7).*
 
 ## RX8 · Proposed syntax, not decided
 

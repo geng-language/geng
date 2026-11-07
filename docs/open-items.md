@@ -10738,12 +10738,17 @@ the way to build the first Geng-written compiler from source.
       word; written in code, `(taken b : Builder Line)` reads more
       naturally. Gilbert to decide; it touches the fork's parser, `core`,
       the corpus and `affine.md`.
-- [ ] **`Bytes.Builder` is an exposed record alias** (RX6): a forged
+- [x] **`Bytes.Builder` is an exposed record alias** (RX6): a forged
       `count` answers bytes never written. Make it opaque, as
       `Array.Builder` is.
-- [ ] **visiterm's `Vt.Charset.Decoder` is an exposed record alias** (RX6):
+      *Done 2026-11-06 (§RF42): a one-constructor type over the record.
+      Wrapped, it cost 7% natively for a tag nothing read, so a type's only
+      constructor has no tag natively now (Dnene7).*
+- [x] **visiterm's `Vt.Charset.Decoder` is an exposed record alias** (RX6):
       a forged `lead` reads the EUC-KR table from its end. visiterm's own
       item: make it opaque.
+      *Done 2026-11-06 (§RF42): `type Decoder = Decoder Int`, and
+      `Charset.pending` for the charset harness.*
 - [x] **Windows zone names.** `Time.getZoneName` on Windows answers the
       offset unless `TZ` names a zone (§WN14, `accept/core-time`'s
       record). CLDR's `windowsZones` table maps
