@@ -31,6 +31,9 @@
 
 %% A machine a `Beam.Supervisor` tree declares, registered under its id.
 start_spec({local, Id} = Name, Spec) ->
+    gen_statem:start_link(Name, ?MODULE, {Id, Spec}, []);
+%% Or in a registry, under its string id (Dgmk2).
+start_spec({via, geng_registry, {_, Id}} = Name, Spec) ->
     gen_statem:start_link(Name, ?MODULE, {Id, Spec}, []).
 
 callback_mode() ->
@@ -58,7 +61,7 @@ code_change(_OldVsn, State, D, _Extra) ->
 upgraded(State, #{id := Id, parent := Parent, data := Data} = D) ->
     case geng_upgrade:spec(startStateMachine, Id) of
         {ok, {spec, _, _, _, Keep, Migration, _} = New} ->
-            Place = <<"the state machine ", (erlang:atom_to_binary(Id, utf8))/binary, "'s state and data, after an upgrade">>,
+            Place = <<"the state machine ", (id_text(Id))/binary, "'s state and data, after an upgrade">>,
             case geng_upgrade:state(Keep, Migration, Place, #{data => Data, state => State}, Parent) of
                 {restart, Why} ->
                     geng_upgrade:restart(state_machine, Id, Parent, Why),
@@ -112,7 +115,7 @@ handle_event({timeout, Name}, _, State, D) ->
 
 %% One event, handed to Geng's `handle`. `From` is the call's, or `none`.
 step(Raw, From, State, #{data := Data, id := Id, parent := Parent, spec := {spec, _, Handle, _, _, _, _}} = D) ->
-    Place = <<"the state machine ", (erlang:atom_to_binary(Id, utf8))/binary>>,
+    Place = <<"the state machine ", (id_text(Id))/binary>>,
     {ok, #{actions := Actions, next := Next}} =
         geng_rt:run(Handle(#{data => Data, event => Raw, place => Place, state => State}), Parent),
     case Next of
@@ -182,3 +185,7 @@ parent() ->
         [Name | _] when is_atom(Name) -> whereis(Name);
         _ -> undefined
     end.
+
+%% An id is its tree's atom, or a string in a registry (Dgmk2).
+id_text(Id) when erlang:is_atom(Id) -> erlang:atom_to_binary(Id, utf8);
+id_text(Id) -> Id.

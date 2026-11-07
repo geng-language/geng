@@ -4812,3 +4812,187 @@ since D893 that it has. Fourteen pass. `optimize` failed one case-run,
 2` where 1 of 2 is recorded: D895's case, not these rules, and alone it holds
 five runs of five with `--optimize` and three of three without. It is
 registered.
+
+## TT49 · Processes named by string, `Beam.Registry` — built 2026-11-07
+
+### TT49.1 · Why
+
+The collab spike's finding (`collab-spike.md` CS3 item 2): a dynamic child is
+registered under its id, an atom, so a process per board costs an atom per
+board for the node's life. Gilbert, 2026-11-05: the real program needs a
+registry keyed by string before its walking skeleton.
+
+**Dgmk2** — 2026-11-07, Gilbert. **A registry is OTP's `via`, over a
+`Beam.Table`-style ETS table, and a supervisor names a child in it.** Picked
+over a child with no name that the program registers itself (with
+`Process.register`'s shape over a table), because a supervisor that restarts
+a child names the new process itself, with nothing for the program to do and
+no moment in which the restarted child has no name; and over `pg`, whose
+groups are many processes to a name, not one.
+
+### TT49.2 · What was built
+
+```
+-- Beam.Supervisor
+registry : String -> Child                 -- a registry, registered locally under its id
+withRegistry : String -> Child -> Child    -- name the child by its id in that registry
+
+-- Beam.Registry
+whereis : String -> String -> Task x (Maybe Pid)   -- registry, name
+count : String -> Task x Int
+```
+
+- **`geng_registry`** (`packages/beam/src/Ext/geng_registry.erl`) is a
+  `gen_server`, locally registered under the registry's name, owning a
+  `protected`, `read_concurrency` ETS table of the same name with rows
+  `{Name, Pid, Monitor}`. It is the `via` module: `register_name` is a call to
+  it, which monitors the process and adds the row unless a live process has
+  the name (`no`, which OTP makes `already_started`); a `'DOWN'` takes out
+  only the row that monitor made. `whereis_name` reads the table with no
+  call, and answers `undefined` for a process that has ended before its
+  `'DOWN'` was handled.
+- **A child `withRegistry`** starts with `{via, geng_registry, {Registry,
+  Id}}`: a server and a state machine through `gen_server`'s and
+  `gen_statem`'s own `via` start, so the name is theirs before `init`; a
+  worker and a tree once started (`geng_registry:enrol/2`, which kills a new
+  process whose name is taken and answers `already_started`). **Under a
+  dynamic supervisor its child id is the string**, where any other child's is
+  its atom; `terminateChild` looks the string up first and an atom only if one
+  already exists, so it makes no atom either. A dynamic supervisor is always
+  registered locally, since `startChild` finds it by that name, and so is a
+  registry.
+- **`Child` gained a field**, `registry : Maybe String`, so its D443 tuple is
+  `{child, Id, Registry, Restart, Shutdown, Start}`; `geng_upgrade` reads the
+  new shape, matches a worker's or a tree's start with or without the `via`
+  argument, and finds a new build's spec by a child's string id as well as by
+  its atom. A server's or a machine's id in its messages may be either.
+- **A registry that restarts has forgotten every name.** The documentation
+  says to put it before the children it names in a `restForOne` supervisor.
+
+### TT49.3 · The case
+
+`corpus/interop/registry` (`beam.py`'s interop step): fifty children named by
+strings no atom has, with child ids the same strings; found from Geng and
+from Erlang through `via`; a second start of a name, a server's or a
+worker's, `AlreadyStarted`; a child killed and restarted under its name; one
+terminated by its string and forgotten; an unknown name and an unknown
+registry finding nothing and making no atom; and the registry killed, the
+pool restarted after it empty, a name opened again from 0.
+
+### TT49.4 · The gates
+
+The eighteen beside each other, fmt-fuzz left out since no syntax moved, in
+7,125 s, on a machine also in use: sixteen pass, `beam` with all 34 interop
+cases. Two failed on timeouts in code this change does not reach: `wire`,
+its codec worker (`harness/core-pass/worker.js`) past 900 s on the
+`accessor-through-shape-copy` dump, and `scaling`, `source/declarations
+SHAPE=chain native-make` at 64,000 and `source/records SHAPE=update
+native-bin` at 4,000. Neither builds a `Beam` module. Run again alone on
+an idle machine the same day, both pass: `wire` in 617 s, `scaling` in
+1,245 s with 0 failures. All eighteen hold.
+
+## TT50 · `Json` on the BEAM, at OTP's pace — built 2026-11-07
+
+### TT50.1 · What was measured
+
+hangil-collab's class board is 13 MB of JSON: 24,000 items, most a pen
+stroke's points. On the BEAM `core`'s `Json` decoded it in 5.1 s and encoded
+it in 9.2 s, where OTP's `json` takes 0.63 s and 1.2 s, and a board process
+that encoded the board for each person joining missed its 5-second call.
+`bench/beam-json` is a document of the same shape, 9.5 MB, and tprof's call
+times:
+
+- **Encoding was number formatting.** Ryu in Geng over emulated 64-bit
+  arithmetic (`umul128`, `mask64`, `u64_div`): 7.2 s, 28 times OTP's.
+- **Parsing was the scanner**, a character at a time (`str_char_at`,
+  `char_to_i32`, the digit loop): 2.06 s, 9 times OTP's. JavaScript skips it
+  with D215's fast path over `JSON.parse`; nothing did on the BEAM.
+
+### TT50.2 · The decisions
+
+Gilbert, 2026-11-07, as proposed.
+
+- **Dgmk3** — `erlang` rows, each with its Geng body kept (D222), as
+  `String.split`'s (D446):
+  - `Json.Value.parseWith`, `decodeString`'s fast path, over OTP's
+    `json:decode/3`, which is D215's on JavaScript: its callbacks see an
+    object's members in source order, so a duplicate key keeps its last
+    value at its first position (D213), and hand each number over as its
+    text, read by `geng_prim:f64_from_decimal`, the Geng parser's own
+    reading (D214), or by `binary_to_integer`/`binary_to_float` where the
+    answer is the same. It gives the text back to the Geng parser where
+    `json` raises (a text that is not JSON, whose message is the parser's,
+    D217; an escape that is a lone surrogate, which OTP refuses and the
+    parser makes U+FFFD, D209), where more than whitespace follows the
+    value, and where a `-0` is followed by neither a point nor a digit:
+    `json` hands `-0` over as `0` and `-0e3` as `0.0e3`, losing the sign. Only `json`'s own errors are caught, so a fault in the row is a
+    crash, not a quiet fall back.
+  - `String.shortestDigits` (D328), and `Json.Value.number` laid out in one
+    step, over `float_to_binary(F, [short])`, the shortest round trip, which
+    is also Ryu.
+- **Dgmk4** — **amends D227 on the BEAM**: `Json.Value.encode` has an
+  `erlang` row too, a walk over the tree as D367 shapes it, writing the
+  body's text: the layout, the escapes (`"`, `\`, and below U+0020, five
+  short and the rest `\u00xx`), and `number`'s numbers. On JavaScript D227
+  stands.
+
+### TT50.3 · What holds them
+
+Not a gate, as `bench/json/fast`'s differential is not (D226), but run by
+hand whenever the rows change, each building `Bench` twice: with the rows,
+and with `core` as it was before them (`CORE_REF`, `6dee4df`), whose Geng
+code is the reference. Not with `GENG_EXTERN_BODIES=1`: the beam backend
+does not read it (`Geng/Beam/Build.geng` chooses the externs with bodies
+off), so a build under it takes the rows too.
+
+- `check.sh`: JSONTestSuite's parsing and transform files and `extra/`
+  (duplicate keys, the forms of `-0`, overflows, lone surrogates in strings
+  and keys, trailing text, 5,000-deep arrays, control characters, U+2028),
+  359 texts: each decoded tree, and each re-encoded at indents 0, 2, 11 and
+  -3, the same. The fast path answers 131 of them itself; the rest, nearly
+  all JSONTestSuite's `n_` files, it gives back. The reference answers none
+  itself, which is how the run shows it is the reference.
+- `floats.sh`: 1,099,534 floats, from random bit patterns, 100,000
+  decimals, and the edges (both zeros, 2^31, 1e21, 1e-7, the subnormals, the
+  largest, NaN and the infinities), through `Json.Encode.float` and
+  `String.fromFloat`: none differs.
+
+**Twice the differential compared a path with itself.** The first build of
+the fast path called the object builder curried, where the boundary hands it
+over as a function of two arguments, and caught every error: it gave every
+text back, and the Geng parser was compared with itself. `check.sh` now
+counts the texts the fast path answers. The second time, the reference was
+built with `GENG_EXTERN_BODIES=1`, which the beam backend ignores, so the
+rows were compared with themselves, and `-0` read as `0` passed; the gates'
+`json-kernel-edges` (`float -0, is negative zero`) caught it on `geng-beam`.
+The reference is now the earlier `core`, and `check.sh` counts its fast-path
+answers too.
+
+**The gates.** `core-golden` moved as CL22.3 says a new extern moves it:
+`Json.Value`'s `Inspect` instance is `encode 0`, and a body that names an
+extern is not inlined, so `json-instances` keeps a call to it where it had
+`encode`'s, and the three links that reach it (`inspect-core-types`,
+`json-instances`, `prim-coverage`) gain that binding; the three dependency
+hashes move with `core`. Re-recorded. `fmt` and `beam`'s linker check read
+the same goldens. `wire`'s `SIZES.txt` grows by `core`'s new lines.
+
+All 18 gates pass. `wire` and `scaling` timed out when every gate ran at
+once on gmktec7 (16 threads, about 50 processes) and pass when run alone,
+as after §TT49.
+
+### TT50.4 · The numbers
+
+`bench/beam-json/run.sh 20000`, 9.5 MB:
+
+| | before | after | OTP `json` |
+|---|---|---|---|
+| `decodeString` to a `Value` | 2,057 ms | 461 ms | 245 ms |
+| `decodeString` to records | 3,222 ms | 1,047 ms | |
+| `encode` | 7,210 ms | 688 ms | 254 ms |
+
+The `-0` scan, a compiled regular expression, costs 4 ms of the parse.
+
+What is left of `encode` is a third the boundary's: `Outbound`'s walk over
+the tree on the way in and the check of the text on the way out. What is
+left of decoding to records is the decoders, `field` finding a name by a
+linear scan (`Json.Decode`'s costs).

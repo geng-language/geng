@@ -1,0 +1,23 @@
+module Counter exposing
+    ( Request(..)
+    , spec
+    )
+
+{-| Dgmk2: a server with nothing but a count, one per name. -}
+
+import Beam.Server as Server
+import Task exposing (Task)
+
+
+type Request
+    = Bump
+
+
+spec : Server.Spec Int
+spec =
+    Server.spec { init = Server.initOrStop (Task.succeed (Server.Continue 0)), handleCall = handleCall }
+
+
+handleCall : Request -> Server.Call Int Int
+handleCall Bump =
+    Server.call (\count -> Task.succeed { reply = count + 1, state = count + 1 })

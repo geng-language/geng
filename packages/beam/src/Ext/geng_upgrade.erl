@@ -137,8 +137,8 @@ children(Sup) ->
 
 what({ok, #{start := {geng_server, start_spec, [_, Spec]}}}) -> {startServer, Spec};
 what({ok, #{start := {geng_statem, start_spec, [_, Spec]}}}) -> {startStateMachine, Spec};
-what({ok, #{start := {geng_worker, start_task, [_, Task]}}}) -> {startWorker, Task};
-what({ok, #{start := {geng_supervisor, start_link, [_, Tree]}}}) -> {startTree, Tree};
+what({ok, #{start := {geng_worker, start_task, [_, Task | _]}}}) -> {startWorker, Task};
+what({ok, #{start := {geng_supervisor, start_link, [_, Tree | _]}}}) -> {startTree, Tree};
 what({ok, #{start := {geng_supervisor, start_dynamic, _}}}) -> startDynamic;
 what(_) -> other.
 
@@ -167,9 +167,13 @@ walk(Tree, [Id | Rest]) ->
 tree_children({supervisor, Children, _Intensity, _Period, _Strategy}) ->
     erlang:tuple_to_list(Children).
 
-child_id({child, Id, _Restart, _Shutdown, _Start}) -> erlang:binary_to_atom(Id, utf8).
+child_id({child, Id, _Registry, _Restart, _Shutdown, _Start}) -> erlang:binary_to_atom(Id, utf8).
 
-start({child, _Id, _Restart, _Shutdown, Start}) -> Start.
+start({child, _Id, _Registry, _Restart, _Shutdown, Start}) -> Start.
+
+%% A child's id as a process knows it: the atom, or in a registry the string
+%% (Dgmk2).
+named({child, Text, _, _, _, _} = C, Id) -> Id =:= Text orelse child_id(C) =:= Id.
 
 %% A server's or a machine's spec in the new build, by its id: `Kind` is
 %% `startServer` or `startStateMachine`. Ids are registered names, so one is
@@ -184,7 +188,7 @@ find(_, _, []) ->
     none;
 find(Kind, Id, [Tree | Trees]) ->
     Children = tree_children(Tree),
-    case [Spec || C <- Children, child_id(C) =:= Id, {K, Spec} <- [start(C)], K =:= Kind] of
+    case [Spec || C <- Children, named(C, Id), {K, Spec} <- [start(C)], K =:= Kind] of
         [Spec | _] -> {ok, Spec};
         [] -> find(Kind, Id, [T || C <- Children, {startTree, T} <- [start(C)]] ++ Trees)
     end.
