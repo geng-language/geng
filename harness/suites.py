@@ -205,10 +205,12 @@ SUITES = [
     # 482 since 2026-10-25: `moved` before a name, alone, with a predicate and
     # `(moved : Int)` as a name, and `@affine` on a custom type, not on one,
     # and refused on an alias and a value (D942, D944, m4-own.md §OW21).
+    # 484 since 2026-11-07: a record field's predicate after its type, and one
+    # on each field of an extensible record (Dnene15, m4-refine-t1.md TO8).
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 482, "failed": 0})],
+        [Run("Main", {"passed": 484, "failed": 0})],
         beam=True,
         native=True,
     ),
@@ -331,11 +333,13 @@ SUITES = [
     # (m1a-fmt.md §F18). 90 where it was 92: an import starts at column 1
     # (D685, §SW39), so the two fixtures that glued a comment in front of a
     # removed import are refused and gone, and TrailingCommentChain's kept
-    # comment sits on its own row.
+    # comment sits on its own row. 91 from 2026-11-07: FieldRefinementUsage,
+    # an import a record field's predicate uses and a comment after that
+    # signature, both of which the cut lost before (Dnene15).
     Suite(
         "format-cli",
         "vendor/gilramir/gren-format/tests",
-        [Run("Main", {"passed": 90, "failed": 0})],
+        [Run("Main", {"passed": 91, "failed": 0})],
         kind="unit-node",
         prebuild=[("vendor/gilramir/gren-format", "Main", "app")],
     ),

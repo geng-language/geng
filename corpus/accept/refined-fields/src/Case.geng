@@ -1,0 +1,79 @@
+module Case exposing (results)
+
+{-| A program whose records carry refinements on their fields, every goal
+proved, builds and runs on every target (`m4-refine-t1.md` TO8, Dnene15):
+`Move`'s index is within its items, written on the `index` field and naming
+`items`. `first` makes one, `next` keeps the invariant as it steps, `apply`
+reads with `Array.getProven` on its word alone, and `walk` steps one to the
+end. `Span` refines two fields, and `inline` takes a refined record written
+in its signature. Then the refinements are erased, and it runs as any other
+program does.
+
+-}
+
+
+type alias Move =
+    { items : Array Int
+    , index : Int where 0 <= index && index < Array.length items
+    }
+
+
+first : (items : Array Int where Array.length items > 0) -> Move
+first items =
+    { items = items, index = 0 }
+
+
+next : Move -> Move
+next move =
+    if move.index + 1 < Array.length move.items then
+        { move | index = move.index + 1 }
+
+    else
+        move
+
+
+apply : Move -> Int
+apply move =
+    Array.getProven move.index move.items
+
+
+walk : Move -> Array Int -> Array Int
+walk move seen =
+    if move.index + 1 >= Array.length move.items then
+        Array.pushLast (apply move) seen
+
+    else
+        walk (next move) (Array.pushLast (apply move) seen)
+
+
+type alias Span =
+    { start : Int where 0 <= start, end : Int where start <= end }
+
+
+width : Span -> Int
+width span =
+    need (span.end - span.start)
+
+
+need : (n : Int where n >= 0) -> Int
+need n =
+    n
+
+
+inline : { items : Array Int, index : Int where 0 <= index && index < Array.length items } -> Int
+inline r =
+    Array.getProven r.index r.items
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        start =
+            first [ 3, 1, 4, 1, 5 ]
+    in
+    [ { name = "first", value = String.fromInt (apply start) }
+    , { name = "after two steps", value = String.fromInt (apply (next (next start))) }
+    , { name = "walked", value = walk start [] |> Array.map String.fromInt |> String.join ", " }
+    , { name = "a span's width", value = String.fromInt (width { start = 2, end = 9 }) }
+    , { name = "inline", value = String.fromInt (inline { items = [ 2, 7 ], index = 1 }) }
+    ]

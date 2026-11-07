@@ -112,10 +112,8 @@ arithmetic that wraps, and the checker that watches it (below).
 
 **Where you may write one** (D814, D816): on the arguments and the result of
 a top-level or `let` signature, callbacks included, and as the whole of a
-type alias (below). A record's fields are refined through a refined alias
-over the whole record (below); a refinement written on one field, RX8.1's
-form, is not built yet. Not on an expression's annotation, which waits until
-real programs show it is wanted.
+type alias (below), and after a record field's type (below). Not on an
+expression's annotation, which waits until real programs show it is wanted.
 
 **A refined type alias** names a refinement to write it once (D867–D872,
 [`m4-refine.md` §RF35]). `core` gives you `Nat`, an `Int` that is never
@@ -173,6 +171,44 @@ next move =
     else
         move
 ```
+
+**A field's predicate may be written on the field** (Dnene15,
+[`m4-refine-t1.md` TO8]), after its type, naming the record's other fields
+bare:
+
+```gren
+type alias Move =
+    { items : Array Item
+    , index : Int where 0 <= index && index < Array.length items
+    }
+
+type alias Span =
+    { start : Int where 0 <= start
+    , end : Int where start <= end
+    }
+```
+
+It means just what the whole-record form means: this `Move` is the one above,
+its predicate `0 <= move.index && move.index < Array.length move.items`, and
+a bare `Move` in a signature is named `move`, from the alias. Each field's
+predicate is joined to the others' with `&&`. Put a fact on the field it
+bounds; one that ties two fields, `start <= end`, may go on either.
+
+A field's name hides any other name in its predicate, and the predicate may
+name only the record's fields, so one that reads an argument of the
+signature, `index < n`, is refused with `UNKNOWN NAME IN REFINEMENT`; write it
+on the whole record instead, `(r : { ... } where r.index < n)`. The two forms
+combine: `(m : { items : Array Int, index : Int where index < Array.length
+items } where m.index >= 0)` is both predicates. A record written in a
+signature may carry field predicates as well, named or bare (a bare one is
+named `record`).
+
+A record with a refined field is a refined type, so it goes where a refined
+alias goes: a type alias's body, or an argument or a result. It is refused in
+a type's argument, `Maybe { index : Int where index >= 0 }`, in another
+record's field, and in a variant, each with `MISPLACED REFINEMENT`; so is an
+extensible record, `{ r | index : Int where ... }`, until a program shows it
+is wanted.
 
 A record literal passed where a `Move` is asked is held to the predicate with
 the values it was written with; an update is held with the fields it wrote
@@ -604,7 +640,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | 7 | `core`'s refined functions: its primitives, and then `getProven` for `Bytes` and `Array` and the rest | built (§RF27, §RF28) |
 | 8 | semver: the comparison above, and documentation that prints refinements | built (§RF29) |
 | after | refined type aliases, and `core`'s `Nat` | built (§RF35) |
-| T1 | records: the checker reads fields, and a predicate reads a record's fields | built (`m4-refine-t1.md` TO4, TO5); a refined alias in a signature's record (TO6, Dnene14); 13 of the 30 rows proved, 10 waiting on constructors (TO7) |
+| T1 | records: the checker reads fields, and a predicate reads a record's fields | built (`m4-refine-t1.md` TO4, TO5); a refined alias in a signature's record (TO6, Dnene14); 13 of the 30 rows proved, 10 waiting on constructors (TO7); a predicate on a field (TO8, Dnene15) |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
 resolves each predicate's names and type-checks it, then proves every call,
@@ -650,3 +686,4 @@ has used the first design.
 [`m4-refine.md` §RF35]: ../m4-refine.md#rf35--refined-type-aliases-built
 [`m4-refine-t1.md` TO5]: ../m4-refine-t1.md#to5--piece-2-built-a-predicate-reads-a-field
 [`m4-refine-t1.md` TO6]: ../m4-refine-t1.md#to6--the-checker-keeps-an-invariant-through-the-code-that-keeps-it
+[`m4-refine-t1.md` TO8]: ../m4-refine-t1.md#to8--the-per-field-form

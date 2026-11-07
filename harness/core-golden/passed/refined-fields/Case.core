@@ -1,0 +1,646 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Move = { index : Basics.Int, items : Array.Array Basics.Int }
+  Case.Span = { end : Basics.Int, start : Basics.Int }
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 String
+
+-- typed
+  first
+  next
+  apply
+  walk
+  width
+  need
+  inline
+  results
+
+signature first at 22:1 : (Array.Array Basics.Int -> { index : Basics.Int, items : Array.Array Basics.Int })
+  arg 0 items : Array.Array Basics.Int where "Array.length items > 0"
+    app
+      witapp
+        Basics.gt
+        Basics.$i$Ord$Int
+      app
+        Array.length
+        items
+      0i32
+  result move : { index : Basics.Int, items : Array.Array Basics.Int } where "0 <= move.index && move.index < Array.length move.items"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        access .index
+          move
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          access .index
+            move
+          app
+            Array.length
+            access .items
+              move
+      Basics.False#1 ->
+        Basics.False#1
+
+
+signature next at 27:1 : ({ index : Basics.Int, items : Array.Array Basics.Int } -> { index : Basics.Int, items : Array.Array Basics.Int })
+  arg 0 move : { index : Basics.Int, items : Array.Array Basics.Int } where "0 <= move.index && move.index < Array.length move.items"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        access .index
+          move
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          access .index
+            move
+          app
+            Array.length
+            access .items
+              move
+      Basics.False#1 ->
+        Basics.False#1
+
+  result move2 : { index : Basics.Int, items : Array.Array Basics.Int } where "0 <= move2.index && move2.index < Array.length move2.items"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        access .index
+          move2
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          access .index
+            move2
+          app
+            Array.length
+            access .items
+              move2
+      Basics.False#1 ->
+        Basics.False#1
+
+
+signature apply at 36:1 : ({ index : Basics.Int, items : Array.Array Basics.Int } -> Basics.Int)
+  arg 0 move : { index : Basics.Int, items : Array.Array Basics.Int } where "0 <= move.index && move.index < Array.length move.items"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        access .index
+          move
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          access .index
+            move
+          app
+            Array.length
+            access .items
+              move
+      Basics.False#1 ->
+        Basics.False#1
+
+
+signature walk at 41:1 : ({ index : Basics.Int, items : Array.Array Basics.Int }, Array.Array Basics.Int -> Array.Array Basics.Int)
+  arg 0 move : { index : Basics.Int, items : Array.Array Basics.Int } where "0 <= move.index && move.index < Array.length move.items"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        access .index
+          move
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          access .index
+            move
+          app
+            Array.length
+            access .items
+              move
+      Basics.False#1 ->
+        Basics.False#1
+
+
+signature width at 54:1 : ({ end : Basics.Int, start : Basics.Int } -> Basics.Int)
+  arg 0 span : { end : Basics.Int, start : Basics.Int } where "0 <= span.start && span.start <= span.end"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        access .start
+          span
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.le
+            Basics.$i$Ord$Int
+          access .start
+            span
+          access .end
+            span
+      Basics.False#1 ->
+        Basics.False#1
+
+
+signature need at 59:1 : (Basics.Int -> Basics.Int)
+  arg 0 n : Basics.Int where "n >= 0"
+    app
+      witapp
+        Basics.ge
+        Basics.$i$Ord$Int
+      n
+      0i32
+
+signature inline at 64:1 : ({ index : Basics.Int, items : Array.Array Basics.Int } -> Basics.Int)
+  arg 0 record : { index : Basics.Int, items : Array.Array Basics.Int } where "0 <= record.index && record.index < Array.length record.items"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        access .index
+          record
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          access .index
+            record
+          app
+            Array.length
+            access .items
+              record
+      Basics.False#1 ->
+        Basics.False#1
+
+
+
+apply : ({ index : Basics.Int, items : Array.Array Basics.Int } -> Basics.Int)
+apply =
+  \move ->
+    prim arr_get
+      access .items
+        move
+      access .index
+        move
+
+first : (Array.Array Basics.Int -> { index : Basics.Int, items : Array.Array Basics.Int })
+first =
+  \items ->
+    record
+      .index =
+        0i32
+      .items =
+        items
+
+inline : ({ index : Basics.Int, items : Array.Array Basics.Int } -> Basics.Int)
+inline =
+  \r ->
+    prim arr_get
+      access .items
+        r
+      access .index
+        r
+
+need : (Basics.Int -> Basics.Int)
+need =
+  \n ->
+    n
+
+next : ({ index : Basics.Int, items : Array.Array Basics.Int } -> { index : Basics.Int, items : Array.Array Basics.Int })
+next =
+  \move ->
+    let
+      $n0 =
+        prim i32_add
+          access .index
+            move
+          1i32
+    in
+      let
+        $n1 =
+          prim arr_length
+            access .items
+              move
+      in
+        let
+          $m0 =
+            prim i32_lt
+              $n0
+              $n1
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              update
+                move
+                .index =
+                  prim i32_add
+                    access .index
+                      move
+                    1i32
+            Basics.False#1 ->
+              move
+
+
+walk : ({ index : Basics.Int, items : Array.Array Basics.Int }, Array.Array Basics.Int -> Array.Array Basics.Int)
+walk =
+  \move, seen ->
+    join
+      $t0 =
+        \move, seen ->
+          let
+            $n0 =
+              prim i32_add
+                access .index
+                  move
+                1i32
+          in
+            let
+              $n1 =
+                prim arr_length
+                  access .items
+                    move
+            in
+              let
+                $m1 =
+                  prim i32_lt
+                    $n0
+                    $n1
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    jump $t0
+                      let
+                        $n8 =
+                          prim i32_add
+                            access .index
+                              move
+                            1i32
+                      in
+                        let
+                          $n9 =
+                            prim arr_length
+                              access .items
+                                move
+                        in
+                          let
+                            $m0 =
+                              prim i32_lt
+                                $n8
+                                $n9
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                update
+                                  move
+                                  .index =
+                                    prim i32_add
+                                      access .index
+                                        move
+                                      1i32
+                              Basics.False#1 ->
+                                move
+
+                      let
+                        $n10 =
+                          prim arr_get
+                            access .items
+                              move
+                            access .index
+                              move
+                      in
+                        let
+                          $n11 =
+                            array
+                              $n10
+                        in
+                          prim arr_append
+                            seen
+                            $n11
+                  Basics.False#1 ->
+                    let
+                      $n12 =
+                        prim arr_get
+                          access .items
+                            move
+                          access .index
+                            move
+                    in
+                      let
+                        $n13 =
+                          array
+                            $n12
+                      in
+                        prim arr_append
+                          seen
+                          $n13
+
+    in
+      jump $t0
+        move
+        seen
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    $n0 =
+      array
+        3i32
+        1i32
+        4i32
+        1i32
+        5i32
+    start =
+      record
+        .index =
+          0i32
+        .items =
+          $n0
+  in
+    array
+      record
+        .name =
+          "first"
+        .value =
+          let
+            $n1 =
+              prim arr_get
+                access .items
+                  start
+                access .index
+                  start
+          in
+            let
+              $m0 =
+                prim i32_lt
+                  $n1
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n2 =
+                      app
+                        String.intDigits
+                        $n1
+                  in
+                    prim str_append
+                      "-"
+                      $n2
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      $n1
+
+      record
+        .name =
+          "after two steps"
+        .value =
+          let
+            $n3 =
+              prim i32_add
+                access .index
+                  start
+                1i32
+            $n4 =
+              prim arr_length
+                access .items
+                  start
+            $n5 =
+              let
+                $m1 =
+                  prim i32_lt
+                    $n3
+                    $n4
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    update
+                      start
+                      .index =
+                        prim i32_add
+                          access .index
+                            start
+                          1i32
+                  Basics.False#1 ->
+                    start
+
+            $n6 =
+              prim i32_add
+                access .index
+                  $n5
+                1i32
+            $n7 =
+              prim arr_length
+                access .items
+                  $n5
+            $n8 =
+              let
+                $m2 =
+                  prim i32_lt
+                    $n6
+                    $n7
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    update
+                      $n5
+                      .index =
+                        prim i32_add
+                          access .index
+                            $n5
+                          1i32
+                  Basics.False#1 ->
+                    $n5
+
+            $n9 =
+              prim arr_get
+                access .items
+                  $n8
+                access .index
+                  $n8
+          in
+            let
+              $m3 =
+                prim i32_lt
+                  $n9
+                  0i32
+            in
+              case
+                $m3
+              of
+                Basics.True#0 ->
+                  let
+                    $n10 =
+                      app
+                        String.intDigits
+                        $n9
+                  in
+                    prim str_append
+                      "-"
+                      $n10
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      $n9
+
+      record
+        .name =
+          "walked"
+        .value =
+          app
+            String.join
+            ", "
+            let
+              $n11 =
+                String.fromInt
+            in
+              let
+                $n12 =
+                  app
+                    Case.walk
+                    start
+                    array
+              in
+                let
+                  $n13 =
+                    prim arr_length
+                      $n12
+                in
+                  let
+                    $n14 =
+                      app
+                        Array.mapHelp
+                        $n11
+                        $n12
+                        0i32
+                        $n13
+                        prim tr_new
+                          $n13
+                  in
+                    prim tr_to_array
+                      $n14
+      record
+        .name =
+          "a span's width"
+        .value =
+          app
+            String.intDigits
+            -7i32
+      record
+        .name =
+          "inline"
+        .value =
+          let
+            $n18 =
+              record
+                .index =
+                  1i32
+                .items =
+                  array
+                    2i32
+                    7i32
+            $n19 =
+              prim arr_get
+                access .items
+                  $n18
+                1i32
+          in
+            let
+              $m4 =
+                prim i32_lt
+                  $n19
+                  0i32
+            in
+              case
+                $m4
+              of
+                Basics.True#0 ->
+                  let
+                    $n20 =
+                      app
+                        String.intDigits
+                        $n19
+                  in
+                    prim str_append
+                      "-"
+                      $n20
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      $n19
+
+
+width : ({ end : Basics.Int, start : Basics.Int } -> Basics.Int)
+width =
+  \span ->
+    let
+      $n0 =
+        prim i32_sub
+          access .end
+            span
+          access .start
+            span
+    in
+      $n0
+

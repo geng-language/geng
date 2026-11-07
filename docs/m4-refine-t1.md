@@ -4,7 +4,8 @@ Status: **begun 2026-11-06 on nene, at Gilbert's word ("Begin the refinement
 work in the order you wish").** TO1 chooses the order (Dnene12); TO2 surveys
 the first step, refined records, and TO3 is its plan. Pieces 1 and 2 are
 built (TO4, TO5); TO6 is what the rows' code needed of the checker besides,
-and TO7 the rows re-judged with it, which ends piece 3.
+and TO7 the rows re-judged with it, which ends piece 3. TO8 is piece 4, the
+per-field form (Dnene15).
 
 `m4-refine-next.md` is the survey this follows: its ladder (RX2), the 182 rows
 it filed at T1 (RX3), and RX7's suggested order, which put T1 first. RX8's
@@ -404,3 +405,99 @@ one these rows ask for: its next step, measures with constructors, is what
   be another alias's field and a type argument (`Model`'s `term : Vt.Term`,
   threaded through `Task Error Model`): `typearg`, TO1's last step. A record
   invariant that crosses a package boundary waits for it.
+
+## TO8 · The per-field form
+
+TO2.3 item 4 left RX8.1's per-field form for its own decision once pieces
+1–3 held. TO7 found it reaches no row the whole-record form does not; what
+it changes is how an invariant reads. Agent A's `Term` had to be split into
+`type alias Fields = { ...40 fields... }` and `type alias Term = (t : Fields
+where ...)` only to name the record, and its predicate was one line of 31
+conjuncts away from the fields they bound. Asked on 2026-11-07, Gilbert
+chose to build it now, ahead of constructors, as this weekend's work on the
+type system, and took the suggested answer to each of its four questions.
+
+### Dnene15 · A record field may carry a predicate, read as the whole record's
+
+```gren
+type alias Move =
+    { items : Array Item
+    , index : Int where 0 <= index && index < Array.length items
+    }
+```
+
+1. **It is sugar for the whole-record form.** A record whose fields carry
+   predicates is the refined record whose predicate is their conjunction,
+   each bare field name read as the record's field: `Move` above is
+   `(move : { items : Array Item, index : Int } where 0 <= move.index &&
+   move.index < Array.length move.items)`. Nothing after canonicalization
+   sees which form was written: the checker, D871's interface encoding and
+   §RF11's entailment are unchanged.
+2. **A field's predicate names any of the record's fields**, before it or
+   after it, since a record's fields have no order. A field's name hides any
+   other in its predicate, as a `let`'s would, and a name that is not a field
+   is refused (`UNKNOWN NAME IN REFINEMENT`, naming the fields): a predicate
+   that reads a signature's argument goes on the whole record.
+3. **The two forms combine.** `(m : { ..., index : Int where index <
+   Array.length items } where m.index >= 0)` is both predicates, joined by
+   `&&`. A fact tying two fields may go on either; the guide suggests the
+   field it bounds.
+4. **It goes where a refined alias goes** (D869, Dnene14): a type alias's
+   body, and an argument or a result of a signature, written named or bare.
+   A type argument, another record's field and a variant's argument refuse
+   it, as they refuse a refined alias, until `typearg` and `ctor`. An
+   extensible record refuses it until a program shows it is wanted.
+
+**Naming.** An alias's record is named as the alias, lowercased: `Move`'s
+is `move`, so a bare `Move` in a signature is `move`, where the whole-record
+form's is the name written there (`m`). A record written in a signature is
+named as written, `(o : { ... })`, or `record` bare, made distinct from the
+signature's other names as a bare alias is. A record that also has a refined
+alias for a field (Dnene14) is named after that field's alias, as before.
+
+### TO8.1 · What was built
+
+| piece | where |
+|---|---|
+| the grammar | the fork's `Parse/Type.hs` (`fieldType`: a `where` and `chain`'s predicate after a field's type, into `Src.TWhere`); `compiler-common`'s `Compiler.Parse.Type` (`whereClause`, shared with a named type, into `TRecordField.refinement`) |
+| the formatter | `gren-format-lib`'s `InsertTypes` lays the predicate after the field's type on the field's line; its JSON and `Compare` carry it, so `harness/fmt.py`'s two-parser check sees it; `gen-random.py` writes one on 8% of record fields, from a stream of its own so every seed's module is otherwise the one it was; `gren-format`'s `--remove-unused-imports` reads a field's predicate for the imports it uses (`refsFromType`) and moves it with the rest of the file when it cuts an import (`ShiftPositions`) |
+| canonicalization | `Canonicalize/Type.hs`: `fieldPredicates` rewrites a closed record's field predicates into the whole record's, the tree (`throughRecord`) and the source text (`prefixFields`) alike; `canonicalizeAliasBody` reads an alias's record so, `recordRefinement` a signature's; `checkFieldNames` refuses a name that is not a field; `canonicalize` refuses the record anywhere else |
+| errors | `MISPLACED REFINEMENT` for a refined record in a type argument, a record's field, a variant (`FieldRefinementMisplaced`) and an extensible record (`FieldRefinementExtensible`); `UNKNOWN NAME IN REFINEMENT` for a name not a field (`FieldRefinementUnknown`); the hint for `(i : Int where ...)` as a field now points at the per-field form |
+
+### TO8.2 · What holds it
+
+- `corpus/refine/field-refinements`: `Move` and `Span` (two refined fields,
+  one with `||`), a signature's record bare, named and combined with a whole
+  predicate, all proved; `broken` refuted; and from another module, through
+  the interface, `Move` passed on proved, two `Span` literals proved and one
+  refuted. 14 goals, 2 errors.
+- `corpus/accept/refined-fields`: the same shapes built and run on every
+  target, the refinements erased: 12 targets pass, the stock one skips.
+- `corpus/reject/refinement-field-placement` (a type argument, a name not a
+  field, two errors), `-alias` (another record's field), `-open` (an
+  extensible record) and `-variant`. A module's type declarations stop at
+  their first refusal, so each of those is a case of its own.
+- `gren-format-lib`'s `Refinements/FieldRefinements` fixture pair, and two
+  `compiler-common` parser tests (a field's `where` and where it starts, and
+  one on each field of an extensible record), which take its suite from 482
+  to 484 on node, the BEAM and natively.
+- `gren-format`'s `RemoveUnusedImports/FieldRefinementUsage` fixture: an
+  import only a field's predicate uses, which the cut removed before, and a
+  comment after that signature, which the cut's unshifted predicate drew
+  inside the record; `format-cli` goes from 90 to 91. `gen-random` found the
+  second (seed 900046, `rui-non-idempotent`).
+
+**Gates.** All nineteen run, `fmt-fuzz` among them since the grammar grew.
+Sixteen passed the first time, moved only by the new cases: `refine` 20 of
+20; `oracle` 23 programs, 9,255 questions, fourteen more, agreed with;
+`optimize` 789 case-runs, three more, its 4 diverges as before; `embed` 167
+pass, one more; `cache` 231; `core-golden` 232, the new case's goldens
+recorded and one line of `mono/deps.sha256` changed; the wire reports count
+one module more. `run` had 4732 case-runs, 3916 pass, 60 diverge as before,
+and one failure: `reject/refinement-misplaced`, whose hint now points at the
+per-field form, re-recorded and passing on its rerun. `suites` failed on
+`compiler-common`'s tests, whose source records lacked the new field; with
+that fixed and the two tests added, it passes 41 of 41. `fmt-fuzz` failed in
+`gen-random` on the `--remove-unused-imports` bug above; with `gren-format`
+fixed, its four fuzzers pass, seed 900046 among them.
+

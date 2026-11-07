@@ -1,0 +1,66 @@
+module Spans exposing (Move, Span, apply, both, broken, first, inline, named, width)
+
+{-| A record's invariant written on its fields (m4-refine-t1.md TO8,
+Dnene15): each field's predicate names the record's other fields, and the
+record is read as the whole-record form, `Move` as `(move : { ... } where 0 <=
+move.index && move.index < Array.length move.items)`. Every signature that
+names `Move` asks and knows it, as it would the whole-record form; `broken`
+does not keep it, and is refuted. `Span` has a predicate on each of two
+fields, one with an `||`. A record written in a signature may carry them
+too, named (`named`) or not (`inline`), and joined to a predicate on the
+whole record (`both`).
+-}
+
+
+type alias Move =
+    { items : Array Int
+    , index : Int where 0 <= index && index < Array.length items
+    }
+
+
+apply : Move -> Int
+apply move =
+    Array.getProven move.index move.items
+
+
+first : (items : Array Int where Array.length items > 0) -> Move
+first items =
+    { items = items, index = 0 }
+
+
+broken : Move -> Move
+broken move =
+    { move | index = move.index + 1 }
+
+
+type alias Span =
+    { start : Int where 0 <= start, end : Int where start <= end || end == -1 }
+
+
+width : Span -> Int
+width span =
+    if span.end == -1 then
+        0
+
+    else
+        need (span.end - span.start)
+
+
+need : (n : Int where n >= 0) -> Int
+need n =
+    n
+
+
+both : (m : { items : Array Int, index : Int where index < Array.length items } where m.index >= 0) -> Int
+both m =
+    Array.getProven m.index m.items
+
+
+inline : { items : Array Int, index : Int where 0 <= index && index < Array.length items } -> Int
+inline r =
+    Array.getProven r.index r.items
+
+
+named : (o : { items : Array Int, index : Int where 0 <= index && index < Array.length items }) -> Int
+named o =
+    Array.getProven o.index o.items

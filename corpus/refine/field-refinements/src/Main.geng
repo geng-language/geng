@@ -1,0 +1,27 @@
+module Main exposing (main)
+
+{-| `Spans.Move` and `Spans.Span` used in another module, their field
+predicates read from the interface as the whole record's (D871): a `Move`
+passed on is proved, a record literal is held to the predicate at the call,
+and one whose end is before its start is refuted.
+-}
+
+import Spans exposing (Move, Span)
+import Task exposing (Task)
+
+
+fromOutside : Move -> Int
+fromOutside move =
+    Spans.apply move + Array.getProven move.index move.items
+
+
+uses : Int
+uses =
+    Spans.width { start = 1, end = 4 }
+        + Spans.width { start = 0, end = -1 }
+        + Spans.width { start = 5, end = 2 }
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -8992,6 +8992,13 @@ every milestone piece starts (a survey that is meant to find things):
       A rename is the same alias, and a field of an alias could carry its
       predicate as Dnene14's signature record does; until then a refined
       record is held only inside the package that defines it.
+      *2026-11-07 (TO8, Dnene15): a record with refined fields is refused
+      there too, `{ inner : { index : Int where index >= 0 } }`, for the
+      same reason.*
+- [ ] **An extensible record cannot carry a field predicate**
+      (`m4-refine-t1.md` TO8, Dnene15): `{ r | index : Int where index >= 0 }`
+      is refused. The whole-record form over an extensible record is not, so
+      the sugar could mean the same; refused until a program wants it.
 - [ ] **Frame facts are most of a record invariant's writing**
       (`m4-refine-t1.md` TO7.1): once `t.screen.rows == t.rows` ties two
       records, each of visiterm's 35 `Screen -> Screen` functions needs
