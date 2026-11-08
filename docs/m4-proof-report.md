@@ -306,3 +306,66 @@ the reachable fallbacks of PR9's table, and among them the index reads
 `probe.patch` is written again against the checker with measures in it
 (its `State` and `checkModule` gained fields on both sides), and applies
 from the repository's root as before.
+
+## PR11 · What each of `vt`'s reachable fallbacks needs (2026-11-08)
+
+Before puritty is changed for the third snapshot, every fallback the
+report finds reachable or undecided in `vt`, puritty's own terminal
+core, was read and put in one class by what would rule it out. 202
+sites, read in four groups by module; the table, with each site's
+evidence and fix, is `bench/proof-report/puritty-vt-classified-2.tsv`.
+
+| class | sites | what it is |
+|---|---:|---|
+| intended | 92 | reachable by design: an escape sequence's missing parameter, a key or byte from input, a sentinel callers test for, a loop's own end |
+| record, nested | 41 | an invariant between one record's fields, which that record cannot carry because it is a field of another record |
+| restructure | 24 | an index-free form exists: `Array.map2` over two arrays pushed together, an element carried instead of its index |
+| parameter | 17 | every caller passes an index in range; a refinement on the parameter moves the read's question to them |
+| checker | 11 | the fact is in the code and the checker does not use it |
+| loop | 8 | a helper's bound is its caller's test, which inference does not reach (`m4-refine.md` §RF27) |
+| unsure | 7 | |
+| record | 1 | |
+| measure | 1 | `Charset.go`'s lead byte, a `Decoder`'s |
+
+**`@measure` is not what puritty needs.** puritty declares three custom
+types (`Charset`, `Decoder`, `Plainness`), none holding an array or a
+count, and one site in 202 is a measure's. The index reads hang off
+records and plain parameters, which the refinements built before piece 5
+already state. The third snapshot is of those.
+
+**The nesting limit is the largest blocker.** 41 sites need an invariant
+of a record that is a field of another (`MISPLACED REFINEMENT`,
+`refinements.md`): `Screen`'s layout (`cells` covers `size * stride`
+cells, `stride` is `cols + 1`, a row's offset is a multiple of `stride`)
+for 26 of them, `Screen` being `Term.screen` and inside `Term.other :
+Maybe Screen`; `Term` itself, a field of the app's `Model` and of the
+`{ term, … }` results of three functions; the renderer's `Shadow`; and
+`Flow`. The `Screen` and `Shadow` invariants multiply two variables as
+well, which a predicate allows only by a literal (D808). Both are the
+language's to lift, if they are to be.
+
+**`core` hides facts at three functions.** `Maybe.map` promises nothing
+of whether its result is `Just`, so `Maybe.withDefault d (Maybe.map f
+(Array.get i a))` loses `Array.get`'s; `Array.Builder.get` has no result
+refinement at all, where `Array.get` has; `String.split` does not
+promise a non-empty result. Each is a contract to write in `core`, and
+`Builder.get`'s is a step before some 25 sites rather than a fix of them.
+
+**Three reads are safe by construction, not by a test.** None is a bug
+today; each was checked by hand:
+
+- `Pages.unpackText`: a mark after a wide tail reads `n - 2`, which is
+  -1, the last cell, if the array held only a tail; a tail is only ever
+  pushed together with its head.
+- `Resize.promptIn`: a search that ends at 0 reads `starts` at -1, its
+  last start's mark; a line's first start is at 0, and an empty line has
+  none.
+- `Sgr.pastColons` has no bound where `colonRun` stops at 32, and a
+  shift by 32 is a shift by 0 on JavaScript; the parser sets no colon bit
+  past `paramMax`, 24.
+
+**The order.** (a) puritty alone: the restructures, parameters, loops,
+the record and the measure, 51 sites, each change built and puritty's
+tests run; then the probe again, the third snapshot. (b) `core`'s three
+contracts. (c) The nesting limit and two variables multiplied: Gilbert's
+to decide.
