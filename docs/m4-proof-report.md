@@ -482,3 +482,45 @@ before; the case's other lines move only by its three new lines.
 coverage report counts the predicate's nodes (3 calls, 3 globals, 2
 variables before the passes). `oracle` agreed with all 9,535 questions,
 the pruned ones among them.
+
+## PR14 · The fifth snapshot: type invariants (2026-11-08)
+
+The checker with type invariants in it (`m4-refine-t1.md` TO18, Dnene22,
+Dnene23; geng-lang 13212c04), on puritty 8c5fed9 (its `vt-core.md`
+§VC50, TO18.1): `Term`'s `named` array keeps its 16 entries and `Keys`
+keeps `0 <= at < Array.length stack`, each as a refined record alias.
+Built as PR13's. `probe.patch`'s checker half is merged with the checker's
+new `State` fields and its boundary at calls, and applies as before.
+
+| `vt` | PR13 | after |
+|---|---:|---:|
+| fallbacks asked | 194 | 191 |
+| never run | 14 | 14 |
+| can run | 180 | 177 |
+| undecided | 0 | 0 |
+| other checks that hold | 107 | 112 |
+| type invariants kept | — | 234 |
+| other checks refuted | 14 | 14 |
+
+Three fallbacks are gone, as PR12's were: each read is now
+`Array.getProven`, by an invariant the record carries, so there is no
+fallback to ask about. They are `Vt.keyOptions`'s and `Term.keyFlags`'s
+reads of the key stack's top, and `Palette.paletteColour`'s read of the
+16 colours. `withPalette`'s fallback stays one that can run (a remote
+program's palette may be short), and its counterexample now has
+`Array.length t.named = 16` where it had 1: the invariant is assumed of
+every `Term`, so the values the report shows are ones that can happen.
+
+The 234 are the invariant asked where a record of its shape is built or
+updated, every one proved: 230 of `Term`, most of them updates that do
+not touch `named` (`Dispatch.dispatchRare` 16, `Modes.setPrivate` 11,
+`Parse.feed` 9), and 4 of `Keys`. They are counted apart because one
+invariant on a record updated everywhere asks once per update: they are
+checks the build makes, but not 234 facts about the program. The other
+five that hold are the reads' bounds: the three new `getProven` reads'
+indexes, and two rows. The rest of the program, outside `vt`, is
+unchanged line for line.
+
+The ratchet: 0 entries new, 3 gone, the three fallbacks; its list is
+written again, 568 entries. Kept: `puritty-report-5-invariants.txt` and
+`puritty-baseline-5-invariants.tsv`, `puritty-report.txt` now the same.

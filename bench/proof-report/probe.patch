@@ -1,16 +1,16 @@
 diff --git a/packages/refine/src/Geng/Refine/Check.geng b/packages/refine/src/Geng/Refine/Check.geng
-index 1c675bf2..d1b76d79 100644
+index 407785a0..987a953b 100644
 --- a/packages/refine/src/Geng/Refine/Check.geng
 +++ b/packages/refine/src/Geng/Refine/Check.geng
-@@ -119,6 +119,7 @@ type About
-     | OwnRefinements String
+@@ -120,6 +120,7 @@ type About
      | Invariant String
+     | TypeInvariant String
      | Obligation { kind : String, text : String }
 +    | Fallback { kind : String, text : String }
  
  
  {-| The report's words for what a goal is about. -}
-@@ -149,6 +150,9 @@ aboutText about =
+@@ -153,6 +154,9 @@ aboutText about =
          Obligation { kind, text } ->
              kind ++ " " ++ text ++ " stays within Int"
  
@@ -20,7 +20,7 @@ index 1c675bf2..d1b76d79 100644
  
  {-| A goal raised where it is, with nothing yet of what an error shows. -}
  newGoal : String -> Core.Span -> About -> String -> Outcome -> Goal
-@@ -281,7 +285,7 @@ read for their signatures.
+@@ -285,7 +289,7 @@ read for their signatures.
  -}
  check : (Core.ModuleName -> Bool) -> Array Core.Module -> Array Goal
  check own modules =
@@ -29,7 +29,7 @@ index 1c675bf2..d1b76d79 100644
  
  
  {-| `check`, and with `recording` every question it put to the solver. With
-@@ -289,7 +293,7 @@ check own modules =
+@@ -293,7 +297,7 @@ check own modules =
  signature or a call to a refined function, so that a gate can put the
  questions a whole package's loops raise to the oracle.
  -}
@@ -38,7 +38,7 @@ index 1c675bf2..d1b76d79 100644
  checkWith options own modules =
      let
          globals =
-@@ -596,11 +600,14 @@ refused : Array Goal -> Array Goal
+@@ -749,11 +753,14 @@ refused : Array Goal -> Array Goal
  refused goals =
      Array.keepIf
          (\g ->
@@ -56,7 +56,7 @@ index 1c675bf2..d1b76d79 100644
                      False
  
                  _ ->
-@@ -609,6 +616,16 @@ refused goals =
+@@ -762,6 +769,16 @@ refused goals =
          goals
  
  
@@ -73,52 +73,65 @@ index 1c675bf2..d1b76d79 100644
  isTopLevel : Core.Module -> Core.Signature -> Bool
  isTopLevel m sig =
      Array.any (\bind -> binderKey bind.binder == binderKey sig.binder) m.defs
-@@ -619,8 +636,8 @@ walked to infer their invariants, with goals off, and then walked again
+@@ -772,8 +789,8 @@ walked to infer their invariants, with goals off, and then walked again
  knowing them; the second walk's atoms start where the first's stopped, so the
  loops' parameters keep the atoms their invariants are about.
  -}
--checkModule : { recording : Bool, everyModule : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named, measureDefs : Dict String MeasureDef } -> Core.Module -> { goals : Array Goal, queries : Array Query }
--checkModule { recording, everyModule } { globals, constants, prims, ctorTags, ctorContracts, measureDefs } m =
-+checkModule : { recording : Bool, everyModule : Bool, probe : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named, measureDefs : Dict String MeasureDef } -> Core.Module -> { goals : Array Goal, queries : Array Query }
-+checkModule { recording, everyModule, probe } { globals, constants, prims, ctorTags, ctorContracts, measureDefs } m =
+-checkModule : { recording : Bool, everyModule : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, seenOf : Dict String (Dict String {}), mentionsOf : Dict String { shapes : Array String, direct : Maybe String } } -> Core.Module -> { goals : Array Goal, queries : Array Query }
+-checkModule { recording, everyModule } { globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, seenOf, mentionsOf } m =
++checkModule : { recording : Bool, everyModule : Bool, probe : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, seenOf : Dict String (Dict String {}), mentionsOf : Dict String { shapes : Array String, direct : Maybe String } } -> Core.Module -> { goals : Array Goal, queries : Array Query }
++checkModule { recording, everyModule, probe } { globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, seenOf, mentionsOf } m =
      let
-         exported =
-             Array.foldl (\q acc -> Dict.set (qualKey q) {} acc) Dict.empty m.exports
-@@ -682,7 +699,7 @@ checkModule { recording, everyModule } { globals, constants, prims, ctorTags, ct
+         -- The invariants this module sees, the modules that cannot see one
+         -- of them, and the values of those whose types name its shape
+@@ -850,7 +867,7 @@ checkModule { recording, everyModule } { globals, constants, prims, ctorTags, ct
              }
  
          initial =
--            measureNames m.name.package { blank | measureDefs = measureDefs }
-+            measureNames m.name.package { blank | measureDefs = measureDefs, probe = probe }
+-            measureNames m.name.package { blank | measureDefs = measureDefs, invariants = visibleHere, blind = blind, foreignShaped = foreignShaped }
++            measureNames m.name.package { blank | measureDefs = measureDefs, invariants = visibleHere, blind = blind, foreignShaped = foreignShaped, probe = probe }
  
          blank =
              emptyState recording
-@@ -878,6 +895,7 @@ type alias State =
-     , queries : Array Query
-     , unfolding : Array String
-     , measureDefs : Dict String MeasureDef
+@@ -1068,6 +1085,7 @@ type alias State =
+     , foreignShaped : Dict String { shapes : Array String, direct : Maybe String }
+     , foreign : Dict String {}
+     , blindDepth : Int
 +    , probe : Bool
      }
  
  
-@@ -954,6 +972,7 @@ emptyState recording =
-     , queries = []
-     , unfolding = []
-     , measureDefs = Dict.empty
+@@ -1150,6 +1168,7 @@ emptyState recording =
+     , foreignShaped = Dict.empty
+     , foreign = Dict.empty
+     , blindDepth = 0
 +    , probe = False
      }
  
  
-@@ -1822,7 +1841,7 @@ call ctx env e fn args state =
-                     leaf ctx env built state
+@@ -2071,7 +2090,7 @@ call ctx env e fn args state =
+                                     -- not assumed to keep it, and is asked
+                                     -- (`m4-refine-t1.md` TO18.3)
+                                     walked =
+-                                        callDirect ctx env e head args { state | blindDepth = state.blindDepth + 1 }
++                                        callDirect ctx env e head args (probeDefault ctx env e head args { state | blindDepth = state.blindDepth + 1 })
  
-                 Nothing ->
--                    callDirect ctx env e head args state
-+                    callDirect ctx env e head args (probeDefault ctx env e head args state)
+                                     st =
+                                         walked.state
+@@ -2079,10 +2098,10 @@ call ctx env e fn args state =
+                                 boundary env e q True { walked | state = { st | blindDepth = st.blindDepth - 1 } }
+ 
+                             else
+-                                callDirect ctx env e head args state
++                                callDirect ctx env e head args (probeDefault ctx env e head args state)
+ 
+                         _ ->
+-                            callDirect ctx env e head args state
++                            callDirect ctx env e head args (probeDefault ctx env e head args state)
  
  
  {-| A constructor given every argument through the lambda Core wraps it in
-@@ -3141,8 +3160,23 @@ evalCase ctx env tail e scrutinee alts fallback state =
+@@ -3401,8 +3420,23 @@ evalCase ctx env tail e scrutinee alts fallback state =
                  inner =
                      bound.env
  
@@ -143,7 +156,7 @@ index 1c675bf2..d1b76d79 100644
  
                  exact =
                      acc.exact && facts.known
-@@ -3170,8 +3204,23 @@ evalCase ctx env tail e scrutinee alts fallback state =
+@@ -3430,8 +3464,23 @@ evalCase ctx env tail e scrutinee alts fallback state =
                          inner =
                              entered.env
  
@@ -168,7 +181,7 @@ index 1c675bf2..d1b76d79 100644
                      in
                      { walkedAlts
                          | state = walked.state
-@@ -4186,6 +4235,84 @@ isProved outcome =
+@@ -4482,6 +4531,84 @@ isProved outcome =
              False
  
  
@@ -254,10 +267,10 @@ index 1c675bf2..d1b76d79 100644
  an `Int`'s literal patterns.
  -}
 diff --git a/packages/refine/src/Geng/Refine/Error.geng b/packages/refine/src/Geng/Refine/Error.geng
-index ed80c66a..06c02d27 100644
+index e59ab082..1ada1816 100644
 --- a/packages/refine/src/Geng/Refine/Error.geng
 +++ b/packages/refine/src/Geng/Refine/Error.geng
-@@ -384,6 +384,9 @@ uncheckedPhrase about =
+@@ -390,6 +390,9 @@ uncheckedPhrase about =
          Obligation { text } ->
              "that `" ++ text ++ "` stays inside `Int`"
  
