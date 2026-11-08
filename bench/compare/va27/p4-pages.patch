@@ -24,8 +24,8 @@ index 126b32c..17112c3 100644
  trimmed to its extent (`Builder.slice`) and joined into a page (D901). Their
  row builders stay where they are, the free part of the ring now, to be
  cleared and written again in place. -}
--pageOut : (moved s : Screen) -> Back -> { screen : Screen, back : Back }
-+pageOut : (moved s : Screen) -> (moved back : Back) -> { screen : Screen, back : Back }
+-pageOut : (taken s : Screen) -> Back -> { screen : Screen, back : Back }
++pageOut : (taken s : Screen) -> (taken back : Back) -> { screen : Screen, back : Back }
  pageOut s back =
      let
          page =
@@ -34,7 +34,7 @@ index 126b32c..17112c3 100644
  
  
 -pushPage : Page -> Back -> Back
-+pushPage : Page -> (moved back : Back) -> Back
++pushPage : Page -> (taken back : Back) -> Back
  pushPage page back =
 -    if Array.length back.pages < back.limit then
 -        { back | pages = Array.pushLast page back.pages }

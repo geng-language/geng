@@ -3,7 +3,7 @@ module Main exposing (main)
 {-| Shapes with a known answer, the ownership census's own check from its
 first day (`m4-own.md` §OW3), kept when the census went (§OW31). Each
 function's comment says what the checker says, and what the census said
-where that differs. Every function that takes an affine parameter says `moved`, so that the errors
+where that differs. Every function that takes an affine parameter says `taken`, so that the errors
 are the shapes' own.
 -}
 
@@ -21,7 +21,7 @@ linearFold xs =
 
 
 {-| read-after: the older builder is read after a newer one is made. -}
-readAfter : (moved b : Builder Int) -> Int
+readAfter : (taken b : Builder Int) -> Int
 readAfter b =
     let
         b2 =
@@ -31,13 +31,13 @@ readAfter b =
 
 
 {-| twice: two builders made from one. -}
-twice : (moved b : Builder Int) -> { a : Builder Int, b : Builder Int }
+twice : (taken b : Builder Int) -> { a : Builder Int, b : Builder Int }
 twice b =
     { a = Builder.pushLast 1 b, b = Builder.pushLast 2 b }
 
 
 {-| captured-and-used: m4-unique-questions.md Q1's fragility example 1. -}
-viaWithDefault : Maybe Int -> (moved acc : Builder Int) -> Builder Int
+viaWithDefault : Maybe Int -> (taken acc : Builder Int) -> Builder Int
 viaWithDefault m acc =
     m
         |> Maybe.map (\x -> Builder.pushLast x acc)
@@ -45,7 +45,7 @@ viaWithDefault m acc =
 
 
 {-| The same step written with when: no V. -}
-viaWhen : Maybe Int -> (moved acc : Builder Int) -> Builder Int
+viaWhen : Maybe Int -> (taken acc : Builder Int) -> Builder Int
 viaWhen m acc =
     when m is
         Just x ->
@@ -58,7 +58,7 @@ viaWhen m acc =
 {-| borrow-escapes: the row borrowed out of the screen is written. The census
 without the borrow rule said element, a row read out of a screen that still
 holds it. -}
-rowOut : (moved screen : Builder (Builder Int)) -> Builder (Builder Int)
+rowOut : (taken screen : Builder (Builder Int)) -> Builder (Builder Int)
 rowOut screen =
     when Builder.get 0 screen is
         Just row ->
@@ -69,13 +69,13 @@ rowOut screen =
 
 
 {-| The row is written through update: no V. -}
-rowUpdate : (moved screen : Builder (Builder Int)) -> Builder (Builder Int)
+rowUpdate : (taken screen : Builder (Builder Int)) -> Builder (Builder Int)
 rowUpdate screen =
     Builder.update 0 (Builder.set 0 9) screen
 
 
 {-| Two fields of a record, each written once: no V. -}
-fields : (moved s : { rows : Builder Int, extent : Builder Int, n : Int }) -> { rows : Builder Int, extent : Builder Int, n : Int }
+fields : (taken s : { rows : Builder Int, extent : Builder Int, n : Int }) -> { rows : Builder Int, extent : Builder Int, n : Int }
 fields s =
     { s | rows = Builder.pushLast s.n s.rows, extent = Builder.pushLast 2 s.extent }
 
@@ -89,18 +89,18 @@ readInFold b xs =
 
 
 {-| captured-twice: two closures capture one builder, as oneOf's alternatives do. -}
-twoClosures : (moved acc : Builder Int) -> Array (Int -> Builder Int)
+twoClosures : (taken acc : Builder Int) -> Array (Int -> Builder Int)
 twoClosures acc =
     [ \x -> Builder.pushLast x acc, \_ -> Builder.pushLast 0 acc ]
 
 
 {-| A helper that consumes its builder, called with the last use: no V. -}
-helper : Int -> (moved b : Builder Int) -> Builder Int
+helper : Int -> (taken b : Builder Int) -> Builder Int
 helper x b =
     Builder.pushLast x (Builder.pushLast x b)
 
 
-callsHelper : (moved b : Builder Int) -> Builder Int
+callsHelper : (taken b : Builder Int) -> Builder Int
 callsHelper b =
     helper 1 (helper 2 b)
 
@@ -123,7 +123,7 @@ keepOne v =
     { x = v }
 
 
-oneBuilder : (moved b : Builder Int) -> Int
+oneBuilder : (taken b : Builder Int) -> Int
 oneBuilder b =
     Builder.length (keepOne b).x
 
@@ -217,14 +217,14 @@ type alias Report =
 
 
 {-| Takes its report: the update consumes it. -}
-render : (moved r : Report) -> Report
+render : (taken r : Report) -> Report
 render r =
     { r | lines = Builder.pushLast 1 r.lines }
 
 
 {-| The title is read after the report was moved: no V (D933). The census's
 open rules said plain-after. -}
-titleAfterMove : (moved report : Report) -> { r : Report, t : String }
+titleAfterMove : (taken report : Report) -> { r : Report, t : String }
 titleAfterMove report =
     let
         written =
@@ -234,20 +234,20 @@ titleAfterMove report =
 
 
 {-| The title read before the move: no V. -}
-titleBeforeMove : (moved report : Report) -> { a : String, b : Report }
+titleBeforeMove : (taken report : Report) -> { a : String, b : Report }
 titleBeforeMove report =
     { a = report.title, b = render report }
 
 
 {-| Only the lines were moved, as Rust allows: no V. -}
-titleAfterField : (moved report : Report) -> { b : Builder Int, t : String }
+titleAfterField : (taken report : Report) -> { b : Builder Int, t : String }
 titleAfterField report =
     { b = Builder.pushLast 1 report.lines, t = report.title }
 
 
 {-| `t.screen` is moved whole and its title read after: no V (D933), where the
 census's open rules said plain-after on `t.screen`, and nothing on `t.n`. -}
-nestedTitle : (moved t : { screen : Report, n : Int }) -> { r : Report, t : String, n : Int }
+nestedTitle : (taken t : { screen : Report, n : Int }) -> { r : Report, t : String, n : Int }
 nestedTitle t =
     let
         s =

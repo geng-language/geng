@@ -41,7 +41,7 @@ fns = """
 {-| The rows in physical slots `p` to `stop`, each row's text appended to
 `cps` and its extent and style runs to `runs`, as `join`'s `PackPoints` and
 `attrRuns` make them. -}
-packRows : Int -> Int -> Screen -> (moved cps : Builder Int) -> (moved runs : Builder Int) -> { cps : Builder Int, runs : Builder Int }
+packRows : Int -> Int -> Screen -> (taken cps : Builder Int) -> (taken runs : Builder Int) -> { cps : Builder Int, runs : Builder Int }
 packRows p stop s cps runs =
     if p >= stop then
         { cps = cps, runs = runs }
@@ -60,7 +60,7 @@ packRows p stop s cps runs =
         packRows (p + 1) stop s row.cps row.runs
 
 
-packCells : Int -> Int -> Screen -> (moved cps : Builder Int) -> (moved runs : Builder Int) -> Int -> Int -> { cps : Builder Int, runs : Builder Int }
+packCells : Int -> Int -> Screen -> (taken cps : Builder Int) -> (taken runs : Builder Int) -> Int -> Int -> { cps : Builder Int, runs : Builder Int }
 packCells i stop s cps runs style count =
     if i >= stop then
         { cps = cps, runs = Builder.pushLast count (Builder.pushLast style runs) }

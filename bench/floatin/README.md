@@ -17,5 +17,5 @@ The census of §FI5 is the front end built on node
 (`node app make Main` in the fork with `GENG_FLOATIN=1`) and
 `./harness/suites.py` with the same two variables. The pass as built
 (`Core.Pass.FloatIn`, D879) runs by default and keeps
-`GENG_FLOATIN_CENSUS`, whose outcomes are `moved`, `dropped`, `refused-…`
+`GENG_FLOATIN_CENSUS`, whose outcomes are `taken`, `dropped`, `refused-…`
 and `stays`; §FI12's table is that census.

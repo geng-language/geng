@@ -15,7 +15,7 @@ type alias Row =
 
 
 {-| Accepted: `isEmpty` and `width` only look. -}
-flush : (moved row : Row) -> Array Int
+flush : (taken row : Row) -> Array Int
 flush row =
     let
         isEmpty : { r | count : Int } -> Bool
@@ -34,7 +34,7 @@ flush row =
 
 
 {-| Refused: `push` takes the row, and it is used again. -}
-pushedTwice : (moved row : Row) -> Int
+pushedTwice : (taken row : Row) -> Int
 pushedTwice row =
     let
         push r =
@@ -46,7 +46,7 @@ pushedTwice row =
 {-| Refused, and a limit of the checker (`m4-own.md` §OW27): without its
 signature, `r.count == 0` makes `count` a `number`, which `==` is handed through
 a method the checker cannot see, so the local is taken to take the record. -}
-genericField : (moved row : Row) -> Array Int
+genericField : (taken row : Row) -> Array Int
 genericField row =
     let
         isEmpty r =

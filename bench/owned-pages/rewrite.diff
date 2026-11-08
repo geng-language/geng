@@ -95,8 +95,8 @@ index 5e7c614..0d0deb5 100644
              |> Builder.pushLast (UInt8.fromInt (Bitwise.or 0x80 (Bitwise.and 0x3F cp)))
  
  
--pushPage : Page -> (moved back : Back) -> Back
-+pushPage : (moved page : Page) -> (moved back : Back) -> Back
+-pushPage : Page -> (taken back : Back) -> Back
++pushPage : (taken page : Page) -> (taken back : Back) -> Back
  pushPage page back =
      if back.limit == 0 then
          back
@@ -128,7 +128,7 @@ index 5e7c614..0d0deb5 100644
 -backOf : Array Page -> Back -> Back
 +which cut them again (§VC31), its limit applied. `back`'s own pages are
 +taken out first (`takePages`). -}
-+backOf : (moved pages : Array Page) -> Back -> Back
++backOf : (taken pages : Array Page) -> Back -> Back
  backOf pages back =
      if back.limit == 0 then
          { back | pages = Builder.empty 0, head = 0, bytes = 0, rows = 0 }
@@ -154,7 +154,7 @@ index 5e7c614..0d0deb5 100644
  
 +{-| The scrollback's pages taken out of it, oldest first, for a resize to
 +cut again or take back into the ring. -}
-+takePages : (moved back : Back) -> Array Page
++takePages : (taken back : Back) -> Array Page
 +takePages back =
 +    let
 +        head =
@@ -181,7 +181,7 @@ index 5e7c614..0d0deb5 100644
 +    copySlots back back.head []
 +
 +
-+copySlots : Back -> Int -> (moved acc : Array Page) -> Array Page
++copySlots : Back -> Int -> (taken acc : Array Page) -> Array Page
 +copySlots back i acc =
 +    when Builder.get i back.pages is
 +        Just page ->
@@ -270,7 +270,7 @@ index 5e7c614..0d0deb5 100644
 +            }
  
  
- compact : (moved back : Back) -> Back
+ compact : (taken back : Back) -> Back
  compact back =
      if back.head > 0 && 2 * back.head >= Builder.length back.pages then
 -        { back | pages = Builder.fromArray (Builder.slice back.head (Builder.length back.pages) back.pages), head = 0 }
@@ -558,7 +558,7 @@ index a424f67..ce56494 100644
 +
  {-| A page begun after `done`. -}
 -blank : Array Page -> Out
-+blank : (moved done : Array Page) -> Out
++blank : (taken done : Array Page) -> Out
  blank done =
      { done = done
      , text = Builder.empty 256
@@ -595,7 +595,7 @@ index a424f67..ce56494 100644
 -
 -
 -{-| The bytes in hand made a piece. -}
--flushLoose : (moved o : Out) -> Out
+-flushLoose : (taken o : Out) -> Out
 -flushLoose o =
 -    if Builder.length o.text == 0 then
 -        o
@@ -609,7 +609,7 @@ index a424f67..ce56494 100644
 -
 -
 -{-| The slice in hand made a piece. -}
--flushPend : (moved o : Out) -> Out
+-flushPend : (taken o : Out) -> Out
 -flushPend o =
 -    if o.pendTo <= o.pendFrom then
 -        o
@@ -632,7 +632,7 @@ index a424f67..ce56494 100644
  
 -{-| Bytes `from` to `to` of page `pi`'s `text` put after the page's text:
 -the slice in hand grown when they follow it. -}
--sliceIn : Int -> Bytes -> Int -> Int -> (moved o : Out) -> Out
+-sliceIn : Int -> Bytes -> Int -> Int -> (taken o : Out) -> Out
 -sliceIn pi text from to o =
 -    let
 -        o1 =
@@ -641,7 +641,7 @@ index a424f67..ce56494 100644
 -    if o1.pendPi == pi && o1.pendTo == from && o1.pendTo > o1.pendFrom then
 -        { o1 | pendTo = to }
 +{-| Bytes `from` to `to` of page `pi`'s text put after the page's text. -}
-+sliceIn : Array Page -> Int -> Int -> Int -> (moved o : Out) -> Out
++sliceIn : Array Page -> Int -> Int -> Int -> (taken o : Out) -> Out
 +sliceIn pages pi from to o =
 +    when Array.get pi pages is
 +        Just page ->
@@ -662,10 +662,10 @@ index a424f67..ce56494 100644
  
  
  {-| Every line from page `pi`, its header `h`, text `ti` and runs `r` on. -}
--lines : (Int -> Int -> Array Row -> Array Row) -> Int -> Int -> Array Page -> Int -> Int -> Int -> Int -> Clusters -> (moved o : Out) -> { out : Out, clusters : Clusters }
+-lines : (Int -> Int -> Array Row -> Array Row) -> Int -> Int -> Array Page -> Int -> Int -> Int -> Int -> Clusters -> (taken o : Out) -> { out : Out, clusters : Clusters }
 -lines reflow old cols pages pi h ti r clusters o =
 -    when Array.get pi pages is
-+lines : (Int -> Int -> Array Row -> Array Row) -> Int -> Int -> Array Bool -> Array Page -> Int -> Int -> Int -> Int -> Clusters -> (moved o : Out) -> { out : Out, clusters : Clusters }
++lines : (Int -> Int -> Array Row -> Array Row) -> Int -> Int -> Array Bool -> Array Page -> Int -> Int -> Int -> Int -> Clusters -> (taken o : Out) -> { out : Out, clusters : Clusters }
 +lines reflow old cols plains pages pi h ti r clusters o =
 +    when (if pi < Array.length plains then Array.get pi pages else Nothing) is
          Nothing ->
@@ -691,9 +691,9 @@ index a424f67..ce56494 100644
  
  {-| The line from page `pi`, header `h`, text `ti` and runs `r`, cut on its
  bytes, or reflowed as rows, and the lines after it. -}
--anyLine : (Int -> Int -> Array Row -> Array Row) -> Int -> Int -> Array Page -> Int -> Int -> Int -> Int -> Clusters -> (moved o : Out) -> { out : Out, clusters : Clusters }
+-anyLine : (Int -> Int -> Array Row -> Array Row) -> Int -> Int -> Array Page -> Int -> Int -> Int -> Int -> Clusters -> (taken o : Out) -> { out : Out, clusters : Clusters }
 -anyLine reflow old cols pages pi h ti r clusters o =
-+anyLine : (Int -> Int -> Array Row -> Array Row) -> Int -> Int -> Array Bool -> Array Page -> Int -> Int -> Int -> Int -> Clusters -> (moved o : Out) -> { out : Out, clusters : Clusters }
++anyLine : (Int -> Int -> Array Row -> Array Row) -> Int -> Int -> Array Bool -> Array Page -> Int -> Int -> Int -> Int -> Clusters -> (taken o : Out) -> { out : Out, clusters : Clusters }
 +anyLine reflow old cols plains pages pi h ti r clusters o =
      let
          line =
@@ -789,7 +789,7 @@ index a424f67..ce56494 100644
  the start of a line the ring's rows go on with, cut at the new width, to
  begin the ring's first line (§VC31). A page left with no row goes. -}
 -popLast : Clusters -> Array Page -> { pages : Array Page, prefix : Row, clusters : Clusters }
-+popLast : Clusters -> (moved pages : Array Page) -> { pages : Array Page, prefix : Row, clusters : Clusters }
++popLast : Clusters -> (taken pages : Array Page) -> { pages : Array Page, prefix : Row, clusters : Clusters }
  popLast clusters pages =
 -    when Array.last pages is
 +    let
@@ -843,7 +843,7 @@ index a424f67..ce56494 100644
  
 +{-| A page with its last row, `src` of `n` header bytes, cut off, in
 +place. -}
-+shorten : Int -> Source -> (moved page : Page) -> Page
++shorten : Int -> Source -> (taken page : Page) -> Page
 +shorten n src page =
 +    { page
 +        | heads = Owned.takeFirst (n - 2) page.heads
@@ -925,9 +925,9 @@ index a424f67..ce56494 100644
  text, without the empty cells that end its last row (which begins at byte
  `last` of the last span); every row full and wrapped but the last; its text
  copied as slices, a page's worth at a time. -}
--plainLine : Int -> Array Span -> Int -> (moved o : Out) -> Out
+-plainLine : Int -> Array Span -> Int -> (taken o : Out) -> Out
 -plainLine cols spans0 last o =
-+plainLine : Int -> Array Page -> Array Span -> Int -> (moved o : Out) -> Out
++plainLine : Int -> Array Page -> Array Span -> Int -> (taken o : Out) -> Out
 +plainLine cols pages spans0 last o =
      let
          spans =
@@ -958,9 +958,9 @@ index a424f67..ce56494 100644
  {-| Rows `r` on of a plain line of `count` rows, `left` cells to go, its
  text from span `j` byte `at`: as many as the page has room for, then the
  rest on a new page. -}
--plainRows : Int -> Array Span -> Int -> Int -> Int -> Int -> Int -> (moved o : Out) -> Out
+-plainRows : Int -> Array Span -> Int -> Int -> Int -> Int -> Int -> (taken o : Out) -> Out
 -plainRows cols spans left count r j at o =
-+plainRows : Int -> Array Page -> Array Span -> Int -> Int -> Int -> Int -> Int -> (moved o : Out) -> Out
++plainRows : Int -> Array Page -> Array Span -> Int -> Int -> Int -> Int -> Int -> (taken o : Out) -> Out
 +plainRows cols pages spans left count r j at o =
      if r >= count then
          o
@@ -987,9 +987,9 @@ index a424f67..ce56494 100644
  
  {-| `n` bytes of the spans from span `j` byte `at` put after the page's
  text. -}
--takeSpans : Array Span -> Int -> Int -> Int -> (moved o : Out) -> { out : Out, j : Int, at : Int }
+-takeSpans : Array Span -> Int -> Int -> Int -> (taken o : Out) -> { out : Out, j : Int, at : Int }
 -takeSpans spans n j at o =
-+takeSpans : Array Page -> Array Span -> Int -> Int -> Int -> (moved o : Out) -> { out : Out, j : Int, at : Int }
++takeSpans : Array Page -> Array Span -> Int -> Int -> Int -> (taken o : Out) -> { out : Out, j : Int, at : Int }
 +takeSpans pages spans n j at o =
      if n <= 0 then
          { out = o, j = j, at = at }
@@ -1086,9 +1086,9 @@ index a424f67..ce56494 100644
  the row closed, wrapped, when it is full and a cell follows, a new page
  begun when a row starts and the page is full. `run`: the style run in hand, `left` cells of
  `style`, the next at `at`. -}
--chunks : Int -> Src -> Int -> Int -> { at : Int, left : Int, style : Int } -> (moved o : Out) -> Pen -> { out : Out, pen : Pen }
+-chunks : Int -> Src -> Int -> Int -> { at : Int, left : Int, style : Int } -> (taken o : Out) -> Pen -> { out : Out, pen : Pen }
 -chunks cols src i left run o pen =
-+chunks : Int -> Array Page -> Src -> Int -> Int -> { at : Int, left : Int, style : Int } -> (moved o : Out) -> Pen -> { out : Out, pen : Pen }
++chunks : Int -> Array Page -> Src -> Int -> Int -> { at : Int, left : Int, style : Int } -> (taken o : Out) -> Pen -> { out : Out, pen : Pen }
 +chunks cols pages src i left run o pen =
      if left <= 0 then
          { out = o, pen = pen }
@@ -1149,11 +1149,11 @@ index a424f67..ce56494 100644
 -{-| `k` cells, bytes `i` to `end` of the source, put after the page's text:
 -empty cells when `i` is -1, a slice when the row is plain, else a byte at a
 -time. -}
--put : Src -> Int -> Int -> Int -> (moved o : Out) -> Out
+-put : Src -> Int -> Int -> Int -> (taken o : Out) -> Out
 -put src i end k o =
 +{-| `k` cells, bytes `i` to `end` of the source page's text, put after the
 +page's text, or empty cells when `i` is -1. -}
-+put : Page -> Int -> Int -> Int -> (moved o : Out) -> Out
++put : Page -> Int -> Int -> Int -> (taken o : Out) -> Out
 +put page i end k o =
      if i < 0 then
 -        let
@@ -1199,7 +1199,7 @@ index a424f67..ce56494 100644
              skipCells text (i + 4) (k - 1)
  
  
--copyRange : Bytes -> Int -> Int -> (moved b : Builder UInt8) -> Builder UInt8
+-copyRange : Bytes -> Int -> Int -> (taken b : Builder UInt8) -> Builder UInt8
 -copyRange text i stop b =
 -    if i >= stop then
 -        b
@@ -1208,22 +1208,22 @@ index a424f67..ce56494 100644
 -        copyRange text (i + 1) stop (Builder.pushLast (UInt8.fromInt (byteAt text i)) b)
 -
 -
- pushZeros : Int -> (moved b : Builder UInt8) -> Builder UInt8
+ pushZeros : Int -> (taken b : Builder UInt8) -> Builder UInt8
  pushZeros k b =
      if k <= 0 then
 @@ -847,7 +829,7 @@ pushZeros k b =
  `packCells` counts them a cell at a time: `rleft` cells of `rstyle` left in
  the source run in hand, the next at `rr`; an unstyled row's cells are all
  style 0. -}
--styleCells : Bytes -> Bool -> Int -> Int -> Int -> Int -> Int -> Int -> Bool -> (moved out : Builder UInt8) -> { at : Int, left : Int, rstyle : Int, style : Int, count : Int, wrote : Bool, runs : Builder UInt8 }
-+styleCells : Owned -> Bool -> Int -> Int -> Int -> Int -> Int -> Int -> Bool -> (moved out : Builder UInt8) -> { at : Int, left : Int, rstyle : Int, style : Int, count : Int, wrote : Bool, runs : Builder UInt8 }
+-styleCells : Bytes -> Bool -> Int -> Int -> Int -> Int -> Int -> Int -> Bool -> (taken out : Builder UInt8) -> { at : Int, left : Int, rstyle : Int, style : Int, count : Int, wrote : Bool, runs : Builder UInt8 }
++styleCells : Owned -> Bool -> Int -> Int -> Int -> Int -> Int -> Int -> Bool -> (taken out : Builder UInt8) -> { at : Int, left : Int, rstyle : Int, style : Int, count : Int, wrote : Bool, runs : Builder UInt8 }
  styleCells runs styled rr rleft rstyle k style count wrote out =
      if k <= 0 then
          { at = rr, left = rleft, rstyle = rstyle, style = style, count = count, wrote = wrote, runs = out }
 @@ -989,11 +971,8 @@ rowAt page src clusters =
  
  
- packRow : Clusters -> Row -> (moved o : Out) -> Out
+ packRow : Clusters -> Row -> (taken o : Out) -> Out
 -packRow clusters row o0 =
 +packRow clusters row o =
      let
@@ -1250,7 +1250,7 @@ index 8f8e0d3..7951c08 100644
  prompt to clear may begin in them, and all of them when the resize would
  lose cells, with autowrap off or in one column (§VC14). -}
 -resizeScreen : Int -> Bool -> Bool -> Int -> Int -> { x : Int, y : Int, wrap : Bool } -> { x : Int, y : Int, wrap : Bool } -> Clusters -> Screen -> Back -> { screen : Screen, back : Back, clusters : Clusters, cursor : { x : Int, y : Int, wrap : Bool }, saved : { x : Int, y : Int, wrap : Bool } }
-+resizeScreen : Int -> Bool -> Bool -> Int -> Int -> { x : Int, y : Int, wrap : Bool } -> { x : Int, y : Int, wrap : Bool } -> Clusters -> Screen -> (moved back : Back) -> { screen : Screen, back : Back, clusters : Clusters, cursor : { x : Int, y : Int, wrap : Bool }, saved : { x : Int, y : Int, wrap : Bool } }
++resizeScreen : Int -> Bool -> Bool -> Int -> Int -> { x : Int, y : Int, wrap : Bool } -> { x : Int, y : Int, wrap : Bool } -> Clusters -> Screen -> (taken back : Back) -> { screen : Screen, back : Back, clusters : Clusters, cursor : { x : Int, y : Int, wrap : Bool }, saved : { x : Int, y : Int, wrap : Bool } }
  resizeScreen clear reflow keep cols rows cursor saved clusters s back =
      let
 -        -- the saved cursor's state, which the new screen takes over; a
@@ -1363,7 +1363,7 @@ index 8f8e0d3..7951c08 100644
 -                                )
 +{-| What `resizeScreen` makes when the width stays, or changes without
 +reflow: the pages not taken back kept as they are. -}
-+keepPages : Int -> Bool -> Bool -> Int -> Int -> { x : Int, y : Int, wrap : Bool } -> { x : Int, y : Int, wrap : Bool } -> Clusters -> Screen -> (moved pages : Array Page) -> { flow : Flow, pages : Array Page, clusters : Clusters }
++keepPages : Int -> Bool -> Bool -> Int -> Int -> { x : Int, y : Int, wrap : Bool } -> { x : Int, y : Int, wrap : Bool } -> Clusters -> Screen -> (taken pages : Array Page) -> { flow : Flow, pages : Array Page, clusters : Clusters }
 +keepPages clear reflow keep cols rows cursor saved clusters s pages =
 +    let
 +        count =
@@ -1419,7 +1419,7 @@ index 8f8e0d3..7951c08 100644
 +
 +{-| The resize made: the prompt cleared, the ring rebuilt from the flow and
 +the scrollback from the pages left. -}
-+resized : Int -> Bool -> Int -> Int -> Screen -> (moved made : { flow : Flow, pages : Array Page, clusters : Clusters }) -> Back -> { screen : Screen, back : Back, clusters : Clusters, cursor : { x : Int, y : Int, wrap : Bool }, saved : { x : Int, y : Int, wrap : Bool } }
++resized : Int -> Bool -> Int -> Int -> Screen -> (taken made : { flow : Flow, pages : Array Page, clusters : Clusters }) -> Back -> { screen : Screen, back : Back, clusters : Clusters, cursor : { x : Int, y : Int, wrap : Bool }, saved : { x : Int, y : Int, wrap : Bool } }
 +resized clear keep cols rows s made left =
 +    let
 +        -- the saved cursor's state, which the new screen takes over; a

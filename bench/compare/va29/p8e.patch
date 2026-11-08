@@ -15,13 +15,13 @@ index 18a9e37..ca36425 100644
      }
  
  
--writeAscii : Bytes -> Int -> Int -> Int -> Int -> (moved row : Builder Int) -> Builder Int
+-writeAscii : Bytes -> Int -> Int -> Int -> Int -> (taken row : Builder Int) -> Builder Int
 -writeAscii bytes i end style x row =
 -    if i < end then
 -        writeAscii bytes (i + 1) end style (x + 1) (Builder.set x (Bitwise.or style (byteAt bytes i)) row)
 +{-| The run from `i` to `end` written from column `x`, `c` the byte at `i`,
 +read by the step before: each byte is read once. -}
-+writeAscii : Bytes -> Int -> Int -> Int -> Int -> Int -> (moved row : Builder Int) -> Builder Int
++writeAscii : Bytes -> Int -> Int -> Int -> Int -> Int -> (taken row : Builder Int) -> Builder Int
 +writeAscii bytes i end style x c row =
 +    let
 +        written_ =
@@ -36,9 +36,9 @@ index 18a9e37..ca36425 100644
  
  
  {-| A run of printable ASCII written to a row, and its extent at least `xEnd`. -}
--asciiRow : Bytes -> Int -> Int -> Int -> Int -> Int -> (moved row : Builder Int) -> Builder Int
+-asciiRow : Bytes -> Int -> Int -> Int -> Int -> Int -> (taken row : Builder Int) -> Builder Int
 -asciiRow bytes i end style x xEnd row =
-+asciiRow : Bytes -> Int -> Int -> Int -> Int -> Int -> Int -> (moved row : Builder Int) -> Builder Int
++asciiRow : Bytes -> Int -> Int -> Int -> Int -> Int -> Int -> (taken row : Builder Int) -> Builder Int
 +asciiRow bytes i end style x xEnd first row =
      let
          old =
@@ -53,9 +53,9 @@ index 18a9e37..ca36425 100644
  `writeAscii` and makes it one call, with no closure (geng-lang
  `m4-puritty.md` §VA16, D982). Taking the row out with `Builder.swap` and
  putting it back instead costs more than the closure did. -}
--printAscii : Bytes -> Int -> Int -> (moved t0 : Term) -> Term
+-printAscii : Bytes -> Int -> Int -> (taken t0 : Term) -> Term
 -printAscii bytes n i t0 =
-+printAscii : Bytes -> Int -> Int -> Int -> (moved t0 : Term) -> Term
++printAscii : Bytes -> Int -> Int -> Int -> (taken t0 : Term) -> Term
 +printAscii bytes n i b t0 =
      let
          t =

@@ -4,6 +4,9 @@
 references use that name, and `git log --follow` finds this file under its
 old name, `docs/m4-visiterm.md`.*
 
+*The ownership mark is written `taken` here; it was `moved` until 2026-11-07
+(Dnene18, `open-items.md`), and commit messages before then use that word.*
+
 Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends puritty's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25), and done another way by `m4-own.md` §OW35 (2026-10-26); §VA15, where puritty's core spends its time on that runtime, surveyed 2026-10-26, with five questions for Gilbert; §VA16 his answers built the same day (D978–D983): the screen's ring holds recent scrollback, six inputs of thirteen meet the budget, and in-place updates of affine records surveyed, with two questions; §VA17 his answers: `Core.Pass.InPlace` writes 80 of the probe's 84 updates of affine records in place (D984–D988), and eight inputs of thirteen meet the budget; §VA18 D14's tail calls made `musttail` calls under clang (D989), and ten inputs of thirteen meet it; §VA19, the three scrolls still over, surveyed, with two changes to the probe and three questions; §VA20 his answers: the two changes and `Builder.rotate` (D990–D992), and eleven inputs of thirteen meet the budget; §VA56, what phase 2's survey asks of Geng, 2026-10-30; §VA57, Gilbert put a pty in `os` (D1024); §VA58, `Builder.repeat` for puritty's resize, built 2026-11-01 (D1025).** puritty is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
@@ -1805,7 +1808,7 @@ puritty's core, its thirteen bench inputs: 0.0 to −0.7% instructions
 **What the oracle says now.** `own.py` accepts the shape, so the ownership
 corpus holds it: `corpus/own/passes-field`, `readThenWrite` from
 `accept/float-in-field` checked over the passes' Core, its builder proved
-`moved` and the write in place. All sixteen gates pass.
+`taken` and the write in place. All sixteen gates pass.
 
 
 ## VA54 · A top-level value of literals is computed on first use, in a loop too (2026-10-30)

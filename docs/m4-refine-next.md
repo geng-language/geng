@@ -1,5 +1,8 @@
 # Beyond the first refinements: what stronger predicates would reach
 
+*The ownership mark is written `taken` here; it was `moved` until 2026-11-07
+(Dnene18, `open-items.md`), and commit messages before then use that word.*
+
 A survey, 2026-11-06. Gilbert asked whether research has a stronger predicate
 language than the refinements Geng built (`m4-refine.md`, `docs/user/refinements.md`),
 useful at compile time, and asked for a survey of what it would reach in
@@ -91,7 +94,7 @@ row T5 rather than T4.
 **Invariants.** 126 rows need a refinement written on a loop or a recursive
 function; inference would find 69 of them and not 57. **Ownership** helps 20
 rows, 17 of them `os` protocols and `core`'s transients, which are already
-`moved`; it discharges no bound.
+`taken`; it discharges no bound.
 
 ## RX4 · Each rung, what it reaches and what it costs
 
@@ -236,7 +239,7 @@ chosen. Every form follows what is built: `(name : Type where predicate)`,
 refined aliases (D867), and `@` annotations as `@prim` and `@affine` are
 written. Gilbert agrees some of it needs improving; nothing here is a
 decision. `moved` is written as it is today, though Gilbert may rename it
-`taken` (`open-items.md`).
+`taken` (`open-items.md`); he did (Dnene18), and it is `taken` below.
 
 ### RX8.1 · T1: a package's own measures, refinements inside values
 
@@ -378,7 +381,7 @@ lemmas first, proved ones when T4 comes.
 type Handle = ...
 
 open : Path -> Task Error Handle
-close : (moved h : Handle) -> Task Never {}
+close : (taken h : Handle) -> Task Never {}
 ```
 
 Or typestate, the state in the type, where only some states may be dropped:
@@ -389,7 +392,7 @@ type Handle state = ...
 
 open : Path -> Task Error (Handle Open)
 read : Handle Open -> Task Error Bytes
-close : (moved h : Handle Open) -> Task Never (Handle Closed)
+close : (taken h : Handle Open) -> Task Never (Handle Closed)
 ```
 
 `@linear` alone is simpler; typestate also refuses a protocol's order

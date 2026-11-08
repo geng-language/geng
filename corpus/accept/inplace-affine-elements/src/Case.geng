@@ -64,7 +64,7 @@ emptyBack k =
     { pages = Builder.empty k, head = 0, count = 0, bytes = 0 }
 
 
-push : (moved p : Page) -> (moved b : Back) -> Back
+push : (taken p : Page) -> (taken b : Back) -> Back
 push p b =
     let
         k =
@@ -73,7 +73,7 @@ push p b =
     { b | pages = Builder.pushLast p b.pages, count = b.count + 1, bytes = b.bytes + k }
 
 
-fill : Int -> Int -> (moved b : Back) -> Back
+fill : Int -> Int -> (taken b : Back) -> Back
 fill i k b =
     if i >= k then
         b
@@ -84,7 +84,7 @@ fill i k b =
 
 {-| The oldest pages emptied while the bytes are over `limit`, each one's
 length read before its slot is written. -}
-trim : Int -> (moved b : Back) -> Back
+trim : Int -> (taken b : Back) -> Back
 trim limit b =
     if b.bytes <= limit || b.head >= Builder.length b.pages then
         b
@@ -107,7 +107,7 @@ trim limit b =
 
 {-| The first two bytes of every page from `i` on onto the accumulator's
 builder: a loop that only reads the pages and threads a record of its own. -}
-gather : Int -> Builder Page -> (moved acc : Acc) -> Acc
+gather : Int -> Builder Page -> (taken acc : Acc) -> Acc
 gather i pages acc =
     when Builder.get i pages is
         Just p ->
@@ -124,7 +124,7 @@ copyOf p =
 
 
 {-| The slots from `head` on moved down to 0. -}
-compact : (moved b : Back) -> Back
+compact : (taken b : Back) -> Back
 compact b =
     let
         head =
@@ -134,7 +134,7 @@ compact b =
 
 
 {-| `b` handed back after `n` rounds of a loop. -}
-after : Int -> (moved b : Back) -> Back
+after : Int -> (taken b : Back) -> Back
 after n b =
     if n <= 0 then
         b

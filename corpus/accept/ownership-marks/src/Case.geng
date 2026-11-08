@@ -1,12 +1,12 @@
 module Case exposing (results)
 
 {-| The ownership marks (D920, D921, D942–D944, `m4-own.md` §OW21), held to
-each body since §OW28 (D965): `moved` before an argument's name, with a
+each body since §OW28 (D965): `taken` before an argument's name, with a
 predicate or without one, in a top-level signature and a `let`'s, and
 `@affine` on a custom type that holds a builder. They are carried into Core
 and erased from what runs, so the program prints the same on every target.
 `(moved : Int where 0 <= moved)`, with no second name, names an argument
-`moved`.
+`taken`.
 -}
 
 import Array.Builder as Builder exposing (Builder)
@@ -17,7 +17,7 @@ type Lines
     = Lines { title : String, body : Builder String }
 
 
-addLines : Array String -> (moved b : Builder String) -> Builder String
+addLines : Array String -> (taken b : Builder String) -> Builder String
 addLines lines b =
     Array.foldl Builder.pushLast b lines
 
@@ -25,12 +25,12 @@ addLines lines b =
 {-| A moved name may have a predicate. `Builder`'s length is not a measure a
 program may read yet, so this one is `True`; the index beside it is refined.
 -}
-setAt : (i : Int where 0 <= i) -> String -> (moved b : Builder String where True) -> Builder String
+setAt : (i : Int where 0 <= i) -> String -> (taken b : Builder String where True) -> Builder String
 setAt i line b =
     Builder.set i line b
 
 
-titled : String -> (moved lines : Lines) -> Lines
+titled : String -> (taken lines : Lines) -> Lines
 titled title (Lines r) =
     Lines { r | title = title }
 
@@ -50,7 +50,7 @@ twice moved =
 written : {} -> String
 written {} =
     let
-        push : String -> (moved b : Builder String) -> Builder String
+        push : String -> (taken b : Builder String) -> Builder String
         push line b =
             Builder.pushLast line b
 

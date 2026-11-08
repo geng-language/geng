@@ -1001,7 +1001,7 @@ message's end and at any other tag, which the message's loop then reads as it
 would have, so an interleaved field is read run by run and every refusal is the
 one it was, at the offset it was.
 -}
-repeatedRun : (Mode -> Int -> Res v) -> Mode -> Bytes -> Occurrence -> Int -> (moved built : Array.Builder.Builder v) -> Res (Array v)
+repeatedRun : (Mode -> Int -> Res v) -> Mode -> Bytes -> Occurrence -> Int -> (taken built : Array.Builder.Builder v) -> Res (Array v)
 repeatedRun read mode data occurrence at built =
     when read mode at is
         Good r ->
@@ -1044,7 +1044,7 @@ repeatedRun read mode data occurrence at built =
 {-| The numbers of a packed field between `at` and `end`. `start` is where the
 last one began, which is where one that runs past `end` is reported.
 -}
-packed : (Bytes -> Int -> Res v) -> Bytes -> Int -> Int -> Int -> (moved elements : Array.Builder.Builder v) -> Res (Array v)
+packed : (Bytes -> Int -> Res v) -> Bytes -> Int -> Int -> Int -> (taken elements : Array.Builder.Builder v) -> Res (Array v)
 packed read data at end start elements =
     if at == end then
         Good { value = Array.Builder.toArray elements, at = at }

@@ -1,5 +1,8 @@
 # M4 · puritty's pages held affinely (survey for D1027, 2026-11-01)
 
+*The ownership mark is written `taken` here; it was `moved` until 2026-11-07
+(Dnene18, `open-items.md`), and commit messages before then use that word.*
+
 Status: **survey, answered 2026-11-01 (§OP10, D1031–D1035): all five
 leanings taken; §OP11 explains D1034, which Gilbert then asked built
 first, and §OP12 builds it. §OP13 builds D1031 and D1032. §OP15 builds
@@ -86,7 +89,7 @@ keeps a page. 16 refusals (`refusals.txt`):
 |---|---|---|---|
 | **a. read after a move** | `pushPage` (Pages:252), `backOf` (274), `dropOver` (299) | `{ back \| pages = Builder.pushLast page …, bytes = … pageBytes page }` moves the page, then reads it (D934's order) | read the lengths first, in a `let` |
 | **b. a copy of the builder** | `compact` (313), `pagesOf` (370) | `Builder.slice` keeps its element twice (D996) | `compact` moves: `Builder.fromArray (Array.dropFirst head (Builder.toArray pages))`, each step taking what the last answered. `pagesOf` goes: its readers fold over slots `head` to the end with `Builder.get`, which lends |
-| **c. a lent page answered** | `settlePlain` (Pages:327), `blank` (Recut:99), `popLast` (358), `recut`'s `Array.map settlePlain` (92) | a parameter that only looks is answered or stored (D920); `Array.map` lends each element (D956) | `blank` and `popLast` take theirs `moved`. `settlePlain` is run by the resize over its own pages with `Builder.update` before it lends them to `recut`, so `recut` only reads. `popLast` takes the last page out with `Builder.swap` and shortens it |
+| **c. a lent page answered** | `settlePlain` (Pages:327), `blank` (Recut:99), `popLast` (358), `recut`'s `Array.map settlePlain` (92) | a parameter that only looks is answered or stored (D920); `Array.map` lends each element (D956) | `blank` and `popLast` take theirs `taken`. `settlePlain` is run by the resize over its own pages with `Builder.update` before it lends them to `recut`, so `recut` only reads. `popLast` takes the last page out with `Builder.swap` and shortens it |
 | **d. a split read again** | `pullUntil` (Resize:382, twice), `resizeScreen` (200) | `Array.dropFirst (count - k) pages` takes the array, which is then read again, and `pullUntil`, `recut` and `Array.takeFirst` each take it in turn | `readPages` and `recut` take a range of indexes and lend the array. The one branch that keeps old pages as they are (no change of width) moves them with `Array.takeFirst` as its last use |
 | **e. a lent page to `Maybe.map`** | `fastLine` (Recut:611, and the fold's closure at 608), `anyLine` (229, which follows from 611), `resizeScreen` (Resize:168) | `Maybe.map .text (Array.get i pages)` and `Maybe.map lastWrapped (Array.last pages)`: `Maybe.map` hands its contents over (D936), and a borrow cannot be handed over | `when Array.get i pages is Just p -> p.text`. The callback only looks, and the result holds nothing affine, so a checker could accept it (OP7) |
 
@@ -184,10 +187,10 @@ and copying them (D1018's `fromUInt8s`), which saves a copy natively. But:
 
 | function | what it does |
 |---|---|
-| `fromBuilder : (moved b : Builder UInt8) -> Owned` | its bytes, one copy at their exact size. The builder's buffer goes back at once, since it is taken |
+| `fromBuilder : (taken b : Builder UInt8) -> Owned` | its bytes, one copy at their exact size. The builder's buffer goes back at once, since it is taken |
 | `length`, `get`, `getProven` | `getProven`'s index proved, as `Bytes.getProven`'s is |
-| `appendTo : Int -> Int -> Owned -> (moved b : Builder UInt8) -> Builder UInt8` | a range copied onto a builder, the page only lent. `recut`'s copy |
-| `takeFirst : Int -> (moved o : Owned) -> Owned` | the first `n` bytes, in place. `popLast` |
+| `appendTo : Int -> Int -> Owned -> (taken b : Builder UInt8) -> Builder UInt8` | a range copied onto a builder, the page only lent. `recut`'s copy |
+| `takeFirst : Int -> (taken o : Owned) -> Owned` | the first `n` bytes, in place. `popLast` |
 | `toBytes : Owned -> Bytes` | a copy, for anything that wants a `Bytes` to keep |
 
 Natively it is a `geng_bytes` made by `geng_bytes_new`, which is what a
@@ -474,10 +477,10 @@ seven primitives appended to `Core.Prim` as codes 199–205 (`core.md` C13):
 
 | function | primitive | what it does |
 |---|---|---|
-| `fromBuilder : (moved builder : Builder UInt8) -> Owned` | `bo_from_builder` | the builder's bytes at their exact length, one copy; natively the builder's buffer is given back as `tr_drop` gives one back |
+| `fromBuilder : (taken builder : Builder UInt8) -> Owned` | `bo_from_builder` | the builder's bytes at their exact length, one copy; natively the builder's buffer is given back as `tr_drop` gives one back |
 | `length`, `get`, `getProven` | `bo_length`, `bo_get_u8` | `getProven`'s index proved: `Bytes.Owned.length` is a measure, in the compiler's list (`Canonicalize.Type.measures`) and the refinement checker's |
-| `appendTo : Int -> Int -> Owned -> (moved builder : Builder UInt8) -> Builder UInt8` | `bo_append_to` | `Array.slice`'s rule for the two indexes, then one `memcpy` natively, as `tr_append_slice` |
-| `takeFirst : Int -> (moved owned : Owned) -> Owned` | `bo_take_first` | in place natively; none for a count of 0 or less |
+| `appendTo : Int -> Int -> Owned -> (taken builder : Builder UInt8) -> Builder UInt8` | `bo_append_to` | `Array.slice`'s rule for the two indexes, then one `memcpy` natively, as `tr_append_slice` |
+| `takeFirst : Int -> (taken owned : Owned) -> Owned` | `bo_take_first` | in place natively; none for a count of 0 or less |
 | `toBytes : Owned -> Bytes` | `bo_to_bytes` | natively a copy; on JavaScript and the BEAM the same value |
 | | `bo_drop` | the drop pass's alone, as `tr_drop` is |
 
@@ -737,7 +740,7 @@ everywhere, whose code is not in the binary (§FR11; `nm` finds only
 
 The ownership checker already proves that `recut` cannot answer a page it
 was lent (D920), but its facts are a Geng package's (`Geng.Own.Check`) and do
-not reach the Haskell pass, which takes only the `moved` marks from the
+not reach the Haskell pass, which takes only the `taken` marks from the
 signatures (D1026).
 
 **Found on the way, apart from D1027.** puritty's `clearScrollback`
@@ -763,7 +766,7 @@ leave 1,500.
    Taking the ownership checker's word that a lent parameter is not in a
    function's result would be shorter, but it would need the checker's
    facts carried into the Haskell passes, and it would rest the drops on
-   the checker beyond the `moved` marks.*
+   the checker beyond the `taken` marks.*
 3. **The order.** *Leaning: 1, then 2, in geng-lang with their corpus
    cases. Then the rewrite lands in puritty, held by replay, esctest2, the
    fuzzers and the dumps as D1035 says, and is measured.* Both items are
@@ -1051,8 +1054,8 @@ it.
 whose builder is its own and whose element type holds owned bytes, the
 pass would read the slot and drop what it held, then set. "Its own" is the
 same fact D1032 drops a whole builder on: no part of the builder is still
-read, and a `moved` parameter is its function's own on the checker's word.
-`Builder.set`'s builder is `moved`. The checker lends what `Builder.get`
+read, and a `taken` parameter is its function's own on the checker's word.
+`Builder.set`'s builder is `taken`. The checker lends what `Builder.get`
 answers (`tr_get` is `Borrow`) and refuses to store a borrow, so a value
 `set` stores cannot be the element it writes over. `dropOver` keeps
 `Builder.set`, and the marks stay at 312 (§OP20's `swap` cost them 283).
@@ -1117,7 +1120,7 @@ element's type. Because the rule rests on the checker and not on the walk,
 the walk's imprecision about a loop's parameter (§OP20, the reason
 `dropOver`'s `back.pages` is "not its own" to it) does not stop it:
 
-- `set`'s builder is `moved`, so nothing else holds it.
+- `set`'s builder is `taken`, so nothing else holds it.
 - What `Builder.get` answers is lent (`tr_get` is `Borrow`), and a borrow
   is not stored, so nothing else holds the element in the slot either, and
   `set`'s value is not that element.

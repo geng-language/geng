@@ -57,7 +57,7 @@ arrayOf k n seed =
     Builder.toArray (into 0 k n seed (Builder.empty k))
 
 
-into : Int -> Int -> Int -> Int -> (moved b : Builder Owned) -> Builder Owned
+into : Int -> Int -> Int -> Int -> (taken b : Builder Owned) -> Builder Owned
 into i k n seed b =
     if i >= k then
         b
@@ -83,7 +83,7 @@ arrayFrom i acc xs =
 
 {-| Every element's bytes from `from` on copied onto `out`: a loop that only
 reads `xs`, whose answer is the builder it was handed. -}
-copyAll : Int -> Int -> Array Owned -> (moved out : Builder UInt8) -> Builder UInt8
+copyAll : Int -> Int -> Array Owned -> (taken out : Builder UInt8) -> Builder UInt8
 copyAll i from xs out =
     when Array.get i xs is
         Just x ->
@@ -95,7 +95,7 @@ copyAll i from xs out =
 
 {-| `copyAll` of each element's tail from byte `4000 * r`, for `r` from 0 to
 3, each round a loop of its own inside this one. -}
-copyRounds : Int -> Array Owned -> (moved out : Builder UInt8) -> Builder UInt8
+copyRounds : Int -> Array Owned -> (taken out : Builder UInt8) -> Builder UInt8
 copyRounds r xs out =
     if r >= 4 then
         out
@@ -105,7 +105,7 @@ copyRounds r xs out =
 
 
 {-| `xs` handed back after `n` rounds. -}
-countDown : Int -> (moved xs : Array Owned) -> Array Owned
+countDown : Int -> (taken xs : Array Owned) -> Array Owned
 countDown n xs =
     if n <= 0 then
         xs
@@ -116,7 +116,7 @@ countDown n xs =
 
 {-| `a` after an even number of rounds and `b` after an odd one: each round
 swaps them, so the answer may be either. -}
-swapLoop : Int -> (moved a : Array Owned) -> (moved b : Array Owned) -> Array Owned
+swapLoop : Int -> (taken a : Array Owned) -> (taken b : Array Owned) -> Array Owned
 swapLoop n a b =
     if n <= 0 then
         a
@@ -126,7 +126,7 @@ swapLoop n a b =
 
 
 {-| `xs` handed from one loop to a second that answers it. -}
-twoLoops : Int -> (moved xs : Array Owned) -> Array Owned
+twoLoops : Int -> (taken xs : Array Owned) -> Array Owned
 twoLoops n xs =
     if n <= 0 then
         countDown 3 xs
@@ -136,7 +136,7 @@ twoLoops n xs =
 
 
 {-| The first `k` of `xs` after `n` rounds. -}
-firstAfter : Int -> Int -> (moved xs : Array Owned) -> Array Owned
+firstAfter : Int -> Int -> (taken xs : Array Owned) -> Array Owned
 firstAfter n k xs =
     if n <= 0 then
         Array.takeFirst k xs

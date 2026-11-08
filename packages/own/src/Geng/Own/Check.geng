@@ -15,7 +15,7 @@ module Geng.Own.Check exposing
 as D920–D937 and D959–D968 amend it, over Core as lowered, a module at a time,
 writing a line for each fact and finding. Every build is refused for its `V`
 lines (§OW27, D963), which `Geng.Own.Error` makes errors of; among
-them, a definition written with a signature that disagrees with its `moved`
+them, a definition written with a signature that disagrees with its `taken`
 marks (§OW28, D965).
 
 **Affine** (D921): a value whose type is declared `@affine`, or holds one in a
@@ -64,7 +64,7 @@ comes after every module it names.
     a custom type's constructors' fields are its leaves; and a field that
     holds only type variables, used more than once, is the `G` fact's while
     the parameter is taken once (D968).
-  - A definition written with a signature is held to its `moved` marks (D920,
+  - A definition written with a signature is held to its `taken` marks (D920,
     D965).
   - A parameter a function takes only to hand, once, to a callback (`Maybe.map`'s
     `Maybe`) has a `Hand` (D1034, `m4-owned-pages.md` §OP12): a call that gives
@@ -94,11 +94,11 @@ from and held to until §OW31 retired it:
     each `i.k.j.n`: parameter `i`, handed to the callback that is parameter
     `k` as its `j`th argument of `n`;
   - `M`: each top-level function's parameter whose type is affine, or that is
-    marked `moved`: its index and name, whether its signature
-    marks it `moved`, whether the function takes it (`takes`, used once or more)
-    or only looks at it (`looks`), and whether the two `agree` (D920: a moved
+    marked `taken`: its index and name, whether its signature
+    marks it `taken`, whether the function takes it (`takes`, used once or more)
+    or only looks at it (`looks`), and whether the two `agree` (D920: a marked
     parameter is taken, one unmarked is only looked at, and only an affine one
-    is moved). This is the report D945 waits on.
+    is marked). This is the report D945 waits on.
   - `I`: an exposed function's facts a caller's check reads, when any holds:
     its interface, which `geng docs` and `geng package diff` carry (§OW33,
     D970–D974), its tokens as `interfaceFacts` writes them.
@@ -2089,7 +2089,7 @@ letIn env mode binds body =
 {-| A function a `let` binds, with its parameters' facts (D961), unless it
 answers a borrow of one, which a local's call does not track: a call of it
 then takes every argument, as a call of a local did before. A local written
-with a signature is held to its `moved` marks (D920), whose violations are
+with a signature is held to its `taken` marks (D920), whose violations are
 `marks`. -}
 localFacts : Env -> Core.Bind -> Env -> { env : Env, marks : Array Violation }
 localFacts env b bound =
@@ -3499,19 +3499,19 @@ defn env b =
         { found | out = andOut found.out { noOut | violations = heldToMarks env b.binder b.value found } }
 
 
-{-| The kinds of violation a written signature's `moved` marks find (D920),
+{-| The kinds of violation a written signature's `taken` marks find (D920),
 which say nothing of whether a value is shared. -}
 markKinds : Array String
 markKinds =
-    [ "not-moved", "moved-looks", "moved-plain" ]
+    [ "not-taken", "taken-looks", "taken-plain" ]
 
 
 {-| A definition written with a signature, top-level or in a `let`, held to
-its `moved` marks (D920, `m4-own.md` §OW28): an affine parameter the body takes
+its `taken` marks (D920, `m4-own.md` §OW28): an affine parameter the body takes
 must be marked, one marked must be taken, and a parameter whose type is not
 affine may not be marked. A parameter the body uses more than once is refused
 for that, and not again for its mark. A definition with no signature has its
-facts inferred and nothing to hold them to. A `not-moved` names the parameter and then where
+facts inferred and nothing to hold them to. A `not-taken` names the parameter and then where
 the body takes it; the other two name the marked name in the signature.
 -}
 heldToMarks : Env -> Core.Binder -> Expr -> Defined -> Array Violation
@@ -3533,7 +3533,7 @@ heldToMarks env b v d =
                                 not (Array.isEmpty (leaves env.known p.type_))
 
                             mark =
-                                Array.findFirst (\n -> n.moved && n.path == [ Core.StepArg i ]) named
+                                Array.findFirst (\n -> n.taken && n.path == [ Core.StepArg i ]) named
                                     |> Maybe.map .value
 
                             fact =
@@ -3551,17 +3551,17 @@ heldToMarks env b v d =
                         when mark is
                             Just n ->
                                 if not affine then
-                                    found "moved-plain" [ n.binder.span ]
+                                    found "taken-plain" [ n.binder.span ]
 
                                 else if fact == PBorrow then
-                                    found "moved-looks" [ n.binder.span ]
+                                    found "taken-looks" [ n.binder.span ]
 
                                 else
                                     acc
 
                             Nothing ->
                                 if affine && fact == POnce then
-                                    found "not-moved" (Array.pushFirst p.span (Array.get i d.takenAt |> Maybe.withDefault []))
+                                    found "not-taken" (Array.pushFirst p.span (Array.get i d.takenAt |> Maybe.withDefault []))
 
                                 else
                                     acc
@@ -4036,7 +4036,7 @@ interfaceFacts m env fixed escapes key b =
     perParam ++ borrows ++ twice ++ lends
 
 
-{-| A function's parameters held to its signature's `moved` marks (D920): the
+{-| A function's parameters held to its signature's `taken` marks (D920): the
 `M` lines after their first three columns. -}
 markLines : Core.Module -> Env -> Array Param -> Core.Bind -> Array String
 markLines m env summary b =
@@ -4047,8 +4047,8 @@ markLines m env summary b =
                 |> Maybe.map (\found -> found.value.named)
                 |> Maybe.withDefault []
 
-        moved =
-            named |> Array.keepIf .moved |> Array.map .path
+        taken =
+            named |> Array.keepIf .taken |> Array.map .path
 
         nameOf i p =
             Array.findFirst (\n -> n.path == [ Core.StepArg i ]) named
@@ -4064,7 +4064,7 @@ markLines m env summary b =
                             not (Array.isEmpty (leaves env.known p.type_))
 
                         marked =
-                            Array.member [ Core.StepArg i ] moved
+                            Array.member [ Core.StepArg i ] taken
 
                         takes =
                             when Array.get i summary is
@@ -4090,7 +4090,7 @@ markLines m env summary b =
                                 [ String.fromInt i
                                 , nameOf i p
                                 , if marked then
-                                    "moved"
+                                    "taken"
 
                                   else
                                     "-"

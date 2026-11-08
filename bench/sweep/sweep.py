@@ -523,8 +523,22 @@ def fmt_packages(probe: Probe) -> dict[str, Path]:
             where.mkdir(parents=True)
             archive = subprocess.run(["git", "-C", str(checkout), "archive", commit], capture_output=True, check=True).stdout
             subprocess.run(["tar", "-x", "-C", str(where)], input=archive, check=True)
+        retire_moved(where)
         out[name] = where
     return out
+
+
+def retire_moved(where: Path) -> None:
+    """A pinned commit from before Dnene18 writes the ownership mark `moved`,
+    which the compiler now refuses (`m4-own.md` §OW38): the word is rewritten
+    `taken` in the exported copy, the one change that commit needs to build,
+    so that what the probe measures is that commit's code."""
+    mark = re.compile(r"\(moved(\s+[a-z_][A-Za-z0-9_]*\s*:)")
+    for f in where.rglob("*.geng"):
+        text = f.read_text()
+        renamed = mark.sub(r"(taken\1", text)
+        if renamed != text:
+            f.write_text(renamed)
 
 
 def build_fmt(probe: Probe, target: str) -> list[str]:

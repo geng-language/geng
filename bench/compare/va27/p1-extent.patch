@@ -47,19 +47,19 @@ index 126b32c..645d0b0 100644
 +
 +
 +{-| A row with its extent set. -}
-+withExtentOf : Int -> (moved row : Builder Int) -> Builder Int
++withExtentOf : Int -> (taken row : Builder Int) -> Builder Int
 +withExtentOf ext row =
 +    Builder.set cols ext row
 +
 +
 +{-| A row cleared in place to its extent, its extent 0. -}
-+cleared : (moved row : Builder Int) -> Builder Int
++cleared : (taken row : Builder Int) -> Builder Int
 +cleared row =
 +    Builder.set cols 0 (Builder.fill 0 (extentOf row) blank row)
 +
 +
 +{-| A row written by `write`, its extent at least `x`. -}
-+withExtent : Int -> (Builder Int -> Builder Int) -> (moved row : Builder Int) -> Builder Int
++withExtent : Int -> (Builder Int -> Builder Int) -> (taken row : Builder Int) -> Builder Int
 +withExtent x write row =
 +    let
 +        ext =
@@ -78,7 +78,7 @@ index 126b32c..645d0b0 100644
  
  
  {-| The extent at logical row `y`. -}
- setExtent : Int -> Int -> (moved s : Screen) -> Screen
+ setExtent : Int -> Int -> (taken s : Screen) -> Screen
  setExtent y ext s =
 -    { s | extent = Builder.set (phys s y) ext s.extent }
 +    { s | rows = Builder.update (phys s y) (withExtentOf ext) s.rows }
@@ -95,7 +95,7 @@ index 126b32c..645d0b0 100644
  
  {-| Logical row `y` made blank in place, a `fill` of the row builder there,
  which a row taken from the free part of the ring always is: a full row. -}
- clearRowAt : Int -> (moved s : Screen) -> Screen
+ clearRowAt : Int -> (taken s : Screen) -> Screen
  clearRowAt y s =
 -    let
 -        p =
@@ -108,7 +108,7 @@ index 126b32c..645d0b0 100644
 +    { s | rows = Builder.update (phys s y) cleared s.rows }
  
  
- rotate : (moved s : Screen) -> Screen
+ rotate : (taken s : Screen) -> Screen
 @@ -453,12 +477,7 @@ copyRows pf pt run s =
          in
          when taken.old is
@@ -166,7 +166,7 @@ index 126b32c..645d0b0 100644
  
  
 +{-| The extents of the rows in physical slots `p` to `stop`. -}
-+physEnds : Int -> Int -> Screen -> (moved ends : Builder Int) -> Builder Int
++physEnds : Int -> Int -> Screen -> (taken ends : Builder Int) -> Builder Int
 +physEnds p stop s ends =
 +    if p >= stop then
 +        ends
@@ -180,7 +180,7 @@ index 126b32c..645d0b0 100644
 +                physEnds (p + 1) stop s (Builder.pushLast 0 ends)
 +
 +
- trimmedRows : Int -> Int -> Screen -> (moved acc : Builder (Array Int)) -> Builder (Array Int)
+ trimmedRows : Int -> Int -> Screen -> (taken acc : Builder (Array Int)) -> Builder (Array Int)
  trimmedRows y stop s acc =
      if y >= stop then
 @@ -816,12 +844,9 @@ written x write t =
@@ -202,7 +202,7 @@ index 126b32c..645d0b0 100644
  
  
 +{-| A run of printable ASCII written to a row, and its extent at least `xEnd`. -}
-+asciiRow : Bytes -> Int -> Int -> Int -> Int -> Int -> (moved row : Builder Int) -> Builder Int
++asciiRow : Bytes -> Int -> Int -> Int -> Int -> Int -> (taken row : Builder Int) -> Builder Int
 +asciiRow bytes i end style x xEnd row =
 +    let
 +        ext =

@@ -2134,7 +2134,7 @@ type Named
         , binder : Maybe.Maybe Binder
         , predicate : Maybe.Maybe Expr
         , source : Basics.UInt32
-        , moved : Basics.Bool
+        , taken : Basics.Bool
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -2146,7 +2146,7 @@ defaultNamed =
         , binder = Maybe.Nothing
         , predicate = Maybe.Nothing
         , source = 0
-        , moved = Basics.False
+        , taken = Basics.False
         , unknown_fields = []
         }
 
@@ -2171,7 +2171,7 @@ decodeNamed =
                         Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (Named m) -> Named { m | source = v }))
 
                     5 ->
-                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.bool (\v (Named m) -> Named { m | moved = v }))
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.bool (\v (Named m) -> Named { m | taken = v }))
 
                     _ ->
                         Maybe.Nothing
@@ -2187,7 +2187,7 @@ encodeNamed =
             , Protobuf.Encode.optional encodeBinder 2 m.binder
             , Protobuf.Encode.optional encodeExpr 3 m.predicate
             , Protobuf.Encode.field Protobuf.Encode.uint32 4 m.source
-            , Protobuf.Encode.field Protobuf.Encode.bool 5 m.moved
+            , Protobuf.Encode.field Protobuf.Encode.bool 5 m.taken
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

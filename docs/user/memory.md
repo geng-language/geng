@@ -219,7 +219,7 @@ checker instead of by the runtime.
 
 What you write for it:
 
-- **`moved`** on a function's parameter says the function takes the value,
+- **`taken`** on a function's parameter says the function takes the value,
   so the caller cannot use it after the call. An unmarked affine parameter
   only looks. Since 2026-10-26 the compiler holds a signature to its marks
   ([affine.md](affine.md), D920, D965).
@@ -256,7 +256,7 @@ size reuses the memory at once rather than leaving it for the collector to
 find. This is puritty's resize ([`m4-free.md` §FR11]):
 
 ```gren
-resizeTo : Int -> Int -> (moved t : Term) -> Term
+resizeTo : Int -> Int -> (taken t : Term) -> Term
 resizeTo cols rows t =
     let
         old = settle t.screen              -- takes the screen out of t
@@ -277,7 +277,7 @@ A buffer is freed only where nothing can still reach it:
 - the binding's own value does not hold them (`made` holds new rows, not
   `old`'s), which the compiler reads off each function's body;
 - the record was its own: made in this function, handed over by every
-  caller as their last use of it, or taken by a `moved` parameter, which
+  caller as their last use of it, or taken by a `taken` parameter, which
   the checker guarantees no caller uses again;
 - the builder still owns its buffer: one that handed it out with `toArray`
   is frozen, and the buffer is now an `Array` anyone may share.
@@ -303,7 +303,7 @@ import Bytes.Owned as Owned exposing (Owned)
 
 type alias Page = { text : Owned, cols : Int }
 
-pageOut : (moved b : Builder UInt8) -> Int -> Page
+pageOut : (taken b : Builder UInt8) -> Int -> Page
 pageOut b cols =
     { text = Owned.fromBuilder b, cols = cols }   -- the builder is taken
 ```
@@ -340,7 +340,7 @@ value is bytes as `Bytes` are, and the collector frees it.
 ### How it compares
 
 - **Rust** moves by default and borrows with `&`; Geng only looks by default
-  and moves with `moved`, and only for the few affine types. Most Geng code
+  and takes with `taken`, and only for the few affine types. Most Geng code
   never meets the rule.
 - **Clean's uniqueness types** and **Linear Haskell** put the same idea on
   every type; Geng puts it only where a write in place is visible.
@@ -455,11 +455,11 @@ written after it is made (D518), a builder is a persistent tree, and the
 - **Thread a `Dict` through a loop** and do not keep the old one, and it is
   written in place; keep the old one and it still works, persistently.
 - **Use each builder once**, hand on what each write answered, mark a
-  function `moved` when it takes one, and `Builder.copy` when you mean two.
+  function `taken` when it takes one, and `Builder.copy` when you mean two.
   The compiler tells you when you do not.
 - **Keep large buffers you replace in something you own.** A record holding
   a builder of plain values, dropped, is freed at once natively (D1026),
-  and marking a function's parameter `moved` when it takes one helps the
+  and marking a function's parameter `taken` when it takes one helps the
   compiler see it. A large `Array` or `Bytes` you replace waits for the
   collector.
 - **Copy a small slice of a large array** that you keep, if the large one

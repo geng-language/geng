@@ -65,13 +65,13 @@
  
 @@ -419,7 +441,7 @@
  which a row taken from the free part of the ring always is: a full row. -}
- clearRowAt : Int -> (moved s : Screen) -> Screen
+ clearRowAt : Int -> (taken s : Screen) -> Screen
  clearRowAt y s =
 -    { s | rows = Builder.update (phys s y) cleared s.rows }
 +    { s | rows = Builder.update (physRow s y) cleared s.rows }
  
  
- rotate : (moved s : Screen) -> Screen
+ rotate : (taken s : Screen) -> Screen
 @@ -906,7 +928,7 @@
              t.screen
  
@@ -110,7 +110,7 @@
          else
              t
 @@ -1379,7 +1401,14 @@
- lineFeed : (moved t : Term) -> Term
+ lineFeed : (taken t : Term) -> Term
  lineFeed t =
      if t.y == t.bottom then
 -        regionUp 1 t.top t.bottom t
@@ -149,7 +149,7 @@
 +    0
 +
 +
-+withScroll : (moved t : Term) -> Term
++withScroll : (taken t : Term) -> Term
 +withScroll t =
 +    let
 +        keep =
@@ -170,7 +170,7 @@
 +
 +{-| `regionUp 1` of the whole main screen, scrollback kept: `screenUp`'s first
 +branch, after `pageOut` when the ring is full. -}
-+feedFull : (moved t : Term) -> Term
++feedFull : (taken t : Term) -> Term
 +feedFull t =
 +    let
 +        s =
@@ -192,7 +192,7 @@
 +
 +{-| `regionUp 1` of a region, no scrollback kept: when the region is one
 +stretch of the ring, `screenUp`'s region branch, its rows turned. -}
-+feedRegion : (moved t : Term) -> Term
++feedRegion : (taken t : Term) -> Term
 +feedRegion t =
 +    if physRow t.screen t.top <= physRow t.screen t.bottom then
 +        { t | screen = turnRegion t.top t.bottom 1 t.screen |> clearRowAt t.bottom }
@@ -201,6 +201,6 @@
 +        regionUp 1 t.top t.bottom t
 +
 +
- reverseIndex : (moved t : Term) -> Term
+ reverseIndex : (taken t : Term) -> Term
  reverseIndex t =
      if t.y == t.top then

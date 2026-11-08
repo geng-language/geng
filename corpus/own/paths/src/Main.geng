@@ -33,19 +33,19 @@ render (Lines r) =
 
 
 {-| Accepted: rebuilds the value from the binder, so it takes it. -}
-titled : String -> (moved lines : Lines) -> Lines
+titled : String -> (taken lines : Lines) -> Lines
 titled t (Lines r) =
     Lines { r | title = t }
 
 
 {-| Accepted: the constructor's two fields are two parts, each taken once. -}
-both : (moved p : Pair) -> { a : Array Int, b : Array Int }
+both : (taken p : Pair) -> { a : Array Int, b : Array Int }
 both (Pair { x, y }) =
     { a = Builder.toArray x, b = Builder.toArray y }
 
 
 {-| Refused: the body is taken through the binder, then the whole value. -}
-bodyThenWhole : (moved l : Lines) -> { a : Array String, b : Lines }
+bodyThenWhole : (taken l : Lines) -> { a : Array String, b : Lines }
 bodyThenWhole l =
     when l is
         Lines r ->
@@ -54,7 +54,7 @@ bodyThenWhole l =
 
 {-| Refused: `lines` is part of `report`, so taking it and then `report` is
 two uses of the builder. -}
-asOverlap : (moved report : Report) -> { a : Array String, b : Report }
+asOverlap : (taken report : Report) -> { a : Array String, b : Report }
 asOverlap ({ lines } as report) =
     { a = Builder.toArray lines, b = report }
 

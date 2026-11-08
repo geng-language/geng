@@ -1,5 +1,8 @@
 # M4 · Freeing what ownership proves dead (survey, 2026-11-01)
 
+*The ownership mark is written `taken` here; it was `moved` until 2026-11-07
+(Dnene18, `open-items.md`), and commit messages before then use that word.*
+
 Status: **survey, answered 2026-11-01 (§FR9, D1026–D1030): all five
 leanings taken. D1026 built the same day (§FR11)**; D1027 surveyed in
 `m4-owned-pages.md` and answered (D1031–D1035). The
@@ -235,9 +238,9 @@ like any other. What would break is a real reference, which is what the
 proof rules out.
 
 **The ring: provable now.** `Screen` holds a `Builder`, so it is affine
-(D921, D922). `resizeScreen`'s `s` is not marked `moved`, so it only looks
+(D921, D922). `resizeScreen`'s `s` is not marked `taken`, so it only looks
 (D920), and its caller `Vt.resize` drops the old screen after the call: it
-takes the term `moved` and builds the new one. The checker already knows
+takes the term `taken` and builds the new one. The checker already knows
 every point where an affine value is dropped, used for the last time
 without being moved on. At such a point the compiler can emit the free of
 each builder buffer the value holds, with one test at run time: the handle
@@ -427,7 +430,7 @@ a pass of their own (`Core.Pass.InPlace`) that proves for itself what it
 needs. The drops are the same: `drop`, native's last pass, is
 `InPlace.runDrops`, the marks' walk run again with another question. It
 answers one thing the checker does know, though, and takes it from the
-checker: a parameter its written signature marks `moved` is the function's
+checker: a parameter its written signature marks `taken` is the function's
 own (below).
 
 **What it does.** Where a binding's value reads a local for the last time,
@@ -438,7 +441,7 @@ be a `let`'s or a parameter of the function, loop body or lambda being
 walked, and each of its builders must be:
 
 - **its own**: its value was nothing else's when it was bound, or it is a
-  parameter every caller hands over, or one marked `moved`;
+  parameter every caller hands over, or one marked `taken`;
 - **never handed on while still read** (the marks' taint);
 - **read by nothing after**, and nothing that may share it either;
 - **not held by the binding's value**, and not by anything that may share it.
@@ -452,11 +455,11 @@ holding nothing. And the walk follows every value whose type can hold a
 transient (`canHoldTransient`), where the marks follow those that can hold an
 affine record, because a borrow of a builder is a bare transient.
 
-**Why `moved` is enough** (D920, D963). Every build is checked, and the checker
-refuses a caller that uses an argument after handing it to a `moved`
+**Why `taken` is enough** (D920, D963). Every build is checked, and the checker
+refuses a caller that uses an argument after handing it to a `taken`
 parameter, or that uses a borrow taken from it after that: tried, it says
 "`s.rows` is a Builder … used here … and read again after that". An affine
-value is never held twice. So a `moved` affine parameter has no other holder
+value is never held twice. So a `taken` affine parameter has no other holder
 and no borrow outliving the call, which is what the walk's own facts could
 not show in puritty: the term reaches `Vt.resize` through `Task.andThen`'s
 closures, which the walk takes as sharing whatever they capture. Without the
@@ -511,14 +514,14 @@ This is §FR4's "the ring" column: the ring is the smaller half.
   runtime declines it, since the nursery may remember a slot in it.
 - **Persistent `Bytes`**: D1027 (`m4-owned-pages.md`).
 - **A local the walk cannot show is its own** where the program never wrote
-  `moved`: `results`' rows in `accept/drop-builder` that read a record through
+  `taken`: `results`' rows in `accept/drop-builder` that read a record through
   an inlined function are refused as "handed on while still read".
 
 **The corpus.** `accept/drop-builder`, seven rows, each a record holding a
 builder that is dropped where it is read last and then more allocated over
 it, in a loop, or in a function every caller hands it to last; or that must
 not be: a borrow of an element read after, a builder frozen into an array
-read after, a record a closure captures, a record handed `moved` on. It
+read after, a record a closure captures, a record handed `taken` on. It
 answers the same on every target, `geng-c-gc` among them. `prim-coverage`
 lists `tr_drop` with the primitives no program outside `core` reaches.
 `core-golden`'s `mono/update-in-place` moves by drops alone, 26 `tr_drop`s

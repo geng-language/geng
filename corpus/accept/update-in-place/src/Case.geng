@@ -61,17 +61,17 @@ pair t old =
     show t ++ " " ++ String.fromInt old
 
 
-bump : (moved t : T) -> T
+bump : (taken t : T) -> T
 bump t =
     { t | n = t.n + 1 }
 
 
-same : (moved t : T) -> T
+same : (taken t : T) -> T
 same t =
     t
 
 
-history : Int -> (moved t : T) -> Array Int -> String
+history : Int -> (taken t : T) -> Array Int -> String
 history k t seen =
     if k == 0 then
         ints seen ++ " " ++ show t
@@ -80,7 +80,7 @@ history k t seen =
         history (k - 1) { t | n = t.n + 1 } (Array.pushLast t.n seen)
 
 
-count : Int -> (moved t : T) -> T
+count : Int -> (taken t : T) -> T
 count k t =
     if k == 0 then
         t
@@ -89,12 +89,12 @@ count k t =
         count (k - 1) { t | n = t.n + 1, cells = Builder.pushLast k t.cells }
 
 
-applied : (T -> T) -> (moved t : T) -> String
+applied : (T -> T) -> (taken t : T) -> String
 applied f t =
     show (f t) ++ " " ++ String.fromInt t.n
 
 
-chosen : Bool -> (moved t : T) -> String
+chosen : Bool -> (taken t : T) -> String
 chosen yes t =
     let
         u =
@@ -107,7 +107,7 @@ chosen yes t =
     show u ++ " " ++ String.fromInt t.n
 
 
-later : (moved t : T) -> String
+later : (taken t : T) -> String
 later t =
     let
         f =
@@ -119,7 +119,7 @@ later t =
     String.fromInt (f {}) ++ " " ++ show u
 
 
-laterInner : (moved t : T) -> String
+laterInner : (taken t : T) -> String
 laterInner t =
     let
         f =

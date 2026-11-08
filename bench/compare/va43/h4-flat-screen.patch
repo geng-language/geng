@@ -89,7 +89,7 @@
  
  
 +{-| `reach` of the row whose cells start at `o`. -}
-+reachAt : Int -> Int -> Int -> (moved cells : Builder Int) -> Builder Int
++reachAt : Int -> Int -> Int -> (taken cells : Builder Int) -> Builder Int
 +reachAt o ext x cells =
 +    if x > ext then
 +        Builder.fill (o + ext) (o + x) blank cells
@@ -99,17 +99,17 @@
 +
 +
  {-| A row about to be written from column `x`, by `reach` of its extent. -}
- reached : Int -> (moved row : Builder Int) -> Builder Int
+ reached : Int -> (taken row : Builder Int) -> Builder Int
  reached x row =
      reach (extentOf row) x row
  
  
 -{-| A row written by `write` from column `from`, its extent at least `x`. -}
--withExtent : Int -> Int -> (Builder Int -> Builder Int) -> (moved row : Builder Int) -> Builder Int
+-withExtent : Int -> Int -> (Builder Int -> Builder Int) -> (taken row : Builder Int) -> Builder Int
 -withExtent from x write row =
 +{-| The row at `o` written by `write o` from column `from`, its extent at
 +least `x`. -}
-+withExtentAt : Int -> Int -> Int -> (Int -> Builder Int -> Builder Int) -> (moved cells : Builder Int) -> Builder Int
++withExtentAt : Int -> Int -> Int -> (Int -> Builder Int -> Builder Int) -> (taken cells : Builder Int) -> Builder Int
 +withExtentAt o from x write cells =
      let
          old =
@@ -120,7 +120,7 @@
 -
 -
 -{-| Put a row and its extent at logical row `y`. -}
--setRow : Int -> (moved row : Builder Int) -> Int -> (moved s : Screen) -> Screen
+-setRow : Int -> (taken row : Builder Int) -> Int -> (taken s : Screen) -> Screen
 -setRow y row ext s =
 -    let
 -        p =
@@ -131,7 +131,7 @@
  
  
  {-| The extent at logical row `y`. -}
- setExtent : Int -> Int -> (moved s : Screen) -> Screen
+ setExtent : Int -> Int -> (taken s : Screen) -> Screen
  setExtent y ext s =
 -    { s | rows = Builder.update (phys s y) (withExtentOf ext) s.rows }
 +    { s | cells = Builder.set (phys s y * stride + cols) ext s.cells }
@@ -231,7 +231,7 @@
 +moved `by` places toward the top, a negative `by` toward the bottom: one
 +`copyWithin` of their cells. The rows that come in at the other end hold
 +what was there, and every caller clears them. -}
- turnRegion : Int -> Int -> Int -> (moved s0 : Screen) -> Screen
+ turnRegion : Int -> Int -> Int -> (taken s0 : Screen) -> Screen
  turnRegion top bottom by s0 =
      let
 @@ -495,14 +460,18 @@
@@ -248,16 +248,16 @@
  
  {-| Logical row `y` made blank in place, a `fill` of the row builder there,
  which a row taken from the free part of the ring always is: a full row. -}
- clearRowAt : Int -> (moved s : Screen) -> Screen
+ clearRowAt : Int -> (taken s : Screen) -> Screen
  clearRowAt y s =
 -    { s | rows = Builder.update (phys s y) cleared s.rows }
 +    { s | cells = Builder.set (phys s y * stride + cols) 0 s.cells }
  
  
- rotate : (moved s0 : Screen) -> Screen
+ rotate : (taken s0 : Screen) -> Screen
 @@ -583,47 +552,18 @@
  than a `copyWithin`'s bounds and its record of the run it replaced. -}
- copyRows : Int -> Int -> Int -> (moved s : Screen) -> Screen
+ copyRows : Int -> Int -> Int -> (taken s : Screen) -> Screen
  copyRows pf pt run s =
 -    if run == 1 then
 -        let
@@ -278,13 +278,13 @@
  
  {-| Logical rows `from` up to `to` made blank, one `fill` of the rows for
  each stretch of the ring they cover, which is one or two. -}
--blankRows : Int -> Int -> (moved s0 : Screen) -> Screen
+-blankRows : Int -> Int -> (taken s0 : Screen) -> Screen
 -blankRows from to s0 =
 -    let
 -        s =
 -            settle s0
 -    in
-+blankRows : Int -> Int -> (moved s : Screen) -> Screen
++blankRows : Int -> Int -> (taken s : Screen) -> Screen
 +blankRows from to s =
      if from >= to then
          s
@@ -330,13 +330,13 @@
 +        physRows (p + 1) stop s (Builder.appendSlice o (o + ext) s.cells cells) (Builder.pushLast ext ends)
  
  
- trimmedRows : Int -> Int -> Screen -> (moved acc : Builder (Array Int)) -> Builder (Array Int)
+ trimmedRows : Int -> Int -> Screen -> (taken acc : Builder (Array Int)) -> Builder (Array Int)
 @@ -939,17 +877,17 @@
  
  {-| The cursor's row, written by `write` from column `t.x`, and the cursor
  moved to column `x`. -}
--written : Int -> (Builder Int -> Builder Int) -> (moved t : Term) -> Term
-+written : Int -> (Int -> Builder Int -> Builder Int) -> (moved t : Term) -> Term
+-written : Int -> (Builder Int -> Builder Int) -> (taken t : Term) -> Term
++written : Int -> (Int -> Builder Int -> Builder Int) -> (taken t : Term) -> Term
  written x write t =
      let
          s =
@@ -357,9 +357,9 @@
  
  {-| A run of printable ASCII written to a row, `first` the byte at `i`, which
  `ground` read, and its extent at least `xEnd`. -}
--asciiRow : Bytes -> Int -> Int -> Int -> Int -> Int -> Int -> (moved row : Builder Int) -> Builder Int
+-asciiRow : Bytes -> Int -> Int -> Int -> Int -> Int -> Int -> (taken row : Builder Int) -> Builder Int
 -asciiRow bytes i end style x xEnd first row =
-+asciiRow : Bytes -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> (moved cells : Builder Int) -> Builder Int
++asciiRow : Bytes -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> (taken cells : Builder Int) -> Builder Int
 +asciiRow bytes i end style o x xEnd first cells =
      let
          old =
@@ -435,9 +435,9 @@
 +    { cells : Builder Int, x : Int, next : Int, cut : Int, cp : Int, wide : Bool }
  
  
--decodeRun : Bytes -> Int -> Int -> Int -> Int -> (moved row : Builder Int) -> Run
+-decodeRun : Bytes -> Int -> Int -> Int -> Int -> (taken row : Builder Int) -> Run
 -decodeRun bytes n i style x row =
-+decodeRun : Bytes -> Int -> Int -> Int -> Int -> Int -> (moved row : Builder Int) -> Run
++decodeRun : Bytes -> Int -> Int -> Int -> Int -> Int -> (taken row : Builder Int) -> Run
 +decodeRun bytes n i style o x row =
      if i >= n || x >= cols then
 -        { row = row, x = x, next = i, cut = 0, cp = 0, wide = False }
@@ -510,7 +510,7 @@
 +            regionDown (count - 1) top bottom { t | screen = shiftDown bottom top t.screen |> clearRowAt top }
  
  
- eraseDisplay : Int -> (moved t : Term) -> Term
+ eraseDisplay : Int -> (taken t : Term) -> Term
 @@ -1681,8 +1616,8 @@
              s =
                  t.screen
@@ -530,7 +530,7 @@
 -
 -
 -{-| A row with columns `from` to `to` blank, and its extent `ext`. -}
--erased : Int -> Int -> Int -> (moved row : Builder Int) -> Builder Int
+-erased : Int -> Int -> Int -> (taken row : Builder Int) -> Builder Int
 -erased from to ext row =
 -    Builder.set cols ext (Builder.fill from to blank row)
 +        { t | screen = { s | cells = Builder.set (o + cols) left (Builder.fill (o + from) (o + to) blank s.cells) } }

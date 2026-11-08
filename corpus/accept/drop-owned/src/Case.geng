@@ -43,7 +43,7 @@ bytesFrom n seed =
     Owned.fromBuilder (pushFrom 0 n seed (Builder.empty n))
 
 
-pushFrom : Int -> Int -> Int -> (moved b : Builder UInt8) -> Builder UInt8
+pushFrom : Int -> Int -> Int -> (taken b : Builder UInt8) -> Builder UInt8
 pushFrom i n seed b =
     if i >= n then
         b
@@ -100,7 +100,7 @@ pagesOf k n seed =
     Builder.toArray (pagesInto 0 k n seed (Builder.empty k))
 
 
-pagesInto : Int -> Int -> Int -> Int -> (moved b : Builder Page) -> Builder Page
+pagesInto : Int -> Int -> Int -> Int -> (taken b : Builder Page) -> Builder Page
 pagesInto i k n seed b =
     if i >= k then
         b
@@ -171,7 +171,7 @@ ringOf k n seed =
 
 
 {-| A ring's pages from `head` on, taken out of it. -}
-takePages : (moved ring : Ring) -> Array Page
+takePages : (taken ring : Ring) -> Array Page
 takePages ring =
     let
         head =
@@ -196,7 +196,7 @@ readWith rows pages =
 the branch `reflow` picks, with that field and then again: puritty's
 `resizeScreen`. The field's last read is not a read of `ring`, so nothing
 drops the pages there, where they are read after it. -}
-taken : Bool -> (moved ring : Ring) -> { total : Int, rows : Int }
+taken : Bool -> (taken ring : Ring) -> { total : Int, rows : Int }
 taken reflow ring =
     let
         rows =

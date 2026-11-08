@@ -1,5 +1,8 @@
 # M4 · Ownership's open rules: §OW14's five questions, explained (2026-10-25)
 
+*The ownership mark is written `taken` here; it was `moved` until 2026-11-07
+(Dnene18, `open-items.md`), and commit messages before then use that word.*
+
 Status: **answered 2026-10-25** (`m4-own.md` §OW15): Gilbert took every
 leaning, as D933 (Q1's A), D934 (Q2's A), D935 (Q3's A), D936 (Q4) and D937
 (Q5's A), and expects that Q5's B will be needed sometime, to be weighed
@@ -37,7 +40,7 @@ D918 asked whether the types should check it, and the answers so far are:
 |---|---|
 | D922 | The types written in place (`Builder`, the transients) are **affine**: a value of one is used at most once. Everything else (`Array`, `Dict`, `String`, records of them) stays freely shared, as it is today. |
 | D921 | A type is affine when it is declared `@affine`, or holds an affine value: a record is affine when a field is, a custom type that holds one must say `@affine`, and a container of one (`Array (Builder Int)`) is affine. |
-| D920 | A function's affine parameter **only looks** at it, unless the signature marks it `moved`. The checker holds the body to that. |
+| D920 | A function's affine parameter **only looks** at it, unless the signature marks it `taken`. The checker holds the body to that. |
 | D924 | Ownership is a kind: a type parameter has a bound on whether generic code may duplicate it; callbacks may be `once`; a field moved out is put back by an update. |
 | D928 | **Borrows** are second-class: an affine value a function only looks at, an element read out of a container that still holds it, or a closure that only reads. A borrow may be read and handed to what only looks; never moved, stored, or captured by a closure that escapes. |
 | D929, D930 | Whether a function keeps a callback (it "escapes") and whether it answers a borrow of a parameter are **inferred, never written**: read off the body, recorded in the package's interface, printed by `geng docs`, and compared by `geng package diff`. |
@@ -48,7 +51,7 @@ D918 asked whether the types should check it, and the answers so far are:
 
 - **Moved** (or **consumed**): handed to something that takes it: written
   through (`Builder.pushLast x b` moves `b`), stored in a record, array or
-  constructor, answered as the result, or passed to a `moved` parameter.
+  constructor, answered as the result, or passed to a `taken` parameter.
   After a move the name may not be used again.
 - **Looked at** (or **read**, **borrowed**): its length taken, an element
   read, handed to a function that only looks. Any number of times, but only
@@ -87,7 +90,7 @@ type alias Report =
     }
 
 
-render : (moved r : Report) -> Report
+render : (taken r : Report) -> Report
 render r =
     { r | lines = Builder.pushLast footer r.lines }
 
@@ -536,7 +539,7 @@ Maybe.map Builder.toArray maybeRow
 - **Always the value.** Then `findFirst`, `any`, `all`, `Dict.map`'s key and
   the rest duplicate, and are refused at an affine type, though each only
   ever wants its callback to look.
-- **Written on the callback's type** (`((moved a) -> b)`). Precise, and a
+- **Written on the callback's type** (`((taken a) -> b)`). Precise, and a
   word on every higher-order signature in `core` for a case that only arises
   with builders, against D929's reasoning.
 
@@ -611,7 +614,7 @@ Functions that **copy** elements out of a container the caller keeps
 `Array.keepIf p rows`, the caller still holds `rows` and the result holds
 the same builders. Those are real second owners, refused by D924's bound,
 with nothing to decide. The way to keep some builders and drop others is to
-take the container (a `moved` parameter of a function written for builders),
+take the container (a `taken` parameter of a function written for builders),
 which no generic `Array` function can say.
 
 ## Q6 · How the answers fit together

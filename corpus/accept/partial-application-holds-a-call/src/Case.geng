@@ -18,7 +18,7 @@ extent y ends =
     Maybe.withDefault 0 (Array.get y ends)
 
 
-clear : Int -> Array Int -> (moved rows : Builder.Builder (Builder.Builder Int)) -> Builder.Builder (Builder.Builder Int)
+clear : Int -> Array Int -> (taken rows : Builder.Builder (Builder.Builder Int)) -> Builder.Builder (Builder.Builder Int)
 clear y ends rows =
     Builder.update y (Builder.fill 0 (extent y ends) 0) rows
 
@@ -32,7 +32,7 @@ screen {} =
         ]
 
 
-shown : (moved rows : Builder.Builder (Builder.Builder Int)) -> String
+shown : (taken rows : Builder.Builder (Builder.Builder Int)) -> String
 shown rows =
     Builder.toArray rows
         |> Array.map (\row -> String.join "," (Array.map String.fromInt (Builder.slice 0 (Builder.length row) row)))

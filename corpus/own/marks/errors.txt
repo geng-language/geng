@@ -1,7 +1,7 @@
 -- OWNERSHIP ----------------------------------------------------- src/Main.geng
 
 `b` is a Builder, which is written in place, so it can be used once. This
-function's signature does not mark it `moved`, so the function may only look at
+function's signature does not mark it `taken`, so the function may only look at
 it:
 
 40| addTwo b =
@@ -15,30 +15,30 @@ and it takes it here:
 A caller may use a value again after handing it to a parameter that only looks,
 so a function that writes, stores or answers it must say so.
 
-Hint: write `moved` before its name in the signature, `(moved b : …)`, or only
+Hint: write `taken` before its name in the signature, `(taken b : …)`, or only
 look at it.
 
 
 -- OWNERSHIP ----------------------------------------------------- src/Main.geng
 
-The signature marks `n` `moved`, but its type is not written in place:
+The signature marks `n` `taken`, but its type is not written in place:
 
-57| double : (moved n : Int) -> Int
+57| double : (taken n : Int) -> Int
                     ^
 
 Sharing such a value changes nothing for the caller, so the mark would say
 nothing. Only a parameter of an affine type, a `Builder`, a type declared
-`@affine` or a record that holds one, may be `moved`. A type parameter is not
+`@affine` or a record that holds one, may be `taken`. A type parameter is not
 one: what generic code may do with a value written in place is worked out from
 its body.
 
-Hint: take `moved` out of the signature.
+Hint: take `taken` out of the signature.
 
 
 -- OWNERSHIP ----------------------------------------------------- src/Main.geng
 
 `r` is a record that holds a Builder, which is written in place, so it can be
-used once. This function's signature does not mark it `moved`, so the function
+used once. This function's signature does not mark it `taken`, so the function
 may only look at it:
 
 46| finish r =
@@ -52,30 +52,30 @@ and it takes it here:
 A caller may use a value again after handing it to a parameter that only looks,
 so a function that writes, stores or answers it must say so.
 
-Hint: write `moved` before its name in the signature, `(moved r : …)`, or only
+Hint: write `taken` before its name in the signature, `(taken r : …)`, or only
 look at it.
 
 
 -- OWNERSHIP ----------------------------------------------------- src/Main.geng
 
-The signature marks `x` `moved`, but its type is not written in place:
+The signature marks `x` `taken`, but its type is not written in place:
 
-76| keep : (moved x : a) -> a
+76| keep : (taken x : a) -> a
                   ^
 
 Sharing such a value changes nothing for the caller, so the mark would say
 nothing. Only a parameter of an affine type, a `Builder`, a type declared
-`@affine` or a record that holds one, may be `moved`. A type parameter is not
+`@affine` or a record that holds one, may be `taken`. A type parameter is not
 one: what generic code may do with a value written in place is worked out from
 its body.
 
-Hint: take `moved` out of the signature.
+Hint: take `taken` out of the signature.
 
 
 -- OWNERSHIP ----------------------------------------------------- src/Main.geng
 
 This argument is a record that holds a Builder, which is written in place, so it
-can be used once. This function's signature does not mark it `moved`, so the
+can be used once. This function's signature does not mark it `taken`, so the
 function may only look at it:
 
 83| lastLine { title, lines } =
@@ -89,14 +89,14 @@ and it takes it here:
 A caller may use a value again after handing it to a parameter that only looks,
 so a function that writes, stores or answers it must say so.
 
-Hint: name it in the signature and write `moved` before the name, `(moved name :
+Hint: name it in the signature and write `taken` before the name, `(taken name :
 …)`, or only look at it.
 
 
 -- OWNERSHIP ----------------------------------------------------- src/Main.geng
 
 `x` is a Builder, which is written in place, so it can be used once. This
-function's signature does not mark it `moved`, so the function may only look at
+function's signature does not mark it `taken`, so the function may only look at
 it:
 
 98|         refused x =
@@ -110,21 +110,21 @@ and it takes it here:
 A caller may use a value again after handing it to a parameter that only looks,
 so a function that writes, stores or answers it must say so.
 
-Hint: write `moved` before its name in the signature, `(moved x : …)`, or only
+Hint: write `taken` before its name in the signature, `(taken x : …)`, or only
 look at it.
 
 
 -- OWNERSHIP ----------------------------------------------------- src/Main.geng
 
-The signature marks `b` `moved`, but the function only looks at it:
+The signature marks `b` `taken`, but the function only looks at it:
 
-51| peek : (moved b : Builder String) -> Int
+51| peek : (taken b : Builder String) -> Int
                   ^
 
-A caller cannot use a value again after handing it to a `moved` parameter, so the
+A caller cannot use a value again after handing it to a `taken` parameter, so the
 mark costs every caller for nothing.
 
-Hint: take `moved` out of the signature.
+Hint: take `taken` out of the signature.
 
 
 -- OWNERSHIP ----------------------------------------------------- src/Main.geng

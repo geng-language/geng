@@ -1,5 +1,8 @@
 # M4 · Ownership in Geng's types: a survey (D918)
 
+*The ownership mark is written `taken` here; it was `moved` until 2026-11-07
+(Dnene18, `open-items.md`), and commit messages before then use that word.*
+
 Status: **started 2026-10-25; §OW16.6's seven pieces built 2026-10-26.** Builders are written in place with no record (§OW35). The checker refuses on every build
 (§OW27), holds a signature's marks (§OW28) and reads a pattern's binders
 as paths (§OW30). §OW1 sets out what is
@@ -573,7 +576,7 @@ in C behind a pure extern, which is sound exactly when its type is affine.
 A conversation after §OW7, recorded as Gilbert took it. §OW7's questions are
 not answered by it; what follows holds if H (§OW6.3) is taken.
 
-**D920 · `moved` marks a parameter whose value the function takes; nothing
+**D920 · `taken` marks a parameter whose value the function takes; nothing
 marks the default.**
 
 - **The words that were turned down, and why.** Swift's `consuming` and
@@ -597,7 +600,7 @@ marks the default.**
   states, checked, so it is as precise as a marked one. When a type becomes
   affine later (a record gains a builder), every function taking it
   defaults to "only looks", and each body that moves it fails to compile
-  until its signature says `moved`; a required word would catch nothing
+  until its signature says `taken`; a required word would catch nothing
   more.
 - **Nothing at call sites.** `render input (move report)` would show where a
   value is lost, at the cost of every step of a pipeline that moves its
@@ -605,7 +608,7 @@ marks the default.**
   there is code to read.
 
 ```
-addLines : Array Line -> (moved b : Builder Line) -> Builder Line
+addLines : Array Line -> (taken b : Builder Line) -> Builder Line
 addLines lines b =
     Array.foldl (\line acc -> Builder.pushLast line acc) b lines
 
@@ -615,7 +618,7 @@ lineCount report =
     Builder.length report.lines
 
 
-setLine : (i : Int where 0 <= i && i < Builder.length b) -> Line -> (moved b : Builder Line) -> (r : Builder Line where Builder.length r == Builder.length b)
+setLine : (i : Int where 0 <= i && i < Builder.length b) -> Line -> (taken b : Builder Line) -> (r : Builder Line where Builder.length r == Builder.length b)
 setLine i line b =
     Builder.set i line b
 ```
@@ -850,7 +853,7 @@ A **borrow** is one of three things, all inferred:
 
 **What a borrow may do.** Be read any number of times, and be handed to a
 parameter that only looks (a borrow of a borrow is a borrow). Nothing else:
-it may not be moved (handed to a `moved` parameter, written through),
+it may not be moved (handed to a `taken` parameter, written through),
 stored in a record, constructor or array, or captured by a closure that
 escapes. And **the value it borrows from may not be moved while the borrow
 is used later**: `let row = rowAt 0 s in … Builder.set 1 x s … Builder.length
@@ -1059,7 +1062,7 @@ Gilbert took §OW11.6's leanings.
   interface, printed by `geng docs`, and compared by `geng package diff`: a
   parameter that starts to escape is MAJOR, one that stops is MINOR. A
   primitive's callbacks are read from its declaration. Unlike D805's
-  refinements and D920's `moved`, nothing is written, since about 220 of
+  refinements and D920's `taken`, nothing is written, since about 220 of
   the 506 parameters there are escape in APIs that never see a builder,
   and the only caller who learns anything from it is a closure that reads
   one, which the error tells.
@@ -1301,7 +1304,7 @@ signatures no program hands a builder, or 680 the other way round.
    another instance may be written later. Today every instance is derived
    (D10), and the four open classes only look (`eq`, `compare`, `inspect`)
    or take both arguments (`append`). **Proposed:** the class declaration
-   says it, as D920's `moved` would in any signature, and an instance is
+   says it, as D920's `taken` would in any signature, and an instance is
    checked against it once D10 opens instances to users.
 
 ### OW14.3 · For Gilbert
@@ -1415,8 +1418,8 @@ callers' checks read and which are the package's interface:
 | runs at most once | each callback | D924's F4, not designed |
 | affine | each type | D921: `@affine` on a custom type, a record by its fields |
 
-A written signature is held to its facts: an affine parameter marked `moved`
-must be moved somewhere, one unmarked must only be looked at, and `moved` on
+A written signature is held to its facts: an affine parameter marked `taken`
+must be moved somewhere, one unmarked must only be looked at, and `taken` on
 a type that is not affine is an error (D920). A definition with no
 signature, a local one or a top-level one, has its facts inferred and
 nothing to hold them to. The other facts are never written (D929, D930,
@@ -1444,7 +1447,7 @@ Read off the fork, with the places:
   each field's value in source order with a `let`, then build the record
   from the names. The checker then reads the order a program runs in with
   nothing of its own.
-- **No ownership marks yet.** `moved` sits in a refinement's binder position
+- **No ownership marks yet.** `taken` sits in a refinement's binder position
   (D920) and `@affine` on a type (D921). Refinements travel from
   `Parse/Type.hs`'s `namedType` through the canonical `Signature` into
   `_moduleSignatures`, wire field 18; the nearest model for `@affine` is
@@ -1555,7 +1558,7 @@ is one.
    are not already in alphabetical order, which core-golden and the wire
    reports will count. `run.py` holds every target to the same output, and a
    corpus case logging from two fields says the order.
-2. **The marks.** `moved` in the binder position and `@affine` on a type,
+2. **The marks.** `taken` in the binder position and `@affine` on a type,
    both parsers, into Core and into `geng docs`. Nothing checked yet.
    `core`'s functions written below the rule need no mark (below).
 3. **The checker, as a report.** `packages/own`, over `packages/core-wire`,
@@ -1719,27 +1722,27 @@ census's own known answers hold, plain, `--borrow` and `--open`.
 
 ## OW21 · The marks built (2026-10-25)
 
-§OW16.6's second piece: `moved` before an argument's name (D920) and
+§OW16.6's second piece: `taken` before an argument's name (D920) and
 `@affine` on a custom type (D921), read by both parsers (D86), carried into
 Core, over the wire and into `geng docs`, and checked by nothing yet. Five
 decisions were small enough to take in the building, and each is the
 smallest that holds the design.
 
-- **D942 · `moved` is a word only before a name in a signature,
-  `(moved b : Builder a)`.** It is not reserved: `(moved : Int where 0 <=
-  moved)` names an argument `moved`, as before, and `movedX` is a name. A
+- **D942 · `taken` is a word only before a name in a signature,
+  `(taken b : Builder a)`.** It is not reserved: `(taken : Int where 0 <=
+  taken)` names an argument `taken`, as before, and `takenX` is a name. A
   moved name needs no predicate to read it: D821 refuses a name nothing
   reads because it would look as if it meant something, and a moved one
   does mean something. A moved name may have a predicate too, on the same
   name.
-- **D943 · `moved` goes on an argument of a signature's own arrows and
+- **D943 · `taken` goes on an argument of a signature's own arrows and
   nowhere else**: top-level, a `let`'s, and a `@prim`'s annotation, which
   takes names already. On a result, on a callback's argument and in a type
-  alias it is `MISPLACED MOVED`: a result is the function's to give, a
+  alias it is `MISPLACED TAKEN`: a result is the function's to give, a
   callback's arguments are D936's, inferred and never written, and an alias
   names no argument. Everywhere a name is already refused (a type's
   argument, a record's field, a variant, an annotation, an `@extern`'s
-  annotation), `moved` is refused with it, as `MISPLACED REFINEMENT`.
+  annotation), `taken` is refused with it, as `MISPLACED REFINEMENT`.
 - **D944 · `@affine` is a bare attribute on a custom type and nothing
   else.** A record is affine by its fields (D921), so `@affine` on a type
   alias has nothing to declare and both parsers refuse it, as `@derive` on
@@ -1747,25 +1750,25 @@ smallest that holds the design.
   cannot be both `@affine` and `@derive(…)` (register).
 - **D945 · `core`'s two transients are `@affine`**, `Array.Transient`, which
   `Array.Builder.Builder` is, and `Bytes.Transient`, each with a comment
-  saying why. No function of `core` is marked `moved` yet: which of its
+  saying why. No function of `core` is marked `taken` yet: which of its
   parameters a function takes is a fact the checker infers, and the third
   piece, the checker as a report, says which signatures need the mark and
   holds each written one to the body.
-- **D946 · A signature whose names only say `moved` asks the refinement
+- **D946 · A signature whose names only say `taken` asks the refinement
   checker nothing**, so a module with no other refinement does not take a
   refined build's held run (`Generate.owing`); and `geng package diff`
-  shows `moved` in the signatures it prints but compares neither mark,
+  shows `taken` in the signatures it prints but compares neither mark,
   which is the sixth piece's (D929, D930, D935, D936 with it).
 
 **Where each goes.**
 
 | | the Haskell compiler | Core and the wire | Geng |
 |---|---|---|---|
-| `moved` | `Src.TNamed`'s first field, where it is written; `Can.Refinement._ref_moved`; `Canonicalize.Type.checkMoved` (D943), `checkRead` (D942) | `Named.moved`, field 5 of `Named` in `v7.proto` | `compiler-common`'s `TNamed.movedAt`; the formatter's `moved` leaf, a token with its own position as `where` has; `Geng.Core.Named.moved` |
+| `taken` | `Src.TNamed`'s first field, where it is written; `Can.Refinement._ref_taken`; `Canonicalize.Type.checkTaken` (D943), `checkRead` (D942) | `Named.taken`, field 5 of `Named` in `v7.proto` | `compiler-common`'s `TNamed.takenAt`; the formatter's `taken` leaf, a token with its own position as `where` has; `Geng.Core.Named.taken` |
 | `@affine` | `Decl.Affine`, collected as `@inline` is into `Src.Module._affines` and `Can.Module._affines` | `DataDecl.affine`, field 6 of `DataDecl` | `compiler-common`'s `Union.affine`; the formatter's `@affine` line; `Geng.Core.DataDecl.affine` |
 
 `Core.Pretty` writes `affine data` and `arg 1 moved b : …`, and docs.json
-has `"moved": true` on a named entry and `"affine": true` on a type, each
+has `"taken": true` on a named entry and `"affine": true` on a type, each
 only when it is so. Both fields are added to `v7` as every field since D95
 has been, a `bool` the canonical profile leaves out when false, so no module
 that writes neither mark changes a byte; `V7.geng` is regenerated from the
@@ -1773,17 +1776,17 @@ schema.
 
 **Measured.**
 
-- `accept/ownership-marks` writes `moved` with and without a predicate, in
+- `accept/ownership-marks` writes `taken` with and without a predicate, in
   a top-level and a `let` signature, a moved custom value, an argument
-  called `moved`, and an `@affine` type holding a builder, and prints the
+  called `taken`, and an `@affine` type holding a builder, and prints the
   same on every Geng target, `geng-hs-wire` and `geng-hs-staged` (Core
   through the wire and the Geng reader) among them; stock is skipped
   (`ownership-marks`, as `refinement-syntax`). A `where True` stands in for
   the builder's length, since `Builder`'s length is not a measure a program
   may read (`m4-refine.md` §RF7.3 counted it; registered now), so D920's
   own `setLine` cannot be written yet.
-- `reject/moved-misplaced` (a result, a callback's argument),
-  `reject/moved-misplaced-alias` and `reject/affine-misplaced` (refused by
+- `reject/taken-misplaced` (a result, a callback's argument),
+  `reject/taken-misplaced-alias` and `reject/affine-misplaced` (refused by
   both parsers) pin the errors.
 - `core-golden`: of the dependency modules only `core.Array.Transient` and
   `core.Bytes.Transient` move, by the flag, in the pre-pass, post-pass and
@@ -1796,10 +1799,10 @@ schema.
   exposing an `@affine` type and a function with a moved argument, carries
   both.
 - `fmt`: the formatter's fixtures gain `Attributes/AffineAttribute` and
-  `Refinements/MovedLayout`, a comment between `moved` and the name among
+  `Refinements/TakenLayout`, a comment between `taken` and the name among
   them, and formatting moves no Core. The fuzzers draw both marks:
   `matrix-syntax.py` has `tyMoved`, `tyMovedRefined` and a `movedArgType`
-  context, and `gen-random.py` draws `moved` and `@affine` from a stream of
+  context, and `gen-random.py` draws `taken` and `@affine` from a stream of
   their own, so every seed still makes the module it made before.
 - The fork's Haskell tests pass, 433 of them, `Core.Wire`'s round trip carrying
   a moved name and an affine type; and `bench/own/census.patch` still
@@ -1820,7 +1823,7 @@ it.
 **Next**: the third piece, the checker as a report (§OW16.6): `packages/own`
 over `packages/core-wire`, a module at a time with its facts, through the
 held run and refusing nothing, held to `known/`'s expected files and the
-census's counts. It says which of `core`'s signatures need `moved` (D945).
+census's counts. It says which of `core`'s signatures need `taken` (D945).
 
 ## OW22 · The checker as a report (2026-10-25)
 
@@ -1873,7 +1876,7 @@ Four decisions were taken in the building.
   its types reach.
 - **D951 · An `M` line holds each top-level function's parameter to its
   signature's mark** (D920): for a parameter whose type is affine, or that is
-  marked `moved`, its index and name, the mark, whether the body `takes` it
+  marked `taken`, its index and name, the mark, whether the body `takes` it
   (used once or more) or `looks` at it, and whether the two agree. It is
   written under `rules` only.
 
@@ -2002,7 +2005,7 @@ Gilbert took §OW22.5's leaning.
 
 Then the marks the report asked for.
 
-- **D953 · Every affine parameter a function of `core` takes is `moved`, and
+- **D953 · Every affine parameter a function of `core` takes is `taken`, and
   none it only looks at is**, as the report's `M` lines read them under the
   rules decided (D951). That is D945's deferral spent: 66 parameters of 62
   functions in eleven modules, §OW22.3's list, and the 11 that look are left
@@ -2011,10 +2014,10 @@ Then the marks the report asked for.
   take its builder.
 
 **How they are written.** A parameter the signature already named for a
-refinement gains the word, `(moved acc : Transient b where T.length acc ==
+refinement gains the word, `(taken acc : Transient b where T.length acc ==
 index)`; one it did not is named with the body's own name,
-`(moved builder : Builder a)`. `Builder.toArray` is a `@prim` whose
-annotation named no argument, and is now `(moved builder : Builder a) ->
+`(taken builder : Builder a)`. `Builder.toArray` is a `@prim` whose
+annotation named no argument, and is now `(taken builder : Builder a) ->
 Array a`, as the transients' primitives name theirs. `String.closeWord`'s is
 a record, `{ done : Builder String, current : String }`, affine because a
 field is, and marked like the rest. `Json.Value.run`'s signature is one
@@ -2028,7 +2031,7 @@ the report changes: nothing the checker infers reads a mark yet (D951).
 **The refinement checker took them for refinements.** The first gates run
 failed `refine`'s `core` case with 16 new lines, the loop invariants of
 `Json.Decode`, `Json.Value`, `Result`, `String` and `String.Parser.Advanced`,
-whose only named arguments are the new `moved` ones. Core carries a
+whose only named arguments are the new `taken` ones. Core carries a
 signature for every function with a named argument, and `Check.owingDefs`
 took any signature of a definition's own as one that owes a goal, where the
 fork's `owes` (`Generate.hs`, D874) already asks for a predicate. D946 says a
@@ -2552,7 +2555,7 @@ gate takes about 10 s, and fails on an edited expectation.
 ### OW27.7 · What it leaves
 
 - **D920's marks are not held yet.** A function whose signature takes an
-  affine parameter it does not mark `moved` is refused by D920, and the
+  affine parameter it does not mark `taken` is refused by D920, and the
   report has 71 such `M` lines outside `core` (puritty 34, `gren-format-lib`
   32, `os` 3, `protobuf` 3, `core-wire` 1, `url` 1, a `core` test 1) and a few
   in corpus cases. Holding them needs to know which definitions have a
@@ -2594,7 +2597,7 @@ a written signature; then the census goes.
 
 ## OW28 · The marks held (2026-10-26)
 
-§OW27.7's first item: a signature's `moved` marks are held to the body.
+§OW27.7's first item: a signature's `taken` marks are held to the body.
 
 ### OW28.1 · What was built
 
@@ -2615,17 +2618,17 @@ a written signature; then the census goes.
 - **D965 · A definition written with a signature is held to its marks, at
   the definition.** Under the rules decided, three kinds of `V` line, each
   an `OWNERSHIP` error:
-  - `not-moved`: an affine parameter the body takes once and the signature
+  - `not-taken`: an affine parameter the body takes once and the signature
     does not mark; the error shows the parameter and then where the body
     takes it, and its hint is the mark. A parameter the body uses twice is
     refused for that (`twice` and its kin) and not again for the mark, so a
     function has one error for it, not two.
-  - `moved-looks`: a parameter marked `moved` that the body only looks at.
-    A caller cannot use what it handed a `moved` parameter, so the mark
+  - `taken-looks`: a parameter marked `taken` that the body only looks at.
+    A caller cannot use what it handed a `taken` parameter, so the mark
     costs every caller for nothing.
-  - `moved-plain`: `moved` on a type that is not affine. A type parameter
+  - `taken-plain`: `taken` on a type that is not affine. A type parameter
     is not affine: what generic code may do with a builder it is given is
-    D935's inferred `G` fact, so `(moved x : a)` is refused, and an unmarked
+    D935's inferred `G` fact, so `(taken x : a)` is refused, and an unmarked
     `a -> a` that answers its argument is accepted.
 
   A definition with no signature, top-level or local, has its facts
@@ -2634,7 +2637,7 @@ a written signature; then the census goes.
   there. These lines say nothing about sharing, so a write in a definition
   refused only for a mark is still `proved` in its `W` line. A parameter
   that is a pattern has no name; its error calls it "this argument" and
-  its hint is to name it in the signature, `(moved name : …)`, since a
+  its hint is to name it in the signature, `(taken name : …)`, since a
   signature's name is its own and the definition may still destructure.
 
 **A bootstrap.** The compiler's CLI is built by the CLI before it, which
@@ -2648,9 +2651,9 @@ the same two steps.
 
 ### OW28.2 · What it refused
 
-Every refusal was `not-moved`: a builder, a record holding one or a state
+Every refusal was `not-taken`: a builder, a record holding one or a state
 holding one, threaded through a recursion or a fold and answered. Each was
-marked; none was a body to change, none was `moved-looks` or `moved-plain`.
+marked; none was a body to change, none was `taken-looks` or `taken-plain`.
 
 | where | parameters | which |
 |---|---|---|
@@ -2675,7 +2678,7 @@ twice with one error, and a pattern's argument: eight errors.
   takes its scrutinee (§OW24's `Maybe.keepIf`), and so does a constructor
   or record pattern in an argument, at the definition. Under D965 that
   limit reaches a signature: a function that reads an `@affine` type
-  through its constructor must say `moved` though it only reads
+  through its constructor must say `taken` though it only reads
   (`accept/ownership-marks`' `render`), and the error shows the take at the
   function's name, where the pattern is lowered. Reading a pattern's
   binders as borrows of the scrutinee until one is taken would answer
@@ -2701,7 +2704,7 @@ twice with one error, and a pattern's argument: eight errors.
 failed four, each this change's: `fmt`, since the `typed` section first
 printed where each definition starts and formatting moves a definition;
 `wire`, whose unknown field's expected text still said 19; `run`, since
-stock Gren cannot read `moved` in `array-builder-huge-hint`, which now
+stock Gren cannot read `taken` in `array-builder-huge-hint`, which now
 requires `ownership-marks` as `ownership-marks` does; and `scaling`, whose
 `array-builder-hint` probe threads a builder through two functions that
 did not mark it. Those four and `core-golden` then passed in 2,278 s: `run`
@@ -2723,7 +2726,7 @@ D966's survey. Today a `when` that binds what may hold an affine value takes
 its scrutinee, and each arm's binders are owners of their own; a constructor
 or record pattern in an argument is lowered to such a `when`. §OW28.3 found
 what that costs: `render (Lines r) = r.title`, which only reads, must say
-`moved`. D966 turned down reading the binders as borrows, since `titled t
+`taken`. D966 turned down reading the binders as borrows, since `titled t
 (Lines r) = Lines { r | title = t }` rebuilds the value from one. The
 proposal measured here: **a binder is a path into what was matched**, as
 `s.lines` is into a record under D933, so reading `r.title` reads `s` there,
@@ -2772,7 +2775,7 @@ is, each checked under the rules decided and under `paths`
 | line | changed | what |
 |---|---|---|
 | `V` | 0 | every program is accepted under both |
-| `M` | 0 | no parameter marked `moved` comes to only look, which would be a new `moved-looks` |
+| `M` | 0 | no parameter marked `taken` comes to only look, which would be a new `taken-looks` |
 | `G` | 12 | every one loses type variables kept twice: nine of `Dict`'s rebalancing functions (`balanceT`, `blackenT`, `compareSizes`, `getMin`, `moveRedLeftT`, `removeMinT`, …), `Json.Value.take`, `Maybe.keepIf`, and a parser test's `run` (`p x` to `x`); §OW14's census-limit row, a `when` that answers what it matched |
 | `S` | 132 parameters | 86 used twice to once, 8 used twice to only looks, 31 once to only looks, 6 once to used twice, 1 a different reason |
 | `W` | 9 | `Test.ArrayBuilder.runWrite`'s writes, `builder` now named by the argument `$1` it is a path into, still `proved` |
@@ -2813,7 +2816,7 @@ where they take 2.46 (+6%); all 46 builds, six at a time, 80.5 s against
 **The gates.** The prototype is in the tree, off in every rule set a build
 uses, and all sixteen gates pass with it, in 2,884 s. The census's `known
 --checker --rules` had not run since D965 and gains `givenTaken`'s
-`not-moved`, a signature that takes its `m` unmarked; `census.py` builds
+`not-taken`, a signature that takes its `m` unmarked; `census.py` builds
 `known/` with `GENG_UNCHECKED_OWNERSHIP`, since every build of it has
 been refused since §OW27.
 
@@ -2838,7 +2841,7 @@ been refused since §OW27.
    leaves and the type-variable split above, after the escape facts follow
    aliases. *Leaning yes:* the 39 programs accept and refuse what they did,
    twelve generic functions stop being counted as keeping their type
-   parameters twice, `render`'s `moved` goes, and one overlap today's rule
+   parameters twice, `render`'s `taken` goes, and one overlap today's rule
    misses (`as`) is caught, for 6% of the report.
 2. **The type-variable split for record fields too**, so that a record's
    field holding only a type variable, used twice, is the `G` fact's as a
@@ -2884,20 +2887,20 @@ Gilbert took §OW29.4's leanings.
   `#Ctor@i`, with no `.` in it, and an error leaves it out, so
   `l.#Lines@0.body` is `l.body`; an argument that is a pattern is named by
   the path in it, `lines`, not `$0.lines`; and what a value is follows a
-  constructor's fields, `a Builder` where it said `a Lines`. A `not-moved`
+  constructor's fields, `a Builder` where it said `a Lines`. A `not-taken`
   through a pattern shows the take where it is, `Builder.toArray lines`,
   where it showed the function's name.
 - **`corpus/own/paths`**, the thirteenth case: a read through a constructor
   and a rebuild from its binder accepted, a constructor's two fields each
   taken once accepted, and a field then the whole, and an `as` name's part
   then the whole, refused. `corpus/own/marks` re-records `lastLine`'s take;
-  `accept/ownership-marks`' `render` loses its `moved`. The census's `known
+  `accept/ownership-marks`' `render` loses its `taken`. The census's `known
   --checker --rules` is unchanged.
 - **The user's guide** (`user/affine.md`) says how a pattern reads.
 
 **The gates.** All sixteen a non-syntax change needs pass. The first run
 failed two, both `accept/ownership-marks`' Core: `render`'s signature lost
-its `moved` and a comment moved the lines below it, so `core-golden` holds
+its `taken` and a comment moved the lines below it, so `core-golden` holds
 the case re-recorded and `fmt` against it; both then passed. `own` holds 13
 cases, `suites` 41, `run` 3,852 case-runs with its 58 known divergences,
 `scaling` 989 series with no failure. `fmt-fuzz` is not run: no syntax
@@ -2956,9 +2959,9 @@ the same 38.
   the census's own check from §OW3 on, held to four expected files: the
   census's three rule sets and, from §OW24, D936's shapes in `Lend` under
   the rules decided. The gate now holds them under the rules decided, errors
-  and lines. Each function that takes an affine parameter says `moved`, since
+  and lines. Each function that takes an affine parameter says `taken`, since
   under D965 a shape written without its marks is refused for them first:
-  12 `not-moved` errors in `Main` that said nothing of the shapes. Each
+  12 `not-taken` errors in `Main` that said nothing of the shapes. Each
   function's comment says what the checker says, and what the census said
   where it differed; `Main`'s 10 `V` lines are its comments', and `Lend`'s
   `V`, `G` and `L` lines are `expected-rules.tsv`'s, as they were.
@@ -3006,7 +3009,7 @@ what it costs. Nothing is built.
   verdicts, `Module value MAGNITUDE` lines. A value is staged only when its
   erased type is the same in both versions and its names or predicates are
   not (`Deps.Diff.refinementCandidates`); `sameNamed` drops a name there only
-  to say `moved` (D946).
+  to say `taken` (D946).
 - **The facts are not in any interface.** D929, D930 and D935 say each fact
   is "recorded in the package's interface"; nothing is. Every build
   recomputes every module's facts from its Core, dependencies included, and
@@ -3029,8 +3032,8 @@ loses `once` is MAJOR"), which piece 6's list left out:
 | takes a parameter whose type holds a type variable | `S` | at an affine type, the caller's value is used up | goes from looks to takes | from takes to looks |
 | calls a callback parameter more than once (F4, D952, D960) | `S` | a closure handed there may not take what it captures | goes from at most once to more | from more to at most once |
 
-A parameter of an affine type is the seventh, and is written: `moved`
-(D920), held to the body (D965). Its rule is the fifth row's, `moved` added
+A parameter of an affine type is the seventh, and is written: `taken`
+(D920), held to the body (D965). Its rule is the fifth row's, `taken` added
 MAJOR and removed MINOR; D946 left `diff` comparing neither mark. `@affine`
 on an exposed type is a written fact of a type: added, a value of it may no
 longer be used twice, MAJOR; removed, MINOR.
@@ -3063,7 +3066,7 @@ no generic parameter taken, nothing kept twice.
 | **all** | **2,031** | **137** | **10** | **153** | **48** | **295** | **165** | **1,579** |
 
 `core`'s 14 functions with an affine parameter are all `Array.Builder`'s and
-`Array.Transient`'s, and all say `moved` where they take it (D953).
+`Array.Transient`'s, and all say `taken` where they take it (D953).
 
 **The two facts piece 6 did not name are the commonest**: a generic
 parameter taken, 295 functions (`Array.append`, `dropFirst`, `foldl`'s
@@ -3136,7 +3139,7 @@ is kept as a record (§OW26) whichever version names it.
 4. **The facts printed under a signature in words**, only those that hold,
    each by its parameter's name (§OW32.4's list), and `docs.json`'s field
    holding them by parameter index. *Leaning: yes; the wording is yours.*
-5. **`@affine` added to an exposed type is MAJOR, removed MINOR; `moved`
+5. **`@affine` added to an exposed type is MAJOR, removed MINOR; `taken`
    likewise.** *Leaning: yes.*
 
 ## OW33 · The facts in the docs and the diff, built (2026-10-26)
@@ -3147,8 +3150,8 @@ Gilbert took all five of §OW32.5's leanings, and left the wording to us.
   written marks**: a function parameter that escapes (D929), a borrowed
   result (D930), a type parameter kept twice (D935), a callback lent its
   argument (D936), a parameter taken whose type is affine or holds a type
-  variable, and a callback that may run more than once (F4); and `moved`
-  and `@affine`. `moved` is the taken fact written down and held to it
+  variable, and a callback that may run more than once (F4); and `taken`
+  and `@affine`. `taken` is the taken fact written down and held to it
   (D965), so it is compared as that fact; `@affine` from the type.
 - **D971 · A version's facts are always computed by the checker that runs**,
   both versions; the facts a `docs.json` holds are what the checker that
@@ -3186,7 +3189,7 @@ Gilbert took all five of §OW32.5's leanings, and left the wording to us.
 | `Terminal.Refine.compareVersions` | each version's facts to `facts/old.tsv` and `facts/new.tsv`, and the checker's records used (`GENG_OWN_CHECKER`) |
 | `corpus/own/semver/` | `major`, `minor` and `patch`, each two versions of a module; `harness/own.py` runs `diff`, `bump`, `validate` and `docs` on each |
 
-`major` gains one of each fact, `@affine` and a `moved`; `minor` is `major`
+`major` gains one of each fact, `@affine` and a `taken`; `minor` is `major`
 backwards, every fact lost; `patch` rewrites four bodies and renames every
 parameter and a type variable with the same facts, and is "No API changes
 detected". `docs.txt` pins each case's `ownership` lists, and `bump` says
@@ -3676,3 +3679,75 @@ each as D1016 says:
   record.
 - `own/semver/refused`'s `Refined.filled`, which fills an array with a value
   of its type parameter, now says `keeps-twice: a` in `geng docs`.
+
+
+## OW38 · `moved` is renamed `taken` (Dnene18, 2026-11-07)
+
+Gilbert chose the word on 2026-11-07 (Dnene18, `open-items.md`): `taken`
+says what the function does to the value, and Rust's word brought Rust's
+default, which is the reverse of Geng's. No one uses Geng yet, so nothing
+is migrated; the old word is refused with what to write, as D359's number
+suffixes are.
+
+**What changed.** Everything that means the mark:
+
+- **Both parsers** read `taken` where they read `moved` (the Haskell
+  parser's `Keyword.taken_`, `compiler-common`'s `namedHead`). It is still a
+  word only before a name, so `(taken : Int)` names a value `taken` (D942).
+- **The old word is refused.** `(moved b : T)` is `MOVED IS NOW TAKEN` from
+  the Haskell parser, at the word, with the form to write, and
+  `RetiredMoved` from `compiler-common`'s. Both look ahead for `moved`, a
+  name and a colon, so `(moved : Int)` is still a name.
+  `reject/moved-retired` holds the report; `compiler-common`'s suite has a
+  test of each.
+- **The errors**: `MISPLACED MOVED` is `MISPLACED TAKEN`, and the ownership
+  checker's kinds are `not-taken`, `taken-looks` and `taken-plain`, its
+  hints saying `(taken name : …)`. `reject/moved-misplaced` and
+  `moved-misplaced-alias` are `taken-misplaced` and `taken-misplaced-alias`.
+- **What the compiler writes**: printed Core and `geng diff` say `taken `,
+  and `geng docs`' JSON has `"taken": true` on a named entry.
+- **The wire format**: `Named`'s field 5 in `v7.proto` is `taken`. Its tag
+  and type are the same, so no byte of the wire changes, and
+  `Geng.Core.V7` is still exactly what `geng protobuf` generates from the
+  schema (the `proto` gate).
+- **The names inside**, so that a reader of the code meets one word:
+  `_ref_taken`, `_namedTaken`, `takenAt`, `TakenMisplaced`, `checkTaken`,
+  `takenParams` and the like, in the fork, `compiler-common`,
+  `gren-format-lib` (its AST comparison and JSON too) and `core-wire`.
+- **Every source that writes the mark**: `core`, the packages, the corpus,
+  the benches, puritty, and the user guides and the site, prose included
+  where it named the mark (`docs/user/affine.md`). The formatter's
+  `Refinements/MovedLayout` test is `TakenLayout`, and its random program
+  generator writes `taken`.
+
+What stays: English uses of "moved" (a binding moved into a branch, a git
+tag that moved), Rust's own word where this document and the guides
+compare with Rust, the naming discussion in D920 and the register, and
+puritty's `Page.moved`, which is a page a reflow kept. The matrix test's
+construct names (`tyMoved`) key its recorded baselines and stay. Each
+design document that writes the mark says once, under its title, that it
+was `moved` until this date.
+
+**The gates.**
+All nineteen, `fmt-fuzz` among them since the syntax changed. What
+moved, each as the rename says:
+
+- `core-golden`: the fifteen cases whose signatures carry the mark print
+  `arg 1 taken b` where they printed `arg 1 moved b`, nothing else in any
+  `.core` file changing, and the dependency hashes follow `core`'s and the
+  packages' sources. Re-recorded.
+- `own`: the eleven cases with an `M` line for a marked parameter say
+  `taken` in its mark column, and the kinds in the `V` lines are renamed.
+- `suites`: `compiler-common` is 486 where it was 484, its two new tests.
+- `scaling`: the `fmt-wide` canary pins `gren-format-lib` at `b7beca0`,
+  which writes `moved` (D977 moved the pin there). `bench/sweep/sweep.py`
+  rewrites the word in a pinned export, the one change such a commit needs
+  to build, so the canary still measures that commit's code.
+- `fmt`: `reject/moved-retired` says it does not parse, and the
+  formatter's `TakenLayout` fixture writes `taken` with odd spacing, a
+  comment after it, across a line, and as a plain name.
+
+puritty's core, built with the renamed compiler, gives the same dump of
+every bench input and the same count of every `perf.py` case as before
+it, to 0.1 M instructions; replay passes 325 of 325 and its unit tests 68
+of 68.

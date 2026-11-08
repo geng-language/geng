@@ -36,7 +36,7 @@ The short version:
    answered, or handed to a function that takes it, at most once on each
    path through the code. Before that it may be **looked at** (its length,
    an element) as often as you like.
-3. A function's affine parameter only looks, unless it is marked `moved`
+3. A function's affine parameter only looks, unless it is marked `taken`
    (D920). The compiler holds the body of a function written with a
    signature to what the signature says (D965); one without a signature has
    what it does read off its body.
@@ -121,13 +121,13 @@ Maybe.withDefault (Builder.pushLast 0 acc)` is refused: `withDefault`'s
 argument is computed before it is called, so both pushes happen, from the
 same builder (the error is below).
 
-**A function that takes the builder says `moved`** (D920). An affine
+**A function that takes the builder says `taken`** (D920). An affine
 parameter is looked at by default; one the function writes, stores or
 answers is marked, so its caller knows it cannot use the builder after the
 call:
 
 ```gren
-addLines : Array Line -> (moved b : Builder Line) -> Builder Line
+addLines : Array Line -> (taken b : Builder Line) -> Builder Line
 addLines lines b =
     Array.foldl Builder.pushLast b lines
 
@@ -137,47 +137,49 @@ lineCount report =
     Builder.length report.lines
 ```
 
-`moved` goes in the place a refinement's name goes, and a refinement may
-still talk about the parameter after it is moved, since refinements are
+`taken` goes in the place a refinement's name goes, and a refinement may
+still talk about the parameter after it is taken, since refinements are
 checked and erased:
 
 ```gren
-setLine : (i : Int where 0 <= i && i < Builder.length b) -> Line -> (moved b : Builder Line) -> (r : Builder Line where Builder.length r == Builder.length b)
+setLine : (i : Int where 0 <= i && i < Builder.length b) -> Line -> (taken b : Builder Line) -> (r : Builder Line where Builder.length r == Builder.length b)
 ```
 
 (`Builder.length` is not yet a measure a refinement outside `core` may read,
 so this signature is the design's, not one that compiles today.)
 
-`moved` is written on an argument of a function's own signature, top-level
+`taken` is written on an argument of a function's own signature, top-level
 or in a `let`, and nowhere else: not on the result, which is the function's
 to give, and not on a callback's argument, which is worked out from the
 function that calls it (D943). It is only a word before a name, so
-`(moved : Int where 0 <= moved)` still names an argument `moved` (D942).
+`(taken : Int where 0 <= taken)` still names an argument `taken` (D942).
+The mark was written `moved` until 2026-11-07 (Dnene18), and `moved` before
+a name is now an error that says to write `taken`.
 
-`moved` on a type that is not affine is an error: sharing an `Array` changes
+`taken` on a type that is not affine is an error: sharing an `Array` changes
 nothing for the caller, so the mark would say nothing. There is no word for
 "only looks", and nothing is written at the call: the error says where a
-value was moved, the first time it matters. Note that this is the other way
+value was taken, the first time it matters. Note that this is the other way
 round from Rust, where an unmarked argument is moved and a borrow is `&`.
 
 The marks are a signature's, so a function written without one is held to
 nothing: what it does with each parameter is worked out from its body, as a
 lambda's is. A function with a signature is held to it (D965): an affine
 parameter it takes and does not mark, one it marks and only looks at, and
-`moved` on a type that is not affine are each an error at the function, not at
-its callers. A type parameter is not affine, so `moved` on one is an error
+`taken` on a type that is not affine are each an error at the function, not at
+its callers. A type parameter is not affine, so `taken` on one is an error
 too; what generic code may do with a builder it is given is worked out from
 its body (D935).
 
 **A type that holds a builder.** A record holding one is affine with no
 declaration, field by field: one affine field may be written and another
-read, and the plain fields read freely. Moving a record, or one of its affine
+read, and the plain fields read freely. Taking a record, or one of its affine
 fields, takes the builders and nothing else, so a plain field may still be
 read afterwards (D933): `r.title` below is read after `r.lines` was
-moved.
+taken.
 
 ```gren
-finish : Array Line -> (moved r : Report) -> { title : String, lines : Array Line }
+finish : Array Line -> (taken r : Report) -> { title : String, lines : Array Line }
 finish more r =
     let
         lines =
@@ -188,7 +190,7 @@ finish more r =
 
 A record's fields are evaluated in the order they are written, whatever
 they are called (D934), so a field that reads a builder and a later field
-that moves it are judged in the order you read them. The bindings of a
+that takes it are judged in the order you read them. The bindings of a
 `let` are the same: one that does not use another runs in the order it is
 written (D941), so a binding that reads a builder may come before one that
 pushes to it, whatever either is called.
@@ -201,7 +203,7 @@ type alias Screen =
     }
 
 
-setExtent : Int -> Int -> (moved s : Screen) -> Screen
+setExtent : Int -> Int -> (taken s : Screen) -> Screen
 setExtent y n s =
     { s | extent = Builder.set (s.base + y) n s.extent }
 ```
@@ -223,7 +225,7 @@ attribute, so an `@affine` type cannot also `@derive(…)` today.
 record's fields are (D967): reading through them only looks at the value,
 taking one takes that part, and a constructor's fields are parts each of its
 own. So a function that reads a `Document` through its constructor needs no
-`moved`, one that builds a new `Document` from the parts takes it, and taking
+`taken`, one that builds a new `Document` from the parts takes it, and taking
 `d.body` and then `d` itself is the value used twice:
 
 ```gren
@@ -232,7 +234,7 @@ title (Document d) =
     d.title
 
 
-retitle : String -> (moved doc : Document) -> Document
+retitle : String -> (taken doc : Document) -> Document
 retitle t (Document d) =
     Document { d | title = t }
 ```
@@ -496,7 +498,7 @@ and not again at each of its callers.
 ## In a package
 
 How a function treats what it is handed is part of its interface, whether
-you wrote it (`moved`, `@affine`) or the checker read it off the body. Each
+you wrote it (`taken`, `@affine`) or the checker read it off the body. Each
 exposed function's facts go into its documentation, and changing one is a
 semver change, worked out by `geng package diff`, `bump` and `validate` as a
 refinement's is ([`m4-own.md` §OW33]). Every fact limits what a caller may
@@ -504,7 +506,7 @@ do, so a version that gains one is MAJOR and one that loses it is MINOR:
 
 | fact | in the documentation |
 |---|---|
-| a parameter that is a value, of an affine type or a type variable, is taken (`moved`, or read off a generic body) | ``takes `acc` `` |
+| a parameter that is a value, of an affine type or a type variable, is taken (`taken`, or read off a generic body) | ``takes `acc` `` |
 | a callback is kept after the call returns (D929) | ``keeps `fn` after it returns`` |
 | the result is a borrow of an argument (D930) | ``answers a borrow of `array` `` |
 | a value of a type parameter may be kept twice (D935) | `may keep a value of type a twice` |
@@ -531,8 +533,8 @@ reports is one the code made. A fact is matched by its parameter's place, so
 renaming a parameter changes nothing.
 
 A type that becomes affine, because a field became a builder, makes every
-function taking it look by default, and each body that moves it refuses to
-compile until its signature says `moved`.
+function taking it look by default, and each body that takes it refuses to
+compile until its signature says `taken`.
 
 ## On each target
 
@@ -548,7 +550,7 @@ refused on the BEAM too.
 | piece | what | state |
 |---|---|---|
 | the survey | what ownership in the types would buy, measured over the code Geng builds | done ([`m4-own.md` §OW1–§OW7]) |
-| the words | `moved` (D920), `@affine` (D921) | built: read by both parsers, in Core and `geng docs` (D942–D946, [`m4-own.md` §OW21]), and held to the body of every definition written with a signature (D964, D965, [`m4-own.md` §OW28]); `core`'s functions marked where they take a builder or a transient (D953, [`m4-own.md` §OW23]) |
+| the words | `taken` (D920), `@affine` (D921) | built: read by both parsers, in Core and `geng docs` (D942–D946, [`m4-own.md` §OW21]), and held to the body of every definition written with a signature (D964, D965, [`m4-own.md` §OW28]); `core`'s functions marked where they take a builder or a transient (D953, [`m4-own.md` §OW23]) |
 | the framing | affine builders, everything else shared (D922); an ownership kind (D924) | decided |
 | the parser | no builder where backtracking shares state (D923, D927) | built |
 | borrowing | borrowed elements and closures, escape and borrowed results inferred and not written | decided (D928–D930, [`m4-own.md` §OW11, §OW12]), checked ([`m4-own.md` §OW22, §OW27]) |
@@ -559,7 +561,7 @@ refused on the BEAM too.
 | patterns | a pattern's names are paths into what it matched, a constructor's fields parts of their own (D966–D968) | built ([`m4-own.md` §OW29, §OW30]) |
 | open rules | a plain field readable after a move (D933); fields evaluated as written (D934), a `let`'s bindings too (D941); duplication inferred and not written (D935); a callback given a borrow when the function keeps the value (D936); splitters refused at affine elements (D937) | decided ([`m4-own.md` §OW14, §OW15]); the evaluation order built (D934, D941, §OW20), the rest with the checker |
 | `once` callbacks | a callback a function runs at most once may capture a builder (`Task.andThen`) | built (D952, D960, [`m4-own.md` §OW27]): the task primitives' callbacks run once, and a task or record holding a builder's closure is used once |
-| the checker | the rules over Core, the errors, the semver comparison | designed (D938–D940, [`m4-own.md` §OW16]); built as a report (D948–D951, [`m4-own.md` §OW22]), each module's check kept so that a build checks only what changed (D957, D958, [`m4-own.md` §OW26]); refusing on every build, with its errors (D959–D963, [`m4-own.md` §OW27]), a signature held to its `moved` marks (D964, D965, [`m4-own.md` §OW28]); each exposed function's facts in its documentation and compared by `geng package diff` (D970–D974, [`m4-own.md` §OW33]) |
+| the checker | the rules over Core, the errors, the semver comparison | designed (D938–D940, [`m4-own.md` §OW16]); built as a report (D948–D951, [`m4-own.md` §OW22]), each module's check kept so that a build checks only what changed (D957, D958, [`m4-own.md` §OW26]); refusing on every build, with its errors (D959–D963, [`m4-own.md` §OW27]), a signature held to its `taken` marks (D964, D965, [`m4-own.md` §OW28]); each exposed function's facts in its documentation and compared by `geng package diff` (D970–D974, [`m4-own.md` §OW33]) |
 
 A change to the rules is measured over the code Geng builds before it is
 decided: `bench/own/measure.py` in the repository runs the checker over every

@@ -1,7 +1,7 @@
 --- a/src/Hot.geng
 +++ b/src/Hot.geng
 @@ -506,10 +506,34 @@
- pageOut : (moved s : Screen) -> Back -> { screen : Screen, back : Back }
+ pageOut : (taken s : Screen) -> Back -> { screen : Screen, back : Back }
  pageOut s back =
      let
 -        rows =
@@ -24,7 +24,7 @@
 +
 +{-| Rows `y` to `stop`, each trimmed to its extent, written into one builder
 +of cells and their lengths into another. -}
-+flatRows : Int -> Int -> Screen -> (moved acc : { cells : Builder Int, ends : Builder Int }) -> { cells : Builder Int, ends : Builder Int }
++flatRows : Int -> Int -> Screen -> (taken acc : { cells : Builder Int, ends : Builder Int }) -> { cells : Builder Int, ends : Builder Int }
 +flatRows y stop s acc =
 +    if y >= stop then
 +        acc
@@ -37,4 +37,4 @@
 +        flatRows (y + 1) stop s { cells = Builder.append (Builder.slice 0 ext (rowAt y s)) acc.cells, ends = Builder.pushLast ext acc.ends }
  
  
- trimmedRows : Int -> Int -> Screen -> (moved acc : Builder (Array Int)) -> Builder (Array Int)
+ trimmedRows : Int -> Int -> Screen -> (taken acc : Builder (Array Int)) -> Builder (Array Int)

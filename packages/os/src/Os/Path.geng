@@ -680,7 +680,7 @@ dotDot =
 empty ones and, unless the path is verbatim, `.`, gathered in a builder so
 that each is added in place.
 -}
-split : Bool -> Bytes -> Int -> Int -> (moved found : Array.Builder.Builder Bytes) -> Array Bytes
+split : Bool -> Bytes -> Int -> Int -> (taken found : Array.Builder.Builder Bytes) -> Array Bytes
 split verbatim bytes start index found =
     when Bytes.get index bytes is
         Just byte ->
@@ -694,7 +694,7 @@ split verbatim bytes start index found =
             Array.Builder.toArray (keep verbatim bytes start index found)
 
 
-keep : Bool -> Bytes -> Int -> Int -> (moved found : Array.Builder.Builder Bytes) -> Array.Builder.Builder Bytes
+keep : Bool -> Bytes -> Int -> Int -> (taken found : Array.Builder.Builder Bytes) -> Array.Builder.Builder Bytes
 keep verbatim bytes start end found =
     if start == end || (not verbatim && end - start == 1 && Bytes.get start bytes == Just dot) then
         found

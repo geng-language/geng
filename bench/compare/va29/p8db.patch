@@ -34,7 +34,7 @@ index 18a9e37..21ac1b9 100644
 +{-| The run of printable ASCII from `i`, whose first byte is `first`, written
 +to a row from column `x` as it is read, up to `stop`; its end is left in the
 +row's cell past its extent (`runEnd`), and its extent covers it. -}
-+scanRow : Bytes -> Int -> Int -> Int -> Int -> Int -> (moved row : Builder Int) -> Builder Int
++scanRow : Bytes -> Int -> Int -> Int -> Int -> Int -> (taken row : Builder Int) -> Builder Int
 +scanRow bytes i stop style x first row =
 +    let
 +        old =
@@ -46,7 +46,7 @@ index 18a9e37..21ac1b9 100644
 +    Builder.set cols (max (x + runEnd i r - i) old) r
 +
 +
-+scan : Bytes -> Int -> Int -> Int -> Int -> (moved row : Builder Int) -> Builder Int
++scan : Bytes -> Int -> Int -> Int -> Int -> (taken row : Builder Int) -> Builder Int
 +scan bytes i stop style x row =
 +    if i < stop then
 +        let
@@ -64,9 +64,9 @@ index 18a9e37..21ac1b9 100644
 +
 +
  {-| A run of printable ASCII written to a row, and its extent at least `xEnd`. -}
--asciiRow : Bytes -> Int -> Int -> Int -> Int -> Int -> (moved row : Builder Int) -> Builder Int
+-asciiRow : Bytes -> Int -> Int -> Int -> Int -> Int -> (taken row : Builder Int) -> Builder Int
 -asciiRow bytes i end style x xEnd row =
-+asciiRow : Bytes -> Int -> Int -> Int -> Int -> Int -> Int -> (moved row : Builder Int) -> Builder Int
++asciiRow : Bytes -> Int -> Int -> Int -> Int -> Int -> Int -> (taken row : Builder Int) -> Builder Int
 +asciiRow bytes i end style x xEnd first row =
      let
          old =
@@ -81,9 +81,9 @@ index 18a9e37..21ac1b9 100644
  `writeAscii` and makes it one call, with no closure (geng-lang
  `m4-puritty.md` §VA16, D982). Taking the row out with `Builder.swap` and
  putting it back instead costs more than the closure did. -}
--printAscii : Bytes -> Int -> Int -> (moved t0 : Term) -> Term
+-printAscii : Bytes -> Int -> Int -> (taken t0 : Term) -> Term
 -printAscii bytes n i t0 =
-+printAscii : Bytes -> Int -> Int -> Int -> (moved t0 : Term) -> Term
++printAscii : Bytes -> Int -> Int -> Int -> (taken t0 : Term) -> Term
 +printAscii bytes n i b t0 =
      let
          t =

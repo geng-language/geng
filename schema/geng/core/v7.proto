@@ -425,7 +425,7 @@ message Module {
   // and `let` alike, whether or not the signature names anything, exactly as
   // its `Bind` writes it, sorted by where it starts, row then column, no two
   // starting together (`m4-own.md` D920, §OW28): the ownership checker holds
-  // such a definition's affine parameters to the signature's `moved` marks
+  // such a definition's affine parameters to the signature's `taken` marks
   // and infers the rest. Each span is absolute, as a `Signature`'s binder's
   // is. No pass reads them. A pure addition at an unused tag, as
   // `signatures` was, so the version stays 7.
@@ -602,16 +602,16 @@ message Signature {
 // this signature or, in a `let`, of an argument of a signature around it
 // (D823), lowered as a body's expression is. `source` is the predicate exactly
 // as written, from its first token to its last, comments included (D812): a
-// string index, present exactly when `predicate` is. `moved` is whether
-// `moved` is written before the name (`m4-own.md` D920): the function takes the
-// argument's value. Only an argument of the signature's own arrows is moved
-// (D943), and a moved name may have no predicate.
+// string index, present exactly when `predicate` is. `taken` is whether
+// `taken` is written before the name (`m4-own.md` D920, Dnene18): the function
+// takes the argument's value. Only an argument of the signature's own arrows is
+// taken (D943), and a taken name may have no predicate.
 message Named {
   repeated uint32 path = 1;
   Binder binder = 2;
   optional Expr predicate = 3;
   uint32 source = 4;
-  bool moved = 5;
+  bool taken = 5;
 }
 
 // EXPRESSIONS

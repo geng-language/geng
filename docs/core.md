@@ -1,5 +1,8 @@
 # The Core IR
 
+*The ownership mark is written `taken` here; it was `moved` until 2026-11-07
+(Dnene18, `open-items.md`), and commit messages before then use that word.*
+
 Status: **decided.** This is the O1 deliverable from `docs/open-items.md`.
 A reader should be able to write a backend from this.
 
@@ -108,7 +111,7 @@ its definition's `Bind` has. Each name's binder is the name, the type it names
 and the name's span; its predicate is a `Bool` expression over the signature's
 names, or in a `let` an argument of a signature around it (D823), lowered as a
 body is, operators applied to their witnesses; and its source is the predicate
-as written (D812). `moved` is whether `moved` is written before the name
+as written (D812). `taken` is whether `taken` is written before the name
 (`m4-own.md` D920, §OW21), wire field 5: the function takes the argument's
 value. Only an argument of the signature's own arrows is moved (D943), and a
 moved name may have no predicate, so a signature can be here for its marks
@@ -126,7 +129,7 @@ and `let` alike, whether or not the signature names anything, exactly as its
 `m4-own.md` D964, §OW28). `signatures` cannot say which definitions have a
 signature: it holds only those that name something, and an entry naming
 nothing would be a contract the refinement checker stops inferring for. The
-ownership checker holds a definition listed here to its `moved` marks, and
+ownership checker holds a definition listed here to its `taken` marks, and
 infers the facts of the rest. No pass reads it, and the refinement stage's
 Core leaves it empty.
 

@@ -12,14 +12,14 @@ import Task exposing (Task)
 
 
 {-| Accepted: the step takes the builder, once. -}
-afterward : (moved b : Builder Int) -> Task Never Int
+afterward : (taken b : Builder Int) -> Task Never Int
 afterward b =
     Task.succeed 1
         |> Task.andThen (\n -> Task.succeed (Builder.length (Builder.pushLast n b)))
 
 
 {-| Refused: the task that holds the step is run twice. -}
-runTwice : (moved b : Builder Int) -> Task Never Int
+runTwice : (taken b : Builder Int) -> Task Never Int
 runTwice b =
     let
         step =
@@ -30,7 +30,7 @@ runTwice b =
 
 
 {-| Refused: a record holding a function that holds the builder, called twice. -}
-calledTwice : (moved b : Builder Int) -> Int
+calledTwice : (taken b : Builder Int) -> Int
 calledTwice b =
     let
         r =

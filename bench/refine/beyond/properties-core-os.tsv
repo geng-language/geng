@@ -1,12 +1,12 @@
 file	line	what	class	rung	inferable	ownership	reachable	note
 vendor/gren-lang/core/src/Array.geng	400	refinement:getAt	property	T0	n/a	no	no	BUILT: getAt : (i : Int where 0 <= i && i < Array.length array); core states it, every call proved
-vendor/gren-lang/core/src/Array.geng	1590	refinement:mergeRuns	property	T0	no	yes	no	BUILT: out == i + j - mid && i <= mid <= j <= hi <= T.length src, author-written (three values, so not the two-value inference); dst is `moved`
+vendor/gren-lang/core/src/Array.geng	1590	refinement:mergeRuns	property	T0	no	yes	no	BUILT: out == i + j - mid && i <= mid <= j <= hi <= T.length src, author-written (three values, so not the two-value inference); dst is `taken`
 vendor/gren-lang/core/src/Bytes.geng	814	refinement:continuations	property	T0	no	no	no	BUILT: result 1 <= r && start + r <= count; UTF-8 continuation scan proved in bounds
 vendor/gren-lang/core/src/Array/Transient.geng	71	refinement:fill	property	T0	n/a	yes	no	BUILT: disjunctive length result (i + n <= len && len' == len) || (len < i + n && len' == i + n); `moved t`
 vendor/gren-lang/core/src/Array/Builder.geng	565	refinement:actualIndex	property	T0	n/a	no	no	BUILT: r == -1 || (0 <= r && r < T.length builder); the -1 sentinel is in the predicate, callers test at < 0
 vendor/gren-lang/core/src/Basics.geng	235	refinement:Nat	property	T0	n/a	no	no	BUILT: type alias Nat = (n : Int where 0 <= n); used across Array/Bytes loop helpers
 vendor/gren-lang/core/src/Bytes.geng	674	refinement:toHexStringAt	property	T0	n/a	no	no	BUILT: Bytes.length bytes <= 715827882 so the hex string cannot pass 2^31-1; checked twin of toHexString
-vendor/gren-lang/core/src/Array.geng	1549	refinement:sortPasses	property	T0	no	yes	no	BUILT: T.length dst == T.length src, 0 < width, len == T.length src; src/dst `moved` (affine built)
+vendor/gren-lang/core/src/Array.geng	1549	refinement:sortPasses	property	T0	no	yes	no	BUILT: T.length dst == T.length src, 0 < width, len == T.length src; src/dst `taken` (affine built)
 vendor/gren-lang/core/src/Basics.geng	433	precondition	property	T0	n/a	no	no	divInt/remInt: comment says non-zero divisor (C13); write (d : Int where d < 0 || 0 < d) on the prim; idiv/remainderBy test eq d 0 first, path facts prove it
 vendor/gren-lang/core/src/Bitwise.geng	112	precondition	property	T0	n/a	no	no	shlInt/shrInt/ushrInt: comment says count in [0, width); (n : Int where 0 <= n && n < 32); the clamping wrappers prove it path-sensitively
 vendor/gren-lang/core/src/Basics.geng	772	precondition	property	T0	n/a	no	no	fdlibm pow: 'every shift below is a constant or a count the code has already bounded (each says where)'; each 'says where' is a comment T0 would check
@@ -110,7 +110,7 @@ vendor/gren-lang/core/src/String/Ryu.geng	47	precondition	property	none	n/a	no	n
 vendor/gren-lang/core/src/Math.geng	624	law	property	none	n/a	no	no	fromBits is 'the inverse of toBits' except NaN payloads; float/bit-vector theory
 vendor/gren-lang/core/src/Json/Value.geng	194	law	property	none	n/a	no	no	repeatsKey's c row (hash set) must agree with its Geng body; an extern's equivalence to a body, held by the differential harness, not a predicate
 vendor/gren-lang/core/src/Dict.geng	780	protocol	property	none	n/a	yes	no	transient twins: 'every argument handed to an edit is a name bound where a node was matched, never a field read after a write'; a uniqueness/ownership discipline the compiler pass relies on
-vendor/gren-lang/core/src/Array/Transient.geng	39	protocol	property	none	n/a	yes	no	BUILT as affine: 'used at most once' (D963 `moved`); an ownership fact, not a predicate; Bytes.Transient, Array.Builder, Bytes.Builder share it
+vendor/gren-lang/core/src/Array/Transient.geng	39	protocol	property	none	n/a	yes	no	BUILT as affine: 'used at most once' (D963 `taken`); an ownership fact, not a predicate; Bytes.Transient, Array.Builder, Bytes.Builder share it
 vendor/gren-lang/core/src/Bytes/Owned.geng	60	protocol	property	none	n/a	yes	no	BUILT: @affine type Owned, reads borrow and the last use frees natively (D1031); affine types, outside the predicate ladder
 vendor/gren-lang/core/src/Source.geng	45	protocol	property	none	n/a	yes	no	'A source has one reader, and nothing enforces it' (D245): a unique read capability split from the emit side; affine types would enforce it
 vendor/gren-lang/core/src/Task.geng	486	protocol	property	none	n/a	yes	no	bracket: the resource is released exactly once however the body ends; held at run time by the prim; a linear (must-use exactly once) resource type would state it

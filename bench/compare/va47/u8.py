@@ -43,7 +43,7 @@ fns = """
 {-| The rows in physical slots `p` to `stop`, each row's text appended to
 `text` as UTF-8 and its extent and style runs to `runs`, as `join`'s
 `PackPoints` and `attrRuns` make them. -}
-packRows : Int -> Int -> Screen -> (moved text : Builder UInt8) -> (moved runs : Builder UInt8) -> { text : Builder UInt8, runs : Builder UInt8 }
+packRows : Int -> Int -> Screen -> (taken text : Builder UInt8) -> (taken runs : Builder UInt8) -> { text : Builder UInt8, runs : Builder UInt8 }
 packRows p stop s text runs =
     if p >= stop then
         { text = text, runs = runs }
@@ -62,7 +62,7 @@ packRows p stop s text runs =
         packRows (p + 1) stop s row.text row.runs
 
 
-packCells : Int -> Int -> Screen -> (moved text : Builder UInt8) -> (moved runs : Builder UInt8) -> Int -> Int -> { text : Builder UInt8, runs : Builder UInt8 }
+packCells : Int -> Int -> Screen -> (taken text : Builder UInt8) -> (taken runs : Builder UInt8) -> Int -> Int -> { text : Builder UInt8, runs : Builder UInt8 }
 packCells i stop s text runs style count =
     if i >= stop then
         { text = text, runs = pushRun style count runs }
@@ -92,12 +92,12 @@ packCells i stop s text runs style count =
             packCells (i + 1) stop s next runs st 1
 
 
-pushRun : Int -> Int -> (moved runs : Builder UInt8) -> Builder UInt8
+pushRun : Int -> Int -> (taken runs : Builder UInt8) -> Builder UInt8
 pushRun style count runs =
     Builder.pushLast (UInt8.fromInt count) (Builder.pushLast (UInt8.fromInt style) runs)
 
 
-pushUtf8 : Int -> (moved b : Builder UInt8) -> Builder UInt8
+pushUtf8 : Int -> (taken b : Builder UInt8) -> Builder UInt8
 pushUtf8 cp b =
     if cp < 0x80 then
         Builder.pushLast (UInt8.fromInt cp) b

@@ -1,5 +1,8 @@
 # M4 · Fewer collections by proof: frees, owned types and regions (survey, 2026-11-03)
 
+*The ownership mark is written `taken` here; it was `moved` until 2026-11-07
+(Dnene18, `open-items.md`), and commit messages before then use that word.*
+
 Status: **survey, answered 2026-11-03 (§MP9, D1051–D1055): all five leanings taken.** Nothing in the compiler or
 the runtime is changed. The measurements are `bench/old-census/`: a census
 build of the runtime that follows everything that enters Boehm to its death,
@@ -196,7 +199,7 @@ first growth copies anyway.
 
 | site | what the inference needs | fires |
 |---|---|---|
-| `View.evict`, `collectRow` (`w.work`) | `w` is `moved`, and `Work` is affine since it holds a builder, so the checker already says `w` is held once. `work` starts as `[]`, and is read only by `Array.last`, `dropLast` and `pushLast` threaded through `w` | yes, from D1026's walk of an affine record's places, widened to its persistent fields |
+| `View.evict`, `collectRow` (`w.work`) | `w` is `taken`, and `Work` is affine since it holds a builder, so the checker already says `w` is held once. `work` starts as `[]`, and is read only by `Array.last`, `dropLast` and `pushLast` threaded through `w` | yes, from D1026's walk of an affine record's places, widened to its persistent fields |
 | `joinLines` (`j.line`) | `j : Joined` is a plain record threaded through a recursion. That every caller hands `j` over is inferred over the call graph, as D913's plan inferred signatures. `j.line` is read by `Array.length` and `endColumn` (borrows) before the append, and reset to `[]` when the line is pushed into `lines` | yes, with parameter facts inferred, and only with the `_u` append, since the line adopts `kept` |
 | `lineDirectives` (`acc.out`) | `Array.foldl` threads its accumulator once (`m4-unique.md` §UQ6 E). The record is rebuilt each step and `out` is not read again | yes, with the fold fact |
 | `String.join` (`acc`) | starts from `first`, which is the caller's | no as written. `core` can start from a copy, or size the result first and copy each piece once, which needs no proof and makes no garbage |
@@ -632,7 +635,7 @@ mentions in evaluation order, a parameter's exclusiveness as a fixed point
 over every call (`_excl`), results that are fresh (`_fresh`), what a result
 may hold (`_answers`, D1037), escapes into externs, closures and function
 values, joins whose parameters are exclusive when every jump hands one, and
-`moved` parameters taken as exclusive (D963). A value's `_x` says that
+`taken` parameters taken as exclusive (D963). A value's `_x` says that
 nothing else holds it and nothing after reads it. That is the uniqueness
 half of the proof.
 
@@ -660,8 +663,8 @@ What the mode adds:
 - **Where the accumulator starts**: `[]`, `""` and an array or string just
   built are their own (`ELit`, `EArray`). A global is not, nor an element
   read from an array, nor a parameter a caller may still hold.
-- **Not the drops' `moved` parameters.** D1026's walk takes a parameter
-  marked `moved` as its function's own, since the checker holds an affine
+- **Not the drops' `taken` parameters.** D1026's walk takes a parameter
+  marked `taken` as its function's own, since the checker holds an affine
   value to one owner (D963). That says nothing of a plain field read out of
   the record before it was moved: an `Array` or a `String` read so may be
   read after (D933), and it shares the field's buffer. The first build took
@@ -754,7 +757,7 @@ moved, a slice kept past the growth, two appends onto one version, a split's
 piece as the start, and a closure. Natively the case gives back 14 buffers
 (548 KB). Under `GENG_GC_STRESS` a block an append gives back is filled
 with `0xA5` first (`geng_u_outgrown`), so a wrong free reads the pattern
-whether or not the allocator hands the block out again. The row for `moved`
+whether or not the allocator hands the block out again. The row for `taken`
 was checked to fail that way on a build with the drops' rule put back, and to
 pass without it.
 
@@ -764,7 +767,7 @@ Found on the way, each fixed before the gates ran on it:
   back, and the first build read its size and flag after the free to make
   the result's view. Boehm's free list writes its link into that word, and
   `geng-c-gc` crashed. The view now takes them from the new buffer.
-- The `moved` rule and the two forms, §MP12.2 and §MP12.3.
+- The `taken` rule and the two forms, §MP12.2 and §MP12.3.
 - `_u` at a function's parameter, §MP12.3 (`scaling`'s `inspect-nested`).
 
 **The gates.** Sixteen pass (3,599 s). The wire report counts 318 distinct

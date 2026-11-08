@@ -1,6 +1,6 @@
 module Main exposing (main)
 
-{-| A definition written with a signature is held to its `moved` marks
+{-| A definition written with a signature is held to its `taken` marks
 (D920): an affine parameter the body takes must be marked, one marked must be
 taken, and a parameter whose type is not affine may not be marked. One with no
 signature, top-level or local, has its facts inferred and is held to nothing.
@@ -18,7 +18,7 @@ type alias Report =
 
 
 {-| Accepted: marked, and taken. -}
-addLine : String -> (moved b : Builder String) -> Builder String
+addLine : String -> (taken b : Builder String) -> Builder String
 addLine line b =
     Builder.pushLast line b
 
@@ -48,13 +48,13 @@ finish r =
 
 
 {-| Refused: marked, and only looked at. -}
-peek : (moved b : Builder String) -> Int
+peek : (taken b : Builder String) -> Int
 peek b =
     Builder.length b
 
 
 {-| Refused: marked, at a type that is not written in place. -}
-double : (moved n : Int) -> Int
+double : (taken n : Int) -> Int
 double n =
     n * 2
 
@@ -73,7 +73,7 @@ same x =
 
 
 {-| Refused: a type parameter is not written in place. -}
-keep : (moved x : a) -> a
+keep : (taken x : a) -> a
 keep x =
     x
 
@@ -91,7 +91,7 @@ addThree b =
 
 {-| A local with a signature is held as a top-level one is; one without is
 not. -}
-locals : (moved b : Builder String) -> Builder String
+locals : (taken b : Builder String) -> Builder String
 locals b =
     let
         refused : Builder String -> Builder String

@@ -36,13 +36,13 @@ pageLength p =
 
 
 {-| Accepted: a range of a lent page's bytes copied onto a builder it takes. -}
-copyText : Page -> (moved b : Builder UInt8) -> Builder UInt8
+copyText : Page -> (taken b : Builder UInt8) -> Builder UInt8
 copyText p b =
     Owned.appendTo 0 2 p.text b
 
 
 {-| Accepted: owned bytes it takes, shortened. -}
-shorten : (moved o : Owned) -> Owned
+shorten : (taken o : Owned) -> Owned
 shorten o =
     Owned.takeFirst 1 o
 
@@ -67,7 +67,7 @@ builderAfter n =
 
 
 {-| Refused: `takeFirst` takes the bytes, which are read again. -}
-readAfterShorten : (moved o : Owned) -> Int
+readAfterShorten : (taken o : Owned) -> Int
 readAfterShorten o =
     let
         short =

@@ -21,12 +21,12 @@ import Array.Builder as Builder exposing (Builder)
 import Math exposing (round)
 
 
-pushes : Int -> Int -> (moved b : Builder Float) -> Builder Float
+pushes : Int -> Int -> (taken b : Builder Float) -> Builder Float
 pushes from n b =
     Array.foldl (\i acc -> Builder.pushLast (toFloat (modBy 997 (i * 7 + 3))) acc) b (Array.range from (n - 1))
 
 
-inTurns : Int -> Int -> (moved a : Builder Float) -> (moved b : Builder Float) -> { a : Builder Float, b : Builder Float }
+inTurns : Int -> Int -> (taken a : Builder Float) -> (taken b : Builder Float) -> { a : Builder Float, b : Builder Float }
 inTurns from n a b =
     Array.foldl (\i acc -> { a = Builder.pushLast (toFloat (modBy 991 i)) acc.a, b = Builder.pushLast (toFloat (modBy 983 (n - i))) acc.b }) { a = a, b = b } (Array.range from (n - 1))
 
@@ -48,7 +48,7 @@ churn seed =
     sum (pushes 0 4500 (Builder.empty 1)) + seed
 
 
-points : Int -> Int -> (moved b : Builder { x : Int, y : Int }) -> Builder { x : Int, y : Int }
+points : Int -> Int -> (taken b : Builder { x : Int, y : Int }) -> Builder { x : Int, y : Int }
 points from n b =
     Array.foldl (\i acc -> Builder.pushLast { x = i, y = 2 * i } acc) b (Array.range from (n - 1))
 

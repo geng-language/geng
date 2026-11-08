@@ -207,10 +207,13 @@ SUITES = [
     # and refused on an alias and a value (D942, D944, m4-own.md §OW21).
     # 484 since 2026-11-07: a record field's predicate after its type, and one
     # on each field of an extensible record (Dnene15, m4-refine-t1.md TO8).
+    # 486 since 2026-11-07: `moved` is `taken` (Dnene18), its three tests
+    # say `taken`, and two more: `moved` before a name is refused, and
+    # `(moved : Int)` is still a name (m4-own.md §OW38).
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 484, "failed": 0})],
+        [Run("Main", {"passed": 486, "failed": 0})],
         beam=True,
         native=True,
     ),

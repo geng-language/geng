@@ -64,7 +64,7 @@
 +the screen changes. A turn is only ever made of a region that is one stretch
 +of the ring (`feedRegion`), and nothing moves `base` without settling first,
 +so the region is one stretch here. -}
-+settle : (moved s : Screen) -> Screen
++settle : (taken s : Screen) -> Screen
 +settle s =
 +    if s.turn == 0 then
 +        s
@@ -81,7 +81,7 @@
 +
 +
 +{-| The screen settled, its region `top` to `bottom`. -}
-+withRegion : Int -> Int -> (moved s : Screen) -> Screen
++withRegion : Int -> Int -> (taken s : Screen) -> Screen
 +withRegion top bottom s =
 +    let
 +        settled =
@@ -101,9 +101,9 @@
  caller has made room (`pageOut`). Without it, the ring turns only when it
  holds no scrollback, since a turn would make the leaving row scrollback.
  -}
--screenUp : Bool -> Int -> Int -> (moved screen : Screen) -> Screen
+-screenUp : Bool -> Int -> Int -> (taken screen : Screen) -> Screen
 -screenUp keep top bottom screen =
-+screenUp : Bool -> Int -> Int -> (moved screen0 : Screen) -> Screen
++screenUp : Bool -> Int -> Int -> (taken screen0 : Screen) -> Screen
 +screenUp keep top bottom screen0 =
      let
 +        screen =
@@ -116,9 +116,9 @@
  
  {-| Logical rows `top` to `bottom`, which are one stretch of the ring, turned
  `by` places toward the top. -}
--turnRegion : Int -> Int -> Int -> (moved s : Screen) -> Screen
+-turnRegion : Int -> Int -> Int -> (taken s : Screen) -> Screen
 -turnRegion top bottom by s =
-+turnRegion : Int -> Int -> Int -> (moved s0 : Screen) -> Screen
++turnRegion : Int -> Int -> Int -> (taken s0 : Screen) -> Screen
 +turnRegion top bottom by s0 =
      let
 +        s =
@@ -131,16 +131,16 @@
      { s | rows = Builder.update (phys s y) cleared s.rows }
  
  
--rotate : (moved s : Screen) -> Screen
+-rotate : (taken s : Screen) -> Screen
 -rotate s =
 +{-| `clearRowAt` of a screen whose turn is 0, as the whole screen's always
 +is (`feedFull`). -}
-+clearSlotAt : Int -> (moved s : Screen) -> Screen
++clearSlotAt : Int -> (taken s : Screen) -> Screen
 +clearSlotAt y s =
 +    { s | rows = Builder.update (slot s y) cleared s.rows }
 +
 +
-+rotate : (moved s0 : Screen) -> Screen
++rotate : (taken s0 : Screen) -> Screen
 +rotate s0 =
 +    let
 +        s =
@@ -153,9 +153,9 @@
  before it is overwritten. The runs are cut where either crosses the ring's
  end, which makes at most three pieces, and each piece is one `moveWithin`: the last piece first when the rows move
  down, the first when they move up. -}
--moveRows : Int -> Int -> Int -> (moved s : Screen) -> Screen
+-moveRows : Int -> Int -> Int -> (taken s : Screen) -> Screen
 -moveRows from to count s =
-+moveRows : Int -> Int -> Int -> (moved s0 : Screen) -> Screen
++moveRows : Int -> Int -> Int -> (taken s0 : Screen) -> Screen
 +moveRows from to count s0 =
 +    let
 +        s =
@@ -168,9 +168,9 @@
  
  {-| Logical rows `from` up to `to` made blank, one `fill` of the rows for
  each stretch of the ring they cover, which is one or two. -}
--blankRows : Int -> Int -> (moved s : Screen) -> Screen
+-blankRows : Int -> Int -> (taken s : Screen) -> Screen
 -blankRows from to s =
-+blankRows : Int -> Int -> (moved s0 : Screen) -> Screen
++blankRows : Int -> Int -> (taken s0 : Screen) -> Screen
 +blankRows from to s0 =
 +    let
 +        s =
@@ -212,7 +212,7 @@
 -stretch of the ring, `screenUp`'s region branch, its rows turned. -}
 +stretch of the ring, its turn counted on by one, its rows left where they
 +are (H1), and the row that left, now its bottom row, cleared. -}
- feedRegion : (moved t : Term) -> Term
+ feedRegion : (taken t : Term) -> Term
  feedRegion t =
 -    if phys t.screen t.top <= phys t.screen t.bottom then
 -        { t | screen = turnRegion t.top t.bottom 1 t.screen |> clearRowAt t.bottom }
@@ -240,9 +240,9 @@
              regionUp (count - 1) top bottom { t | screen = screenUp keep top bottom t.screen }
  
  
--regionDown : Int -> Int -> Int -> (moved t : Term) -> Term
+-regionDown : Int -> Int -> Int -> (taken t : Term) -> Term
 -regionDown count top bottom t =
-+regionDown : Int -> Int -> Int -> (moved t0 : Term) -> Term
++regionDown : Int -> Int -> Int -> (taken t0 : Term) -> Term
 +regionDown count top bottom t0 =
 +    let
 +        t =

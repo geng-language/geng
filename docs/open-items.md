@@ -9438,7 +9438,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       design (H: affine builders and transients, persistent types as they
       are, an ownership kind with inferred parameters), and five questions
       for Gilbert.*
-      *§OW8, the same day: D920 (`moved` on a parameter of an affine type
+      *§OW8, the same day: D920 (`taken` on a parameter of an affine type
       that the function takes, nothing for the default, nothing at call
       sites) and D921 (`@affine` on a type written in place and on a custom
       type holding one).*
@@ -9502,7 +9502,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       chain as one run, which D934's shape made quadratic. The census
       accepts `m4-own-let-order.md`'s examples and refuses a push written
       before a read whatever the names. Next: the checker's marks.*
-      *The marks built the same day (§OW21): `moved` and `@affine` in both
+      *The marks built the same day (§OW21): `taken` and `@affine` in both
       parsers, Core (`Named.moved`, `DataDecl.affine`), the wire and
       docs.json, checked by nothing; D942–D946, `core`'s two transients
       `@affine`. Next: the checker as a report.*
@@ -9513,7 +9513,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       with `GENG_OWN_REPORT`. Under the rules decided it finds 66 of `core`'s
       parameters taken and unmarked. Next: those marks, D936, the cache.*
       *Gilbert put F4's `once` with the refusal (§OW23, D952), and `core`'s
-      66 taken parameters are `moved` (D953), every `core` `M` line agreeing.
+      66 taken parameters are `taken` (D953), every `core` `M` line agreeing.
       Next: D936 in the checker, then the cache.*
       *D936 built the same day (§OW24, D954, D955): a callback is lent what
       the function uses again on the same path, an `L` line, a lambda lent
@@ -9643,7 +9643,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `corpus/own/`'s cases twice with a fresh `GENG_HOME` and holds the warm
       report and errors to the cold ones byte for byte.*
 - [x] **D920's marks are not held** (`m4-own.md` §OW27.7): a signature
-      that takes an affine parameter it does not mark `moved` is refused by
+      that takes an affine parameter it does not mark `taken` is refused by
       D920, and is not yet: 71 `M` lines outside `core` differ (puritty 34,
       `gren-format-lib` 32, `os` 3, `protobuf` 3, `core-wire` 1, `url` 1, a
       test 1). Holding them needs Core to say which definitions have a
@@ -9651,15 +9651,15 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       empty one would change what the refinement checker infers. Next.
       *Done 2026-10-26 (§OW28, D964, D965): `Module.typed`, wire field 19,
       lists every definition written with a signature, and the checker holds
-      each to its marks at the definition (`not-moved`, `moved-looks`,
-      `moved-plain`). 90 parameters were marked, every one an accumulator
+      each to its marks at the definition (`not-taken`, `taken-looks`,
+      `taken-plain`). 90 parameters were marked, every one an accumulator
       or state threaded through and answered; `corpus/own/marks` holds the
       kinds.*
 - [x] **A pattern takes what it matches** (`m4-own.md` §OW28.3): a `when`
       that binds an affine value takes its scrutinee, and a constructor or
       record pattern in an argument takes the argument, so a function that
       reads an `@affine` type through its constructor must be marked
-      `moved` (`accept/ownership-marks`' `render`), and its error shows the
+      `taken` (`accept/ownership-marks`' `render`), and its error shows the
       take at the function's name. Gilbert, 2026-10-26: not as borrows
       (D966), which would refuse a value rebuilt from its binder. **Next, a
       survey:** a binder as a path into what it matched, as a record's field
@@ -9671,7 +9671,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       leanings (D967, D968); built 2026-10-26, §OW30.*
 - [ ] **puritty's `core-ops` probe is refused** (`m4-own.md` §OW28.3): a
       borrow escapes `builderBoth` (since §OW27) and two parameters want
-      `moved`. No gate builds it; rewrite it when it is next measured.
+      `taken`. No gate builds it; rewrite it when it is next measured.
 - [ ] **A local's generic field takes the record** (`m4-own.md` §OW27.7,
       D961): `\r -> r.count == 0` makes `count` a `number`, handed to `==`
       through an instance the checker cannot see, so the local takes `r`;
@@ -9709,7 +9709,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       its slot is written, which D903 records. Measure again with piece 7.
       *Measured 2026-10-26 (§OW35.2): with writes in place the region
       scrolls are 1.3–1.6× faster than under D903 and `vte-scrolling` 1.2×.*
-- [ ] **`moved` on an `@extern`'s argument** (`m4-own.md` §OW21, D943): an
+- [ ] **`taken` on an `@extern`'s argument** (`m4-own.md` §OW21, D943): an
       extern's annotation takes no names, so a pure extern over a buffer
       written in place (§OW6.6's Q7) has no way to say it takes one. Decide
       with that buffer.
@@ -10309,7 +10309,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *D1026 built 2026-11-01 (§FR11): native's last pass, `drop`
       (`InPlace.runDrops`), wraps the binding that reads a record holding
       builders last in `tr_drop`, where nothing after reads or shares them;
-      a `moved` parameter is the function's own on the checker's word. In
+      a `taken` parameter is the function's own on the checker's word. In
       puritty `resizeTo` frees each screen it reflows: 20 resizes of the
       10,000-row line 15 → 12 ms, the dumps the same. `accept/drop-builder`.
       D1027 is next.*
@@ -10373,7 +10373,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       wait on Gilbert.*
       *Answered and built 2026-11-01 (§OP22): D1041, a call of
       `Array.Builder.set` over owned elements drops what it writes over,
-      on the checker's word (`set`'s builder `moved`, `get` lent).
+      on the checker's word (`set`'s builder `taken`, `get` lent).
       `accept/drop-over-set`. puritty's feed: `gitlog` peak 57.7 → 41.8 MB,
       `ls` 50.6 → 38.4. `setMany` and the marks learning `swap` are left.*
       *D1030 surveyed in puritty 2026-11-01 (puritty 43355e7, `vt-core.md`
@@ -10774,7 +10774,7 @@ the way to build the first Geng-written compiler from source.
       *Done 2026-11-06 (§RF41, Dnene5): it ends the program naming the
       limit on every backend, through a new primitive, `tr_new_or_crash`,
       and `Array.rangeChecked` answers `Nothing`.*
-- [ ] **Rename `moved` to `taken`?** Gilbert, 2026-11-06: `taken` was the
+- [x] **Rename `moved` to `taken`?** Gilbert, 2026-11-06: `taken` was the
       first suggestion for D920's mark, and `moved` was chosen as Rust's
       word; written in code, `(taken b : Builder Line)` reads more
       naturally. Gilbert to decide; it touches the fork's parser, `core`,
@@ -10786,6 +10786,11 @@ the way to build the first Geng-written compiler from source.
       a value was taken. To be built after the visiterm → puritty rename and
       before T1's piece 4; no users, so no migration (the old word is simply
       refused, as retired syntax is).
+      *Built 2026-11-07 (`m4-own.md` §OW38): both parsers read `taken`,
+      `(moved b : T)` is `MOVED IS NOW TAKEN` with the form to write, and
+      the errors, printed Core, `geng diff`, the docs JSON, `v7.proto`'s
+      field name (the same tag), the names inside the compilers, every
+      source, the guides and the site say `taken`. All nineteen gates.*
 - [x] **`Bytes.Builder` is an exposed record alias** (RX6): a forged
       `count` answers bytes never written. Make it opaque, as
       `Array.Builder` is.

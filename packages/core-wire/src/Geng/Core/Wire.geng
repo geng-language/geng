@@ -479,7 +479,7 @@ each name check ctx items =
     eachFrom name check ctx items 0 (Builder.empty (Array.length items))
 
 
-eachFrom : String -> (Ctx -> a -> Result Failure b) -> Ctx -> Array a -> Int -> (moved built : Builder b) -> Result Failure (Array b)
+eachFrom : String -> (Ctx -> a -> Result Failure b) -> Ctx -> Array a -> Int -> (taken built : Builder b) -> Result Failure (Array b)
 eachFrom name check ctx items i built =
     when Array.get i items is
         Just item ->
@@ -1249,7 +1249,7 @@ namedEntry ctx (V7.Named n) =
                                                     , binder = bndr
                                                     , predicate = predicate
                                                     , source = source
-                                                    , moved = n.moved
+                                                    , taken = n.taken
                                                     }
                                         )
                             )
@@ -2609,7 +2609,7 @@ emitNamed t n =
                 , binder = Just binder_
                 , predicate = predicate
                 , source = source
-                , moved = n.moved
+                , taken = n.taken
                 , unknown_fields = []
                 }
         )

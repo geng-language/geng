@@ -115,16 +115,16 @@ type alias Work =
     { cells : Builder Int, work : Array Int }
 
 
-queue : Int -> (moved w : Work) -> Work
+queue : Int -> (taken w : Work) -> Work
 queue i w =
     { cells = Builder.pushLast i w.cells, work = Array.pushLast (i * 5) w.work }
 
 
 {-| The worklist grown past its buffer in one append, in a function whose
-record is `moved`: its worklist was read out before it was handed over, and
-the read shares the worklist's buffer, which `moved` says nothing of. A
+record is `taken`: its worklist was read out before it was handed over, and
+the read shares the worklist's buffer, which `taken` says nothing of. A
 recursion, so that it is not inlined into the caller, where the read shows. -}
-growWork : Int -> (moved w : Work) -> Work
+growWork : Int -> (taken w : Work) -> Work
 growWork n w =
     if n <= 0 then
         w
