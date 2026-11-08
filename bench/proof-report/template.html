@@ -130,6 +130,18 @@ footer { font-size: 13px; color: var(--muted); display: grid; gap: 6px; }
     <div id="open" style="display:grid;gap:10px"></div>
   </section>
 
+  <section aria-labelledby="h-never" id="never-section">
+    <h2 id="h-never">Fallbacks that never run</h2>
+    <p>A <code>Nothing</code> or <code>Err</code> branch that the checker showed no values reach, from what it knows where the branch is: a refinement, an earlier pattern, a test above it. The branch is still correct code; it is dead.</p>
+    <div id="never" style="display:grid;gap:10px"></div>
+  </section>
+
+  <section aria-labelledby="h-held" id="held-section">
+    <h2 id="h-held">Checks that hold</h2>
+    <p>Each says one thing about one place. Grouped by what was checked.</p>
+    <div id="held" style="display:grid;gap:22px"></div>
+  </section>
+
   <section aria-labelledby="h-mods" class="mod" id="modules">
     <h2 id="h-mods">Modules</h2>
     <div class="tablewrap"><table id="modtable"></table></div>
@@ -220,13 +232,13 @@ function renderClasses() {
   $("intro").textContent = `${scope === "all" ? "Every module of puritty's program" : "puritty's own modules"}: ${fmt(t.mods)} modules, ${fmt(t.defs)} definitions, ${fmt(t.lines)} lines. Made from the refinement checker with a prototype probe that asks, at every Nothing or Err branch, whether any values reach it.`;
   const cls = [
     ["k-lang", fmt(t.lines), "lines: language guarantees", "Every line Geng compiles: types hold, every case is handled, no null, no exception, no read past an array's end.", "modules", "Browse the modules"],
-    ["k-held", fmt(t.refs + t.sums), "checks hold", `${fmt(t.refs)} refined conditions met at calls, ${fmt(t.sums)} sums that cannot wrap.`, "modules", "See them in the source"],
-    ["k-never", fmt(t.never), "fallbacks never run", "A Nothing or Err branch no values reach. The program is right either way.", "modules", "See them in the source"],
+    ["k-held", fmt(t.refs + t.sums), "checks hold", `${fmt(t.refs)} refined conditions met at calls, ${fmt(t.sums)} sums that cannot wrap.`, "held-section", "See the checks"],
+    ["k-never", fmt(t.never), "fallbacks never run", "A Nothing or Err branch no values reach. The program is right either way.", "never-section", "See them"],
     ["k-reach", fmt(t.reach), "fallbacks reachable", "A branch that substitutes a default, with the values that reach it.", "look-section", "Where to look"],
     ["k-open", fmt(t.open), "open", "A check that fails or that the checker could not decide.", "open-section", "See the open checks"],
   ];
   $("classes").innerHTML = cls.map(([k, n, t2, d, to, go]) => `<a class="cls ${k}" href="#${to}"><div class="n">${n}</div><div class="t">${t2}</div><div class="d">${esc(d)}</div><div class="go">${go} ↓</div></a>`).join("");
-  $("nav").innerHTML = `<a href="#summary">Summary</a><a href="#look-section">Where to look <span class="c">${fmt(t.reach)}</span></a><a href="#open-section">Open <span class="c">${fmt(t.open)}</span></a><a href="#modules">Modules <span class="c">${fmt(t.mods)}</span></a>`;
+  $("nav").innerHTML = `<a href="#summary">Summary</a><a href="#look-section">Where to look <span class="c">${fmt(t.reach)}</span></a><a href="#open-section">Open <span class="c">${fmt(t.open)}</span></a><a href="#never-section">Never run <span class="c">${fmt(t.never)}</span></a><a href="#held-section">Checks hold <span class="c">${fmt(t.refs + t.sums)}</span></a><a href="#modules">Modules <span class="c">${fmt(t.mods)}</span></a>`;
 }
 
 function excerpt(m, rows, marks) {
@@ -310,6 +322,38 @@ function renderOpen() {
   wireJumps($("open"));
 }
 
+function renderNever() {
+  const items = modules().flatMap((m) => m.goals.filter((g) => verdict(g) === "never").map((g) => ({ m, g })));
+  $("never").innerHTML = items.map(({ m, g }) => {
+    const marks = {}; marks[g.pattern] = "hl ok"; marks[g.row] = "hl ok";
+    return `<div class="finding"><div class="head"><span class="where"><a href="#${mid(m.name)}" data-mod="${esc(m.name)}" data-row="${g.row}">${esc(m.name)}.${esc(g.def)}</a> · line ${g.pattern}</span><span class="why">${esc(g.label)} never runs</span></div>${excerpt(m, fallbackRows(g), marks)}</div>`;
+  }).join("") || `<p class="muted">None here.</p>`;
+  wireJumps($("never"));
+}
+
+let heldOpen = {};
+function renderHeld() {
+  const items = modules().flatMap((m) => m.goals.filter((g) => verdict(g) === "held").map((g) => ({ m, g })));
+  const groups = [["overflow", "Sums that cannot wrap"], ["refinement", "Refined conditions met"]];
+  let html = "";
+  for (const [k, title] of groups) {
+    const list = items.filter(({ g }) => g.kind === k);
+    if (!list.length) continue;
+    const shown = heldOpen[k] ? list : list.slice(0, 5);
+    html += `<div class="group"><h3>${title} <span class="muted" style="font-weight:400;font-size:14px">${fmt(list.length)}</span></h3>`;
+    html += shown.map(({ m, g }) => {
+      const marks = {}; marks[g.row] = "hl ok";
+      const text = k === "overflow" ? g.about.replace(" stays within Int", " cannot wrap") : g.about + " holds";
+      return `<div class="finding"><div class="head"><span class="where"><a href="#${mid(m.name)}" data-mod="${esc(m.name)}" data-row="${g.row}">${esc(m.name)}.${esc(g.def)}</a> · line ${g.row}</span><span class="why">${esc(text)}</span></div>${excerpt(m, [g.row], marks)}</div>`;
+    }).join("");
+    if (shown.length < list.length) html += `<button type="button" class="more" data-k="${k}">Show all ${fmt(list.length)}</button>`;
+    html += `</div>`;
+  }
+  $("held").innerHTML = html || `<p class="muted">None here.</p>`;
+  $("held").querySelectorAll(".more").forEach((b) => (b.onclick = () => { heldOpen[b.dataset.k] = true; renderHeld(); }));
+  wireJumps($("held"));
+}
+
 function renderModTable() {
   const ms = modules();
   const rows = ms.map((m) => {
@@ -382,7 +426,7 @@ function wireJumps(root) {
 function render() {
   $("scope-puritty").setAttribute("aria-pressed", scope === "puritty");
   $("scope-all").setAttribute("aria-pressed", scope === "all");
-  renderClasses(); renderLook(); renderOpen(); renderModTable();
+  renderClasses(); renderLook(); renderOpen(); renderNever(); renderHeld(); renderModTable();
   const want = (location.hash || "").slice(1);
   const hit = modules().find((m) => mid(m.name) === want);
   showModule(hit ? hit.name : (modules().find((m) => m.name === "Vt.Resize") || modules()[0]).name, null, false);
