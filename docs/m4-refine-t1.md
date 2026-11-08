@@ -1316,3 +1316,128 @@ and nothing refined can be a type's argument. Three ways on, for Gilbert:
 
 Leaning: 1. It is what the 41 sites, and route B after them, need, and it
 is the shape users will write.
+
+## TO17 · Survey: a refined record alias as a type invariant (2026-11-08)
+
+TO16.2's leaning, asked of Gilbert, who leans to it as well ("let's do the
+survey first"). **A type invariant** is a refinement that holds of every
+value of the type wherever it goes: asked wherever a record of the type is
+built or updated, and known wherever one is read, through a `Task`, a
+`Maybe` or a fold's accumulator too. Today a refinement holds only where a
+signature names the type (D869), and is lost where a value passes through
+a type's argument; that is where puritty stopped (TO16.1).
+
+### TO17.1 · The hazard: structural records
+
+Geng's records are structural, so a function can update a field of any
+record that has it without naming the record's type:
+
+```gren
+setAt : Int -> { r | at : Int } -> { r | at : Int }
+setAt n rec =
+    { rec | at = n }
+```
+
+`setAt 99 keys` gives a `Keys` whose `at` is past its stack, and the update
+was written where nothing knew it was a `Keys`. Nominal records (Haskell's,
+under Liquid Haskell) never have this; Geng has to place the check.
+
+### TO17.2 · Where each part of an invariant is checked
+
+- **A part that is a field's own type's invariant** (`Term`'s `keys : Keys`)
+  cannot be broken by any update: whatever is put in the field is a `Keys`,
+  and every `Keys` keeps `Keys`'s. Nothing to check beyond `Keys`'s own.
+- **A part that ties fields together** (`at < Array.length stack`, a
+  field's own `where`) is checked at each update, where the type is known:
+  - **code that names or infers the type**: `{ t | keys = … }` where `t` is
+    a `Term`, and every record literal of the type, checked there, as a
+    construction;
+  - **a `let` helper with no annotation**, whose inferred type is generic
+    (`bump t = { t | at = t.at + 1 }`): checked at each call the checker
+    sees, where it already reads the helper with its actual record (TO6);
+    one passed as a value (a fold's step) is checked nowhere, so it needs
+    its annotation, after which its update is checked in its body;
+  - **a top-level function generic in a record** that answers the record
+    with a field changed, used at a type whose invariant reads that field:
+    nothing is known of what it wrote, so the call is refused, with the
+    invariant, the field and the fix (a function typed with the type
+    itself). One that only reads, `{ r | at : Int } -> Int`, is untouched.
+
+### TO17.3 · Counted
+
+Top-level signatures (`bench/proof-report` scratch scripts, by text; a
+signature's lines joined):
+
+| tree | signatures | with an extensible record | answering it |
+|---|---:|---:|---:|
+| puritty `vt` | 823 | 0 | 0 |
+| puritty app | 75 | 0 | 0 |
+| puritty packages | 27 | 0 | 0 |
+| `core` | 1,405 | 0 | 0 |
+| `node` | 263 | 0 | 0 |
+| `compiler-common` | 265 | 0 | 0 |
+| `gren-format-lib` | 766 | 1 | 0 |
+| geng-lang's packages | 2,290 | 4 | 0 |
+
+**The refused case occurs nowhere**: of 5,914 signatures, 5 take an
+extensible record, and all 5 only read it (`itemsSpanRows`, protobuf's
+`unknown`, the checker's `gather` and `solve`, the wire's `spanOf`).
+
+Record updates, and those in a `let` helper with no annotation updating
+its own parameter (the case that needs an annotation if its record has a
+relational invariant):
+
+| tree | updates | in such a helper |
+|---|---:|---:|
+| puritty `vt` | 290 | 0 |
+| puritty app | 48 | 0 |
+| `core` | 12 | 1 (`String`'s `step`) |
+| `node`, `compiler-common` | 18 | 0 |
+| `gren-format-lib` | 97 | 14 |
+| geng-lang's packages | 598 | 15 |
+
+The 30 are fold steps and walks (`step x acc`, `walk e acc`) over records
+of no refined alias; each would need its annotation only if its record
+came to have an invariant. puritty has none.
+
+### TO17.4 · What a value's type is, with structural records
+
+`{ stack : Array Int, at : Int }` written out is `Keys`. So "every value
+of type `Keys`" is every record of that shape. **The checker can match by
+shape**: Core erases aliases (§RF3) but keeps each expression's record
+type, field by field, so a record literal, an update or a value read is
+held to, or known to keep, the invariant of the refined alias whose fields
+and field types it has. Counted: puritty's `vt` has 44 record aliases, the
+app 2, `core` 11, and no two share a field set; two signatures in `vt`
+write an alias's fields out instead of its name (`Cell`'s, `View`'s), and
+neither alias is refined. Two refined aliases of the same shape would each
+hold of both; none exists to say whether that should be refused instead.
+
+That keeps type inference as it is. The compiler's part is to list each
+refined record alias with its body in the interface, as it lists measures
+(TO14), so the checker sees `Term`'s invariant in a module that never
+names `Term`.
+
+### TO17.5 · What it costs, and what it would settle
+
+- The checker matches record types against the refined aliases in scope at
+  every literal, update and read of a record; puritty's 290 updates and its
+  reads are the work.
+- A fact is now known of every value of the type, not of named arguments
+  alone: each read of `m.term.keys.at` in the app knows `Keys`'s. That is
+  more facts per problem, which the solver's pruning (`m4-proof-report.md` PR13) is there for.
+- The refused case and the helpers to annotate: none in puritty, none in
+  `core`'s signatures, one helper in `core`.
+
+It would settle what TO16 could not: `Term` keeps `Keys`'s and `named`'s
+invariants through `Task x Model`, so puritty's 4 nesting sites are
+provable as TO16.1 found them inside `vt`; and route B's `Screen` layout
+becomes an invariant of every `Screen`, the 36 sites' precondition.
+
+### TO17.6 · For Gilbert
+
+1. Accept: a refined record alias is a type invariant, checked where a
+   record of its shape is built or updated and known wherever one is read,
+   the generic-update case refused as TO17.2 says.
+2. Two refined aliases of one shape: each holds of both, or refused?
+   (None exists; refusing is the cautious default.)
