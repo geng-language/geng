@@ -183,3 +183,34 @@ What the mock shows is wrong with it:
 
 The before/after for `@measure`: the probe is rerun on puritty after piece
 5 and the 42 index-read fallbacks in `vt` counted again.
+
+## PR7 · Gilbert's answers, and the HTML report (Dnene20, 2026-11-08)
+
+**Dnene20.** Gilbert's answers to PR6:
+
+- "Proven" is toned down. A definition whose checks all hold is labelled
+  *checks hold*, and the report says what held there ("2 sums cannot wrap ·
+  1 fallback never runs"); no class is called proven.
+- Formats (2): text, JSON and HTML, all three.
+- The headline (3) is PR6's candidate: the five classes' counts, then the
+  reachable fallbacks with the values that reach them, index reads first.
+- Overflow obligations (4) are reported, as open, for now; Gilbert will
+  judge them on the report.
+- `Maybe.withDefault` and the `_ ->` fallback (6) are probed next.
+- Still open: the command's name (1), and the context for a ratchet (5),
+  in the project's own CI or as a feature for every Geng program.
+
+**The HTML report.** `bench/proof-report/html.py` joins the probe's report
+with the program's sources (`roots.py` says where each package is) into one
+page from `template.html`: the five classes, the reachable fallbacks grouped
+as index reads, other library lookups and the program's own functions,
+each with an excerpt from its `when` to its branch, the open checks, and a
+table of modules, each opening to its definitions, labelled, and its source
+with every check marked on its line. It covers puritty's own code (35
+modules, 29,668 lines) or the whole program (108 modules, 90,504 lines).
+
+Derived instances, the `==` and `compare` the compiler writes for `Maybe`
+and `Result`, had 12 of PR4's fallback goals; the page leaves out
+compiler-written definitions, so the whole program has 377 reachable
+fallbacks, not 389. puritty's own code has 110 reachable, 2 never run, 7
+undecided, 36 sums that cannot wrap and 8 that can.
