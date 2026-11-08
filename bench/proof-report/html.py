@@ -105,7 +105,8 @@ def main():
         if defn.startswith("$"):
             continue  # written by the compiler (a derived `==` or `compare`), not by anyone
         goals[mod].append({"def": defn, "row": int(row), "col": int(col), "about": about, "outcome": outcome,
-                           "values": rest.strip(", ").removeprefix("with ").strip() if outcome == "refuted" else (rest.strip(", ") or ""),
+                           "values": rest.strip(", ").removeprefix("with ").strip() if outcome == "refuted" else "",
+                           "reason": rest.strip(":, ").removeprefix("since ").strip() if outcome != "refuted" else "",
                            "kind": kind_of(about)})
     for mod in goals:
         if mod not in prog:

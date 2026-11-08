@@ -288,12 +288,23 @@ function renderLook() {
   wireJumps($("look"));
 }
 
+// What an open check says: refuted comes with values, undecided and not
+// checked with the checker's reason, if it gave one.
+function openText(g, bold) {
+  const b = (x) => (bold ? `<b>${esc(x)}</b>` : esc(x));
+  const reason = g.reason ? ` (${esc(g.reason)})` : "";
+  if (g.kind === "fallback") return `${esc(g.label)}: the checker could not decide whether it runs${reason}`;
+  const what = g.kind === "overflow" ? esc(g.about.replace(" stays within Int", "")) : esc(g.about);
+  if (g.outcome === "refuted") return g.kind === "overflow" ? `${what} can wrap, when ${b(g.values)}` : `${what} does not hold, when ${b(g.values)}`;
+  if (g.outcome === "undecided") return `${what}: the checker could not decide whether it ${g.kind === "overflow" ? "can wrap" : "holds"}${reason}`;
+  return `${what}: not checked${reason}`;
+}
+
 function renderOpen() {
   const items = modules().flatMap((m) => m.goals.filter((g) => verdict(g) === "open").map((g) => ({ m, g })));
   $("open").innerHTML = items.map(({ m, g }) => {
     const marks = {}; marks[g.row] = "hl bad";
-    const text = g.kind === "fallback" ? `${esc(g.label)}: the checker could not decide whether it runs` :
-      g.outcome === "undecided" ? `${esc(g.about)}: undecided` : `${esc(g.about.replace(" stays within Int", ""))} can wrap, when <b>${esc(g.values)}</b>`;
+    const text = openText(g, true);
     return `<div class="finding"><div class="head"><span class="where"><a href="#${mid(m.name)}" data-mod="${esc(m.name)}" data-row="${g.row}">${esc(m.name)}.${esc(g.def)}</a> · line ${g.row}</span><span class="why">${text}</span></div>${excerpt(m, [g.row - 1, g.row, g.row + 1].filter((r) => m.source && m.source[r - 1] !== undefined && m.source[r - 1].trim()), marks)}</div>`;
   }).join("") || `<p class="muted">Nothing open here.</p>`;
   wireJumps($("open"));
@@ -340,8 +351,9 @@ function showModule(name, row, scroll) {
       for (const g of gs) {
         const v = verdict(g);
         if (v === "info") continue;
-        const t = g.kind === "fallback" ? `${g.label}: ${v === "never" ? "never runs" : v === "reach" ? (g.values ? "runs when " + g.values : "reachable") : "undecided"}` : `${g.about}: ${g.outcome}${g.values ? ", with " + g.values : ""}`;
-        html += `<div class="l"><span></span><span></span><span class="note">${esc(t)}</span></div>`;
+        const t = g.kind === "fallback" && v !== "open" ? esc(`${g.label}: ${v === "never" ? "never runs" : g.values ? "runs when " + g.values : "reachable"}`) :
+          v === "open" ? openText(g, false) : esc(g.kind === "overflow" ? g.about.replace(" stays within Int", " cannot wrap") : `${g.about}: holds`);
+        html += `<div class="l"><span></span><span></span><span class="note">${t}</span></div>`;
       }
     });
   } else {

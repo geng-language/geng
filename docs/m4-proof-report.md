@@ -197,8 +197,10 @@ The before/after for `@measure`: the probe is rerun on puritty after piece
 - Overflow obligations (4) are reported, as open, for now; Gilbert will
   judge them on the report.
 - `Maybe.withDefault` and the `_ ->` fallback (6) are probed next.
-- Still open: the command's name (1), and the context for a ratchet (5),
-  in the project's own CI or as a feature for every Geng program.
+- The command is **`geng checks`** (1), shaped as `geng profile` is:
+  `geng checks Main`, text by default, `--json`, `--html DIR`. Coverage is
+  to join them in the toolset (`m4-coverage.md`).
+- The ratchet (5): see PR8.
 
 **The HTML report.** `bench/proof-report/html.py` joins the probe's report
 with the program's sources (`roots.py` says where each package is) into one
@@ -233,3 +235,9 @@ entries. Run against its own report it passes; with one reachable
 The HTML report has a bar of links to its sections, its summary cards link
 to theirs, and the source window under the module table is named and
 explained.
+
+The page's open checks said "can wrap, when :" for the one sum the checker
+did not check (`Unicode.Lookup.halve`'s `mid * stride`, "a product of two
+values is not linear"): it took every unproved sum as refuted. An open
+check now says which of the three it is: can wrap, with the values;
+undecided; or not checked, with the checker's reason.
