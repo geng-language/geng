@@ -788,3 +788,92 @@ as before; `embed` 168 pass; `cache` 232; `core-golden` 233 items; `suites`
 41 of 41. `fmt` first failed on `Check.geng` itself, unformatted; formatted,
 it passes. Nothing else moved: no golden, wire report or expected file was
 re-recorded but the new case's.
+
+## TO12 · Piece 3 built: which constructor a `Maybe` is
+
+Built 2026-11-07, the third of Dnene16's pieces, in the form Dnene17 item 1
+took. **`Maybe.isJust` and `Result.isOk` are measures that answer a
+`Bool`**, each a condition of a predicate, and **`==` and `/=` may compare
+two conditions**, so `core`'s functions that answer a `Maybe` say when it is
+a `Just`:
+
+```gren
+first : (array : Array a) -> (r : Maybe a where Maybe.isJust r == (Array.length array > 0))
+```
+
+No grammar changed. Both parsers already read a qualified call of one
+argument and `==` between two parenthesized comparisons; D822's rule that a
+comparison compares two sums was canonicalization's (`checkShape`), and D871's
+encoding already writes a call. Dnene17's "one node more in D808" is one
+meaning more for a node the grammar had.
+
+### TO12.1 · What was built
+
+| where | what |
+|---|---|
+| fork, `Canonicalize/Type.hs` | `boolMeasures`, `Maybe.isJust` and `Result.isOk`, in the measure table; a call of one is a condition (`isCondition`), so it may stand alone, be joined with `&&`, or be compared with `==` or `/=` to another condition (`equatesConditions`); a condition compared with `<` or with a sum is refused as before. In its own module a `Bool` measure is typed to answer a `Bool` (D846's path) |
+| fork, `Type/Constrain/Expression.hs` | `atInt` gives `==` and `/=` between two conditions `Bool`'s signature in place of `Int`'s, so the elaborator gives them `Eq Bool`'s instance |
+| fork, `Reporting/Error/Canonicalize.hs` | `NOT A MEASURE` lists the two; `COMPARED CONDITIONS` says `==` and `/=` may compare two conditions |
+| `core`, `Maybe` and `Result` | `isJust` and `isOk` exposed, with documentation that says they are for refinements. Upstream keeps both internal ("use `when`"); a measure a program reads in `core`'s signatures and cannot call would read as a name that does not exist |
+| `core`, `Array` and `Bytes` | `Maybe.isJust r == …` on `Array.get` (`index < Array.length array && 0 <= index + Array.length array`, since a negative index counts from the end), `first`, `last`, `popFirst`, `popLast`, `minimum` and `maximum` (`Array.length array > 0`), and `Bytes.get` (`0 <= index && index < Bytes.length bytes`). None is a primitive, so all 14 goals are proved from the bodies, none trusted |
+| `packages/refine` | `OIsCtor`: `Maybe.isJust m` is `m.#tag == 0`, in a predicate and in code (`Just` and `Ok` are tag 0); `OEquiv`: `==` and `/=` at `Eq Bool` are the two conditions the same or different, in a predicate and in code. A constructor given every argument through the lambda Core wraps it in where it is a value is the constructor written in place (`constructorCall`), so `Just <| foldl …`, as `minimum` writes it, knows its tag. An error shows an equivalence as `get's result at 93:10 is Just == (i < …)`, as written, not as the `or` of two `and`s it is, and leaves out a fact that still reads a tag once rendered |
+
+**What came up.** `Array`'s contracts naming `Maybe.isJust` bring `Maybe`'s
+module into the checker's context, so its constructors' range of tags is now
+known where a `Maybe` is matched (TO11's `patternCondition`). Those range
+facts were shown in `constructors`' error as `0 <= m.#tag` and `m.#tag <=
+1`, an atom no program has; they are no longer shown, and the error is as
+TO11 recorded it. `minimum` and `maximum` were refuted at first for the
+`<|`: a constructor through `piped` was a lambda applied, a call the checker
+knew nothing of.
+
+`String.popFirst` and `String.popLast` say nothing yet: they test
+`primEnd string == 0`, a byte count, and nothing ties it to `String.count`.
+No row needs them alone (`Erl.geng:144` also waits on `refpayload` and
+`typearg`).
+
+### TO12.2 · What holds it
+
+- **`corpus/refine/is-just`**: `Array.first`'s `Just` reading index 0; an
+  array refined not empty whose `popLast` `Nothing` is never taken;
+  `Bytes.get`'s `Just` reading under `Bytes.getProven`; `Maybe.isJust
+  (Array.first a)` as an `if`'s test; a function of the program's own
+  promising `Maybe.isJust r == (0 <= x)`, and one promising `Result.isOk r
+  /= (x < 0)` whose `Ok` a caller reads under; and visiterm's `pagedCell`
+  shape (`Pages.geng:539`), `Array.first` after `[]` and `[p]`, whose
+  `Nothing` no array reaches. `wrong` takes `Array.get`'s `Just` as saying
+  its index is not negative and is refuted with `i = -1`; `wrongPromise`
+  answers `Just 0` where it promised `Nothing` and is refuted with `x = 0`.
+  10 goals proved, 2 refused.
+- **`core`'s report** gains the 14 goals, every one proved; nothing else in
+  it moved.
+- **`reject/refinement-content`**: `bools`, `(n < 0) /= (n > 9)`, is now a
+  refinement. It is `(n < 0) < (n > 9)`, and a new `mixed` is `(n < 0) ==
+  n`, the two shapes still refused, in two functions since `checkShape`
+  stops at a chain's first offence: written as one predicate joined by `||`,
+  the second was never reported.
+
+### TO12.3 · The rows
+
+Of the 86, the five Dnene16 counted for this piece: `Array.geng:493`
+(`minimum`) is proved in `core`, with `maximum` beside it; `Pages.geng:539`
+is proved in the corpus's copy of its shape. `Fuzz.geng:1173`
+(`popFirst`'s `Just { rest = [] }` before `Just { rest }`),
+`BoxOps.geng:93` and `FlowAssembly.geng:1363` (`popFirst` of a
+`Builder.toArray` after a `pushLast`) are judged from the pieces they need,
+each built, not run in their packages. Dnene16's order stands at 18, 18
+and 23 of 86 after three pieces.
+
+**Gates.** The eighteen non-syntax gates run (`fmt-fuzz` not: the grammar
+did not change) and pass. `refine` 23 of 23, the new case among them and
+`core`'s report its 14 goals more; `oracle` 26 programs, 9,478 questions,
+agreed with (TO11's 25 and 9,374, the new case the difference); `run` 4745
+case-runs, 3929 pass, 60 diverge as before, `reject/refinement-content`
+re-recorded as above; `optimize` 792, its 4 diverges as before; `embed` 168
+pass; `cache` 232; `suites` 41 of 41; `scaling` no failure. `core-golden`
+and `fmt` failed only on `deps.sha256`, whose moved lines are the hashes of
+`core.Array`, `core.Bytes`, `core.Maybe` and `core.Result`, every case list
+the same; recorded, both pass. The wire reports count the new signatures'
+nodes (the `var` row 27,314 to 27,335, and the like), re-written by the
+`wire` gate, which passes. `own`, `quad`, `beam`, `native`, `proto`,
+`resolve` and `browser` did not move.

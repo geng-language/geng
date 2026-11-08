@@ -1,0 +1,134 @@
+module Main exposing (main)
+
+{-| `Maybe.isJust` and `Result.isOk` as measures (`m4-refine-t1.md` Dnene17,
+piece 3): a `Bool` measure is a predicate's condition, and `==` and `/=` may
+compare two conditions. `core`'s `Array.first`, `Array.get`,
+`Array.popLast` and `Bytes.get` say when they answer `Just`, so a `Just`
+says the array is not empty or the index is in range, and an array known
+not to be empty never gives `Nothing`, whether a refinement or the
+patterns before it said so. A program's own function promises
+which constructor it answers and is held to it, and `Maybe.isJust` in code
+is read as the same condition. `wrong` takes `Array.get`'s `Just` as saying
+the index is not negative, which it does not, since `get -1` reads the last
+item; `wrongPromise` answers `Nothing` where it promised a `Just`.
+-}
+
+import Bytes exposing (Bytes)
+import Task exposing (Task)
+
+
+headOr : Int -> Array Int -> Int
+headOr default a =
+    when Array.first a is
+        Just _ ->
+            Array.getProven 0 a
+
+        Nothing ->
+            default
+
+
+{-| An array that is not empty: `Nothing` is never taken. -}
+lastOf : (a : Array Int where Array.length a > 0) -> Int
+lastOf a =
+    when Array.popLast a is
+        Just { last } ->
+            last
+
+        Nothing ->
+            Array.getProven 0 a
+
+
+{-| visiterm's `pagedCell` (`Pages.geng:539`): past `[]` and `[p]` the array
+has two items at least, so `Array.first` answers `Just`, and the read in
+`Nothing`, which no array reaches, is proved for that. -}
+pagedShape : Array Int -> Int
+pagedShape points =
+    when points is
+        [] ->
+            0
+
+        [ p ] ->
+            p
+
+        _ ->
+            when Array.first points is
+                Just p ->
+                    p
+
+                Nothing ->
+                    Array.getProven 5 points
+
+
+byteAt : Int -> Bytes -> UInt8
+byteAt i bytes =
+    when Bytes.get i bytes is
+        Just _ ->
+            Bytes.getProven i bytes
+
+        Nothing ->
+            0
+
+
+tested : Array Int -> Int
+tested a =
+    if Maybe.isJust (Array.first a) then
+        Array.getProven 0 a
+
+    else
+        0
+
+
+nonNegative : (x : Int) -> (r : Maybe Int where Maybe.isJust r == (0 <= x))
+nonNegative x =
+    if x < 0 then
+        Nothing
+
+    else
+        Just x
+
+
+checked : (x : Int) -> (r : Result String Int where Result.isOk r /= (x < 0))
+checked x =
+    if x < 0 then
+        Err "negative"
+
+    else
+        Ok x
+
+
+useChecked : Array Int -> Int -> Int
+useChecked a x =
+    when checked x is
+        Ok _ ->
+            if x < Array.length a then
+                Array.getProven x a
+
+            else
+                0
+
+        Err _ ->
+            0
+
+
+wrong : Int -> Array Int -> Int
+wrong i a =
+    when Array.get i a is
+        Just _ ->
+            Array.getProven i a
+
+        Nothing ->
+            0
+
+
+wrongPromise : (x : Int) -> (r : Maybe Int where Maybe.isJust r == (0 < x))
+wrongPromise x =
+    if x < 0 then
+        Nothing
+
+    else
+        Just x
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

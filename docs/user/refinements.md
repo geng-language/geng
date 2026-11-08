@@ -99,14 +99,46 @@ firstOf : (a : Array x where Array.length a > 0) -> x
   m.items`. A builder is read in range with `Array.Builder.getProven`, and
   its functions say what they do to its length: `pushLast` adds one, `set`
   keeps it, `toArray`'s array has it;
+- `Maybe.isJust` and `Result.isOk`, measures that answer a `Bool`: which
+  constructor a value is, a condition of its own (Dnene17, below);
 - `+`, `-`, unary `-`, and `*` with a literal on one side;
-- `<`, `<=`, `>`, `>=`, `==` and `/=`, each comparing two numbers, never two
-  conditions;
+- `<`, `<=`, `>`, `>=`, `==` and `/=`, each comparing two numbers, and `==`
+  and `/=` comparing two conditions, never a condition and a number;
 - `&&`, `||`, `not`, `True`, `False` and parentheses.
 
 Nothing else: no function calls of your own, no record built in a
 predicate, no floats. Both parsers refuse anything outside the list where it
 stands, with `BAD REFINEMENT`.
+
+**Which constructor a value is.** `core`'s functions that answer a `Maybe`
+say when it is a `Just`:
+
+```gren
+Array.first : (array : Array a) -> (r : Maybe a where Maybe.isJust r == (Array.length array > 0))
+Array.get : (index : Int) -> (array : Array a) -> (r : Maybe a where Maybe.isJust r == (index < Array.length array && 0 <= index + Array.length array))
+```
+
+and `last`, `popFirst`, `popLast`, `minimum` and `maximum` as `first` does,
+and `Bytes.get` as `get` does for an index that is not negative. So a `Just`
+from `Array.first a` says `a` is not empty, and the `Nothing` of an array
+known not to be empty is never taken:
+
+```gren
+headOr : Int -> Array Int -> Int
+headOr default a =
+    when Array.first a is
+        Just _ ->
+            Array.getProven 0 a   -- proved: `a` is not empty here
+
+        Nothing ->
+            default
+```
+
+A function of your own promises the same way, `(r : Maybe Int where
+Maybe.isJust r == (0 <= x))`, and is held to it. `Array.get`'s `Just` does not
+say its index is not negative, since `get -1` reads the last item. What is
+inside a `Just` is not yet something a predicate can say
+([`m4-refine-t1.md` TO12]).
 
 **A predicate's arithmetic is exact** (D809). It is never run, so
 `at + 4 <= Bytes.length b` means what it says over the integers, and is the
@@ -685,7 +717,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | 8 | semver: the comparison above, and documentation that prints refinements | built (§RF29) |
 | after | refined type aliases, and `core`'s `Nat` | built (§RF35) |
 | T1 | records: the checker reads fields, and a predicate reads a record's fields | built (`m4-refine-t1.md` TO4, TO5); a refined alias in a signature's record (TO6, Dnene14); 13 of the 30 rows proved, 10 waiting on constructors (TO7); a predicate on a field (TO8, Dnene15) |
-| T1 | measures with constructors, in six pieces (Dnene16, Dnene17) | `Array.Builder.length` (TO10) and constructors and array patterns as facts (TO11) built; a `Maybe`'s constructor in `core`'s contracts, refined payloads, `@measure` and recursive measures to come |
+| T1 | measures with constructors, in six pieces (Dnene16, Dnene17) | `Array.Builder.length` (TO10), constructors and array patterns as facts (TO11), and `Maybe.isJust` and `Result.isOk` in `core`'s contracts (TO12) built; refined payloads, `@measure` and recursive measures to come |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
 resolves each predicate's names and type-checks it, then proves every call,
@@ -733,3 +765,4 @@ has used the first design.
 [`m4-refine-t1.md` TO6]: ../m4-refine-t1.md#to6--the-checker-keeps-an-invariant-through-the-code-that-keeps-it
 [`m4-refine-t1.md` TO8]: ../m4-refine-t1.md#to8--the-per-field-form
 [`m4-refine-t1.md` TO11]: ../m4-refine-t1.md#to11--piece-2-built-constructors-in-the-checker
+[`m4-refine-t1.md` TO12]: ../m4-refine-t1.md#to12--piece-3-built-which-constructor-a-maybe-is

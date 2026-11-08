@@ -1672,7 +1672,49 @@ call ctx env e fn args state =
             leaf ctx env direct state
 
         Nothing ->
-            callDirect ctx env e head args state
+            when constructorCall head.fn args e is
+                Just built ->
+                    leaf ctx env built state
+
+                Nothing ->
+                    callDirect ctx env e head args state
+
+
+{-| A constructor given every argument through the lambda Core wraps it in
+where it is a value, `Just <| x` once `piped` has made it `Just x`: the
+constructor written in place, so the checker knows its tag and payload. -}
+constructorCall : Expr -> Array Expr -> Expr -> Maybe Expr
+constructorCall fn args e =
+    let
+        lam =
+            stripLambda fn
+    in
+    when lam.body.node is
+        ECtor ctor ->
+            if
+                Array.length lam.binders == Array.length args
+                    && Array.length ctor.args == Array.length args
+                    && Array.all identity
+                        (Array.map2
+                            (\b a ->
+                                when a.node is
+                                    EVar n ->
+                                        n == b.name
+
+                                    _ ->
+                                        False
+                            )
+                            lam.binders
+                            ctor.args
+                        )
+            then
+                Just { e | node = ECtor { ctor | args = args } }
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
 
 
 {-| `f <| x` and `x |> f` as the call `f x` they are, so a refined function
@@ -2139,6 +2181,8 @@ type Operation
     | ODivide
     | OMeasure String
     | OChoose String
+    | OEquiv Bool
+    | OIsCtor Int
 
 
 headOf : Expr -> { fn : Expr, witness : Maybe Expr }
@@ -2242,6 +2286,9 @@ operation prims head args =
                 else if arity == 2 && witnessIs "$i$Eq$Int" then
                     pick equates q
 
+                else if arity == 2 && witnessIs "$i$Eq$Bool" then
+                    equivalence q.name
+
                 else if isJust head.witness then
                     Nothing
 
@@ -2258,6 +2305,12 @@ operation prims head args =
 
                         "$i$Integral$Int$idiv" ->
                             Just ODivide
+
+                        "$i$Eq$Bool$eq" ->
+                            Just (OEquiv True)
+
+                        "$i$Eq$Bool$notEqual" ->
+                            Just (OEquiv False)
 
                         _ ->
                             when methodOf "$i$Ord$Int$" compares q is
@@ -2283,11 +2336,40 @@ operation prims head args =
             else if arity == 1 && Basics.not (isJust head.witness) && Array.any (\m -> isCore m.module_ m.name q) measures then
                 Just (OMeasure (q.home.module_ ++ "." ++ q.name))
 
+            else if arity == 1 && Basics.not (isJust head.witness) && (isCore "Maybe" "isJust" q || isCore "Result" "isOk" q) then
+                -- A `Bool` measure (`m4-refine-t1.md` Dnene17): `Just` and
+                -- `Ok` are each their type's first constructor, tag 0.
+                Just (OIsCtor 0)
+
             else
                 Nothing
 
         _ ->
             Nothing
+
+
+{-| `==` (`True`) or `/=` (`False`) at `Bool`, as `Basics` names them. -}
+equivalence : String -> Maybe Operation
+equivalence name =
+    when name is
+        "eq" ->
+            Just (OEquiv True)
+
+        "notEqual" ->
+            Just (OEquiv False)
+
+        _ ->
+            Nothing
+
+
+{-| Two conditions the same (`same`), or different. -}
+equivalent : Bool -> Formula -> Formula -> Formula
+equivalent same a b =
+    if same then
+        F.any [ F.all [ a, b ], F.all [ F.not a, F.not b ] ]
+
+    else
+        F.any [ F.all [ a, F.not b ], F.all [ F.not a, b ] ]
 
 
 {-| A definition that is one primitive applied to its arguments in order, as
@@ -2437,6 +2519,12 @@ applyOperation env e op args values state =
 
         { op = ONot, values = [ VBool f ] } ->
             { value = VBool (F.not f), state = state }
+
+        { op = OEquiv same, values = [ VBool a, VBool b ] } ->
+            { value = VBool (equivalent same a b), state = state }
+
+        { op = OIsCtor k, values = [ VCustom c ] } ->
+            { value = VBool (F.eq c.tag (Lin.fromInt k)), state = state }
 
         { op = ODivide, values = [ VInt a, VInt b ] } ->
             if Lin.isConstant b && Basics.not (BigInt.isNegative b.const) && Basics.not (BigInt.isZero b.const) then
@@ -3843,13 +3931,15 @@ caseOrigin subject e =
 {-| The facts an error shows (D811): those in the goal's cone, each as a
 program would write it with where it came from, once each. A fact with no
 origin is the checker's own, what `//` says of its quotient, and is not shown;
-nor are the bounds every atom has.
+nor are the bounds every atom has, nor a fact that still reads a tag once
+rendered, a type's range of tags, since `m.#tag` is no name a program has.
 -}
 shownFacts : State -> Array Fact -> Array { text : String, origin : String }
 shownFacts state facts =
     facts
         |> Array.keepIf (\fact -> fact.origin /= "")
         |> Array.map (\fact -> { text = renderFormula state fact.formula, origin = fact.origin })
+        |> Array.keepIf (\shown -> Basics.not (String.contains ".#tag" shown.text))
         |> Array.foldl
             (\shown acc ->
                 if Dict.member shown.text acc.seen then
@@ -3880,6 +3970,39 @@ renderFormula state f =
                 _ ->
                     renderFormula state g
     in
+    when asEquivalence f is
+        Just e ->
+            nested e.left ++ e.symbol ++ nested e.right
+
+        Nothing ->
+            renderTidy state nested f
+
+
+{-| Two conditions the same or different, as `equivalent` writes them, so that
+they are shown as the predicate wrote them, `Maybe.isJust r == (0 <= x)`. -}
+asEquivalence : Formula -> Maybe { left : Formula, right : Formula, symbol : String }
+asEquivalence f =
+    when f is
+        F.Or [ F.And [ a, b ], F.And [ F.Not c, F.Not d ] ] ->
+            if a == c && b == d then
+                Just { left = a, right = b, symbol = " == " }
+
+            else
+                Nothing
+
+        F.Or [ F.And [ a, F.Not b ], F.And [ F.Not c, d ] ] ->
+            if a == c && b == d then
+                Just { left = a, right = b, symbol = " /= " }
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+renderTidy : State -> (Formula -> String) -> Formula -> String
+renderTidy state nested f =
     when tidy (pushNot f) is
         F.Truth True ->
             "True"
@@ -5124,6 +5247,22 @@ predicate names e =
                     Array.first args
                         |> Maybe.andThen (predicate names)
                         |> Maybe.map F.not
+
+                Just (OEquiv same) ->
+                    when Array.map (predicate names) args is
+                        [ Just a, Just b ] ->
+                            Just (equivalent same a b)
+
+                        _ ->
+                            Nothing
+
+                Just (OIsCtor k) ->
+                    when Array.map (pathValue names) args is
+                        [ Just (VCustom c) ] ->
+                            Just (F.eq c.tag (Lin.fromInt k))
+
+                        _ ->
+                            Nothing
 
                 _ ->
                     Nothing
