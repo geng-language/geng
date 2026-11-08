@@ -302,7 +302,7 @@ search conj pending left =
 
                     NonZero l ->
                         -- l < 0 or l > 0
-                        branches conj
+                        prunedOr conj
                             rest
                             [ AtLeastZero (Lin.sub (Lin.negate l) (Lin.fromInt 1))
                             , AtLeastZero (Lin.sub l (Lin.fromInt 1))
@@ -313,10 +313,52 @@ search conj pending left =
                         search conj (fs ++ rest) left
 
                     Or fs ->
-                        branches conj rest fs left
+                        prunedOr conj rest fs left
 
                     Not inner ->
                         search conj (Array.pushFirst (normal False inner) rest) left
+
+
+{-| A split, unless what is already known has no solution: the comparisons
+gathered and the ones still to come outside any `or` are put to the Omega
+test first, and when they cannot all hold, no branch can, and none is
+tried. Without it every split is walked to its leaves, and a goal whose
+negation contradicts one fact runs past the budget when its cone holds ten
+`or`s it does not need (`m4-proof-report.md` PR13). A branch pruned held
+no solution, and the branches are tried in the same order, so a problem
+that was decided is decided the same, with the same values.
+-}
+prunedOr : Conjunction -> Array Formula -> Array Formula -> Int -> { answer : Answer, left : Int }
+prunedOr conj rest alternatives left =
+    let
+        known =
+            Array.foldl plainParts conj rest
+    in
+    when Omega.satisfiable known.eqs known.ineqs is
+        Unsat ->
+            { answer = Unsat, left = left }
+
+        _ ->
+            branches conj rest alternatives left
+
+
+{-| The comparisons of `f` that hold whichever branch is taken: itself, or
+an `and`'s, but nothing under an `or`.
+-}
+plainParts : Formula -> Conjunction -> Conjunction
+plainParts f conj =
+    when f is
+        AtLeastZero l ->
+            { conj | ineqs = Array.pushLast l conj.ineqs }
+
+        Zero l ->
+            { conj | eqs = Array.pushLast l conj.eqs }
+
+        And fs ->
+            Array.foldl plainParts conj fs
+
+        _ ->
+            conj
 
 
 {-| Each of `alternatives` tried with `rest`: `Sat` as soon as one is, `Unsat`

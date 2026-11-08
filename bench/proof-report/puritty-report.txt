@@ -17,9 +17,9 @@ Main.pasteIn 985:13 the default of Maybe.withDefault on line 985 is unreachable:
 Main.clipReadIn 960:71 the default of Maybe.withDefault on line 960 is unreachable: refuted
 Main.settings 212:21 the Nothing branch on line 212 is unreachable: refuted
 Main.settings 220:21 the Nothing branch on line 220 is unreachable: refuted
-Main.settings 224:13 the Nothing branch on line 224 is unreachable: refuted
-Main.settings 245:33 the Nothing branch on line 245 is unreachable: refuted
-Main.settings 253:41 the Err branch on line 253 is unreachable: refuted
+Main.settings 224:13 the Nothing branch on line 224 is unreachable: refuted, with the call at 205:24 = False
+Main.settings 245:33 the Nothing branch on line 245 is unreachable: refuted, with the call at 205:24 = True
+Main.settings 253:41 the Err branch on line 253 is unreachable: refuted, with the call at 205:24 = True
 Main.highlightOf 1343:13 the Nothing branch on line 1343 is unreachable: refuted
 Main.draw 1624:48 the default of Maybe.withDefault on line 1624 is unreachable: refuted
 Main.selecting 1204:17 the Nothing branch on line 1204 is unreachable: refuted
@@ -327,9 +327,10 @@ Array.compareFrom 1269:13 the Nothing branch on line 1269 is unreachable: refute
 Array.compareFrom 1271:21 the Nothing branch on line 1271 is unreachable: refuted, with Array.length a = 0, Array.length b = 0, index = 0
 Array.compareFrom 1279:21 the Nothing branch on line 1279 is unreachable: refuted, with Array.length a = 1, Array.length b = 0, index = 0
 Array.compareFrom 1284:41 the sum index + 1 stays within Int: proved
-Array.eqFrom 1243:1 eqFrom's invariant "Array.length a == Array.length b": inferred
+Array.eqFrom 1243:1 eqFrom's invariant "0 <= index && index <= Array.length b && Array.length a == Array.length b": inferred
 Array.eqFrom 1246:13 the Nothing branch on line 1246 is unreachable: refuted, with Array.length a = 0, Array.length b = 0, index = 0
 Array.eqFrom 1251:21 the Nothing branch on line 1251 is unreachable: proved
+Array.eqFrom 1259:32 the sum index + 1 stays within Int: proved
 Array.first 957:5 the result of first "Maybe.isJust r == (Array.length array > 0)": proved
 Array.indexedFoldl 269:22 fn's i "0 <= i && i < Array.length array": proved
 Array.indexedFoldl 269:5 indexedFoldlHelp's index "0 <= index": proved
@@ -892,7 +893,9 @@ Maybe.destruct 341:13 the Nothing branch on line 341 is unreachable: refuted
 Maybe.hasValue 69:13 the Nothing branch on line 69 is unreachable: refuted
 Maybe.isJust 331:13 the Nothing branch on line 331 is unreachable: refuted
 Maybe.keepIf 263:13 the Nothing branch on line 263 is unreachable: refuted
+Maybe.map 153:13 the result of map "Maybe.isJust r == Maybe.isJust maybe": proved
 Maybe.map 156:13 the Nothing branch on line 156 is unreachable: refuted
+Maybe.map 156:13 the result of map "Maybe.isJust r == Maybe.isJust maybe": proved
 Maybe.map2 180:13 the Nothing branch on line 180 is unreachable: refuted
 Maybe.map2 185:21 the Nothing branch on line 185 is unreachable: refuted
 Maybe.map3 210:13 the Nothing branch on line 210 is unreachable: refuted
@@ -943,14 +946,15 @@ String.Parser.Advanced.$i$Ord$Bag$compare 195:1 $i$Ord$Bag$compare's invariant "
 String.Parser.Advanced.bagToArray 215:1 bagToArray's invariant "True": inferred
 String.Parser.Advanced.formatSourceFragment 1692:30 the difference head.row - 1 stays within Int: refuted, with head.row = -2147483648
 String.Parser.Advanced.formatSourceFragment 1691:13 the default of Maybe.withDefault on line 1691 is unreachable: refuted, with Array.length lines = 0, head.row = 1
-String.Parser.Advanced.formatSourceFragment 1720:13 the default of Maybe.withDefault on line 1720 is unreachable: refuted
+String.Parser.Advanced.formatSourceFragment 1720:13 the default of Maybe.withDefault on line 1720 is unreachable: refuted, with Array.length after = 0
 String.Parser.Advanced.gatherEqualsBy.helper 1566:5 helper's invariant "True": inferred
 String.Parser.Advanced.gatherEqualsBy.helper 1569:11 the Nothing branch on line 1569 is unreachable: refuted, with Array.length scattered = 0
 String.Parser.Advanced.deadEndToString 1601:27 the Nothing branch on line 1601 is unreachable: refuted, with Array.length group = 0
 String.Parser.Advanced.deadEndToString 1623:15 the Nothing branch on line 1623 is unreachable: refuted, with Array.length deadEnds = 0
-String.Parser.Advanced.isMatchAt 1198:1 isMatchAt's invariant "True": inferred, since offset + index can wrap, so 0 <= index is not kept; offset + index can wrap, so index <= Array.length smallChars is not kept
+String.Parser.Advanced.isMatchAt 1198:1 isMatchAt's invariant "0 <= index && index <= Array.length smallChars": inferred
 String.Parser.Advanced.isMatchAt 1201:7 the Nothing branch on line 1201 is unreachable: refuted, with Array.length smallChars = 0, index = 0
-String.Parser.Advanced.isMatchAt 1204:22 the sum offset + index stays within Int: refuted, with Array.length smallChars = 1, index = -1, offset = -2147483648
+String.Parser.Advanced.isMatchAt 1204:22 the sum offset + index stays within Int: refuted, with Array.length smallChars = 2, index = 1, offset = 2147483647
+String.Parser.Advanced.isMatchAt 1207:34 the sum index + 1 stays within Int: proved
 String.Parser.Advanced.isMatchAt 1213:11 the Nothing branch on line 1213 is unreachable: refuted, with Array.length bigChars = 0, Array.length smallChars = 1, index = 0, offset = 0
 String.Parser.Advanced.findSubString 1180:1 findSubString's invariant "True": inferred
 String.Parser.Advanced.findSubString 1187:9 the Nothing branch on line 1187 is unreachable: refuted, with Array.length bigChars = 0, offset = 0
@@ -1012,7 +1016,8 @@ Unicode.Lookup.runValue 300:34 the difference Array.length table // 3 - 1 stays 
 Unicode.Lookup.runValue 306:25 the product run * 3 stays within Int: refuted, with run = 715827883
 Unicode.Lookup.runValue 306:24 the sum (run * 3) + 2 stays within Int: refuted, with run = 715827882
 Unicode.Lookup.runValue 311:17 the Nothing branch on line 311 is unreachable: refuted, with Array.length table = 0, Array.length table // 3 = 0, run = 0
-Os.Directory.list 67:25 the default of Maybe.withDefault on line 67 is unreachable: refuted
+Os.Directory.list 64:25 the difference Array.length answer - 1 stays within Int: proved
+Os.Directory.list 67:25 the default of Maybe.withDefault on line 67 is unreachable: refuted, with Array.length answer = 0
 Os.Error.toString 68:13 the Nothing branch on line 68 is unreachable: refuted
 Os.File.toMetadata 231:13 the default of Maybe.withDefault on line 231 is unreachable: refuted, with Array.length fields = 0, n = 0
 Os.Internal.octetsFrom 22:1 octetsFrom's invariant "0 <= index && index <= Bytes.length bytes && index == Array.Builder.length found": inferred
@@ -1061,12 +1066,12 @@ Argparse.Parser.flag 1576:29 the Nothing branch on line 1576 is unreachable: ref
 Argparse.Parser.flag 1579:21 the Err branch on line 1579 is unreachable: refuted
 Argparse.Parser.initFlags 1481:21 the Nothing branch on line 1481 is unreachable: refuted
 Argparse.Parser.mapArgs 1131:21 the Err branch on line 1131 is unreachable: refuted
-Argparse.Parser.oneOfArgs 1145:13 the default of Maybe.withDefault on line 1145 is unreachable: refuted
-Argparse.Parser.oneOfArgs 1160:21 the Nothing branch on line 1160 is unreachable: refuted
-Argparse.Parser.oneOfArgs 1160:21 the default of Maybe.withDefault on line 1160 is unreachable: refuted
-Argparse.Parser.oneOfArgs 1176:41 the Nothing branch on line 1176 is unreachable: refuted
-Argparse.Parser.oneOfArgs 1168:41 the Err branch on line 1168 is unreachable: refuted
-Argparse.Parser.oneOfArgs 1171:41 the _ branch on line 1171 is unreachable: refuted
+Argparse.Parser.oneOfArgs 1145:13 the default of Maybe.withDefault on line 1145 is unreachable: refuted, with Array.length argParsers = 0
+Argparse.Parser.oneOfArgs 1160:21 the Nothing branch on line 1160 is unreachable: refuted, with Array.length argParsers = 1, Array.length parseResults = 1
+Argparse.Parser.oneOfArgs 1160:21 the default of Maybe.withDefault on line 1160 is unreachable: refuted, with Array.length argParsers = 1, Array.length parseResults = 1
+Argparse.Parser.oneOfArgs 1176:41 the Nothing branch on line 1176 is unreachable: refuted, with Array.length argParsers = 1, Array.length parseResults = 1
+Argparse.Parser.oneOfArgs 1168:41 the Err branch on line 1168 is unreachable: refuted, with Array.length argParsers = 1, Array.length parseResults = 1
+Argparse.Parser.oneOfArgs 1171:41 the _ branch on line 1171 is unreachable: refuted, with Array.length argParsers = 1, Array.length parseResults = 1
 Argparse.Parser.parseRawTokens 445:21 the Nothing branch on line 445 is unreachable: refuted
 Argparse.Parser.parseRawTokens.handleBareFlag 501:41 the default of Maybe.withDefault on line 501 is unreachable: refuted, with Array.length rest = 0
 Argparse.Parser.parseRawTokens.handleBareFlag 550:21 the Nothing branch on line 550 is unreachable: refuted
@@ -1181,7 +1186,7 @@ Toml.Edit.firstOwned.walk 2499:41 the Nothing branch on line 2499 is unreachable
 Toml.Edit.firstOwned.walk 2505:25 the Nothing branch on line 2505 is unreachable: refuted, with Array.length expressions = 0, at = 1
 Toml.Edit.headerAt 2162:5 the default of Maybe.withDefault on line 2162 is unreachable: refuted, with Array.length the call at 2162:21 = 0, index = 0
 Toml.Edit.isBlank 625:13 the Nothing branch on line 625 is unreachable: refuted, with Array.length expressions = 0, index = -1
-Toml.Edit.isHeader 594:13 the _ branch on line 594 is unreachable: refuted
+Toml.Edit.isHeader 594:13 the _ branch on line 594 is unreachable: refuted, with Array.length expressions = 0, index = 0
 Toml.Edit.beforeTerminator 2724:13 the Nothing branch on line 2724 is unreachable: refuted, with Array.length expressions = 0
 Toml.Edit.indentOf 1827:13 the Nothing branch on line 1827 is unreachable: refuted
 Toml.Edit.get 448:25 the Nothing branch on line 448 is unreachable: refuted, with Array.length document.expressions = 0, index = 0
@@ -1212,7 +1217,7 @@ Toml.Edit.rename 2083:13 the Nothing branch on line 2083 is unreachable: refuted
 Toml.Edit.respell 939:13 the Nothing branch on line 939 is unreachable: refuted
 Toml.Edit.set 899:13 the Nothing branch on line 899 is unreachable: refuted
 Toml.Edit.setArray 1274:13 the Nothing branch on line 1274 is unreachable: refuted
-Toml.Edit.setCommentsAt 724:13 the default of Maybe.withDefault on line 724 is unreachable: refuted
+Toml.Edit.setCommentsAt 724:13 the default of Maybe.withDefault on line 724 is unreachable: refuted, with Array.length document.expressions = 0, index = 0
 Toml.Edit.setComments 666:13 the Nothing branch on line 666 is unreachable: refuted
 Toml.Edit.setTableComments 705:13 the Nothing branch on line 705 is unreachable: refuted
 Toml.Edit.withNoteAfter 1681:13 the Nothing branch on line 1681 is unreachable: refuted
@@ -1379,17 +1384,17 @@ Vt.KeyTables.kittyCode 1151:5 the default of Maybe.withDefault on line 1151 is u
 Vt.KeyTables.kittyFinal 1157:5 the default of Maybe.withDefault on line 1157 is unreachable: refuted, with Array.length kittyFinalTable = 176, k = 176
 Vt.KeyTables.kittyModifier 1163:5 the default of Maybe.withDefault on line 1163 is unreachable: refuted, with Array.length kittyModifierTable = 176, k = 176
 Vt.Keys.charString 347:5 the default of Maybe.withDefault on line 347 is unreachable: refuted
-Vt.Keys.ctrlSeq 594:17 the Nothing branch on line 594 is unreachable: refuted, with Bytes.length utf8 = 1, cp = 1, the call at 586:20 = True, the call at 592:18 = True, unset0 = 2
+Vt.Keys.ctrlSeq 594:17 the Nothing branch on line 594 is unreachable: refuted, with Bytes.length utf8 = 0, cp = 1, the call at 586:20 = True, the call at 592:18 = True, unset0 = 2
 Vt.Keys.kittyEntry 305:25 the Nothing branch on line 305 is unreachable: refuted, with Array.length cps = 0
 Vt.Keys.kitty 212:17 the Nothing branch on line 212 is unreachable: refuted, with e.unshifted = 0, the call at 184:16 = 0
 Vt.Keys.kitty 236:17 the Nothing branch on line 236 is unreachable: refuted, with e.unshifted = 0, the call at 184:16 = 0
-Vt.Keys.afterPc 476:13 the Nothing branch on line 476 is unreachable: undecided
-Vt.Keys.afterPc 485:21 the Nothing branch on line 485 is unreachable: undecided
-Vt.Keys.afterPc 486:25 the default of Maybe.withDefault on line 486 is unreachable: undecided
-Vt.Keys.afterPc 494:33 the Nothing branch on line 494 is unreachable: undecided
-Vt.Keys.afterPc 499:41 the Nothing branch on line 499 is unreachable: undecided
-Vt.Keys.functionKey 873:48 the difference k - 125 stays within Int: undecided
-Vt.Keys.functionKey 873:17 the default of Maybe.withDefault on line 873 is unreachable: undecided
+Vt.Keys.afterPc 476:13 the Nothing branch on line 476 is unreachable: refuted, with Array.length cps = 1, cp = 64, mods = -1, opts.modifyOtherKeys2 = 0, the call at 456:40 = 0
+Vt.Keys.afterPc 485:21 the Nothing branch on line 485 is unreachable: refuted, with Array.length cps = 1, cp = 64, mods = -1, opts.modifyOtherKeys2 = 0, the call at 456:40 = 0
+Vt.Keys.afterPc 486:25 the default of Maybe.withDefault on line 486 is unreachable: refuted, with Array.length cps = 1, cp = 64, mods = -1, opts.modifyOtherKeys2 = 0, the call at 456:40 = 0
+Vt.Keys.afterPc 494:33 the Nothing branch on line 494 is unreachable: refuted, with Array.length cps = 1, cp = 64, mods = -1, opts.modifyOtherKeys2 = 0, the call at 456:40 = 0
+Vt.Keys.afterPc 499:41 the Nothing branch on line 499 is unreachable: refuted, with Array.length cps = 1, cp = 64, mods = -1, opts.modifyOtherKeys2 = 0, the call at 456:40 = 0
+Vt.Keys.functionKey 873:48 the difference k - 125 stays within Int: proved
+Vt.Keys.functionKey 873:17 the default of Maybe.withDefault on line 873 is unreachable: proved
 Vt.Keys.legacy 437:17 the Nothing branch on line 437 is unreachable: refuted
 Vt.Modes.ansiState 434:12 the default of Maybe.withDefault on line 434 is unreachable: refuted
 Vt.Modes.privateState 385:17 the Nothing branch on line 385 is unreachable: refuted
@@ -1398,7 +1403,7 @@ Vt.Modes.toMain 515:17 the Nothing branch on line 515 is unreachable: refuted
 Vt.Modes.restoreMode 342:13 the Nothing branch on line 342 is unreachable: refuted
 Vt.Mouse.encode 133:21 the Nothing branch on line 133 is unreachable: refuted
 Vt.Osc.clipDispatch 119:13 the Nothing branch on line 119 is unreachable: refuted, with Bytes.length data = 2, first = 59, t.osc52.over = 1, the call at 111:33 = 59
-Vt.Osc.clipDispatch 142:21 the Nothing branch on line 142 is unreachable: undecided
+Vt.Osc.clipDispatch 142:21 the Nothing branch on line 142 is unreachable: refuted, with Bytes.length data = 2, first = 59, t.osc52.over = 0, the call at 111:33 = 59, the call at 131:24 = False
 Vt.Osc.digits 357:21 the Nothing branch on line 357 is unreachable: refuted
 Vt.Osc.intensity 470:13 the Nothing branch on line 470 is unreachable: refuted
 Vt.Osc.dynamicColours 282:33 the Nothing branch on line 282 is unreachable: refuted, with Array.length words = 1
@@ -1410,10 +1415,10 @@ Vt.Osc.oscDispatch 188:23 the default of Maybe.withDefault on line 188 is unreac
 Vt.Osc.oscDispatch 196:52 the default of Maybe.withDefault on line 196 is unreachable: refuted, with Array.length parts = 0
 Vt.Osc.oscDispatch 196:13 the difference Array.length taken.text - String.count the call at 196:52 stays within Int: proved
 Vt.Osc.oscDispatch 196:13 the difference (Array.length taken.text - String.count the call at 196:52) - 1 stays within Int: proved
-Vt.Osc.oscDispatch 212:28 the default of Maybe.withDefault on line 212 is unreachable: undecided
+Vt.Osc.oscDispatch 212:28 the default of Maybe.withDefault on line 212 is unreachable: refuted, with Array.length parts = 1, Array.length taken.text = 1, String.count the call at 196:52 = 0, the case at 198:10.Just.0 = 133
 Vt.Osc.oscDispatch 196:13 the difference Array.length taken.text - String.count the call at 196:52 stays within Int: proved
 Vt.Osc.oscDispatch 196:13 the difference (Array.length taken.text - String.count the call at 196:52) - 1 stays within Int: proved
-Vt.Osc.oscDispatch 234:13 the Nothing branch on line 234 is unreachable: undecided
+Vt.Osc.oscDispatch 234:13 the Nothing branch on line 234 is unreachable: refuted, with Array.length taken.text = 2050, String.count the call at 196:52 = 0, the case at 198:10.Just.0 = 0
 Vt.Pages.copySlots 337:1 copySlots's invariant "True": inferred
 Vt.Pages.copySlots 343:13 the Nothing branch on line 343 is unreachable: refuted
 Vt.Pages.ownedAt 388:13 the Nothing branch on line 388 is unreachable: refuted
@@ -1488,55 +1493,59 @@ Vt.Recut.plainLine 519:21 the Nothing branch on line 519 is unreachable: refuted
 Vt.Recut.lines 175:1 lines's invariant "True": inferred
 Vt.Recut.lines 178:13 the Nothing branch on line 178 is unreachable: refuted, with Array.length pages = 0, Array.length plains = 0, pi = 0
 Vt.Recut.lines 190:25 the Nothing branch on line 190 is unreachable: refuted, with Array.length pages = 1, Array.length plains = 1, pi = 0
-Vt.Resize.continuationsIn 411:17 the default of Maybe.withDefault on line 411 is unreachable: refuted
-Vt.Resize.countBlank 693:22 getProven's i "0 <= i && i < Array.length array": proved
-Vt.Resize.countBlank 694:25 the difference i - 1 stays within Int: proved
-Vt.Resize.countBlank 694:9 countBlank's i "i < Array.length rows": proved
-Vt.Resize.cutRow 768:17 the Nothing branch on line 768 is unreachable: refuted, with Array.length kept = 0
-Vt.Resize.endColumn 1062:13 the Nothing branch on line 1062 is unreachable: refuted, with Array.length line = 0, j = 0
-Vt.Resize.foundOr 1361:13 the Nothing branch on line 1361 is unreachable: refuted
-Vt.Resize.lastUsed 900:27 getProven's i "0 <= i && i < Array.length array": proved
-Vt.Resize.lastUsed 901:24 the difference i - 1 stays within Int: proved
-Vt.Resize.lastUsed 901:9 lastUsed's i "i < Array.length lines": proved
-Vt.Resize.lineStart 504:43 the difference Array.length pages - k stays within Int: proved
-Vt.Resize.lineStart 504:42 the difference (Array.length pages - k) - 1 stays within Int: proved
-Vt.Resize.lineStart 504:25 getProven's i "0 <= i && i < Array.length array": proved
-Vt.Resize.anyIn 1256:1 anyIn's invariant "0 <= k && k <= Array.length marks": inferred
-Vt.Resize.anyIn 1259:13 the Nothing branch on line 1259 is unreachable: refuted, with Array.length marks = 0, k = 0
-Vt.Resize.anyIn 1266:60 the sum k + 1 stays within Int: proved
-Vt.Resize.noWide 1176:1 noWide's invariant "True": inferred, since j + cols can wrap, so to <= Array.length line is not kept
-Vt.Resize.noWide 1180:22 getProven's i "0 <= i && i < Array.length array": proved
-Vt.Resize.promptIn 1132:1 promptIn's invariant "0 <= lo && hi <= Array.length starts && lo <= hi": inferred
-Vt.Resize.promptIn 1134:24 the difference lo - 1 stays within Int: proved
-Vt.Resize.promptIn 1139:17 the Nothing branch on line 1139 is unreachable: refuted, with Array.length starts = 0, hi = 0, lo = 0
-Vt.Resize.promptIn 1144:17 the sum lo + hi stays within Int: refuted, with Array.length starts = 2147483647, hi = 2147483647, lo = 1
-Vt.Resize.promptIn 1149:39 the sum mid + 1 stays within Int: proved
-Vt.Resize.promptIn 1155:17 the Nothing branch on line 1155 is unreachable: proved
-Vt.Resize.promptStartIn 391:17 the default of Maybe.withDefault on line 391 is unreachable: refuted
-Vt.Resize.changeRows 648:38 the difference Array.length flow.rows - 1 stays within Int: proved
-Vt.Resize.changeRows 648:17 countBlank's i "i < Array.length rows": proved
-Vt.Resize.splitCell 1194:13 the Nothing branch on line 1194 is unreachable: refuted, with Array.length line = 0, j = 0
-Vt.Resize.trimmed 1101:40 the difference n - 1 stays within Int: proved
-Vt.Resize.trimmed 1101:23 getProven's i "0 <= i && i < Array.length array": proved
-Vt.Resize.trimmed 1102:23 the difference n - 1 stays within Int: proved
-Vt.Resize.trimmed 1102:9 trimmed's n "n <= Array.length cells": proved
-Vt.Resize.unheadAt 746:13 the Nothing branch on line 746 is unreachable: refuted, with Array.length cells = 0, x = 0
-Vt.Resize.withoutSpacer 1093:13 the Nothing branch on line 1093 is unreachable: refuted, with Array.length cells = 0
-Vt.Resize.joinLines 926:13 the Nothing branch on line 926 is unreachable: refuted, with Array.length flow.rows = 0, i = 0
-Vt.Resize.joinLines 948:47 trimmed's n "n <= Array.length cells": proved
-Vt.Resize.reflowCols 806:35 the difference Array.length joined.lines - 1 stays within Int: proved
-Vt.Resize.reflowCols 806:13 lastUsed's i "i < Array.length lines": proved
-Vt.Resize.reflowCols 813:29 the default of Maybe.withDefault on line 813 is unreachable: refuted, with Array.length joined.lines = 0, li = 0
-Vt.Resize.reflowCols 821:49 the default of Maybe.withDefault on line 821 is unreachable: refuted, with Array.length joined.lines = 1, Array.length joined.marks = 0, li = 0
-Vt.Resize.readFrom 568:1 readFrom's invariant "True": inferred
-Vt.Resize.readFrom 574:13 the Nothing branch on line 574 is unreachable: refuted, with Array.length pages = 0, i = 0
-Vt.Resize.readSlots 549:1 readSlots's invariant "True": inferred
-Vt.Resize.readSlots 555:13 the Nothing branch on line 555 is unreachable: refuted
-Vt.Resize.recutPages 188:42 the default of Maybe.withDefault on line 188 is unreachable: refuted
-Vt.Resize.recutPages 217:13 the Nothing branch on line 217 is unreachable: undecided
-Vt.Resize.pushHistory 1316:42 the default of Maybe.withDefault on line 1316 is unreachable: refuted, with Array.length rows = 0, i = 0, stop = 1
-Vt.Resize.writeRows 1327:143 the sum from + y stays within Int: refuted, with count = 0, from = -2147483648, y = -1
-Vt.Resize.writeRows 1327:69 the default of Maybe.withDefault on line 1327 is unreachable: refuted, with Array.length rows = 0, count = 1, from = 0, y = 0
+Vt.Resize.continuationsIn 413:17 getProven's i "0 <= i && i < Array.length array": proved
+Vt.Resize.continuationsIn 422:40 the difference y - 1 stays within Int: proved
+Vt.Resize.continuationsIn 422:13 continuationsIn's y "y < Array.length rows": proved
+Vt.Resize.countBlank 701:22 getProven's i "0 <= i && i < Array.length array": proved
+Vt.Resize.countBlank 702:25 the difference i - 1 stays within Int: proved
+Vt.Resize.countBlank 702:9 countBlank's i "i < Array.length rows": proved
+Vt.Resize.cutRow 776:17 the Nothing branch on line 776 is unreachable: refuted, with Array.length kept = 0
+Vt.Resize.endColumn 1070:13 the Nothing branch on line 1070 is unreachable: refuted, with Array.length line = 0, j = 0
+Vt.Resize.foundOr 1369:13 the Nothing branch on line 1369 is unreachable: refuted
+Vt.Resize.lastUsed 908:27 getProven's i "0 <= i && i < Array.length array": proved
+Vt.Resize.lastUsed 909:24 the difference i - 1 stays within Int: proved
+Vt.Resize.lastUsed 909:9 lastUsed's i "i < Array.length lines": proved
+Vt.Resize.lineStart 507:25 the difference Array.length pages - k stays within Int: proved
+Vt.Resize.lineStart 507:24 the difference (Array.length pages - k) - 1 stays within Int: proved
+Vt.Resize.lineStart 516:17 the Nothing branch on line 516 is unreachable: proved
+Vt.Resize.anyIn 1264:1 anyIn's invariant "0 <= k && k <= Array.length marks": inferred
+Vt.Resize.anyIn 1267:13 the Nothing branch on line 1267 is unreachable: refuted, with Array.length marks = 0, k = 0
+Vt.Resize.anyIn 1274:60 the sum k + 1 stays within Int: proved
+Vt.Resize.noWide 1184:1 noWide's invariant "True": inferred, since j + cols can wrap, so to <= Array.length line is not kept
+Vt.Resize.noWide 1188:22 getProven's i "0 <= i && i < Array.length array": proved
+Vt.Resize.promptIn 1140:1 promptIn's invariant "0 <= lo && hi <= Array.length starts && lo <= hi": inferred
+Vt.Resize.promptIn 1142:24 the difference lo - 1 stays within Int: proved
+Vt.Resize.promptIn 1147:17 the Nothing branch on line 1147 is unreachable: refuted, with Array.length starts = 0, hi = 0, lo = 0
+Vt.Resize.promptIn 1152:17 the sum lo + hi stays within Int: refuted, with Array.length starts = 2147483647, hi = 2147483647, lo = 1
+Vt.Resize.promptIn 1157:39 the sum mid + 1 stays within Int: proved
+Vt.Resize.promptIn 1163:17 the Nothing branch on line 1163 is unreachable: proved
+Vt.Resize.promptStartIn 392:17 the Nothing branch on line 392 is unreachable: refuted, with Array.length rows = 0, y = 0
+Vt.Resize.promptStartIn 402:44 the difference y - 1 stays within Int: proved
+Vt.Resize.promptStartIn 402:21 continuationsIn's y "y < Array.length rows": proved
+Vt.Resize.changeRows 656:38 the difference Array.length flow.rows - 1 stays within Int: proved
+Vt.Resize.changeRows 656:17 countBlank's i "i < Array.length rows": proved
+Vt.Resize.splitCell 1202:13 the Nothing branch on line 1202 is unreachable: refuted, with Array.length line = 0, j = 0
+Vt.Resize.trimmed 1109:40 the difference n - 1 stays within Int: proved
+Vt.Resize.trimmed 1109:23 getProven's i "0 <= i && i < Array.length array": proved
+Vt.Resize.trimmed 1110:23 the difference n - 1 stays within Int: proved
+Vt.Resize.trimmed 1110:9 trimmed's n "n <= Array.length cells": proved
+Vt.Resize.unheadAt 754:13 the Nothing branch on line 754 is unreachable: refuted, with Array.length cells = 0, x = 0
+Vt.Resize.withoutSpacer 1101:13 the Nothing branch on line 1101 is unreachable: refuted, with Array.length cells = 0
+Vt.Resize.joinLines 934:13 the Nothing branch on line 934 is unreachable: refuted, with Array.length flow.rows = 0, i = 0
+Vt.Resize.joinLines 956:47 trimmed's n "n <= Array.length cells": proved
+Vt.Resize.reflowCols 814:35 the difference Array.length joined.lines - 1 stays within Int: proved
+Vt.Resize.reflowCols 814:13 lastUsed's i "i < Array.length lines": proved
+Vt.Resize.reflowCols 821:29 the default of Maybe.withDefault on line 821 is unreachable: refuted, with Array.length joined.lines = 0, li = 0
+Vt.Resize.reflowCols 829:49 the default of Maybe.withDefault on line 829 is unreachable: refuted, with Array.length joined.lines = 1, Array.length joined.marks = 0, li = 0
+Vt.Resize.readFrom 576:1 readFrom's invariant "True": inferred
+Vt.Resize.readFrom 582:13 the Nothing branch on line 582 is unreachable: refuted, with Array.length pages = 0, i = 0
+Vt.Resize.readSlots 557:1 readSlots's invariant "True": inferred
+Vt.Resize.readSlots 563:13 the Nothing branch on line 563 is unreachable: refuted
+Vt.Resize.recutPages 188:42 the default of Maybe.withDefault on line 188 is unreachable: proved
+Vt.Resize.recutPages 217:13 the Nothing branch on line 217 is unreachable: refuted, with Array.length pages = 1, clear = 0, cols = 0, f.short = 1, the call at 188:42 = True, the call at 203:46.top = 0
+Vt.Resize.pushHistory 1324:42 the default of Maybe.withDefault on line 1324 is unreachable: refuted, with Array.length rows = 0, i = 0, stop = 1
+Vt.Resize.writeRows 1335:143 the sum from + y stays within Int: refuted, with count = 0, from = -2147483648, y = -1
+Vt.Resize.writeRows 1335:69 the default of Maybe.withDefault on line 1335 is unreachable: refuted, with Array.length rows = 0, count = 1, from = 0, y = 0
 Vt.Screen.extendTo 176:13 the default of Maybe.withDefault on line 176 is unreachable: refuted
 Vt.Screen.metaAt 132:5 the default of Maybe.withDefault on line 132 is unreachable: refuted
 Vt.Screen.cellAt 143:9 the default of Maybe.withDefault on line 143 is unreachable: refuted
@@ -1569,7 +1578,9 @@ Vt.Term.keyFlags 160:13 the default of Maybe.withDefault on line 160 is unreacha
 Vt.Term.keyFlags 163:13 the default of Maybe.withDefault on line 163 is unreachable: refuted, with Array.length params = 0
 Vt.Term.keyFlags 211:17 the default of Maybe.withDefault on line 211 is unreachable: refuted, with Array.length params = 1
 Vt.View.cellOf 1077:9 the default of Maybe.withDefault on line 1077 is unreachable: refuted
-Vt.View.cellAt 1092:9 the default of Maybe.withDefault on line 1092 is unreachable: refuted
+Vt.View.cellAt 1089:13 the sum row + x stays within Int: refuted, with row = -2147483648, x = -1
+Vt.View.cellAt 1089:13 the difference (row + x) - cursor.preAt stays within Int: refuted, with cursor.preAt = 2147483647, row = -2, x = 0
+Vt.View.cellAt 1092:9 the default of Maybe.withDefault on line 1092 is unreachable: proved
 Vt.View.clearInk 1165:1 clearInk's invariant "True": inferred
 Vt.View.colourOf 1448:13 the default of Maybe.withDefault on line 1448 is unreachable: refuted
 Vt.View.colourOf 1451:13 the default of Maybe.withDefault on line 1451 is unreachable: refuted
@@ -1597,7 +1608,9 @@ Vt.View.forgetWord 1017:1 forgetWord's invariant "True": inferred
 Vt.View.inWord 657:45 the default of Maybe.withDefault on line 657 is unreachable: refuted
 Vt.View.overlap 759:87 the default of Maybe.withDefault on line 759 is unreachable: refuted
 Vt.View.inkRecords 706:1 inkRecords's invariant "0 <= at && at <= Bytes.length b": inferred
-Vt.View.inkRecords 713:17 the default of Maybe.withDefault on line 713 is unreachable: refuted
+Vt.View.inkRecords 707:8 the sum at + 5 stays within Int: refuted, with Bytes.length b = 2147483643, at = 2147483643
+Vt.View.inkRecords 713:71 the sum at + i stays within Int: refuted, with Bytes.length b = 6, at = 1, i = 2147483647
+Vt.View.inkRecords 713:17 the default of Maybe.withDefault on line 713 is unreachable: refuted, with Bytes.length b = 5, at = 0, i = -1
 Vt.View.inkRecords 707:8 the sum at + 5 stays within Int: refuted, with Bytes.length b = 2147483643, at = 2147483643
 Vt.View.inkRecords 726:17 the sum at + 5 stays within Int: proved
 Vt.View.inkRecords 737:26 the sum at + 5 stays within Int: proved
@@ -1634,39 +1647,49 @@ Vt.cellsText 269:1 cellsText's invariant "True": inferred
 Vt.cellsText 280:21 the default of Maybe.withDefault on line 280 is unreachable: refuted, with Array.length cells = 0, to = 0, x = 0
 Vt.inkFrom 380:1 inkFrom's invariant "0 <= n && n == Array.length cps": inferred
 Vt.inkFrom 394:17 the Nothing branch on line 394 is unreachable: refuted
-Vt.keyOptions 838:20 the default of Maybe.withDefault on line 838 is unreachable: refuted, with Array.length t.keys.stack = 0, t.keys.at = 0
+Vt.keyOptions 845:20 the default of Maybe.withDefault on line 845 is unreachable: refuted, with Array.length t.keys.stack = 0, t.keys.at = 0
 Vt.lineCps 448:1 lineCps's invariant "True": inferred
-Vt.lineCps 455:17 the default of Maybe.withDefault on line 455 is unreachable: refuted
-Vt.lineCps 458:17 the default of Maybe.withDefault on line 458 is unreachable: refuted
-Vt.lineCps 466:33 the Nothing branch on line 466 is unreachable: refuted, with Array.length cells = 0, x = 0
-Vt.lineCps 474:53 the difference x - 1 stays within Int: proved
-Vt.lineCps 474:37 getProven's i "0 <= i && i < Array.length array": proved
-Vt.lineCps 477:37 the default of Maybe.withDefault on line 477 is unreachable: refuted, with Array.length cells = 1, Array.length next = 0, w = 6291456, x = 0
-Vt.pagedPrompt 647:1 pagedPrompt's invariant "True": inferred
-Vt.pagedPrompt 650:13 the Nothing branch on line 650 is unreachable: refuted
-Vt.pastContinuations 626:1 pastContinuations's invariant "True": inferred
-Vt.promptDown 614:1 promptDown's invariant "True": inferred
-Vt.promptUp 602:1 promptUp's invariant "True": inferred
-Vt.ringRows 547:1 ringRows's invariant "True": inferred, since the min at 520:20 - pushed can wrap, so 0 <= y is not kept; the min at 520:20 - pushed can wrap, so 0 <= stop is not kept; the min at 520:20 - pushed can wrap, so 0 < stop is not kept; the min at 520:20 - pushed can wrap, so y <= stop is not kept; the min at 520:20 - pushed can wrap, so y < stop is not kept
+Vt.lineCps 455:17 the default of Maybe.withDefault on line 455 is unreachable: refuted, with Array.length rows = 0, bottom = 0, r = 0
+Vt.lineCps 462:71 the sum r + 1 stays within Int: proved
+Vt.lineCps 462:21 the default of Maybe.withDefault on line 462 is unreachable: refuted, with Array.length rows = 1, bottom = 0, r = 0
+Vt.lineCps 473:33 the Nothing branch on line 473 is unreachable: refuted, with Array.length cells = 0, Array.length rows = 1, bottom = 0, r = 0, x = 0
+Vt.lineCps 481:53 the difference x - 1 stays within Int: proved
+Vt.lineCps 481:37 getProven's i "0 <= i && i < Array.length array": proved
+Vt.lineCps 484:37 the default of Maybe.withDefault on line 484 is unreachable: refuted, with Array.length cells = 1, Array.length next = 0, Array.length rows = 1, Array.length the array at 465:21 = 0, Array.length the call at 462:21 = 0, bottom = 0, r = 0, w = 6291456, x = 0
+Vt.pagedPrompt 654:1 pagedPrompt's invariant "True": inferred
+Vt.pagedPrompt 657:13 the Nothing branch on line 657 is unreachable: refuted
+Vt.pastContinuations 633:1 pastContinuations's invariant "True": inferred
+Vt.promptDown 621:1 promptDown's invariant "True": inferred
+Vt.promptUp 609:1 promptUp's invariant "True": inferred
+Vt.ringRows 554:1 ringRows's invariant "True": inferred, since the min at 527:20 - pushed can wrap, so 0 <= y is not kept; the min at 527:20 - pushed can wrap, so 0 <= stop is not kept; the min at 527:20 - pushed can wrap, so 0 < stop is not kept; the min at 527:20 - pushed can wrap, so y <= stop is not kept; the min at 527:20 - pushed can wrap, so y < stop is not kept
 Vt.runEdge 339:1 runEdge's invariant "True": inferred
 Vt.runEdge 341:14 the sum i + step stays within Int: refuted, with i = -2147483648, step = -1
 Vt.runEdge 350:13 the Nothing branch on line 350 is unreachable: refuted, with i = -1, step = 0
-Vt.promptJump 582:17 the Nothing branch on line 582 is unreachable: refuted
-Vt.promptJump 598:17 the Nothing branch on line 598 is unreachable: refuted
+Vt.promptJump 589:17 the Nothing branch on line 589 is unreachable: refuted
+Vt.promptJump 605:17 the Nothing branch on line 605 is unreachable: refuted
 Vt.textOfRows 225:1 textOfRows's invariant "0 <= i && i <= Array.length rows": inferred
 Vt.textOfRows 228:13 the Nothing branch on line 228 is unreachable: refuted, with Array.length rows = 0, i = 0
 Vt.textOfRows 265:49 the sum i + 1 stays within Int: proved
-Vt.viewPages 668:1 viewPages's invariant "True": inferred
-Vt.viewPages 675:17 the Nothing branch on line 675 is unreachable: refuted
-Vt.withPalette 780:45 the default of Maybe.withDefault on line 780 is unreachable: refuted, with Array.length colours = 0, Array.length t.named = 1, i = 0
-Vt.wrapsAt 489:5 the default of Maybe.withDefault on line 489 is unreachable: refuted
-Vt.lineBottom 502:1 lineBottom's invariant "True": inferred
-Vt.lineTop 493:1 lineTop's invariant "True": inferred
+Vt.viewPages 675:1 viewPages's invariant "True": inferred
+Vt.viewPages 682:17 the Nothing branch on line 682 is unreachable: refuted
+Vt.withPalette 787:45 the default of Maybe.withDefault on line 787 is unreachable: refuted, with Array.length colours = 0, Array.length t.named = 1, i = 0
+Vt.wrapsAt 496:5 the default of Maybe.withDefault on line 496 is unreachable: refuted, with Array.length rows = 0, i = 0
+Vt.lineBottom 509:1 lineBottom's invariant "True": inferred
+Vt.lineTop 500:1 lineTop's invariant "True": inferred
 Vt.lineAt 373:21 the Nothing branch on line 373 is unreachable: refuted
 Vt.lineAt 376:13 the Nothing branch on line 376 is unreachable: refuted
 Vt.wordAt 322:13 the Nothing branch on line 322 is unreachable: refuted
 X11.decode 316:1 decode's invariant "True": inferred
-X11.decode 319:13 the default of Maybe.withDefault on line 319 is unreachable: refuted
-X11.decode 378:59 the default of Maybe.withDefault on line 378 is unreachable: refuted
-X11.decode 378:122 the default of Maybe.withDefault on line 378 is unreachable: refuted
-X11.decode 388:77 the default of Maybe.withDefault on line 388 is unreachable: refuted
+X11.decode 319:67 the sum at + i stays within Int: refuted, with at = -2147483648, i = -1
+X11.decode 319:13 the default of Maybe.withDefault on line 319 is unreachable: refuted, with Bytes.length b = 0, at = -1, i = 0
+X11.decode 375:25 the sum at + 9 stays within Int: refuted, with Bytes.length b = 2147483640, at = 2147483639
+X11.decode 375:25 the sum (at + 9) + n stays within Int: refuted, with Bytes.length b = 0, at = -10, n = -2147483648
+X11.decode 378:59 the default of Maybe.withDefault on line 378 is unreachable: refuted, with Bytes.length b = 1, at = 0, n = -10
+X11.decode 375:25 the sum at + 9 stays within Int: refuted, with Bytes.length b = 2147483640, at = 2147483639
+X11.decode 375:25 the sum (at + 9) + n stays within Int: refuted, with Bytes.length b = 0, at = -10, n = -2147483648
+X11.decode 378:177 the sum f + 1 stays within Int: refuted, with Bytes.length b = 2147483639, at = 2147483638, n = 0
+X11.decode 378:122 the default of Maybe.withDefault on line 378 is unreachable: refuted, with Bytes.length b = 10, at = 0, n = 0
+X11.decode 375:25 the sum at + 9 stays within Int: refuted, with Bytes.length b = 2147483640, at = 2147483639
+X11.decode 375:25 the sum (at + 9) + n stays within Int: refuted, with Bytes.length b = 0, at = -10, n = -2147483648
+X11.decode 378:177 the sum f + 1 stays within Int: refuted, with Bytes.length b = 2147483639, at = 2147483638, n = 0
+X11.decode 388:77 the default of Maybe.withDefault on line 388 is unreachable: refuted, with Bytes.length b = 11, at = 0, i = -1, n = 0

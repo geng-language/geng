@@ -1208,3 +1208,20 @@ puritty's sites written and counted again (the case study's next snapshot).
 3. A puritty change the first piece leans on: `other : Maybe Screen` as a
    custom type of its own (or with `alt`, one type), since type arguments
    stay refused.
+
+### Dnene21 · A, then B, products in code too, and the alternate screen a type of its own
+
+Gilbert, 2026-11-08, on TO15.4: "A then B, products in code too; yes to the
+custom type. Let's do the best we can; i'm eager to increase this 'check
+coverage' for puritty and make Geng more useful."
+
+1. Route A first: a refined alias, or a record with refined fields, may be
+   a field of a closed record that is a type alias's body; the alias is then
+   refined, named after itself (`term` for `Term`), its predicate each such
+   field's read through the field, and a record holding it is refined the
+   same way. Type arguments stay refused.
+2. Then route B, with products in code as well as in predicates: `a * b`
+   of two values is an atom with its exact value, owes its `Int` range as a
+   sum does, and the layout lemma is instantiated for products that share a
+   factor.
+3. puritty's `other : Maybe Screen` becomes a custom type of its own.

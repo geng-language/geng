@@ -2,7 +2,7 @@
 
 I cannot show that `offset + n` stays inside `Int` here:
 
-34|     if Array.length a < add offset n || n <= 0 then
+37|     if Array.length a < add offset n || n <= 0 then
                             ^^^^^^^^^^^^
 
 What I know here:
@@ -23,18 +23,23 @@ With `Array.length a = 1`, `n = 2147483647` and `offset = 1`, `offset + n` is
 
 and I could not decide whether it holds here:
 
-26|         getProven i a
+29|         getProven i a
             ^^^^^^^^^^^^^
 
 What I know here:
 
-    (i == 0 || (i /= 0 && i == 1)) && (i == 0 || (i /= 0 && i == 2))
-        && (i == 0 || (i /= 0 && i == 3)) && (i == 0 || (i /= 0 && i == 4))
-        && (i == 0 || (i /= 0 && i == 5)) && (i == 0 || (i /= 0 && i == 6))
-        && (i == 0 || (i /= 0 && i == 7)) && (i == 0 || (i /= 0 && i == 8))
-        && (i == 0 || (i /= 0 && i == 9)) && (i == 0 || (i /= 0 && i == 10))
-        && (i == 0 || (i /= 0 && i == 11)) && 0 < Array.length a
-        from the test on line 25
+    (j0 == 0 || (j0 /= 0 && j0 == 1)) && (j1 == 0 || (j1 /= 0 && j1 == 1))
+        && (j2 == 0 || (j2 /= 0 && j2 == 1))
+        && (j3 == 0 || (j3 /= 0 && j3 == 1))
+        && (j4 == 0 || (j4 /= 0 && j4 == 1))
+        && (j5 == 0 || (j5 /= 0 && j5 == 1))
+        && (j6 == 0 || (j6 /= 0 && j6 == 1))
+        && (j7 == 0 || (j7 /= 0 && j7 == 1))
+        && (j8 == 0 || (j8 /= 0 && j8 == 1))
+        && (j9 == 0 || (j9 /= 0 && j9 == 1)) && i <= j0 && i <= j1 && i <= j2
+        && i <= j3 && i <= j4 && i <= j5 && i <= j6 && i <= j7 && i <= j8
+        && i <= j9 && 0 <= i && 2 <= Array.length a
+        from the test on line 28
 
 The facts here need more cases than I try for one goal (1024). A test of the
 values it is about just before it, or a function of its own with the fact as a
@@ -45,7 +50,7 @@ refinement, makes it one I can decide.
 
 I cannot show that `i + j` stays inside `Int` here:
 
-43|     if i + j < Array.length a then
+46|     if i + j < Array.length a then
            ^^^^^
 
 I know nothing here that bears on it.
@@ -62,7 +67,7 @@ With `i = -2147483648` and `j = -1`, `i + j` is -2147483649, below the smallest
 
 and I cannot show it here:
 
-44|         getProven 0 a
+47|         getProven 0 a
             ^^^^^^^^^^^^^
 
 Here, with this call's values for its names, that is:
@@ -71,7 +76,7 @@ Here, with this call's values for its names, that is:
 
 What I know here:
 
-    i + j < Array.length a    from the test on line 43
+    i + j < Array.length a    from the test on line 46
 
 With `Array.length a = 0`, `i = -1` and `j = 0`, it is False.
 
@@ -80,7 +85,7 @@ With `Array.length a = 0`, `i = -1` and `j = 0`, it is False.
 
 I cannot show that `lo + hi` stays inside `Int` here:
 
-52|     getProven ((lo + hi) // 2) arr
+55|     getProven ((lo + hi) // 2) arr
                    ^^^^^^^^^
 
 What I know here:
@@ -102,7 +107,7 @@ With `Array.length arr = 1073741825`, `hi = 1073741824` and `lo = 1073741824`,
 
 and I cannot show it here:
 
-57|     getProven (i + 2) a
+60|     getProven (i + 2) a
         ^^^^^^^^^^^^^^^^^^^
 
 Here, with this call's values for its names, that is:

@@ -411,3 +411,74 @@ default it had at line 463 written as a match; the list is written again,
 What is left in `vt`'s 174: PR11's intended 92, the 41 the nesting limit
 blocks, and the rest needing `core`'s contracts or larger changes, which
 are orders (b) and (c).
+
+## PR13 · `core`'s contracts, the solver's splits, and the fourth snapshot (2026-11-08)
+
+PR11's order (b), and what it needed of the checker.
+
+**`Maybe.map` promises `Maybe.isJust r == Maybe.isJust maybe`**, proved of
+its body; `Maybe.withDefault d (Maybe.map f (Array.get i a))` keeps what
+`Array.get` says of `i`. **`Array.Builder.get` does not get its contract**
+(the register's item): as `actualIndex` is written the checker cannot prove
+it (a sum's test does not reach a goal about its operand, D827), and both
+forms it can prove move puritty's throughput by percents. **`String.split`
+gets none**: `String.split "" ""` is `[]`, and a predicate cannot say the
+separator is not empty.
+
+**The solver prunes before it splits.** With `Maybe.map`'s contract,
+`Vt.lineCps`'s read of a wide tail's head, proved in PR12, went past the
+budget of 1,024 leaves: each `Maybe.map` in its cone is an `iff`, two
+branches, and the goal's negation, `x - 1 < 0` against `0 < x`, was only
+found to contradict at each leaf. `Formula.search` now puts the comparisons
+gathered so far, and those still to come outside any `or`, to the Omega test
+before it splits, and tries no branch when they have no solution. A pruned
+branch held no solution and the branches are tried in the same order, so a
+question that was decided is decided the same, with the same values; one
+that ran past the budget may now be decided. On puritty it decides all ten
+of `vt`'s undecided fallbacks (below), and the gates hold every question to
+its answer (the gates paragraph below).
+
+**puritty** (its `vt-core.md` §VC49): `promptStartIn` matches the row,
+which tells `continuationsIn` its `y` is a row, so that one reads with
+`getProven`; `lineCps` reads the row after `r` only when `r` is a row,
+since `r + 1` now feeds a fact. And a correction: PR12's `perf.py` record
+was taken from a bench binary built before the round's last changes;
+`lineStart`'s `getProven` over the pages cost `short-10000` 12 M, so it
+reads with `when Array.get` again, and its fallback is now one that never
+runs.
+
+| `vt` | PR12 | after |
+|---|---:|---:|
+| fallbacks asked | 194 | 194 |
+| never run | 10 | 14 |
+| can run | 174 | 180 |
+| undecided | 10 | 0 |
+| other checks that hold | 101 | 107 |
+| other checks refuted | 10 | 14 |
+
+Never run, four more: `View.cellAt` and `Resize.recutPages`'s default, by
+`Maybe.map`'s contract; `Keys.functionKey`'s, by the pruning; `lineStart`'s,
+by its match. Can run, six more: the nine undecided the pruning decided
+(`Keys.afterPc`'s five, `Osc.clipDispatch` and `oscDispatch`'s two,
+`Resize.recutPages`'s `Nothing`, all of input a remote program sends and
+PR11's *intended*), less `continuationsIn`'s, gone, and `cellAt` and
+`recutPages`'s, never run. The refuted checks that are not fallbacks are
+sums the new facts reach under the probe, as PR7's overflow obligations
+are: reported, not errors of the build. The rest of the program moves only
+by those sums (8 to 17 refuted). The ratchet saw 23 entries new, each
+one of these (the nine decided, `promptStartIn`'s branch, the sums), and
+15 gone; its list is written again, 571 entries. Kept: `puritty-report-4-contracts.txt` and
+`puritty-baseline-4-contracts.tsv`.
+
+**The gates.** Eighteen run (no syntax changed, so not `fmt-fuzz`). Three
+moved, each explained: `refine`'s `core` case gained `Maybe.map`'s two
+tails, proved; its `errors` case held `manyCases` as the goal past the
+budget, and the pruning decides it (proved, as it is: `i` can only be 0),
+so `manyCases` is written again as one no branch of which can be pruned,
+ten values each 0 or 1 that bound `i`, 2,048 leaves, and is undecided as
+before; the case's other lines move only by its three new lines.
+`core-golden` (and `fmt`'s Core check, which reads the same pins) moved in
+`core.Maybe` alone, its signature now carrying the contract; the wire's
+coverage report counts the predicate's nodes (3 calls, 3 globals, 2
+variables before the passes). `oracle` agreed with all 9,535 questions,
+the pruned ones among them.

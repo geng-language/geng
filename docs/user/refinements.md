@@ -603,6 +603,18 @@ mirrored a =
     Array.indexedMap (\i x -> x * 100 + Array.getProven i back) a
 ```
 
+`Maybe.map` answers a `Just` exactly when it is given one
+(`Maybe.isJust r == Maybe.isJust maybe`), so what a read says of its index
+carries through a field taken from what it read:
+
+```gren
+-- the default is never used: `i` is inside `cells`, so the `get` is a
+-- `Just`, and so is the `map` of it
+valueAt : (i : Int where 0 <= i && i < Array.length cells) -> (cells : Array { value : Int }) -> Int
+valueAt i cells =
+    Maybe.withDefault 0 (Maybe.map .value (Array.get i cells))
+```
+
 **A refinement that tells the caller something asks nothing of it** (D853).
 A program that calls `Array.map` and `Array.pushLast` and has no refinement
 of its own builds exactly as one did before they were refined, and

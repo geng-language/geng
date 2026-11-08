@@ -10778,6 +10778,28 @@ the way to build the first Geng-written compiler from source.
       diff says nothing. The comparison would hold the measure's two bodies
       to each other, as it holds two predicates. Waits on a package that
       publishes a measure.
+- [ ] **`Array.Builder.get` has no result refinement** (`m4-proof-report.md`
+      PR13): `Array.get`'s, `Maybe.isJust r == (index < length && 0 <= index
+      + length)`, is not provable of `Builder.get` as `actualIndex` is
+      written. Its negative branch tests `len + index`, a sum, and a goal's
+      cone follows a sum to its operands but never back from them (D827),
+      so the test does not reach a goal about `index`. The two forms the
+      checker proves move puritty's throughput counts: an `if` for `actual`,
+      as `Array.get` has, costs 1.1–3.0% on twelve of thirteen inputs; a
+      test of `index >= 0 - len` moves them from −0.6% to +4.8%, since
+      `get` is inlined into the core's hot loops. Wanted for the sites that
+      read a screen's cells, which wait on the nesting limit as well
+      (PR11), so it is taken up with that: a cone that follows a sum back
+      when its operands are all reached, or a form that compiles as today's.
+- [ ] **`Array.getProven` over an array of pages costs puritty 12 M**
+      (`m4-proof-report.md` PR13): `Vt.Resize.lineStart` reading its page
+      with `getProven` counts `short-10000`'s resizes 341.4 M, with
+      `when Array.get … is` 329.2 M; `lineStart`'s own C is the shorter of
+      the two, so the cost is elsewhere, not isolated. `getProven` over
+      rows in the same resize costs nothing measured. A page holds owned
+      buffers (`m4-owned-pages.md`); whether an element read without a
+      `Maybe` changes what the ownership or in-place passes decide of
+      `pages` after it is the question.
 - [x] **The appends pass makes short lines' reflow 35% dearer**
       (puritty `vt-core.md` §VC47, survey 2026-11-08): `Resize.joinLines`
       starts each line from `[]`, and an `_u` append onto an empty left
