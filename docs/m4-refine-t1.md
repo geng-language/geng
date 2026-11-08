@@ -1113,3 +1113,98 @@ its rows; none was changed in its package or tried): the eight that needed
 `Low.geng:1743` (`childCount`), `BigDecimal.geng:354` and `:1028` and
 `BigInt.geng:1268` (`isZero` through `BigInt`'s record), `BinopLayout.geng:77`,
 `FlowAssembly.geng:1325`, and puritty's `Outbox.geng:131`.
+
+## TO15 · Survey: the 41 sites a record's invariant would settle (2026-11-08)
+
+`m4-proof-report.md` PR11 classed 41 of puritty's reachable fallbacks as
+needing an invariant on a record that is a field of another, which the
+language refuses (`MISPLACED REFINEMENT`). Gilbert, 2026-11-08: "we'll look
+at the blocker of those 41 sites. That would be very interesting to solve."
+This is what each needs, read from the classification
+(`bench/proof-report/puritty-vt-classified-2.tsv`) and puritty's code.
+
+### TO15.1 · Where the limit is now
+
+Dnene14 already lets a refined alias be a record's field where a signature
+names the record, `{ term : Term, replies : Array Bytes }`, read through the
+field. What is refused is a refined alias as a field in **another alias's
+body** (`type alias Term = { screen : Screen, … }`, the app's `Model` with
+`term : Term`) and in **a type's argument** (`Maybe Screen`, `Array Row`).
+TO2.3 point 3 left the first "until TO1's last step"; this is the first
+program that asks for it.
+
+### TO15.2 · The 41, by what they need
+
+| record | sites | the invariant | needs nesting | needs a product |
+|---|---:|---|---|---|
+| `Screen` | 29 | `cells` holds `size * stride`, `stride == cols + 1`, a row's offset is `phys y * stride` with `phys y < size` | in `Term.screen`, and `Term.other : Maybe Screen` | `size * stride`, `phys y * stride` |
+| `Shadow` (the renderer's) | 7 | its cells hold `rows * cols`; a read is at `y * cols + x` | in the app's `Model` | `rows * cols`, `y * cols` |
+| `Keys` | 2 | `0 <= at && at < Array.length stack` | `Term.keys`, `Term.otherKeys` | no |
+| `Term` | 1 | `Array.length named == 16` | `Model.term` | no |
+| `Flow` | 1 | `hist <= Array.length rows` | no: it is only ever an argument, a result or a signature's record's field, `{ flow : Flow, … }`, which Dnene14 allows | no |
+| `Term` | 1 | the style cache is `2 * styleCacheSize` long, a slot is `2 * (key & (size - 1))` | `Model.term` | no, but `Bitwise` |
+
+So **nesting alone settles 4**: `Keys` twice and `named`, and with a bound
+on `Bitwise.and` the style cache. **`Flow` needs nothing new**: PR11's
+reader took `{ flow, pages, clusters }` for a nested record, but it is a
+signature's, which Dnene14 allows, so puritty can write `Flow`'s invariant
+today. **The other 36 need the checker to
+reason about a product of two values**, which D808 keeps out of a predicate
+and §RF22.2 left out of the checker ("none of §RF7's census rows needed
+one"). puritty's screen is one flat `Builder Int64` of `size` rows of
+`stride` cells, a row found by `rowOffset s y = phys s y * s.stride`; its
+reads are `o + x` with `x <= cols`, in range because `phys s y < size` and
+the builder is `size * stride` long. Every step after the product is linear.
+
+### TO15.3 · The routes
+
+**A. Nested refined aliases.** A refined alias as a field in an alias's
+body: the outer alias's predicate is its own and each such field's, read
+through the field, as Dnene14 reads a signature's record. It is asked
+wherever the outer record is built or a field of it is replaced, and known
+wherever one is read. Type arguments stay refused; puritty's `other : Maybe
+Screen` becomes its own custom type (`NoOther | Other Screen`), which a
+variant's whole argument already allows (Dnene17), or `alt` and `other`
+become one type, which PR11 suggested on its own account. Small: the
+canonicalizer's `recordRefinement` already builds the predicate through
+fields (`throughField`), and the checker already reads records as fields.
+Settles 4, and is a step the other 36 need.
+
+**B. Products as atoms, with the lemmas a layout needs.** A predicate may
+multiply two values (widening D808), and the checker reads `a * b` as an
+atom of its own, as it reads a sum, plus the one fact a flat layout rests
+on: for `0 <= p < n` and `0 <= s`, `p * s + s <= n * s`, put in a goal's
+problem for each pair of products in its cone with a factor in common.
+Still linear arithmetic over the atoms, so the solver and the oracle (Z3)
+do not change; the lemma is sound for the integers, and a product owes its
+`Int` range as a sum does, decided under the factors' bounds (`size *
+stride` is small for a screen, but must be shown so). Medium: a new kind of
+atom, the lemma's instantiation, and D808's grammar. With A, it settles the
+36.
+
+**C. puritty changes its layout instead.** Rows as `Array (Builder Int64)`,
+so a row is `Array.get (phys s y)` and a cell is read in a row of known
+length: linear, but "every row has `stride` cells" is a fact about every
+element of an array, a refinement in a type argument, which is further than
+A or B. And the flat builder is the layout `perf.py` is held to (§VC34);
+changing it is a performance decision before it is a checking one. Not
+recommended.
+
+**Leaning: A, then B.** A is small, settles 4 at once, and B's 36 need it.
+B is the interesting one: it is what lets the checker see a two-dimensional
+layout, the shape most of a terminal's, an image's or a matrix's reads
+have, and every step after the product is the linear arithmetic it already
+decides. Each is built as the pieces before it were: a corpus case of its
+own, the reject cases for its refusals, `refine` and `oracle` held, and
+puritty's sites written and counted again (the case study's next snapshot).
+
+### TO15.4 · Questions for Gilbert
+
+1. A, then B, or one of them only?
+2. For B, products in a predicate only (`Builder.length cells == size *
+   stride` in a record's invariant), or in code too (`phys s y * s.stride`
+   becomes an atom whose range is owed)? The second is the one the reads
+   need; the first alone states the invariant and proves nothing.
+3. A puritty change the first piece leans on: `other : Maybe Screen` as a
+   custom type of its own (or with `alt`, one type), since type arguments
+   stay refused.
