@@ -369,3 +369,45 @@ the record and the measure, 51 sites, each change built and puritty's
 tests run; then the probe again, the third snapshot. (b) `core`'s three
 contracts. (c) The nesting limit and two variables multiplied: Gilbert's
 to decide.
+
+## PR12 · The third snapshot: puritty's first refinements (2026-11-08)
+
+PR11's order (a), in part: puritty 644dc64 (its `vt-core.md` §VC48) takes
+18 of `vt`'s reachable fallbacks away, the probe built as PR10's, the
+checker with piece 5 in it.
+
+| `vt` | before (PR10) | after |
+|---|---:|---:|
+| fallbacks asked | 212 | 194 |
+| never run | 10 | 10 |
+| can run | 192 | 174 |
+| undecided | 10 | 10 |
+| other checks that hold | 46 | 101 |
+| other checks refuted | 15 | 10 |
+
+The rest of the program is the same line for line. No fallback became one
+that "never runs": each change takes the fallback away, so that a read the
+probe asked of is a read the build proves (`Array.getProven`, a refinement
+on a parameter), which is the stronger form. That is why the never-run
+count holds still and the held checks grow: 21 of the 55 are
+`Charset.Decoder`'s contract, `Lead`, asked at each of `go`'s calls and
+tails, and the rest the reads' bounds, the parameters' refinements and the
+sums that feed them.
+
+The 18, by PR11's class: 11 restructures (two arrays walked with
+`Array.map2`, a slice counted, a span's start carried, a match before a
+read), 6 loops and parameters (a bound written, or the index tested at the
+read where writing it would ask a `+` nothing bounds not to wrap), and the
+one PR11 called a measure's, `Charset.go`, which a constructor's contract
+answers better than a measure: the fact is the payload's own.
+
+The ratchet (PR8) saw the change as it should: 24 entries gone (the 18 and
+the sums they asked) and one new, `lineCps`'s `Nothing` branch, the
+default it had at line 463 written as a match; the list is written again,
+563 entries. Kept: `puritty-report-3-refined.txt` and
+`puritty-baseline-3-refined.tsv`, `puritty-report.txt` now the same.
+`puritty-vt-classified-2.tsv` is PR11's, against the second snapshot.
+
+What is left in `vt`'s 174: PR11's intended 92, the 41 the nesting limit
+blocks, and the rest needing `core`'s contracts or larger changes, which
+are orders (b) and (c).
