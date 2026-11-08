@@ -1,14 +1,15 @@
 module Main exposing (main)
 
-{-| A record with a refined field is refused as another record's field in a
-type alias, until a refined alias may be one (m4-refine-t1.md TO8, Dnene15).
+{-| A record with a refined field may be another record's field in a type
+alias (m4-refine-t1.md TO15, Dnene21), but not inside a type's argument
+there: a `Maybe` of one is refused, as it is anywhere.
 -}
 
 import Task exposing (Task)
 
 
 type alias Nested =
-    { inner : { index : Int where index >= 0 } }
+    { inner : Maybe { index : Int where index >= 0 } }
 
 
 main : Task Never {}

@@ -1,0 +1,58 @@
+module Keys exposing (Keys, Term, Model, Nested, flags, push, fresh)
+
+{-| A refined alias as a field of another alias's record (m4-refine-t1.md
+TO15, Dnene21): `Term` holds `Keys`, so `Term` is refined, its predicate
+`Keys`'s read through `term.keys`, and `Model` holds `Term`, two levels. A
+record with refined fields as a field is the same.
+-}
+
+
+type alias Keys =
+    { stack : Array Int
+    , at : Int where 0 <= at && at < Array.length stack
+    }
+
+
+type alias Term =
+    { keys : Keys
+    , depth : Int where depth >= 0
+    }
+
+
+type alias Model =
+    { term : Term
+    , ticks : Int
+    }
+
+
+type alias Nested =
+    { inner : { index : Int where index >= 0 } }
+
+
+{-| Known of the argument: the read needs no test. -}
+flags : Term -> Int
+flags t =
+    Array.getProven t.keys.at t.keys.stack
+
+
+{-| Asked of the result: the new `at` is kept inside the stack. -}
+push : Int -> Term -> Term
+push f t =
+    let
+        next =
+            if t.keys.at + 1 < Array.length t.keys.stack then
+                t.keys.at + 1
+
+            else
+                0
+    in
+    if Array.length t.keys.stack > 0 then
+        { t | keys = { stack = Array.set next f t.keys.stack, at = next } }
+
+    else
+        t
+
+
+fresh : Term
+fresh =
+    { keys = { stack = [ 0, 0, 0, 0 ], at = 0 }, depth = 0 }

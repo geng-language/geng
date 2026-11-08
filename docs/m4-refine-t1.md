@@ -1225,3 +1225,94 @@ coverage' for puritty and make Geng more useful."
    sum does, and the layout lemma is instantiated for products that share a
    factor.
 3. puritty's `other : Maybe Screen` becomes a custom type of its own.
+
+## TO16 · Route A built: a refined alias as a field of an alias's record (2026-11-08)
+
+Built to Dnene21.1.
+
+| where | what |
+|---|---|
+| fork, `Canonicalize/Type.hs` | `canonicalizeAliasBody`: a closed record whose field is a refined alias, or a record with refined fields, goes through `recordRefinementAs`, named after the alias (`term` for `Term`), its predicate each such field's read through the field and its own fields' predicates; the first pass gives a placeholder, as for any refined alias. An alias whose body is a refined alias is that alias (`type alias Term = State.Term`). |
+| fork, `Canonicalize/Environment/Local.hs` | `refineAliases` reads the aliases in the order of what each names, each into the scope the next is read in, so `Term` reads `Keys`'s predicate and not its placeholder |
+| fork, `Canonicalize/Type.hs` | `distinctAliasNames` keeps a bare alias's name off the values in scope: puritty's tests have a function `term`, and a bare `Term`'s `term` was read as it |
+| fork, `Reporting/Error/Canonicalize.hs` | `MISPLACED REFINEMENT` names a field of a type alias's record among the places |
+| `packages/refine` | a refined constant used as a value, `noKeys : Keys`, is a call with no arguments, so what its signature promises is known where it is used; it was a refined function "used as a value" |
+
+**Tests.** `corpus/refine/nested-aliases`: `Keys` in `Term` in `Model`, a
+read two fields down proved, a record built in place held to `Keys`'s
+predicate (accepted inside the stack, refuted past it), an update that
+moves `at` past the stack refused, an inline record with a refined field
+as a field, an alias of `Term`, a value named `term` beside a bare `Term`,
+and the constant `fresh`. `reject/refinement-field-alias` refused a
+record with a refined field as an alias's field, which is now accepted;
+it now holds the boundary, the same record inside a `Maybe` there.
+`refinement-alias-misplaced` and `-field-placement` move only in the
+message's sentence.
+
+**Gates.** All eighteen pass (no syntax changed, so not `fmt-fuzz`):
+`refine` 26 of 26, `nested-aliases` the new one; `oracle` 29 programs,
+9,550 questions; nothing else moved. The three fork files were put
+through `ormolu` after, which also orders imports it had left; `refine`
+and the refinement reject cases were run again on that build.
+
+### TO16.1 · What puritty showed
+
+`Keys`'s invariant (`0 <= at && at < Array.length stack`, written with
+tests where `modBy 8` was, since a class method's signature cannot be
+refined) and `named`'s length (16) were written on `Term` and accepted
+inside `vt`: `keyOptions`, `keyFlags` and `paletteColour` read with
+`getProven`. Three things it took inside `vt`, each a finding:
+
+- `Array.foldl` over a `Term` loses it: the accumulator is a type
+  variable, which keeps no refinement. Six folds became loops of their
+  own. A loop over a callback (`eachParam f`) lost the `Term`'s being its
+  own to the in-place pass, and every throughput count rose 6–114%
+  (`vte-scrolling_*_region` +114%); four loops with no callback gave the
+  counts back exactly.
+- A partial application of a function that takes a `Term` is not a call
+  the checker sees (D829); it is written as a lambda.
+- `x - last > 1` in `View.runEnd` came to owe its range; `last + 1 < x` is
+  the same test and cannot wrap.
+
+**It stops at the app.** `Model` holds `term : Vt.Term`, so `Model` is
+refined, and the app answers `Task x Model` throughout: a type's argument,
+where a refined alias is refused. Holding the terminal in a type of its
+own (`type HeldTerm = HeldTerm Vt.Term`, Dnene17's constructor contract)
+makes `Model` plain again, but each of `Main`'s 40 reads then goes through
+a function that answers the `Term`, and a `Term` holds buffers written in
+place, so the ownership checker counts each such read as a use. `Flow`'s
+invariant (PR11's one "needs nothing new") was written too and asked
+twenty proofs of the resize's arithmetic for its one site; it was taken
+out. With the app not building, puritty's changes were all taken out
+again, the alternate screen's type among them (it cost the long resizes
+1.7–1.9%, for nothing until `Term` keeps an invariant). puritty is as it
+was; the language change stays, held by its corpus case.
+
+So **route B waits on the same thing**: `Screen`'s layout is an invariant
+of a `Screen` held in a `Term` held in the app's `Model`.
+
+### TO16.2 · The question it leaves
+
+A value that lives in an application's state is threaded through `Task`,
+and nothing refined can be a type's argument. Three ways on, for Gilbert:
+
+1. **A refined record alias as a type invariant.** Its predicate holds of
+   every value of the type: asked wherever a record of that alias is built
+   or updated, as the type checker sees the alias, and known wherever one
+   is read, through a `Task` or a `Maybe` too. This is how a reader takes
+   `type alias Term = { keys : Keys, … }` already. The cost is in the
+   compiler: construction sites must carry the alias to the checker (Core
+   erases aliases, §RF3), and an extensible record's update, `{ r | keys =
+   k }` in code that never names `Term`, can break a predicate that ties
+   two fields, so it would have to be refused or checked at the
+   instantiation.
+2. **puritty makes `Term` opaque**, `type Term = Term TermFields`, the
+   smart-constructor pattern Dnene17 already checks: no language change,
+   but every function in `vt` unwraps and wraps, and whether the in-place
+   pass keeps a `Term`'s buffers its own through a constructor is
+   unmeasured.
+3. **A read through a constructor that the ownership checker lends**, so
+   that `HeldTerm` works: smallest, but particular to holding one value.
+
+Leaning: 1. It is what the 41 sites, and route B after them, need, and it
+is the shape users will write.

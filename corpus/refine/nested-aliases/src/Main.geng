@@ -1,0 +1,71 @@
+module Main exposing (main)
+
+{-| `Keys.Term` and `Keys.Model` used in another module, their predicates
+read from the interface: a read through two fields is proved, a record
+built with an `at` inside its stack is accepted, one past it is refuted,
+and a `Nested`'s inner index is known not to be negative. `Here` is an
+alias of `Term`, and is `Term`; a value named `term` beside a bare `Term`
+does not take the predicate's name; and the constant `Keys.fresh`, of type
+`Term`, is known to keep it where it is used.
+-}
+
+import Keys exposing (Model, Nested, Term)
+import Task exposing (Task)
+
+
+modelFlags : Model -> Int
+modelFlags m =
+    Array.getProven m.term.keys.at m.term.keys.stack
+
+
+written : Int
+written =
+    Keys.flags { keys = { stack = [ 7, 8 ], at = 1 }, depth = 0 }
+
+
+past : Int
+past =
+    Keys.flags { keys = { stack = [ 7, 8 ], at = 2 }, depth = 0 }
+
+
+stepped : Term -> Term
+stepped t =
+    { t | keys = { stack = t.keys.stack, at = t.keys.at + 1 } }
+
+
+innerIndex : Nested -> Array Int -> Int
+innerIndex n a =
+    if n.inner.index < Array.length a then
+        Array.getProven n.inner.index a
+
+    else
+        0
+
+
+type alias Here =
+    Term
+
+
+hereFlags : Here -> Int
+hereFlags h =
+    Keys.flags h
+
+
+term : Int
+term =
+    3
+
+
+bareFlags : Term -> Int
+bareFlags t =
+    Array.getProven t.keys.at t.keys.stack + term
+
+
+freshFlags : Int
+freshFlags =
+    Keys.flags Keys.fresh
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -1717,9 +1717,21 @@ globalValue ctx env e q state =
     in
     when Dict.get (qualKey q) ctx.globals is
         Just sig ->
-            { value = VOther
-            , state = usedAsValue env e.span { name = q.name, named = sig.named, scope = Dict.empty, key = "", loop = Nothing } escaped
-            }
+            if isFunctionType e.type_ then
+                { value = VOther
+                , state = usedAsValue env e.span { name = q.name, named = sig.named, scope = Dict.empty, key = "", loop = Nothing } escaped
+                }
+
+            else
+                -- A constant with a refined type, `noKeys : Keys`: a call with
+                -- no arguments, so what its signature promises of its value is
+                -- known where it is used (`m4-refine-t1.md` TO15).
+                when callableOf ctx env e is
+                    Just callable ->
+                        callRefined ctx env e callable [] escaped
+
+                    Nothing ->
+                        { value = VOther, state = escaped }
 
         Nothing ->
             when { constant = Dict.get (qualKey q) ctx.constants, seen = Dict.get (qualKey q) escaped.globalValues } is
@@ -1746,6 +1758,20 @@ globalValue ctx env e q state =
                                     st
                     in
                     { value = made.value, state = { withLength | globalValues = Dict.set (qualKey q) made.value withLength.globalValues } }
+
+
+{-| Whether a value of this type is a function, through any `forall`. -}
+isFunctionType : Core.Type -> Bool
+isFunctionType t =
+    when t is
+        Core.TFun _ ->
+            True
+
+        Core.TForall { body } ->
+            isFunctionType body
+
+        _ ->
+            False
 
 
 {-| A loop used as a value has calls the checker does not see, so nothing is

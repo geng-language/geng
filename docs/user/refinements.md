@@ -240,11 +240,12 @@ predicate reads only its own value, so `Nat` cannot say "an index into this
 array" (D868): write that one out.
 
 A refined alias goes only where a signature names a value (D869), in a
-field of a record there (Dnene14, below), or as the whole argument of a
-variant (Dnene17, below). `Array Nat`, `Maybe Nat`, `Maybe { count : Nat }`,
-another alias's body and `(x : Nat)` in an expression are refused, since
-nothing there is a value its predicate is about, and dropping it there would
-promise you what nothing checks.
+field of a record there (Dnene14, below), in a field of a type alias's record
+(Dnene21, below), or as the whole argument of a variant (Dnene17, below).
+`Array Nat`, `Maybe Nat`, `Maybe { count : Nat }` and `(x : Nat)` in an
+expression are refused, since nothing there is a value its predicate is
+about, and dropping it there would promise you what nothing checks. An alias
+whose whole body is a refined alias, `type alias Here = Term`, is that alias.
 
 **A record's invariant** is a refined alias over the record, its predicate
 reading the fields ([`m4-refine-t1.md` TO5], Dnene13):
@@ -301,10 +302,35 @@ named `record`).
 
 A record with a refined field is a refined type, so it goes where a refined
 alias goes: a type alias's body, an argument or a result, or a variant's whole
-argument. It is refused in a type's argument, `Maybe { index : Int where
-index >= 0 }`, and in another record's field, each with `MISPLACED
+argument, or a field of a type alias's record. It is refused in a type's
+argument, `Maybe { index : Int where index >= 0 }`, with `MISPLACED
 REFINEMENT`; so is an extensible record, `{ r | index : Int where ... }`,
 until a program shows it is wanted.
+
+**A record that holds a refined one is refined** (Dnene21,
+[`m4-refine-t1.md` TO16]): its predicate is each refined field's, read
+through the field, and its own fields' predicates.
+
+```gren
+type alias Keys =
+    { stack : Array Int
+    , at : Int where 0 <= at && at < Array.length stack
+    }
+
+-- `Term` is refined: `0 <= term.keys.at && term.keys.at < Array.length term.keys.stack`
+type alias Term =
+    { keys : Keys
+    , depth : Int
+    }
+
+flags : Term -> Int
+flags t =
+    Array.getProven t.keys.at t.keys.stack
+```
+
+Such a record is then refused where any refined alias is, in a type's
+argument too: a `Task x Model` whose `Model` holds a `Term` is refused, so
+an application's state cannot hold one yet (TO16.2).
 
 **A constructor's contract** (Dnene17, [`m4-refine-t1.md` TO13]): when a
 variant's argument is a refined alias, or a record with refined fields, every
