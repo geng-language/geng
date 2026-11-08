@@ -10769,11 +10769,25 @@ the way to build the first Geng-written compiler from source.
       syntax leanings (Dnene17); a builder's length (TO10) and
       constructors in the checker (TO11), which constructor a `Maybe` is
       (TO12) and refined payloads (TO13) are built: 31 of the 86 rows.*
-- [ ] **A refined constructor passed as a value names Core's lambda
+- [ ] **The appends pass makes short lines' reflow 35% dearer**
+      (puritty `vt-core.md` §VC47, survey 2026-11-08): `Resize.joinLines`
+      starts each line from `[]`, and an `_u` append onto an empty left
+      allocates a buffer twice the right's length and copies it, where the
+      plain append answers the right. puritty's `short-10000` resizes count
+      470 M with the pass and 347 M without; long lines are 15% cheaper with
+      it. Options: leave it; an empty left answers the right with only an
+      accumulator's own buffers given back (a mark on the buffer, a change
+      to D1056's rule); `joinLines` written to make no form; or an exact
+      buffer on an empty left (one line, half the cost back). Leaning: the
+      exact buffer now, the mark after a survey of its own. Gilbert to
+      decide; puritty's `perf.py` fails on three resize cases until then.
+- [x] **A refined constructor passed as a value names Core's lambda
       argument** (`m4-refine-t1.md` TO13.3): `Array.map Decoder bytes` is
       refused, as it should be, but its counterexample reads `$0 = -1`, the
       name Core gives the lambda it wraps the constructor in. It should say
       the constructor's argument.
+      *Done 2026-11-08: shown as the contract's name, `lead = -1`, with a
+      note that the constructor is used as a function and what to write.*
 - [x] **`Array.range` past 2³¹ − 1 elements answers `[]`**
       (`m4-refine-next.md` RX6): `to - from + 1` wraps. It should crash
       naming the limit, as running out of memory does.

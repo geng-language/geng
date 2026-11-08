@@ -938,8 +938,12 @@ same bytes as before.
   Both count constructors now.
 - **A constructor passed as a value is refused**, `Array.map Decoder bytes`:
   Core makes it a lambda, whose argument the checker knows nothing of, as a
-  refined function's would be. The counterexample names the lambda's
-  argument by Core's name for it, `$0 = -1`, which is registered.
+  refined function's would be. The counterexample first named that argument
+  by Core's name for it, `$0 = -1`. It is shown by the contract's own name,
+  `lead = -1`, which the error's first line names, and the error ends with a
+  note: `Decoder` is used as a function, so nothing is known of the argument
+  it will be given; write a lambda that tests it (2026-11-08, after Gilbert
+  asked for the message to be fixed before piece 5).
 - A type with one constructor of one argument is unboxed by the backends,
   but Core keeps the `ECtor` and the `PCtor`, so the checker sees both.
 

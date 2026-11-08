@@ -1497,6 +1497,37 @@ leaf ctx env e state =
                         Array.indexedMap (\i v -> { at = name.name ++ "." ++ String.fromInt i, value = v }) walked.values
                             |> Array.foldl (\pair acc -> Dict.set pair.at pair.value acc) Dict.empty
 
+                    -- A constructor passed as a value is a lambda Core wrote,
+                    -- whose argument it names `$0`: that argument is shown
+                    -- by the contract's name for it, which the error names
+                    -- (`m4-refine-t1.md` TO13.3).
+                    shown =
+                        when { arg = Array.first args |> Maybe.map (\a -> (stripTypes a).node), contract = Dict.get (qualKey name) ctx.ctorContracts } is
+                            { arg = Just (EVar n), contract = Just named } ->
+                                if String.startsWith "$" n then
+                                    renameShown n named.binder.name made.state
+
+                                else
+                                    made.state
+
+                            _ ->
+                                made.state
+
+                    asValue =
+                        when Array.first args |> Maybe.map (\a -> (stripTypes a).node) is
+                            Just (EVar n) ->
+                                String.startsWith "$" n
+
+                            _ ->
+                                False
+
+                    noted =
+                        if asValue then
+                            { env | notes = Array.pushLast ("`" ++ name.name ++ "` is used here as a function, so nothing is known of the argument it will be given. Write a lambda that tests the argument and applies `" ++ name.name ++ "` to it.") env.notes }
+
+                        else
+                            env
+
                     -- The constructor's contract asked of its argument
                     -- (`m4-refine-t1.md` TO13), as a call's argument
                     -- refinement is.
@@ -1505,13 +1536,13 @@ leaf ctx env e state =
                             { contract = Just named, arg = Just v } ->
                                 when named.predicate is
                                     Just p ->
-                                        require env e.span (Argument { callee = name.name, name = named.binder.name }) named.source (Dict.singleton named.binder.name v) p made.state
+                                        require noted e.span (Argument { callee = name.name, name = named.binder.name }) named.source (Dict.singleton named.binder.name v) p shown
 
                                     Nothing ->
-                                        made.state
+                                        shown
 
                             _ ->
-                                made.state
+                                shown
                 in
                 { value = VCustom { key = made.key, tag = Lin.fromInt (UInt32.toInt tag), ctor = Just name.name, known = known }, state = asked }
 
@@ -2033,6 +2064,26 @@ callRefined ctx env e callable args state =
             freshFor (callable.name ++ "'s result at " ++ spanText e.span) e.type_ recordedOrOwed
     in
     { made | state = knowResult env callable.name callable.named names made.value made.state }
+
+
+{-| Every atom shown as `from`, or as one of its fields, shown as `to`. -}
+renameShown : String -> String -> State -> State
+renameShown from to state =
+    { state
+        | display =
+            Dict.map
+                (\_ shown ->
+                    if shown == from then
+                        to
+
+                    else if String.startsWith (from ++ ".") shown then
+                        to ++ String.dropFirst (String.count from) shown
+
+                    else
+                        shown
+                )
+                state.display
+    }
 
 
 {-| What a constructor's contract says about the argument a match bound
