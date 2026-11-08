@@ -286,3 +286,23 @@ and groups a default by the lookup on its line or the one before it.
 The ratchet's list is written again, 586 entries where it was 398: the
 188 new are the two new kinds, which it reported as new before the list
 was rewritten.
+
+## PR10 · puritty after `@measure`, before its own measures (2026-11-08)
+
+The second snapshot for the case study: the checker with piece 5 in it
+(geng-lang d2a2558b, `m4-refine-t1.md` TO14.1), on puritty b6e465d
+unchanged, built as the first was (`GENG_UNCHECKED_REFINEMENTS`,
+`GENG_REFINE_EVERY_MODULE`, `GENG_PROOF_PROBE`).
+
+The report is byte for byte the first one,
+`puritty-report-1-before-measure.txt`: 1,640 lines, nothing moved. That is
+what was expected and is now measured: puritty declares no measure, so
+nothing is unfolded, and the probe's questions and their answers are
+unchanged. The baseline stays 586 entries. The counts that are to move
+are the third snapshot's, once puritty's own types have measures:
+the reachable fallbacks of PR9's table, and among them the index reads
+(`vt`'s 42 branches and 77 defaults before).
+
+`probe.patch` is written again against the checker with measures in it
+(its `State` and `checkModule` gained fields on both sides), and applies
+from the repository's root as before.

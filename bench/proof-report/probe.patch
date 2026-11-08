@@ -1,5 +1,5 @@
 diff --git a/packages/refine/src/Geng/Refine/Check.geng b/packages/refine/src/Geng/Refine/Check.geng
-index 4fa71346..cef62c56 100644
+index 1c675bf2..d1b76d79 100644
 --- a/packages/refine/src/Geng/Refine/Check.geng
 +++ b/packages/refine/src/Geng/Refine/Check.geng
 @@ -119,6 +119,7 @@ type About
@@ -38,7 +38,7 @@ index 4fa71346..cef62c56 100644
  checkWith options own modules =
      let
          globals =
-@@ -569,11 +573,14 @@ refused : Array Goal -> Array Goal
+@@ -596,11 +600,14 @@ refused : Array Goal -> Array Goal
  refused goals =
      Array.keepIf
          (\g ->
@@ -56,7 +56,7 @@ index 4fa71346..cef62c56 100644
                      False
  
                  _ ->
-@@ -582,6 +589,16 @@ refused goals =
+@@ -609,6 +616,16 @@ refused goals =
          goals
  
  
@@ -73,46 +73,43 @@ index 4fa71346..cef62c56 100644
  isTopLevel : Core.Module -> Core.Signature -> Bool
  isTopLevel m sig =
      Array.any (\bind -> binderKey bind.binder == binderKey sig.binder) m.defs
-@@ -592,8 +609,8 @@ walked to infer their invariants, with goals off, and then walked again
+@@ -619,8 +636,8 @@ walked to infer their invariants, with goals off, and then walked again
  knowing them; the second walk's atoms start where the first's stopped, so the
  loops' parameters keep the atoms their invariants are about.
  -}
--checkModule : { recording : Bool, everyModule : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named } -> Core.Module -> { goals : Array Goal, queries : Array Query }
--checkModule { recording, everyModule } { globals, constants, prims, ctorTags, ctorContracts } m =
-+checkModule : { recording : Bool, everyModule : Bool, probe : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named } -> Core.Module -> { goals : Array Goal, queries : Array Query }
-+checkModule { recording, everyModule, probe } { globals, constants, prims, ctorTags, ctorContracts } m =
+-checkModule : { recording : Bool, everyModule : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named, measureDefs : Dict String MeasureDef } -> Core.Module -> { goals : Array Goal, queries : Array Query }
+-checkModule { recording, everyModule } { globals, constants, prims, ctorTags, ctorContracts, measureDefs } m =
++checkModule : { recording : Bool, everyModule : Bool, probe : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named, measureDefs : Dict String MeasureDef } -> Core.Module -> { goals : Array Goal, queries : Array Query }
++checkModule { recording, everyModule, probe } { globals, constants, prims, ctorTags, ctorContracts, measureDefs } m =
      let
          exported =
              Array.foldl (\q acc -> Dict.set (qualKey q) {} acc) Dict.empty m.exports
-@@ -654,7 +671,10 @@ checkModule { recording, everyModule } { globals, constants, prims, ctorTags, ct
+@@ -682,7 +699,7 @@ checkModule { recording, everyModule } { globals, constants, prims, ctorTags, ct
              }
  
          initial =
--            measureNames m.name.package (emptyState recording)
-+            measureNames m.name.package { blank | probe = probe }
-+
-+        blank =
-+            emptyState recording
+-            measureNames m.name.package { blank | measureDefs = measureDefs }
++            measureNames m.name.package { blank | measureDefs = measureDefs, probe = probe }
  
-         walkAll c start first =
-             Array.foldl
-@@ -836,6 +856,7 @@ type alias State =
-     , globalValues : Dict String Value
-     , recording : Bool
+         blank =
+             emptyState recording
+@@ -878,6 +895,7 @@ type alias State =
      , queries : Array Query
+     , unfolding : Array String
+     , measureDefs : Dict String MeasureDef
 +    , probe : Bool
      }
  
  
-@@ -910,6 +931,7 @@ emptyState recording =
-     , globalValues = Dict.empty
-     , recording = recording
+@@ -954,6 +972,7 @@ emptyState recording =
      , queries = []
+     , unfolding = []
+     , measureDefs = Dict.empty
 +    , probe = False
      }
  
  
-@@ -1759,7 +1781,7 @@ call ctx env e fn args state =
+@@ -1822,7 +1841,7 @@ call ctx env e fn args state =
                      leaf ctx env built state
  
                  Nothing ->
@@ -121,7 +118,7 @@ index 4fa71346..cef62c56 100644
  
  
  {-| A constructor given every argument through the lambda Core wraps it in
-@@ -3015,8 +3037,23 @@ evalCase ctx env tail e scrutinee alts fallback state =
+@@ -3141,8 +3160,23 @@ evalCase ctx env tail e scrutinee alts fallback state =
                  inner =
                      bound.env
  
@@ -146,7 +143,7 @@ index 4fa71346..cef62c56 100644
  
                  exact =
                      acc.exact && facts.known
-@@ -3044,8 +3081,23 @@ evalCase ctx env tail e scrutinee alts fallback state =
+@@ -3170,8 +3204,23 @@ evalCase ctx env tail e scrutinee alts fallback state =
                          inner =
                              entered.env
  
@@ -171,7 +168,7 @@ index 4fa71346..cef62c56 100644
                      in
                      { walkedAlts
                          | state = walked.state
-@@ -4056,6 +4108,84 @@ isProved outcome =
+@@ -4186,6 +4235,84 @@ isProved outcome =
              False
  
  
