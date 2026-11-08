@@ -1,0 +1,185 @@
+# A proof report: what the checker shows of a program
+
+Status: survey (2026-11-08). Nothing here is built; the probe it measured
+with is `bench/proof-report/probe.patch`, not applied.
+
+Gilbert, 2026-11-08: a coverage report says which code ran; could Geng say
+which lines or functions are *proven*? Now that LLMs write much of the code,
+a human cannot review all of it, and a report of how much is proven correct
+would tell them where to look. He would put it in the user docs and tell the
+world about Geng with it, and wants it measured before and after piece 5's
+`@measure` (`m4-refine-t1.md` RX8.1, Dnene17.3). This survey says what
+such a report could claim, what the checker can already answer, and what it
+answers on code that exists.
+
+## PR1 · What a line can be said to have
+
+A report is only as useful as the classes it puts code in, and each class
+has to be a claim the compiler can stand behind. Five:
+
+1. **Guaranteed by the language.** Every line Geng compiles: types hold,
+   every `when` is exhaustive, no null, no exception, no read past an
+   array's end (`Array.get` answers a `Maybe`), and the ownership checker's
+   facts (`m4-own.md`). A coverage report has no such class, and it is most
+   of the case for Geng: in a language with exceptions the reviewer's
+   question "can this crash?" is open on every line, and here it is closed
+   on all of them, except running out of memory.
+2. **Proven.** A goal the refinement checker proved: a refined argument at
+   a call, a refined result at a tail, an `Int` sum that cannot wrap, a
+   `getProven` read in range.
+3. **Unreachable fallback, proven.** A branch written for a missing value,
+   `Nothing ->` or `Err _ ->`, that the checker shows never runs. The
+   program is right either way; the report can say the branch is dead.
+4. **Reachable fallback.** The same branch, with the values that reach
+   it. This is what a reviewer wants pointed at: the place where the
+   program quietly substitutes a default, which is correct only if that
+   default is.
+5. **Open.** A goal refuted or undecided. Under a normal build a refuted
+   goal on a stated refinement refuses the program, so this class holds
+   only what a normal build does not ask (PR4's overflow obligations) or
+   what `GENG_UNCHECKED_REFINEMENTS` let through.
+
+## PR2 · What exists
+
+- `GENG_REFINE_REPORT` writes one line per goal: module, definition,
+  position, what it is about, and proved, refuted with a counterexample,
+  undecided or inferred (`Check.render`). `harness/refine.py` pins it.
+- `GENG_REFINE_EVERY_MODULE` walks every module, not only those that owe a
+  goal, so overflow obligations and loop invariants are asked everywhere.
+- Nothing asks whether a fallback branch is reachable, and nothing reports
+  per definition or per line. The checker has the facts at each `when`
+  alternative already (`evalCase`'s `branch`): asking `False` under them
+  is one more call of `decide`.
+
+## PR3 · The census
+
+`bench/proof-report/census.py` counts, from the source text, what there is
+to classify:
+
+| tree | lines | definitions | refined signatures | `Nothing ->` | `Err` | `withDefault` | `Maybe`-answering reads |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| core | 42,130 | 1,405 | 114 | 105 | 30 | 34 | 89 |
+| packages | 55,624 | 2,275 | 0 | 451 | 34 | 182 | 405 |
+| gilramir libraries | 56,517 | 1,762 | 0 | 511 | 96 | 84 | 311 |
+| puritty vt | 26,892 | 823 | 0 | 97 | 0 | 115 | 148 |
+| puritty app | 2,326 | 75 | 0 | 20 | 2 | 18 | 21 |
+| compiler front end | 20,034 | 535 | 0 | 157 | 47 | 88 | 128 |
+| compiler-common | 12,971 | 265 | 0 | 40 | 1 | 17 | 28 |
+| all | 216,494 | 7,140 | 114 | 1,381 | 210 | 538 | 1,130 |
+
+Every refined signature is in `core`. No program and no library outside it
+states a refinement today, so on today's code class 2 is `core`'s and the
+classes that move are 3 and 4.
+
+## PR4 · The probe
+
+`probe.patch` (196 lines) adds a goal kind, `Fallback`, and with
+`GENG_PROOF_PROBE` set asks at each `Nothing` or `Err` alternative whether
+`False` follows from the facts there: proved is unreachable, refuted comes
+with the values that reach it. The goal never refuses a program
+(`Check.refused` skips it). With the probe off nothing changes.
+
+On `corpus/refine/is-just` it says what the case's comments say: the
+`Nothing` in `lastOf` (a refined non-empty array) and in `pagedShape`
+(past `[]` and `[p]`) never runs; `headOr`'s runs when the array is empty,
+`wrong`'s when `Array.length a = 0, i = 0`.
+
+**puritty, every module of the program** (`app`, built with
+`GENG_REFINE_EVERY_MODULE`; `core`, `os`, the TOML, JSON, argparse, bignum
+and civil-time libraries among them; 35 s, the report is
+`bench/proof-report/puritty-report.txt`):
+
+| goals | proved | refuted | undecided | other |
+|---|---:|---:|---:|---:|
+| refinements (all `core`'s) | 505 | 0 | 0 | |
+| `Int` sums that cannot wrap | 242 | 13 | 0 | 1 not checked |
+| loop invariants | | | | 259 inferred |
+| fallback branches | 9 unreachable | 389 reachable | 7 | |
+
+Of the 97 fallback branches in `vt` (the census's 97), 2 are proved
+unreachable, 7 undecided and 88 reachable. By what the `when` reads, the
+reachable ones are mostly index reads: `Array.get` 26, `Array.last` 7,
+`Builder.get` 6, `Bytes.get` 3, then `Dict.get` 7 and a long tail of the
+program's own `Maybe` functions. An index read's branch is reachable
+because nothing says the index is in range, e.g. `Vt.Resize.countBlank`'s
+"runs when `Array.length rows = 0, i = 0`". These 42 are the ones a stated
+bound would close, and stating bounds about a record's fields is what
+`@measure` is for, so they are the before/after number Gilbert asked for.
+
+The 13 refuted sums are real: `Vt.Resize.lineStart`'s `count - k` wraps
+at `count = 2147483647, k = -1`. A normal build does not ask them, because
+it walks only the modules that owe a goal (`Check.checkWith`); walked anyway, every
+unrefined `Int` parameter can be anything.
+
+## PR5 · A mock report
+
+`bench/proof-report/mock.py` makes one row per top-level definition from
+the probe's report and the source: **PROVEN** when every goal asked there
+holds and there is one, **FALLBACK** when a fallback branch is reachable,
+**OPEN** when a goal is refuted or undecided, **TYPED** (class 1 only)
+otherwise. `Vt.Paste`, whole:
+
+```
+Vt.Paste: 6 definitions, 49 lines
+
+  TYPED     bracketStart                    25-27    0 proved
+  TYPED     bracketEnd                      30-32    0 proved
+  TYPED     encode                          36-42    0 proved
+  TYPED     piece                           46-48    0 proved
+  PROVEN    pieceFrom                       51-66    1 proved
+            line 64: the Nothing branch never runs (proved)
+  TYPED     byteOut                         69-85    0 proved
+```
+
+and from `Vt.Resize` (61 definitions, 1,051 lines):
+
+```
+  OPEN      lineStart                      492-507   1 proved
+            line 507: the Nothing branch runs when Array.length pages = 0, count = 1, k = 0
+            line 498: the difference count - k stays within Int: refuted, with count = 2147483647, k = -1
+  FALLBACK  countBlank                     686-701   0 proved
+            line 701: the Nothing branch runs when Array.length rows = 0, i = 0, stop = 0
+```
+
+By lines: `Vt.Resize` 0% proven, 62.5% typed, 32.0% fallback, 5.5% open;
+`Vt.Pages` 0 / 72.3 / 27.7 / 0; `Vt.Recut` 0 / 47.6 / 52.4 / 0; `Vt.View`
+14.0 / 73.9 / 8.1 / 4.0.
+
+What the mock shows is wrong with it:
+
+- **PROVEN oversells.** `pieceFrom`'s sixteen lines are "proven" because one
+  branch is dead and one sum cannot wrap; nothing is proved of what it
+  computes. `Vt.View`'s 14% is all such sums. A reviewer reading
+  "proven" will read "correct". The report has to say *what* was proved,
+  per definition, and a headline percentage of "proven lines" should not
+  exist until a definition's own result is refined.
+- **A reachable fallback is not a defect.** `Dict.get` of a user's key
+  should have a `Nothing`. The report can only point at it; the counterexample
+  ("when `Array.length rows = 0`") is what makes the pointing useful, since
+  the reviewer can say at once whether that state happens.
+- **Line ranges come from text.** The checker knows spans of goals, not of
+  definitions; a real report would take them from Core's binders.
+
+## PR6 · Questions for Gilbert
+
+1. **What it is called and where it lives.** `geng proof` (a command over a
+   program, as `geng make`), or a flag of `make` writing a file, as the
+   report variables do now.
+2. **Its formats.** Text as above for a terminal, JSON for tools, and an
+   HTML page beside the source, as coverage tools make.
+3. **The headline.** Not "N% proven" (PR5). A candidate: the five classes'
+   counts, then the reachable fallbacks listed with their counterexamples,
+   index reads first.
+4. **The overflow obligations.** Walking every module asks them of code no
+   build asks them of, and refutes some (13 in puritty). Report them as
+   OPEN, report them apart, or leave them out until `Int` parameters can be
+   refined cheaply.
+5. **A ratchet.** CI could hold a program to its count of reachable
+   fallbacks, as `scaling.py` holds counts, so an LLM's change that adds a
+   silent default is seen.
+6. **`withDefault` and the `_ ->` fallback.** The probe asks only explicit
+   `Nothing`/`Err` alternatives; `Maybe.withDefault` (538 in the census) and
+   a `_ ->` after `Just` are the same idea and are next.
+
+The before/after for `@measure`: the probe is rerun on puritty after piece
+5 and the 42 index-read fallbacks in `vt` counted again.

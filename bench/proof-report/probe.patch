@@ -1,0 +1,196 @@
+diff --git a/packages/refine/src/Geng/Refine/Check.geng b/packages/refine/src/Geng/Refine/Check.geng
+index 4fa71346..d8a6561f 100644
+--- a/packages/refine/src/Geng/Refine/Check.geng
++++ b/packages/refine/src/Geng/Refine/Check.geng
+@@ -119,6 +119,7 @@ type About
+     | OwnRefinements String
+     | Invariant String
+     | Obligation { kind : String, text : String }
++    | Fallback { kind : String, text : String }
+ 
+ 
+ {-| The report's words for what a goal is about. -}
+@@ -149,6 +150,9 @@ aboutText about =
+         Obligation { kind, text } ->
+             kind ++ " " ++ text ++ " stays within Int"
+ 
++        Fallback { kind, text } ->
++            kind ++ " " ++ text ++ " is unreachable"
++
+ 
+ {-| A goal raised where it is, with nothing yet of what an error shows. -}
+ newGoal : String -> Core.Span -> About -> String -> Outcome -> Goal
+@@ -281,7 +285,7 @@ read for their signatures.
+ -}
+ check : (Core.ModuleName -> Bool) -> Array Core.Module -> Array Goal
+ check own modules =
+-    (checkWith { recording = False, everyModule = False } own modules).goals
++    (checkWith { recording = False, everyModule = False, probe = False } own modules).goals
+ 
+ 
+ {-| `check`, and with `recording` every question it put to the solver. With
+@@ -289,7 +293,7 @@ check own modules =
+ signature or a call to a refined function, so that a gate can put the
+ questions a whole package's loops raise to the oracle.
+ -}
+-checkWith : { recording : Bool, everyModule : Bool } -> (Core.ModuleName -> Bool) -> Array Core.Module -> { goals : Array Goal, queries : Array Query }
++checkWith : { recording : Bool, everyModule : Bool, probe : Bool } -> (Core.ModuleName -> Bool) -> Array Core.Module -> { goals : Array Goal, queries : Array Query }
+ checkWith options own modules =
+     let
+         globals =
+@@ -569,11 +573,14 @@ refused : Array Goal -> Array Goal
+ refused goals =
+     Array.keepIf
+         (\g ->
+-            when g.outcome is
+-                Proved ->
++            when { outcome = g.outcome, fallback = isFallback g.about } is
++                { fallback = True } ->
++                    False
++
++                { outcome = Proved } ->
+                     False
+ 
+-                Inferred _ ->
++                { outcome = Inferred _ } ->
+                     False
+ 
+                 _ ->
+@@ -582,6 +589,16 @@ refused goals =
+         goals
+ 
+ 
++isFallback : About -> Bool
++isFallback about =
++    when about is
++        Fallback _ ->
++            True
++
++        _ ->
++            False
++
++
+ isTopLevel : Core.Module -> Core.Signature -> Bool
+ isTopLevel m sig =
+     Array.any (\bind -> binderKey bind.binder == binderKey sig.binder) m.defs
+@@ -592,8 +609,8 @@ walked to infer their invariants, with goals off, and then walked again
+ knowing them; the second walk's atoms start where the first's stopped, so the
+ loops' parameters keep the atoms their invariants are about.
+ -}
+-checkModule : { recording : Bool, everyModule : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named } -> Core.Module -> { goals : Array Goal, queries : Array Query }
+-checkModule { recording, everyModule } { globals, constants, prims, ctorTags, ctorContracts } m =
++checkModule : { recording : Bool, everyModule : Bool, probe : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named } -> Core.Module -> { goals : Array Goal, queries : Array Query }
++checkModule { recording, everyModule, probe } { globals, constants, prims, ctorTags, ctorContracts } m =
+     let
+         exported =
+             Array.foldl (\q acc -> Dict.set (qualKey q) {} acc) Dict.empty m.exports
+@@ -654,7 +671,10 @@ checkModule { recording, everyModule } { globals, constants, prims, ctorTags, ct
+             }
+ 
+         initial =
+-            measureNames m.name.package (emptyState recording)
++            measureNames m.name.package { blank | probe = probe }
++
++        blank =
++            emptyState recording
+ 
+         walkAll c start first =
+             Array.foldl
+@@ -836,6 +856,7 @@ type alias State =
+     , globalValues : Dict String Value
+     , recording : Bool
+     , queries : Array Query
++    , probe : Bool
+     }
+ 
+ 
+@@ -910,6 +931,7 @@ emptyState recording =
+     , globalValues = Dict.empty
+     , recording = recording
+     , queries = []
++    , probe = False
+     }
+ 
+ 
+@@ -3015,8 +3037,23 @@ evalCase ctx env tail e scrutinee alts fallback state =
+                 inner =
+                     bound.env
+ 
++                innerFacts =
++                    { inner | facts = env.facts ++ Array.map (\f -> { formula = f, origin = caseOrigin subject e }) facts.here }
++
++                probed =
++                    when fallbackKind alt.pattern is
++                        Just kind ->
++                            if bound.state.probe then
++                                decide innerFacts alt.body.span (Fallback { kind = kind, text = "on line " ++ String.fromInt (UInt32.toInt alt.body.span.startRow) }) "" (F.Truth False) bound.state
++
++                            else
++                                bound.state
++
++                        Nothing ->
++                            bound.state
++
+                 walked =
+-                    eval ctx { inner | facts = env.facts ++ Array.map (\f -> { formula = f, origin = caseOrigin subject e }) facts.here } tail alt.body bound.state
++                    eval ctx innerFacts tail alt.body probed
+ 
+                 exact =
+                     acc.exact && facts.known
+@@ -4056,6 +4093,30 @@ isProved outcome =
+             False
+ 
+ 
++{-| The proof report's probe (geng-lang `m4-proof-report.md`): an
++alternative a program writes for a value that is missing, `Nothing` or an
++`Err`, whose reachability is asked.
++-}
++fallbackKind : Core.Pattern -> Maybe String
++fallbackKind pattern =
++    when pattern is
++        PCtor { name } ->
++            if isCore "Maybe" "Nothing" name then
++                Just "the Nothing branch"
++
++            else if isCore "Result" "Err" name then
++                Just "the Err branch"
++
++            else
++                Nothing
++
++        PAs { pattern = inner } ->
++            fallbackKind inner
++
++        _ ->
++            Nothing
++
++
+ {-| Where a case's facts came from, as an error says it: a `Bool`'s test, or
+ an `Int`'s literal patterns.
+ -}
+diff --git a/packages/refine/src/Geng/Refine/Error.geng b/packages/refine/src/Geng/Refine/Error.geng
+index ed80c66a..06c02d27 100644
+--- a/packages/refine/src/Geng/Refine/Error.geng
++++ b/packages/refine/src/Geng/Refine/Error.geng
+@@ -384,6 +384,9 @@ uncheckedPhrase about =
+         Obligation { text } ->
+             "that `" ++ text ++ "` stays inside `Int`"
+ 
++        Fallback { kind, text } ->
++            "that " ++ kind ++ " " ++ text ++ " is unreachable"
++
+ 
+ {-| The excerpt, or where it is when the source is not at hand. -}
+ whereItIs : Maybe String -> Goal -> Array Block
+diff --git a/vendor/gren-lang/compiler/src/Terminal/Refine.geng b/vendor/gren-lang/compiler/src/Terminal/Refine.geng
+index a8846a60..209460e1 100644
+--- a/vendor/gren-lang/compiler/src/Terminal/Refine.geng
++++ b/vendor/gren-lang/compiler/src/Terminal/Refine.geng
+@@ -450,6 +450,7 @@ goalErrors config modules =
+                 Check.checkWith
+                     { recording = Dict.member "GENG_REFINE_QUERIES" config.envVars
+                     , everyModule = Dict.member "GENG_REFINE_EVERY_MODULE" config.envVars
++                    , probe = Dict.member "GENG_PROOF_PROBE" config.envVars
+                     }
+                     (\name -> withCore || name.package /= "core")
+                     modules
