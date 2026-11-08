@@ -1,0 +1,83 @@
+-- CANNOT SHOW A REFINEMENT ----------------------------------- src/Charset.geng
+
+`Decoder` requires this of its argument `lead`:
+
+    lead == 0 || (0x81 <= lead && lead <= 0xFE)
+
+and I cannot show it here:
+
+48|         Decoder b
+            ^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    b == 0 || (b /= 0 && 129 <= b && b <= 254)
+
+What I know here:
+
+    128 <= b && b <= 254    from the test on line 47
+
+With `b = 128`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT ----------------------------------- src/Charset.geng
+
+`Path` requires this of its argument `record`:
+
+    0 <= record.sep && record.sep <= Bytes.length record.bytes
+
+and I cannot show it here:
+
+75|     Path { bytes = bytes, sep = 1 }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 < Bytes.length bytes
+
+I know nothing here that bears on it.
+
+With `Bytes.length bytes = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`Decoder` requires this of its argument `lead`:
+
+    lead == 0 || (0x81 <= lead && lead <= 0xFE)
+
+and I cannot show it here:
+
+48|     Array.map Decoder bytes
+                  ^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    $0 == 0 || ($0 /= 0 && 129 <= $0 && $0 <= 254)
+
+I know nothing here that bears on it.
+
+With `$0 = -1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`Decoder` requires this of its argument `lead`:
+
+    lead == 0 || (0x81 <= lead && lead <= 0xFE)
+
+and I cannot show it here:
+
+26|         Decoder (b + 1)
+            ^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    b + 1 == 0 || (b + 1 /= 0 && 129 <= b + 1 && b + 1 <= 254)
+
+What I know here:
+
+    129 <= b && b <= 254    from the test on line 25
+
+With `b = 254`, it is False.
+

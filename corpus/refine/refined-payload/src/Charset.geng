@@ -1,0 +1,87 @@
+module Charset exposing (Lead, Decoder(..), Path(..), fresh, afterLead, wrongLead, rowOf, path, wrongPath, lastBefore)
+
+{-| Refined payloads (`m4-refine-t1.md` TO13, Dnene17 item 2): a variant's
+argument may be a refined alias or a record with refined fields, and that is
+the constructor's contract. It is asked where the constructor is applied,
+here and in `Main`, and known where it is matched, as a call's argument
+refinement is asked and a signature's is known. `Decoder` is puritty's EUC-KR
+decoder's state (`Vt.Charset`): 0, or the lead byte a read ended on.
+-}
+
+import Bytes exposing (Bytes)
+import UInt8
+
+
+type alias Lead =
+    (lead : Int where lead == 0 || (0x81 <= lead && lead <= 0xFE))
+
+
+type Decoder
+    = Decoder Lead
+
+
+{-| A path and where its last separator is: inside the bytes, or at their
+end when there is none. -}
+type Path
+    = Path { bytes : Bytes, sep : Int where 0 <= sep && sep <= Bytes.length bytes }
+
+
+fresh : Decoder
+fresh =
+    Decoder 0
+
+
+{-| A byte kept only when it is a lead. -}
+afterLead : Int -> Decoder
+afterLead b =
+    if 0x81 <= b && b <= 0xFE then
+        Decoder b
+
+    else
+        Decoder 0
+
+
+{-| Refuted: `0x80` is no lead. -}
+wrongLead : Int -> Decoder
+wrongLead b =
+    if 0x80 <= b && b <= 0xFE then
+        Decoder b
+
+    else
+        fresh
+
+
+{-| The row of the index a pending lead starts: what the match knows of the
+payload proves the read in range. -}
+rowOf : (rows : Array Int where Array.length rows == 126) -> Decoder -> Int
+rowOf rows d =
+    when d is
+        Decoder lead ->
+            if lead == 0 then
+                -1
+
+            else
+                Array.getProven (lead - 0x81) rows
+
+
+path : Bytes -> Path
+path bytes =
+    Path { bytes = bytes, sep = Bytes.length bytes }
+
+
+{-| Refuted: an empty path has no byte 1. -}
+wrongPath : Bytes -> Path
+wrongPath bytes =
+    Path { bytes = bytes, sep = 1 }
+
+
+{-| The byte before the separator, when there is one. -}
+lastBefore : Path -> Int
+lastBefore p =
+    when p is
+        Path { bytes, sep } ->
+            if sep > 0 then
+                UInt8.toInt (Bytes.getProven (sep - 1) bytes)
+
+            else
+                0

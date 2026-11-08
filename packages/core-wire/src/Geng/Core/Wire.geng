@@ -184,6 +184,9 @@ type Table
   - `NamedWithoutPath`: a `Named` whose `path` has no step.
   - `SourceWithoutPredicate`, `PredicateWithoutSource`: a `Named`'s `source`
     is present exactly when its `predicate` is (D812).
+  - `CtorRefinementNotItsArgument`: a `Ctor`'s `refinement` whose path is not
+    `[StepArg 0]`, or on a constructor that has not one field
+    (`m4-refine-t1.md` TO13).
 
 -}
 type Rule
@@ -209,6 +212,7 @@ type Rule
     | NamedWithoutPath
     | SourceWithoutPredicate
     | PredicateWithoutSource
+    | CtorRefinementNotItsArgument
 
 
 {-| A module, or the first thing wrong with the file. -}
@@ -1013,7 +1017,11 @@ dataDecl ctx (V7.DataDecl d) =
                                                     |> Result.andThen
                                                         (\ctorName ->
                                                             each "fields" typeAt c k.fields
-                                                                |> Result.map (\fields -> { name = ctorName, tag = k.tag, fields = fields })
+                                                                |> Result.andThen
+                                                                    (\fields ->
+                                                                        ctorRefinement c (Array.length fields) k.refinement
+                                                                            |> Result.map (\refinement -> { name = ctorName, tag = k.tag, fields = fields, refinement = refinement })
+                                                                    )
                                                         )
                                             )
                                             ctx
@@ -1217,6 +1225,26 @@ signature ctx (V7.Signature sig) =
                                     |> Result.map (\_ -> { binder = bndr, named = names })
                         )
             )
+
+
+{-| A constructor's contract (`m4-refine-t1.md` TO13): a `Named` of its one
+argument, at `[StepArg 0]`. -}
+ctorRefinement : Ctx -> Int -> Maybe V7.Named -> Result Failure (Maybe Core.Named)
+ctorRefinement ctx fields given =
+    when given is
+        Nothing ->
+            Ok Nothing
+
+        Just n ->
+            namedEntry (at "refinement" ctx) n
+                |> Result.andThen
+                    (\named ->
+                        if fields == 1 && named.path == [ Core.StepArg 0 ] then
+                            Ok (Just named)
+
+                        else
+                            fail (at "refinement" ctx) CtorRefinementNotItsArgument
+                    )
 
 
 {-| A name's path, a step a level: the result is 0 and argument `i` is `i + 1`.
@@ -2035,8 +2063,21 @@ seeDataDecl : Core.DataDecl -> Seen -> Seen
 seeDataDecl d seen =
     seeName d.name seen
         |> (\s -> Array.foldl seeString s d.params)
-        |> (\s -> Array.foldl (\k acc -> Array.foldl seeType (seeName k.name acc) k.fields) s d.ctors)
+        |> (\s -> Array.foldl (\k acc -> seeCtorRefinement k.refinement (Array.foldl seeType (seeName k.name acc) k.fields)) s d.ctors)
         |> (\s -> Array.foldl seeName s d.classes)
+
+
+{-| A constructor's contract, seen in the order the encoder writes a `Named`. -}
+seeCtorRefinement : Maybe Core.Named -> Seen -> Seen
+seeCtorRefinement refinement seen =
+    when refinement is
+        Nothing ->
+            seen
+
+        Just n ->
+            seeBinder n.binder seen
+                |> (\s -> Maybe.withDefault s (Maybe.map (\p -> seeExpr p s) n.predicate))
+                |> seeString n.source
 
 
 seeClassDecl : Core.ClassDecl -> Seen -> Seen
@@ -2653,10 +2694,17 @@ emitDataDecl t d =
         (allOk (strIx t) d.params)
         (allOk
             (\k ->
-                Result.map2
-                    (\name fields -> V7.Ctor { name = name, tag = k.tag, fields = fields, unknown_fields = [] })
+                Result.map3
+                    (\name fields refinement -> V7.Ctor { name = name, tag = k.tag, fields = fields, refinement = refinement, unknown_fields = [] })
                     (nameIx t k.name)
                     (allOk (typeIx t) k.fields)
+                    (when k.refinement is
+                        Nothing ->
+                            Ok Nothing
+
+                        Just n ->
+                            emitNamed t n |> Result.map Just
+                    )
             )
             d.ctors
         )

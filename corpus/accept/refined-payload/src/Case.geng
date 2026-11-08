@@ -1,0 +1,89 @@
+module Case exposing (results)
+
+{-| A program whose constructors carry refinements, every goal proved, builds
+and runs on every target (`m4-refine-t1.md` TO13, Dnene17): `Decoder`'s
+argument is a refined alias, a lead byte or 0, kept across the bytes as
+puritty's EUC-KR decoder keeps it, and read with `Array.getProven` on the
+contract's word alone; `Path`'s is a record with a refined field. Then the
+refinements are erased, and it runs as any other program does.
+
+-}
+
+import Bytes exposing (Bytes)
+import UInt8
+
+
+type alias Lead =
+    (lead : Int where lead == 0 || (0x81 <= lead && lead <= 0xFE))
+
+
+type Decoder
+    = Decoder Lead
+
+
+type Path
+    = Path { bytes : Bytes, sep : Int where 0 <= sep && sep <= Bytes.length bytes }
+
+
+{-| The decoder after one byte: a lead is kept for the next byte, and a
+trail after a lead, or any other byte, leaves none. -}
+step : Int -> Decoder -> Decoder
+step b d =
+    when d is
+        Decoder lead ->
+            if lead == 0 && 0x81 <= b && b <= 0xFE then
+                Decoder b
+
+            else
+                Decoder 0
+
+
+{-| Where a pending lead's row starts: the contract says the index is within
+126 rows. -}
+rowStart : Array Int -> Decoder -> Int
+rowStart rows d =
+    when d is
+        Decoder lead ->
+            if lead == 0 || Array.length rows /= 126 then
+                -1
+
+            else
+                Array.getProven (lead - 0x81) rows
+
+
+feed : Array Int -> Int -> Decoder -> Array String -> Array String
+feed bytes i d out =
+    when Array.get i bytes is
+        Just b ->
+            let
+                next =
+                    step b d
+            in
+            feed bytes (i + 1) next (Array.pushLast (String.fromInt (rowStart (Array.range 0 125 |> Array.map (\r -> r * 10)) next)) out)
+
+        Nothing ->
+            out
+
+
+path : Bytes -> Path
+path bytes =
+    Path { bytes = bytes, sep = Bytes.length bytes }
+
+
+lastBefore : Path -> Int
+lastBefore p =
+    when p is
+        Path { bytes, sep } ->
+            if sep > 0 then
+                UInt8.toInt (Bytes.getProven (sep - 1) bytes)
+
+            else
+                0
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "rows", value = feed [ 0x41, 0xB0, 0xA1, 0x81, 0xFE, 0xFE ] 0 (Decoder 0) [] |> String.join ", " }
+    , { name = "last byte", value = String.fromInt (lastBefore (path (Bytes.fromString "a/b"))) }
+    , { name = "empty", value = String.fromInt (lastBefore (path Bytes.empty)) }
+    ]

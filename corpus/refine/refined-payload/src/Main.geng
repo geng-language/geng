@@ -1,0 +1,48 @@
+module Main exposing (main)
+
+{-| A refined constructor applied and matched in another module than its own
+(`m4-refine-t1.md` TO13): its contract is in its module's Core, which the
+checker reads for every module, as it reads a function's signature. Nothing
+in this module has a signature of its own that refines anything: building a
+refined constructor is what makes it owe goals. -}
+
+import Charset exposing (Decoder(..))
+import Task exposing (Task)
+
+
+resume : Int -> Decoder
+resume b =
+    if b >= 0x81 && b < 0xFF then
+        Decoder b
+
+    else
+        Decoder 0
+
+
+{-| Refuted: a lead and the byte after it are not both leads. -}
+twoAhead : Int -> Decoder
+twoAhead b =
+    if b >= 0x81 && b <= 0xFE then
+        Decoder (b + 1)
+
+    else
+        Decoder 0
+
+
+pending : Decoder -> Bool
+pending d =
+    when d is
+        Decoder lead ->
+            lead /= 0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
+
+
+{-| Refused: a refined constructor passed as a function is a lambda whose
+argument the checker knows nothing of, as a refined function's is. -}
+asValue : Array Int -> Array Decoder
+asValue bytes =
+    Array.map Decoder bytes

@@ -178,12 +178,12 @@ alias's own name, `n`, or `n2` when the signature already has an `n`. Its
 predicate reads only its own value, so `Nat` cannot say "an index into this
 array" (D868): write that one out.
 
-A refined alias goes only where a signature names a value (D869), or in a
-field of a record there (Dnene14, below). `Array Nat`, `Maybe Nat`,
-`Maybe { count : Nat }`, a variant's argument, another alias's body and
-`(x : Nat)` in an expression are refused, since nothing there is a value its
-predicate is about, and dropping it there would promise you what nothing
-checks.
+A refined alias goes only where a signature names a value (D869), in a
+field of a record there (Dnene14, below), or as the whole argument of a
+variant (Dnene17, below). `Array Nat`, `Maybe Nat`, `Maybe { count : Nat }`,
+another alias's body and `(x : Nat)` in an expression are refused, since
+nothing there is a value its predicate is about, and dropping it there would
+promise you what nothing checks.
 
 **A record's invariant** is a refined alias over the record, its predicate
 reading the fields ([`m4-refine-t1.md` TO5], Dnene13):
@@ -239,11 +239,55 @@ signature may carry field predicates as well, named or bare (a bare one is
 named `record`).
 
 A record with a refined field is a refined type, so it goes where a refined
-alias goes: a type alias's body, or an argument or a result. It is refused in
-a type's argument, `Maybe { index : Int where index >= 0 }`, in another
-record's field, and in a variant, each with `MISPLACED REFINEMENT`; so is an
-extensible record, `{ r | index : Int where ... }`, until a program shows it
-is wanted.
+alias goes: a type alias's body, an argument or a result, or a variant's whole
+argument. It is refused in a type's argument, `Maybe { index : Int where
+index >= 0 }`, and in another record's field, each with `MISPLACED
+REFINEMENT`; so is an extensible record, `{ r | index : Int where ... }`,
+until a program shows it is wanted.
+
+**A constructor's contract** (Dnene17, [`m4-refine-t1.md` TO13]): when a
+variant's argument is a refined alias, or a record with refined fields, every
+`Decoder b` is asked to show it, and every match knows it of what it binds:
+
+```gren
+type alias Lead =
+    (lead : Int where lead == 0 || (0x81 <= lead && lead <= 0xFE))
+
+type Decoder
+    = Decoder Lead
+
+type Path
+    = Path { bytes : Bytes, sep : Int where 0 <= sep && sep <= Bytes.length bytes }
+
+-- asked where the constructor is applied, in any module
+afterLead : Int -> Decoder
+afterLead b =
+    if 0x81 <= b && b <= 0xFE then
+        Decoder b
+
+    else
+        Decoder 0
+
+-- known where it is matched: the read needs no test of its own
+rowOf : (rows : Array Int where Array.length rows == 126) -> Decoder -> Int
+rowOf rows d =
+    when d is
+        Decoder lead ->
+            if lead == 0 then
+                -1
+
+            else
+                Array.getProven (lead - 0x81) rows
+```
+
+A wrong one is refused where it is built, as a wrong argument is at a call:
+`Decoder b` under `0x80 <= b` is `CANNOT SHOW A REFINEMENT`, with `b = 128`.
+A refined constructor passed as a function, `Array.map Decoder bytes`, is
+refused too, since nothing is known of the argument it will get; write the
+lambda and test there. The refinement is written through an alias or on a
+record's fields: a name or predicate written on the argument itself, `Decoder
+(lead : Int where ...)`, is still `MISPLACED REFINEMENT`, until code written
+with the alias asks for it.
 
 A record literal passed where a `Move` is asked is held to the predicate with
 the values it was written with; an update is held with the fields it wrote
@@ -766,3 +810,4 @@ has used the first design.
 [`m4-refine-t1.md` TO8]: ../m4-refine-t1.md#to8--the-per-field-form
 [`m4-refine-t1.md` TO11]: ../m4-refine-t1.md#to11--piece-2-built-constructors-in-the-checker
 [`m4-refine-t1.md` TO12]: ../m4-refine-t1.md#to12--piece-3-built-which-constructor-a-maybe-is
+[`m4-refine-t1.md` TO13]: ../m4-refine-t1.md#to13--piece-4-built-refined-payloads

@@ -7,8 +7,9 @@ built (TO4, TO5); TO6 is what the rows' code needed of the checker besides,
 and TO7 the rows re-judged with it, which ends piece 3. TO8 is piece 4, the
 per-field form (Dnene15). TO9 surveys the second step, measures with
 constructors, and orders it into six pieces (Dnene16), whose syntax
-questions Dnene17 answers; TO10 is the first, a builder's length, and TO11
-the second, constructors in the checker.
+questions Dnene17 answers; TO10 is the first, a builder's length, TO11
+the second, constructors in the checker, TO12 the third, which constructor
+a `Maybe` is, and TO13 the fourth, refined payloads.
 
 `m4-refine-next.md` is the survey this follows: its ladder (RX2), the 182 rows
 it filed at T1 (RX3), and RX7's suggested order, which put T1 first. RX8's
@@ -877,3 +878,108 @@ the same; recorded, both pass. The wire reports count the new signatures'
 nodes (the `var` row 27,314 to 27,335, and the like), re-written by the
 `wire` gate, which passes. `own`, `quad`, `beam`, `native`, `proto`,
 `resolve` and `browser` did not move.
+
+## TO13 · Piece 4 built: refined payloads
+
+Built 2026-11-08, the fourth of Dnene16's pieces, in the form Dnene17 item 2
+took. **A variant's whole argument may be a refined alias, or a record with
+refined fields, and that is the constructor's contract**: asked of its
+argument wherever the constructor is applied, in any module, and known of
+what a `when` binds wherever it is matched, as a call's argument
+refinement is asked and a signature's is known.
+
+```gren
+type alias Lead =
+    (lead : Int where lead == 0 || (0x81 <= lead && lead <= 0xFE))
+
+type Decoder
+    = Decoder Lead
+
+type Path
+    = Path { bytes : Bytes, sep : Int where 0 <= sep && sep <= Bytes.length bytes }
+```
+
+No grammar changed: both forms were D869's and Dnene15's refusal, which is
+lifted for a variant's whole argument and nowhere else. A name or predicate
+written on the argument itself, `Decoder (lead : Int where ...)`, is still
+`MISPLACED REFINEMENT`, as Dnene17 has it.
+
+### TO13.1 · Where the contract lives
+
+A constructor has no binder, so the contract cannot be one of Core's
+`signatures`, which the ownership checker and the refinement checker pair
+with a definition (`isTopLevel`, `markLines`). It is a field of Core's
+`Ctor` instead: `optional Named refinement = 4` in `v7.proto`, a `Named` at
+`[StepArg 0]`, its binder named as the alias or record names its value
+(`lead`, `record`). A pure addition at an unused tag, as `signatures` was,
+so the version stays 7; a module with no refined constructor writes the
+same bytes as before.
+
+### TO13.2 · What was built
+
+| where | what |
+|---|---|
+| fork, `Canonicalize/Type.hs`, `Environment/Local.hs` | `canonicalizeVariantArg`: a variant's argument read as `refinedPositionAt` reads a signature's position, the alias's or record's refinement kept; anything else canonicalized as before. The constructors are added after the aliases' predicates are read, so a contract has the finished predicate |
+| fork, `AST/Canonical.hs` | `Can.Module._ctorRefinements`, each refined constructor and its refinement |
+| fork, `Canonicalize/NodeId.hs`, `Type/Constrain/Module.hs`, `Type/Resolve.hs` | a contract's predicate numbered, typed (its name at the argument's type, the type's variables flexible) and elaborated, as a signature's is; without them its `==` had no instance and the lowering stopped |
+| fork, `Core/AST.hs`, `Core/Lower/*.hs`, `Core/Pretty.hs`, `Core/Wire/*.hs` | `Ctor._ctorRefinement`, lowered with the predicate (`ctorNamed`), printed under the constructor, written and read at tag 4; the reader refuses a contract not at `[StepArg 0]` or on a constructor without one field |
+| fork, `builder/src/Generate.hs` | `owing` counts a module that applies or matches a constructor with a contract, and `checkerReads` keeps a module whose contract a walked module uses, with what its predicate reads, though none of its definitions is named |
+| fork, `Reporting/Error/Canonicalize.hs` | the two `MISPLACED REFINEMENT` messages name a variant's whole argument among the places a refined alias or record goes |
+| `schema/geng/core/v7.proto`, `packages/core-wire` | the field; `Geng.Core.V7` generated again (`proto` holds it to the generator); `Core.Ctor.refinement`, read with `CtorRefinementNotItsArgument` for the same refusal, and seen in the string table in the order the Haskell writer writes it |
+| `packages/refine` | the contracts of every module's constructors (`ctorContracts`, beside `ctorTags`); `ECtor` with its argument `require`s the contract, as a call's argument refinement; `bindPattern` knows it of the payload a `PCtor` binds, out of a constructor the walk built or, for a value it knows nothing of, a fresh value of the argument's type; `refs` records a constructor (`c:`), so `callsRefined` and `owingDefs` count a module and a definition that build a refined one |
+
+### TO13.3 · What came up
+
+- **The checker never saw the second module.** The builder chooses which
+  modules the checker walks before the checker runs (`owing`, D874), from
+  signatures and calls of refined functions; a module that only built a
+  refined constructor was not among them, and its goals went unasked. The
+  checker's own selection (`callsRefined`, `owingDefs`) had the same gap.
+  Both count constructors now.
+- **A constructor passed as a value is refused**, `Array.map Decoder bytes`:
+  Core makes it a lambda, whose argument the checker knows nothing of, as a
+  refined function's would be. The counterexample names the lambda's
+  argument by Core's name for it, `$0 = -1`, which is registered.
+- A type with one constructor of one argument is unboxed by the backends,
+  but Core keeps the `ECtor` and the `PCtor`, so the checker sees both.
+
+### TO13.4 · What holds it
+
+- **`corpus/refine/refined-payload`**: `Charset` declares `Decoder` and
+  `Path`; `fresh`, `afterLead` and `path` build them under their contracts,
+  `rowOf` reads `Array.getProven (lead - 0x81)` on the contract's word
+  alone, and `lastBefore` reads `Bytes.getProven (sep - 1)`, both matching a
+  value the walk knows nothing of. `Main` builds `Decoder` in another module
+  with no signature of its own. `wrongLead` (`b = 128`), `wrongPath` (empty
+  bytes, `sep = 1`), `twoAhead` (`b = 254`) and `asValue` are refused. 16
+  goals, 4 errors.
+- **`accept/refined-payload`**: an EUC-KR decoder's state kept across six
+  bytes and a path's last byte, every goal proved, runs on every target.
+- **`reject/refinement-field-variant`** is retired: it was this form,
+  refused "until a constructor may carry a predicate". The other three
+  `MISPLACED REFINEMENT` cases move only in the message's sentence.
+
+### TO13.5 · The rows
+
+Of the 86, 31 are fully provable after four pieces, as Dnene16 counted
+(`tally-ctor.py`, judged from the pieces each row needs, each built, as
+TO12.3 judged its rows): the three that needed only refined payloads,
+`Vt/Charset.geng:53`, whose shape is the corpus case's `Decoder`,
+`Os/Path.geng:94` and `String/Parser/Advanced.geng:126`; and five that needed
+them beside constructors and a `Maybe`'s constructor, `Json/Value.geng:1695`,
+`InsertExpressions.geng:995` and `:1089`, and `Queue.geng:136` and `:153`.
+None was changed in its package.
+
+**Gates.** The eighteen non-syntax gates run (`fmt-fuzz` not: the grammar did
+not change) and pass. `refine` 24 of 24, the new case among them; `oracle`
+27 programs and 9,494 questions agreed with (TO12's 26 and 9,478, the new
+case the difference); `run` 4,758 case-runs, 3,941 pass, 60 diverge as
+before, the new accept case passing on every target and the retired reject
+case gone; `optimize` 795, its 4 diverges as before; `embed` 169 pass;
+`cache` 233; `core-golden` 234, its only moves the new case and its line in
+`mono/deps.sha256`; `wire` re-writes its reports with the new case's nodes
+(330 pre-pass modules where there were 329), and `proto` holds the
+regenerated `Geng.Core.V7` to the generator. The fork's own suite,
+`cabal test`, is 444 examples with no failure, two of them the new
+refusals; its check of the primitive table's size, which had said 215 since
+Dnene5 added the 216th, says 216.

@@ -1,0 +1,986 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Bytes
+  4 Inspect
+  5 String
+  6 UInt8
+
+-- typed
+  step
+  rowStart
+  feed
+  path
+  lastBefore
+  results
+
+data Case.Decoder
+  | 0 Case.Decoder Basics.Int
+      lead where "lead == 0 || (0x81 <= lead && lead <= 0xFE)"
+        case
+          app
+            Basics.$i$Eq$Int$eq
+            lead
+            0i32
+        of
+          Basics.True#0 ->
+            Basics.True#0
+          Basics.False#1 ->
+            case
+              app
+                witapp
+                  Basics.le
+                  Basics.$i$Ord$Int
+                129i32
+                lead
+            of
+              Basics.True#0 ->
+                app
+                  witapp
+                    Basics.le
+                    Basics.$i$Ord$Int
+                  lead
+                  254i32
+              Basics.False#1 ->
+                Basics.False#1
+
+
+
+data Case.Path
+  | 0 Case.Path { bytes : Bytes.Bytes, sep : Basics.Int }
+      record where "0 <= record.sep && record.sep <= Bytes.length record.bytes"
+        case
+          app
+            witapp
+              Basics.le
+              Basics.$i$Ord$Int
+            0i32
+            access .sep
+              record
+        of
+          Basics.True#0 ->
+            app
+              witapp
+                Basics.le
+                Basics.$i$Ord$Int
+              access .sep
+                record
+              app
+                Bytes.length
+                access .bytes
+                  record
+          Basics.False#1 ->
+            Basics.False#1
+
+
+
+derived instance Basics.Eq Case.Decoder
+  eq =
+    Case.$i$Eq$Decoder$eq
+
+derived instance Basics.Eq Case.Path
+  eq =
+    Case.$i$Eq$Path$eq
+
+derived instance Basics.Ord Case.Decoder
+  compare =
+    Case.$i$Ord$Decoder$compare
+
+derived instance Inspect.Inspect Case.Decoder
+  inspect =
+    Case.$i$Inspect$Decoder$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Decoder$inspectAnnotation
+
+derived instance Inspect.Inspect Case.Path
+  inspect =
+    Case.$i$Inspect$Path$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Path$inspectAnnotation
+
+
+$i$Eq$Decoder$eq : (Case.Decoder, Case.Decoder -> Basics.Bool)
+$i$Eq$Decoder$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Decoder#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Decoder#0 $r0) ->
+            prim i32_eq
+              $l0
+              $r0
+
+
+
+$i$Eq$Decoder : { eq : (Case.Decoder, Case.Decoder -> Basics.Bool) }
+$i$Eq$Decoder =
+  record
+    .eq =
+      Case.$i$Eq$Decoder$eq
+
+$i$Eq$Path$eq : (Case.Path, Case.Path -> Basics.Bool)
+$i$Eq$Path$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Path#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Path#0 $r0) ->
+            let
+              $m0 =
+                app
+                  Bytes.$i$Eq$Bytes$eq
+                  access .bytes
+                    $l0
+                  access .bytes
+                    $r0
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  prim i32_eq
+                    access .sep
+                      $l0
+                    access .sep
+                      $r0
+                Basics.False#1 ->
+                  Basics.False#1
+
+
+
+
+$i$Eq$Path : { eq : (Case.Path, Case.Path -> Basics.Bool) }
+$i$Eq$Path =
+  record
+    .eq =
+      Case.$i$Eq$Path$eq
+
+$i$Inspect$Decoder$inspect : (Case.Decoder -> String.String)
+$i$Inspect$Decoder$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Decoder#0 $c0) ->
+        app
+          Inspect.ctor
+          "Decoder"
+          array
+            let
+              $n1 =
+                let
+                  $m0 =
+                    prim i32_lt
+                      $c0
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n0 =
+                          app
+                            String.intDigits
+                            $c0
+                      in
+                        prim str_append
+                          "-"
+                          $n0
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $c0
+
+            in
+              let
+                $m1 =
+                  app
+                    Inspect.hasTopLevelSpace
+                    0i32
+                    Maybe.Nothing#1
+                    $n1
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    let
+                      $n2 =
+                        prim str_append
+                          $n1
+                          ")"
+                    in
+                      prim str_append
+                        "("
+                        $n2
+                  Basics.False#1 ->
+                    $n1
+
+
+
+$i$Inspect$Decoder$inspectAnnotation : (Inspect.Proxy Case.Decoder -> Maybe.Maybe String.String)
+$i$Inspect$Decoder$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Decoder : { inspect : (Case.Decoder -> String.String), inspectAnnotation : (Inspect.Proxy Case.Decoder -> Maybe.Maybe String.String) }
+$i$Inspect$Decoder =
+  record
+    .inspect =
+      Case.$i$Inspect$Decoder$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Decoder$inspectAnnotation
+
+$i$Inspect$Path$inspect : (Case.Path -> String.String)
+$i$Inspect$Path$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Path#0 $c0) ->
+        app
+          Inspect.ctor
+          "Path"
+          array
+            let
+              $n1 =
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "bytes"
+                      .value =
+                        app
+                          Inspect.ctor
+                          "Bytes"
+                          array
+                            app
+                              Inspect.$i$Inspect$Array$inspect$s481937b7
+                              app
+                                Bytes.toArray
+                                access .bytes
+                                  $c0
+                    record
+                      .name =
+                        "sep"
+                      .value =
+                        let
+                          $m0 =
+                            prim i32_lt
+                              access .sep
+                                $c0
+                              0i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n0 =
+                                  app
+                                    String.intDigits
+                                    access .sep
+                                      $c0
+                              in
+                                prim str_append
+                                  "-"
+                                  $n0
+                            Basics.False#1 ->
+                              app
+                                String.intDigits
+                                prim i32_neg
+                                  access .sep
+                                    $c0
+
+            in
+              let
+                $m1 =
+                  app
+                    Inspect.hasTopLevelSpace
+                    0i32
+                    Maybe.Nothing#1
+                    $n1
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    let
+                      $n2 =
+                        prim str_append
+                          $n1
+                          ")"
+                    in
+                      prim str_append
+                        "("
+                        $n2
+                  Basics.False#1 ->
+                    $n1
+
+
+
+$i$Inspect$Path$inspectAnnotation : (Inspect.Proxy Case.Path -> Maybe.Maybe String.String)
+$i$Inspect$Path$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Path : { inspect : (Case.Path -> String.String), inspectAnnotation : (Inspect.Proxy Case.Path -> Maybe.Maybe String.String) }
+$i$Inspect$Path =
+  record
+    .inspect =
+      Case.$i$Inspect$Path$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Path$inspectAnnotation
+
+$i$Ord$Decoder$compare : (Case.Decoder, Case.Decoder -> Basics.Order)
+$i$Ord$Decoder$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Decoder#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Decoder#0 $r0) ->
+            let
+              $m1 =
+                prim i32_lt
+                  $l0
+                  $r0
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
+                  Basics.LT#0
+                Basics.False#1 ->
+                  let
+                    $m0 =
+                      prim i32_lt
+                        $r0
+                        $l0
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        Basics.GT#2
+                      Basics.False#1 ->
+                        Basics.EQ#1
+
+
+
+
+
+$i$Ord$Decoder : { compare : (Case.Decoder, Case.Decoder -> Basics.Order) }
+$i$Ord$Decoder =
+  record
+    .compare =
+      Case.$i$Ord$Decoder$compare
+
+lastBefore : (Case.Path -> Basics.Int)
+lastBefore =
+  \p ->
+    case
+      p
+    of
+      (Case.Path#0 { bytes = bytes, sep = sep }) ->
+        let
+          $m1 =
+            let
+              $m0 =
+                prim i32_lt
+                  sep
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
+                  prim i32_lt
+                    0i32
+                    sep
+
+        in
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              let
+                $n0 =
+                  prim i32_sub
+                    sep
+                    1i32
+                $n1 =
+                  prim bytes_get_u8
+                    bytes
+                    $n0
+              in
+                prim u8_to_i32
+                  $n1
+            Basics.False#1 ->
+              0i32
+
+
+
+path : (Bytes.Bytes -> Case.Path)
+path =
+  \bytes ->
+    Case.Path#0
+      record
+        .bytes =
+          bytes
+        .sep =
+          app
+            Bytes.length
+            bytes
+
+rowStart : (Array.Array Basics.Int, Case.Decoder -> Basics.Int)
+rowStart =
+  \rows, d ->
+    case
+      d
+    of
+      (Case.Decoder#0 lead) ->
+        let
+          $m1 =
+            prim i32_eq
+              lead
+              0i32
+        in
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              -1i32
+            Basics.False#1 ->
+              let
+                $n0 =
+                  prim arr_length
+                    rows
+              in
+                let
+                  $m0 =
+                    prim i32_eq
+                      $n0
+                      126i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n2 =
+                          prim i32_sub
+                            lead
+                            129i32
+                      in
+                        prim arr_get
+                          rows
+                          $n2
+                    Basics.False#1 ->
+                      -1i32
+
+
+
+
+step : (Basics.Int, Case.Decoder -> Case.Decoder)
+step =
+  \b, d ->
+    case
+      d
+    of
+      (Case.Decoder#0 lead) ->
+        let
+          $m5 =
+            prim i32_eq
+              lead
+              0i32
+        in
+          case
+            $m5
+          of
+            Basics.True#0 ->
+              let
+                $m4 =
+                  let
+                    $m1 =
+                      prim i32_lt
+                        129i32
+                        b
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        Basics.True#0
+                      Basics.False#1 ->
+                        let
+                          $m0 =
+                            prim i32_lt
+                              b
+                              129i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              Basics.False#1
+                            Basics.False#1 ->
+                              Basics.True#0
+
+
+              in
+                case
+                  $m4
+                of
+                  Basics.True#0 ->
+                    let
+                      $m3 =
+                        prim i32_lt
+                          b
+                          254i32
+                    in
+                      case
+                        $m3
+                      of
+                        Basics.True#0 ->
+                          Case.Decoder#0
+                            b
+                        Basics.False#1 ->
+                          let
+                            $m2 =
+                              prim i32_lt
+                                254i32
+                                b
+                          in
+                            case
+                              $m2
+                            of
+                              Basics.True#0 ->
+                                Case.Decoder#0
+                                  0i32
+                              Basics.False#1 ->
+                                Case.Decoder#0
+                                  b
+
+
+                  Basics.False#1 ->
+                    Case.Decoder#0
+                      0i32
+
+            Basics.False#1 ->
+              Case.Decoder#0
+                0i32
+
+
+
+feed : (Array.Array Basics.Int, Basics.Int, Case.Decoder, Array.Array String.String -> Array.Array String.String)
+feed =
+  \bytes, i, d, out ->
+    join
+      $t0 =
+        \bytes, i, d, out ->
+          let
+            $n0 =
+              prim arr_length
+                bytes
+          in
+            let
+              $n1 =
+                let
+                  $m0 =
+                    prim i32_lt
+                      i
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      prim i32_add
+                        $n0
+                        i
+                    Basics.False#1 ->
+                      i
+
+            in
+              let
+                $m5 =
+                  prim i32_lt
+                    $n1
+                    0i32
+              in
+                case
+                  $m5
+                of
+                  Basics.True#0 ->
+                    out
+                  Basics.False#1 ->
+                    let
+                      $m4 =
+                        prim i32_lt
+                          $n1
+                          $n0
+                    in
+                      case
+                        $m4
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n13 =
+                              prim arr_get
+                                bytes
+                                $n1
+                          in
+                            let
+                              $n14 =
+                                app
+                                  Case.step
+                                  $n13
+                                  d
+                            in
+                              jump $t0
+                                bytes
+                                prim i32_add
+                                  i
+                                  1i32
+                                $n14
+                                let
+                                  $n15 =
+                                    app
+                                      Array.range
+                                      0i32
+                                      125i32
+                                  $n16 =
+                                    prim arr_length
+                                      $n15
+                                  $n18 =
+                                    app
+                                      Array.mapHelp
+                                      \$n17 ->
+                                        prim i32_mul
+                                          $n17
+                                          10i32
+                                      $n15
+                                      0i32
+                                      $n16
+                                      prim tr_new
+                                        $n16
+                                  $n19 =
+                                    prim tr_to_array
+                                      $n18
+                                  $n23 =
+                                    case
+                                      $n14
+                                    of
+                                      (Case.Decoder#0 $n20) ->
+                                        let
+                                          $m2 =
+                                            prim i32_eq
+                                              $n20
+                                              0i32
+                                        in
+                                          case
+                                            $m2
+                                          of
+                                            Basics.True#0 ->
+                                              -1i32
+                                            Basics.False#1 ->
+                                              let
+                                                $n21 =
+                                                  prim arr_length
+                                                    $n19
+                                              in
+                                                let
+                                                  $m1 =
+                                                    prim i32_eq
+                                                      $n21
+                                                      126i32
+                                                in
+                                                  case
+                                                    $m1
+                                                  of
+                                                    Basics.True#0 ->
+                                                      let
+                                                        $n22 =
+                                                          prim i32_sub
+                                                            $n20
+                                                            129i32
+                                                      in
+                                                        prim arr_get
+                                                          $n19
+                                                          $n22
+                                                    Basics.False#1 ->
+                                                      -1i32
+
+
+
+                                  $n25 =
+                                    let
+                                      $m3 =
+                                        prim i32_lt
+                                          $n23
+                                          0i32
+                                    in
+                                      case
+                                        $m3
+                                      of
+                                        Basics.True#0 ->
+                                          let
+                                            $n24 =
+                                              app
+                                                String.intDigits
+                                                $n23
+                                          in
+                                            prim str_append
+                                              "-"
+                                              $n24
+                                        Basics.False#1 ->
+                                          app
+                                            String.intDigits
+                                            prim i32_neg
+                                              $n23
+
+                                in
+                                  let
+                                    $n26 =
+                                      array
+                                        $n25
+                                  in
+                                    prim arr_append
+                                      out
+                                      $n26
+                        Basics.False#1 ->
+                          out
+
+
+    in
+      jump $t0
+        bytes
+        i
+        d
+        out
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "rows"
+      .value =
+        app
+          String.join
+          ", "
+          app
+            Case.feed
+            array
+              65i32
+              176i32
+              161i32
+              129i32
+              254i32
+              254i32
+            0i32
+            Case.Decoder#0
+              0i32
+            array
+    record
+      .name =
+        "last byte"
+      .value =
+        let
+          $n0 =
+            app
+              Bytes.fromString
+              "a/b"
+          $n6 =
+            let
+              $m2 =
+                Case.Path#0
+                  record
+                    .bytes =
+                      $n0
+                    .sep =
+                      app
+                        Bytes.length
+                        $n0
+            in
+              case
+                $m2
+              of
+                (Case.Path#0 { bytes = $n2, sep = $n3 }) ->
+                  let
+                    $m1 =
+                      let
+                        $m0 =
+                          prim i32_lt
+                            $n3
+                            0i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            Basics.False#1
+                          Basics.False#1 ->
+                            prim i32_lt
+                              0i32
+                              $n3
+
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n4 =
+                            prim i32_sub
+                              $n3
+                              1i32
+                          $n5 =
+                            prim bytes_get_u8
+                              $n2
+                              $n4
+                        in
+                          prim u8_to_i32
+                            $n5
+                      Basics.False#1 ->
+                        0i32
+
+
+        in
+          let
+            $m3 =
+              prim i32_lt
+                $n6
+                0i32
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                let
+                  $n7 =
+                    app
+                      String.intDigits
+                      $n6
+                in
+                  prim str_append
+                    "-"
+                    $n7
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n6
+
+    record
+      .name =
+        "empty"
+      .value =
+        let
+          $n8 =
+            Bytes.empty
+          $n14 =
+            let
+              $m6 =
+                Case.Path#0
+                  record
+                    .bytes =
+                      $n8
+                    .sep =
+                      app
+                        Bytes.length
+                        $n8
+            in
+              case
+                $m6
+              of
+                (Case.Path#0 { bytes = $n10, sep = $n11 }) ->
+                  let
+                    $m5 =
+                      let
+                        $m4 =
+                          prim i32_lt
+                            $n11
+                            0i32
+                      in
+                        case
+                          $m4
+                        of
+                          Basics.True#0 ->
+                            Basics.False#1
+                          Basics.False#1 ->
+                            prim i32_lt
+                              0i32
+                              $n11
+
+                  in
+                    case
+                      $m5
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n12 =
+                            prim i32_sub
+                              $n11
+                              1i32
+                          $n13 =
+                            prim bytes_get_u8
+                              $n10
+                              $n12
+                        in
+                          prim u8_to_i32
+                            $n13
+                      Basics.False#1 ->
+                        0i32
+
+
+        in
+          let
+            $m7 =
+              prim i32_lt
+                $n14
+                0i32
+          in
+            case
+              $m7
+            of
+              Basics.True#0 ->
+                let
+                  $n15 =
+                    app
+                      String.intDigits
+                      $n14
+                in
+                  prim str_append
+                    "-"
+                    $n15
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n14
+
+

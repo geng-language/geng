@@ -1,0 +1,493 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  step
+  rowStart
+  feed
+  path
+  lastBefore
+  results
+
+data Case.Decoder
+  | 0 Case.Decoder Basics.Int
+      lead where "lead == 0 || (0x81 <= lead && lead <= 0xFE)"
+        case
+          app
+            Basics.$i$Eq$Int$eq
+            lead
+            0i32
+        of
+          Basics.True#0 ->
+            Basics.True#0
+          Basics.False#1 ->
+            case
+              app
+                witapp
+                  Basics.le
+                  Basics.$i$Ord$Int
+                129i32
+                lead
+            of
+              Basics.True#0 ->
+                app
+                  witapp
+                    Basics.le
+                    Basics.$i$Ord$Int
+                  lead
+                  254i32
+              Basics.False#1 ->
+                Basics.False#1
+
+
+
+data Case.Path
+  | 0 Case.Path { bytes : Bytes.Bytes, sep : Basics.Int }
+      record where "0 <= record.sep && record.sep <= Bytes.length record.bytes"
+        case
+          app
+            witapp
+              Basics.le
+              Basics.$i$Ord$Int
+            0i32
+            access .sep
+              record
+        of
+          Basics.True#0 ->
+            app
+              witapp
+                Basics.le
+                Basics.$i$Ord$Int
+              access .sep
+                record
+              app
+                Bytes.length
+                access .bytes
+                  record
+          Basics.False#1 ->
+            Basics.False#1
+
+
+
+derived instance Basics.Eq Case.Decoder
+  eq =
+    Case.$i$Eq$Decoder$eq
+
+derived instance Basics.Eq Case.Path
+  eq =
+    Case.$i$Eq$Path$eq
+
+derived instance Basics.Ord Case.Decoder
+  compare =
+    Case.$i$Ord$Decoder$compare
+
+derived instance Inspect.Inspect Case.Decoder
+  inspect =
+    Case.$i$Inspect$Decoder$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Decoder$inspectAnnotation
+
+derived instance Inspect.Inspect Case.Path
+  inspect =
+    Case.$i$Inspect$Path$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Path$inspectAnnotation
+
+
+$i$Eq$Decoder$eq : (Case.Decoder, Case.Decoder -> Basics.Bool)
+$i$Eq$Decoder$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Decoder#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Decoder#0 $r0) ->
+            app
+              Basics.$i$Eq$Int$eq
+              $l0
+              $r0
+
+
+
+$i$Eq$Decoder : { eq : (Case.Decoder, Case.Decoder -> Basics.Bool) }
+$i$Eq$Decoder =
+  record
+    .eq =
+      Case.$i$Eq$Decoder$eq
+
+$i$Eq$Path$eq : (Case.Path, Case.Path -> Basics.Bool)
+$i$Eq$Path$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Path#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Path#0 $r0) ->
+            case
+              app
+                Bytes.$i$Eq$Bytes$eq
+                access .bytes
+                  $l0
+                access .bytes
+                  $r0
+            of
+              Basics.True#0 ->
+                app
+                  Basics.$i$Eq$Int$eq
+                  access .sep
+                    $l0
+                  access .sep
+                    $r0
+              Basics.False#1 ->
+                Basics.False#1
+
+
+
+
+$i$Eq$Path : { eq : (Case.Path, Case.Path -> Basics.Bool) }
+$i$Eq$Path =
+  record
+    .eq =
+      Case.$i$Eq$Path$eq
+
+$i$Inspect$Decoder$inspect : (Case.Decoder -> String.String)
+$i$Inspect$Decoder$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Decoder#0 $c0) ->
+        app
+          Inspect.ctor
+          "Decoder"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$Int$inspect
+                $c0
+
+
+$i$Inspect$Decoder$inspectAnnotation : (Inspect.Proxy Case.Decoder -> Maybe.Maybe String.String)
+$i$Inspect$Decoder$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Decoder : { inspect : (Case.Decoder -> String.String), inspectAnnotation : (Inspect.Proxy Case.Decoder -> Maybe.Maybe String.String) }
+$i$Inspect$Decoder =
+  record
+    .inspect =
+      Case.$i$Inspect$Decoder$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Decoder$inspectAnnotation
+
+$i$Inspect$Path$inspect : (Case.Path -> String.String)
+$i$Inspect$Path$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Path#0 $c0) ->
+        app
+          Inspect.ctor
+          "Path"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "bytes"
+                    .value =
+                      app
+                        Bytes.$i$Inspect$Bytes$inspect
+                        access .bytes
+                          $c0
+                  record
+                    .name =
+                      "sep"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .sep
+                          $c0
+
+
+$i$Inspect$Path$inspectAnnotation : (Inspect.Proxy Case.Path -> Maybe.Maybe String.String)
+$i$Inspect$Path$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Path : { inspect : (Case.Path -> String.String), inspectAnnotation : (Inspect.Proxy Case.Path -> Maybe.Maybe String.String) }
+$i$Inspect$Path =
+  record
+    .inspect =
+      Case.$i$Inspect$Path$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Path$inspectAnnotation
+
+$i$Ord$Decoder$compare : (Case.Decoder, Case.Decoder -> Basics.Order)
+$i$Ord$Decoder$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Decoder#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Decoder#0 $r0) ->
+            app
+              Basics.$i$Ord$Int$compare
+              $l0
+              $r0
+
+
+
+$i$Ord$Decoder : { compare : (Case.Decoder, Case.Decoder -> Basics.Order) }
+$i$Ord$Decoder =
+  record
+    .compare =
+      Case.$i$Ord$Decoder$compare
+
+lastBefore : (Case.Path -> Basics.Int)
+lastBefore =
+  \p ->
+    case
+      p
+    of
+      (Case.Path#0 { bytes = bytes, sep = sep }) ->
+        case
+          app
+            witapp
+              Basics.gt
+              Basics.$i$Ord$Int
+            sep
+            0i32
+        of
+          Basics.True#0 ->
+            app
+              UInt8.toInt
+              app
+                Bytes.getProven
+                app
+                  Basics.$i$Num$Int$sub
+                  sep
+                  1i32
+                bytes
+          Basics.False#1 ->
+            0i32
+
+
+
+path : (Bytes.Bytes -> Case.Path)
+path =
+  \bytes ->
+    Case.Path#0
+      record
+        .bytes =
+          bytes
+        .sep =
+          app
+            Bytes.length
+            bytes
+
+rowStart : (Array.Array Basics.Int, Case.Decoder -> Basics.Int)
+rowStart =
+  \rows, d ->
+    case
+      d
+    of
+      (Case.Decoder#0 lead) ->
+        case
+          case
+            app
+              Basics.$i$Eq$Int$eq
+              lead
+              0i32
+          of
+            Basics.True#0 ->
+              Basics.True#0
+            Basics.False#1 ->
+              app
+                witapp
+                  Basics.notEqual
+                  Basics.$i$Eq$Int
+                app
+                  Array.length
+                  rows
+                126i32
+
+        of
+          Basics.True#0 ->
+            -1i32
+          Basics.False#1 ->
+            app
+              Array.getProven
+              app
+                Basics.$i$Num$Int$sub
+                lead
+                129i32
+              rows
+
+
+
+step : (Basics.Int, Case.Decoder -> Case.Decoder)
+step =
+  \b, d ->
+    case
+      d
+    of
+      (Case.Decoder#0 lead) ->
+        case
+          case
+            app
+              Basics.$i$Eq$Int$eq
+              lead
+              0i32
+          of
+            Basics.True#0 ->
+              case
+                app
+                  witapp
+                    Basics.le
+                    Basics.$i$Ord$Int
+                  129i32
+                  b
+              of
+                Basics.True#0 ->
+                  app
+                    witapp
+                      Basics.le
+                      Basics.$i$Ord$Int
+                    b
+                    254i32
+                Basics.False#1 ->
+                  Basics.False#1
+
+            Basics.False#1 ->
+              Basics.False#1
+
+        of
+          Basics.True#0 ->
+            Case.Decoder#0
+              b
+          Basics.False#1 ->
+            Case.Decoder#0
+              0i32
+
+
+
+feed : (Array.Array Basics.Int, Basics.Int, Case.Decoder, Array.Array String.String -> Array.Array String.String)
+feed =
+  \bytes, i, d, out ->
+    case
+      app
+        Array.get
+        i
+        bytes
+    of
+      (Maybe.Just#0 b) ->
+        let
+          next =
+            app
+              Case.step
+              b
+              d
+        in
+          app
+            Case.feed
+            bytes
+            app
+              Basics.$i$Num$Int$add
+              i
+              1i32
+            next
+            app
+              Array.pushLast
+              app
+                String.fromInt
+                app
+                  Case.rowStart
+                  app
+                    Basics.apR
+                    app
+                      Array.range
+                      0i32
+                      125i32
+                    app
+                      Array.map
+                      \r ->
+                        app
+                          Basics.$i$Num$Int$mul
+                          r
+                          10i32
+                  next
+              out
+      Maybe.Nothing#1 ->
+        out
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "rows"
+      .value =
+        app
+          Basics.apR
+          app
+            Case.feed
+            array
+              65i32
+              176i32
+              161i32
+              129i32
+              254i32
+              254i32
+            0i32
+            Case.Decoder#0
+              0i32
+            array
+          app
+            String.join
+            ", "
+    record
+      .name =
+        "last byte"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.lastBefore
+            app
+              Case.path
+              app
+                Bytes.fromString
+                "a/b"
+    record
+      .name =
+        "empty"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.lastBefore
+            app
+              Case.path
+              Bytes.empty
+

@@ -10767,7 +10767,13 @@ the way to build the first Geng-written compiler from source.
       constructors are surveyed (TO9) and ordered into six pieces
       (Dnene16), reaching 45 of their 86 rows; Gilbert took TO9.5's three
       syntax leanings (Dnene17); a builder's length (TO10) and
-      constructors in the checker (TO11) are built.*
+      constructors in the checker (TO11), which constructor a `Maybe` is
+      (TO12) and refined payloads (TO13) are built: 31 of the 86 rows.*
+- [ ] **A refined constructor passed as a value names Core's lambda
+      argument** (`m4-refine-t1.md` TO13.3): `Array.map Decoder bytes` is
+      refused, as it should be, but its counterexample reads `$0 = -1`, the
+      name Core gives the lambda it wraps the constructor in. It should say
+      the constructor's argument.
 - [x] **`Array.range` past 2³¹ − 1 elements answers `[]`**
       (`m4-refine-next.md` RX6): `to - from + 1` wraps. It should crash
       naming the limit, as running out of memory does.

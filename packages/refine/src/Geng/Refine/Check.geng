@@ -349,6 +349,31 @@ checkWith options own modules =
                 Dict.empty
                 modules
 
+        -- Each constructor whose argument is refined, and its contract
+        -- (`m4-refine-t1.md` TO13), from every module, as `ctorTags`.
+        ctorContracts =
+            Array.foldl
+                (\m acc ->
+                    Array.foldl
+                        (\data inner ->
+                            Array.foldl
+                                (\c most ->
+                                    when c.refinement is
+                                        Just named ->
+                                            Dict.set (qualKey c.name) named most
+
+                                        Nothing ->
+                                            most
+                                )
+                                inner
+                                data.ctors
+                        )
+                        acc
+                        m.dataDecls
+                )
+                Dict.empty
+                modules
+
         prims =
             Array.foldl
                 (\m acc ->
@@ -368,12 +393,12 @@ checkWith options own modules =
                 modules
     in
     modules
-        |> Array.keepIf (\m -> own m.name && (options.everyModule || Basics.not (Array.isEmpty m.signatures) || callsRefined globals m))
+        |> Array.keepIf (\m -> own m.name && (options.everyModule || Basics.not (Array.isEmpty m.signatures) || callsRefined globals ctorContracts m))
         |> Array.foldl
             (\m acc ->
                 let
                     checked =
-                        checkModule options { globals = globals, constants = constants, prims = prims, ctorTags = ctorTags } m
+                        checkModule options { globals = globals, constants = constants, prims = prims, ctorTags = ctorTags, ctorContracts = ctorContracts } m
                 in
                 { goals = acc.goals ++ checked.goals, queries = acc.queries ++ checked.queries }
             )
@@ -411,10 +436,17 @@ function whose predicates are all facts given to its caller, as
 `Array.pushLast`'s result is, owes it nothing, the binary's `owesCheck` rule.
 A program with no refinement is not walked at all.
 -}
-callsRefined : Dict String Core.Signature -> Core.Module -> Bool
-callsRefined globals m =
+callsRefined : Dict String Core.Signature -> Dict String Core.Named -> Core.Module -> Bool
+callsRefined globals contracts m =
     Array.foldl (\bind acc -> refs bind.value acc) Dict.empty m.defs
-        |> Dict.any (\r _ -> String.startsWith "g:" r && asksOf globals (String.dropFirst 2 r))
+        |> Dict.any (\r _ -> (String.startsWith "g:" r && asksOf globals (String.dropFirst 2 r)) || buildsRefined contracts r)
+
+
+{-| Whether a reference is to a constructor with a contract
+(`m4-refine-t1.md` TO13), which asks its argument of whoever applies it. -}
+buildsRefined : Dict String Core.Named -> String -> Bool
+buildsRefined contracts r =
+    String.startsWith "c:" r && Dict.member (String.dropFirst 2 r) contracts
 
 
 {-| Whether the global under this key has a signature with a predicate its
@@ -439,8 +471,8 @@ that calls one of those loops, since D831 infers a loop's invariant from each
 call to it and checks it at each. A definition that owes nothing has no goal,
 and nothing it says reaches one that does.
 -}
-owingDefs : Dict String Core.Signature -> Dict String Core.Signature -> Dict String TopLoop -> Core.Module -> Array Core.Bind
-owingDefs globals local tops m =
+owingDefs : Dict String Core.Signature -> Dict String Core.Named -> Dict String Core.Signature -> Dict String TopLoop -> Core.Module -> Array Core.Bind
+owingDefs globals contracts local tops m =
     let
         withRefs =
             Array.map (\bind -> { bind = bind, refs = refs bind.value Dict.empty, key = qualKey { home = m.name, name = bind.binder.name } }) m.defs
@@ -459,6 +491,7 @@ owingDefs globals local tops m =
                     (\r _ ->
                         (String.startsWith "b:" r && refinedAt (String.dropFirst 2 r))
                             || (String.startsWith "g:" r && asksOf globals (String.dropFirst 2 r))
+                            || buildsRefined contracts r
                     )
                     entry.refs
 
@@ -559,8 +592,8 @@ walked to infer their invariants, with goals off, and then walked again
 knowing them; the second walk's atoms start where the first's stopped, so the
 loops' parameters keep the atoms their invariants are about.
 -}
-checkModule : { recording : Bool, everyModule : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int } } -> Core.Module -> { goals : Array Goal, queries : Array Query }
-checkModule { recording, everyModule } { globals, constants, prims, ctorTags } m =
+checkModule : { recording : Bool, everyModule : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named } -> Core.Module -> { goals : Array Goal, queries : Array Query }
+checkModule { recording, everyModule } { globals, constants, prims, ctorTags, ctorContracts } m =
     let
         exported =
             Array.foldl (\q acc -> Dict.set (qualKey q) {} acc) Dict.empty m.exports
@@ -589,7 +622,7 @@ checkModule { recording, everyModule } { globals, constants, prims, ctorTags } m
                 m.defs
 
             else
-                owingDefs globals local allTops m
+                owingDefs globals ctorContracts local allTops m
 
         tops =
             Array.foldl
@@ -613,6 +646,7 @@ checkModule { recording, everyModule } { globals, constants, prims, ctorTags } m
             , constants = constants
             , prims = prims
             , ctorTags = ctorTags
+            , ctorContracts = ctorContracts
             , local = local
             , module_ = m.name.module_
             , home = m.name
@@ -750,6 +784,7 @@ type alias Context =
     , constants : Dict String Constant
     , prims : Dict String PrimWrapper
     , ctorTags : Dict String { lo : Int, hi : Int }
+    , ctorContracts : Dict String Core.Named
     , local : Dict String Core.Signature
     , module_ : String
     , home : Core.ModuleName
@@ -1461,8 +1496,24 @@ leaf ctx env e state =
                     known =
                         Array.indexedMap (\i v -> { at = name.name ++ "." ++ String.fromInt i, value = v }) walked.values
                             |> Array.foldl (\pair acc -> Dict.set pair.at pair.value acc) Dict.empty
+
+                    -- The constructor's contract asked of its argument
+                    -- (`m4-refine-t1.md` TO13), as a call's argument
+                    -- refinement is.
+                    asked =
+                        when { contract = Dict.get (qualKey name) ctx.ctorContracts, arg = Array.first walked.values } is
+                            { contract = Just named, arg = Just v } ->
+                                when named.predicate is
+                                    Just p ->
+                                        require env e.span (Argument { callee = name.name, name = named.binder.name }) named.source (Dict.singleton named.binder.name v) p made.state
+
+                                    Nothing ->
+                                        made.state
+
+                            _ ->
+                                made.state
                 in
-                { value = VCustom { key = made.key, tag = Lin.fromInt (UInt32.toInt tag), ctor = Just name.name, known = known }, state = made.state }
+                { value = VCustom { key = made.key, tag = Lin.fromInt (UInt32.toInt tag), ctor = Just name.name, known = known }, state = asked }
 
         ERecord { fields } ->
             let
@@ -1982,6 +2033,23 @@ callRefined ctx env e callable args state =
             freshFor (callable.name ++ "'s result at " ++ spanText e.span) e.type_ recordedOrOwed
     in
     { made | state = knowResult env callable.name callable.named names made.value made.state }
+
+
+{-| What a constructor's contract says about the argument a match bound
+(`m4-refine-t1.md` TO13). -}
+knowContract : Env -> String -> Core.Named -> Value -> State -> State
+knowContract env ctor named value state =
+    when named.predicate is
+        Just p ->
+            when predicate (Dict.singleton named.binder.name value) p is
+                Just f ->
+                    knowHere env f ("from the refinement of `" ++ ctor ++ "`'s argument") state
+
+                Nothing ->
+                    state
+
+        Nothing ->
+            state
 
 
 {-| What a result refinement says about the value a call gave. -}
@@ -2891,7 +2959,7 @@ evalCase ctx env tail e scrutinee alts fallback state =
                     enter env facts.state
 
                 bound =
-                    bindPattern subject alt.pattern entered.env entered.state
+                    bindPattern ctx.ctorContracts subject alt.pattern entered.env entered.state
 
                 inner =
                     bound.env
@@ -3715,14 +3783,14 @@ reads them, so what it said of them is said of the binders; an array's
 items as fresh values, and its tail as a fresh array whose length is the
 array's less the items'.
 -}
-bindPattern : Value -> Pattern -> Env -> State -> { env : Env, state : State }
-bindPattern subject pattern env state =
+bindPattern : Dict String Core.Named -> Value -> Pattern -> Env -> State -> { env : Env, state : State }
+bindPattern contracts subject pattern env state =
     let
         bindAs b value =
             { env = { env | locals = Dict.set b.name value env.locals }, state = state }
 
         inner p acc =
-            bindPattern VOther p acc.env acc.state
+            bindPattern contracts VOther p acc.env acc.state
 
         fresh b acc =
             let
@@ -3753,7 +3821,7 @@ bindPattern subject pattern env state =
                         _ ->
                             bindAs binder subject
             in
-            bindPattern subject p named.env named.state
+            bindPattern contracts subject p named.env named.state
 
         PWild ->
             { env = env, state = state }
@@ -3762,12 +3830,34 @@ bindPattern subject pattern env state =
             { env = env, state = state }
 
         PCtor { name, args } ->
-            when subject is
-                VCustom v ->
-                    Array.foldl
-                        (\item acc -> bindPattern (customPart v name.name item.i item.arg) item.arg acc.env (notePart (v.key ++ "." ++ name.name ++ "." ++ String.fromInt item.i) item.arg acc.state))
-                        { env = env, state = state }
-                        (Array.indexedMap (\i arg -> { i = i, arg = arg }) args)
+            when { subject = subject, contract = Dict.get (qualKey name) contracts, arg = Array.first args } is
+                { subject = VCustom v, contract = contract, arg = arg } ->
+                    let
+                        bound =
+                            Array.foldl
+                                (\item acc -> bindPattern contracts (customPart v name.name item.i item.arg) item.arg acc.env (notePart (v.key ++ "." ++ name.name ++ "." ++ String.fromInt item.i) item.arg acc.state))
+                                { env = env, state = state }
+                                (Array.indexedMap (\i a -> { i = i, arg = a }) args)
+                    in
+                    when { contract = contract, arg = arg } is
+                        { contract = Just named, arg = Just a } ->
+                            { bound | state = knowContract bound.env name.name named (customPart v name.name 0 a) bound.state }
+
+                        _ ->
+                            bound
+
+                -- A refined constructor matched in a value the checker knows
+                -- nothing of: its argument is a fresh value of the argument's
+                -- type, known to meet the contract (`m4-refine-t1.md` TO13).
+                { contract = Just named, arg = Just a } ->
+                    let
+                        made =
+                            freshFor (name.name ++ "'s argument") named.binder.type_ state
+
+                        bound =
+                            bindPattern contracts made.value a env made.state
+                    in
+                    { bound | state = knowContract bound.env name.name named made.value bound.state }
 
                 _ ->
                     Array.foldl inner { env = env, state = state } args
@@ -3776,7 +3866,7 @@ bindPattern subject pattern env state =
             when subject is
                 VRecord r ->
                     Array.foldl
-                        (\field acc -> bindPattern (recordPart r field.field field.pattern) field.pattern acc.env (notePart (r.key ++ "." ++ field.field) field.pattern acc.state))
+                        (\field acc -> bindPattern contracts (recordPart r field.field field.pattern) field.pattern acc.env (notePart (r.key ++ "." ++ field.field) field.pattern acc.state))
                         { env = env, state = state }
                         fields
 
@@ -5127,8 +5217,8 @@ refs e acc =
                 Nothing ->
                     withAlts
 
-        ECtor { args } ->
-            all args acc
+        ECtor { name, args } ->
+            all args (Dict.set ("c:" ++ qualKey name) {} acc)
 
         ERecord { fields } ->
             all (Array.map .value fields) acc
