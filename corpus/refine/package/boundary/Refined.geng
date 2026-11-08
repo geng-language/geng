@@ -1,0 +1,47 @@
+module Refined exposing (Mode(..), toEnd, spanOf, maybeSpan, eachSpan, range)
+
+{-| A package that cannot see the application's `Span` (m4-refine-t1.md TO18.3, Dnene23): it builds records of `Span`'s shape for its own reasons, with an `end` of -1 for "to the end", and nothing here is held to an invariant it has never heard of.
+
+@docs Mode, toEnd, spanOf, maybeSpan, eachSpan, range
+-}
+
+
+{-| How much to read. -}
+type Mode
+    = Whole
+    | Between { start : Int, end : Int }
+
+
+{-| The whole of it. -}
+toEnd : Mode
+toEnd =
+    Whole
+
+
+{-| From `n` to the end, as -1. -}
+spanOf : Int -> { start : Int, end : Int }
+spanOf n =
+    { start = n, end = -1 }
+
+
+{-| One inside a `Maybe`. -}
+maybeSpan : Int -> Maybe { start : Int, end : Int }
+maybeSpan n =
+    Just { start = n, end = -1 }
+
+
+{-| Each of three handed to a callback. -}
+eachSpan : ({ start : Int, end : Int } -> Int) -> Int
+eachSpan f =
+    f { start = 0, end = -1 } + f { start = 1, end = 5 }
+
+
+{-| The range a mode reads. -}
+range : Mode -> { start : Int, end : Int }
+range mode =
+    when mode is
+        Whole ->
+            { start = 0, end = -1 }
+
+        Between r ->
+            r

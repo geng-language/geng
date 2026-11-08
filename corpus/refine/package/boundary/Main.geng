@@ -1,0 +1,63 @@
+module Main exposing (main)
+
+{-| An application whose `Span` is a type invariant, using a package that cannot see it (m4-refine-t1.md TO18.3, Dnene23). The package's own records are not asked; where one crosses into this module it is: `spanOf`'s answer is asked, and refuted; `maybeSpan`'s and `eachSpan`'s cannot be held to it where they cross, and are refused; a `Mode` matched here binds a record from the package, which is not assumed to keep the invariant. A `Span` built here is asked, and kept everywhere here.
+-}
+
+import Refined exposing (Mode(..))
+import Task exposing (Task)
+
+
+type alias Span =
+    { start : Int where 0 <= start
+    , end : Int where start <= end
+    }
+
+
+width : Span -> Int
+width s =
+    s.end - s.start
+
+
+crossed : Int
+crossed =
+    width (Refined.spanOf 3)
+
+
+inMaybe : Int
+inMaybe =
+    when Refined.maybeSpan 3 is
+        Just s ->
+            width s
+
+        Nothing ->
+            0
+
+
+called : Int
+called =
+    Refined.eachSpan (\s -> s.end - s.start)
+
+
+matched : Mode -> Int
+matched mode =
+    when mode is
+        Between r ->
+            -- not known: the record was built in the package
+            if r.start <= r.end then
+                r.end - r.start
+
+            else
+                0
+
+        _ ->
+            0
+
+
+ours : Span
+ours =
+    { start = 1, end = 4 }
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

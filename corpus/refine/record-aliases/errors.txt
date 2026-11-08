@@ -1,13 +1,13 @@
 -- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
 
-`apply` requires this of its argument `m`:
+Every `Move` keeps this, so a record of its shape built or updated here must:
 
     0 <= m.index && m.index < Array.length m.items
 
 and I cannot show it here:
 
 27|             Moves.apply { items = [ 5 ], index = 1 }
-                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Here, with this call's values for its names, that is:
 
@@ -22,23 +22,23 @@ With `Array.length the array at 27:35 = 1`, it is False.
 
 -- CANNOT SHOW A REFINEMENT ------------------------------------- src/Moves.geng
 
-`broken` promises this of its result:
+Every `Move` keeps this, so a record of its shape built or updated here must:
 
-    0 <= m2.index && m2.index < Array.length m2.items
+    0 <= m.index && m.index < Array.length m.items
 
 and I cannot show it here:
 
 36|     { move | index = move.index + 1 }
         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Here, with this value for its result, that is:
+Here, with this call's values for its names, that is:
 
     0 <= move.index + 1 && move.index + 1 < Array.length move.items
 
 What I know here:
 
     0 <= move.index && move.index < Array.length move.items
-        from the refinement on `m`
+        from the invariant of `Move`
 
 With `Array.length move.items = 1` and `move.index = 0`, it is False.
 

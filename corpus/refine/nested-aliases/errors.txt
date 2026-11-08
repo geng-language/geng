@@ -1,48 +1,67 @@
+-- REFINEMENT NOT CHECKED ---------------------------------------- src/Main.geng
+
+I cannot check the invariant of `Twin` here:
+
+108|     , at : Int where at >= 0
+                          ^^^^^^^
+
+The reason: `Twin` has the shape of `Keys`, which is refined too, and a record of
+one shape keeps one invariant (`m4-refine-t1.md` Dnene22).
+
+
 -- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
 
-`flags` requires this of its argument `term`:
+Every `Keys` keeps this, so a record of its shape built or updated here must:
 
-    0 <= term.keys.at && term.keys.at < Array.length term.keys.stack && term.dep
-th >= 0
+    0 <= keys.at && keys.at < Array.length keys.stack
 
 and I cannot show it here:
 
-28|     Keys.flags { keys = { stack = [ 7, 8 ], at = 2 }, depth = 0 }
-        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+31|     Keys.flags { keys = { stack = [ 7, 8 ], at = 2 }, depth = 0 }
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Here, with this call's values for its names, that is:
 
-    3 <= Array.length the array at 28:35
+    3 <= Array.length the array at 31:35
 
 What I know here:
 
-    Array.length the array at 28:35 == 2    an array's own length
+    Array.length the array at 31:35 == 2    an array's own length
 
-With `Array.length the array at 28:35 = 2`, it is False.
+With `Array.length the array at 31:35 = 2`, it is False.
+
+
+-- REFINEMENT NOT CHECKED ---------------------------------------- src/Main.geng
+
+I cannot check the invariant of `Keys` here:
+
+102|     { rec | at = n }
+         ^^^^^^^^^^^^^^^^
+
+The reason: this update is of a record whose type is not known here, and it
+writes a field `Keys`'s invariant reads: a record of that shape updated here
+would not be held to it. Give the function a type naming the record.
 
 
 -- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
 
-`stepped` promises this of its result:
+Every `Keys` keeps this, so a record of its shape built or updated here must:
 
-    0 <= term3.keys.at && term3.keys.at < Array.length term3.keys.stack && term3
-.depth >= 0
+    0 <= keys.at && keys.at < Array.length keys.stack
 
 and I cannot show it here:
 
-33|     { t | keys = { stack = t.keys.stack, at = t.keys.at + 1 } }
-        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+36|     { t | keys = { stack = t.keys.stack, at = t.keys.at + 1 } }
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Here, with this value for its result, that is:
+Here, with this call's values for its names, that is:
 
-    0 <= t.keys.at + 1 && t.keys.at + 1 < Array.length t.keys.stack && 0 <= t.de
-pth
+    0 <= t.keys.at + 1 && t.keys.at + 1 < Array.length t.keys.stack
 
 What I know here:
 
-    0 <= t.keys.at && t.keys.at < Array.length t.keys.stack && 0 <= t.depth
-        from the refinement on `term2`
+    0 <= t.keys.at && t.keys.at < Array.length t.keys.stack
+        from the invariant of `Keys`
 
-With `Array.length t.keys.stack = 1`, `t.depth = 0` and `t.keys.at = 0`, it is
-False.
+With `Array.length t.keys.stack = 1` and `t.keys.at = 0`, it is False.
 

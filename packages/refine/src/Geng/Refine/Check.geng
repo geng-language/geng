@@ -118,6 +118,7 @@ type About
     | Refinements String
     | OwnRefinements String
     | Invariant String
+    | TypeInvariant String
     | Obligation { kind : String, text : String }
 
 
@@ -145,6 +146,9 @@ aboutText about =
 
         Invariant name ->
             name ++ "'s invariant"
+
+        TypeInvariant name ->
+            "the invariant of " ++ name
 
         Obligation { kind, text } ->
             kind ++ " " ++ text ++ " stays within Int"
@@ -401,6 +405,128 @@ checkWith options own modules =
                 Dict.empty
                 modules
 
+        -- Each refined record alias's invariant (`m4-refine-t1.md` TO17,
+        -- Dnene22), by its shape. A second alias of one shape is refused
+        -- below, at its predicate.
+        declaredInvariants =
+            Array.foldl
+                (\m acc ->
+                    Array.foldl
+                        (\a inner ->
+                            when { invariant = a.invariant, key = shapeKey a.type_ } is
+                                { invariant = Just named, key = Just key } ->
+                                    Array.pushLast { key = key, invariant = { alias = a.name, named = named, reads = fieldsRead named } } inner
+
+                                _ ->
+                                    inner
+                        )
+                        acc
+                        m.aliases
+                )
+                []
+                modules
+
+        invariants =
+            Array.foldl
+                (\d acc ->
+                    if Dict.member d.key acc then
+                        acc
+
+                    else
+                        Dict.set d.key d.invariant acc
+                )
+                Dict.empty
+                declaredInvariants
+
+        -- Which invariants each module sees (`m4-refine-t1.md` TO18.3,
+        -- Dnene23): those of its own package, and of a package it names a
+        -- definition of, which it then depends on. One that only reaches
+        -- the alias's package through another is taken not to: its records
+        -- are then checked where they cross into one that does, which is
+        -- sound.
+        seenOf =
+            if Dict.isEmpty invariants then
+                Dict.empty
+
+            else
+                Array.foldl
+                    (\m acc ->
+                        let
+                            packages =
+                                Array.foldl (\bind inner -> refs bind.value inner) Dict.empty m.defs
+                                    |> Dict.foldl (\r _ inner -> Dict.set (packageOfRef r) {} inner) (Dict.singleton m.name.package {})
+                        in
+                        Dict.set (moduleKey m.name) (Dict.keepIf (\_ inv -> Dict.member inv.alias.home.package packages) invariants |> Dict.map (\_ _ -> {})) acc
+                    )
+                    Dict.empty
+                    modules
+
+        -- The invariant shapes each top-level value's type names, with the
+        -- one its result is when that is all it names.
+        mentionsOf =
+            if Dict.isEmpty invariants then
+                Dict.empty
+
+            else
+                Array.foldl
+                    (\m acc ->
+                        Array.foldl
+                            (\bind inner ->
+                                let
+                                    named =
+                                        shapesIn bind.binder.type_ []
+                                            |> Array.keepIf (\k -> Dict.member k invariants)
+                                in
+                                if Array.isEmpty named then
+                                    inner
+
+                                else
+                                    Dict.set (qualKey { home = m.name, name = bind.binder.name })
+                                        { shapes = named
+                                        , direct =
+                                            when { result = shapeKey (resultOf bind.binder.type_), named = named } is
+                                                { result = Just r, named = [ only ] } ->
+                                                    if r == only then
+                                                        Just r
+
+                                                    else
+                                                        Nothing
+
+                                                _ ->
+                                                    Nothing
+                                        }
+                                        inner
+                            )
+                            acc
+                            m.defs
+                    )
+                    Dict.empty
+                    modules
+
+        sameShape =
+            declaredInvariants
+                |> Array.mapAndKeepJust
+                    (\d ->
+                        when Dict.get d.key invariants is
+                            Just first ->
+                                if first.alias /= d.invariant.alias then
+                                    let
+                                        goal =
+                                            newGoal d.invariant.alias.name
+                                                d.invariant.named.binder.span
+                                                (TypeInvariant d.invariant.alias.name)
+                                                d.invariant.named.source
+                                                (NotChecked ("`" ++ d.invariant.alias.name ++ "` has the shape of `" ++ first.alias.name ++ "`, which is refined too, and a record of one shape keeps one invariant (`m4-refine-t1.md` Dnene22)"))
+                                    in
+                                    Just { goal | module_ = d.invariant.alias.home.module_, package = d.invariant.alias.home.package }
+
+                                else
+                                    Nothing
+
+                            Nothing ->
+                                Nothing
+                    )
+
         prims =
             Array.foldl
                 (\m acc ->
@@ -420,16 +546,23 @@ checkWith options own modules =
                 modules
     in
     modules
-        |> Array.keepIf (\m -> own m.name && (options.everyModule || Basics.not (Array.isEmpty m.signatures) || callsRefined globals ctorContracts m))
+        |> Array.keepIf
+            (\m ->
+                let
+                    seenHere =
+                        visibleTo seenOf invariants m.name
+                in
+                own m.name && (options.everyModule || Basics.not (Array.isEmpty m.signatures) || callsRefined globals ctorContracts { invariants = seenHere, foreignShaped = (foreignTo seenOf mentionsOf seenHere).foreignShaped } m)
+            )
         |> Array.foldl
             (\m acc ->
                 let
                     checked =
-                        checkModule options { globals = globals, constants = constants, prims = prims, ctorTags = ctorTags, ctorContracts = ctorContracts, measureDefs = measureDefs } m
+                        checkModule options { globals = globals, constants = constants, prims = prims, ctorTags = ctorTags, ctorContracts = ctorContracts, measureDefs = measureDefs, invariants = invariants, seenOf = seenOf, mentionsOf = mentionsOf } m
                 in
                 { goals = acc.goals ++ checked.goals, queries = acc.queries ++ checked.queries }
             )
-            { goals = [], queries = [] }
+            { goals = sameShape, queries = [] }
 
 
 {-| What a top-level value is known to be from its definition alone: an `Int`
@@ -463,10 +596,24 @@ function whose predicates are all facts given to its caller, as
 `Array.pushLast`'s result is, owes it nothing, the binary's `owesCheck` rule.
 A program with no refinement is not walked at all.
 -}
-callsRefined : Dict String Core.Signature -> Dict String Core.Named -> Core.Module -> Bool
-callsRefined globals contracts m =
+callsRefined : Dict String Core.Signature -> Dict String Core.Named -> { invariants : Dict String TypeInvariant, foreignShaped : Dict String { shapes : Array String, direct : Maybe String } } -> Core.Module -> Bool
+callsRefined globals contracts scoped m =
     Array.foldl (\bind acc -> refs bind.value acc) Dict.empty m.defs
-        |> Dict.any (\r _ -> (String.startsWith "g:" r && asksOf globals (String.dropFirst 2 r)) || buildsRefined contracts r)
+        |> Dict.any
+            (\r _ ->
+                (String.startsWith "g:" r && (asksOf globals (String.dropFirst 2 r) || Dict.member (String.dropFirst 2 r) scoped.foreignShaped))
+                    || buildsRefined contracts r
+                    || buildsInvariant scoped.invariants r
+            )
+
+
+{-| Whether a reference is to a record built or updated of a shape with an
+invariant (`r:`), or to an update of a record of no known type writing a
+field one reads (`x:`, `m4-refine-t1.md` TO17). -}
+buildsInvariant : Dict String TypeInvariant -> String -> Bool
+buildsInvariant invariants r =
+    (String.startsWith "r:" r && Dict.member (String.dropFirst 2 r) invariants)
+        || (String.startsWith "x:" r && Dict.any (\_ inv -> Dict.member (String.dropFirst 2 r) inv.reads) invariants)
 
 
 {-| Whether a reference is to a constructor with a contract
@@ -498,8 +645,12 @@ that calls one of those loops, since D831 infers a loop's invariant from each
 call to it and checks it at each. A definition that owes nothing has no goal,
 and nothing it says reaches one that does.
 -}
-owingDefs : Dict String Core.Signature -> Dict String Core.Named -> Dict String Core.Signature -> Dict String TopLoop -> Core.Module -> Array Core.Bind
-owingDefs globals contracts local tops m =
+owingDefs : Dict String Core.Signature -> Dict String Core.Named -> { invariants : Dict String TypeInvariant, foreignShaped : Dict String { shapes : Array String, direct : Maybe String } } -> Dict String Core.Signature -> Dict String TopLoop -> Core.Module -> Array Core.Bind
+owingDefs globals contracts scoped local tops m =
+    let
+        invariants =
+            scoped.invariants
+    in
     let
         withRefs =
             Array.map (\bind -> { bind = bind, refs = refs bind.value Dict.empty, key = qualKey { home = m.name, name = bind.binder.name } }) m.defs
@@ -519,6 +670,8 @@ owingDefs globals contracts local tops m =
                         (String.startsWith "b:" r && refinedAt (String.dropFirst 2 r))
                             || (String.startsWith "g:" r && asksOf globals (String.dropFirst 2 r))
                             || buildsRefined contracts r
+                            || buildsInvariant invariants r
+                            || (String.startsWith "g:" r && Dict.member (String.dropFirst 2 r) scoped.foreignShaped)
                     )
                     entry.refs
 
@@ -619,9 +772,24 @@ walked to infer their invariants, with goals off, and then walked again
 knowing them; the second walk's atoms start where the first's stopped, so the
 loops' parameters keep the atoms their invariants are about.
 -}
-checkModule : { recording : Bool, everyModule : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named, measureDefs : Dict String MeasureDef } -> Core.Module -> { goals : Array Goal, queries : Array Query }
-checkModule { recording, everyModule } { globals, constants, prims, ctorTags, ctorContracts, measureDefs } m =
+checkModule : { recording : Bool, everyModule : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, seenOf : Dict String (Dict String {}), mentionsOf : Dict String { shapes : Array String, direct : Maybe String } } -> Core.Module -> { goals : Array Goal, queries : Array Query }
+checkModule { recording, everyModule } { globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, seenOf, mentionsOf } m =
     let
+        -- The invariants this module sees, the modules that cannot see one
+        -- of them, and the values of those whose types name its shape
+        -- (`m4-refine-t1.md` TO18.3, Dnene23).
+        visibleHere =
+            visibleTo seenOf invariants m.name
+
+        boundaryHere =
+            foreignTo seenOf mentionsOf visibleHere
+
+        blind =
+            boundaryHere.blind
+
+        foreignShaped =
+            boundaryHere.foreignShaped
+
         exported =
             Array.foldl (\q acc -> Dict.set (qualKey q) {} acc) Dict.empty m.exports
 
@@ -649,7 +817,7 @@ checkModule { recording, everyModule } { globals, constants, prims, ctorTags, ct
                 m.defs
 
             else
-                owingDefs globals ctorContracts local allTops m
+                owingDefs globals ctorContracts { invariants = visibleHere, foreignShaped = foreignShaped } local allTops m
 
         tops =
             Array.foldl
@@ -682,7 +850,7 @@ checkModule { recording, everyModule } { globals, constants, prims, ctorTags, ct
             }
 
         initial =
-            measureNames m.name.package { blank | measureDefs = measureDefs }
+            measureNames m.name.package { blank | measureDefs = measureDefs, invariants = visibleHere, blind = blind, foreignShaped = foreignShaped }
 
         blank =
             emptyState recording
@@ -832,6 +1000,16 @@ type alias MeasureDef =
     }
 
 
+{-| A refined record alias's invariant (`m4-refine-t1.md` TO17, Dnene22): the
+alias, its predicate, and the fields the predicate reads of the record, which
+an update of a record of no known type may not write. -}
+type alias TypeInvariant =
+    { alias : Core.QualName
+    , named : Core.Named
+    , reads : Dict String {}
+    }
+
+
 {-| A fact, with where it came from as an error says it (§RF26). -}
 type alias Fact =
     { formula : Formula
@@ -878,6 +1056,18 @@ type alias State =
     , queries : Array Query
     , unfolding : Array String
     , measureDefs : Dict String MeasureDef
+    -- Each refined record alias's invariant, by its shape, and the records
+    -- already known to keep theirs (`m4-refine-t1.md` TO17)
+    , invariants : Dict String TypeInvariant
+    , assumed : Dict String {}
+    -- The modules that cannot see an invariant this one can, by the shapes
+    -- they cannot; the top-level values of those whose types name such a
+    -- shape; and the records that came from them, which no invariant is
+    -- assumed of (`m4-refine-t1.md` TO18.3, Dnene23)
+    , blind : Dict String (Dict String {})
+    , foreignShaped : Dict String { shapes : Array String, direct : Maybe String }
+    , foreign : Dict String {}
+    , blindDepth : Int
     }
 
 
@@ -954,6 +1144,12 @@ emptyState recording =
     , queries = []
     , unfolding = []
     , measureDefs = Dict.empty
+    , invariants = Dict.empty
+    , assumed = Dict.empty
+    , blind = Dict.empty
+    , foreignShaped = Dict.empty
+    , foreign = Dict.empty
+    , blindDepth = 0
     }
 
 
@@ -1620,8 +1816,11 @@ leaf ctx env e state =
                 known =
                     Array.map2 (\f v -> { field = f.field, value = v }) fields walked.values
                         |> Array.foldl (\pair acc -> Dict.set pair.field pair.value acc) Dict.empty
+
+                built =
+                    VRecord { key = made.key, known = known }
             in
-            { value = VRecord { key = made.key, known = known }, state = made.state }
+            { value = built, state = askInvariant env e built made.state }
 
         EUpdate { base, fields } ->
             let
@@ -1645,9 +1844,18 @@ leaf ctx env e state =
 
                 r0 =
                     record.value
+
+                updated =
+                    VRecord { r0 | known = Array.foldl (\pair acc -> Dict.set pair.field pair.value acc) r0.known written }
             in
-            { value = VRecord { r0 | known = Array.foldl (\pair acc -> Dict.set pair.field pair.value acc) r0.known written }
-            , state = record.state
+            { value = updated
+            , state =
+                when shapeKey e.type_ is
+                    Just _ ->
+                        askInvariant env e updated record.state
+
+                    Nothing ->
+                        refuseOpenUpdate env e (Array.map .field fields) record.state
             }
 
         EAccess { base, field } ->
@@ -1706,6 +1914,12 @@ leaf ctx env e state =
 
 globalValue : Context -> Env -> Expr -> Core.QualName -> State -> Walked
 globalValue ctx env e q state =
+    globalValueOf ctx env e q state
+        |> boundary env e q False
+
+
+globalValueOf : Context -> Env -> Expr -> Core.QualName -> State -> Walked
+globalValueOf ctx env e q state =
     let
         escaped =
             when Dict.get (qualKey q) ctx.tops is
@@ -1848,7 +2062,27 @@ call ctx env e fn args state =
                     leaf ctx env built state
 
                 Nothing ->
-                    callDirect ctx env e head args state
+                    when head.fn.node is
+                        EGlobal q ->
+                            if Dict.member (qualKey q) state.foreignShaped then
+                                let
+                                    -- what it answers came from a module
+                                    -- that cannot see the invariant, so is
+                                    -- not assumed to keep it, and is asked
+                                    -- (`m4-refine-t1.md` TO18.3)
+                                    walked =
+                                        callDirect ctx env e head args { state | blindDepth = state.blindDepth + 1 }
+
+                                    st =
+                                        walked.state
+                                in
+                                boundary env e q True { walked | state = { st | blindDepth = st.blindDepth - 1 } }
+
+                            else
+                                callDirect ctx env e head args state
+
+                        _ ->
+                            callDirect ctx env e head args state
 
 
 {-| A constructor given every argument through the lambda Core wraps it in
@@ -3980,6 +4214,47 @@ patternType pattern =
             Nothing
 
 
+{-| A constructor's pattern bound (`bindPattern`): each argument out of a
+value the checker knows, or what its contract says of one it does not. -}
+bindCtor : Dict String Core.Named -> Value -> Core.QualName -> Array Pattern -> Env -> State -> { env : Env, state : State }
+bindCtor contracts subject name args env state =
+    let
+        inner p acc =
+            bindPattern contracts VOther p acc.env acc.state
+    in
+    when { subject = subject, contract = Dict.get (qualKey name) contracts, arg = Array.first args } is
+        { subject = VCustom v, contract = contract, arg = arg } ->
+            let
+                bound =
+                    Array.foldl
+                        (\item acc -> bindPattern contracts (customPart v name.name item.i item.arg) item.arg acc.env (notePart (v.key ++ "." ++ name.name ++ "." ++ String.fromInt item.i) item.arg acc.state))
+                        { env = env, state = state }
+                        (Array.indexedMap (\i a -> { i = i, arg = a }) args)
+            in
+            when { contract = contract, arg = arg } is
+                { contract = Just named, arg = Just a } ->
+                    { bound | state = knowContract bound.env name.name named (customPart v name.name 0 a) bound.state }
+
+                _ ->
+                    bound
+
+        -- A refined constructor matched in a value the checker knows
+        -- nothing of: its argument is a fresh value of the argument's
+        -- type, known to meet the contract (`m4-refine-t1.md` TO13).
+        { contract = Just named, arg = Just a } ->
+            let
+                made =
+                    freshFor (name.name ++ "'s argument") named.binder.type_ state
+
+                bound =
+                    bindPattern contracts made.value a env made.state
+            in
+            { bound | state = knowContract bound.env name.name named made.value bound.state }
+
+        _ ->
+            Array.foldl inner { env = env, state = state } args
+
+
 {-| A pattern's binders in scope: the subject itself for a variable or an
 `as`; a constructor's arguments and a record's fields as `patternCondition`
 reads them, so what it said of them is said of the binders; an array's
@@ -3990,7 +4265,7 @@ bindPattern : Dict String Core.Named -> Value -> Pattern -> Env -> State -> { en
 bindPattern contracts subject pattern env state =
     let
         bindAs b value =
-            { env = { env | locals = Dict.set b.name value env.locals }, state = state }
+            { env = { env | locals = Dict.set b.name value env.locals }, state = assumeInvariant b.type_ value state }
 
         inner p acc =
             bindPattern contracts VOther p acc.env acc.state
@@ -4033,37 +4308,32 @@ bindPattern contracts subject pattern env state =
             { env = env, state = state }
 
         PCtor { name, args } ->
-            when { subject = subject, contract = Dict.get (qualKey name) contracts, arg = Array.first args } is
-                { subject = VCustom v, contract = contract, arg = arg } ->
-                    let
-                        bound =
-                            Array.foldl
-                                (\item acc -> bindPattern contracts (customPart v name.name item.i item.arg) item.arg acc.env (notePart (v.key ++ "." ++ name.name ++ "." ++ String.fromInt item.i) item.arg acc.state))
-                                { env = env, state = state }
-                                (Array.indexedMap (\i a -> { i = i, arg = a }) args)
-                    in
-                    when { contract = contract, arg = arg } is
-                        { contract = Just named, arg = Just a } ->
-                            { bound | state = knowContract bound.env name.name named (customPart v name.name 0 a) bound.state }
+            let
+                -- a constructor of a module that cannot see an invariant
+                -- this one does: what it binds came from there
+                -- (`m4-refine-t1.md` TO18.3)
+                blindCtor =
+                    Dict.member (moduleKey name.home) state.blind
 
-                        _ ->
-                            bound
+                entered =
+                    if blindCtor then
+                        { state | blindDepth = state.blindDepth + 1 }
 
-                -- A refined constructor matched in a value the checker knows
-                -- nothing of: its argument is a fresh value of the argument's
-                -- type, known to meet the contract (`m4-refine-t1.md` TO13).
-                { contract = Just named, arg = Just a } ->
-                    let
-                        made =
-                            freshFor (name.name ++ "'s argument") named.binder.type_ state
+                    else
+                        state
 
-                        bound =
-                            bindPattern contracts made.value a env made.state
-                    in
-                    { bound | state = knowContract bound.env name.name named made.value bound.state }
+                left r =
+                    if blindCtor then
+                        let
+                            st =
+                                r.state
+                        in
+                        { r | state = { st | blindDepth = st.blindDepth - 1 } }
 
-                _ ->
-                    Array.foldl inner { env = env, state = state } args
+                    else
+                        r
+            in
+            bindCtor contracts subject name args env entered |> left
 
         PRecord { fields } ->
             when subject is
@@ -5428,10 +5698,19 @@ refs e acc =
             all args (Dict.set ("c:" ++ qualKey name) {} acc)
 
         ERecord { fields } ->
-            all (Array.map .value fields) acc
+            all (Array.map .value fields) (recordBuilt e.type_ acc)
 
         EUpdate { base, fields } ->
-            all (Array.map .value fields) (refs base acc)
+            let
+                written =
+                    when shapeKey e.type_ is
+                        Just _ ->
+                            recordBuilt e.type_ acc
+
+                        Nothing ->
+                            Array.foldl (\f inner -> Dict.set ("x:" ++ f.field) {} inner) acc fields
+            in
+            all (Array.map .value fields) (refs base written)
 
         EAccess { base } ->
             refs base acc
@@ -6141,6 +6420,411 @@ simplify f =
 -- ATOMS
 
 
+{-| A record of a shape with an invariant (`m4-refine-t1.md` TO17, Dnene22)
+met with nothing known of it, a parameter, a call's result, a field or what a
+pattern binds: it keeps the invariant, as every record of the shape is asked
+to where it is built. Known once a record, for the whole definition, since
+it is a fact of that value wherever it is.
+-}
+assumeInvariant : Core.Type -> Value -> State -> State
+assumeInvariant type_ value state =
+    when { key = shapeKey type_, value = value } is
+        { key = Just key, value = VRecord r } ->
+            if Dict.member r.key state.assumed then
+                state
+
+            else if state.blindDepth > 0 then
+                -- bound out of a constructor of a module that cannot see the
+                -- invariant: from it, so foreign
+                { state | foreign = Dict.set r.key {} state.foreign }
+
+            else if isForeign r.key state then
+                state
+
+            else
+                when Dict.get key state.invariants is
+                    Just inv ->
+                        when inv.named.predicate is
+                            Just p ->
+                                let
+                                    unfolded =
+                                        unfoldMeasures state (Dict.singleton inv.named.binder.name value) p
+
+                                    marked =
+                                        unfolded.state
+                                in
+                                when predicate unfolded.names unfolded.expr is
+                                    Just f ->
+                                        know f ("from the invariant of `" ++ inv.alias.name ++ "`") { marked | assumed = Dict.set r.key {} marked.assumed }
+
+                                    Nothing ->
+                                        { marked | assumed = Dict.set r.key {} marked.assumed }
+
+                            Nothing ->
+                                state
+
+                    Nothing ->
+                        state
+
+        _ ->
+            state
+
+
+{-| Whether a value's key, or a key it was read out of, is of a record that
+came from a module that cannot see an invariant (`m4-refine-t1.md` TO18.3). -}
+isForeign : String -> State -> Bool
+isForeign key state =
+    if Dict.isEmpty state.foreign then
+        False
+
+    else
+        String.split "." key
+            |> Array.foldl
+                (\part acc ->
+                    let
+                        prefix =
+                            if acc.prefix == "" then
+                                part
+
+                            else
+                                acc.prefix ++ "." ++ part
+                    in
+                    { prefix = prefix, found = acc.found || Dict.member prefix state.foreign }
+                )
+                { prefix = "", found = False }
+            |> .found
+
+
+{-| A call of, or a reference to, a value of a module that cannot see an
+invariant this one sees, whose type names its shape (`m4-refine-t1.md`
+TO18.3, Dnene23): its record was built where the invariant was not asked.
+Answering one of the shape, it is asked of what it answers; any other
+mention, a record of the shape inside what it answers or given to a
+callback, cannot be, and is refused. -}
+boundary : Env -> Expr -> Core.QualName -> Bool -> Walked -> Walked
+boundary env e q called walked =
+    when Dict.get (qualKey q) walked.state.foreignShaped is
+        Just mention ->
+            let
+                st =
+                    walked.state
+            in
+            when { direct = mention.direct, called = called, result = shapeKey e.type_ } is
+                { direct = Just k, called = True, result = Just r } ->
+                    if k == r then
+                        { walked | state = askInvariant env e walked.value { st | foreign = st.foreign } }
+
+                    else
+                        { walked | state = refuseForeign env e q mention st }
+
+                _ ->
+                    { walked | state = refuseForeign env e q mention st }
+
+        Nothing ->
+            walked
+
+
+refuseForeign : Env -> Expr -> Core.QualName -> { shapes : Array String, direct : Maybe String } -> State -> State
+refuseForeign env e q mention state =
+    Array.foldl
+        (\k acc ->
+            when Dict.get k acc.invariants is
+                Just inv ->
+                    notChecked env
+                        e.span
+                        (TypeInvariant inv.alias.name)
+                        inv.named.source
+                        ("`" ++ q.name ++ "`, of `" ++ q.home.module_ ++ "`, which cannot see `" ++ inv.alias.name ++ "`, gives or takes a record of its shape that is not its own result, so the record cannot be held to the invariant where it crosses. Call it where what it answers is the record itself, or check the record's fields where you use it")
+                        acc
+
+                Nothing ->
+                    acc
+        )
+        state
+        mention.shapes
+
+
+{-| A record built or updated where its type is a shape with an invariant:
+the invariant asked of it, as a constructor's contract is of its argument
+(`m4-refine-t1.md` TO17). -}
+askInvariant : Env -> Expr -> Value -> State -> State
+askInvariant env e value state =
+    when shapeKey e.type_ |> Maybe.andThen (\key -> Dict.get key state.invariants) is
+        Just inv ->
+            when inv.named.predicate is
+                Just p ->
+                    require env e.span (TypeInvariant inv.alias.name) inv.named.source (Dict.singleton inv.named.binder.name value) p state
+
+                Nothing ->
+                    state
+
+        Nothing ->
+            state
+
+
+{-| An update of a record of no known type, in a function generic in its
+record, that writes a field an invariant reads: nothing says what record it
+is, so it cannot be held to the invariant, and is refused (`m4-refine-t1.md`
+TO17.2). -}
+refuseOpenUpdate : Env -> Expr -> Array String -> State -> State
+refuseOpenUpdate env e written state =
+    let
+        broken =
+            Dict.foldl
+                (\_ inv acc ->
+                    if Array.any (\f -> Dict.member f inv.reads) written then
+                        Array.pushLast inv acc
+
+                    else
+                        acc
+                )
+                []
+                state.invariants
+    in
+    Array.foldl
+        (\inv acc ->
+            notChecked env
+                e.span
+                (TypeInvariant inv.alias.name)
+                inv.named.source
+                ("this update is of a record whose type is not known here, and it writes a field `" ++ inv.alias.name ++ "`'s invariant reads: a record of that shape updated here would not be held to it. Give the function a type naming the record")
+                acc
+        )
+        state
+        broken
+
+
+{-| For a module that sees `visible`: the modules that cannot see one of
+them, by the shapes they cannot, and the top-level values of those whose
+types name such a shape (`m4-refine-t1.md` TO18.3). -}
+foreignTo : Dict String (Dict String {}) -> Dict String { shapes : Array String, direct : Maybe String } -> Dict String TypeInvariant -> { blind : Dict String (Dict String {}), foreignShaped : Dict String { shapes : Array String, direct : Maybe String } }
+foreignTo seenOf mentionsOf seen0 =
+    let
+        blind =
+            Dict.foldl
+                (\home seen acc ->
+                    let
+                        unseen =
+                            Dict.keepIf (\k _ -> Basics.not (Dict.member k seen)) seen0
+                                |> Dict.map (\_ _ -> {})
+                    in
+                    if Dict.isEmpty unseen then
+                        acc
+
+                    else
+                        Dict.set home unseen acc
+                )
+                Dict.empty
+                seenOf
+    in
+    { blind = blind
+    , foreignShaped =
+        Dict.keepIf
+            (\q mention ->
+                when Dict.get (homeOfKey q) blind is
+                    Just unseen ->
+                        Array.any (\k -> Dict.member k unseen) mention.shapes
+
+                    Nothing ->
+                        False
+            )
+            mentionsOf
+    }
+
+
+{-| The invariants a module sees (`m4-refine-t1.md` TO18.3). -}
+visibleTo : Dict String (Dict String {}) -> Dict String TypeInvariant -> Core.ModuleName -> Dict String TypeInvariant
+visibleTo seenOf invariants name =
+    when Dict.get (moduleKey name) seenOf is
+        Just seen ->
+            Dict.keepIf (\k _ -> Dict.member k seen) invariants
+
+        Nothing ->
+            Dict.empty
+
+
+moduleKey : Core.ModuleName -> String
+moduleKey name =
+    name.package ++ ":" ++ name.module_
+
+
+{-| The module key of a `qualKey`: what comes before its last `.`. -}
+homeOfKey : String -> String
+homeOfKey key =
+    when String.lastIndexOf "." key is
+        Just i ->
+            String.slice 0 i key
+
+        Nothing ->
+            key
+
+
+{-| The package a reference (`g:` or `c:` and a `qualKey`) is to, or `""`
+for any other. -}
+packageOfRef : String -> String
+packageOfRef r =
+    if String.startsWith "g:" r || String.startsWith "c:" r then
+        let
+            key =
+                String.dropFirst 2 r
+        in
+        when String.firstIndexOf ":" key is
+            Just i ->
+                String.slice 0 i key
+
+            Nothing ->
+                ""
+
+    else
+        ""
+
+
+{-| Every closed record's shape in a type, outermost first. -}
+shapesIn : Core.Type -> Array String -> Array String
+shapesIn t acc =
+    when t is
+        Core.TVar _ ->
+            acc
+
+        Core.TCon { args } ->
+            Array.foldl shapesIn acc args
+
+        Core.TFun { args, result } ->
+            shapesIn result (Array.foldl shapesIn acc args)
+
+        Core.TRecord { fields } ->
+            Array.foldl (\f inner -> shapesIn f.type_ inner)
+                (when shapeKey t is
+                    Just k ->
+                        Array.pushLast k acc
+
+                    Nothing ->
+                        acc
+                )
+                fields
+
+        Core.TForall { body } ->
+            shapesIn body acc
+
+
+{-| A function type's final result; any other type itself. -}
+resultOf : Core.Type -> Core.Type
+resultOf t =
+    when t is
+        Core.TFun { result } ->
+            resultOf result
+
+        Core.TForall { body } ->
+            resultOf body
+
+        _ ->
+            t
+
+
+{-| A record type's shape, the key its invariant is found by: its fields and
+their types written out, fields in order (Core's records are), and only for a
+closed record. -}
+shapeKey : Core.Type -> Maybe String
+shapeKey t =
+    when t is
+        Core.TRecord { row = Nothing } ->
+            Just (typeKey t)
+
+        _ ->
+            Nothing
+
+
+typeKey : Core.Type -> String
+typeKey t =
+    when t is
+        Core.TVar v ->
+            "'" ++ v
+
+        Core.TCon { name, args } ->
+            if Array.isEmpty args then
+                qualKey name
+
+            else
+                qualKey name ++ "(" ++ String.join "," (Array.map typeKey args) ++ ")"
+
+        Core.TFun { args, result } ->
+            "(" ++ String.join "," (Array.map typeKey args) ++ "->" ++ typeKey result ++ ")"
+
+        Core.TRecord { fields, row } ->
+            "{"
+                ++ String.join "," (Array.map (\f -> f.field ++ ":" ++ typeKey f.type_) fields)
+                ++ (when row is
+                        Just r ->
+                            "|" ++ r
+
+                        Nothing ->
+                            ""
+                   )
+                ++ "}"
+
+        Core.TForall { body } ->
+            typeKey body
+
+
+{-| A record literal's or update's shape, for `owingDefs`. -}
+recordBuilt : Core.Type -> Dict String {} -> Dict String {}
+recordBuilt t acc =
+    when shapeKey t is
+        Just key ->
+            Dict.set ("r:" ++ key) {} acc
+
+        Nothing ->
+            acc
+
+
+{-| The fields an invariant's predicate reads of its record. -}
+fieldsRead : Core.Named -> Dict String {}
+fieldsRead named =
+    let
+        go e acc =
+            when e.node is
+                EAccess { base, field } ->
+                    when base.node is
+                        EVar n ->
+                            if n == named.binder.name then
+                                Dict.set field {} acc
+
+                            else
+                                acc
+
+                        _ ->
+                            go base acc
+
+                EApp { fn, args } ->
+                    Array.foldl go (go fn acc) args
+
+                EWitApp { fn, args } ->
+                    Array.foldl go (go fn acc) args
+
+                ECase { scrutinee, alts, fallback } ->
+                    Array.foldl (\alt inner -> go alt.body inner) (go scrutinee acc) alts
+                        |> (\inner -> Maybe.withDefault inner (Maybe.map (\f -> go f inner) fallback))
+
+                ELam { body } ->
+                    go body acc
+
+                ELet { binds, body } ->
+                    go body (Array.foldl (\b inner -> go b.value inner) acc binds)
+
+                EPrim { args } ->
+                    Array.foldl go acc args
+
+                _ ->
+                    acc
+    in
+    when named.predicate is
+        Just p ->
+            go p Dict.empty
+
+        Nothing ->
+            Dict.empty
+
+
 {-| A fresh value of `type_`: an atom for an `Int`, a container for the types
 a measure reads, nothing for any other.
 -}
@@ -6176,8 +6860,11 @@ freshFor display type_ state =
             let
                 made =
                     freshKey display state
+
+                value =
+                    VRecord { key = made.key, known = Dict.empty }
             in
-            { value = VRecord { key = made.key, known = Dict.empty }, state = made.state }
+            { value = value, state = assumeInvariant type_ value made.state }
 
         IsBool ->
             let
@@ -6218,6 +6905,9 @@ fieldOf r field type_ state =
             when { value = value, measure = measureOf type_ } is
                 { value = VContainer _, measure = Just m } ->
                     { state | measures = Dict.set key m state.measures }
+
+                { value = VRecord _ } ->
+                    assumeInvariant type_ value state
 
                 _ ->
                     state

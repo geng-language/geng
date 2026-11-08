@@ -260,7 +260,15 @@ def package(case: Path, queries: Path | None = None, root: Path = WORK) -> tuple
     try:
         made = geng(repo, "make", extra={"GENG_REFINE_QUERIES": str(queries)} if queries else None)
         validated = geng(repo, "package", "validate")
-        application = geng(app, "make", "Main", "--output=/dev/null")
+        # The application's own questions too: a case whose package has no
+        # goals of its own asks everything here (corpus/refine/package/boundary).
+        application = geng(
+            app,
+            "make",
+            "Main",
+            "--output=/dev/null",
+            extra={"GENG_REFINE_QUERIES": str(queries.with_name(queries.stem + "-app.smt2"))} if queries else None,
+        )
     except (subprocess.SubprocessError, OSError) as failed:
         return None, str(failed)
     return (

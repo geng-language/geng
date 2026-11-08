@@ -241,9 +241,10 @@ array" (D868): write that one out.
 
 A refined alias goes only where a signature names a value (D869), in a
 field of a record there (Dnene14, below), in a field of a type alias's record
-(Dnene21, below), or as the whole argument of a variant (Dnene17, below).
-`Array Nat`, `Maybe Nat`, `Maybe { count : Nat }` and `(x : Nat)` in an
-expression are refused, since nothing there is a value its predicate is
+(Dnene21, below), or as the whole argument of a variant (Dnene17, below);
+a refined record alias, which is a type invariant (Dnene22, below), goes
+anywhere a type does. `Array Nat`, `Maybe Nat`, `Maybe { count : Nat }` and
+`(x : Nat)` in an expression are refused, since nothing there is a value its predicate is
 about, and dropping it there would promise you what nothing checks. An alias
 whose whole body is a refined alias, `type alias Here = Term`, is that alias.
 
@@ -254,12 +255,12 @@ reading the fields ([`m4-refine-t1.md` TO5], Dnene13):
 type alias Move =
     (m : { items : Array Item, index : Int } where 0 <= m.index && m.index < Array.length m.items)
 
--- asked of every caller, known in the body: the read needs no test
+-- every `Move` keeps it, so the read needs no test
 apply : Move -> Item
 apply move =
     Array.getProven move.index move.items
 
--- promised of the result, at each tail
+-- asked of each `Move` built here
 next : Move -> Move
 next move =
     if move.index + 1 < Array.length move.items then
@@ -307,9 +308,13 @@ argument, `Maybe { index : Int where index >= 0 }`, with `MISPLACED
 REFINEMENT`; so is an extensible record, `{ r | index : Int where ... }`,
 until a program shows it is wanted.
 
-**A record that holds a refined one is refined** (Dnene21,
-[`m4-refine-t1.md` TO16]): its predicate is each refined field's, read
-through the field, and its own fields' predicates.
+**A refined record alias is a type invariant** (Dnene22,
+[`m4-refine-t1.md` TO18]). Its predicate holds of every record of its
+shape: the compiler asks it wherever such a record is built or updated, and
+knows it wherever one turns up, through a `Maybe`, a fold's accumulator, a
+`Task` or another record's field. Where the alias is written it is just its
+type, so a function taking a `Keys` asks nothing of its caller and can be
+passed around like any other.
 
 ```gren
 type alias Keys =
@@ -317,7 +322,6 @@ type alias Keys =
     , at : Int where 0 <= at && at < Array.length stack
     }
 
--- `Term` is refined: `0 <= term.keys.at && term.keys.at < Array.length term.keys.stack`
 type alias Term =
     { keys : Keys
     , depth : Int
@@ -325,12 +329,17 @@ type alias Term =
 
 flags : Term -> Int
 flags t =
+    -- proved: every `Keys` keeps its invariant
     Array.getProven t.keys.at t.keys.stack
+
+later : Task Never Term -> Task Never Int
+later task =
+    Task.map (\t -> Array.getProven t.keys.at t.keys.stack) task
 ```
 
-Such a record is then refused where any refined alias is, in a type's
-argument too: a `Task x Model` whose `Model` holds a `Term` is refused, so
-an application's state cannot hold one yet (TO16.2).
+Two refined aliases of one shape are refused, and so is a function generic
+in its record (`{ r | at : Int } -> { r | at : Int }`) that writes a field
+an invariant reads: nothing there says which record it is updating.
 
 **A constructor's contract** (Dnene17, [`m4-refine-t1.md` TO13]): when a
 variant's argument is a refined alias, or a record with refined fields, every

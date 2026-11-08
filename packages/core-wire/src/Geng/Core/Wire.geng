@@ -190,6 +190,8 @@ type Table
   - `CtorRefinementNotItsArgument`: a `Ctor`'s `refinement` whose path is not
     `[StepArg 0]`, or on a constructor that has not one field
     (`m4-refine-t1.md` TO13).
+  - `AliasInvariantNotItsRecord`: an `Alias`'s `invariant` whose path is not
+    `[StepArg 0]`, or on an alias with parameters (`m4-refine-t1.md` TO17).
 
 -}
 type Rule
@@ -217,6 +219,7 @@ type Rule
     | SourceWithoutPredicate
     | PredicateWithoutSource
     | CtorRefinementNotItsArgument
+    | AliasInvariantNotItsRecord
 
 
 {-| A module, or the first thing wrong with the file. -}
@@ -1223,7 +1226,11 @@ alias home ctx (V7.Alias a) =
                         |> Result.andThen
                             (\params ->
                                 type_ "type" ctx a.type_
-                                    |> Result.map (\body -> { name = name, params = params, type_ = body })
+                                    |> Result.andThen
+                                        (\body ->
+                                            aliasInvariant ctx (Array.length params) a.invariant
+                                                |> Result.map (\invariant -> { name = name, params = params, type_ = body, invariant = invariant })
+                                        )
                             )
             )
 
@@ -1266,6 +1273,26 @@ ctorRefinement ctx fields given =
 
                         else
                             fail (at "refinement" ctx) CtorRefinementNotItsArgument
+                    )
+
+
+{-| A record alias's invariant (`m4-refine-t1.md` TO17): a `Named` of its
+record, at `[StepArg 0]`, on an alias with no parameters. -}
+aliasInvariant : Ctx -> Int -> Maybe V7.Named -> Result Failure (Maybe Core.Named)
+aliasInvariant ctx params given =
+    when given is
+        Nothing ->
+            Ok Nothing
+
+        Just n ->
+            namedEntry (at "invariant" ctx) n
+                |> Result.andThen
+                    (\named ->
+                        if params == 0 && named.path == [ Core.StepArg 0 ] then
+                            Ok (Just named)
+
+                        else
+                            fail (at "invariant" ctx) AliasInvariantNotItsRecord
                     )
 
 
@@ -2063,7 +2090,7 @@ seeModule m seen =
         |> (\s -> Array.foldl (\group acc -> Array.foldl seeName acc group) s m.defsRec)
         |> (\s -> Array.foldl seeName s m.exports)
         |> (\s -> Array.foldl seeName s m.inline)
-        |> (\s -> Array.foldl (\a acc -> seeType a.type_ (Array.foldl seeString (seeName a.name acc) a.params)) s m.aliases)
+        |> (\s -> Array.foldl (\a acc -> seeCtorRefinement a.invariant (seeType a.type_ (Array.foldl seeString (seeName a.name acc) a.params))) s m.aliases)
         |> (\s -> Array.foldl seeSignature s m.signatures)
         |> (\s -> Array.foldl seeBinder s m.typed)
         |> (\s -> Array.foldl seeName s m.measures)
@@ -2649,10 +2676,21 @@ emitTypeEntry t x =
 emitAlias : Tables -> Core.Alias -> Result String V7.Alias
 emitAlias t a =
     Result.map3
-        (\name params body -> V7.Alias { name = name, params = params, type_ = body, unknown_fields = [] })
+        (\name params body -> { name = name, params = params, body = body })
         (nameIx t a.name)
         (allOk (strIx t) a.params)
         (typeIx t a.type_)
+        |> Result.andThen
+            (\written ->
+                (when a.invariant is
+                    Nothing ->
+                        Ok Nothing
+
+                    Just n ->
+                        emitNamed t n |> Result.map Just
+                )
+                    |> Result.map (\invariant -> V7.Alias { name = written.name, params = written.params, type_ = written.body, invariant = invariant, unknown_fields = [] })
+            )
 
 
 {-| D824: nothing in a signature is inside an `Expr`, so it is written against

@@ -10791,6 +10791,14 @@ the way to build the first Geng-written compiler from source.
       read a screen's cells, which wait on the nesting limit as well
       (PR11), so it is taken up with that: a cone that follows a sum back
       when its operands are all reached, or a form that compiles as today's.
+- [ ] **A record crossing an invariant's boundary is asked even if it is only
+      read** (`m4-refine-t1.md` TO18.4, Dnene23): a call of a package that
+      cannot see a refined record alias, answering a record of its shape, is
+      asked the invariant at the call, with nothing known, so it is refuted
+      unless trivially true, even where the caller only reads its fields.
+      Asking only where such a record is passed on (an argument, a field of
+      a record built, a constructor's argument, a result) would let a module
+      test the fields first and build its own. Gilbert, 2026-11-08: to do.
 - [ ] **`Array.getProven` over an array of pages costs puritty 12 M**
       (`m4-proof-report.md` PR13): `Vt.Resize.lineStart` reading its page
       with `getProven` counts `short-10000`'s resizes 341.4 M, with

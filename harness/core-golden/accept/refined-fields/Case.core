@@ -5,7 +5,53 @@ module Case
 
 -- aliases
   Case.Move = { index : Basics.Int, items : Array.Array Basics.Int }
+      move where "0 <= move.index && move.index < Array.length move.items"
+        case
+          app
+            witapp
+              Basics.le
+              Basics.$i$Ord$Int
+            0i32
+            access .index
+              move
+        of
+          Basics.True#0 ->
+            app
+              witapp
+                Basics.lt
+                Basics.$i$Ord$Int
+              access .index
+                move
+              app
+                Array.length
+                access .items
+                  move
+          Basics.False#1 ->
+            Basics.False#1
+
   Case.Span = { end : Basics.Int, start : Basics.Int }
+      span where "0 <= span.start && span.start <= span.end"
+        case
+          app
+            witapp
+              Basics.le
+              Basics.$i$Ord$Int
+            0i32
+            access .start
+              span
+        of
+          Basics.True#0 ->
+            app
+              witapp
+                Basics.le
+                Basics.$i$Ord$Int
+              access .start
+                span
+              access .end
+                span
+          Basics.False#1 ->
+            Basics.False#1
+
 
 -- files
   0 Case
@@ -30,156 +76,6 @@ signature first at 22:1 : (Array.Array Basics.Int -> { index : Basics.Int, items
         Array.length
         items
       0i32
-  result move : { index : Basics.Int, items : Array.Array Basics.Int } where "0 <= move.index && move.index < Array.length move.items"
-    case
-      app
-        witapp
-          Basics.le
-          Basics.$i$Ord$Int
-        0i32
-        access .index
-          move
-    of
-      Basics.True#0 ->
-        app
-          witapp
-            Basics.lt
-            Basics.$i$Ord$Int
-          access .index
-            move
-          app
-            Array.length
-            access .items
-              move
-      Basics.False#1 ->
-        Basics.False#1
-
-
-signature next at 27:1 : ({ index : Basics.Int, items : Array.Array Basics.Int } -> { index : Basics.Int, items : Array.Array Basics.Int })
-  arg 0 move : { index : Basics.Int, items : Array.Array Basics.Int } where "0 <= move.index && move.index < Array.length move.items"
-    case
-      app
-        witapp
-          Basics.le
-          Basics.$i$Ord$Int
-        0i32
-        access .index
-          move
-    of
-      Basics.True#0 ->
-        app
-          witapp
-            Basics.lt
-            Basics.$i$Ord$Int
-          access .index
-            move
-          app
-            Array.length
-            access .items
-              move
-      Basics.False#1 ->
-        Basics.False#1
-
-  result move2 : { index : Basics.Int, items : Array.Array Basics.Int } where "0 <= move2.index && move2.index < Array.length move2.items"
-    case
-      app
-        witapp
-          Basics.le
-          Basics.$i$Ord$Int
-        0i32
-        access .index
-          move2
-    of
-      Basics.True#0 ->
-        app
-          witapp
-            Basics.lt
-            Basics.$i$Ord$Int
-          access .index
-            move2
-          app
-            Array.length
-            access .items
-              move2
-      Basics.False#1 ->
-        Basics.False#1
-
-
-signature apply at 36:1 : ({ index : Basics.Int, items : Array.Array Basics.Int } -> Basics.Int)
-  arg 0 move : { index : Basics.Int, items : Array.Array Basics.Int } where "0 <= move.index && move.index < Array.length move.items"
-    case
-      app
-        witapp
-          Basics.le
-          Basics.$i$Ord$Int
-        0i32
-        access .index
-          move
-    of
-      Basics.True#0 ->
-        app
-          witapp
-            Basics.lt
-            Basics.$i$Ord$Int
-          access .index
-            move
-          app
-            Array.length
-            access .items
-              move
-      Basics.False#1 ->
-        Basics.False#1
-
-
-signature walk at 41:1 : ({ index : Basics.Int, items : Array.Array Basics.Int }, Array.Array Basics.Int -> Array.Array Basics.Int)
-  arg 0 move : { index : Basics.Int, items : Array.Array Basics.Int } where "0 <= move.index && move.index < Array.length move.items"
-    case
-      app
-        witapp
-          Basics.le
-          Basics.$i$Ord$Int
-        0i32
-        access .index
-          move
-    of
-      Basics.True#0 ->
-        app
-          witapp
-            Basics.lt
-            Basics.$i$Ord$Int
-          access .index
-            move
-          app
-            Array.length
-            access .items
-              move
-      Basics.False#1 ->
-        Basics.False#1
-
-
-signature width at 54:1 : ({ end : Basics.Int, start : Basics.Int } -> Basics.Int)
-  arg 0 span : { end : Basics.Int, start : Basics.Int } where "0 <= span.start && span.start <= span.end"
-    case
-      app
-        witapp
-          Basics.le
-          Basics.$i$Ord$Int
-        0i32
-        access .start
-          span
-    of
-      Basics.True#0 ->
-        app
-          witapp
-            Basics.le
-            Basics.$i$Ord$Int
-          access .start
-            span
-          access .end
-            span
-      Basics.False#1 ->
-        Basics.False#1
-
 
 signature need at 59:1 : (Basics.Int -> Basics.Int)
   arg 0 n : Basics.Int where "n >= 0"

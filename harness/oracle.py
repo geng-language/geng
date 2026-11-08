@@ -138,6 +138,9 @@ def parse(text: str) -> list[Query]:
             current.body.append(line)
     if current is not None:
         raise ValueError("the last query has no end")
+    # Two files' queries each count from their own start: number them afresh.
+    for i, q in enumerate(queries):
+        q.index = i
     return queries
 
 
@@ -170,9 +173,11 @@ def build(program: Program) -> tuple[str | None, str, float]:
         seconds = time.monotonic() - started
         if diff is None:
             return None, why, seconds
-        if not out.exists():
+        # A package case asks in the package's make and in the application's.
+        parts = [f for f in (out, out.with_name(out.stem + "-app.smt2")) if f.exists()]
+        if not parts:
             return None, "the diff wrote no queries" if program.semver else "the package's make wrote no queries", seconds
-        return out.read_text(), "", seconds
+        return "".join(f.read_text() for f in parts), "", seconds
     src = os.path.relpath(program.src, work)
     (work / "geng.toml").write_text(MANIFEST.format(src=src))
     started = time.monotonic()

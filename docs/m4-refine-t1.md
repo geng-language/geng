@@ -1441,3 +1441,148 @@ becomes an invariant of every `Screen`, the 36 sites' precondition.
    the generic-update case refused as TO17.2 says.
 2. Two refined aliases of one shape: each holds of both, or refused?
    (None exists; refusing is the cautious default.)
+
+### Dnene22 · A refined record alias is a type invariant; two of one shape are refused
+
+Gilbert, 2026-11-08, on TO17.6: "accept TO17; refuse two refined aliases of
+one shape (we'll cross that bridge when we come to it)".
+
+1. A refined alias whose body is a record (fields refined, a refined field
+   alias, or a predicate on the whole) holds of every record of its shape:
+   asked wherever one is built or updated, known wherever one is met with
+   nothing known of it, through a type's argument too. Matched by shape,
+   Core's record type; each module lists its refined record aliases.
+2. An update of a record whose type is not known (an extensible record's)
+   that writes a field an invariant reads is refused (TO17.2).
+3. Two refined record aliases of one shape are refused; an alias of a
+   refined alias is that alias, not a second.
+
+## TO18 · Type invariants built (2026-11-08)
+
+Built to Dnene22.
+
+| where | what |
+|---|---|
+| fork, `AST/Canonical.hs` | `aliasInvariant`: a refined alias with no parameters whose body is a closed record; an alias of another alias is not one (its shape is the other's) |
+| fork, `NodeId`, `Constrain/Module`, `Resolve` | an invariant's predicate numbered, typed and elaborated as a constructor's contract is; typed under the name `$refined`, since a value of the module with the predicate's name would be found first (an outer name wins in the solver's scope), which a contract had too |
+| fork, `Canonicalize/Type.hs` | an invariant alias where it is written is its type: no name, nothing asked of a caller, and a record holding one is not refined by it; it may be a type's argument (`Task x Model`, `Maybe Term`) |
+| fork, Core | `Alias.invariant`, wire field 4 of `Alias`, a `Named` at `[StepArg 0]`, held to that and to an alias with no parameters; printed under the alias |
+| fork, `builder/Generate.hs` | a module that builds or updates a record of an invariant's shape, or updates an open record writing an invariant's field, is walked; a module declaring an invariant is kept, with what its predicate reads (`Core.Refs.recordWrites`) |
+| `schema`, `core-wire` | `Alias.invariant`, `AliasInvariantNotItsRecord`; `V7.geng` regenerated |
+| `packages/refine` | invariants collected by shape (`shapeKey`, Core's record type written out); a second alias of one shape refused at its predicate; a record literal or update of the shape asked the invariant (`TypeInvariant`, "the invariant of `Keys`"); a record of the shape met with nothing known (a parameter, a call's result, a field, what a pattern binds, a constant) known to keep it, once a record; an update of an open record writing a field an invariant reads refused |
+
+**What moved.** A refined record alias written in a signature asked its
+predicate at each call and knew it in the body (Dnene13, D872); it now asks
+it where each record is built, so the goals of `record-aliases`,
+`record-branches`, `field-refinements` and `nested-aliases` move from calls
+and results to record literals and updates. Every refutation is still
+made, at the record that breaks the invariant rather than at the call it
+is passed to: `uses` line 27's literal, `broken`'s update, `dropped`'s
+record (line 67, which its call at 72 was refuted for), `emptied`. Every
+proof holds. `Term` holding `Keys` no longer repeats `Keys`'s predicate in
+its own: every `Keys` keeps `Keys`'s.
+
+**Tests.** `nested-aliases` now holds a `Term` through a `Maybe`, a fold's
+accumulator and a `Task`, each read proved; `setAt`, generic in its record
+and writing `at`, refused; `Twin`, `Keys`'s shape refined again, refused.
+The fork's `cabal test` 448 (an invariant's round trip; one not of its
+record, and one on an alias with parameters, refused).
+
+### TO18.1 · puritty
+
+`Keys` (`0 <= at && at < Array.length stack`, its wraps written with tests
+where `modBy 8` was) and `Term`'s `named` (16 long) are written, and
+`keyFlags`, `keyOptions` and `paletteColour` read with `getProven`. Nothing
+else in puritty changed: the folds over a `Term`, the functions taking one
+used as values, and the app's `Model` through `Task` all build as they
+were. The unit tests 68 of 68, replay 325 of 325, the charset gate, the
+app built, and every `perf.py` count the same to the 0.1 M it prints.
+
+### TO18.2 · What the gates found: a shape is not a type across packages
+
+Eighteen gates were run on TO18; most of what failed is one cause.
+`accept/refined-fields` declares a refined `Span = { start : Int, end : Int
+}`, and the program it is built into includes `node`, whose
+`FileSystem.readFileStream` builds `{ start = 0, end = -1 }` for a file read
+to its end. Matched by shape program-wide (TO17.4), that record is held to
+`Span`'s invariant and refused, in a package that has never heard of
+`Span`. So the case does not compile, and `beam`, `optimize`, `cache`,
+`wire` and `fmt` fail on it; `core-golden` moves for that and for the
+`invariant` the Core of `builder-lengths`, `refined-fields` and
+`refined-records` now carries. `scaling`'s one failure was
+`source/declarations` timing out at 64,000 under the gates' load; run
+alone it passes (3.84 and 4.20 a step against a bound of 6).
+
+TO17.4 counted no two *aliases* of one shape, but a record literal is not
+an alias: libraries build `{ start, end }`, `{ x, y }`, `{ row, col }` for
+their own reasons, and a program's refined `Point` would be imposed on all
+of them. Shape is a type's identity only where the alias can be seen.
+
+**Scoping alone is not sound.** If the invariant held only in code that
+can see the alias (its package and the packages that depend on it), a
+record built in `node` and handed to user code typed `Span` would arrive
+unchecked, and assuming the invariant of it would prove what is false. So
+scoping needs its boundary checked: where a value of the shape crosses from
+code that cannot see the alias into code that can, it is asked, as a
+signature's refinement was before TO18:
+
+- a call to a function of a package that cannot see the alias, whose
+  result is (or holds) a record of the shape: asked of the result;
+- a function called back by such a package (a callback passed to it):
+  its parameter of the shape is not assumed, and is asked where used;
+- what a pattern binds out of such a value, and its fields, likewise.
+
+### TO18.3 · For Gilbert
+
+1. **Scoped invariants with a checked boundary** (above): the invariant is
+   asked of every record of the shape built where the alias can be seen,
+   assumed of every one met there, and asked of every one that comes in
+   from code that cannot see it. Keeps structural records; the boundary is
+   the work.
+2. **A refined record alias is nominal**: a record of the shape is the
+   alias's only where the program says so (an annotation, a signature),
+   and the type checker carries the alias to Core. Exact, but a language
+   change: today an alias is only a name for a structural type.
+3. **Opaque types** for invariants (`type Span = Span { … }`, Dnene17's
+   contract): no new mechanism, but every use unwraps.
+
+Leaning: 1. The code built for TO18 is all of it but the scoping; it is
+not committed, and puritty's §VC50 waits with it.
+
+### Dnene23 · Scoped invariants with a checked boundary
+
+Gilbert, 2026-11-08, on TO18.3: "go with option 1, scoped invariants with a
+checked boundary".
+
+### TO18.4 · Scoping built
+
+- **Who sees an invariant**: a module of the alias's package, or one that
+  names a definition of that package. One that reaches it only through
+  another package is taken not to, which errs toward checking.
+- **Asked and assumed only there**: a record literal or update is asked
+  only in a module that sees the invariant, so `node`'s `{ start = 0, end
+  = -1 }` is not; a record met with nothing known is assumed to keep it
+  only there.
+- **The boundary**: a value of a module that cannot see an invariant this
+  one does, whose type names its shape, is checked where it is used. Its
+  call's answer, when that answer is a record of the shape and the type
+  names the shape nowhere else, is asked the invariant, with nothing
+  assumed of it; any other mention (inside a `Maybe` it answers, given to
+  a callback, the value passed as a function) is refused, since the record
+  cannot be held to it where it crosses. A constructor of such a module
+  matched here binds what is not assumed to keep it.
+- **What is walked**: the checker and the builder walk a definition, and
+  keep a module, that names such a value, as they do one that builds a
+  record of an invariant's shape.
+
+**Tests.** `corpus/refine/package/boundary`: a package that builds `{
+start, end }` with `end = -1` for its own reasons builds and validates
+clean; an application with a refined `Span` of that shape that calls it is
+refuted where `spanOf`'s answer crosses (with `start = -1`, `end = 0`),
+refused where `maybeSpan`'s and `eachSpan`'s do, and proved where it
+builds its own. `accept/refined-fields`, which TO18.2 found refused in
+`node`, builds.
+
+**Not yet**: a record of the shape that crosses and is only read, never
+passed on, is asked all the same; asking only where a crossing record is
+passed on, stored or returned would let a module test its fields first.

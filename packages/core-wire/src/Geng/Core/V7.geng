@@ -1745,6 +1745,7 @@ type Alias
         { name : Basics.UInt32
         , params : Array.Array Basics.UInt32
         , type_ : Basics.UInt32
+        , invariant : Maybe.Maybe Named
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -1755,6 +1756,7 @@ defaultAlias =
         { name = 0
         , params = []
         , type_ = 0
+        , invariant = Maybe.Nothing
         , unknown_fields = []
         }
 
@@ -1775,6 +1777,9 @@ decodeAlias =
                     3 ->
                         Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (Alias m) -> Alias { m | type_ = v }))
 
+                    4 ->
+                        Maybe.Just (Protobuf.Decode.merge decodeNamed (\(Alias m) -> m.invariant) (\v (Alias m) -> Alias { m | invariant = Maybe.Just v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Alias m) -> Alias { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -1788,6 +1793,7 @@ encodeAlias =
             [ Protobuf.Encode.field Protobuf.Encode.uint32 1 m.name
             , Protobuf.Encode.repeated Protobuf.Encode.uint32 2 m.params
             , Protobuf.Encode.field Protobuf.Encode.uint32 3 m.type_
+            , Protobuf.Encode.optional encodeNamed 4 m.invariant
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

@@ -5,6 +5,30 @@ module Case
 
 -- aliases
   Case.Screen = { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int }
+      screen where "1 <= screen.cols && screen.cols <= Builder.length screen.cells"
+        case
+          app
+            witapp
+              Basics.le
+              Basics.$i$Ord$Int
+            1i32
+            access .cols
+              screen
+        of
+          Basics.True#0 ->
+            app
+              witapp
+                Basics.le
+                Basics.$i$Ord$Int
+              access .cols
+                screen
+              app
+                Array.Builder.length
+                access .cells
+                  screen
+          Basics.False#1 ->
+            Basics.False#1
+
 
 -- files
   0 Case
@@ -103,32 +127,6 @@ signature kept at 42:1 : (Basics.Int, Array.Transient.Transient Basics.Int -> Ba
 
 signature finished at 51:1 : (Basics.Int, Array.Transient.Transient Basics.Int -> Basics.Int)
   arg 1 taken b : Array.Transient.Transient Basics.Int
-
-signature lastCol at 66:1 : ({ cells : Array.Transient.Transient Basics.Int, cols : Basics.Int } -> Basics.Int)
-  arg 0 screen : { cells : Array.Transient.Transient Basics.Int, cols : Basics.Int } where "1 <= screen.cols && screen.cols <= Builder.length screen.cells"
-    case
-      app
-        witapp
-          Basics.le
-          Basics.$i$Ord$Int
-        1i32
-        access .cols
-          screen
-    of
-      Basics.True#0 ->
-        app
-          witapp
-            Basics.le
-            Basics.$i$Ord$Int
-          access .cols
-            screen
-          app
-            Array.Builder.length
-            access .cells
-              screen
-      Basics.False#1 ->
-        Basics.False#1
-
 
 
 counted : (Basics.Int -> Array.Array Basics.Int)

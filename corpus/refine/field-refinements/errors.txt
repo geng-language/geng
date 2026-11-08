@@ -1,36 +1,36 @@
 -- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
 
-`width` requires this of its argument `span`:
+Every `Span` keeps this, so a record of its shape built or updated here must:
 
     0 <= span.start && (span.start <= span.end || span.end == -1)
 
 and I cannot show it here:
 
 22|         + Spans.width { start = 5, end = 2 }
-              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                          ^^^^^^^^^^^^^^^^^^^^^^
 
 With this call's values for its names, it can never hold.
 
 
 -- CANNOT SHOW A REFINEMENT ------------------------------------- src/Spans.geng
 
-`broken` promises this of its result:
+Every `Move` keeps this, so a record of its shape built or updated here must:
 
-    0 <= move2.index && move2.index < Array.length move2.items
+    0 <= move.index && move.index < Array.length move.items
 
 and I cannot show it here:
 
 33|     { move | index = move.index + 1 }
         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Here, with this value for its result, that is:
+Here, with this call's values for its names, that is:
 
     0 <= move.index + 1 && move.index + 1 < Array.length move.items
 
 What I know here:
 
     0 <= move.index && move.index < Array.length move.items
-        from the refinement on `move`
+        from the invariant of `Move`
 
 With `Array.length move.items = 1` and `move.index = 0`, it is False.
 

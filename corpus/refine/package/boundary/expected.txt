@@ -1,0 +1,55 @@
+== geng make, in the package
+exit 0
+Success! Compiled 1 module.
+
+== geng package validate, a first release
+exit 0
+
+
+== geng make Main, in an application that lists it
+exit non-zero
+-- REFINEMENT NOT CHECKED ---------------------------------------- src/Main.geng
+
+I cannot check the invariant of `Span` here:
+
+38|     Refined.eachSpan (\s -> s.end - s.start)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The reason: `eachSpan`, of `Refined`, which cannot see `Span`, gives or takes a
+record of its shape that is not its own result, so the record cannot be held to
+the invariant where it crosses. Call it where what it answers is the record
+itself, or check the record's fields where you use it.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+Every `Span` keeps this, so a record of its shape built or updated here must:
+
+    0 <= span.start && span.start <= span.end
+
+and I cannot show it here:
+
+23|     width (Refined.spanOf 3)
+              ^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= the call at 23:11.start && the call at 23:11.start <= the call at 23:11
+.end
+
+I know nothing here that bears on it.
+
+With `the call at 23:11.end = 0` and `the call at 23:11.start = -1`, it is False.
+
+
+-- REFINEMENT NOT CHECKED ---------------------------------------- src/Main.geng
+
+I cannot check the invariant of `Span` here:
+
+28|     when Refined.maybeSpan 3 is
+             ^^^^^^^^^^^^^^^^^^^
+
+The reason: `maybeSpan`, of `Refined`, which cannot see `Span`, gives or takes a
+record of its shape that is not its own result, so the record cannot be held to
+the invariant where it crosses. Call it where what it answers is the record
+itself, or check the record's fields where you use it.
