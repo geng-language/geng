@@ -10779,6 +10779,13 @@ the way to build the first Geng-written compiler from source.
       word; written in code, `(taken b : Builder Line)` reads more
       naturally. Gilbert to decide; it touches the fork's parser, `core`,
       the corpus and `affine.md`.
+      **Dnene18 · `moved` is renamed `taken`.** Gilbert, 2026-11-07, after
+      the case for each: `taken` says what the function does to the value,
+      the contract and not a mechanism Geng does not have, and Rust's word
+      brought Rust's default, which is the reverse of Geng's. The errors say
+      a value was taken. To be built after the visiterm → puritty rename and
+      before T1's piece 4; no users, so no migration (the old word is simply
+      refused, as retired syntax is).
 - [x] **`Bytes.Builder` is an exposed record alias** (RX6): a forged
       `count` answers bytes never written. Make it opaque, as
       `Array.Builder` is.
