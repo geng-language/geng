@@ -122,7 +122,7 @@ footer { font-size: 13px; color: var(--muted); display: grid; gap: 6px; }
 
   <section aria-labelledby="h-look" id="look-section">
     <h2 id="h-look">Where to look</h2>
-    <p>Each place below handles a missing value (<code>Nothing</code> or <code>Err</code>) with a fallback, and the checker found values that reach it. That is often right. Ask whether the program can really be in that state, and whether the fallback is the correct answer when it is. Index reads come first: a stated bound on the index would let the checker show their fallbacks never run.</p>
+    <p>Each place below handles a missing value with a fallback (a <code>Nothing</code> or <code>Err</code> branch, a <code>_</code> after <code>Just</code> or <code>Ok</code>, or a <code>withDefault</code>'s default), and the checker found values that reach it. That is often right. Ask whether the program can really be in that state, and whether the fallback is the correct answer when it is. Index reads come first: a stated bound on the index would let the checker show their fallbacks never run.</p>
     <div class="filters scope" role="group" aria-label="Filter" id="filters"></div>
     <div id="look" style="display:grid;gap:22px"></div>
   </section>
@@ -135,7 +135,7 @@ footer { font-size: 13px; color: var(--muted); display: grid; gap: 6px; }
 
   <section aria-labelledby="h-never" id="never-section">
     <h2 id="h-never">Fallbacks that never run</h2>
-    <p>A <code>Nothing</code> or <code>Err</code> branch that the checker showed no values reach, from what it knows where the branch is: a refinement, an earlier pattern, a test above it. The branch is still correct code; it is dead.</p>
+    <p>A fallback (a <code>Nothing</code> or <code>Err</code> branch, a <code>_</code> after <code>Just</code> or <code>Ok</code>, or a <code>withDefault</code>'s default) that the checker showed no values reach, from what it knows where the branch is: a refinement, an earlier pattern, a test above it. It is still correct code, but it never runs.</p>
     <div id="never" style="display:grid;gap:10px"></div>
   </section>
 
@@ -232,12 +232,12 @@ function totals() {
 
 function renderClasses() {
   const t = totals();
-  $("intro").textContent = `${scope === "all" ? "Every module of puritty's program" : "puritty's own modules"}: ${fmt(t.mods)} modules, ${fmt(t.defs)} definitions, ${fmt(t.lines)} lines. Made from the refinement checker with a prototype probe that asks, at every Nothing or Err branch, whether any values reach it.`;
+  $("intro").textContent = `${scope === "all" ? "Every module of puritty's program" : "puritty's own modules"}: ${fmt(t.mods)} modules, ${fmt(t.defs)} definitions, ${fmt(t.lines)} lines. Made from the refinement checker with a prototype probe that asks, at every Nothing or Err branch, whether any values reach it, and at every withDefault whether its default is ever used.`;
   const cls = [
     ["k-lang", fmt(t.lines), "lines: language guarantees", "Every line Geng compiles: types hold, every case is handled, no null, no exception, no read past an array's end.", "modules", "Browse the modules"],
     ["k-held", fmt(t.refs + t.sums), "checks hold", `${fmt(t.refs)} refined conditions met at calls, ${fmt(t.sums)} sums that cannot wrap.`, "held-section", "See the checks"],
-    ["k-never", fmt(t.never), "fallbacks never run", "A Nothing or Err branch no values reach. The program is right either way.", "never-section", "See them"],
-    ["k-reach", fmt(t.reach), "fallbacks reachable", "A branch that substitutes a default, with the values that reach it.", "look-section", "Where to look"],
+    ["k-never", fmt(t.never), "fallbacks never run", "A fallback no values reach: a Nothing or Err branch, a _ after Just, a withDefault's default.", "never-section", "See them"],
+    ["k-reach", fmt(t.reach), "fallbacks reachable", "A fallback that values reach, shown with those values.", "look-section", "Where to look"],
     ["k-open", fmt(t.open), "open", "A check that fails or that the checker could not decide.", "open-section", "See the open checks"],
   ];
   $("classes").innerHTML = cls.map(([k, n, t2, d, to, go]) => `<a class="cls ${k}" href="#${to}"><div class="n">${n}</div><div class="t">${t2}</div><div class="d">${esc(d)}</div><div class="go">${go} ↓</div></a>`).join("");
@@ -257,6 +257,7 @@ function excerpt(m, rows, marks) {
 }
 
 function fallbackRows(g) {
+  if (g.default) return [g.row - 1, g.row];
   const rows = [];
   if (g.when) rows.push(g.when);
   for (let r = Math.max((g.when || g.pattern) + 1, g.pattern - 2); r <= g.row + 1; r++) rows.push(r);
@@ -270,9 +271,10 @@ function groupOf(g) {
 }
 const GROUPS = { index: "Index reads", lib: "Other library lookups", own: "The program's own functions and values" };
 
+const runs = (g) => (g.default ? "is used" : "runs");
 function why(g) {
-  if (!g.values) return `reachable; the checker gives no particular values`;
-  return `runs when <b>${esc(g.values)}</b>`;
+  if (!g.values) return `${runs(g)}; the checker gives no particular values`;
+  return `${runs(g)} when <b>${esc(g.values)}</b>`;
 }
 
 function renderLook() {
@@ -329,7 +331,7 @@ function renderNever() {
   const items = modules().flatMap((m) => m.goals.filter((g) => verdict(g) === "never").map((g) => ({ m, g })));
   $("never").innerHTML = items.map(({ m, g }) => {
     const marks = {}; marks[g.pattern] = "hl ok"; marks[g.row] = "hl ok";
-    return `<div class="finding"><div class="head"><span class="where"><a href="#${mid(m.name)}" data-mod="${esc(m.name)}" data-row="${g.row}">${esc(m.name)}.${esc(g.def)}</a> · line ${g.pattern}</span><span class="why">${esc(g.label)} never runs</span></div>${excerpt(m, fallbackRows(g), marks)}</div>`;
+    return `<div class="finding"><div class="head"><span class="where"><a href="#${mid(m.name)}" data-mod="${esc(m.name)}" data-row="${g.row}">${esc(m.name)}.${esc(g.def)}</a> · line ${g.pattern}</span><span class="why">${esc(g.label)} ${g.default ? "is never used" : "never runs"}</span></div>${excerpt(m, fallbackRows(g), marks)}</div>`;
   }).join("") || `<p class="muted">None here.</p>`;
   wireJumps($("never"));
 }
@@ -398,7 +400,7 @@ function showModule(name, row, scroll) {
       for (const g of gs) {
         const v = verdict(g);
         if (v === "info") continue;
-        const t = g.kind === "fallback" && v !== "open" ? esc(`${g.label}: ${v === "never" ? "never runs" : g.values ? "runs when " + g.values : "reachable"}`) :
+        const t = g.kind === "fallback" && v !== "open" ? esc(`${g.label}: ${v === "never" ? (g.default ? "is never used" : "never runs") : g.values ? runs(g) + " when " + g.values : "reachable"}`) :
           v === "open" ? openText(g, false) : esc(g.kind === "overflow" ? g.about.replace(" stays within Int", " cannot wrap") : `${g.about}: holds`);
         html += `<div class="l"><span></span><span></span><span class="note">${t}</span></div>`;
       }

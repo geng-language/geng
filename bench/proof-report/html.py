@@ -60,9 +60,10 @@ def when_line(text, branch_row):
     """The `when ... is` line a fallback alternative belongs to, and its pattern line."""
     r = branch_row - 1
     pat = r
-    while pat > 0 and not re.match(r"^\s*(Nothing|Err\b.*)->\s*$", text[pat - 1]) and pat > r - 3:
+    alt = r"^\s*(Nothing|Err\b.*|_|[a-z]\w*)\s*->"
+    while pat > 0 and not re.match(alt, text[pat - 1]) and pat > r - 3:
         pat -= 1
-    pat_row = pat if re.match(r"^\s*(Nothing|Err\b.*)->", text[pat - 1]) else branch_row
+    pat_row = pat if re.match(alt, text[pat - 1]) else branch_row
     indent = len(text[pat_row - 1]) - len(text[pat_row - 1].lstrip())
     j = pat_row - 1
     while j > 0:
@@ -82,6 +83,20 @@ def reads(line):
     if m and m.group(1) != "if" and m.group(2) != "is":
         return "the program's " + m.group(1)
     return "a value"
+
+
+LOOKUPS = INDEX_READS | {"Dict.get", "Array.findFirst", "Array.findLast", "String.toInt", "String.toFloat", "String.toNumber", "Array.minimum", "Array.maximum", "Owned.get"}
+
+
+def producer(text, row):
+    """What a `withDefault`'s `Maybe` comes from, when it is a library lookup
+    on its line or the one before (a pipeline)."""
+    for r in (row, row - 1):
+        if 1 <= r <= len(text):
+            for m in re.finditer(r"\b([A-Z]\w*(?:\.[A-Za-z]\w*)+)", text[r - 1]):
+                if m.group(1) in LOOKUPS:
+                    return m.group(1)
+    return "the program's own code"
 
 
 def kind_of(about):
@@ -118,7 +133,14 @@ def main():
         defs = definitions(text)
         gs = goals.get(mod, [])
         for g in gs:
-            if g["kind"] == "fallback":
+            if g["kind"] == "fallback" and "the default of" in g["about"]:
+                g["default"] = True
+                g["when"] = None
+                g["pattern"] = g["row"]
+                g["reads"] = producer(text, g["row"])
+                g["index"] = g["reads"] in INDEX_READS
+                g["label"] = re.sub(r" on line \d+ is unreachable", "", g["about"])
+            elif g["kind"] == "fallback":
                 w, p = when_line(text, g["row"])
                 g["when"] = w
                 g["pattern"] = p

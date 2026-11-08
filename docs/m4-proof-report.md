@@ -241,3 +241,48 @@ did not check (`Unicode.Lookup.halve`'s `mid * stride`, "a product of two
 values is not linear"): it took every unproved sum as refuted. An open
 check now says which of the three it is: can wrap, with the values;
 undecided; or not checked, with the checker's reason.
+
+## PR9 · `withDefault` and the catch-all (2026-11-08)
+
+PR6's sixth question, taken. The probe (`probe.patch`, now 284 lines) asks
+two more things:
+
+- **A catch-all after `Just` or `Ok`**: a `_ ->`, or a plain name, as an
+  alternative after the first of a `when` over a `Maybe` or `Result`, in the
+  alternatives or as `ECase`'s `fallback`, is the program's `Nothing` or
+  `Err` branch written another way, and is asked as one: whether `False`
+  follows from the facts there. The first alternative is never asked; a
+  `_` first is the whole `when`.
+- **`withDefault`**: at `Maybe.withDefault d m`, `Maybe.withDefaultLazy`
+  and `Result.withDefault`, whether `m`'s tag is 0, `Just`'s and `Ok`'s
+  (the checker's `OIsCtor 0`); proved is a default never used. `m` is walked
+  once for the question and the walk's own goals dropped, so the call's
+  walk raises them once, as before.
+
+A sample of four, built with `GENG_REFINE_EVERY_MODULE`: `Array.last a |>
+Maybe.withDefault 0` on a refined non-empty array is never used, and on a
+plain array is used when `Array.length a = 0`; a `_` after `Just` on a
+non-empty array never runs, and an `other` after `Just` on a plain array
+runs when it is empty. Without `GENG_REFINE_EVERY_MODULE` the two plain
+ones are not walked, as PR4's were not.
+
+puritty's whole program, compiler-written definitions left out:
+
+| fallback | never runs | reachable | undecided |
+|---|---:|---:|---:|
+| `Nothing` or `Err` branch | 9 | 377 | 7 |
+| `_` or a name after `Just`/`Ok` | 0 | 16 | 0 |
+| `withDefault`'s default | 8 | 158 | 3 |
+
+In puritty's own code the defaults are 8 never used, 114 used, 3
+undecided; of the 114, `Array.get` 40 and `Builder.get` 37, index reads
+again. The census counted 133 `withDefault`s in `vt` and `app` as text; the probe
+asked 125. Two ways one goes unasked are known (a `Maybe` the walk has no
+tag for, and `withDefault` passed as a function rather than called); which
+of them the 8 are was not looked at.
+
+The page says "is used" of a default where it says "runs" of a branch,
+and groups a default by the lookup on its line or the one before it.
+The ratchet's list is written again, 586 entries where it was 398: the
+188 new are the two new kinds, which it reported as new before the list
+was rewritten.

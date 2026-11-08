@@ -1,5 +1,5 @@
 diff --git a/packages/refine/src/Geng/Refine/Check.geng b/packages/refine/src/Geng/Refine/Check.geng
-index 4fa71346..d8a6561f 100644
+index 4fa71346..cef62c56 100644
 --- a/packages/refine/src/Geng/Refine/Check.geng
 +++ b/packages/refine/src/Geng/Refine/Check.geng
 @@ -119,6 +119,7 @@ type About
@@ -112,6 +112,15 @@ index 4fa71346..d8a6561f 100644
      }
  
  
+@@ -1759,7 +1781,7 @@ call ctx env e fn args state =
+                     leaf ctx env built state
+ 
+                 Nothing ->
+-                    callDirect ctx env e head args state
++                    callDirect ctx env e head args (probeDefault ctx env e head args state)
+ 
+ 
+ {-| A constructor given every argument through the lambda Core wraps it in
 @@ -3015,8 +3037,23 @@ evalCase ctx env tail e scrutinee alts fallback state =
                  inner =
                      bound.env
@@ -120,7 +129,7 @@ index 4fa71346..d8a6561f 100644
 +                    { inner | facts = env.facts ++ Array.map (\f -> { formula = f, origin = caseOrigin subject e }) facts.here }
 +
 +                probed =
-+                    when fallbackKind alt.pattern is
++                    when fallbackKind scrutinee.type_ (Array.isEmpty acc.branches) alt.pattern is
 +                        Just kind ->
 +                            if bound.state.probe then
 +                                decide innerFacts alt.body.span (Fallback { kind = kind, text = "on line " ++ String.fromInt (UInt32.toInt alt.body.span.startRow) }) "" (F.Truth False) bound.state
@@ -137,7 +146,32 @@ index 4fa71346..d8a6561f 100644
  
                  exact =
                      acc.exact && facts.known
-@@ -4056,6 +4093,30 @@ isProved outcome =
+@@ -3044,8 +3081,23 @@ evalCase ctx env tail e scrutinee alts fallback state =
+                         inner =
+                             entered.env
+ 
++                        fallbackFacts =
++                            { inner | facts = env.facts ++ Array.map (\f -> { formula = f, origin = caseOrigin subject e }) walkedAlts.prior }
++
++                        probedFallback =
++                            when catchAll scrutinee.type_ (Array.isEmpty walkedAlts.branches) "_" is
++                                Just kind ->
++                                    if entered.state.probe then
++                                        decide fallbackFacts body.span (Fallback { kind = kind, text = "on line " ++ String.fromInt (UInt32.toInt body.span.startRow) }) "" (F.Truth False) entered.state
++
++                                    else
++                                        entered.state
++
++                                Nothing ->
++                                    entered.state
++
+                         walked =
+-                            eval ctx { inner | facts = env.facts ++ Array.map (\f -> { formula = f, origin = caseOrigin subject e }) walkedAlts.prior } tail body entered.state
++                            eval ctx fallbackFacts tail body probedFallback
+                     in
+                     { walkedAlts
+                         | state = walked.state
+@@ -4056,6 +4108,84 @@ isProved outcome =
              False
  
  
@@ -145,9 +179,15 @@ index 4fa71346..d8a6561f 100644
 +alternative a program writes for a value that is missing, `Nothing` or an
 +`Err`, whose reachability is asked.
 +-}
-+fallbackKind : Core.Pattern -> Maybe String
-+fallbackKind pattern =
++fallbackKind : Core.Type -> Bool -> Core.Pattern -> Maybe String
++fallbackKind type_ first pattern =
 +    when pattern is
++        PWild ->
++            catchAll type_ first "_"
++
++        PVar b ->
++            catchAll type_ first b.name
++
 +        PCtor { name } ->
 +            if isCore "Maybe" "Nothing" name then
 +                Just "the Nothing branch"
@@ -159,10 +199,58 @@ index 4fa71346..d8a6561f 100644
 +                Nothing
 +
 +        PAs { pattern = inner } ->
-+            fallbackKind inner
++            fallbackKind type_ first inner
 +
 +        _ ->
 +            Nothing
++
++
++{-| A `_` or a name after `Just` or `Ok` is the program's `Nothing` or `Err`
++branch written another way. -}
++catchAll : Core.Type -> Bool -> String -> Maybe String
++catchAll type_ first name =
++    when type_ is
++        Core.TCon { name = q } ->
++            if first then
++                Nothing
++
++            else if isCore "Maybe" "Maybe" q || isCore "Result" "Result" q then
++                Just ("the " ++ name ++ " branch")
++
++            else
++                Nothing
++
++        _ ->
++            Nothing
++
++
++{-| The probe at `Maybe.withDefault d m` and `Result.withDefault d m`: is
++`m` always `Just` (or `Ok`), so the default is never used? -}
++probeDefault : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> State
++probeDefault ctx env e head args state =
++    when { fn = head.fn.node, arg = Array.get 1 args } is
++        { fn = EGlobal q, arg = Just m } ->
++            if state.probe && Array.length args == 2 && (isCore "Maybe" "withDefault" q || isCore "Result" "withDefault" q || isCore "Maybe" "withDefaultLazy" q) then
++                let
++                    walked =
++                        eval ctx env Nothing m state
++                in
++                when walked.value is
++                    VCustom c ->
++                        let
++                            asked =
++                                decide env e.span (Fallback { kind = "the default of " ++ q.home.module_ ++ "." ++ q.name, text = "on line " ++ String.fromInt (UInt32.toInt e.span.startRow) }) "" (F.eq c.tag (Lin.fromInt 0)) walked.state
++                        in
++                        { state | goals = state.goals ++ Array.dropFirst (Array.length walked.state.goals) asked.goals }
++
++                    _ ->
++                        state
++
++            else
++                state
++
++        _ ->
++            state
 +
 +
  {-| Where a case's facts came from, as an error says it: a `Bool`'s test, or
