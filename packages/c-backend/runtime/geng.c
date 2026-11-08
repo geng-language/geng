@@ -393,7 +393,7 @@ static size_t body_of(geng_header h, const char *object) {
     case GENG_KIND_ARRAY: {
         const geng_array *a = (const geng_array *) object;
         if (a->form == GENG_ARRAY_VIEW) return GENG_BODY(sizeof(geng_array_view));
-        if (a->form == GENG_ARRAY_BUFFER) return GENG_BODY(sizeof(geng_array_buffer) + (size_t) a->length * a->size);
+        if (GENG_IS_BUFFER(a->form)) return GENG_BODY(sizeof(geng_array_buffer) + (size_t) a->length * a->size);
         return GENG_BODY(sizeof(geng_array) + (size_t) a->length * a->size);
     }
     case GENG_KIND_LAYOUT: return GENG_BODY(((const uint32_t *) (uintptr_t) (h & ~(geng_header) 7))[0]);
@@ -898,7 +898,7 @@ static void *forward(void *p) {
         /* An exact array's or a buffer's items are in itself, and move with it. */
         geng_array *a = (geng_array *) copy;
         if (a->form == GENG_ARRAY_EXACT) a->data = GENG_INLINE_ITEMS(a);
-        else if (a->form == GENG_ARRAY_BUFFER) {
+        else if (GENG_IS_BUFFER(a->form)) {
             a->data = GENG_BUFFER_ITEMS(a);
             /* An append writes only from `front` to `used`. */
             if (!atomic) {
@@ -1011,7 +1011,7 @@ static int scan(char *object, geng_header h, int old) {
             break;
         }
         int32_t from = 0, to = a->length;
-        if (a->form == GENG_ARRAY_BUFFER) {
+        if (GENG_IS_BUFFER(a->form)) {
             from = ((geng_array_buffer *) a)->front;
             to = ((geng_array_buffer *) a)->used;
         }
@@ -1799,11 +1799,13 @@ void geng_u_outgrown(void *block) {
     appended_bytes += bytes;
 }
 
-/* The same for an array's block, which also must hold no pointers: an old one
- * of pointers may have remembered slots in it. */
+/* The same for an array's block, which also must hold no pointers (an old one
+ * of pointers may have remembered slots in it) and must be marked as an
+ * accumulator's (geng-lang Dnene19): a right operand an `_u` append adopted is
+ * not. */
 void geng_u_outgrown_array(void *block) {
     geng_array *old = block;
-    if (old->pointers != 0) return;
+    if (old->pointers != 0 || old->form != GENG_ARRAY_BUFFER_OWN) return;
     geng_u_outgrown(block);
 }
 

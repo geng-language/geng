@@ -1377,3 +1377,33 @@ much or more where it was measured, and frees nothing today's rule would
 not. D is one line but recovers half. If B is taken, it would be a
 decision amending D1056's give-back rule, built with this survey's patch,
 held by the eighteen gates and puritty's `perf.py` re-recorded.
+
+### Dnene19 · Only a buffer an accumulator's append made is given back, and an `_u` append onto an empty left answers the right
+
+Gilbert, 2026-11-08, after §MP19: "B." It amends D1056's give-back rule.
+A buffer an `_u` or `_uu` append makes is marked as an accumulator's; only a
+marked buffer is given back; and an `_u` append onto an empty left answers
+the right operand as the ordinary append does, unless the right's buffer is
+marked, which is copied as before.
+
+## MP20 · Dnene19 built (2026-11-08)
+
+`bench/appends-b/runtime.patch` applied as §MP19 measured it, with its
+comments made the runtime's: `GENG_ARRAY_BUFFER_OWN` and `GENG_IS_BUFFER` in
+`geng.h`, the string buffer's `pad` documented as the mark, and the comment
+over the append modes saying what `_u` now answers. `Geng.C.Runtime` is
+embedded again (`native.py --embed`).
+
+**puritty.** `core-bench` built with it counts what §MP19 counted, every
+case: `short-10000` 345.7 M, `short-100000` 1,383.5 M, `long-10000`
+265.1 M, `long-100000` 290.4 M, the throughput inputs as before, all within
+the record, which is written again (puritty `vt-core.md` §VC47). Replay 325 of
+325, its unit tests 68, esctest2 392 passing as before, the key, mouse,
+paste and charset gates agreeing with libghostty-vt and WHATWG, and every
+program builds.
+
+**The gates.** The eighteen a non-syntax change needs pass with nothing
+re-recorded: no emitted Core changes, since the change is in the C runtime
+alone, and `native`, `embed` (`GENG_GC_STRESS` among its runs), `suites`'
+native rows, `run`, `optimize` and `scaling` hold their counts and outputs
+as before it.

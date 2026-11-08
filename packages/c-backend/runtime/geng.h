@@ -271,6 +271,8 @@ typedef struct geng_buffer {
     int32_t front;
     int32_t used;
     int32_t capacity;
+    /* 1 when an `_u` or `_uu` append made the buffer, an accumulator's and
+     * the only kind given back (geng-lang Dnene19); 0 for every other. */
     int32_t pad;
 } geng_buffer;
 
@@ -336,6 +338,12 @@ typedef struct geng_array {
 #define GENG_ARRAY_EXACT 0
 #define GENG_ARRAY_VIEW 1
 #define GENG_ARRAY_BUFFER 2
+/* A buffer an `_u` or `_uu` append made (geng-lang Dnene19,
+ * m4-memory-proofs.md §MP19): an accumulator's, and the only kind given back.
+ * Everywhere else it is a buffer like any other, so a buffer is tested with
+ * GENG_IS_BUFFER. */
+#define GENG_ARRAY_BUFFER_OWN 3
+#define GENG_IS_BUFFER(f) ((f) >= GENG_ARRAY_BUFFER)
 
 typedef struct geng_array_view {
     geng_array a;

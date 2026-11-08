@@ -10769,7 +10769,7 @@ the way to build the first Geng-written compiler from source.
       syntax leanings (Dnene17); a builder's length (TO10) and
       constructors in the checker (TO11), which constructor a `Maybe` is
       (TO12) and refined payloads (TO13) are built: 31 of the 86 rows.*
-- [ ] **The appends pass makes short lines' reflow 35% dearer**
+- [x] **The appends pass makes short lines' reflow 35% dearer**
       (puritty `vt-core.md` §VC47, survey 2026-11-08): `Resize.joinLines`
       starts each line from `[]`, and an `_u` append onto an empty left
       allocates a buffer twice the right's length and copies it, where the
@@ -10786,6 +10786,8 @@ the way to build the first Geng-written compiler from source.
       `long-10000` +1.3%, the self-compile giving back 34.1 MB where it gave
       24.7, the native corpus passing under `GENG_GC_STRESS`; it frees a
       subset of what today's rule frees. Leaning now: the mark.*
+      **Dnene19 · the mark, built 2026-11-08** (§MP20): puritty's resizes
+      within their record, which is written again.
 - [x] **A refined constructor passed as a value names Core's lambda
       argument** (`m4-refine-t1.md` TO13.3): `Array.map Decoder bytes` is
       refused, as it should be, but its counterexample reads `$0 = -1`, the
