@@ -10891,10 +10891,11 @@ it as open source, and Geng's alpha with it, since code in Geng is of no use
 without a compiler. That is before WASM and the JVM, so not every platform
 is built by then. The alpha is when this section's work starts: the
 standard library's shape, how the compiler is packaged and published, and
-a website for Geng that is of use (`geng-language.github.io`). Being an
-alpha, none of it has to be final: the standard library, the APIs and the
-command line may still change after it. The review below, as D439 put it,
-stays the bar for a release past alpha.
+a website for Geng that is of use (`https://geng-lang.org`, built from
+the `geng-language.github.io` repository; `geng-language.org` redirects
+to it). Being an alpha, none of it has to be final: the standard library,
+the APIs and the command line may still change after it. The review
+below, as D439 put it, stays the bar for a release past alpha.
 
 - [ ] **The command-line tool, as a person meets it.** Every command and flag
       of `geng` (`make`, `run`, `fmt`, `init`, the package commands,
