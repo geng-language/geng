@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # usage: check.sh CORE_BENCH_EXP CORE_VIEW_EXP SELF_EXP SELF_STAGE
 # Every mode of exp.py's builds against mode 0: the dump after 20 drags of
-# visiterm's five resize inputs, core-view's display lists over gitlog with
+# puritty's five resize inputs, core-view's display lists over gitlog with
 # 399 scrollback views, and the self-compile's C. Prints what each mode gave
 # back (GENG_EXP_STATS) and DIFFERS where an answer is not mode 0's. bash, not
 # zsh: zsh does not split a variable into words (m4-free.md §FR10).
 set -u
 CB=$1 CV=$2 SELF=$3 STAGE=$4
-R=~/prj/visiterm/.harness-work/perf/resize
-I=~/prj/visiterm/.harness-work/perf/inputs
+R=~/prj/puritty/.harness-work/perf/resize
+I=~/prj/puritty/.harness-work/perf/inputs
 W=$(mktemp -d)
 cap=(systemd-run --user --scope -q -p MemoryMax=8G)
 backs=$(seq -s, 37 37 14763)

@@ -677,10 +677,10 @@ class GengHaskell(GrenJsTarget):
                 "core-7-6-additions",
                 # D753: `Array.Builder.set` and `get`, which stock's builder
                 # does not have (m3-cost.md §CO11), and D903's soundness of
-                # them (m4-visiterm.md §VA10).
+                # them (m4-puritty.md §VA10).
                 "builder-set",
                 # D904 and D905: `Array.Builder.setMany`, `fill` and
-                # `copyWithin`, and `Bytes.fromCodePoints` (m4-visiterm.md
+                # `copyWithin`, and `Bytes.fromCodePoints` (m4-puritty.md
                 # §VA11). Stock has none of them.
                 "builder-runs",
                 # D1031: `Bytes.Owned`, an affine bytes type only the fork's
@@ -767,7 +767,7 @@ class GengHaskell(GrenJsTarget):
                 # a per-shape copy taking its witnesses as arguments. Stock
                 # compiles the `Array` shape and has no classes.
                 "polymorphic-recursion",
-                # D894: `Time.monotonic`, P1's monotonic clock (m4-visiterm.md
+                # D894: `Time.monotonic`, P1's monotonic clock (m4-puritty.md
                 # §VA4). Stock's `Time` has no monotonic clock.
                 "time-monotonic",
             },
@@ -1226,7 +1226,7 @@ def c_boehm() -> list[str]:
 def pkg_config_env() -> dict[str, str]:
     """devbox's `pkg-config` and the profile's `.pc` files, so that a
     package's `[native]` table (D890) is answered from Nix's libraries and never
-    the machine's (`m4-visiterm.md` §VA2): `accept/native-pkg-config` links
+    the machine's (`m4-puritty.md` §VA2): `accept/native-pkg-config` links
     zlib this way."""
     profile = devbox_bin().parent
     return {
@@ -1363,7 +1363,7 @@ class GengBeam(GengHaskell):
         # 72 MB on one scheduler, 120 on 16 and 168 on 32, where idle `erl`
         # is 66, 74 and 84. A leak grows with the work and not with the
         # threads (670 MB before D569), so the bound is held at 16, the
-        # machine the bounds were set on (`m4-visiterm.md` §VA12).
+        # machine the bounds were set on (`m4-puritty.md` §VA12).
         return {"ERL_FLAGS": "+S 16"}
 
     def run_cmd(self, output: str) -> list[str]:

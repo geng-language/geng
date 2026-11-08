@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA34 RG: no-owner.py --moved. python3 -I no-owner-moved.py BUILD_DIR"""
+"""m4-puritty.md §VA34 RG: no-owner.py --moved. python3 -I no-owner-moved.py BUILD_DIR"""
 import pathlib, runpy, sys
 
 sys.argv = [sys.argv[0], sys.argv[1], "--moved"]

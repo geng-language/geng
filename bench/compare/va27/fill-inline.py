@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA27 R1: `tr_fill` always inlined, as `tr_set` is, in a
+"""m4-puritty.md §VA27 R1: `tr_fill` always inlined, as `tr_set` is, in a
 kept build's copy of the runtime. python3 -I fill-inline.py BUILD_DIR"""
 import pathlib, sys
 

@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA32 RA: `tr_rotate` of items of a pointer's size by a loop
+"""m4-puritty.md §VA32 RA: `tr_rotate` of items of a pointer's size by a loop
 of word moves, the one that passes held in a register, with no `memmove`, in a
 kept build's copy of the runtime. python3 -I rotate-loop.py BUILD_DIR"""
 import pathlib, sys

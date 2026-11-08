@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA46: PACK=points made in one pass over the ring's slots.
+"""m4-puritty.md §VA46: PACK=points made in one pass over the ring's slots.
 
 usage: python3 -I onepass.py HOT_GENG   (rewrites the file in place)
 

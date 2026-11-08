@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA43: an input that moves rows the way an editor does,
+"""m4-puritty.md §VA43: an input that moves rows the way an editor does,
 for the flat screen (H4), where a moved row is its cells, not a pointer.
 
 The alternate screen with a region of rows 1-49 (a status line below it),

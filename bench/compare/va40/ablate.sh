@@ -1,12 +1,12 @@
 #!/bin/sh
-# m4-visiterm.md §VA40 (docs/m4-visiterm-scrolls.md): the two scrolls with one
+# m4-puritty.md §VA40 (docs/m4-puritty-scrolls.md): the two scrolls with one
 # piece of a line's work taken out at a time, each timed natively. A variant's
 # output is wrong by design; only its cycles and instructions are read.
 #
 # usage: ablate.sh WORK      (WORK an empty directory; prints a table)
 set -e
 W=$(realpath "$1"); R=/home/gram/prj/geng-lang; C=$R/vendor/gren-lang/compiler
-P=$HOME/prj/visiterm/probes/geng/core; IN=$R/.harness-work/compare/inputs/visiterm
+P=$HOME/prj/puritty/probes/geng/core; IN=$R/.harness-work/compare/inputs/puritty
 cp $IN/vte-scrolling.txt $IN/vte-scrolling_bottom_region.txt $W/; : > $W/empty.txt
 
 build() { # NAME, then python list of (old, new) pairs for Hot.geng

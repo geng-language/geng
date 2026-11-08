@@ -39,7 +39,7 @@ By kind:
   memory            23.5    3.2%
 ```
 
-That is visiterm's terminal core scrolling a line, run with `--ops 2000000`
+That is puritty's terminal core scrolling a line, run with `--ops 2000000`
 since its input was two million lines, so every figure is per line. Without
 `--ops` the figures are millions of instructions in all.
 
@@ -134,7 +134,7 @@ read. `--top 40` lists more of each table.
   line's, as `library`.
 - **Instructions are not time.** A profile counts instructions, and two
   versions of a program can run the same number at different speeds: where
-  the code lands in memory alone moved visiterm's hottest loop by up to 30%.
+  the code lands in memory alone moved puritty's hottest loop by up to 30%.
   Time a change as well as profiling it.
 
 [`m4-profile.md` §PF8]: ../m4-profile.md

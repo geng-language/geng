@@ -1,10 +1,10 @@
-"""docs/m4-visiterm-postmortem.html from docs/m4-visiterm-postmortem.md: the
+"""docs/m4-puritty-postmortem.html from docs/m4-puritty-postmortem.md: the
 markdown rendered (Python-Markdown), headline figures, and two charts of the
 timeline drawn as inline SVG from the data below, which is the postmortem's
 table of changes. One self-contained file: no scripts, no external assets.
 
-python3 -I scripts/postmortem-html/build.py docs/m4-visiterm-postmortem.md \
-    docs/m4-visiterm-postmortem.html scripts/postmortem-html/style.css"""
+python3 -I scripts/postmortem-html/build.py docs/m4-puritty-postmortem.md \
+    docs/m4-puritty-postmortem.html scripts/postmortem-html/style.css"""
 import markdown, re, html, sys
 src, out = sys.argv[1], sys.argv[2]
 md = open(src).read()
@@ -127,14 +127,14 @@ page = f'''<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>visiterm's core: a postmortem</title>
+<title>puritty's core: a postmortem</title>
 <style>
 {css}
 </style>
 </head>
 <body>
 <header class="masthead">
-  <div class="eyebrow">Geng · visiterm · performance postmortem</div>
+  <div class="eyebrow">Geng · puritty · performance postmortem</div>
   <h1>{title_html.replace("Postmortem: ", "")}</h1>
   <p class="lede">{lede}</p>
 </header>
@@ -142,7 +142,7 @@ page = f'''<!doctype html>
 {hero}
 {body}
 </main>
-<footer>Generated from <code>docs/m4-visiterm-postmortem.md</code> in geng-lang by <code>scripts/postmortem-html/build.py</code>; the sections it cites are in <code>docs/m4-visiterm.md</code>.</footer>
+<footer>Generated from <code>docs/m4-puritty-postmortem.md</code> in geng-lang by <code>scripts/postmortem-html/build.py</code>; the sections it cites are in <code>docs/m4-puritty.md</code>.</footer>
 </body>
 </html>
 '''

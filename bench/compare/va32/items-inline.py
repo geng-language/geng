@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA32 RC: an exact array's items found from its address, by a
+"""m4-puritty.md §VA32 RC: an exact array's items found from its address, by a
 branch on its form that the CPU predicts, rather than by a load of its data
 pointer that the next load waits on; a view's or a buffer's still by the
 pointer. In a kept build's copy of the runtime. python3 -I items-inline.py BUILD_DIR"""

@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA42: random mixes of every sequence the probe handles, to
+"""m4-puritty.md §VA42: random mixes of every sequence the probe handles, to
 hold H1 (a region's turn kept, settled before any run of rows) to the probe
 before it: region set and reset, line feeds in runs, scrolls (S T), inserted
 and deleted lines (L M), reverse index, cursor moves, erases, the alternate

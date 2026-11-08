@@ -147,7 +147,7 @@ binding evaluated later inside it is not observable.
 
 ## FI4 · `Debug.log`, and what else cannot move
 
-*Amended 2026-10-29 — `m4-visiterm.md` §VA52, D1021.* A fourth refusal came
+*Amended 2026-10-29 — `m4-puritty.md` §VA52, D1021.* A fourth refusal came
 with D976 (`m4-own.md` §OW35): a binding that names an affine local which a
 later binding or the body names, since a builder is written in place. It now
 compares what the names alias, not the names: a local bound to a field of

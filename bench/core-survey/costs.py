@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A callgrind run of the builder probe, each instruction's self cost charged
-to one kind of cost by its inline chain (docs/m4-visiterm.md §VA21).
+to one kind of cost by its inline chain (docs/m4-puritty.md §VA21).
 
     valgrind --tool=callgrind --dump-instr=yes --callgrind-out-file=F PROBE INPUT
     python3 -I costs.py F PROBE N                   # the kinds

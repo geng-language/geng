@@ -64,7 +64,7 @@ D918 asked whether the types should check it, and the answers so far are:
 
 `bench/own/census.py` is a report built into a patched compiler
 (`bench/own/census.patch`): it walks every program Geng builds (the
-self-compile, the formatter, every ported test suite, visiterm's probe) and
+self-compile, the formatter, every ported test suite, puritty's probe) and
 writes where an affine rule would refuse something. It is not a checker:
 it reads Core as lowered, it has known limits (each is named where it
 matters below), and `bench/own/known/` holds it to a program of shapes with
@@ -167,7 +167,7 @@ titleOf (Document { title }) =
 ### The measurement
 
 Across everything the census builds, **two** sites read a plain field after
-moving its record, both in visiterm's probe (`probes/geng/core/src/Hot.geng`):
+moving its record, both in puritty's probe (`probes/geng/core/src/Hot.geng`):
 
 ```gren
 -- Hot:564, in feed: the update moves t, then three plain fields are read
@@ -571,7 +571,7 @@ halves an array of tasks).
 ### Who wants them today
 
 Nobody. The code there is keeps builders in `Builder`s, not `Array`s:
-visiterm's screen is a `Builder (Builder Int)`, written with
+puritty's screen is a `Builder (Builder Int)`, written with
 `Builder.update`, `swap` and `moveWithin` (D913), which `core` writes below
 the rule and its tests hold (D928). No program outside `core`'s tests puts
 builders in an `Array`.
@@ -627,7 +627,7 @@ which no generic `Array` function can say.
   carry the mark.
 - **None of them is reached by a program today.** After D927, no program
   passes a builder to a generic function that keeps it twice, and two
-  visiterm sites read a plain field after a move. The answers shape the
+  puritty sites read a plain field after a move. The answers shape the
   rules the checker will hold future code to, and what its errors say; they
   change no program that builds now.
 - **What comes after.** With these five answered, the rules §OW8 left open

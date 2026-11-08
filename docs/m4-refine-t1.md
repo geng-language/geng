@@ -63,7 +63,7 @@ variance, which §RF11's published interfaces must then carry, and reach 48.
 The 85 rows that need a refined record are of three shapes:
 
 - **A record's invariant over its own fields**, kept by every function that
-  takes and gives one: visiterm's `Term` (the cursor below the width at five
+  takes and gives one: puritty's `Term` (the cursor below the width at five
   `min (cols - 1)` sites, `Term.geng:264`; its palette of 16, `Palette.geng:45`),
   `Resize`'s `Flow`, `gren-format`'s `ScanState` (two arrays kept the same
   length, `RemoveUnusedImports.geng:569`), the BEAM backend's non-empty
@@ -267,7 +267,7 @@ count one module more. `fmt-fuzz`'s four fuzzers pass.
 ## TO6 · The checker keeps an invariant through the code that keeps it
 
 Built 2026-11-07. Piece 3 began by writing the palette row's invariant,
-`Array.length t.named == 16`, on visiterm's `Term` (TO7.1) and reading the
+`Array.length t.named == 16`, on puritty's `Term` (TO7.1) and reading the
 errors; four agents then did the same for the other 29 rows, each in a copy
 of the row's package, and handed back a reproduction for each thing the
 checker got wrong. These are what they found, each fixed and held by a case.
@@ -286,7 +286,7 @@ checker got wrong. These are what they found, each fixed and held by a case.
 of the whole definition (`state.known`), so it held in branches the call was
 not in: `if b then below n else need n`, with `below : (n : Int) -> (r : Int
 where 0 <= r && r < n)`, proved `need`'s `1 <= n` in the `else` branch from
-`below`'s result in the `then` branch (agent B's `gap4`, and visiterm's
+`below`'s result in the `then` branch (agent B's `gap4`, and puritty's
 `resizeScreen` at 170, which proved `keepPages`'s `1 <= cols` of an unrefined
 `cols` that way). A result refinement's fact now holds only in the scope the
 call was made in: each alternative of a `case`, each lambda's body and each
@@ -350,7 +350,7 @@ report. Measured with TO6's checker.
 
 | row | verdict | what it took, or what blocks it |
 |---|---|---|
-| visiterm `Palette.geng:45` | proved | `Array.length t.named == 16` on `Term`; the read is `getProven i t.named` under `0 <= i && i < 16` |
+| puritty `Palette.geng:45` | proved | `Array.length t.named == 16` on `Term`; the read is `getProven i t.named` under `0 <= i && i < 16` |
 | `View.geng:251` | proved, 4 changes | `t.cols >= 1`, and on `fresh`, `resizeTo`, `resized` and `t.config`; a `positive` helper at the 7 `modBy`/`//` sites, there being no `modBy` fact |
 | `Vt.geng:1348` | proved, about 6 changes | `0 <= t.x < t.cols` and the margins; the caller `ground` owes a `0 <= i` no record holds |
 | `View.geng:1288` | proved | the same predicate; two dead tests went |
@@ -393,7 +393,7 @@ one these rows ask for: its next step, measures with constructors, is what
 
 ### TO7.1 · What it costs
 
-- **The checker's time grows with an invariant's size.** visiterm's `vt`
+- **The checker's time grows with an invariant's size.** puritty's `vt`
   checks in 1.8 s with `Term`'s first predicate, 39 s with 17 conjuncts, and
   4 min 21 s with agent A's final 31 conjuncts on `Term` and 12 on `Screen`
   (1822 goals, 143 errors, 26 undecided; before TO6's last fixes 146 and
@@ -404,7 +404,7 @@ one these rows ask for: its next step, measures with constructors, is what
   adjusts after needs `r.rows == s.rows && r.cols == s.cols` on its result.
   A function that only updates other fields keeps them; inferring that, or a
   shorthand for it, would remove most of the 35.
-- **visiterm's app cannot hold a refined `Term`** until a refined alias may
+- **puritty's app cannot hold a refined `Term`** until a refined alias may
   be another alias's field and a type argument (`Model`'s `term : Vt.Term`,
   threaded through `Task Error Model`): `typearg`, TO1's last step. A record
   invariant that crosses a package boundary waits for it.
@@ -611,7 +611,7 @@ Taken in that order, the rows fully provable after each piece are 18, 19,
 24, 32, 39 and 45 of the 86 (18, 18, 23, 31, 39 and 45 once TO11.3 re-tagged
 a row); of the 720 orders of the six, none reaches
 more rows summed over the pieces, and one other reaches as many.
-`Builder`'s length is independent of the rest and reaches 16 visiterm rows
+`Builder`'s length is independent of the rest and reaches 16 puritty rows
 alone, so it comes first. Constructors in the checker reach one row alone,
 but every later piece is built on them. Recursive measures come last: they
 add 6 rows, `Dict`'s red-black rows and `Outbox`'s total, and need everything
@@ -686,7 +686,7 @@ other eleven are proved from their bodies and the transient's contracts.
 ### TO10.2 · What holds it
 
 - **`corpus/refine/builders`**: an index tested against the length, an
-  offset refined by it (visiterm's `o + cols <= Builder.length cells`), a
+  offset refined by it (puritty's `o + cols <= Builder.length cells`), a
   read after two pushes, after a `set` and after `toArray`, a record whose
   `cols` field is bounded by its builder's length, and a loop that pushes
   once a step, whose invariant `y == Array.Builder.length acc` is inferred.
@@ -701,7 +701,7 @@ other eleven are proved from their bodies and the transient's contracts.
 
 ### TO10.3 · Two rows re-judged
 
-In a copy of visiterm's `vt`:
+In a copy of puritty's `vt`:
 
 - **`Vt.geng:2283`** (`dcsHeader`): the read is `Builder.getProven i str`
   under the test `i >= Builder.length str` already there, and `i` is
@@ -773,7 +773,7 @@ facts in scope at the call (`visible`), and `core`'s report is as it was.
 ### TO11.3 · The rows
 
 `Outbox.geng:131`, the one row TO9 counted for this piece alone, needs a
-predicate to say `pieces is Cons`, which over visiterm's own `Pieces` is a
+predicate to say `pieces is Cons`, which over puritty's own `Pieces` is a
 `Bool` measure (Dnene17 item 3): re-tagged `measure1`. Dnene16's order now
 reaches 18, 18, 23, 31, 39 and 45 of the 86 rows; this piece proves none
 alone, and every piece after it is built on it. Taking piece 4 before
@@ -839,7 +839,7 @@ No row needs them alone (`Erl.geng:144` also waits on `refpayload` and
   `Bytes.get`'s `Just` reading under `Bytes.getProven`; `Maybe.isJust
   (Array.first a)` as an `if`'s test; a function of the program's own
   promising `Maybe.isJust r == (0 <= x)`, and one promising `Result.isOk r
-  /= (x < 0)` whose `Ok` a caller reads under; and visiterm's `pagedCell`
+  /= (x < 0)` whose `Ok` a caller reads under; and puritty's `pagedCell`
   shape (`Pages.geng:539`), `Array.first` after `[]` and `[p]`, whose
   `Nothing` no array reaches. `wrong` takes `Array.get`'s `Just` as saying
   its index is not negative and is refuted with `i = -1`; `wrongPromise`

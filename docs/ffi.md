@@ -158,7 +158,7 @@ are on the code path of `erlc`, of D413's check and of `geng run`. So a row, or
 a `src/Ext` module's behaviour or `-include_lib`, may name a third-party
 library that is there. Geng does not fetch them: `rebar3` does, beside it.
 
-*And by D890–D892 (`m4-visiterm.md` §VA2), 2026-10-23.* A `c` row's file may
+*And by D890–D892 (`m4-puritty.md` §VA2), 2026-10-23.* A `c` row's file may
 use a C library its package names in a `[native]` table, as `pkg-config`
 modules (`pkg-config = ["xcb"]`); a native application may have the table for
 its own `src/Ext` (D891). That package's C is compiled apart with the modules'
@@ -195,7 +195,7 @@ C gets a real static check, Erlang gets an arity check, and JS gets the best
 available — which is more than the kernel splicer offers today, where nothing is
 checked at all.
 
-*Built for C by D893 (`m4-visiterm.md` §VA3), 2026-10-23, with one change: the
+*Built for C by D893 (`m4-puritty.md` §VA3), 2026-10-23, with one change: the
 implementation file does not include the header; the build does, after it.*
 The backend writes `geng_rows.h`, the prototype of every `c` row the program
 calls, exactly as `program.c` declares it, and each `src/Ext/*.c` is compiled

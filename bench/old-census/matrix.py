@@ -22,8 +22,8 @@ import time
 from pathlib import Path
 
 HOME = Path.home()
-RESIZE = HOME / "prj/visiterm/.harness-work/perf/resize"
-INPUTS = HOME / "prj/visiterm/.harness-work/perf/inputs"
+RESIZE = HOME / "prj/puritty/.harness-work/perf/resize"
+INPUTS = HOME / "prj/puritty/.harness-work/perf/inputs"
 BACKS = ",".join(str(i) for i in range(37, 14764, 37))
 CAP = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G"]
 

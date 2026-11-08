@@ -1,14 +1,18 @@
-# Postmortem: visiterm's core, from 6× over budget to under it
+# Postmortem: puritty's core, from 6× over budget to under it
 
-*2026-10-29. A summary of the performance work in `m4-visiterm.md` §VA14 to
+*2026-10-29. A summary of the performance work in `m4-puritty.md` §VA14 to
 §VA44, from 2026-10-25 to 2026-10-29: where it started, each change and what
 it measured, and what the measuring taught. Every number here is one the
 sections recorded; the section is named beside it, so each can be checked
 and read in full.*
 
+*puritty was called visiterm until 2026-11-07; commit messages and older
+references use that name, and `git log --follow` finds this file under its
+old name, `docs/m4-visiterm-postmortem.md`.*
+
 ## The story in one table
 
-visiterm is a terminal emulator whose core is written in Geng. D902 (§VA8)
+puritty is a terminal emulator whose core is written in Geng. D902 (§VA8)
 set its bar: on each of thirteen recorded inputs, the core must be at least
 as fast as Alacritty's core, the fastest terminal measured. The two hardest
 inputs are scrolls: `vte-scrolling` is 2,666,667 lines of `y\r\n` on a full
@@ -150,7 +154,7 @@ store-to-load conflicts at under 1% of the time (§VA38).
 Both scrolls were still about 10% over, and the low-level surveys had run
 dry. So the next question was not "what is slow" but "what does a line
 *do*", answered by taking work out of the program and timing what was left
-(§VA40, `m4-visiterm-scrolls.md`). It showed:
+(§VA40, `m4-puritty-scrolls.md`). It showed:
 
 - **The line feed was two thirds of the line.**
 - Inside it, three pieces were design choices, not costs of the language:

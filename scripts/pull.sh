@@ -31,10 +31,10 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pins="$root/scripts/vendor-pins.tsv"
 backup_remote="gilramir"
 
-# Repositories outside this checkout that a build uses: visiterm, whose app is
+# Repositories outside this checkout that a build uses: puritty, whose app is
 # built against this repository's compiler. Ordinary clones; their current
 # branch is what is pulled.
-siblings=("$HOME/prj/visiterm")
+siblings=("$HOME/prj/puritty")
 
 dry_run=0
 do_siblings=1

@@ -42,7 +42,7 @@
  * `GENG_TR` takes nothing out of a step's parameters; elsewhere, or where
  * `GENG_NO_MUSTTAIL` is defined, the call goes through the trampoline, whose
  * struct is every step's first parameter. gcc 15 has the attribute, but 15.3
- * crashes at -O2 on visiterm's parser with it (m4-visiterm.md §VA18). */
+ * crashes at -O2 on puritty's parser with it (m4-puritty.md §VA18). */
 #if !defined(GENG_NO_MUSTTAIL) && defined(__clang__) && defined(__has_attribute)
 #if __has_attribute(musttail)
 #define GENG_MUSTTAIL __attribute__((musttail))
@@ -394,7 +394,7 @@ static inline void *geng_array_items(void *array) { return GENG_ITEMS(array); }
  * copy.
  *
  * `items` is `link`'s items, where a read or a set finds them in one load
- * rather than two (m4-visiterm.md §VA34, D1014). It is written wherever
+ * rather than two (m4-puritty.md §VA34, D1014). It is written wherever
  * `link` is, and the nursery's collector takes it again when it moves the
  * buffer: the handle is a `LAYOUT` whose table marks it interior to `link`,
  * and an old handle given a young buffer is remembered whole, not by its
@@ -418,9 +418,9 @@ typedef struct geng_transient {
 
 /* A handle's body is 32 bytes, which a promoted copy (stored without its
  * header) keeps in Boehm's 32-byte class, two to a cache line. 8 bytes more,
- * read by nothing, cost visiterm's probe 6-15% of a scroll's cycles
- * (m4-visiterm.md §VA34.2): a field added here has to answer for that. */
-_Static_assert(sizeof(geng_transient) == 32, "geng_transient grew past 32 bytes (m4-visiterm.md §VA34.2)");
+ * read by nothing, cost puritty's probe 6-15% of a scroll's cycles
+ * (m4-puritty.md §VA34.2): a field added here has to answer for that. */
+_Static_assert(sizeof(geng_transient) == 32, "geng_transient grew past 32 bytes (m4-puritty.md §VA34.2)");
 
 extern const uint32_t geng_transient_layout[];
 
@@ -592,7 +592,7 @@ geng_io *geng_io_wait(int fd, short events, void (*ready)(void *env, short reven
 void geng_io_cancel(geng_io *io);
 void geng_io_quiet(geng_io *io, int quiet);
 
-/* A post (D897, m4-visiterm.md §VA6): how a thread that is not the program's
+/* A post (D897, m4-puritty.md §VA6): how a thread that is not the program's
  * hands something to the scheduler's loop. Every Geng value, every wait and
  * everything `geng_alloc` makes may move or die while the program allocates,
  * and only the program's thread may touch one, so a thread holds none of

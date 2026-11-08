@@ -1,15 +1,15 @@
 #!/bin/bash
-# m4-owned-pages.md §OP21: visiterm's core-bench with dropOver's old page
+# m4-owned-pages.md §OP21: puritty's core-bench with dropOver's old page
 # freed by hand in its C (three geng_bo_drop calls before Builder.set writes
 # over it), GENG_EXP_DROPOVER=1 to turn them on, and the feed measured both
 # ways on D902's 13 inputs.
 #
-#   ./dropover.sh DIR [VISITERM]   # VISITERM at a46a997; DIR is made
+#   ./dropover.sh DIR [PURITTY]   # PURITTY at a46a997; DIR is made
 #
-# The C names are the build's at visiterm a46a997 and the fork at 9cb38c60;
+# The C names are the build's at puritty a46a997 and the fork at 9cb38c60;
 # another build may name them otherwise, and the patch then stops.
 set -e
-dir=$1; vis=${2:-$HOME/prj/visiterm}
+dir=$1; vis=${2:-$HOME/prj/puritty}
 mkdir -p "$dir/bench"; dir=$(cd "$dir" && pwd)
 git -C "$vis" archive a46a997 vt | tar -x -C "$dir"
 cp -r "$vis"/harness/bench/{geng.toml,geng.lock,src,build.sh} "$dir/bench/"
@@ -21,7 +21,7 @@ import sys
 p = sys.argv[1]; s = open(p).read()
 a = ("                        v__dn33_0121111112 = geng_new_geng_r_bytes_I4__rows_I4("
      "geng_t_v__dn28_012111111212100, geng_t_v__dn32_012111111212110);\n")
-anchor = ("static void * g_github_ocom_sgilramir_svisiterm_hvt__Vt_oPages__dropOver"
+anchor = ("static void * g_github_ocom_sgilramir_spuritty_hvt__Vt_oPages__dropOver"
           "(void *geng_self, void *v_back_P0) {")
 if s.count(a) != 1 or s.count(anchor) != 1:
     sys.exit("dropover.sh: dropOver is not as it was; read program.c and change the strings")

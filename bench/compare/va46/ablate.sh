@@ -1,13 +1,13 @@
 #!/bin/sh
-# m4-visiterm.md §VA46: H3 (m4-visiterm-scrolls.md), what keeping scrollback
-# costs the probe as it is (visiterm b99e31b, core with D1017), by taking
+# m4-puritty.md §VA46: H3 (m4-puritty-scrolls.md), what keeping scrollback
+# costs the probe as it is (puritty b99e31b, core with D1017), by taking
 # one piece of it out at a time. A variant's output is wrong by design; only
 # its cycles and instructions are read.
 #
 # usage: ablate.sh WORK      (WORK an empty directory; prints a table)
 set -e
 W=$(realpath "$1"); R=/home/gram/prj/geng-lang; C=$R/vendor/gren-lang/compiler
-P=$HOME/prj/visiterm/probes/geng/core; IN=$R/.harness-work/compare/inputs/visiterm-va43
+P=$HOME/prj/puritty/probes/geng/core; IN=$R/.harness-work/compare/inputs/puritty-va43
 INPUTS="vte-scrolling gitlog ls"
 for i in $INPUTS; do cp $IN/$i.txt $W/; done; : > $W/empty.txt
 

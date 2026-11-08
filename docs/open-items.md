@@ -4615,7 +4615,7 @@ referenced rather than repeated.
       `harness/suites.py`, held to its exact count (D327).
       `gren-argparse`'s examples and suite stay unported (§TS6.3).*
 - [x] **A long summary in `geng.toml` crashes the backend** (found by
-      visiterm, `renderer.md` §R9, 2026-11-02). The backend's outline
+      puritty, `renderer.md` §R9, 2026-11-02). The backend's outline
       decoder (`builder/src/Gren/Outline.hs`, `summaryDecoder`) refuses a
       summary of 80 characters or more; the front end reads `geng.toml`
       without that check and hands it on, so a dependency whose summary is
@@ -7233,22 +7233,22 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       (§OS28): `geng_succeed_giving_back`, a handle's kept pieces in the
       order they were read, `accept/os-race-give-back`. `os` is native
       only, so there was no JavaScript or BEAM `os` to measure.*
-- [x] **A write cannot be raced** (`m3-os.md` §OS30, visiterm
+- [x] **A write cannot be raced** (`m3-os.md` §OS30, puritty
       `phase3-input.md` §5): a pty takes 15–37 KB, and a loop that waits
       on `File.write` hangs on a paste into a program that echoes; a write
       that loses a race says nothing of what it wrote.
       *Decided 2026-11-02 as D1049: `Os.File.writeSome`, which never waits
       and answers the count, and `Os.File.writable`, a wait that takes
       nothing.* *Built 2026-11-02 (§OS31): `accept/os-write-some`.*
-- [ ] **D1047 adds 7.5% to visiterm's `resize/*/long-10000`** (visiterm
+- [ ] **D1047 adds 7.5% to puritty's `resize/*/long-10000`** (puritty
       `phase3-input.md` §12): 312.7 M instructions against 290.9 M recorded at
-      visiterm `3716cb3` (12:50 on 11-02), and the same 312.7 M from that
+      puritty `3716cb3` (12:50 on 11-02), and the same 312.7 M from that
       commit's core built with today's compiler. The only fork commit
       since the record is `58d59f90` (D1047), so it is D1047's by order; not
       measured by building the fork before it. Its throughput inputs did not
       move. Which walk gained drops, and whether they were owed, is not looked
       into.
-- [x] **User code has no byte writer** (`m4-visiterm.md` §VA61): an
+- [x] **User code has no byte writer** (`m4-puritty.md` §VA61): an
       EUC-KR decoder in Geng is 4× C on Korean text, building each byte
       through `Array.Builder UInt8` and two copies; `core` keeps
       `Bytes.Transient` to itself (D233).
@@ -7836,7 +7836,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       in place is answered, and the sleep still ends" and "sys during a
       direct function's call is answered, and the ordinary start takes the
       reply"; alone all 111 hold. A fourth time beside the gates of D893
-      (`m4-visiterm.md` §VA3.3), all four rows at once, each getting a
+      (`m4-puritty.md` §VA3.3), all four rows at once, each getting a
       neighbouring row's answer (one wanted `{ok,42}` and got `{ok,done}`,
       the next the reverse); alone all hold. A fifth, the same four,
       beside the gates of D894 (§VA4.3), and a sixth beside D895's
@@ -7853,9 +7853,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `optimize` on `geng-c` printed `threads blocking SIGUSR1 after stop: 2
       of 2` where 1 of 2 is recorded; alone it holds eight runs of eight. The
       line reads each thread's `SigBlk` from `/proc` right after
-      `Signal.stop`, so either the unblock (D896, `m4-visiterm.md` §VA5.2)
+      `Signal.stop`, so either the unblock (D896, `m4-puritty.md` §VA5.2)
       lands after `stop` answers, or the read beats it. Seen once.
-      **Closed** (`m4-visiterm.md` §VA5.5, 2026-10-23): the read. glibc's
+      **Closed** (`m4-puritty.md` §VA5.5, 2026-10-23): the read. glibc's
       `posix_spawn` blocks every signal on the program's thread until the
       shell it starts has `exec`'d, and under load the shell read that mask
       (4 of 300 in a C reproduction, 0 idle). The case now waits until no
@@ -8969,8 +8969,8 @@ every milestone piece starts (a survey that is meant to find things):
       alias's predicate rewritten the same way, or its name changed, is a
       MAJOR in the diff; an alias whose name nothing reads says "This
       signature names", where it is a type alias.
-- [ ] **Refined record fields: visiterm's `Screen` is the first case**
-      (`m4-visiterm.md` §VA25, E2; D816 deferred them "until the native
+- [ ] **Refined record fields: puritty's `Screen` is the first case**
+      (`m4-puritty.md` §VA25, E2; D816 deferred them "until the native
       application has shown whether they are wanted"). The probe's five
       hot `Builder` reads are in range, and the checker proves none:
       nothing tells it that `phys` answers a slot below `s.size`, that
@@ -9001,7 +9001,7 @@ every milestone piece starts (a survey that is meant to find things):
       the sugar could mean the same; refused until a program wants it.
 - [ ] **Frame facts are most of a record invariant's writing**
       (`m4-refine-t1.md` TO7.1): once `t.screen.rows == t.rows` ties two
-      records, each of visiterm's 35 `Screen -> Screen` functions needs
+      records, each of puritty's 35 `Screen -> Screen` functions needs
       `r.rows == s.rows && r.cols == s.cols` on its result, though each only
       updates other fields. Inferring what a function keeps, or a shorthand
       for it, would remove most of them.
@@ -9116,12 +9116,12 @@ every milestone piece starts (a survey that is meant to find things):
       *Again 2026-10-25, on plain `geng-c`, in D931's fifteen gates beside
       each other (`m4-own.md` §OW13); three runs alone pass.*
       *Again 2026-10-27, on plain `geng-c`, in D984's sixteen gates beside
-      each other (`m4-visiterm.md` §VA17); three runs alone pass.*
+      each other (`m4-puritty.md` §VA17); three runs alone pass.*
       *Again 2026-10-27, on plain `geng-c`, in D996's sixteen gates beside
       each other with probe builds and callgrind runs alongside
-      (`m4-visiterm.md` §VA24); a run alone passes on `geng-c` and
+      (`m4-puritty.md` §VA24); a run alone passes on `geng-c` and
       `geng-c-gc`.*
-      *Fixed 2026-10-27 (`m4-visiterm.md` §VA26): in D1000's gates it
+      *Fixed 2026-10-27 (`m4-puritty.md` §VA26): in D1000's gates it
       failed alone, five runs of five, and measured it fails under the cap
       about half the time with the runtime and compiler as committed too
       (16 of 30, UBSan as the harness builds it; 23 of 30 with D998–D1000,
@@ -9131,11 +9131,11 @@ every milestone piece starts (a survey that is meant to find things):
       both pass 30 of 30, so the native targets' run command sets it
       beside the `ulimit` (`harness/run.py`). The stacks were not it.*
 
-#### The native application: visiterm (D797, D888–D910, `m4-visiterm.md`)
+#### The native application: puritty (D797, D888–D910, `m4-puritty.md`)
 
 **D888, 2026-10-23 (Gilbert): D797's difficult native application is
-visiterm,** a terminal emulator Gilbert will use every day, Linux first.
-Its design and its plan live in its own repository, `~/prj/visiterm`:
+puritty,** a terminal emulator Gilbert will use every day, Linux first.
+Its design and its plan live in its own repository, `~/prj/puritty`:
 `docs/synthesis.md` (the language-neutral design) and `docs/geng-plan.md`
 (the Linux product in Geng, its phases and probes). What it finds about
 Geng, and the work it asks of Geng, is tracked here, each change a decision
@@ -9147,20 +9147,20 @@ AlmaLinux 8 container (`podman`, `almalinux:8`): glibc 2.28, and in its
 repositories HarfBuzz 1.7.5, FreeType 2.9.1, fontconfig 2.13.1, libxcb
 1.13.1, libxkbcommon 0.9.1 and tmux 2.7. RHEL8's kernel is 4.18; a
 container cannot show what that kernel has, and Gilbert has a RHEL8 host
-to look at. There visiterm runs in an ETX remote X11 desktop on a VM with
+to look at. There puritty runs in an ETX remote X11 desktop on a VM with
 no GPU (Gilbert, 2026-10-23), so its server-side X11 renderer is the main
-path. **RHEL8 is platform 2**: Gilbert uses visiterm on his Mint machine
+path. **RHEL8 is platform 2**: Gilbert uses puritty on his Mint machine
 first, so the items below that are RHEL8's alone (`os`'s pidfds on 4.18, the
-release toolchain) wait for visiterm's platform-2 phase.
+release toolchain) wait for puritty's platform-2 phase.
 
-What the plan measured, 2026-10-23 (`geng-plan.md` §1, probes in visiterm
+What the plan measured, 2026-10-23 (`geng-plan.md` §1, probes in puritty
 `probes/geng/`): a pure `c` row costs about 1 ns a call and a `Task` row
 that answers at once about 33 ns; a package's C reached the X server
 through libxcb; a grid of immutable rows takes `ls`-like output at about
 160 MB/s and a cursor-addressed cell at about 118 ns.
 
 - [x] **A package cannot declare the C libraries it links** (G1).
-      *Built 2026-10-23 (`m4-visiterm.md` §VA2, D890–D892): a `[native]`
+      *Built 2026-10-23 (`m4-puritty.md` §VA2, D890–D892): a `[native]`
       table's `pkg-config` list in a package's or a native application's
       `geng.toml`; that package's C compiled apart with the `--cflags`, the
       `--libs` after every object; devbox gains `pkg-config` and `zlib.dev`
@@ -9191,14 +9191,14 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       devbox's (2.42) is not.
 - [x] **A `c` row is not checked against its declaration** (G8). `ffi.md`
       F1's prototype header is not built (`m3-native.md` §NA31); a wrong
-      type in a row corrupts memory. visiterm will have hundreds of rows, so
+      type in a row corrupts memory. puritty will have hundreds of rows, so
       it asks for this before its X11 phase: a header per package with each
       row's prototype, the package's C compiled against it.
-      *Built 2026-10-23 (`m4-visiterm.md` §VA3, D893): `geng_rows.h`, the
+      *Built 2026-10-23 (`m4-puritty.md` §VA3, D893): `geng_rows.h`, the
       program's row prototypes, included after each `src/Ext/*.c`. Arity,
       scalar types and a row's shape are checked; which pointer is not (the
       next item).*
-- [ ] **Which pointer a `c` row takes is not checked** (`m4-visiterm.md`
+- [ ] **Which pointer a `c` row takes is not checked** (`m4-puritty.md`
       §VA3.4): every Geng value a pointer holds is `void *` in a row's
       prototype, so a `String` where an `Array` is declared compiles. Typed
       prototypes (`geng_bytes *`, `geng_array *`) would catch it, at the cost
@@ -9209,12 +9209,12 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `SIGTERM` and `SIGHUP`. Proposed: rows that block a signal, read it
       from a `signalfd` in the scheduler's `poll` and emit it into a
       `Source`.
-      *Built 2026-10-23, D895 and D896 (`m4-visiterm.md` §VA5): the rows
+      *Built 2026-10-23, D895 and D896 (`m4-puritty.md` §VA5): the rows
       alone could not work, since `geng_main`'s thread took the signal the
       program's thread blocked (20 runs of 20 killed); `geng_main`'s thread
       now blocks every signal, and `Os.Signal.listen` delivers into a
       `Source`.*
-- [ ] **`node` and `beam` have no `Os.Signal`** (`m4-visiterm.md` §VA5):
+- [ ] **`node` and `beam` have no `Os.Signal`** (`m4-puritty.md` §VA5):
       node has `process.on('SIGTERM')` and OTP has `os:set_signal/2` for a
       few signals, so the same module could be written for both. Not wanted
       by anything yet.
@@ -9222,34 +9222,34 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       only through an fd the loop polls, so each package would write its
       own eventfd and queue. Proposed: one runtime call, backed by one
       eventfd and a locked queue, that answers a row's wait from any thread.
-      *Built 2026-10-23, D897 (`m4-visiterm.md` §VA6): the pattern by hand
+      *Built 2026-10-23, D897 (`m4-puritty.md` §VA6): the pattern by hand
       crashed 5 runs of 5, the wait kept in `malloc`'d memory moved by the
       nursery. A post, opened on the program's thread and sent to from any,
       delivers each message to its `ready` there, about 170 ns a message;
       `geng_thread_start` makes a row's thread with every signal blocked
       (§VA5.4's item).*
-      Gilbert is open to exploring real threads (2026-10-23) if visiterm
+      Gilbert is open to exploring real threads (2026-10-23) if puritty
       needs them; the plan's view is that it is too early, and the
-      measurement that would say otherwise is the next item and visiterm's
+      measurement that would say otherwise is the next item and puritty's
       frame cost.
-- [x] **GC pauses on visiterm's heap are over the budget** (G7). The bar is
+- [x] **GC pauses on puritty's heap are over the budget** (G7). The bar is
       no pause over one frame (16 ms), 4 ms the goal.
-      *Measured 2026-10-24 (`m4-visiterm.md` §VA7, D899's `GENG_GC_PAUSES`):
+      *Measured 2026-10-24 (`m4-puritty.md` §VA7, D899's `GENG_GC_PAUSES`):
       minor collections 0.3 ms at worst; Boehm's full collections about
       7.5 ms each 100,000 rows of scrollback, 16 ms at one pane, 31–38 at
       four, 57–62 at eight. Cold pages joined into one `Bytes` each: 4.5 ms
       at four panes, 4.1 at eight. §VA7.6's options (A–M) await Gilbert;
-      recommended A in visiterm and atomic self-contained strings and bytes
+      recommended A in puritty and atomic self-contained strings and bytes
       (D) in the runtime.*
       *Answered 2026-10-24 (§VA7.7): Gilbert chose A and D. D900 makes a
       self-contained string or bytes atomic at every size, D901 is
-      visiterm's joined pages; with both the longest pause is 3.0–3.7 ms at
+      puritty's joined pages; with both the longest pause is 3.0–3.7 ms at
       four panes and 3.0 at eight. Parallel marking (E) and collecting when
       idle (F) stay for when the real loop is built and measured.*
 - [x] **A promotion carried the nursery's leftover words into Boehm**,
       which read them as pointers: a 200 MB `cat` into 100,000 lines of
       scrollback kept nearly every row it scrolled away, the heap 908 MB.
-      *Fixed 2026-10-24, D898 (`m4-visiterm.md` §VA7.2): a string's end, an
+      *Fixed 2026-10-24, D898 (`m4-puritty.md` §VA7.2): a string's end, an
       append buffer's room and a granule's last word are zeroed;
       `accept/gc-leftover-words` holds it.*
 - [ ] **A `geng_slot`'s padding can carry a stale half-word to Boehm**
@@ -9268,10 +9268,10 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       cooldown and the synchronized-output timeout need it. D339's
       `Time.monotonic` item says it is built when a program needs one;
       this is that program.
-      *Built 2026-10-23, D894 (`m4-visiterm.md` §VA4): a `Duration` of whole
+      *Built 2026-10-23, D894 (`m4-puritty.md` §VA4): a `Duration` of whole
       milliseconds, as P1's table has it, over `performance.now()`,
       `erlang:monotonic_time` and `CLOCK_MONOTONIC`.*
-- [ ] **Fuzzing Geng code** (G9): the plan builds visiterm's core as a
+- [ ] **Fuzzing Geng code** (G9): the plan builds puritty's core as a
       `runtime = "host"` library and drives it from libFuzzer in C, beside
       libghostty-vt for a differential gate. To be checked: that an export
       takes and answers `Bytes` without a copy it need not make.
@@ -9279,13 +9279,13 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       links `-fsanitize=fuzzer`; the copy is still to be measured.*
       *2026-10-29 (§VA51): it had not; the name was reserved and never
       built. D1020 builds it (`m3-embed.md` §EM22), a copy, which is the
-      one F5 meant. visiterm's fuzzer is built on it; the copy's share of
+      one F5 meant. puritty's fuzzer is built on it; the copy's share of
       an input's time is not measured.*
       *2026-10-29 (§VA52): its first two-hour run found two defects of the
       core's and, through the fix of one, a miscompile in `FloatIn` (next
       item).*
 - [x] **`FloatIn` moved a read of a builder past a write through a local
-      that aliased it** (`m4-visiterm.md` §VA52): the inliner binds every
+      that aliased it** (`m4-puritty.md` §VA52): the inliner binds every
       argument that is not atomic to a local, `$n0 = s.cells`, and
       D976's rule compared names, so a read through `$n0` crossed a write
       of `s.cells` and saw it in place (`99` for `2` natively).
@@ -9293,7 +9293,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       bound to one or to a call on one, and a pattern's binder to its
       scrutinee (`accept/float-in-field`). No pinned Core moved.*
 - [x] **`own.py`'s oracle refuses the inliner's local of a field**
-      (`m4-visiterm.md` §VA52): after `inline` alone, `Builder.get x
+      (`m4-puritty.md` §VA52): after `inline` alone, `Builder.get x
       s.cells` followed by `Builder.set x 99 s.cells` is `$n0 = s.cells`,
       two reads of `$n0`, then the write, and the checker counts the
       binding as taking `s.cells`, as it does in source, and so the write
@@ -9305,13 +9305,13 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       does a local's. The first would also leave `FloatIn` no such alias
       to see, and moves pinned Core across the corpus, so it is measured
       before it is chosen.
-      *Done 2026-10-30, D1022 (`m4-visiterm.md` §VA53): the inliner
+      *Done 2026-10-30, D1022 (`m4-puritty.md` §VA53): the inliner
       substitutes a field of a local as it does the local. Natively within
       noise, binaries a little smaller; 172 pinned items re-pinned; the
       corpus holds the case as `own/passes-field`.*
-- [ ] **A mutable byte buffer for programs** (G4): only if visiterm's real
+- [ ] **A mutable byte buffer for programs** (G4): only if puritty's real
       core, measured, is too slow on immutable rows. Not before.
-      *Measured 2026-10-24 (`m4-visiterm.md` §VA9; visiterm
+      *Measured 2026-10-24 (`m4-puritty.md` §VA9; puritty
       `phase1-core.md`): it is. A probe core on immutable rows is 1.2–15×
       over D902 on twelve inputs; the same core on a screen of
       `Array.Builder`s halves most of them. The survey proposes that G4 is
@@ -9326,12 +9326,12 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `initialize` and written with `setMany` is no faster than a `set` a
       cell (next item but one).*
 - [x] **A builder read after another was made from it sees the newer
-      write** (`m4-visiterm.md` §VA9.2). Natively and on node, `tr_set`
+      write** (`m4-puritty.md` §VA9.2). Natively and on node, `tr_set`
       writes in place and answers a new handle over the same buffer; the old
       handle is marked so that a later write copies, but a read through it,
       or an `Array` `toArray` hands out from it, sees the newer value, and a
       top-level builder set once is changed for every reader. 11 of 12
-      targets fail visiterm's `probes/geng/builder-stale/case/`; the BEAM
+      targets fail puritty's `probes/geng/builder-stale/case/`; the BEAM
       passes. D753's, not stock's: stock's builder only pushes, past every
       old handle's view. `Array.Builder`'s documentation says a non-linear
       use stays correct; for a read it does not. Options A–D in §VA9.2,
@@ -9360,7 +9360,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       (an unsound mode, `bench/unique/`) the builder probe is 1.1–2.1×
       faster and meets D902 on 4 inputs of 13; `bench/memory`'s ten
       programs do not move. A proof would fire on most of `core` given
-      borrowing reads and the fold and one-shot facts (§UQ6); visiterm's
+      borrowing reads and the fold and one-shot facts (§UQ6); puritty's
       rows need an exchange first (§UQ7). §UQ11 asks Gilbert.*
       *Answered 2026-10-25, D913 (§UQ12): the analysis is built, the
       exchange first; the plan is `m4-unique-questions.md` Q1.*
@@ -9369,14 +9369,14 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       write is a store into the buffer and answers the same 24-byte handle;
       `ls` 154–159 → 80–85 ms.*
 - [x] **A builder inside a builder has two owners while an element is out**
-      (`m4-unique.md` §UQ7): visiterm takes a row out with `get`, writes it
+      (`m4-unique.md` §UQ7): puritty takes a row out with `get`, writes it
       and puts it back with `set`, so no uniqueness rule proves the row's
       writes, and under D903 each is a record. `Builder.swap` or
       `Builder.update i f` (Lean's `Array.modify`, Swift's `_modify`) would
       make them linear. §UQ11 question 1.
       *D913, 2026-10-25: `update`, `swap` and `moveWithin` are its first
       step.*
-      *Built 2026-10-25 (`m4-unique.md` §UQ14), core's suite 961, visiterm's
+      *Built 2026-10-25 (`m4-unique.md` §UQ14), core's suite 961, puritty's
       probe on them with every screen as it was: level on text, 7–16% slower
       on region scrolls, two D903 writes where there was one. They pay with
       the proof.*
@@ -9466,7 +9466,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       target. Next: §OW8's open rules.*
       *§OW8's open rules measured the same day (§OW14), with
       `census.py --open`: two sites in all the code read a plain field
-      after its record was moved, both visiterm's; 269 of 952 polymorphic
+      after its record was moved, both puritty's; 269 of 952 polymorphic
       definitions keep a value of a type parameter twice as the census
       counts it, and none is instantiated at an affine type. A record's
       fields are evaluated by name, natively and on node. Five questions
@@ -9527,7 +9527,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       checked on the backends' worker and refused with `OWNERSHIP` errors;
       the checker corrected where the survey found it wrong (a borrow kept
       at a type variable, `once` and what holds a closure, a local's facts);
-      `core`, its tests, `gren-format-lib` and visiterm rewritten, nothing
+      `core`, its tests, `gren-format-lib` and puritty rewritten, nothing
       the gates build refused; `harness/own.py` over `corpus/own/`, warm
       held to cold. +0.45 s on the CLI's warm build. Next: D920's marks
       held, then the census goes.*
@@ -9551,7 +9551,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       by the running checker; `corpus/own/semver/` holds a MAJOR, a MINOR
       and a PATCH. `geng docs` on `url` 0.24 s to 0.53 s warm. Next: piece
       7, the runtime (§OW16.6).*
-      *Piece 7 surveyed 2026-10-26 (§OW34): in place, visiterm's builder
+      *Piece 7 surveyed 2026-10-26 (§OW34): in place, puritty's builder
       screen is 1.1–2.0× faster than D903 with every checksum the same;
       D903's copy once a collection is the cheapest barrier merge measured;
       with every builder written in place the corpus and suites break only
@@ -9559,7 +9559,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       Three questions (§OW34.6).*
       *Piece 7 built the same day (§OW35, D975–D977): a builder is one
       handle written in place with no record, natively and on node;
-      visiterm's builder screen 1.1–3.0× faster than D903; the passes held
+      puritty's builder screen 1.1–3.0× faster than D903; the passes held
       to the checker by `own.py`'s oracle; nothing builds a refused program.
       §OW16.6's seven pieces are built.*
 - [x] **`scaling`'s BEAM instruction counts do not repeat on
@@ -9605,7 +9605,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *Answered 2026-10-26 (§OW25, D956): left lent for now; weigh it with
       D937's list before the public release (M7).*
 - [x] **F4's `once`, when a program needs it** (`m4-own.md` §OW22.5):
-      the report finds one call that `once` would accept, visiterm's
+      the report finds one call that `once` would accept, puritty's
       `Task.andThen` in `main`; the other five `closure-many` are
       `Array.foldl`. Designed, it is an inferred fact as D929's escapes are,
       the task primitives' callbacks declared. Asked of Gilbert whether to
@@ -9644,7 +9644,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       report and errors to the cold ones byte for byte.*
 - [x] **D920's marks are not held** (`m4-own.md` §OW27.7): a signature
       that takes an affine parameter it does not mark `moved` is refused by
-      D920, and is not yet: 71 `M` lines outside `core` differ (visiterm 34,
+      D920, and is not yet: 71 `M` lines outside `core` differ (puritty 34,
       `gren-format-lib` 32, `os` 3, `protobuf` 3, `core-wire` 1, `url` 1, a
       test 1). Holding them needs Core to say which definitions have a
       written signature; Core carries one only with a named argument, and an
@@ -9669,7 +9669,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       programs or `corpus/own`; 12 `G` lines lose type variables kept twice
       and 132 parameter facts move, +6% on the report. Gilbert took both
       leanings (D967, D968); built 2026-10-26, §OW30.*
-- [ ] **visiterm's `core-ops` probe is refused** (`m4-own.md` §OW28.3): a
+- [ ] **puritty's `core-ops` probe is refused** (`m4-own.md` §OW28.3): a
       borrow escapes `builderBoth` (since §OW27) and two parameters want
       `moved`. No gate builds it; rewrite it when it is next measured.
 - [ ] **A local's generic field takes the record** (`m4-own.md` §OW27.7,
@@ -9703,7 +9703,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       correct whatever it does.
       *Fixed 2026-10-26, D977 (§OW35): a program build no CLI holds is
       refused, `OWNERSHIP NOT CHECKED`.*
-- [x] **visiterm's region scrolls pay a write more until the runtime
+- [x] **puritty's region scrolls pay a write more until the runtime
       changes** (`m4-own.md` §OW27.3): +4% on `vte-scrolling`, +5–8% on the
       top-region scrolls, the `swap` that takes the leaving row out before
       its slot is written, which D903 records. Measure again with piece 7.
@@ -9723,7 +9723,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
 - [ ] **A `tr_slice` primitive, if a program copies builders in a loop**
       (`m4-own.md` §OW13): `Builder.slice` and `copy` are a loop of `get`
       and `push`, 2.3 ns an element natively and 4.1–5.5 on node, where a
-      primitive copy (`Array.flatten`) is 0.29 and 2.2. visiterm copies a
+      primitive copy (`Array.flatten`) is 0.29 and 2.2. puritty copies a
       row a scrolled line, so it is not built.
 - [ ] **Other values written in place, for a user, later** (`m4-own.md`
       §OW6.6): today `Array.Builder` is the only one a program outside `core`
@@ -9735,7 +9735,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       §OW7 is answered.
       *The bytes builder is not needed for writing bytes a piece at a
       time: `Array.Builder UInt8` and D1018's `Bytes.fromUInt8s` do it
-      (`m4-visiterm.md` §VA47, §VA48).*
+      (`m4-puritty.md` §VA47, §VA48).*
 - [ ] **How many allocations never leave their function is not measured**
       (`m4-own.md` §OW5): stack allocation, OxCaml's locality, can win only
       inside Q0's column (`m4-unique-questions.md`), within 0.1 s of an
@@ -9768,7 +9768,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       element, `initialize` 3.3 → 1.6, `flatten` 2.25 → 0.13; on node
       3.7 → 0.9, 3.7 → 1.1 and 6.6 → 1.7.*
 - [x] **No encoder from code points to UTF-8 `Bytes` in one call**
-      (§VA9.1): visiterm's joined pages (D901) cost 2.5 µs a line through
+      (§VA9.1): puritty's joined pages (D901) cost 2.5 µs a line through
       `String.fromArray` and 5 through `Bytes.Encode`, where a page of raw
       cells costs 0.7.
       *D905, 2026-10-24 (§VA9.4): `core` gains one, with D904.*
@@ -9777,7 +9777,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       160-cell line costs 138 ns natively where `String` took 1,670, and
       0.8–1.0 µs on node where it took 3.1.*
 - [x] **Two source cases are over their memory bound on the BEAM** on the
-      second machine (`m4-visiterm.md` §VA11): `accept/source-parallel-
+      second machine (`m4-puritty.md` §VA11): `accept/source-parallel-
       children-freed` peaks at 166–177 MB and `source-bracketed-readers-
       freed` at 151–157 against 150, alone, with or without D904 and D905;
       `run` and `optimize` fail on them. §VA8 had them as node's, under
@@ -9800,7 +9800,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *2026-10-25 (§VA14): it is: `ls` spends 39% in `Builder.set` a cell.*
 - [x] **`Array.map`, `keepIf` and `mapAndFlatten` write their result an
       element at a time** (§VA14): a 48-byte handle an element natively, and
-      the hot loop of visiterm's joined pages, which cost 270 ms of `ls`'s
+      the hot loop of puritty's joined pages, which cost 270 ms of `ls`'s
       425 (`attrRuns`' `Bytes.Encode` sequence is 16% more). A
       `mapAndKeepJust` a cell is worse, 484: a one-element array a cell
       makes minor collections frequent, and after each a builder under
@@ -9809,7 +9809,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *Answered 2026-10-26 by D976 (§VA15.2): each element is a store; with
       joined pages `ls` is 252–262 ms where D903 took 424–427, and
       `Array.mapHelp` is 0.16% of it.*
-- [x] **visiterm's core is 1.3–5.3× over D902 on eight inputs of thirteen**
+- [x] **puritty's core is 1.3–5.3× over D902 on eight inputs of thirteen**
       (§VA15): the scrolls most (`vte-scrolling` 220 ms against 42), where a
       line is 2,085 instructions; every cost is a layer of 30–140
       instructions, and a scroll copies its line into the scrollback. P1
@@ -9820,7 +9820,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       P3, `tr_new` told its element and the print's closure gone, six
       inputs meet the budget, `vte-scrolling` is 143–145 (3.4×) and
       `bottom_region` 160–163 (4.4×). §VA16.6 asks Gilbert two.*
-      *Re-measured 2026-11-02 on visiterm b912f76 (the core, not the
+      *Re-measured 2026-11-02 on puritty b912f76 (the core, not the
       probe, `harness/perf.py`): all thirteen meet D902 on the least of
       five. `vte-scrolling` is the one with no room: 40–42 ms against 42,
       and over 40 runs 40 least, 42 median, 45 most. It is 1,439.5 M
@@ -9828,7 +9828,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       and 0.78% above §VC34's first record (1,428.4 M); the time has been
       40–43 since the core was written (`vt-core.md` §VC34). The next
       nearest is `vte-cursor_motion`, 24 against 28.*
-      *Surveyed 2026-11-02 (visiterm `vt-core.md` §VC43): the probe built
+      *Surveyed 2026-11-02 (puritty `vt-core.md` §VC43): the probe built
       today is 481 a line, and the core's 58 more are all in printing an
       ASCII character, where its rules for wide characters, REP, row flags
       and any size cost what they do to clang's code for `ground`'s loop.
@@ -9848,7 +9848,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       and a cursor move is 701 → 576 instructions.*
 - [x] **An affine record is copied on every update** (§VA15.7): the checker
       proves `Term` used once, and writing its updates in place is worth
-      10–25% on visiterm's scrolls, but D933 lets a plain field be read
+      10–25% on puritty's scrolls, but D933 lets a plain field be read
       after the move, and a build that writes in place answers wrong on
       three inputs. Sound, the compiler must know each old record is dead.
       *Surveyed 2026-10-26 (§VA16.4, D980): one update of 55 in the probe
@@ -9868,12 +9868,12 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `musttail` where both C compilers have it. After §VA16.6's first.
       *Gilbert 2026-10-27 (§VA17): after the in-place updates, which are
       built. Next.*
-      *Built 2026-10-27 (`m4-visiterm.md` §VA18, D989): a group's members
+      *Built 2026-10-27 (`m4-puritty.md` §VA18, D989): a group's members
       take one signature of typed slots, and a sibling tail call is a
       `musttail` call under clang and the trampoline elsewhere, from one
       text. A print is 83 instructions cheaper, `cup` 60 → 45 ms, and ten
       of the probe's thirteen inputs meet the budget.*
-- [x] **The three scrolls are still over the budget** (`m4-visiterm.md`
+- [x] **The three scrolls are still over the budget** (`m4-puritty.md`
       §VA19; since §VA42 only `vte-scrolling` is): `scrolling` 2.1×, `bottom_region` 2.6×, `top_small_region`
       1.4× with the probe changes F1 and F2. A scroll's own work is small;
       what costs is each `Builder` call's checks around it, paid per row
@@ -9896,7 +9896,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       the scrollback kept as rows in the ring, its pauses measured first),
       and the checks after it.*
       *Gilbert 2026-10-27: all five leanings. V1 and V2 are in the probe
-      (visiterm §16), U3 and U4 are D993 and D994 binds the call argument
+      (puritty §16), U3 and U4 are D993 and D994 binds the call argument
       (§VA22): `scrolling` 956 instructions a line, 79–81 ms. The paging
       is §VA23.*
       *Measured 2026-10-27 (§VA23): (b)'s premise does not hold, since
@@ -9926,13 +9926,13 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       to 47–49 (1.3×), every output and page the same. §VA27.4 asks
       Gilbert three things.*
       *Gilbert 2026-10-28: all three leanings (§VA28). The five are in the
-      probe (visiterm d462226): `scrolling` 556 a line, 51–53 ms. P8, a
+      probe (puritty d462226): `scrolling` 556 a line, 51–53 ms. P8, a
       print that reads each byte once, is next.*
       *Surveyed 2026-10-28 (§VA29): P8d (the run's first byte read once)
       is 535 a line; a single pass costs a round trip through the row,
       37 a run, and pays only on long runs. What a byte of a run costs is
       the builder's checks, 16 of 42. §VA29.1 asks Gilbert two things.*
-      *Gilbert 2026-10-28: P8d is in the probe (visiterm 1fbe568), 535 a
+      *Gilbert 2026-10-28: P8d is in the probe (puritty 1fbe568), 535 a
       line; §VA30 is the line by its work. Surveyed (§VA31, D1011): the
       index checks are 68 instructions a line and no time (NOIDX, a
       bound), the ownership test of a row put back 15 and no time (SAME);
@@ -9977,15 +9977,15 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       §VA32.4's four questions are answered. Promotion under one lock is
       registered below. `vte-scrolling` 46–49 ms to a budget of 42,
       `bottom_region` 42–43 to 37.*
-      *Reported 2026-10-29 (§VA40, `m4-visiterm-scrolls.md`): 44–45 ms
+      *Reported 2026-10-29 (§VA40, `m4-puritty-scrolls.md`): 44–45 ms
       and 39–40 today, 89 and 81 cycles a line against about 83 and 73;
       the line feed is two thirds of both, and four higher-level changes
       are set out with their ceilings for Gilbert.*
       *Gilbert 2026-10-29: H2, then H1 if still over. H2 built (§VA41,
-      visiterm §20): `vte-scrolling` 464 instructions a line, 42–44 ms
+      puritty §20): `vte-scrolling` 464 instructions a line, 42–44 ms
       against 42; `bottom_region` 461, 36–38 against 37. At the budget,
       not under. H1 next.*
-      *H1 built (§VA42, visiterm §21): a region keeps its own turn;
+      *H1 built (§VA42, puritty §21): a region keeps its own turn;
       `bottom_region` 373 instructions a line, 30–32 ms against 37, every
       region scroll 18–19% fewer. Twelve inputs of thirteen meet the
       budget. `vte-scrolling` is left, 477 a line and 42–45 ms against 42;
@@ -9996,10 +9996,10 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       0.2 µs. The survey found two bugs in the probe, one a hole in the
       ownership checker (below). §VA43.4 asks Gilbert three things.*
       *Gilbert 2026-10-29: all three. D1016 closes the hole; H4 is in the
-      probe (§VA44, visiterm §22). **All thirteen inputs meet the budget;
+      probe (§VA44, puritty §22). **All thirteen inputs meet the budget;
       this entry closes.***
 - [x] **A primitive that stores its argument many times is read as using
-      it once** (`m4-visiterm.md` §VA43.2, B1; §OW14 predicted it):
+      it once** (`m4-puritty.md` §VA43.2, B1; §OW14 predicted it):
       `Geng.Own.Check.primModes` gives `tr_fill`'s value (and
       `tr_move_within`'s filler) the mode `Consume`, so D935 never marks
       `Array.repeat`, `Builder.fill` or `Builder.moveWithin` as keeping
@@ -10014,17 +10014,17 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `moveWithin` are refused at an affine element. JavaScript printed
       `7 7 7` too; the BEAM `7 0 0`. Held by `corpus/own/fill-rows`.*
 - [x] **`Builder.set`'s index check costs a byte of a run 6 instructions in
-      a large builder** (`m4-visiterm.md` §VA44): from the same C, clang
+      a large builder** (`m4-puritty.md` §VA44): from the same C, clang
       makes the flat screen's check seven branch-free instructions where
       the row's was a sign branch and a compare. An unsigned compare of the
       wrapped index in `core`'s `Builder.set`, or the C backend's form of
       it, would reach every builder write. Not measured beyond the probe.
-      *Built 2026-10-29, D1017 (`m4-visiterm.md` §VA45): `actualIndex`
+      *Built 2026-10-29, D1017 (`m4-puritty.md` §VA45): `actualIndex`
       tests the index's sign first. Telling clang the length is not
       negative did not drop the sign test. 1–6.6% fewer instructions on
       every probe input; `vte-scrolling` 36–38 ms against 42.*
-- [x] **visiterm meets D902 only with scrollback pages of cells, not
-      D901's bytes** (`m4-visiterm.md` §VA46, H3): in D901's form the
+- [x] **puritty meets D902 only with scrollback pages of cells, not
+      D901's bytes** (`m4-puritty.md` §VA46, H3): in D901's form the
       probe takes 199 ms of `vte-scrolling` (`points`), 77–80 made in one
       pass (`onepass`), against 42 and 35–36 as cells; cells hold 2.3–3.6×
       the memory (about 100 MB a pane of `ls` against 30). `gitlog` and
@@ -10038,11 +10038,11 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `memcpy` as a primitive. §VA47.2 asks Gilbert three things.*
       *Gilbert 2026-10-29: all three. D1018 built (§VA48): `fromUInt8s` is
       the `bytes_from_array` primitive on every backend, and the probe
-      pages in D901's form by default (visiterm §23). **All thirteen
+      pages in D901's form by default (puritty §23). **All thirteen
       inputs meet the budget at D901's memory**, `vte-scrolling` 39–41 ms
       against 42; this entry closes.*
 - [ ] **`Array.get` and `Array.set` keep the index check D1017 took out of
-      the builder** (`m4-visiterm.md` §VA45): the wrapped index tested at
+      the builder** (`m4-puritty.md` §VA45): the wrapped index tested at
       both ends, which clang makes branch-free flags. Written sign first
       they are 7 Core nodes larger once inlined, and `Array.popFirst` falls
       over the inline pass's 24-node limit; written with four leaves,
@@ -10103,7 +10103,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       rows is old when `rotate` writes it, which D975's copy once a
       collection means to make rare. Not traced.
 - [ ] **gcc 15.3 crashes on D989's `musttail` calls at `-O2`** (§VA18):
-      `cc1` recurses until killed on visiterm's parser group, from two
+      `cc1` recurses until killed on puritty's parser group, from two
       sites that form a cycle (`escape` ↔ `ground`); `-fno-inline` avoids
       it, and a by-hand reduction did not crash. So `geng.h` turns
       `musttail` on under clang only, and gcc takes the trampoline, 12–48%
@@ -10128,7 +10128,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       in after a first build. `tr_slice` (D983) went in that way.
 - [ ] **`Unicode.Grapheme` is not exposed** (§VA9.1): the streaming UAX #29
       state machine a terminal needs is in `core`, behind the `String`
-      functions over whole strings. visiterm would otherwise carry a second
+      functions over whole strings. puritty would otherwise carry a second
       copy and its tables.
       *D906, 2026-10-24 (§VA9.4): `core` exposes it. To be built.*
       *Built 2026-10-24 (§VA13): exposed, and D912 makes its `State` one
@@ -10141,7 +10141,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       ASCII is 1.6 and a Hangul syllable 4.3. The search is shared with
       `trim`, `toUpper` and `inspect`; a two-level table would make it a
       constant, and U2 (ranges and a search) is the rule it would change.
-      After D907 says whether non-ASCII text is where visiterm's time goes.
+      After D907 says whether non-ASCII text is where puritty's time goes.
 - [ ] **`String.graphemeLength` of mixed text is 10% slower on node since
       D912** (§VA13): 37.1 → 41.1 ns a character, where the walk under it is
       faster in isolation (34.5 → 31.5) and natively it is 21.5 → 20.5. Not
@@ -10152,16 +10152,16 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       package's sources and not its manifest.
       *Fixed 2026-10-24, D911: the fingerprint includes the exposed modules,
       sorted, and the platform; `target` stays D321's check.*
-- [x] **visiterm's core has no throughput budget** (phase 0 item 7).
-      *Measured 2026-10-24 (`m4-visiterm.md` §VA8; visiterm `geng-plan.md`
+- [x] **puritty's core has no throughput budget** (phase 0 item 7).
+      *Measured 2026-10-24 (`m4-puritty.md` §VA8; puritty `geng-plan.md`
       §1.2, `probes/throughput/`): Alacritty, Ghostty, xterm and st in a
       window, Ghostty's and Alacritty's cores headless, on §1's two
       workloads, a colour `git log -p` and vtebench's ten. Alacritty is the
       fastest in a window on every input; a shell's pty is a floor by itself
       (`ls`, 24.3 MB: 170 ms with no terminal, 52 raw).*
-      **D902, 2026-10-24: headless, visiterm's core takes each input at
+      **D902, 2026-10-24: headless, puritty's core takes each input at
       least as fast as Alacritty's core with its default 10,000 lines of
-      scrollback, keeping visiterm's own 100,000 lines a pane** (`ls` 195 ms,
+      scrollback, keeping puritty's own 100,000 lines a pane** (`ls` 195 ms,
       `cup` 85 ms, the rest in `geng-plan.md` §1.3). Phase 1's exit holds the
       core to it.
       *D907, 2026-10-24 (§VA9.4): it stays the bar until D903–D905 are built
@@ -10184,21 +10184,21 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
 - [x] **`inplace`'s hoist made a closure's read outside the `let` that
       bound what it read** (§VA49): a read of `$n.turn` in `let $n =
       t.screen; $m = $n.turn in …` inside a closure was made when the
-      closure was, naming `$n`; the C backend refused visiterm's core.
+      closure was, naming `$n`; the C backend refused puritty's core.
       *D1019 built 2026-10-29: a `let`'s names screen its values' reads too
       (`corpus/accept/inplace-hoist-let`).*
 - [ ] **A hot path's speed turns on clang inlining a function called once**
-      (§VA50): visiterm's `Vt.dispatch`, 602 Core nodes, was inlined into
+      (§VA50): puritty's `Vt.dispatch`, 602 Core nodes, was inlined into
       the parser's loop only by LLVM's bonus for a static function with one
       caller; additions elsewhere in it took it past the bonus, and an
       out-of-line call for every CSI cost `cup` 12% of its time on 3% more
-      instructions. visiterm keeps the rare sequences in a function called
+      instructions. puritty keeps the rare sequences in a function called
       from two places. What `inline.tsv` says stops at Geng's own pass; what
       clang inlined is not reported, and a program has no way to say a call
       is hot. Look again if another program's time moves without its Core
       doing so: the profile could carry clang's inlining remarks, or the C
       backend could say something of the call sites it knows are a loop's.
-      *Seen again 2026-11-02 (visiterm `vt-core.md` §VC43): the print's
+      *Seen again 2026-11-02 (puritty `vt-core.md` §VC43): the print's
       rules in `vte-scrolling`'s loop cost more by the shape clang gives
       the loop than by their own work, and a copy that skips one costs
       more. Gilbert: in the far future Geng might emit LLVM IR itself,
@@ -10209,25 +10209,25 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       and `<` of two literals, not the bitwise primitives or the shifts, so
       `packSpecial = Bitwise.or 0xE00000 (Bitwise.or bgBit protectBit)`
       stays a value the program fills on first use, with a flag tested at
-      every read. In visiterm's page-packing loop it cost 17 instructions a
-      cell, 331 M (10%) on `gitlog`; visiterm writes the literal. `fold`
+      every read. In puritty's page-packing loop it cost 17 instructions a
+      cell, 331 M (10%) on `gitlog`; puritty writes the literal. `fold`
       taking `IAnd`, `IOr`, `IXor`, `INot`, `IShl`, `IShr` and `IUshr` at
       each width would make such a value a literal, which the inliner then
       substitutes; it moves `core-golden`'s pins wherever a library writes
       a mask so.
-      *Done 2026-10-30, D1023 (`m4-visiterm.md` §VA55): `fold` computes the
+      *Done 2026-10-30, D1023 (`m4-puritty.md` §VA55): `fold` computes the
       bitwise primitives and the shifts of literals at every width, a shift
       only by a count in `[0, width)` (`accept/bitwise-fold-literals`).*
 
-- [x] **A pty: in `os`, or a package of visiterm's** (`m4-visiterm.md`
-      §VA56, visiterm `phase2-window.md` §4, §8 item 1). visiterm's probe
+- [x] **A pty: in `os`, or a package of puritty's** (`m4-puritty.md`
+      §VA56, puritty `phase2-window.md` §4, §8 item 1). puritty's probe
       starts a program on a pty with `posix_spawnp`, `POSIX_SPAWN_SETSID`
       and the slave opened as fd 0, and reads the master through
       `geng_io_wait`: `os`'s spawn with one flag and one file action, and
       its pipe handle with `TIOCSWINSZ` beside it. The leaning is a
       terminal `Connection` in `Os.Process` and a resize, so that the
       pidfd, reaping and signal-mask logic (D527, D531, D774) has one copy.
-      *Decided 2026-10-30, D1024 (`m4-visiterm.md` §VA57): in `os`, a
+      *Decided 2026-10-30, D1024 (`m4-puritty.md` §VA57): in `os`, a
       terminal `Connection` and a resize. To build: a design section in
       `m3-os.md` first.*
       *Designed 2026-11-02 (`m3-os.md` §OS25): `Connection`'s `Terminal`
@@ -10238,18 +10238,18 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *Built 2026-11-02, D1042–D1044 (§OS26): `Terminal { columns, rows,
       utf8 }`, the size 1 to 65,535 or an error before the spawn;
       `accept/os-process-terminal`, each rule failing it when broken.
-      visiterm's probe runs on it, and its `Pty` package is gone.*
+      puritty's probe runs on it, and its `Pty` package is gone.*
 - [ ] **A terminal's pixel size** (`m3-os.md` §OS25): `ws_xpixel` and
       `ws_ypixel` are left at 0, which programs that draw images read.
-      `TerminalOptions` and `TerminalSize` take them when visiterm draws
+      `TerminalOptions` and `TerminalSize` take them when puritty draws
       images.
 - [x] **A builder of `n` copies is made through an array** (§VA58):
       `Builder.fromArray (Array.repeat n x)` makes the array and copies
-      it at the first write, which was 40% of visiterm's resize of a
+      it at the first write, which was 40% of puritty's resize of a
       full 80 by 50 screen once its rows were slices.
-      *Done 2026-11-01, D1025 (`m4-visiterm.md` §VA58): `Builder.repeat`.*
+      *Done 2026-11-01, D1025 (`m4-puritty.md` §VA58): `Builder.repeat`.*
 - [ ] **A renderer's reads of the core are refused in two shapes**
-      (`m4-visiterm.md` §VA56): `let s = t.screen` then `t.screen` again
+      (`m4-puritty.md` §VA56): `let s = t.screen` then `t.screen` again
       (the binding takes the builder in it; D1022 substituted such a
       binding in the inliner, so source still refuses it), and a lambda
       that only reads the screen handed to `Array.initialize` ("may call
@@ -10259,7 +10259,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
 
 #### Profiling tools (D1001, `m4-profile.md`)
 
-- [ ] **The visiterm surveys' profiling as tools** (`m4-profile.md`,
+- [ ] **The puritty surveys' profiling as tools** (`m4-profile.md`,
       D1001): T1 `bench/compare` (variants, held to the base, instructions
       with their noise, time plain and aligned, the documents' tables), T2
       `geng profile` (native, opt-in: kinds from a table in the runtime,
@@ -10291,7 +10291,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       (D1009), after Gilbert read 25 instructions on an ASCII test that
       takes 3 a byte.*
 - [x] **A resize leaves its buffers for the collector to find**
-      (`m4-free.md`): visiterm's resize builds a new ring and new pages
+      (`m4-free.md`): puritty's resize builds a new ring and new pages
       and drops the old, 2.1 MB a resize on a line of 10,000 rows and 23
       MB on `gitlog`, and the heap grows from 8 to 33 MB over the first 20
       resizes, which is most of §VC35's 1.35 against Ghostty. Freed by hand
@@ -10304,13 +10304,13 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       giving up the collector (leaning no).
       *Answered 2026-11-01 (§FR9): all five leanings. D1026 frees a
       builder's buffer where the checker sees it dropped, natively; D1027
-      holds visiterm's pages affinely, after it; D1028 keeps the collector;
-      D1029 and D1030 are visiterm's. Not built.*
+      holds puritty's pages affinely, after it; D1028 keeps the collector;
+      D1029 and D1030 are puritty's. Not built.*
       *D1026 built 2026-11-01 (§FR11): native's last pass, `drop`
       (`InPlace.runDrops`), wraps the binding that reads a record holding
       builders last in `tr_drop`, where nothing after reads or shares them;
       a `moved` parameter is the function's own on the checker's word. In
-      visiterm `resizeTo` frees each screen it reflows: 20 resizes of the
+      puritty `resizeTo` frees each screen it reflows: 20 resizes of the
       10,000-row line 15 → 12 ms, the dumps the same. `accept/drop-builder`.
       D1027 is next.*
       *D1027 surveyed 2026-11-01 (`m4-owned-pages.md`): every read of a
@@ -10325,14 +10325,14 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       `core`; D1032 drops through containers, natively; D1033 the
       takeFirst tail and container buffers left to the collector; D1034
       below, built first (§OP12); D1035 the order: geng-lang first, then
-      visiterm, then measured. D1031–D1033 not built.*
+      puritty, then measured. D1031–D1033 not built.*
       *D1031 and D1032 built 2026-11-01 (§OP13): `core`'s `Bytes.Owned`,
       seven `bo_` primitives (codes 199–205), natively a `geng_bytes` whose
       bytes are a block of their own, emptied when given back; the drop
       pass drops owned bytes, records of them, and an `Array` or `Builder`
       of such elements by a loop it writes. Three fixes to the walk that
       `accept/drop-owned` found, one of them a wrong drop (`$P` read as
-      plain). visiterm's rewrite is next (D1035).*
+      plain). puritty's rewrite is next (D1035).*
       *D1035's rewrite built 2026-11-01 (§OP15), not landed: it answers
       as 60a4d07 does (replay 324, esctest2 392, 153 dumps the same), but
       a page made an affine record makes the marks follow `Builder Page`,
@@ -10344,15 +10344,15 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       §OP16 asks Gilbert. `bench/owned-pages/rewrite.sh` rebuilds it.*
       *Answered 2026-11-01 (§OP17): D1036 survey the marks over a builder
       of affine records; D1037 the drops link a loop's result through its
-      jumps; D1038 that order, then the rewrite lands; D1039 visiterm's
-      ED 3 fix, done (visiterm 9db8e51, §VC38). D1036 is next.*
+      jumps; D1038 that order, then the rewrite lands; D1039 puritty's
+      ED 3 fix, done (puritty 9db8e51, §VC38). D1036 is next.*
       *D1036 and D1037 built 2026-11-01 (§OP18): the marks ask which
       arguments a call can hand back, and a primitive that reads a part
       no longer makes its answer shared (21 in place → 312); the drops run
       a join to a fixed point, so a loop's answer is linked to what its
       jumps hand back. `accept/drop-through-loop`,
       `accept/inplace-affine-elements`. The rewrite landed (D1038,
-      visiterm 9496e75, §VC39, §OP19): the same answers, both fuzzers
+      puritty 9496e75, §VC39, §OP19): the same answers, both fuzzers
       clean, the first 20 resizes of the 10,000-row line 15 → 9 ms
       (Ghostty 9.1), `gitlog` 1,372 → 1,084. Left: `dropOver` writes over
       the oldest page with `Builder.set`, which drops nothing, so a feed's
@@ -10374,16 +10374,16 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       *Answered and built 2026-11-01 (§OP22): D1041, a call of
       `Array.Builder.set` over owned elements drops what it writes over,
       on the checker's word (`set`'s builder `moved`, `get` lent).
-      `accept/drop-over-set`. visiterm's feed: `gitlog` peak 57.7 → 41.8 MB,
+      `accept/drop-over-set`. puritty's feed: `gitlog` peak 57.7 → 41.8 MB,
       `ls` 50.6 → 38.4. `setMany` and the marks learning `swap` are left.*
-      *D1030 surveyed in visiterm 2026-11-01 (visiterm 43355e7, `vt-core.md`
+      *D1030 surveyed in puritty 2026-11-01 (puritty 43355e7, `vt-core.md`
       §VC40). `gitlog`'s resize is its recut, and each coloured byte is
       walked twice. Splitting the recut's `plain` into "no style" and "a
       byte a cell" takes 10% off its resizes, with the same dumps. The
       ring's rows are about half of the 10,000-row line's resize, 0.38 ms,
       where the core is level with Ghostty. Three questions wait on
       Gilbert.*
-      *Answered 2026-11-01: all three leanings. A is built (visiterm a46a997,
+      *Answered 2026-11-01: all three leanings. A is built (puritty a46a997,
       §VC41). B (a row header bit for "a byte a cell", at most 17% more of
       `gitlog`'s recut, paid by output on every page) and C (the ring's
       rows written straight into the new ring, at most 0.4 ms a resize
@@ -10405,7 +10405,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
 - [ ] **A builder held in a local of its own is not dropped** (`m4-free.md`
       §FR11): the drop pass makes a drop only for a closed record's
       builder fields. A bare `Builder` local the walk follows, and could
-      drop the same way; none of visiterm's resize needs it.
+      drop the same way; none of puritty's resize needs it.
 - [ ] **A walk's roots are numbered afresh in each item of a literal**
       (`m4-owned-pages.md` §OP13): `siblings` walks every item of an array,
       record or call from the same `_next`, so two items' first `let`s are
@@ -10420,21 +10420,21 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       array, and made a wrong drop. `holdsRecAffine` reads it the same way
       for D984's marks. Not shown wrong for a mark: the checker refuses most
       of the shapes that would need it. To be looked at as the drops were,
-      with what moves in `core-golden`'s `mono/` and in visiterm.
-      *Done 2026-11-01 (§OP14), at Gilbert's asking, before visiterm's
+      with what moves in `core-golden`'s `mono/` and in puritty.
+      *Done 2026-11-01 (§OP14), at Gilbert's asking, before puritty's
       rewrite: `$P` can hold an affine record for the marks too. No mark
-      moves in `core-golden` or visiterm (the same 302 in place, the same
+      moves in `core-golden` or puritty (the same 302 in place, the same
       `core-bench` binary); the checker had covered it, since an update
       writes a base it owns.*
 - [x] **The drops' root numbers collide** (`m4-owned-pages.md` §OP23):
       two locals could share a root number, and the taint, `_outDerived`
       and `_outDropped`, keyed by it, then said of one what was so of the
       other. *Done by D1047 (§OP24): each walk numbers in a range of its
-      own; five drop cases gain drops the collisions refused, visiterm's
+      own; five drop cases gain drops the collisions refused, puritty's
       drops do not move.*
 - [ ] **A buffer of pointers is not given back** (`m4-free.md` §FR11):
       `geng_tr_drop` declines one, since the nursery may have remembered a
-      slot in it (`m3-remset.md`). visiterm's `Back.pages`, a `Builder
+      slot in it (`m3-remset.md`). puritty's `Back.pages`, a `Builder
       Page`, is one. Giving one back would need its remembered slots
       dropped first.
 - [ ] **An application may ask for a heap at start** (`m4-free.md`
@@ -10446,8 +10446,8 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       gets a setting for it is measured again once D1026 and D1027 are
       built.
 - [ ] **A record one word larger moves where Boehm's full collections
-      fall, and visiterm's perf gate counts them** (visiterm
-      `phase3-select.md` §16, 2026-11-03). Four fields added to visiterm's
+      fall, and puritty's perf gate counts them** (puritty
+      `phase3-select.md` §16, 2026-11-03). Four fields added to puritty's
       `Term` put its 10,000-row line's 20 resizes 5.9% over their record,
       one nested field 3.09%; the nursery statistics for that case are 43
       minor collections either way and 18 full ones against 13 before,
@@ -10456,14 +10456,14 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       case's instructions are the collector's. The record is not copied:
       `Term`'s updates are stores into the same object, so its extra word
       is not more bytes allocated per update, and why it moves the full
-      collections is not known. visiterm recorded the four long resize
+      collections is not known. puritty recorded the four long resize
       cases again with the change.
       *Gilbert, 2026-11-03: the gates keep counting the collector's
       instructions with the program's, since what the collector does is
       part of what a program costs and the count is the more realistic
       for it. The way to fewer collections is more of what ownership
       proves freed (D1028), not a measurement without them. A survey of
-      other collectors waits for his daily use of visiterm on Mint.*
+      other collectors waits for his daily use of puritty on Mint.*
       *Surveyed 2026-11-03 (`m4-memory-proofs.md`): what dies old on that
       case is 60% `joinLines`' line outgrowing its buffer and 27% rows
       sliced out and copied; freeing a builder's outgrown buffer and an
@@ -10471,7 +10471,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       from 14 to 8 and its time from 22 ms to 18. §MP8 asks Gilbert.*
 - [ ] **Three proofs for fewer collections** (`m4-memory-proofs.md`,
       2026-11-03): frees from uniqueness, owned types like `Bytes.Owned`,
-      scoped regions. A census of what dies old on visiterm's resize, feed
+      scoped regions. A census of what dies old on puritty's resize, feed
       and frame loop and on the self-compile (`bench/old-census`) finds
       the largest source everywhere is a buffer outgrown by an accumulator
       or a builder. A builder's outgrown buffer is never freed though D976
@@ -10480,7 +10480,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       Both frees together leave every answer the same and take the long
       line's 100 resizes 84 → 75 ms (61 → 32 full collections) and the
       self-compile 410 → 391 ms. Owned arrays' two candidates and most of
-      a region's reach are intermediates visiterm could stop making.
+      a region's reach are intermediates puritty could stop making.
       §MP8's five questions wait on Gilbert, leaning 1 and 2 (builder
       growth, `String.join` sized first) first.
       *Decided 2026-11-03 (§MP9): every leaning taken, D1051–D1055 — the
@@ -10495,7 +10495,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       each once, natively and on the BEAM; JavaScript keeps its
       `Array.join`.
       *Built 2026-11-03 (§MP11): code 206, `accept/string-join-sized`;
-      the self-compile 407 → 381 ms, visiterm's resizes unmoved. A
+      the self-compile 407 → 381 ms, puritty's resizes unmoved. A
       primitive `core` uses needs a bootstrap `app` built against `core`
       without the change.*
 - [ ] **D1053: `_u` appends by inference** (§MP9): after D1051 and
@@ -10571,7 +10571,7 @@ An opt-in report, as the appends' is, never a warning.
 
 - [ ] **D1060: survey, two quadratic shapes a report could name.** To
       start as a measured survey doc, run over the corpus, the ported
-      suites, visiterm and the self-compile, counting what each check
+      suites, puritty and the self-compile, counting what each check
       flags and how much of it is a real quadratic:
       1. *A recursion that walks again what it is walking:* a function
          recursing on a part of its argument (size-change) that at each
@@ -10595,7 +10595,7 @@ An opt-in report, as the appends' is, never a warning.
       (D708), node 1.97. Shape 1 is quadratic everywhere on a list or a
       sliced array. A prototype report (`bench/quadratic/`, a patch, not
       built in) flags 275 sites over the corpus, the suites, the
-      self-compile and visiterm. 170 are appends and linear; of the other
+      self-compile and puritty. 170 are appends and linear; of the other
       105, read one by one, 12 sites in 8 functions are quadratic in real
       code: `refine`'s `Dict.union acc x` three times (D577's shape again),
       `Toml.Edit.removeTable`, the C backend's `when` arms on labels
@@ -10616,15 +10616,15 @@ An opt-in report, as the appends' is, never a warning.
       checks but `forked`), after D1069. *Built 2026-11-04 (§QD12):
       `Core.Pass.Quad`, `corpus/quad/`'s eleven cases and `harness/quad.py`,
       the eighteenth gate; `docs/user/quadratic.md`.*
-- [x] **visiterm: `pointer`'s `Bytes.flatten [ m.out, bytes ]`** copies the
+- [x] **puritty: `pointer`'s `Bytes.flatten [ m.out, bytes ]`** copies the
       queued output on every pointer event, quadratic in what is queued if
-      the pty stops reading (§QD10). *Measured 2026-11-04 (visiterm
+      the pty stops reading (§QD10). *Measured 2026-11-04 (puritty
       `phase3-select.md` §19, 43e593c): a 16 MB paste and 2,000 reports
       after it 3,106 ms, the reply cap filled 1,620 ms; an `Array Bytes`
       with small leading pieces joined before a write, 15 and 8 ms. As a
       queue the slice is linear and flat in memory over 16 million turns.
       Not built; Gilbert to decide.* *Built 2026-11-04 as V51, a
-      two-list queue (visiterm `phase3-select.md` §20, c0787f7): V48's
+      two-list queue (puritty `phase3-select.md` §20, c0787f7): V48's
       400,000 unread cursor-position requests 6,832 ms to 65 ms.*
 - [ ] **D1061: research, inferred cost bounds.** A degree for each
       function, in the line of automatic amortized resource analysis
@@ -10633,19 +10633,19 @@ An opt-in report, as the appends' is, never a warning.
       code (`Array.foldl` with a closure, most real code) is the hard part.
       Separate from D1060 and after it; registered only.
 
-#### Windows: visiterm, the compiler, the work (D1062–D1065)
+#### Windows: puritty, the compiler, the work (D1062–D1065)
 
 Registered 2026-11-04, from Gilbert's plan: after a while of using
-visiterm on Linux, a Windows visiterm with an ssh client built in, which
+puritty on Linux, a Windows puritty with an ssh client built in, which
 needs Geng compiling for Windows, the compiler running there, and Claude
 Code and the dev tools on his Windows machine. Geng work then goes on from
 both, shared through git and GitHub. Not started; each to begin as a
 survey (what is below is what the documents already say, not measured).
 
 *Order, Gilbert 2026-11-04: the Windows compiler first, then the Windows
-visiterm.* Read as: the self-hosted compiler (D797's port) and the Windows
+puritty.* Read as: the self-hosted compiler (D797's port) and the Windows
 target (D1062), then the compiler cross-compiled from Linux to Windows
-(D1063), so the Windows setup (D1064) needs no GHC; then visiterm on
+(D1063), so the Windows setup (D1064) needs no GHC; then puritty on
 Windows. The Haskell compiler stays on Linux as the port's oracle and as
 the way to build the first Geng-written compiler from source.
 
@@ -10755,7 +10755,7 @@ the way to build the first Geng-written compiler from source.
       T0 reaches 13% of 563 impossible branches and stated properties; a
       package's own measures and refinements inside records, type arguments
       and `when` (T1) reach 46%, element predicates 60%, reflection 85%.
-      Arithmetic that is not linear (visiterm's `row * stride`), resources
+      Arithmetic that is not linear (puritty's `row * stride`), resources
       that must be used, and facts the front end established are outside the
       ladder (RX5). RX7 lists the order the survey suggests; Gilbert to
       decide.
@@ -10792,8 +10792,8 @@ the way to build the first Geng-written compiler from source.
       *Done 2026-11-06 (§RF42): a one-constructor type over the record.
       Wrapped, it cost 7% natively for a tag nothing read, so a type's only
       constructor has no tag natively now (Dnene7).*
-- [x] **visiterm's `Vt.Charset.Decoder` is an exposed record alias** (RX6):
-      a forged `lead` reads the EUC-KR table from its end. visiterm's own
+- [x] **puritty's `Vt.Charset.Decoder` is an exposed record alias** (RX6):
+      a forged `lead` reads the EUC-KR table from its end. puritty's own
       item: make it opaque.
       *Done 2026-11-06 (§RF42): `type Decoder = Decoder Int`, and
       `Charset.pending` for the charset harness.*
@@ -10804,7 +10804,7 @@ the way to build the first Geng-written compiler from source.
       rows carried in `core`'s Windows C and kept in step with CLDR. Windows'
       own ICU has the same mapping (`ucal_getTimeZoneIDForWindowsID`), but a
       static `.exe` would load it at run time, and Wine may not have it. To
-      decide with step 4 or when visiterm on Windows needs it.
+      decide with step 4 or when puritty on Windows needs it.
       *Built 2026-11-06 (§WN24, Dnene3): CLDR's table, 363 rows from CLDR
       49 with IANA's current names, generated into `core` by
       `scripts/windows-zones.py`; the user's country picks the row. Under
@@ -10818,7 +10818,7 @@ the way to build the first Geng-written compiler from source.
       `Dict.get "PATH"` finds nothing there. Rust's `env::var` ignores case
       on Windows, since it asks the system for one name. The choices are
       a lookup call that asks the system, keys folded to one case on
-      Windows, or a note that says to fold them. To decide before visiterm
+      Windows, or a note that says to fold them. To decide before puritty
       on Windows reads one.
 - [ ] **D1063: the compiler on Windows.** The self-hosted compiler,
       cross-compiled from Linux with D1062's target (clang for
@@ -10840,7 +10840,7 @@ the way to build the first Geng-written compiler from source.
 - [ ] **D1066: a second application, before WASM and the JVM.** Gilbert,
       2026-11-04: an online collaboration site (no name yet), its server
       in Geng on the BEAM and its front end in Geng on JavaScript in the
-      browser; like visiterm, a large codebase meant to find what Geng
+      browser; like puritty, a large codebase meant to find what Geng
       lacks. Built on Linux, alongside the Windows work above (D1062–D1064).
       It is the first application on either of those targets, and the
       first with Geng on both ends of a connection, so code and types
@@ -10873,9 +10873,9 @@ the way to build the first Geng-written compiler from source.
       page and server, the server in Geng but for a cowboy handler and the
       database glue, a release deployed and upgraded twice. It works; it
       leaves four items for Gilbert to register or not (§CS3).*
-- [ ] **visiterm's ssh client** is visiterm's own item: an ssh
+- [ ] **puritty's ssh client** is puritty's own item: an ssh
       implementation (written in Geng, or bound through the FFI) and the
-      crypto under it. To be registered in visiterm when it starts.
+      crypto under it. To be registered in puritty when it starts.
 
 ### M7 — before the public release (D439)
 
@@ -10885,8 +10885,8 @@ Recorded 2026-09-23 at Gilbert's request. Nothing here is scheduled before M7,
 and each item starts as a survey, as every milestone piece has, measured against the
 platforms as they are by then.
 
-**D1067 · An alpha release before M7, with visiterm's (Gilbert,
-2026-11-04).** When visiterm is ready to share, renamed, Gilbert releases
+**D1067 · An alpha release before M7, with puritty's (Gilbert,
+2026-11-04).** When puritty (then visiterm) is ready to share, renamed, Gilbert releases
 it as open source, and Geng's alpha with it, since code in Geng is of no use
 without a compiler. That is before WASM and the JVM, so not every platform
 is built by then. The alpha is when this section's work starts: the
@@ -10970,7 +10970,7 @@ below, as D439 put it, stays the bar for a release past alpha.
         at 72 MB on one scheduler, 120 on 16 and 168 on 32. `ERL_FLAGS="+S
         N"` caps the schedulers, and `+Mea min` (one allocator instance) took
         that case at 32 to 97 MB. The corpus runs its memory-bounded cases on
-        16 (D910, `m4-visiterm.md` §VA12).
+        16 (D910, `m4-puritty.md` §VA12).
       - *The BEAM:* an `Array` is a tuple, so a push, a slice and a `set`
         each copy it. A loop that grows an array is linear only where the
         `arraytr` pass takes it (D697, D706, `m3-pushlast.md` §PL16), and a
@@ -11082,7 +11082,7 @@ so in its own record. The obligations:
       nanoseconds, and an `erlang` row at M2 over
       `erlang:monotonic_time(nanosecond)`. Built when a program needs one; until
       then P1's table does not list it.
-      *Built 2026-10-23 for visiterm, D894 (`m4-visiterm.md` §VA4), as P1's
+      *Built 2026-10-23 for puritty, D894 (`m4-puritty.md` §VA4), as P1's
       `Task x Duration` in milliseconds rather than nanoseconds.*
 - [ ] **No semantics rests on guaranteed tail calls or `goto`.** D80's
       tail-position rule for jumps is what keeps Core's control flow
@@ -11098,7 +11098,7 @@ so in its own record. The obligations:
 - [ ] **The transient's owning-thread check (§N7.1) holds on every
       multi-threaded runtime**, not only the M3 `os` one.
 - [ ] **Does D976 already give §N7.1's guarantee for Geng code?**
-      (`m4-visiterm.md` §VA34.3): the ownership checker refuses every use
+      (`m4-puritty.md` §VA34.3): the ownership checker refuses every use
       of a builder after it is given up (D963), so two threads cannot hold
       one live builder through Geng code. What is not checked is a host
       calling in from its own threads (`jvm.md` §V5 point 6; `m3-embed.md`'s C and

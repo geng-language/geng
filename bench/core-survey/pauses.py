@@ -1,4 +1,4 @@
-# m4-visiterm.md §VA16: a GENG_GC_PAUSES file (D899) summed up, the minor
+# m4-puritty.md §VA16: a GENG_GC_PAUSES file (D899) summed up, the minor
 # collections' count, 99th percentile and longest, and the full ones' count
 # and longest.
 #

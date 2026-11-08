@@ -12,10 +12,10 @@ was without them.
 | `check.sh` | every mode's answers against mode 0's: resize dumps, `core-view`'s display lists, the self-compile's C |
 | `matrix.py` | every mode timed, interleaved, median of N |
 
-To rebuild (visiterm dff7b75, geng-lang 4674f116):
+To rebuild (puritty dff7b75, geng-lang 4674f116):
 
-    cp -r ~/prj/visiterm/harness/bench/{geng.toml,geng.lock,src,build.sh} CB/
-    # in CB/geng.toml, the visiterm-vt path made absolute; the same for harness/view as CV/
+    cp -r ~/prj/puritty/harness/bench/{geng.toml,geng.lock,src,build.sh} CB/
+    # in CB/geng.toml, the puritty-vt path made absolute; the same for harness/view as CV/
     (cd CB && ./build.sh --debug-info)
     cp -r CB/core-bench.native-build CB/census && ./apply.py CB/census
     sh CB/census/compile.sh CB/core-bench-census -DGENG_OLD_CENSUS -fno-omit-frame-pointer
@@ -36,7 +36,7 @@ Things met on the way:
   links first, or Boehm's next collection reads a link to a block it has
   handed out again. `apply.py` hooks every `GC_free` the runtime has:
   D1026's and D1031's drops and D1051's outgrown buffers. Without the last,
-  visiterm's workloads crash (m4-memory-proofs.md §MP12.1).
+  puritty's workloads crash (m4-memory-proofs.md §MP12.1).
 - The census build runs more full collections than the program (its links
   and tables are in the heap): count collections without it.
 - `check.sh` is bash: zsh does not split a variable into words.

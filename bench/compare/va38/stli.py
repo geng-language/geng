@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA38: a program's store-to-load conflicts by function and
+"""m4-puritty.md §VA38: a program's store-to-load conflicts by function and
 source line, summed over eight prime sample periods, each sample weighted by
 its period. One fixed period aliases with an input this regular: the split
 by function moved from 64% `ground` at 1499 to 20% at 1009, its total the

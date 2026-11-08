@@ -892,7 +892,7 @@ static void *forward(void *p) {
      * hold any old pointer, and Boehm reads every word of a copy that is not
      * atomic as one: a leftover word in an old row kept a page of old rows,
      * and one of those another, until nothing a `cat` scrolled away was
-     * freed (D898, m4-visiterm.md §VA7). So a copy is zeroed where its object
+     * freed (D898, m4-puritty.md §VA7). So a copy is zeroed where its object
      * was not written. */
     if (GENG_HEADER_KIND(h) == GENG_KIND_ARRAY) {
         /* An exact array's or a buffer's items are in itself, and move with it. */
@@ -1299,7 +1299,7 @@ static __attribute__((noinline)) void minor_scan(void) {
     take_stock();
 }
 
-/* GENG_GC_PAUSES=<file> (m4-visiterm.md §VA7): every collection's wall time,
+/* GENG_GC_PAUSES=<file> (m4-puritty.md §VA7): every collection's wall time,
  * one line each, written at exit. A minor collection's time includes a full
  * one Boehm runs inside it (while promoting), which is written as well,
  * marked nested; a full collection outside a minor one is a pause of its own.

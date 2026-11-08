@@ -537,7 +537,7 @@ for (const a of ARRAYS) row("tr_build", [A(a.map(i))], A(a.map(i)));
 // passes have and the one that made a flat tuple the wrong structure.
 for (const a of ARRAYS) row("tr_reverse", [A(a.map(i))], A([...a].reverse().map(i)));
 
-// D904's and D905's four (geng-lang m4-visiterm.md §VA11), each on a
+// D904's and D905's four (geng-lang m4-puritty.md §VA11), each on a
 // transient built by pushes, so that it owns its buffer and writes in place,
 // and each answering the array written. Until geng-lang D976 each answered
 // what the transient it was given still read after it too, D903's record of

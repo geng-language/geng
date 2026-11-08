@@ -163,7 +163,7 @@ static void *program_thread(void *arg) {
 
 int geng_sys_program(int (*entry)(int argc, char **argv), int argc, char **argv) {
     geng_program program = {.entry = entry, .argc = argc, .argv = argv};
-    /* D895 (m4-visiterm.md §VA5): this thread only waits for the program's,
+    /* D895 (m4-puritty.md §VA5): this thread only waits for the program's,
      * so it blocks every signal a process is sent, and the kernel hands each
      * to the program's thread, which starts with the mask the process had
      * and decides alone. A signal the program reads from a signalfd is then

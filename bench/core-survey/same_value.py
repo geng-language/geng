@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A --debug-info build's C rewritten so that a write of a pointer the slot
-already holds is skipped, with its barrier (docs/m4-visiterm.md §VA21, U3 and
+already holds is skipped, with its barrier (docs/m4-puritty.md §VA21, U3 and
 U4). Sound: a slot that holds the value already is accounted for, the
 collector having seen it or remembered it when it was written.
 

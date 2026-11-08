@@ -21,9 +21,9 @@ HERE = Path(__file__).resolve().parent
 
 # (what, regex of the call's text up to its first argument's end)
 SITES = [
-    # visiterm Vt.Resize.joinLines: `j.line ++ kept ++ ...`, j threaded once
+    # puritty Vt.Resize.joinLines: `j.line ++ kept ++ ...`, j threaded once
     ("joinLines' line", r"geng_prim_arr_append\(\(\(struct geng_r_cursor_P__line_P__lineMarks_P__lines_P__marks_P__saved_P \*\) v_j_\w+\)->f_line,"),
-    # visiterm Vt.View.evict: `Array.pushLast n w.work`, w moved
+    # puritty Vt.View.evict: `Array.pushLast n w.work`, w moved
     ("evict's work", r"geng_prim_arr_append\(\(\(struct geng_r_cells_P__work_P \*\) \w+\)->f_work,"),
     # c-backend Geng.C.Print.lineDirectives: `acc.out ++ ...` in Array.foldl
     ("lineDirectives' out", r"geng_prim_str_append\(\(\(struct geng_r_geng_I4__lines_I4__out_P__want_P \*\) \w+\)->f_out,"),

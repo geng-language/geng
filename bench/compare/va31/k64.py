@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA31 K64: a transient's key and room 64 bits wide, so that a
+"""m4-puritty.md §VA31 K64: a transient's key and room 64 bits wide, so that a
 store of an int32 cell cannot, by C's aliasing rules, change them, in a kept
 build's copy of the runtime. python3 -I k64.py BUILD_DIR"""
 import pathlib, sys

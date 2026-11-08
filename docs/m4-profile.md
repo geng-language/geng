@@ -1,10 +1,10 @@
-# M4 · Profiling tools: what the visiterm surveys did by hand
+# M4 · Profiling tools: what the puritty surveys did by hand
 
 Status: **surveyed 2026-10-27 (D1001), with questions for Gilbert (§PF6), who
 took every leaning the same day, and text, JSON and a self-contained page as
 the outputs; T1 built (§PF7, D1002, D1003), T2 (§PF8, D1004), and T3's accounts of the Inline and in-place passes (§PF9, D1005, D1006).**
 
-`m4-visiterm.md` §VA15 to §VA25 took visiterm's core from 220 ms to 61–64 ms
+`m4-puritty.md` §VA15 to §VA25 took puritty's core from 220 ms to 61–64 ms
 on `vte-scrolling` by measuring before each change: building variants of the
 probe, of `core`, of the fork and of the C runtime, holding each to the
 base's output, counting instructions, charging them to what they are for and
@@ -33,7 +33,7 @@ The loop each change went through, with the tool that did each step:
 | hold it to the base: every input's checksum, and a second build that folds the pages in | `sums.sh`, a saved diff of the probe | scratchpad |
 | count instructions | `perf stat -e instructions:u` | by hand |
 | charge them to a kind, a function, a line, a call site | callgrind with `--dump-instr=yes`, `costs.py` | `bench/core-survey/` |
-| time it | visiterm's `run.sh`, five runs, least and most; again with `-falign-loops=64` | visiterm |
+| time it | puritty's `run.sh`, five runs, least and most; again with `-falign-loops=64` | puritty |
 | write the table | by hand | the document |
 
 This session alone (§VA22 to §VA26) ran, among 773 shell commands, 43
@@ -165,7 +165,7 @@ are later than native, which is where the budget work is.
 1. **T1, `bench/compare`, first?** The variants file, the cached builds,
    the output check, instructions with their noise, time plain and aligned,
    and the tables in the documents' format. Most of it exists as scripts.
-   *Leaning: yes, first, and the next visiterm survey (§VA27) done with it,
+   *Leaning: yes, first, and the next puritty survey (§VA27) done with it,
    which is its test.*
 2. **T2, `geng profile`, native only, as an opt-in subcommand?** Kinds from
    a table in the runtime held by `native.py`, out-of-line calls charged
@@ -208,7 +208,7 @@ comes, a small viewer written in Gren and embedded.*
   measured by `perf stat` (instructions, cycles, the task's clock, least and
   most of five runs) and by the clock of its aligned build, and reported as
   a table, the documents' markdown, JSON and a page with the waterfall.
-  `visiterm.toml` is the probe's, with §VA25's E2 as its second variant: 8 s
+  `puritty.toml` is the probe's, with §VA25's E2 as its second variant: 8 s
   with both built, every input held to the probe's and its pages to the
   probe's, and its numbers the hand-measured ones (`vte-scrolling` 1,969 M,
   738 a line; E2 1,806 M, −8.3%). A variant whose output differs is
@@ -257,7 +257,7 @@ runs of one binary is what is left.
   with its lines' costs in the margin, shaded, and their kinds in a
   tooltip, with no script.
 
-**Held to `costs.py`.** Over the same callgrind run of visiterm's probe (2 M
+**Held to `costs.py`.** Over the same callgrind run of puritty's probe (2 M
 lines of `y\r\n`) the two agree to within a few instructions a line in every
 kind: ownership 79.6 against 79.1, collection 73.6 against 74.5, allocation
 11.2 and `core` 56.3 the same, the program 413.5 against 405.4, the 8 more
@@ -298,7 +298,7 @@ place, is next, and joins this report by span.
 - **`geng profile` joins it** to its lines, by module and row: a costly line
   says what on it is a call and why, in the text, the JSON and the page.
 
-On visiterm's probe the second costliest line of a scroll is
+On puritty's probe the second costliest line of a scroll is
 
 ```
 35.0  Hot.geng:239  Maybe.withDefault 0 (Builder.get (phys s y) s.extent)
@@ -331,7 +331,7 @@ did not fold. They are the rest of T3, registered.
 
 ## PF10 · The tools' first survey (§VA27, D1008)
 
-`m4-visiterm.md` §VA27 is the first survey made with T1 and T2 from the
+`m4-puritty.md` §VA27 is the first survey made with T1 and T2 from the
 start: `geng profile` found where the probe's line goes, and `bench/compare`
 measured seven changes to the probe and the runtime over all thirteen
 inputs, each held to the probe's output and its pages. The profile pointed

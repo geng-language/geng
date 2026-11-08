@@ -1,7 +1,11 @@
 # Where a scrolled line goes: a report for stepping back (§VA40)
 
+*puritty was called visiterm until 2026-11-07; commit messages and older
+references use that name, and `git log --follow` finds this file under its
+old name, `docs/m4-visiterm-scrolls.md`.*
+
 *2026-10-29. For Gilbert, after §VA39 closed §VA32.4. Every figure was
-measured on the probe as it is (visiterm 1fbe568; fork, core and runtime
+measured on the probe as it is (puritty 1fbe568; fork, core and runtime
 with D1013–D1015), clang `-O2`, the Ryzen 9 9950X (Zen 5, about 5.3 GHz on
 this load).*
 

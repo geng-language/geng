@@ -9,11 +9,11 @@ Governing decisions: **D5**/**D47** (Boehm is the native collector, revisitable
 for performance), **D554**–**D566** (the nursery in front of it,
 `m3-memory.md` §MM10–§MM14), **D557** (reference counting with reuse not taken),
 **D903** (a builder is a persistent array: the older handle becomes the record
-of what a write replaced, `m4-visiterm.md` §VA10), **D904** (a run in one call,
+of what a write replaced, `m4-puritty.md` §VA10), **D904** (a run in one call,
 §VA11), **D907** (the builder probe measured again, §VA14).
 
 §VA14.1's first item asked for this: the handle a builder write allocates is
-39% of visiterm's `ls`, and §VA9.2's option C — the compiler proving the older
+39% of puritty's `ls`, and §VA9.2's option C — the compiler proving the older
 handle dead, so that a write is a store — is the only change that reaches it
 and every element-at-a-time builder loop in `core`. Gilbert asked for the
 survey and widened it: the work "makes me start to rethink Geng's entire memory
@@ -25,12 +25,12 @@ could manage memory.
 
 | found | § |
 |---|---|
-| **With no handle and no record, visiterm's builder screen is 1.1–2.1× faster** and meets D902's budget on 4 inputs of 13 (`ls`, `light_cells`, `fullscreen`, `top_region`) where D907 met it on 1. It is still 1.2–5.3× over on the other nine: what is left is not the handle | UQ3 |
+| **With no handle and no record, puritty's builder screen is 1.1–2.1× faster** and meets D902's budget on 4 inputs of 13 (`ls`, `light_cells`, `fullscreen`, `top_region`) where D907 met it on 1. It is still 1.2–5.3× over on the other nine: what is left is not the handle | UQ3 |
 | **On `bench/memory`'s ten programs it changes nothing** (within 0.04 s each): none of them spends its time in builder writes | UQ3 |
 | **Memory management is no longer where native time goes.** The nursery and Boehm come within 0.1 s of an arena that never frees on six of eight programs and beat it on two; `seen` pays 0.23 s, and `undo`, which keeps every version, 0.52 of its 0.77. §MM3 had it at 51–84% before the nursery. Whatever replaces the collector can win at most that column | UQ4 |
 | **In place under a generational collector is not free.** A pointer written into an old buffer is a remembered slot, and the barrier does not merge them: writing in place with no copy rule took `bottom_small_region` from 247 ms to 7.4 s. A buffer over 32 KB is born old, and a rule that copies it before each write took `word_count` from 0.55 s to 247 s. What works is D903's own rule, a copy once a collection. A proof does not remove the barrier's question; it moves it | UQ5 |
 | **Assuming uniqueness instead of proving it breaks `geng fmt`**: the parser's comment builder is really shared under backtracking (`Space.geng` 107, 144), and the unsound build reads `Bitwise.geng` as having one import where it has two. Today's runtime is right there; a proof must be | UQ5 |
-| **A proof would fire on most of `core` with three things a plain linearity check lacks**: reads (`length`, `get`) that borrow without consuming, a fact that a fold threads its accumulator once, and closures known to run at most once (`oneOf`, `loop`). Of 226 write sites, 97 are linear to a local rule, 16 need records and helpers tracked, 54 need the fold and one-shot facts, 50 are really shared (48 of them corpus tests of persistence, 2 the parser's backtracking) and 9 — every row write in visiterm — are a builder inside a builder, which no rule proves without a change to the API | UQ6 |
+| **A proof would fire on most of `core` with three things a plain linearity check lacks**: reads (`length`, `get`) that borrow without consuming, a fact that a fold threads its accumulator once, and closures known to run at most once (`oneOf`, `loop`). Of 226 write sites, 97 are linear to a local rule, 16 need records and helpers tracked, 54 need the fold and one-shot facts, 50 are really shared (48 of them corpus tests of persistence, 2 the parser's backtracking) and 9 — every row write in puritty — are a builder inside a builder, which no rule proves without a change to the API | UQ6 |
 | **The nested builder is the case to design for first**, as Lean 4, Swift and Hylo found: a row taken out of the screen while the screen still holds it. An exchange (`swap`, or `update i f`) turns those 9 into linear sites | UQ7 |
 | **The literature's nearest precedent is OCaml's modes** (ICFP 2024): uniqueness and once-ness inferred, the collector kept. Koka's lambda-lifting answers D557's objection that RC cannot free a recursive group of closures | UQ8 |
 | **The options for the rethink** are (A) a Core-level uniqueness analysis for builders and transients, no syntax, the collector kept; (B) uniqueness as a mode a programmer can write; (C) Perceus reference counting with reuse in place of the collector; (D) a precise collector of our own in place of Boehm. They are not exclusive | UQ9 |
@@ -81,11 +81,11 @@ only handle: it writes into the buffer the handle owns, grows or copies it only
 when it has no room or is not the handle's, and answers the same handle — no
 new handle, no record, no depth. It is what a compiler that had proved every
 older handle dead would emit, and it is wrong wherever one is not (UQ5). The
-copy rule it needs is UQ5's. The visiterm probe was built before the rule's
+copy rule it needs is UQ5's. The puritty probe was built before the rule's
 last form (a copy once a collection); its buffers are all under a chunk, where
 the two forms do the same.
 
-**visiterm's builder screen** (`probes/geng/core`, `Hot.geng` as D907 left it),
+**puritty's builder screen** (`probes/geng/core`, `Hot.geng` as D907 left it),
 the same build with and without the mode, ms, least–most of five runs, every
 checksum the same:
 
@@ -127,7 +127,7 @@ in both runs.
 | `self` | 0.42 | 0.41 |
 | `fmt` | 0.83 | wrong (UQ5) |
 
-What it says: **the handle is visiterm's cost, and not the corpus's.** The ten
+What it says: **the handle is puritty's cost, and not the corpus's.** The ten
 programs build `Dict`s, records and arrays through `core`'s whole-array calls
 and the D579 transients, which already write in place; a builder loop an
 element at a time is rare in them. Where a program does write a builder a
@@ -242,7 +242,7 @@ pattern and all A or B), each site put in the first class that proves it:
 | `packages/*` | 18 | 7 | 1 | 0 | 0 | 10 |
 | `compiler-common`'s parser | 41 | 13 | 1 | 0 | 2 | 25 |
 | `corpus/accept` | 97 | 42 | 1 | 0 | 48 | 6 |
-| visiterm's `Hot.geng` | 18 | 0 | 8 | 9 | 0 | 1 |
+| puritty's `Hot.geng` | 18 | 0 | 8 | 9 | 0 | 1 |
 | **all** | **226** | **97** | **16** | **9** | **50** | **54** |
 
 What the classes need of a rule:
@@ -273,7 +273,7 @@ What the classes need of a rule:
 
 ## UQ7 · The nested builder
 
-visiterm's screen is a builder of row builders. Every row write takes the row
+puritty's screen is a builder of row builders. Every row write takes the row
 out (`rowAt t.y t.screen`), writes it and puts it back (`setRow`), and while
 it is out the screen still holds it, so the row has two owners and no rule
 proves it unique. `copyRows` leaves one row in two slots for a moment, dead
@@ -364,7 +364,7 @@ the old generation's barrier be a card table. Orthogonal to A; a large runtime
 change with no language change. Not surveyed here beyond naming it.
 
 **E · Nothing in memory management now.** §VA14.1's items 2 and 3: `core`'s
-`map`, `keepIf` and `mapAndFlatten` as runs, and visiterm's core started on
+`map`, `keepIf` and `mapAndFlatten` as runs, and puritty's core started on
 D903 with D902 as its exit bar.
 
 ## UQ10 · What was not measured
@@ -386,7 +386,7 @@ measurements and examples.
 
 1. **A, the Core-level analysis, as the next piece, with UQ7's exchange in
    `core` first.** *Leaning: yes, but after the exchange*: `swap`/`update`
-   make visiterm's rows linear and D903 cheaper whatever the analysis
+   make puritty's rows linear and D903 cheaper whatever the analysis
    becomes, and the analysis is worth building only on the shape the rows
    will have.
 2. **B, uniqueness in the surface.** *Leaning: not now*; revisit if A's
@@ -404,7 +404,7 @@ measurements and examples.
 5. **The barrier merges** (UQ5) — a card table or a deduplicating remembered
    set before anything writes old objects in place more than D903 does.
    *Leaning: register it as the condition on A's native half, measured on
-   visiterm's screen once the rows are linear.*
+   puritty's screen once the rows are linear.*
 
 ## UQ12 · Gilbert's answers (2026-10-25)
 
@@ -483,7 +483,7 @@ transient's existing primitives, so they are the same on every target:
 fuzz that checks every older builder of a chain of writes against the same
 writes on an `Array`. It passes on node, natively and on the BEAM.
 
-**visiterm's builder probe rewritten on them** (visiterm `probes/geng/core`).
+**puritty's builder probe rewritten on them** (puritty `probes/geng/core`).
 A row is written through `update`; `decodeRun`, which answers more than the
 row, takes it out with `swap` and puts it back with `set`; a run of rows
 moves with `moveWithin`, a one-row move with `swap` and `set`, and the row a
@@ -521,7 +521,7 @@ What it says:
 - So UQ7's statement that the exchange makes D903's sound build cheaper
   whatever the rest decides is wrong; `m4-unique-questions.md` says so where
   it repeated it. **The exchange pays only with the proof**, which makes
-  both of its writes stores. visiterm's probe stays on it, since it is the
+  both of its writes stores. puritty's probe stays on it, since it is the
   shape the proof is built for, and these numbers are its cost until then.
 
 **Steps 2 and 3, looked at again before they were done:**

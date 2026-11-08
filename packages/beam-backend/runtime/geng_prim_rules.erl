@@ -1013,7 +1013,7 @@ tr_rows() ->
         fun() -> geng_prim:tr_to_array(geng_prim:tr_push(geng_prim:tr_new(4), 1)) end),
     row("tr_to_array: of an empty transient", {},
         fun() -> geng_prim:tr_to_array(geng_prim:tr_new(4)) end),
-    %% D904's and D905's four (m4-visiterm.md §VA11): each writes what a loop
+    %% D904's and D905's four (m4-puritty.md §VA11): each writes what a loop
     %% of `tr_set` or `tr_push` would, and the older transient keeps its own.
     row("tr_fill: within, and the older transient unchanged", {{1, 7, 7, 4}, {1, 2, 3, 4}},
         fun() ->

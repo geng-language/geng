@@ -2,7 +2,7 @@
 
 You are doing one part of a measured survey for a language-design decision.
 **Read-only**: do NOT edit, build, format or commit anything in
-`/home/gram/prj/geng-lang`, its `vendor/` checkouts or `/home/gram/prj/visiterm`.
+`/home/gram/prj/geng-lang`, its `vendor/` checkouts or `/home/gram/prj/puritty`.
 Do not run the compiler, `devbox`, or any build (the machine is
 memory-limited). Only write your output file. The shell is zsh: quote globs.
 
@@ -78,8 +78,8 @@ columns:
 
 `file	line	what	class	rung	inferable	ownership	reachable	note`
 
-- `file`: path relative to the repository it is in (prefix visiterm paths with
-  `visiterm/`); `line`: line number.
+- `file`: path relative to the repository it is in (prefix puritty paths with
+  `puritty/`); `line`: line number.
 - `what`: the call or property (`Array.get`, `Dict.get`, `withDefault`,
   `comment`, `invariant`, ...).
 - `class`: §RF7's classes: `size`, `membership`, `pairing`, `structural`,

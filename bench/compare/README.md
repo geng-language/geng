@@ -7,7 +7,7 @@ instructions, cycles and the task's clock, least and most of several runs, and
 the clock again of a build with loops aligned.
 
     systemd-run --user --scope -q -p MemoryMax=12G \
-      python3 -I bench/compare/compare.py bench/compare/visiterm.toml \
+      python3 -I bench/compare/compare.py bench/compare/puritty.toml \
         [--only E2] [--inputs vte-scrolling,ls] [--no-time] \
         [--md] [--json FILE] [--html FILE]
 
@@ -21,13 +21,13 @@ differs from the base's; that variant is reported and not measured.
 
 ```toml
 [build]
-project = "~/prj/visiterm/probes/geng/core"   # geng.toml, geng.lock, src/
+project = "~/prj/puritty/probes/geng/core"   # geng.toml, geng.lock, src/
 main = "Hot"
 passes = "specialize,...,inplace"            # GENG_CORE_PASSES, or the default
 core = "vendor/gren-lang/core"                # the default
 
 [run]
-inputs = "../../.harness-work/compare/inputs/visiterm"
+inputs = "../../.harness-work/compare/inputs/puritty"
 glob = "*.txt"
 strip = " in [0-9]+ ms"      # taken out of the output before it is compared
 runs = 5                     # perf stat runs a measurement
@@ -36,7 +36,7 @@ ops = { "vte-scrolling" = 2666667 }   # for "a line"
 budget = { "vte-scrolling" = 480 }    # drawn on the page
 
 [check]                      # a second build of each variant with this patch,
-patch = "visiterm-pages.patch"   # held to the base's second build
+patch = "puritty-pages.patch"   # held to the base's second build
 
 [[reference]]                # drawn on the page
 name = "Alacritty"
@@ -72,15 +72,15 @@ its stack, and what it runs moves with it: the probe's `bottom_region` runs
 2,582.6 M instructions given its input by a relative path and 2,548.8 M by the
 absolute one (§PF7).
 
-## visiterm's inputs
+## puritty's inputs
 
-`visiterm.toml` reads `.harness-work/compare/inputs/visiterm/`, which is not
-in the repository: `ls`, `cup` and `gitlog` are visiterm's
+`puritty.toml` reads `.harness-work/compare/inputs/puritty/`, which is not
+in the repository: `ls`, `cup` and `gitlog` are puritty's
 `probes/throughput/gen.py DIR`, the `vte-*` files its `gen-vtebench.py
 BENCHMARKS DIR`, vtebench's benchmarks captured from a pty
-(`~/prj/visiterm/docs/geng-plan.md`, "Inputs"). `visiterm-ops` beside it is
+(`~/prj/puritty/docs/geng-plan.md`, "Inputs"). `puritty-ops` beside it is
 `bench/core-survey/ops.py`'s, for callgrind.
 
-`va27/va27.toml` is `m4-visiterm.md` §VA27's: six changes to the probe's own
+`va27/va27.toml` is `m4-puritty.md` §VA27's: six changes to the probe's own
 logic and one to the runtime, alone and together, its patches beside it,
-against visiterm 51a1ec3's probe.
+against puritty 51a1ec3's probe.

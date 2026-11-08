@@ -8,7 +8,7 @@ change to its rules (docs/m4-own.md §OW31).
     ./bench/own/measure.py report NAME [-v] [--kind K] # violations, writes and G lines
 
 `build` builds bench/memory's `self` and `fmt`, every ported suite of
-harness/suites.py on node and natively, and visiterm's builder probe natively,
+harness/suites.py on node and natively, and puritty's builder probe natively,
 with the fork's own `geng` (GENG_BIN) and each run writing its Core under
 `measure/dump/<program>/build-*/` (GENG_DUMP_WIRE). A program the rules
 refuse is still dumped, since its Core is written before the check; it is not
@@ -52,7 +52,7 @@ DUMP = OUT / "dump"
 FORK = REPO / "vendor" / "gren-lang" / "compiler"
 APP = REPO / "packages" / "own" / "report" / "app"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
-VISITERM = Path("/home/gram/prj/visiterm/probes/geng/core")
+PURITTY = Path("/home/gram/prj/puritty/probes/geng/core")
 
 DUMP_WRAP = """#!/bin/sh
 # The fork's geng, each run writing its Core to a directory of its own.
@@ -96,17 +96,17 @@ def build(only: set[str]) -> None:
         where = p.project("node", js)
         mem.sh(js.gren() + ["make", p.module, "--output=program"], where, {**js.env(), "GENG_BIN": dumping(name)})
         print(f"{name}: {builds(name)} builds", flush=True)
-    if want("visiterm"):
+    if want("puritty"):
         env = {
             **os.environ,
             "PATH": f"{DEVBOX_BIN}:{os.environ['PATH']}",
-            "GENG_BIN": dumping("visiterm"),
+            "GENG_BIN": dumping("puritty"),
             "GENG_CORE": str(REPO / "vendor/gren-lang/core"),
             "GENG_CC": str(DEVBOX_BIN / "clang"),
             "NIX_HARDENING_ENABLE": "",
         }
-        subprocess.run(["node", str(FORK / "app"), "make", "Hot", f"--output={OUT / 'visiterm-probe'}"], cwd=VISITERM, env=env, check=True)
-        print(f"visiterm: {builds('visiterm')} builds", flush=True)
+        subprocess.run(["node", str(FORK / "app"), "make", "Hot", f"--output={OUT / 'puritty-probe'}"], cwd=PURITTY, env=env, check=True)
+        print(f"puritty: {builds('puritty')} builds", flush=True)
     suites = load("suites", REPO / "harness" / "suites.py")
     plain = suites.env
     for suite in suites.SUITES:

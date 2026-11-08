@@ -1,6 +1,6 @@
 #!/bin/sh
 # usage: matrix.sh INPUT N  -- per mode: median resize ms (core-bench's own clock), user/sys ms and faults net of N=0, full GCs
-cd ~/prj/visiterm
+cd ~/prj/puritty
 W=.harness-work/perf/resize
 E=${CORE_BENCH_EXP:?the experiment's core-bench}
 f=$1; n=$2

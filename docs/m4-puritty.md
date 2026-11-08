@@ -1,26 +1,30 @@
-# M4 · The native application, visiterm: what it asks of Geng
+# M4 · The native application, puritty: what it asks of Geng
 
-Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends visiterm's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25), and done another way by `m4-own.md` §OW35 (2026-10-26); §VA15, where visiterm's core spends its time on that runtime, surveyed 2026-10-26, with five questions for Gilbert; §VA16 his answers built the same day (D978–D983): the screen's ring holds recent scrollback, six inputs of thirteen meet the budget, and in-place updates of affine records surveyed, with two questions; §VA17 his answers: `Core.Pass.InPlace` writes 80 of the probe's 84 updates of affine records in place (D984–D988), and eight inputs of thirteen meet the budget; §VA18 D14's tail calls made `musttail` calls under clang (D989), and ten inputs of thirteen meet it; §VA19, the three scrolls still over, surveyed, with two changes to the probe and three questions; §VA20 his answers: the two changes and `Builder.rotate` (D990–D992), and eleven inputs of thirteen meet the budget; §VA56, what phase 2's survey asks of Geng, 2026-10-30; §VA57, Gilbert put a pty in `os` (D1024); §VA58, `Builder.repeat` for visiterm's resize, built 2026-11-01 (D1025).** visiterm is D797's difficult native
+*puritty was called visiterm until 2026-11-07; commit messages and older
+references use that name, and `git log --follow` finds this file under its
+old name, `docs/m4-visiterm.md`.*
+
+Status: **§VA2 to §VA6 built 2026-10-23; §VA7 surveyed 2026-10-24 (G7), and Gilbert's choice of A and D built the same day (§VA7.7); §VA8, the core's throughput budget, measured the same day, which ends puritty's phase 0; §VA9, phase 1's survey, the same day: no immutable grid meets the budget, and `Array.Builder`, which halves it, is not sound on a stale read (§VA9.2); Gilbert took every leaning (§VA9.4), and D903 makes the builder a persistent array (§VA10), built the same day; D904 and D905, a run written in one call and `core`'s one-call builders and encoder, the same day (§VA11); D906, `Unicode.Grapheme` exposed with a state that is one `Int`, the same day (§VA13); D907's measurement of the builder probe on 2026-10-25 (§VA14): one input of thirteen meets the budget, and a cell's handle is where `ls`'s time goes; §VA14.1's first item surveyed in `m4-unique.md` (2026-10-25), and done another way by `m4-own.md` §OW35 (2026-10-26); §VA15, where puritty's core spends its time on that runtime, surveyed 2026-10-26, with five questions for Gilbert; §VA16 his answers built the same day (D978–D983): the screen's ring holds recent scrollback, six inputs of thirteen meet the budget, and in-place updates of affine records surveyed, with two questions; §VA17 his answers: `Core.Pass.InPlace` writes 80 of the probe's 84 updates of affine records in place (D984–D988), and eight inputs of thirteen meet the budget; §VA18 D14's tail calls made `musttail` calls under clang (D989), and ten inputs of thirteen meet it; §VA19, the three scrolls still over, surveyed, with two changes to the probe and three questions; §VA20 his answers: the two changes and `Builder.rotate` (D990–D992), and eleven inputs of thirteen meet the budget; §VA56, what phase 2's survey asks of Geng, 2026-10-30; §VA57, Gilbert put a pty in `os` (D1024); §VA58, `Builder.repeat` for puritty's resize, built 2026-11-01 (D1025).** puritty is D797's difficult native
 application (D888): a terminal emulator Gilbert will use every day, Linux
 first, written in Geng for the native target. It is used on Gilbert's Linux
 Mint machine first; RHEL8 is platform 2, which it must also run on (D889).
 Its design and its plan live in its own repository and are not repeated here:
 
-- `~/prj/visiterm/docs/synthesis.md`: the language-neutral design, from five
+- `~/prj/puritty/docs/synthesis.md`: the language-neutral design, from five
   reference terminals;
-- `~/prj/visiterm/docs/geng-plan.md`: the Linux product in Geng, its phases,
+- `~/prj/puritty/docs/geng-plan.md`: the Linux product in Geng, its phases,
   the probes that measured where Geng stood on 2026-10-23, and Gilbert's
   answers. Its G numbers are the changes to Geng it proposes.
 
 This document is the Geng side: each change the application asks of the
 language, the compiler, the runtime or a first-party package, surveyed and
 built here like any other Geng work, with its decisions. The register's
-"The native application: visiterm" section under M4 tracks what is open. As
+"The native application: puritty" section under M4 tracks what is open. As
 with the other surveys, a section stays as written when the work lands below
 it.
 
 Governing decisions: **D797** (a difficult native application after
-refinement types), **D888** (it is visiterm; its documents stay with it, its
+refinement types), **D888** (it is puritty; its documents stay with it, its
 Geng work is tracked here), **D889** (native executables run on RHEL8: glibc
 2.28, kernel 4.18), **D890** (a package names the C libraries it links through
 `pkg-config`), **D893** (a `c` row is checked against how the program calls
@@ -31,8 +35,8 @@ the program what it has through a post, and `geng_thread_start` makes a
 row's thread with every signal blocked), **D898** (a promotion zeroes what
 its object never wrote), **D899** (`GENG_GC_PAUSES` writes every
 collection), **D900** (a self-contained string or bytes is atomic at every
-size), **D901** (visiterm keeps cold scrollback as joined pages), **D902**
-(visiterm's core is at least as fast as Alacritty's, headless), **D903** (an
+size), **D901** (puritty keeps cold scrollback as joined pages), **D902**
+(puritty's core is at least as fast as Alacritty's, headless), **D903** (an
 array transient is a persistent array: an older handle reads what it held),
 **D904** (G4 is `Array.Builder`, with a run write, a fill and a block move),
 **D905** (`core`'s element-at-a-time builders and a code-point encoder),
@@ -63,7 +67,7 @@ An AlmaLinux 8 container gives RHEL8's userland (D889): glibc 2.28, HarfBuzz
 1.7.5, FreeType 2.9.1, fontconfig 2.13.1, libxcb 1.13.1, libxkbcommon 0.9.1,
 ibus 1.5.19, tmux 2.7 packaged (Gilbert's hosts run 3.6), and no xcb-imdkit or
 fcitx5 even with EPEL. RHEL8's kernel, 4.18, is not something a container
-shows; `~/prj/visiterm/probes/rhel8/inspect.sh` asks a real host.
+shows; `~/prj/puritty/probes/rhel8/inspect.sh` asks a real host.
 
 ---
 
@@ -71,7 +75,7 @@ shows; `~/prj/visiterm/probes/rhel8/inspect.sh` asks a real host.
 
 ### VA2.1 · What was measured first
 
-The probe's package (`~/prj/visiterm/probes/geng/c-call`) has one `c` row
+The probe's package (`~/prj/puritty/probes/geng/c-call`) has one `c` row
 that calls `xcb_connect`. Built as every native program was:
 
 - **with devbox's clang**, `#include <xcb/xcb.h>` is not found: the Nix
@@ -166,7 +170,7 @@ yet built.
 
 **D891: a native application may have the table too.** An application's own
 `src/Ext/*.c` is compiled into its program like a package's, so it needs its
-libraries named the same way; visiterm's C that executes its display lists is
+libraries named the same way; puritty's C that executes its display lists is
 the application's. An application built for another target is refused one,
 since nothing would read it.
 
@@ -214,7 +218,7 @@ package whose table is empty or absent stays in the one compile.
 - `GENG_CFLAGS` still comes before the objects. It is the application
   builder's, for flags; a library belongs in a table.
 - The release toolchain of D889, an AlmaLinux 8 container behind `GENG_CC`,
-  is not built: a later section, in visiterm's platform-2 phase.
+  is not built: a later section, in puritty's platform-2 phase.
 
 ---
 
@@ -301,7 +305,7 @@ P1 names a monotonic clock among the effects every executing runtime has, and
 its table gives `Time.monotonic : Task x Duration`. D339 amended P1 to what was
 built, which had no such clock, and registered one "when a program needs
 one", sketched over `process.hrtime.bigint` and
-`erlang:monotonic_time(nanosecond)`, answering nanoseconds. visiterm is that
+`erlang:monotonic_time(nanosecond)`, answering nanoseconds. puritty is that
 program (G6): frame pacing, the paint cooldown after output and the
 synchronized-output timeout each measure how long since something happened,
 and the wall clock moves when someone sets it.
@@ -333,7 +337,7 @@ milliseconds since a moment the host chooses, and only differences between
 two readings mean anything.** D339's sketch answered nanoseconds. Not taken:
 `Duration` is the type `Time` has for a length of time, `Process.sleep` and
 the timers take milliseconds, and so does `poll`'s timeout, which is what
-visiterm computes from the clock. A second, finer clock is a separate row if
+puritty computes from the clock. A second, finer clock is a separate row if
 a measurement ever needs one; none does yet.
 
 ### VA4.3 · What it was checked against
@@ -359,13 +363,13 @@ a measurement ever needs one; none does yet.
 
 ### VA5.1 · What was measured first
 
-visiterm must close its shells in order on `SIGTERM` and `SIGHUP` (G2), and a
+puritty must close its shells in order on `SIGTERM` and `SIGHUP` (G2), and a
 native program could not take a signal at all: the runtime handled `SIGSEGV`
 and `SIGBUS` for the stack's guard, and every other signal ended the program
 with no release handler run. The plan's proposal was a row that blocks the
 signal and reads it from a `signalfd` in the scheduler's `poll`.
 
-`~/prj/visiterm/probes/geng/signal` is that row and nothing else:
+`~/prj/puritty/probes/geng/signal` is that row and nothing else:
 `blockHere` blocks `SIGTERM` on the calling thread, `waitFor` opens a
 `signalfd` for it and waits in `poll` through `geng_io_wait`, and `run.sh`
 starts the program 20 times and sends each `SIGTERM` once it has printed its
@@ -434,7 +438,7 @@ stop : Listener -> Task x {}
   stays ignored, as `nohup` means and as a shell ignores `SIGINT` for a
   background job: the probe's `SIGINT` from a shell's `&` job was never
   delivered, `SigIgn` 0x6. A child starts with an empty mask, which
-  `Os.Process` already gave it (D531); visiterm's PTY spawn, which is its
+  `Os.Process` already gave it (D531); puritty's PTY spawn, which is its
   own C, must do the same.
 
 ### VA5.3 · What it was checked against
@@ -465,8 +469,8 @@ stop : Listener -> Task x {}
   A signal listened for later can be handed to it, and its default ends the
   program, as §VA5.1's was by `geng_main`'s thread. A row's thread must
   block every signal; G5's helper for answering from another thread will
-  make its threads so. Whether any library visiterm links makes threads of
-  its own is not yet looked at, and is visiterm's to check.
+  make its threads so. Whether any library puritty links makes threads of
+  its own is not yet looked at, and is puritty's to check.
 - **`node` and `beam`.** `os` is native's; the register holds the same
   module for the other two.
 
@@ -525,7 +529,7 @@ plan's §3.1 said the pattern already worked by hand: a row starts a thread,
 the thread does its blocking work and writes an eventfd the loop waits on,
 and the loop answers the wait the row was handed. It does not.
 
-`~/prj/visiterm/probes/geng/answer` is that pattern: a hundred rows each
+`~/prj/puritty/probes/geng/answer` is that pattern: a hundred rows each
 start a thread that sleeps 200 ms and writes its eventfd, while the program
 builds 20,000 arrays of a thousand records. The row keeps the `geng_wait *`
 it was handed in the `malloc`'d job it gives the thread.
@@ -657,7 +661,7 @@ thread and sends to a post per request.
 
 ---
 
-## VA7 · GC pauses on a heap like visiterm's (G7)
+## VA7 · GC pauses on a heap like puritty's (G7)
 
 Surveyed 2026-10-24. **The pauses are over the plan's budget in the shape the
 plan measures**, and the measuring found a leak first, which is fixed here
@@ -675,9 +679,9 @@ well and marked nested; the minor one's time includes it. The minor ones are
 timed around `minor()`, the full ones by Boehm's
 `GC_set_on_collection_event`. With the variable unset the cost is a branch a
 minor collection. It is a diagnostic, like `GENG_NURSERY_STATS`, and is how
-visiterm's soak tests will watch pauses.
+puritty's soak tests will watch pauses.
 
-**The probe**, `~/prj/visiterm/probes/geng/gcpause`, is the grid probe's
+**The probe**, `~/prj/puritty/probes/geng/gcpause`, is the grid probe's
 parser (§VA1) grown into panes. Each pane has a 160×50 screen of `Array Int`
 rows and a scrollback of rows in pages of 256, filled to 100,000 lines
 before anything is timed. A row that scrolls off the screen goes to the
@@ -812,7 +816,7 @@ between runs), 100,000 lines of scrollback a pane, a 200 MB `cat` into pane 0:
   ring keeps 23 MB for the same rows. `dropFirst` answers a view while it
   keeps no more than four times what it holds (D705), and `pushLast` appends
   in place, so the dropped pages stay in the buffer until it is copied. That is
-  D705 working as designed; visiterm should use the ring.
+  D705 working as designed; puritty should use the ring.
 - **What Boehm marks is nearly all "pointer" objects**: of the in-use heap
   `GC_PRINT_STATS` counts, 2–16 MB is atomic and the rest is scanned word by
   word, the rows' text with it, since a string under 256 bytes comes from the
@@ -848,7 +852,7 @@ take half of it away and half the memory with it.
 
 ### VA7.5 · What it does not measure
 
-- **visiterm's real heap**: style tables, the glyph cache's keys, the display
+- **puritty's real heap**: style tables, the glyph cache's keys, the display
   list, tmux's state. The probe's heap is scrollback and screens, which the
   plan says is most of it.
 - **Rendering** and frame cost on the one loop, phase 2's measurement.
@@ -864,7 +868,7 @@ G7 came in over the budget. It did: one pane is at 16 ms, four at 31–38 ms,
 eight at 57–62 ms. Every pause over the budget is a Boehm full collection;
 the minor ones are 0.3 ms at worst. The options, across the design:
 
-**visiterm's own data**
+**puritty's own data**
 
 - **A. Cold pages joined into one `Bytes`** (measured: 4.5 ms at 4 panes,
   4.1 at 8, a fifth of the memory). No Geng change. The plan's §3.3 already
@@ -884,7 +888,7 @@ the minor ones are 0.3 ms at worst. The options, across the design:
 - **D. Atomic self-contained strings and bytes** (measured: half the pause and
   half the heap). A string or bytes whose data is in itself holds no pointer,
   and Boehm need not read it: no text misread as a pointer, no leftover
-  either, and binary `Bytes`, which visiterm's cells and runs will be, cannot
+  either, and binary `Bytes`, which puritty's cells and runs will be, cannot
   keep anything by accident. An atomic list beside the pointer lists in
   `copy_alloc`. Worth doing whatever else is chosen.
 - **E. Parallel marking** (D558's question again; measured: 4 markers halve
@@ -929,7 +933,7 @@ the minor ones are 0.3 ms at worst. The options, across the design:
 - **M. Pretenuring** rows the program keeps: saves copying them, not marking
   them. Not a pause answer.
 
-**Recommendation**: A for visiterm, which is a design choice its plan already
+**Recommendation**: A for puritty, which is a design choice its plan already
 leans toward and which alone is under the budget at eight panes and at the
 goal; and D in the runtime, independent of A, for the memory and for the
 safety of binary `Bytes`. E stays a setting to reach for if the real heap
@@ -955,10 +959,10 @@ so it takes the atomic list too, and so do small flat arrays and raw
 objects, which went to Boehm one at a time before. `geng-c-gc` allocates
 every object typed anyway and is unchanged.
 
-**D901: visiterm keeps cold scrollback as pages joined into one `Bytes` of
+**D901: puritty keeps cold scrollback as pages joined into one `Bytes` of
 text and one of attribute runs** (§VA7.6's A), and the page, not the row, is
 the unit of cold storage; the screen and the page being filled stay `Array
-Int` rows. It is visiterm's decision, recorded here because Geng's pause
+Int` rows. It is puritty's decision, recorded here because Geng's pause
 budget rests on it, and its plan carries it (`geng-plan.md` §3.3).
 
 Measured with the probe, four panes, the ring, three runs each of a build
@@ -990,21 +994,21 @@ and at eight panes with both, 3.0 ms at a heap of 84 MB.
 
 ## VA8 · The core's throughput budget (phase 0 item 7, D902)
 
-visiterm's phase 0 ends with a budget for its core, set from the reference
-terminals on the same inputs. The measurements are visiterm's
+puritty's phase 0 ends with a budget for its core, set from the reference
+terminals on the same inputs. The measurements are puritty's
 (`geng-plan.md` §1.2, `probes/throughput/`, 2026-10-24) and are not repeated
 here beyond what Geng needs from them.
 
-**D902: headless, visiterm's core takes each input at least as fast as
+**D902: headless, puritty's core takes each input at least as fast as
 Alacritty's core does with its default 10,000 lines of scrollback, while
-keeping visiterm's own 100,000 lines a pane** (`geng-plan.md` §1.3, with the
+keeping puritty's own 100,000 lines a pane** (`geng-plan.md` §1.3, with the
 table of thirteen inputs). Alacritty is the fastest of four terminals in a
 window, on every input; its core takes §1's `ls` workload, 24.3 MB, in
 195 ms, against a floor of about 170 ms that a shell's pty sets by itself
 (the line discipline's newline handling, in the writer's `write`), so a
 slower core would be what the user waits for. Ghostty's core is faster on
 most inputs (84 ms on `ls`) and is kept as the reference, not the bar. It is
-visiterm's decision, recorded here because phase 1's exit holds Geng code to
+puritty's decision, recorded here because phase 1's exit holds Geng code to
 it.
 
 **What it says about Geng today.** §1's grid probe, a row an immutable
@@ -1029,7 +1033,7 @@ held in its grid (`m3-inplace.md`'s question, one level deeper), or G4's
 mutable buffer. Registered; not surveyed.
 
 **On the second machine** (2026-10-24: a Ryzen 9 9950X, 32 threads, where
-development moved; visiterm `geng-plan.md` §1.4, `phase1-core.md` §10), D902's
+development moved; puritty `geng-plan.md` §1.4, `phase1-core.md` §10), D902's
 rule is unchanged and its numbers are measured again: Alacritty's core is
 1.3–1.8× faster there (`ls` 124 ms, `cup` 56, `gitlog` 132), and a probe is
 held to the budget of the machine it ran on. The builder screen with D903 is
@@ -1045,8 +1049,8 @@ against the case's 150, where alone they peak at 60 and 63 MB and pass.
 
 ## VA9 · What phase 1's survey asks of Geng (2026-10-24)
 
-visiterm's phase 1, the headless core, began as a survey
-(`~/prj/visiterm/docs/phase1-core.md`): two probe cores that do what D902's
+puritty's phase 1, the headless core, began as a survey
+(`~/prj/puritty/docs/phase1-core.md`): two probe cores that do what D902's
 thirteen inputs ask, one on immutable rows as `geng-plan.md` §3.3 proposed
 and one on a screen of `Array.Builder`s, and each grid operation timed alone.
 The numbers are there and not repeated beyond what Geng needs from them.
@@ -1079,7 +1083,7 @@ Measured on `572b6571`, the fork at `a6522467`, `core` at `3d676f7`.
   `Bytes.fromString`, 5 µs through `Bytes.Encode.sequence`, where a page of
   raw cells (an atomic `Array Int`) costs 0.7.
 - **`Unicode.Grapheme` is not exposed.** `core` has the streaming UAX #29
-  state machine visiterm needs and exposes only the `String` functions over
+  state machine puritty needs and exposes only the `String` functions over
   whole strings.
 - **G9 can go ahead**: the embed ABI's layer 0 has `bytes_from`, so a
   libFuzzer host can hand an export `Bytes`; devbox's clang links
@@ -1102,7 +1106,7 @@ pushed = [1,2,3] as a builder
 after (Builder.set 0 9 pushed) pushed    -- older [9,2,3], newer [9,2,3]
 ```
 
-`~/prj/visiterm/probes/geng/builder-stale/case/` is a corpus case for it,
+`~/prj/puritty/probes/geng/builder-stale/case/` is a corpus case for it,
 six rows (set then read, set then `get`, `toArray` before and after a set, two
 pushes onto one builder, a builder inside a builder). Run in
 `corpus/accept/`: **11 of 12 targets fail**, every node target and both
@@ -1144,7 +1148,7 @@ handle. Any program that does gets the wrong answer, silently.
   each write allocates (§VA9.1). It can come after A, as the optimization
   that A makes safe to attempt.
 - **D · Take `set` and `get` back out of `Array.Builder`**, as stock has it.
-  Sound, and visiterm's screen has no in-place buffer.
+  Sound, and puritty's screen has no in-place buffer.
 
 *Leaning: A now, with the corpus case; C registered as what would make a
 builder's write cost what a C store does.*
@@ -1154,12 +1158,12 @@ builder's write cost what a C store does.*
 1. §VA9.2's options. *Leaning A.*
 2. **G4 is `Array.Builder`**: no new type, the builder made sound and given a
    write of a run, a fill and a block move, each one call (one handle).
-   *Leaning: yes, before visiterm's core is written on it.*
+   *Leaning: yes, before puritty's core is written on it.*
 3. **`core`'s element-at-a-time builders and the missing encoder**
    (§VA9.1) are `core` work with no language question; *leaning: do them
    with 2.*
 4. **Expose `Unicode.Grapheme`**. *Leaning: yes; one copy of UAX #29.*
-5. visiterm's own: D902 stays the bar until 1–3 are built and the builder
+5. puritty's own: D902 stays the bar until 1–3 are built and the builder
    probe is measured again (`phase1-core.md` §8).
 
 ### VA9.4 · Gilbert's answers (2026-10-24)
@@ -1172,7 +1176,7 @@ Gilbert took every leaning, A first:
   what it cost.
 - **D904: G4 is `Array.Builder`.** No new type: the builder, sound by D903,
   is given a write of a run, a fill and a block move, each one call and one
-  handle. Before visiterm's core is written on it.
+  handle. Before puritty's core is written on it.
 - **D905: `core`'s `repeat`, `initialize` and `flatten` stop pushing an
   element at a time, and `core` gains an encoder from code points to UTF-8
   `Bytes` in one call**, with D904.
@@ -1182,8 +1186,8 @@ Gilbert took every leaning, A first:
 - **D907: D902 stays the bar** until D903 to D905 are built and the builder
   probe is measured again; it is not relaxed now.
 
-visiterm's fifth question, its cell wider than Geng's 32-bit `Int`, is
-visiterm's: decided in the core's design by measurement, between `Int64`
+puritty's fifth question, its cell wider than Geng's 32-bit `Int`, is
+puritty's: decided in the core's design by measurement, between `Int64`
 cells and a style table a page. Nothing in Geng asks for a change.
 
 ## VA10 · D903 built: a builder is a persistent array (2026-10-24)
@@ -1218,7 +1222,7 @@ targets; stock has no `Builder.set`, and the case requires a new
 
 **Where the record goes.** The record is the *older* handle's, not the new
 one's. Kept in the new handle, the first build had the newest handle, which
-is always live, keep alive the value its write replaced; on visiterm's
+is always live, keep alive the value its write replaced; on puritty's
 screen that value is a row's previous handle, passed, whose links reach
 every handle written on that row since, and the screen probe promoted
 298 MB where it had promoted 93. A linear use drops the older handle and
@@ -1263,7 +1267,7 @@ least to most:
 |---|---:|---:|
 | `Builder.set`, a 160-cell row | 3.8–3.9 ns | 4.8–5.1 ns |
 | `Builder.set`, a cell through the screen's and the row's | 12.3–13.4 ns | 11.9–12.6 ns |
-| visiterm's builder probe, `ls` | 260–275 ms | 323–340 ms |
+| puritty's builder probe, `ls` | 260–275 ms | 323–340 ms |
 | the same, `cup` | 144–153 ms | 183–189 ms |
 | the same, `gitlog` | 317–337 ms | 376–394 ms |
 | promoted on `ls`, `cup`, `gitlog` | 93, 0.4, 82 MB | 123, 47, 115 MB |
@@ -1322,14 +1326,14 @@ two new branches' goals, both proved, and its later lines move.
 
 ## VA46 · H3 surveyed: what keeping scrollback costs, and D901's pages (2026-10-29)
 
-Gilbert asked for H3's survey after D1017. H3 (`m4-visiterm-scrolls.md`)
+Gilbert asked for H3's survey after D1017. H3 (`m4-puritty-scrolls.md`)
 was written against the probe before H4, at 30 cycles a line of
-`vte-scrolling`. This measures it again on the probe as it is (visiterm
+`vte-scrolling`. This measures it again on the probe as it is (puritty
 b99e31b, `core` with D1017) and finds that the question is not the one H3
 asked.
 
 **The finding.** Every figure of the builder probe (`Hot.geng`) was taken
-with `PACK=cells`, its default since it was written (visiterm b3513d4): a
+with `PACK=cells`, its default since it was written (puritty b3513d4): a
 page is its rows' cells, 4 bytes each, trimmed to their extents, in one
 `Array Int`. D901 decided on pages joined into one `Bytes`
 of text and one of attribute runs, about a byte a character, and the probe
@@ -1429,7 +1433,7 @@ what remains, is the open number.
 
 For scale: Alacritty at 100,000 lines takes 119 ms of `vte-scrolling`,
 261 of `gitlog` and 202 of `ls` (`geng-plan.md` §1.4), so `onepass` is
-already faster than Alacritty at visiterm's own scrollback. D902's bar is
+already faster than Alacritty at puritty's own scrollback. D902's bar is
 Alacritty at its default 10,000.
 
 ### VA46.4 · For Gilbert
@@ -1451,13 +1455,13 @@ Alacritty at its default 10,000.
 2. **Packing off the line's path** (H3's second option) moves the work but
    does not shrink it. A burst still has to pack at the rate it scrolls,
    unless another thread does it. Not surveyed. **Leaning: leave it
-   registered** until visiterm's threads are designed.
+   registered** until puritty's threads are designed.
 
 ## VA47 · Gilbert's answers to §VA46.4, and D901's pages through a byte builder (2026-10-29)
 
 Gilbert took both of §VA46.4's leanings: **D901 stays**, and a way to
 write `Bytes` a piece at a time is surveyed next; **packing off the line's
-path stays registered** until visiterm's threads are designed.
+path stays registered** until puritty's threads are designed.
 
 **What was tried first is smaller than a new builder.** Natively a bytes
 transient is a `geng_bytes` of fixed length, with no count of what is
@@ -1523,7 +1527,7 @@ is held to D901's pages byte for byte: the same on all fourteen inputs.
 2. **Its name.** `fromUInt8s` pairs with `fromCodePoints` and names its
    element; `fromArray` is shorter and reads as `Array.Builder`'s
    `fromArray`. **Leaning: `fromUInt8s`.**
-3. **The probe** (visiterm §23) makes D901's pages this way by default,
+3. **The probe** (puritty §23) makes D901's pages this way by default,
    and `PACK=cells` stays as an option for measuring. **Leaning: yes**,
    once the primitive is built, so that the budget figures are taken in
    D901's form from then on.
@@ -1566,7 +1570,7 @@ Gilbert took all three of §VA47.2's leanings: the primitive, the name
   and at the edges. They pass on node, the BEAM and natively.
 - The compiler's `PrimSpec` names it typed and the other three retired.
 
-**The probe** (visiterm §23) writes D901's pages by default: `pageOut`
+**The probe** (puritty §23) writes D901's pages by default: `pageOut`
 writes each page's text as UTF-8, and each row's extent and style runs,
 straight from the ring's cells into two `Builder UInt8` (`va47/u8.py`), and
 `PACK=cells` stays for measuring. Its pages are `PACK=points`' byte for
@@ -1597,9 +1601,9 @@ and `beam.py`'s count of dead clauses `dialyzer` finds in `prim-coverage`,
 12 where it was 11: the new row (`Case.geng:315`) reaches one more of
 D449's kind, the catch-all clause after a flat `Dict` node.
 
-## VA49 · D1019: `inplace`'s hoist and a `let`'s own bindings; visiterm's core begun (2026-10-29)
+## VA49 · D1019: `inplace`'s hoist and a `let`'s own bindings; puritty's core begun (2026-10-29)
 
-visiterm's phase 1 core is begun (visiterm `docs/vt-core.md`): a package,
+puritty's phase 1 core is begun (puritty `docs/vt-core.md`): a package,
 `vt/`, built from the builder probe, with a whole parser, modes, replies and
 D901's pages, and held from its first day to libghostty-vt on a replay
 corpus. Building it found one defect in the fork.
@@ -1642,7 +1646,7 @@ keeps inside its `let`. All sixteen gates pass.
 
 ## VA50 · A hot path's speed turned on clang inlining a function called once (2026-10-29)
 
-visiterm's core now runs esctest2 headless (visiterm `vt-core.md` §VC10).
+puritty's core now runs esctest2 headless (puritty `vt-core.md` §VC10).
 The replies that took — DECRQCRA, CSI 18 t, DECSCUSR's report, XTSAVE —
 and three more fields in the core's `Term` are each off the hot path and
 each free alone, and together they took `cup` from 49–54 ms to 56–58
@@ -1662,7 +1666,7 @@ part back into its one caller first, and the joined function is over again
 (`-Rpass-missed=inline` on the build's `compile.sh`, D1002, says so at each
 step). Raising clang's threshold for a cold call site changed nothing.
 
-**What visiterm did.** `dispatch` takes SGR and CUP itself and hands the
+**What puritty did.** `dispatch` takes SGR and CUP itself and hands the
 rest to `dispatchRest`, called from two places, so clang never treats it as
 called once and keeps it out of line while `dispatch` stays small and
 inlined. Instructions are level or fewer on all thirteen inputs and the
@@ -1677,7 +1681,7 @@ registered (`open-items.md`).
 
 ## VA51 · G9: the fuzzer, and `bytes_from` built for it (D1020) (2026-10-29)
 
-visiterm's core is fuzzed (visiterm `vt-core.md` §VC11), as G9 planned: the
+puritty's core is fuzzed (puritty `vt-core.md` §VC11), as G9 planned: the
 core built as a `runtime = "host"` library, one export, `Fuzz.dump : Int ->
 Int -> Int -> Bytes -> String`, and libFuzzer in C calling it.
 
@@ -1688,7 +1692,7 @@ no header declared it and no runtime defined it, so a host could make a
 (`m3-embed.md` §EM22): `Bytes` is the runtime's handle type 2, beside
 `String`'s 1, and `<lib>_bytes_from` copies the host's bytes in.
 
-**What else it took, all visiterm's side.** `geng make` compiles a library's
+**What else it took, all puritty's side.** `geng make` compiles a library's
 C with no flags of the host's, and keeps no `compile.sh` for a library as
 it does for a program (D1002), so the fuzzer's build compiles the kept
 directory's C again with `-fsanitize=fuzzer-no-link` into one program,
@@ -1704,7 +1708,7 @@ spacer and blanked the cell before it in the old style. Nothing in Geng.
 
 ## VA52 · `FloatIn` and a builder reached through a local the inliner made (D1021) (2026-10-29)
 
-visiterm's fuzzer ran two hours on eight jobs (visiterm `vt-core.md`
+puritty's fuzzer ran two hours on eight jobs (puritty `vt-core.md`
 §VC11): 1.8 million inputs, five splits and a time limit, all the core's.
 The fix of one of them met a miscompile.
 
@@ -1751,7 +1755,7 @@ binding that reads only a builder's length is taken as sharing the builder.
 nowhere but the new case's. A first cut that counted the binding's own name
 moved the Core of `Json.Value` and of protobuf's `Decode`; the census showed
 `Json.Value.run`'s `more = Builder.pushLast v elements` kept out of the
-branch that reads it, which is how the own name was found. visiterm's core is at the same instructions (§VC11).
+branch that reads it, which is how the own name was found. puritty's core is at the same instructions (§VC11).
 
 **What the ownership oracle says.** `own.py` runs the checker over the
 passes' Core (D976), and it refuses this program with or without the fix,
@@ -1794,7 +1798,7 @@ the rest.
 `remembered-pinned-copies` +3.2%, each within the collector's run-to-run
 spread, three runs under each compiler overlapping. 52 of the 55 binaries
 are smaller, by up to 0.33%; `record-witness-deep` is 0.53% larger.
-visiterm's core, its thirteen bench inputs: 0.0 to −0.7% instructions
+puritty's core, its thirteen bench inputs: 0.0 to −0.7% instructions
 (`vte-scrolling` 1,400 M to 1,390 M), the binary 240 bytes smaller, the
 125 replay cases passing.
 
@@ -1806,7 +1810,7 @@ corpus holds it: `corpus/own/passes-field`, `readThenWrite` from
 
 ## VA54 · A top-level value of literals is computed on first use, in a loop too (2026-10-30)
 
-visiterm's core packs the oldest scrollback into pages (`vt-core.md`
+puritty's core packs the oldest scrollback into pages (`vt-core.md`
 §VC6), a loop over every cell that leaves the screen. Its fifth sample of
 the differential fuzzer (§VC19) needed a cell's protection kept there, and
 the loop's commonest case became one test, a plain cell found by a mask of
@@ -1840,7 +1844,7 @@ cells, about 17 a cell. 128 M of them it puts on `packSpecial`'s line, six
 a cell; the rest it puts on no line of the source. Which instructions the
 flag's branch made clang keep in the loop was not looked into.
 
-**What visiterm did.** Writes the literal, with a comment naming the bits
+**What puritty did.** Writes the literal, with a comment naming the bits
 it is made of. Its core has ten other top-level values the backend computes
 on first use; nine are records, arrays and dictionaries, which have to be,
 and `highMask = Bitwise.complement 0xFFFFFFFF` is read in three places, none
@@ -1890,18 +1894,18 @@ sign test then folds too. `wire`'s census: the new module, and 15 fewer
 `prim` nodes after the passes over the corpus. All sixteen gates pass
 (`fmt-fuzz` not run: no syntax changed).
 
-**What it did for visiterm.** Its core built with the `Bitwise.or` form of
+**What it did for puritty.** Its core built with the `Bitwise.or` form of
 `packSpecial` is at the literal's instructions on all thirteen bench inputs
 (`gitlog` 3,107 M against 3,109 M, where §VA54 measured 3,441 M), each dump
-the same, and the core writes the mask so again (visiterm `vt-core.md`
+the same, and the core writes the mask so again (puritty `vt-core.md`
 §VC19). `highMask = Bitwise.complement 0xFFFFFFFF` folds too.
 
 ---
 
 ## VA56 · What phase 2's survey asks of Geng (2026-10-30)
 
-visiterm's phase 2, a window on X11, began as a survey the same day
-(`~/prj/visiterm/docs/phase2-window.md`). What it measured of Geng:
+puritty's phase 2, a window on X11, began as a survey the same day
+(`~/prj/puritty/docs/phase2-window.md`). What it measured of Geng:
 
 - **The renderer reads the core's screen and keeps its own copy.** The
   screen is one `Array.Builder` written in place and used once (D963), so a
@@ -1914,7 +1918,7 @@ visiterm's phase 2, a window on X11, began as a survey the same day
   `POSIX_SPAWN_SETSID` and the slave as fd 0, the master read through
   `geng_io_wait`. `cat` of `ls` through the pty into the core takes
   150–161 ms on a loaded machine, against Alacritty's 236–268 in a window.
-  Where it lives, `os` or visiterm, is a question for Gilbert (register,
+  Where it lives, `os` or puritty, is a question for Gilbert (register,
   "A pty").
 - **C rows built against devbox's libxcb, xcb-render-util, FreeType and
   fontconfig** through `[native] pkg-config` (D890) with no flags by hand.
@@ -1926,7 +1930,7 @@ visiterm's phase 2, a window on X11, began as a survey the same day
 
 ## VA57 · Gilbert's answer: a pty in `os` (D1024) (2026-10-30)
 
-Gilbert took §VA56's leaning, with visiterm's other two (its
+Gilbert took §VA56's leaning, with puritty's other two (its
 `phase2-window.md` §10).
 
 **D1024 · A program can be started on a pty by `os`.** `Os.Process` gains
@@ -1936,14 +1940,14 @@ mask, D531, D774), in a session of its own (`POSIX_SPAWN_SETSID`) with the
 pty's slave opened as its descriptors 0, 1 and 2, which makes it the
 child's controlling terminal. The parent gets the master as a handle that
 reads and writes as a pipe's does, waiting in the scheduler's `poll`, and a
-resize (`TIOCSWINSZ`). visiterm has no `pty` package (its `geng-plan.md`
+resize (`TIOCSWINSZ`). puritty has no `pty` package (its `geng-plan.md`
 §5). Not built yet: it starts as a design section in `m3-os.md`, with the
 API, the end of the output (a master reads `EIO` once every slave is
 closed), and what `node` and the BEAM do, which have no pty.
 
 ## VA58 · `Builder.repeat` (D1025) (2026-11-01)
 
-visiterm's core makes its screen's ring again at each resize: `rows + 513`
+puritty's core makes its screen's ring again at each resize: `rows + 513`
 rows of `cols + 1` cells, about 40,000 cells at 80 by 50. It made it as
 `Builder.fromArray (Array.repeat n 0)`, which is two copies: the array, and
 the builder's copy of it at its first write (D903). Asked whether a builder
@@ -1966,7 +1970,7 @@ and nothing else's; `fmt` checks against the same pins. `refine`'s `core`
 case gains `repeat`'s two goals, `fill`'s `i` and `n`, both proved, and
 three goals' lines move by the 24 lines `repeat` adds above them.
 
-**What it measured** (visiterm `vt-core.md` §VC35), `core-bench FILE
+**What it measured** (puritty `vt-core.md` §VC35), `core-bench FILE
 resizes N 80 50` natively, least of eight runs interleaved; "slice" is the
 resize's own change, a row cut as a slice of its line, made first:
 
@@ -1995,12 +1999,12 @@ resize's own change, a row cut as a slice of its line, made first:
 on a terminal of its own; `Process.terminal` gives its master as an
 `Os.File` handle, read as a pipe's with `EIO` as the end, and `resize`.
 `utf8` sets `IUTF8` (D1043), and a size is 1 to 65,535 each (D1044).
-visiterm's pty probe runs on it, with the same bytes, screen and
+puritty's pty probe runs on it, with the same bytes, screen and
 instructions as on its own `Pty` package, which is gone.
 
 ## VA60 · The window's loop surveyed (2026-11-02)
 
-visiterm's `phase2-window.md` §12 surveys §7's first item, the loop: each
+puritty's `phase2-window.md` §12 surveys §7's first item, the loop: each
 turn races the terminal's read, the X connection's events and, while a
 read is not drawn yet, a timer for the frame that is due. It draws output
 that stops inside a frame within 12 ms where §5's loop left it 300 ms, and
@@ -2008,7 +2012,7 @@ costs 8,300 to 16,900 instructions a turn, 8% of the wall time at most.
 It found `m3-os.md` §OS27: a read that loses a race loses its bytes, on
 which the loop's design waits.
 
-Answered the same day (visiterm §12.6): D1045 (`m3-os.md` §OS27), a race
+Answered the same day (puritty §12.6): D1045 (`m3-os.md` §OS27), a race
 loses nothing a branch took, and V23, the loop is a race each turn.
 `ssh -X` from gmktec7 runs the probe built here unchanged, its burst's
 frames 11 to 12 ms late at most, as on one machine.
@@ -2021,12 +2025,12 @@ losing what it read.
 
 ## VA61 · What phase 3's survey asks of Geng (2026-11-02)
 
-visiterm's phase 3, input, clipboard, IME and EUC-KR, began as a survey
-(`~/prj/visiterm/docs/phase3-input.md`). Two gaps in Geng, both waiting on
-Gilbert with visiterm's other leanings (its §9):
+puritty's phase 3, input, clipboard, IME and EUC-KR, began as a survey
+(`~/prj/puritty/docs/phase3-input.md`). Two gaps in Geng, both waiting on
+Gilbert with puritty's other leanings (its §9):
 
 - **A write cannot be raced** (its §5). A pty takes 15–37 KB and then
-  waits for its program, which, if it echoes, waits for visiterm to read.
+  waits for its program, which, if it echoes, waits for puritty to read.
   The loop waits for each `Os.File.write`, so a large paste into `cat`
   hangs it. Raced instead, a cancelled write says nothing of the bytes it
   had written. This is §OS27's question for writes. Leaning: a write in
@@ -2044,12 +2048,12 @@ font's size are C and Geng code that exists today can call.
 
 ## VA62 · Gilbert's answers to phase 3's survey: D1049, D1050 (2026-11-02)
 
-Gilbert took §VA61's leanings and more (visiterm `phase3-input.md` §10):
+Gilbert took §VA61's leanings and more (puritty `phase3-input.md` §10):
 
 - **D1049 · A write the loop can race** (`m3-os.md` §OS30):
   `Os.File.writeSome`, which never waits and answers the count it wrote,
   and `Os.File.writable`, a wait that takes nothing.
-- **D1050 · A byte builder in `core`.** visiterm's EUC-KR decoder is to be
+- **D1050 · A byte builder in `core`.** puritty's EUC-KR decoder is to be
   fast, and Gilbert asked for a builder in Geng if that is what it takes:
   `Bytes.Builder`, an affine buffer of bytes that grows, over the
   transient `Bytes.Encode` writes into (D233), so that user code builds
@@ -2112,7 +2116,7 @@ the two JavaScript targets without the tail-call pass ran out of stack in
 | surrogates and past U+10FFFF written as they are | `not scalar values`: `ed a0 80 …` |
 | `pushLast` without its `and 255` | nothing: natively `bt_set_u8` stores the low byte itself |
 
-**visiterm** (`phase3-input.md` §15). Its EUC-KR decoder, `Vt.Charset`,
+**puritty** (`phase3-input.md` §15). Its EUC-KR decoder, `Vt.Charset`,
 copies an ASCII run of 16 bytes or more with `append` and writes the rest
 with `pushCodePoint`: 12–13 ms on `gitlog` in CP949 (C 9.5–10.2), 64–66 ms
 on 24 MB of Korean text (C 27.0–27.5), where §VA61 had 15–17 and 120.

@@ -846,7 +846,7 @@ and memory is read throughout.
 - **A string or bytes with no buffer or block is atomic.** `geng_bytes_new`
   allocates its inline data with `geng_alloc_atomic`, and a promotion past
   the free lists of one that points only into itself is atomic too, so
-  Boehm neither clears nor scans it. *Since D900 (`m4-visiterm.md` §VA7.7,
+  Boehm neither clears nor scans it. *Since D900 (`m4-puritty.md` §VA7.7,
   2026-10-24), one on the free lists is atomic too.* `bytes-flatten` was 55% `GC_mark_from`
   and 21% `memset`; at 256,000 it took 0.138 s against node's 0.046, and
   takes 0.035 against node's 0.049, flag gone.

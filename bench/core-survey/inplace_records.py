@@ -1,4 +1,4 @@
-# MEASUREMENT ONLY (m4-visiterm.md §VA15): a built program's record updates of
+# MEASUREMENT ONLY (m4-puritty.md §VA15): a built program's record updates of
 # the named struct types written into the old record, as a compiler that
 # trusted the ownership checker's proof that an affine record is used once
 # could emit; a pointer field written passes the barrier an old object needs.

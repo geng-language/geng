@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA36 RW: tr_rotate holds a held side of one 8-byte item in a
+"""m4-puritty.md §VA36 RW: tr_rotate holds a held side of one 8-byte item in a
 word, where two memcpy calls of a size known only at run time held it on the
 stack; the memmove stays. In a kept build's copy of the runtime.
 python3 -I rotate-word.py BUILD_DIR"""

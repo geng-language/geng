@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA34 RD+W: items-cached.py --writes.
+"""m4-puritty.md §VA34 RD+W: items-cached.py --writes.
 python3 -I items-cached-writes.py BUILD_DIR"""
 import pathlib, runpy, sys
 

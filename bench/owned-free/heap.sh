@@ -1,6 +1,6 @@
 #!/bin/bash
 # usage: heap.sh [INPUT]: modes 0 and 2, each with and without a 32 MB heap at start (m4-free.md §FR10)
-cd ~/prj/visiterm
+cd ~/prj/puritty
 W=.harness-work/perf/resize
 E=${CORE_BENCH_EXP:?the experiment's core-bench}
 F=${1:-long-10000}

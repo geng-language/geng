@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA34: the handle without its `owner` field, which is
+"""m4-puritty.md §VA34: the handle without its `owner` field, which is
 `&geng_main_thread` in every handle today (§N7.1 keeps it for threads; a
 thread's number would fit in `state`'s spare bits). Alone (NOOWN, a body of
 24 bytes), or after items-moved.py (RG, `items` in its place, 32 bytes as

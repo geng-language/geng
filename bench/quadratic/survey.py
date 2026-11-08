@@ -1,4 +1,4 @@
-"""D1060: GENG_QUAD_REPORT over the ported suites, the self-compile and visiterm."""
+"""D1060: GENG_QUAD_REPORT over the ported suites, the self-compile and puritty."""
 import os, subprocess, sys, shutil
 from pathlib import Path
 R = Path("/home/gram/prj/geng-lang")
@@ -24,7 +24,7 @@ def build(label, cwd, module, report, extra_env=None):
     if p.returncode != 0:
         print("   ", (p.stdout + p.stderr)[-400:].replace("\n", "\n    "), flush=True)
 
-which = sys.argv[2:] or ["suites", "self", "visiterm"]
+which = sys.argv[2:] or ["suites", "self", "puritty"]
 if "suites" in which:
     for s in suites.SUITES:
         if s.kind in ("test-runner-node", "node-test", "unit-node", "toml-test"):
@@ -35,5 +35,5 @@ if "suites" in which:
 if "self" in which:
     where = selfrun.project("quad-self-node", "node", hs)
     build("self-compile", where, "Main", S / "q-self.tsv")
-if "visiterm" in which:
-    build("visiterm", Path.home() / "prj/visiterm/app", "Main", S / "q-visiterm.tsv")
+if "puritty" in which:
+    build("puritty", Path.home() / "prj/puritty/app", "Main", S / "q-puritty.tsv")

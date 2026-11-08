@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA34 RD: a builder's handle keeps its buffer's items
+"""m4-puritty.md §VA34 RD: a builder's handle keeps its buffer's items
 pointer beside the buffer, with the count of minor collections it was taken
 in, and a read trusts it only while that count is current, since nothing
 moves between two collections; otherwise it takes it again from the buffer.

@@ -1,17 +1,17 @@
 #!/bin/bash
-# m4-owned-pages.md §OP15: visiterm's core with D1035's rewrite applied
+# m4-owned-pages.md §OP15: puritty's core with D1035's rewrite applied
 # (`rewrite.diff`: pages of `Bytes.Owned`, read through borrows), built as
 # harness/bench builds it, with the in-place and drop reports on. It prints
 # how many record updates the marks put in place and every drop the drop
 # pass makes of a page, which is what §OP15 measured.
 #
-#   ./rewrite.sh DIR [VISITERM]     # DIR is made; VISITERM defaults to ~/prj/visiterm
+#   ./rewrite.sh DIR [PURITTY]     # DIR is made; PURITTY defaults to ~/prj/puritty
 #
-# VISITERM must be at 60a4d07, the commit the diff is against.
+# PURITTY must be at 60a4d07, the commit the diff is against.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 dir=$1
-vis=${2:-$HOME/prj/visiterm}
+vis=${2:-$HOME/prj/puritty}
 mkdir -p "$dir/bench"
 dir=$(cd "$dir" && pwd)
 git -C "$vis" archive 60a4d07 vt | tar -x -C "$dir"

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Inputs of one terminal operation repeated, for pricing each operation of
-visiterm's core alone (docs/m4-visiterm.md §VA15).
+puritty's core alone (docs/m4-puritty.md §VA15).
 
     ./bench/core-survey/ops.py DIR [N]     # N copies of each, default 2,000,000
 
-Feed each to the builder probe (visiterm probes/geng/core, probe-hot) under
+Feed each to the builder probe (puritty probes/geng/core, probe-hot) under
 `perf stat -e instructions:u`, or a smaller N under callgrind, and divide by
 N; one operation's price is its file's less the file it adds to (`y_cr`
 less `cr` is a one-character print run).

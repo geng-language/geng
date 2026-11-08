@@ -884,7 +884,7 @@ after it alive, moved where `comments` `nested`'s collections fall on
 16,000 where there were five, and the same seven at 64,000, where it takes
 fewer instructions than before. The first step is the one above, minor
 collections starting, so the series now starts at 4,000 (`sizes.tsv`), and
-passes at 6.95 and 2.88 (`m4-visiterm.md` §VA10). `canaries/d592.patch`'s
+passes at 6.95 and 2.88 (`m4-puritty.md` §VA10). `canaries/d592.patch`'s
 last hunk is written again over D903's `minor_scan`.
 
 ## SG12 · The BEAM counted on one scheduler (2026-10-25, D947)

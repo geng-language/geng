@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA36: tr_rotate as it was before D1015, its held side always
+"""m4-puritty.md §VA36: tr_rotate as it was before D1015, its held side always
 on the stack. In a kept build's copy of the runtime.
 python3 -I without-rw.py BUILD_DIR"""
 import pathlib, sys

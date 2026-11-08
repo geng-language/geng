@@ -4758,7 +4758,7 @@ left out, since no syntax moved.
 ### TT48.1 · What was measured
 
 The register's "Two BEAM runtime rules fail under load" had become four rows
-failing on every full run of the gates since D893 (`m4-visiterm.md` §VA3.3,
+failing on every full run of the gates since D893 (`m4-puritty.md` §VA3.3,
 §VA4.3, §VA5.3), each getting a neighbouring row's answer, and all 111 holding
 when `beam.py` ran alone. Three runs of the rules under 48 busy loops on
 sixteen cores held all 111, so CPU alone does not make it; the gates also bring

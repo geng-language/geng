@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA34 PAD8: handle-pad.py 8. python3 -I handle-pad8.py BUILD_DIR"""
+"""m4-puritty.md §VA34 PAD8: handle-pad.py 8. python3 -I handle-pad8.py BUILD_DIR"""
 import pathlib, runpy, sys
 
 sys.argv = [sys.argv[0], sys.argv[1], "8"]

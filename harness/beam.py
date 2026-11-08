@@ -209,7 +209,7 @@ def plt_path() -> Path:
 # D777 (m3-closeout.md §CL18): `Json.Value.repeatsKey`'s body, which the BEAM
 # compiles, folds an array of keys into a `Dict String {}`, and the catch-all
 # clause D449's kind leaves is reached once more, in that `Array.foldl`. 12
-# since D1018 (m4-visiterm.md §VA48): the case's `Bytes fromUInt8s` row
+# since D1018 (m4-puritty.md §VA48): the case's `Bytes fromUInt8s` row
 # (Case.geng:315) reaches one more clause of D449's kind. 14 since D1031
 # (m4-owned-pages.md §OP13): the case's `Bytes.Owned` row prints
 # `Owned.length` with `String.fromInt` inlined, whose test for a negative

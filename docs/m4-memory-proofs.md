@@ -37,14 +37,14 @@ the three could free it. So this is one survey with one census (§MP2,
 | found | § |
 |---|---|
 | **Only what dies old costs a collection.** The nursery reclaims young garbage for nothing, so a free can only win on an object that is promoted, or born old because it is over a chunk (32 KB), and then dies. The census follows exactly those | MP2 |
-| **Four workloads, one shape on top.** On visiterm's resize, its frame loop and the C backend compiling itself, the largest thing dying old is **a buffer outgrown by an accumulator**: a persistent `Array` or `String` appended to in a loop (`joinLines`' line, 60% of the resize; `View.evict`'s worklist, 26% of the frames; `String.join` and the printer's output in the self-compile), or a builder outgrowing its buffer | MP3 |
+| **Four workloads, one shape on top.** On puritty's resize, its frame loop and the C backend compiling itself, the largest thing dying old is **a buffer outgrown by an accumulator**: a persistent `Array` or `String` appended to in a loop (`joinLines`' line, 60% of the resize; `View.evict`'s worklist, 26% of the frames; `String.join` and the printer's output in the self-compile), or a builder outgrowing its buffer | MP3 |
 | **A builder's outgrown buffer is never given back**, though D976 already proves no older handle reads it. Freeing it on D1026's tests needs no new proof. Alone it gives back 303 MB over gitlog's feed and 20 resizes, halves that run's page faults and takes its heap at exit from 127 MB to 85 | MP4.1, MP4.4 |
 | **A persistent accumulator is rarely unique as written, because an append adopts its operand.** `[] ++ b` is `b`, and an append writes into an operand's spare room, so an accumulator that starts empty or from a caller's value shares that value's buffer. `joinLines`' line starts as an alias of a live row, and `String.join`'s accumulator starts as the first string of an array the caller still holds. A proof must know where an accumulator's buffer came from, and the runtime needs an append that never adopts | MP4.2 |
 | **Freeing what the accumulators outgrow**, at the four sites where reading the code shows the accumulator threaded once, with the frees above: the 10,000-row line's 20 resizes 22 → 18 ms and 14 → 8 full collections, its 100 resizes 84 → 75 ms and 61 → 32, the 100,000-row line 50 → 44 ms and 11 → 6, the self-compile 410 → 391 ms. The frame loop runs 26 → 20 full collections at the same time. Every dump, display list and C file is the same byte for byte | MP4.4 |
 | **"Any value proven unique" reaches little more than the accumulators.** What else dies old is trees of small objects (decoded rows, decoded Core) or rows held in an array until they are copied. A free of one small object saves nothing a collection would not, and freeing a tree is a walk of it | MP4.5 |
-| **After those frees, the frame loop's largest remainder is one visiterm intermediate**: scrollback rows decoded for a view into arrays of per-cell records and then copied into the view's screen, about 165 MB over 399 views. Decoding straight into the screen removes it with no language feature. The resize's remainder is the rows `m4-free.md` §FR5 already registered (D1030) | MP3, MP5 |
+| **After those frees, the frame loop's largest remainder is one puritty intermediate**: scrollback rows decoded for a view into arrays of per-cell records and then copied into the view's screen, about 165 MB over 399 views. Decoding straight into the screen removes it with no language feature. The resize's remainder is the rows `m4-free.md` §FR5 already registered (D1030) | MP3, MP5 |
 | **An owned array type has two candidates, and both are intermediates a program change removes.** No site needs one that a builder or a rewrite does not already serve | MP5 |
-| **A region is OxCaml's locality, and Geng has its escape half**: D928's second-class borrows and D929's inferred escapes are the rule a region's values would obey. What a region would hold after §MP4's frees is small on visiterm (the last worklist buffer of a frame, display-list builders, a resize's finished lines), and the self-compile's mid-lived Core escapes any phase it could be scoped to through shared names (read from the code, not measured) | MP6 |
+| **A region is OxCaml's locality, and Geng has its escape half**: D928's second-class borrows and D929's inferred escapes are the rule a region's values would obey. What a region would hold after §MP4's frees is small on puritty (the last worklist buffer of a frame, display-list builders, a resize's finished lines), and the self-compile's mid-lived Core escapes any phase it could be scoped to through shared names (read from the code, not measured) | MP6 |
 
 ## MP2 · The census
 
@@ -83,9 +83,9 @@ The workloads, on the 9950X:
 
 | name | what |
 |---|---|
-| resize | `core-bench long-10000 resizes 20 80 50 2000000000` less `resizes 0`: visiterm's 10,000-row line, `vt-core.md` §VC32's method |
+| resize | `core-bench long-10000 resizes 20 80 50 2000000000` less `resizes 0`: puritty's 10,000-row line, `vt-core.md` §VC32's method |
 | feed | `core-bench gitlog.txt`: 25.8 MB of `git log` fed at 160 by 50 |
-| frames | `core-view 160 50 gitlog.txt 16384 "" focused "" BACKS`: the core and `Vt.View` fed 16 KB a read with a frame after each (1,575 frames), then 399 frames scrolled back 37, 74, … rows (`harness/view/core-view`, visiterm `renderer.md` §R8) |
+| frames | `core-view 160 50 gitlog.txt 16384 "" focused "" BACKS`: the core and `Vt.View` fed 16 KB a read with a frame after each (1,575 frames), then 399 frames scrolled back 37, 74, … rows (`harness/view/core-view`, puritty `renderer.md` §R8) |
 | self | `bench/native-self`: the C backend compiling itself, 77 files to 15 MB of C |
 
 ## MP3 · What dies old
@@ -302,7 +302,7 @@ builders**, and not a general last-use free.
 ## MP5 · Proof 2: more owned types
 
 The suggestion was an owned read-only array in `core`, freed at its drop,
-for visiterm's `viewAt` rows and selection text. On the census:
+for puritty's `viewAt` rows and selection text. On the census:
 
 - **`viewAt`'s decoded rows** are the frame loop's largest remainder (about
   165 MB over 399 views, §MP4.5). They are not kept: `rowsBetween` decodes a
@@ -384,7 +384,7 @@ nothing.
   copy.
 - **Freeing decoded trees** (C) or a region's arena. §MP5 and §MP6 give
   the census's bytes for what they would reach, not a run with them freed.
-- **The visiterm rewrites** of §MP5 (rows decoded straight into the
+- **The puritty rewrites** of §MP5 (rows decoded straight into the
   screen, D1030's rows straight between rings).
 - **The core-golden, wire and other gates**: nothing in the compiler or
   `core` changed.
@@ -412,20 +412,20 @@ nothing.
    were proved, never a warning. A general free at last use of any unique
    value is not pursued (§MP4.5).
 4. **Owned types** (§MP5). *Leaning: no new owned array now.* Register
-   in visiterm instead the decode of scrollback rows straight into the view's
+   in puritty instead the decode of scrollback rows straight into the view's
    screen. It is the frame loop's largest remainder, and making nothing beats
    freeing it. Revisit `Array.Owned` if a value must be kept and dropped
    that a builder cannot serve.
 5. **Scoped regions** (§MP6). *Leaning: registered, not now.* If they come,
    OxCaml's locality is the model, built on D928's second-class rule, with
    a resize as the first block to scope. Measure again once 1–4 are built
-   and Gilbert uses visiterm daily, since what is left for a region is what
+   and Gilbert uses puritty daily, since what is left for a region is what
    1–4 leave.
 
 The order, if all are taken: 1 and 2 together with their corpus cases (a
 builder outgrown and read after through a frozen copy, a join of joins), the
 census kept in `bench/old-census` to measure each step, then 3's pass and
-its census, then visiterm's decode.
+its census, then puritty's decode.
 
 ## MP9 · Gilbert's answers (2026-11-03)
 
@@ -445,14 +445,14 @@ All five leanings of §MP8, as asked.
   accumulators in affine records and fold accumulators, then parameters
   threaded through a recursion. What it proves is in a report on request
   (D917), never a warning. A general free at last use is not pursued.
-- **D1054 · No owned array type now.** visiterm registers decoding
+- **D1054 · No owned array type now.** puritty registers decoding
   scrollback rows straight into the view's screen. `Array.Owned` is
   revisited if a value must be kept and dropped that a builder cannot
   serve.
 - **D1055 · Scoped regions are registered, not built.** If they come,
   OxCaml's locality is the model, on D928's second-class rule, with a
   resize as the first block. Measured again after D1051–D1054 and
-  Gilbert's daily use of visiterm.
+  Gilbert's daily use of puritty.
 
 **D1052's premise, looked at again.** §MP8 said `core` could size
 `String.join`'s result first with no new machinery. It cannot: `Bytes`
@@ -574,11 +574,11 @@ was.
 | workload | before | after |
 |---|---|---|
 | the self-compile (`bench/native-self`), 9 runs | 407 ms, 7 full collections | 381 ms, 6 |
-| visiterm's long line, 100 resizes, 7 runs | 83 ms, 55 | 83 ms, 49 |
-| visiterm's long line at 100,000 rows, 20 resizes | 46 ms, 11 | 45 ms, 11 |
+| puritty's long line, 100 resizes, 7 runs | 83 ms, 55 | 83 ms, 49 |
+| puritty's long line at 100,000 rows, 20 resizes | 46 ms, 11 | 45 ms, 11 |
 | `gitlog.txt`, 20 resizes | 953 ms, 14 | 963 ms, 14 |
 
-The self-compile writes the same C both ways. visiterm's resizes moved within
+The self-compile writes the same C both ways. puritty's resizes moved within
 their noise: the long line's 100 resizes counted 55 and 77 full collections
 in two runs of the same old build, and `gitlog`'s 10 ms is 1%. They do not
 use `String.join` where it costs: `joinLines`' accumulator is its own fold,
@@ -601,10 +601,10 @@ call `String.join`.
 ### MP12.1 · What dies old after D1051 and D1052
 
 The census of §MP2, taken again on today's builds (fork compiler 8a19223f,
-`core` 1f2d1e9, visiterm 01d7a35), MB. `apply.py` gained one hook:
+`core` 1f2d1e9, puritty 01d7a35), MB. `apply.py` gained one hook:
 D1051's `geng_tr_outgrown` gives a block back by hand, and the census must
 take its link out first, or the next full collection reads a link to a
-block handed out again. Without it, the three visiterm workloads crashed.
+block handed out again. Without it, the three puritty workloads crashed.
 
 | workload | died, §MP3 | died now | the largest that is left |
 |---|---:|---:|---|
@@ -807,7 +807,7 @@ walk.
 
 **What it costs to compile.** The walk runs over the whole program a third
 time. The native self-compile driver's build went from 3.31 to 4.76 s (+1.45
-s, 44%) and visiterm's core-bench about 0.6 s of 8.4 s. Half of the
+s, 44%) and puritty's core-bench about 0.6 s of 8.4 s. Half of the
 backend's samples in that build are GHC's own collector on every core.
 Gilbert, 2026-11-03: compile time matters less than the program's, and
 the Haskell compiler is to be replaced by one in Geng. So these numbers are
@@ -859,7 +859,7 @@ reports and their results do not move. What changed, in
   did not finish compiling the corpus case: a loop that nests its parameter
   in what it hands round made the parameter's own part `[a]`, then `[a, a]`,
   each round of the fixed point one step deeper, a descent with no bottom.
-  Three is visiterm's deepest (`frameOn`'s `.shadow.bytes`). A part not
+  Three is puritty's deepest (`frameOn`'s `.shadow.bytes`). A part not
   named is not its own, which is always right.
 
 **The corpus.** `accept/append-by-field`, five rows, passes on all twelve
@@ -867,7 +867,7 @@ targets, stock Gren among them (it spells `modBy` locally, as
 `dict-transient` does). Each row has its own copy of the loops, since a
 function's facts are every caller's: the negative rows would otherwise meet
 the positive one down to nothing. The pass makes `arr_append_uu` in the
-worklist's loop (visiterm's `collect` and `collectRow`, a worklist beside an
+worklist's loop (puritty's `collect` and `collectRow`, a worklist beside an
 array the caller reads after) and `str_append_u` in the fold (the C backend's
 `lineDirectives`, a string beside a piece of the text); it makes none where
 the worklist starts from an array the caller reads after, where an update
@@ -920,7 +920,7 @@ D1056's was 1.45 s. Recorded only, as §MP13's was.
 1. **`evict`'s worklist**: a fold over a known partial application. The
    compiler's side would be `foldspec` making `Array.foldl (pullDir rows
    cols ink j)` a loop that calls `pullDir` by name, so that it is no longer
-   a function value; visiterm's side would be writing the two folds over
+   a function value; puritty's side would be writing the two folds over
    `dirs` as loops. Leaning: the compiler's, since a fold over a partial
    application is common and the walk loses every fact through one.
 2. **`joinLines`' line**: a loop whose first round is handed a value the
@@ -960,7 +960,7 @@ Two changes, and the second was found by the first:
   parts: an argument's whole place when it is its own, its own parts'
   places when it is not.
 
-The second change moved facts elsewhere in visiterm: `Main.feedAll` and
+The second change moved facts elsewhere in puritty: `Main.feedAll` and
 `framed` now have their record's `.shadow` buffers as their own, and some of
 `Json.Decode`'s functions their results. None of those is an append the
 census names, and none changed an answer (below).
@@ -1061,7 +1061,7 @@ again, before where they were raised, or in another arm of their case.**
   output's room. A function is copied for only when every caller is known,
   none is the function itself, and no call is in a loop: a join that can
   reach itself, or a lambda. `escapeRun`, `String.repeatHelp` and
-  visiterm's `collectRow` are refused for that; `encode-array` is linear
+  puritty's `collectRow` are refused for that; `encode-array` is linear
   again (0.09 s at 256,000).
 - **A jump's taints.** What a jump hands on, where it is not the join
   parameter's own, taints the places it holds, and a taint held through the
@@ -1101,7 +1101,7 @@ again, before where they were raised, or in another arm of their case.**
 All of it is the appends' only: the marks and the drops tag no taint and
 make no copy, and their facts do not move.
 
-**Where the copies land.** In visiterm's resize, `joinLines` (`argument
+**Where the copies land.** In puritty's resize, `joinLines` (`argument
 4.line, appends in place 0 -> 1`) and `Json.Value.scan`'s callers (5 → 12),
 whose loop is entered once per string read; the taints alone put
 `encodeLoop`'s string appends in place. In the corpus, `append-accumulator`
@@ -1128,7 +1128,7 @@ the copy out showed nothing. Three mutations, each on `geng-c-gc`:
   check that a field another field holds is not its own, not by taints; the
   taint changes rest on the argument above and on the gates.
 
-**Checked beside the gates.** visiterm's replay corpus, 325 screens, 106 of
+**Checked beside the gates.** puritty's replay corpus, 325 screens, 106 of
 them through resizes, passes on `core-dump` built with D1059, plain and
 built with `-DGENG_GC_STRESS=1000`. The frames' display lists, plain (399
 views) and built with stress (50), and the self-compile's C are byte for
@@ -1205,7 +1205,7 @@ characters (24,783 and 19,850, lines 63,272 and 63,274). Those two alone, or
 with 1,000 short lines after them, give back 12.8 MB in 140 buffers over 20
 resizes; with 5,000, 20,000 or 100,000 after them, nothing (320 bytes at
 100,000). By then they are deep in the scrollback, which is held in packed
-pages and which a resize cuts again on its bytes (visiterm `Vt/Recut.geng`,
+pages and which a resize cuts again on its bytes (puritty `Vt/Recut.geng`,
 §VC23), writing through `Array.Builder`s and not appending to a line; D1051
 gives back those builders' outgrown buffers, 12,350 of them, 302.2 MB, over
 the same 20 resizes. `joinLines` runs only on the ring's rows, which in
@@ -1261,6 +1261,6 @@ is refused or warned about.
   (§MP2) and the scaling gate are what show it.
 
 D1055's condition stands: measured again after D1051–D1054 and Gilbert's
-daily use of visiterm, with a resize as the first block. What it would free
+daily use of puritty, with a resize as the first block. What it would free
 depends on what escapes: rows `screenOf` keeps from the layout are part of
 the result and stay on the heap.

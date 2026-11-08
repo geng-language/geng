@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the probe natively with devbox's clang, with the passes geng-c's
-# target sets, as visiterm's probes/geng/core-ops does.
+# target sets, as puritty's probes/geng/core-ops does.
 set -e
 cd "$(dirname "$0")"
 R=$(cd ../.. && pwd)

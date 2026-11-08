@@ -58,7 +58,7 @@ The short version:
 A builder is a mutable buffer behind a pure interface. Two builders made
 from one cannot both write the same buffer, so until the checker an older
 builder kept a record of what each write replaced, and a write to a builder
-that had already been written through copied it ([`m4-visiterm.md` D903]).
+that had already been written through copied it ([`m4-puritty.md` D903]).
 Every program was correct. But the speed depended on a property no one wrote
 down, and a refactor that kept an old builder around made a hot loop copy on
 every step without a word. With every program checked, a write is a store
@@ -72,9 +72,9 @@ promise belongs where the mutation is. Measured on the code Geng builds
   outside the test suites, 146 are proved used once with no annotation.
   The rest are a handful of shapes, each with a local rewrite (below).
 - **The bookkeeping is the cost.** Writing every builder in place with no
-  record, which is what an affine builder allows, makes visiterm's screen
+  record, which is what an affine builder allows, makes puritty's screen
   1.1 to 2.1 times faster, and `Builder.set` costs 3.8 to 3.9 ns instead of
-  4.8 to 5.1 ([`m4-unique.md` §UQ3], [`m4-visiterm.md` §VA10]).
+  4.8 to 5.1 ([`m4-unique.md` §UQ3], [`m4-puritty.md` §VA10]).
 - **The parser was the one big exception**, holding a builder in state that
   backtracking shares. It now keeps arrays instead (D927).
 
@@ -290,7 +290,7 @@ Each of these is a shape the census found in real code
 | `pair b` where `pair v = { x = v, y = v }` | generic code keeps the value twice | a function that keeps it once |
 | `Array.sortWith compare rows` on an `Array (Builder Int)` | the sort keeps an element in two places while it merges (D932) | sort the indexes instead, comparing the rows they point at, and read the rows in that order |
 | `Array.remove 2 rows` on an `Array (Builder Int)` | it takes the array once for each part it keeps, and the compiler cannot prove the parts do not overlap (D937); so are `splice`, `popLast` and the other splitters | keep the rows in a `Builder`, and move them with `Builder.rotate` or `Builder.swap` |
-| `Builder.fill 0 50 (blankRow {}) rows`, `Array.repeat 50 (blankRow {})` | one row stored in every slot: a write through one would be read back from all of them (D1016); so are `Builder.copyWithin`, which leaves what it copied where it was, and `Builder.moveWithin`, which fills the slots it leaves | make each row: `Array.initialize 50 0 (\_ -> blankRow {})`; move rows with `Builder.rotate` or `Builder.swap`; or keep a grid's cells in one builder, a row at an offset, where `fill` and `copyWithin` of `Int`s are what they look like ([`m4-visiterm.md` §VA43]) |
+| `Builder.fill 0 50 (blankRow {}) rows`, `Array.repeat 50 (blankRow {})` | one row stored in every slot: a write through one would be read back from all of them (D1016); so are `Builder.copyWithin`, which leaves what it copied where it was, and `Builder.moveWithin`, which fills the slots it leaves | make each row: `Array.initialize 50 0 (\_ -> blankRow {})`; move rows with `Builder.rotate` or `Builder.swap`; or keep a grid's cells in one builder, a row at an offset, where `fill` and `copyWithin` of `Int`s are what they look like ([`m4-puritty.md` §VA43]) |
 
 ## Borrowing
 
@@ -435,7 +435,7 @@ share its rows, and both are refused there, as `Array.sortWith` is (D932,
 [`m4-own.md` §OW14]).
 
 `Builder.appendSlice from to source b` is `Builder.append (Builder.slice from
-to source) b` with no array made between them (D996, [`m4-visiterm.md`
+to source) b` with no array made between them (D996, [`m4-puritty.md`
 §VA24]): `source` is only looked at, and `b` is written. It is how a row that
 stays in the screen is copied onto a page:
 
@@ -552,7 +552,7 @@ refused on the BEAM too.
 | the framing | affine builders, everything else shared (D922); an ownership kind (D924) | decided |
 | the parser | no builder where backtracking shares state (D923, D927) | built |
 | borrowing | borrowed elements and closures, escape and borrowed results inferred and not written | decided (D928–D930, [`m4-own.md` §OW11, §OW12]), checked ([`m4-own.md` §OW22, §OW27]) |
-| copying reads | `Builder.slice`, `Builder.copy`, `Builder.appendSlice` | built in `core` (D931, [`m4-own.md` §OW13]; D996, [`m4-visiterm.md` §VA24]) |
+| copying reads | `Builder.slice`, `Builder.copy`, `Builder.appendSlice` | built in `core` (D931, [`m4-own.md` §OW13]; D996, [`m4-puritty.md` §VA24]) |
 | a borrow handed through | a function that only hands its argument to a callback (`Maybe.map`) lends a borrow it is given to the callback | built (D1034, [`m4-owned-pages.md` §OP12]) |
 | sorting builders | `Array.sortWith` refused at an affine element type | decided (D932) |
 | filling with a builder | `Array.repeat`, `Builder.fill`, `copyWithin` and `moveWithin` refused at an affine element type | built (D1016, [`m4-own.md` §OW37]) |
@@ -592,7 +592,7 @@ build of 39 programs and says which of its findings the change moves
 [`m4-own.md` §OW27.7]: ../m4-own.md#ow277--what-it-leaves
 [`m4-own.md` §OW22, §OW27]: ../m4-own.md#ow27--the-refusal-2026-10-26
 [`m4-unique.md` §UQ3]: ../m4-unique.md
-[`m4-visiterm.md` D903]: ../m4-visiterm.md
-[`m4-visiterm.md` §VA10]: ../m4-visiterm.md
-[`m4-visiterm.md` §VA24]: ../m4-visiterm.md
-[`m4-visiterm.md` §VA43]: ../m4-visiterm.md
+[`m4-puritty.md` D903]: ../m4-puritty.md
+[`m4-puritty.md` §VA10]: ../m4-puritty.md
+[`m4-puritty.md` §VA24]: ../m4-puritty.md
+[`m4-puritty.md` §VA43]: ../m4-puritty.md

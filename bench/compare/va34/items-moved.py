@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA34 RF: the bound form of items-cached.py made sound, the
+"""m4-puritty.md §VA34 RF: the bound form of items-cached.py made sound, the
 nursery's collector moving the handle's items pointer with its buffer. The
 handle's header is a LAYOUT whose table names `owner` and `link` and marks
 `items` with bit 2 as an interior pointer of the field before it, which

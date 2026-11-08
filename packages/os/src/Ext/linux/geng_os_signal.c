@@ -1,4 +1,4 @@
-/* `Os.Signal`'s rows (geng-lang docs/m4-visiterm.md §VA5, D896).
+/* `Os.Signal`'s rows (geng-lang docs/m4-puritty.md §VA5, D896).
  *
  * A signal some listener listens for is blocked on the program's thread and
  * read from one signalfd, which the scheduler's poll waits on. `geng_main`'s

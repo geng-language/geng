@@ -1,4 +1,4 @@
-# MEASUREMENT ONLY (m4-visiterm.md §VA16): inplace_records.py's rewrite at
+# MEASUREMENT ONLY (m4-puritty.md §VA16): inplace_records.py's rewrite at
 # chosen sites, numbered in the order it finds them, `Term`'s first.
 #
 # usage: inplace_sites.py PROGRAM_C OUT_C SITES

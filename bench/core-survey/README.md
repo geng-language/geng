@@ -1,6 +1,6 @@
-# bench/core-survey — where visiterm's core spends its time
+# bench/core-survey — where puritty's core spends its time
 
-`docs/m4-visiterm.md` §VA15: the builder probe (visiterm
+`docs/m4-puritty.md` §VA15: the builder probe (puritty
 `probes/geng/core`, `Hot.geng`) on the runtime that writes builders in place
 (D976), its time sorted into the core's parts, and three fixes measured.
 
@@ -9,7 +9,7 @@
   80-column line). `perf stat -e instructions:u` on each, or callgrind on a
   small `N`, divided by `N`, prices the operation; sampled profiles skid on
   this code, and callgrind's counts are what §VA15 quotes.
-- `variants/` are patches against visiterm `0d7b6df`'s probe:
+- `variants/` are patches against puritty `0d7b6df`'s probe:
   `p1-params.patch` (a CSI's parameters in one `Builder`), `p2-recycle.patch`
   on top of it (a scrolled-away row cleared in place and reused), and
   `p3-width-table.patch` (`Width.width` from a 2-bit table below U+20000).
@@ -42,10 +42,10 @@ builds the trampoline form instead, which is how §VA18 measured it.
 
 §VA19 adds `variants/f1-clear-extent.patch` (a row cleared only to its
 extent) and `variants/f2-reuse-row.patch` on top of it (a region scroll on
-the alternate screen reuses the row it drops), against visiterm `183a04b`'s
+the alternate screen reuses the row it drops), against puritty `183a04b`'s
 probe.
 
-§VA21 (D992) adds the following, against visiterm `13dfbf8`'s probe.
+§VA21 (D992) adds the following, against puritty `13dfbf8`'s probe.
 
 - `costs.py CALLGRIND PROBE N`: a callgrind run made with `--dump-instr=yes`
   of a `--debug-info` build, each instruction charged by its inline chain
@@ -65,7 +65,7 @@ probe.
   Recompile as above; `-falign-loops=64` too, since the probe's hot loop
   moves by up to 30% with layout alone.
 
-§VA23 adds, against visiterm `deda87b`'s probe:
+§VA23 adds, against puritty `deda87b`'s probe:
 
 - `variants/v3-physical-page.patch`: `pageOut` for the `cells` packing reads
   a page's rows by physical slot, one or two runs of the ring, and takes its
@@ -78,7 +78,7 @@ probe.
 A ring of 40 pages, §VA23.1's (b), is `ringRows` as `lines + 40 * pageRows +
 1` and nothing else.
 
-§VA25 (D997) adds, against visiterm `51a1ec3`'s probe:
+§VA25 (D997) adds, against puritty `51a1ec3`'s probe:
 
 - `costs.py ... --checks`: core's bounds checks, the ownership checks,
   allocation and the barrier charged to the probe line each is inlined into

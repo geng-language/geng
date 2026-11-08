@@ -140,7 +140,7 @@ SUITES = [
     # 908 since: D753's Array.Builder set, get and length. 910 since
     # 2026-10-19: core 7.6.1's chompUntil and chompUntilEndOr after a token,
     # core#175 (scripts/upstream-seen.tsv, 3fe20b3). 915 since 2026-10-24:
-    # D903's older builders, which read what they held (m4-visiterm.md §VA10).
+    # D903's older builders, which read what they held (m4-puritty.md §VA10).
     # 929 since: D904's setMany, fill and copyWithin with a fuzz of every
     # version of a chain of writes, and D905's initialize, repeat, flatten and
     # Bytes.fromCodePoints against what they were (§VA11). 948 since: D906's
@@ -151,7 +151,7 @@ SUITES = [
     # every version of a chain of writes (m4-unique.md §UQ14). 971 since:
     # D931's Builder.slice and Builder.copy, and the two in the same fuzz
     # (m4-own.md §OW13). 981 since: D991's Builder.rotate, which the same
-    # fuzz also writes with (m4-visiterm.md §VA20). 991 since: D996's
+    # fuzz also writes with (m4-puritty.md §VA20). 991 since: D996's
     # Builder.appendSlice, also in the same fuzz (§VA24). 992 since: D1015's
     # rotate of 8-byte items by one either way, held in a word (§VA36). 995
     # since: D1018's Bytes.fromUInt8s, against Bytes.Encode one byte at a time,

@@ -261,7 +261,7 @@ For `hangil-collab`:
    among them, into the standard one.
 2. **Dnene9 · The first release is 0.1.0**, not 0.7.0: Geng's numbers start
    again rather than continuing Gren's. Every manifest in this tree and
-   visiterm says `geng = "0.6.0 <= v < 0.7.0"` (151 of them, counted
+   puritty says `geng = "0.6.0 <= v < 0.7.0"` (151 of them, counted
    2026-11-06), and the front end's `package.json` says 0.6.6; the release
    moves them all, beside §RL8 step 3's renaming.
 3. **Dnene10 · The tree moves to the `geng-language` organization**, most

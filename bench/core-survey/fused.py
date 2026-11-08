@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A --debug-info build's runtime rewritten so that a builder's ownership
-test is one compare of a key and one of its room (docs/m4-visiterm.md §VA25,
+test is one compare of a key and one of its room (docs/m4-puritty.md §VA25,
 E3), the prototype of a fused test.
 
     python3 -I fused.py BUILD_DIR

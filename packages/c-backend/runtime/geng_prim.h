@@ -784,7 +784,7 @@ static inline int32_t geng_prim_bt_length(void *t) { return ((geng_bytes *) t)->
 
 /* D1018: an `Array UInt8`'s bytes, one copy. The type says its items are one
  * byte each (`GENG_ELEMENT(I1, ...)`), whatever form the array is in
- * (geng-lang m4-visiterm.md §VA47). */
+ * (geng-lang m4-puritty.md §VA47). */
 static inline void *geng_prim_bytes_from_array(void *a) {
     int32_t n = ((geng_array *) a)->length;
     geng_bytes *it = geng_bytes_new(n);
@@ -1003,7 +1003,7 @@ static inline void *geng_prim_tr_from_array(void *a) {
  * The test passed is remembered in `t` as a key, the epoch and the shape it
  * passed for, and `room`, the buffer's length then, so that a later write of
  * the shape in the same epoch that ends within the room is one compare of
- * each (m4-visiterm.md §VA26, D1000). Nothing else the test reads changes
+ * each (m4-puritty.md §VA26, D1000). Nothing else the test reads changes
  * within the epoch: `state`, the owner's number with it, and `link` change
  * only where the key is cleared (`geng_transient_copy`, `tr_to_array`), and
  * a young buffer stays young until the next minor collection, which moves
@@ -1143,13 +1143,13 @@ static GENG_UNUSED void geng_tr_reverse(char *items, size_t size, int32_t a, int
 }
 
 /* `rotate`'s turn of the `n` items from `from` by `by` places toward the
- * start, those that pass it coming back in at the end (m4-visiterm.md §VA20,
+ * start, those that pass it coming back in at the end (m4-puritty.md §VA20,
  * D991). The smaller side is held on the C stack while a `memmove` moves the
  * other, or, when neither side fits in 64 bytes, three reversals in place: no
  * allocation either way, so nothing collects while the items are out of the
  * buffer. A side of one 8-byte item, a region's scroll by a line, is held in
  * a word, so the `memmove` is the turn's one call, where two `memcpy`s of a
- * size known only at run time were two more (m4-visiterm.md §VA36, D1015).
+ * size known only at run time were two more (m4-puritty.md §VA36, D1015).
  * The items are the buffer's own, moved and none added, so a write of them
  * is barriered as `tr_copy_within`'s is. */
 static inline void *geng_prim_tr_rotate(void *transient, int32_t from, int32_t n, int32_t by) {
@@ -1189,7 +1189,7 @@ static inline void *geng_prim_tr_rotate(void *transient, int32_t from, int32_t n
 }
 
 /* `appendSlice`'s push of `source`'s items from `from` up to `to` onto `t`
- * (m4-visiterm.md §VA24, D996): one `memcpy`, with no array between them.
+ * (m4-puritty.md §VA24, D996): one `memcpy`, with no array between them.
  * The source's buffer is read once `t`'s is writable, which may have copied
  * it, so that the two being one builder reads what the write goes into; a
  * transient a C local holds is pinned, so `source` itself does not move. The
@@ -1213,7 +1213,7 @@ static inline void *geng_prim_tr_append_slice(void *transient, void *source, int
 static inline int32_t geng_prim_tr_length(void *t) { return ((geng_transient *) t)->live; }
 
 /* Items `from` up to `to` copied into an array, the transient left as it was
- * (m4-visiterm.md §VA16): one `memcpy`. The array is young, so a pointer
+ * (m4-puritty.md §VA16): one `memcpy`. The array is young, so a pointer
  * copied into it needs no barrier. */
 static inline void *geng_prim_tr_slice(void *transient, int32_t from, int32_t to) {
     geng_transient *t = transient;
@@ -1293,7 +1293,7 @@ static inline void *geng_prim_tr_to_array(void *transient) {
         return it;                                                                                           \
     }                                                                                                        \
     /* `tr_new` at a known element: its buffer of the element's size from the                               \
-     * start, so the first write does not copy it (m4-visiterm.md §VA16).                                   \
+     * start, so the first write does not copy it (m4-puritty.md §VA16).                                   \
      * Plain `tr_new` is the one for an element no shape is known for. */                                   \
     static inline void *geng_prim_tr_new_##S(int32_t capacity) {                                             \
         return geng_transient_new(0, GENG_TR_MINE, geng_array_alloc(capacity < 0 ? 0 : capacity, sizeof(T), !(POINTERS)));  \

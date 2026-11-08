@@ -1,14 +1,14 @@
 #!/bin/bash
-# The census of m4-owned-pages.md §OP3: visiterm's core with one builder
+# The census of m4-owned-pages.md §OP3: puritty's core with one builder
 # field added to `Page`, which makes a page affine (D921, D922) and changes
 # nothing else, built with the ownership checker on (D963). Every refusal
 # is a place that copies, splits or keeps a page.
 #
-#   ./census.sh DIR [VISITERM]     # DIR is made; VISITERM defaults to ~/prj/visiterm
+#   ./census.sh DIR [PURITTY]     # DIR is made; PURITTY defaults to ~/prj/puritty
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 dir=$1
-vis=${2:-$HOME/prj/visiterm}
+vis=${2:-$HOME/prj/puritty}
 mkdir -p "$dir/bench"
 dir=$(cd "$dir" && pwd)
 cp -r "$vis/vt" "$dir/vt"

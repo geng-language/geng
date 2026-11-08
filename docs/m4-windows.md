@@ -5,7 +5,7 @@ D1073–D1081): all nine leanings taken. §WN11's step 1 built (§WN13), and
 step 2 (§WN14, D1082–D1086): a Geng program built by `geng make
 --platform=windows` prints under Wine.** D1062 in the
 register: a Windows native target, the first of the Windows work Gilbert
-ordered on 2026-11-04 (the compiler first, then visiterm; read as the target,
+ordered on 2026-11-04 (the compiler first, then puritty; read as the target,
 then the self-hosted compiler cross-compiled with it, D1063). As with the
 other surveys, a section stays as written when the work lands below it.
 
@@ -104,7 +104,7 @@ emitted C uses `int32_t` and `int64_t`, and none of the 221 programs warned.
 The runtime has four plain `long`s, all counters: `geng_allocations`,
 `geng_stress_countdown`, `stress_events` and `stress_copies` in `geng.c`. It
 also prints two `%lu` byte counts in `GENG_NURSERY_STATS`, which would wrap past
-4 GiB. visiterm's `visiterm_x11.c` has seven, which Windows never compiles.
+4 GiB. puritty's `puritty_x11.c` has seven, which Windows never compiles.
 
 So the backend (`Geng.C.Low`, `Geng.C.Print`) needs nothing for Windows. The
 work is in the runtime, Boehm, the `os` package and the build driver.
@@ -228,17 +228,17 @@ Windows. These are §WN10's questions 4–6:
   handle. Linux never meets this, because a read there is not started until
   the descriptor is ready.
 
-`../visiterm/packages/x11` declares `runtime = "os"` although it needs X11.
-Once `windows` is built, a Windows build of visiterm would try it and fail in
+`../puritty/packages/x11` declares `runtime = "os"` although it needs X11.
+Once `windows` is built, a Windows build of puritty would try it and fail in
 the C compiler. It should declare `linux`, so that the build refuses it by
-name (D24). This is visiterm's change to make, at the time visiterm moves.
+name (D24). This is puritty's change to make, at the time puritty moves.
 
 ## WN6 · The event loop: readiness against completion
 
 `geng_rt.c`'s loop is D527's: every wait is `geng_io_wait(fd, POLLIN|POLLOUT,
 ready, env)`, and the loop sleeps in `ppoll` until a descriptor is ready or the
 earliest timer is due. Four C files call it: `os`'s file, process and signal
-rows, and visiterm's X11 connection. Windows gives readiness only for sockets
+rows, and puritty's X11 connection. Windows gives readiness only for sockets
 (`WSAPoll`). For pipes and files it gives completions (IOCP); for processes,
 events and the console it gives waitable handles; and the console's input
 cannot be read overlapped at all.
@@ -277,7 +277,7 @@ compiler. What it assumes about Linux:
 - A library is linked `-shared -Wl,-z,nodelete`. `-z nodelete` is ELF's;
   §WN4 has the PE equivalent.
 - `pkg-config` (D890) cross-compiles with its own `.pc` directory.
-  visiterm's libraries (xcb and the rest) have no Windows build at all.
+  puritty's libraries (xcb and the rest) have no Windows build at all.
 - **Which platform a build is for.** A native application lists
   `runtimes = ["os"]` (§NA34), and `os` stands above `linux`, `darwin` and
   `windows` (D24). Today an `os` build is a Linux build by assumption. A
@@ -318,7 +318,7 @@ compiler. What it assumes about Linux:
 3. **A console:** UTF-8 output under the console's code page (65001 or not)
    and under Windows Terminal; `standardOutputTerminal`; Ctrl-C's event
    reaching an `Os.Signal` listener.
-4. **ConPTY** for `Os.Process.terminal` (D1024). visiterm on Windows needs it
+4. **ConPTY** for `Os.Process.terminal` (D1024). puritty on Windows needs it
    for a local shell, though not for ssh. §WN18 lists what Wine could not
    show: a resize, `^C` typed and the close event reaching the program on
    the console, and Ctrl-Break reaching a handler.
@@ -367,7 +367,7 @@ compiler. What it assumes about Linux:
    setup can run more. A hosted Windows runner (GitHub Actions has them) is
    the other way, if the repository's CI is to be used for it.
 9. **The library (`runtime = "host"`, D619).** *Leaning:* after the
-   executable. Neither the compiler nor visiterm needs it, and its stack
+   executable. Neither the compiler nor puritty needs it, and its stack
    switch is fibers' work (§WN4).
 
 ## WN11 · The steps, in order
@@ -399,7 +399,7 @@ All nine leanings taken.
   defaulting to the host, with `GENG_CC` naming the cross compiler. Not a
   manifest key. Each dependency is checked against the platform the build
   picked: `windows` takes `os` and `windows` packages and refuses `linux`
-  ones by name. `visiterm/packages/x11` is to say `linux`.
+  ones by name. `puritty/packages/x11` is to say `linux`.
 - **D1075**: the loop is §WN6's A: IOCP is the wait, posts go through it,
   process exits are registered waits, and a thread reads the console.
   `geng_io_wait` stays Linux's.
@@ -557,7 +557,7 @@ application now accepts packages for every platform under `os`, since one
 `geng.lock` serves them all (§NA34's rule for runtimes). The native build
 then refuses a package declared for another platform: "THIS PACKAGE IS FOR
 ANOTHER PLATFORM". Before this, an `os` application refused a `linux`
-package outright, so visiterm's `x11` could not have said `linux` (§WN5). A
+package outright, so puritty's `x11` could not have said `linux` (§WN5). A
 Windows build:
 
 - writes `app.exe` when `--output` names nothing;

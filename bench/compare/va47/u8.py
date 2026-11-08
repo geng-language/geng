@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA47: PACK=points' pages written as bytes straight from the
+"""m4-puritty.md §VA47: PACK=points' pages written as bytes straight from the
 ring's cells, into two `Array.Builder UInt8`, each made `Bytes` by the
 patched core's `Bytes.fromUInt8s` (from-uint8s.patch).
 

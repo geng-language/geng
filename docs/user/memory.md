@@ -194,7 +194,7 @@ write replaced. Reading the older builder walked the record back, so `a` and
 is used once, paid one small allocation a write for the record. The rare
 case, where an older one is read, paid the walk and a copy. It was always
 correct, and silently slower when a builder was shared
-([`m4-visiterm.md` §VA10]; `Builder.set` went from 3.8 ns to about 5).
+([`m4-puritty.md` §VA10]; `Builder.set` went from 3.8 ns to about 5).
 
 ### Affine: the compiler refuses a builder used twice (D922)
 
@@ -237,7 +237,7 @@ older builder, and since D976 the runtime counts on that: natively and on
 JavaScript a builder is one handle on a buffer for as long as it lives, and
 a write is a store into the buffer that answers the same handle, with no
 record. Nothing builds a program the checker refuses, not even a development
-switch, since such a program may answer wrong (D977). visiterm's builder
+switch, since such a program may answer wrong (D977). puritty's builder
 screen runs 1.1–3× faster than it did under D903 ([`m4-own.md` §OW35]).
 
 Natively one cost stays: a buffer of pointers of at most 1 MiB that a minor
@@ -253,7 +253,7 @@ A value of an affine type that is used for the last time without being
 handed on is *dropped*. Natively, the compiler gives a dropped record's
 builders back to the allocator there, so that the next allocation of that
 size reuses the memory at once rather than leaving it for the collector to
-find. This is visiterm's resize ([`m4-free.md` §FR11]):
+find. This is puritty's resize ([`m4-free.md` §FR11]):
 
 ```gren
 resizeTo : Int -> Int -> (moved t : Term) -> Term
@@ -287,7 +287,7 @@ as it did before. Two more limits for now: only a builder a record holds
 is freed, not one held in a local of its own, and only a buffer of plain
 values (numbers, characters), not one of pointers.
 
-In visiterm it frees each screen a resize leaves (20 resizes of a
+In puritty it frees each screen a resize leaves (20 resizes of a
 10,000-row line, 15 ms to 12). Most of what a resize leaves is the pages'
 text, which is `Bytes`, a shared type, so the compiler cannot free it.
 
@@ -407,7 +407,7 @@ at run time. It was measured twice and not taken:
   win, a program that keeps every version (an undo history), is registered,
   to revisit if a real program has it ([`m4-unique-questions.md` Q3]).
 
-- **D1028** (2026-11-01), after visiterm's resize was measured: with the
+- **D1028** (2026-11-01), after puritty's resize was measured: with the
   buffers it drops freed where they are dropped, a resize with no collector
   at all is no faster than one with it ([`m4-free.md` §FR4]). What owned
   values cost is freed without counting; what is shared is where the
@@ -466,15 +466,15 @@ written after it is made (D518), a builder is a persistent tree, and the
   should be freed ([`performance.md`], "What a slice costs").
 - Natively, **few large objects mark faster than many small ones**: one
   `Bytes` per page of rows is nearly free to mark where one `String` per row
-  is not ([`m4-visiterm.md` §VA7]).
+  is not ([`m4-puritty.md` §VA7]).
 
 [`m3-pushlast.md` §PL12–§PL15]: ../m3-pushlast.md
 [`m3-inplace.md` §IP10]: ../m3-inplace.md
 [`m3-memory.md` §MM10–§MM14]: ../m3-memory.md
 [`m3-memory.md` §MM1]: ../m3-memory.md
 [`m3-remset.md`]: ../m3-remset.md
-[`m4-visiterm.md` §VA10]: ../m4-visiterm.md
-[`m4-visiterm.md` §VA7]: ../m4-visiterm.md
+[`m4-puritty.md` §VA10]: ../m4-puritty.md
+[`m4-puritty.md` §VA7]: ../m4-puritty.md
 [`m4-own.md` §OW27]: ../m4-own.md
 [`m4-own.md` §OW35]: ../m4-own.md
 [`m4-unique.md` §UQ4]: ../m4-unique.md

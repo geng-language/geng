@@ -13,7 +13,7 @@ To measure with it:
     git apply bench/unique/unique.patch
     ./harness/native.py --embed
     (cd vendor/gren-lang/compiler && devbox run build)
-    # visiterm's probe: GENG_CFLAGS=-DGENG_TR_UNIQUE with its build-hot.sh
+    # puritty's probe: GENG_CFLAGS=-DGENG_TR_UNIQUE with its build-hot.sh
     # bench/memory: MEM_VARIANTS=unique ./bench/memory/run.py build
     #               ./bench/memory/run.py time --columns stock,unique
 

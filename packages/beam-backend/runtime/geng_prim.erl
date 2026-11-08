@@ -112,7 +112,7 @@
 %% appends pass makes one, and here each is the value it copies.
 -export([str_fresh/1, arr_fresh/1]).
 
-%% TransientOp, all 14: D904's and D905's four (geng-lang m4-visiterm.md
+%% TransientOp, all 14: D904's and D905's four (geng-lang m4-puritty.md
 %% §VA11), §VA16's tr_slice, §VA20's tr_rotate and §VA24's tr_append_slice
 %% last, and D1026's tr_drop after them.
 -export([tr_new/1, tr_new_or_crash/1, tr_from_array/1, tr_push/2, tr_set/3, tr_get/2,
@@ -1588,7 +1588,7 @@ ga_chunk(L) -> {H, T} = lists:split(?W, L), [erlang:list_to_tuple(H) | ga_chunk(
 %% Three of the twelve codes are retired with no type -- `bytes_append`,
 %% `bytes_cmp`, `bytes_to_array` -- so no `core` declares them and there is
 %% nothing here to call. `bytes_from_array` was the fourth until D1018 gave it
-%% a type again (geng-lang m4-visiterm.md §VA47).
+%% a type again (geng-lang m4-puritty.md §VA47).
 
 bytes_length(B) -> erlang:byte_size(B).
 
@@ -1751,7 +1751,7 @@ tr_get({geng_tr, _Live, G, _F}, I) -> ga_get(G, I).
 tr_length({geng_tr, Live, _G, _F}) -> Live.
 
 %% Slots `From` up to `To` as an array, the transient as it was
-%% (m4-visiterm.md §VA16).
+%% (m4-puritty.md §VA16).
 tr_slice(_T, From, To) when To =< From -> {};
 tr_slice({geng_tr, _Live, G, F}, From, To) ->
     arr_from_list(range_list(tr_flush(G, F), From, To)).
@@ -1812,7 +1812,7 @@ tr_slot([{Cnt, _, _, _, _}] = G, I, V) when I < Cnt -> ga_set(G, I, V);
 tr_slot([{Cnt, _, _, _, _}] = G, Cnt, V) -> ga_push(G, V);
 tr_slot(G, I, V) -> tr_slot(ga_push(G, undefined), I, V).
 
-%% D904's and D905's four (m4-visiterm.md §VA11), one call each where a loop
+%% D904's and D905's four (m4-puritty.md §VA11), one call each where a loop
 %% of `tr_set` or `tr_push` was a call an item on JavaScript and natively. A
 %% tree is persistent whatever writes it, so each is a loop of `tr_write`s
 %% here, O(n log n): the transient's contract, not a faster path, which the
@@ -1846,7 +1846,7 @@ tr_copy_within({geng_tr, Live, G, F} = T, To, From, N) ->
     tr_write_list(Live, G, F, To, Run).
 
 %% `N` slots from `From` turned `By` places toward the start, those that pass
-%% it coming back in at the end (geng-lang m4-visiterm.md §VA20, D991).
+%% it coming back in at the end (geng-lang m4-puritty.md §VA20, D991).
 tr_rotate(T, _From, N, By) when By =< 0; By >= N -> T;
 tr_rotate({geng_tr, Live, G, F} = T, From, N, By) ->
     Run = [tr_get(T, K) || K <- lists:seq(From, From + N - 1)],
@@ -1854,7 +1854,7 @@ tr_rotate({geng_tr, Live, G, F} = T, From, N, By) ->
     tr_write_list(Live, G, F, From, Back ++ Front).
 
 %% `S`'s slots `From` up to `To` pushed onto the transient, `S` as it was
-%% (geng-lang m4-visiterm.md §VA24, D996): read whole, then written as
+%% (geng-lang m4-puritty.md §VA24, D996): read whole, then written as
 %% `tr_set_array` writes an array's.
 tr_append_slice(T, _S, From, To) when To =< From -> T;
 tr_append_slice({geng_tr, Live, G, F}, S, From, To) ->

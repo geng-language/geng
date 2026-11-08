@@ -1405,9 +1405,9 @@ did; they are whole-file calls for regular files, and the register keeps it.
 
 ## OS25 · A program on a terminal (D1024): the design
 
-D1024 (`m4-visiterm.md` §VA57) put a pty in `os`: `Os.Process` starts a
+D1024 (`m4-puritty.md` §VA57) put a pty in `os`: `Os.Process` starts a
 program on a terminal of a given size, and the parent gets the terminal's
-master as a handle and a way to resize it. visiterm's phase 2 needs it
+master as a handle and a way to resize it. puritty's phase 2 needs it
 (its `phase2-window.md` §4), and its probe (`probes/geng/pty`, 126 lines of
 C) is what this replaces. This section is the design, written before the
 code, as D1024 asked.
@@ -1516,7 +1516,7 @@ comes back twice, the terminal's echo and `cat`'s, with `\r\n`; closing the
 handle ends a program that traps `SIGHUP` with its own status; a size of
 0 and of 65,536 fail, naming the size; a missing working directory and
 program fail as `spawn`'s do. Each rule checked by breaking it, as §OS20's
-were. Then visiterm's probe moves to `Os.Process` and its `Pty` package
+were. Then puritty's probe moves to `Os.Process` and its `Pty` package
 goes.
 
 ### For Gilbert
@@ -1534,7 +1534,7 @@ goes.
    Leaning yes: a clamped size is a terminal the program and the window
    disagree about.
 4. **The pixel size** (`ws_xpixel`, `ws_ypixel`), which programs that draw
-   images read, left at 0 and registered until visiterm draws images?
+   images read, left at 0 and registered until puritty draws images?
    Leaning yes.
 
 **Answered** (2026-11-02): all four leanings, after Gilbert asked why a
@@ -1559,7 +1559,7 @@ a lower spawn `os` exposed for it, and its handle needs `os`'s own (an
   detail naming it.
   *Replaced 2026-11-06 by Dnene6 (`m4-windows.md` §WN25): 1 to 32,767,
   what a Windows console can have, on every platform.*
-- The pixel size is left at 0, registered until visiterm draws images.
+- The pixel size is left at 0, registered until puritty draws images.
 
 ## OS26 · D1042–D1044 built: a program on a terminal
 
@@ -1585,7 +1585,7 @@ the hang-up at once, not when the `sleep` does. Each rule broken in turn:
 | the master not close-on-exec | the case times out: the second child holds the terminal open |
 | the size not checked | the three out-of-range rows start a program |
 
-**visiterm's probe on it.** visiterm's pty probe (`probes/geng/pty`, its
+**puritty's probe on it.** puritty's pty probe (`probes/geng/pty`, its
 `phase2-window.md` §4) now starts `cat` through `Os.Process` and reads
 with `Os.File.read`, and its own `Pty` package and its 126 lines of C are
 gone. Against the same probe on its old package, both on today's core,
@@ -1598,7 +1598,7 @@ on either; the difference is in how they fall, not in work.
 
 ## OS27 · A read that loses a race (survey, 2026-11-02)
 
-visiterm's loop survey (its `phase2-window.md` §12) races the terminal's
+puritty's loop survey (its `phase2-window.md` §12) races the terminal's
 read against the X connection's events and a frame's timer. To price the
 race, it also raced two reads of one terminal (`x11 double`). **It loses
 bytes.** On `gitlog`, 26,344,379 bytes, three runs read 21,051,866,
@@ -1666,7 +1666,7 @@ JavaScript or BEAM `os` to measure.*
 the runtime gains a give-back for C rows, as D377 gave `Source` one, and
 `os`'s read gives its bytes back to the handle, which answers them first
 at the next read. Held by a case racing two reads of one pipe with bytes
-waiting, every byte exactly once, and by visiterm's `x11 double`; the
+waiting, every byte exactly once, and by puritty's `x11 double`; the
 JavaScript and BEAM `os` are measured against the same case.
 
 ## OS28 · D1045 built: a race loses nothing a branch took
@@ -1729,18 +1729,18 @@ The timer row does not fail under any of them: a timer is not answered in
 the drain that steps a race's branches, so it never wins with a read's
 answer waiting. It holds that a read beside a timer still loses nothing.
 
-**visiterm.** `x11 double`, two reads of a terminal raced, now reads all of
+**puritty.** `x11 double`, two reads of a terminal raced, now reads all of
 `gitlog` (26,344,379 bytes) and `vte-scrolling` (10,666,668), three runs
 each. `x11 read` on `gitlog` takes 204–208 ms and `x11 race` 215–228, as
-before (§OS27, visiterm `phase2-window.md` §12.2).
+before (§OS27, puritty `phase2-window.md` §12.2).
 
 ## OS29 · D1048: whether standard output is a terminal, and its size (2026-11-02)
 
-visiterm's command line wants `gilramir/gren-argparse`, whose runner colours
+puritty's command line wants `gilramir/gren-argparse`, whose runner colours
 help only on a terminal and wraps it to the terminal's width, which node's
 `Terminal.describe` says. `os` had no way to ask. Gilbert had the package
 split into a runtime-free parser and a runner each for node and `os`
-(visiterm `renderer.md` §R11, `gren-argparse` 3.0.0), and the `os` runner
+(puritty `renderer.md` §R11, `gren-argparse` 3.0.0), and the `os` runner
 needs the answer.
 
 **D1048: `Os.Env.standardOutputTerminal : Task x (Maybe { columns : Int,
@@ -1759,13 +1759,13 @@ through a pipe does neither.
 
 ## OS30 · A write the loop can race (D1049, 2026-11-02)
 
-visiterm's phase 3 survey (its `phase3-input.md` §5) found that its loop
+puritty's phase 3 survey (its `phase3-input.md` §5) found that its loop
 hangs on a paste: a pty takes 15–37 KB and then waits for the program on
-it, which, if it echoes, waits for visiterm to read, while visiterm waits
+it, which, if it echoes, waits for puritty to read, while puritty waits
 for `File.write` to finish. Raced instead, a write that loses is cancelled
 and says nothing of what it wrote: §OS27's question, the other way round.
 
-**D1049** (Gilbert, 2026-11-02, taking visiterm's leaning):
+**D1049** (Gilbert, 2026-11-02, taking puritty's leaning):
 
 - **`Os.File.writeSome : Bytes -> Handle -> Task Error Int`** writes what
   the handle takes now and answers how many bytes that was, 0 when it takes
@@ -1805,4 +1805,4 @@ reader has gone fail. Each rule broken in turn:
 |---|---|
 | `writable` answers without waiting | the timer row: `writable won` |
 | `writeSome` answers 0 when the pipe fills after some bytes | a full terminal: `took 0`; the loop: 401,850 bytes of 400,004 |
-| `writeSome` waits for every byte, as `write` does | the case times out: the loop hangs, as visiterm's did |
+| `writeSome` waits for every byte, as `write` does | the case times out: the loop hangs, as puritty's did |

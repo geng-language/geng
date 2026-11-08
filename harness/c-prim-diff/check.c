@@ -146,7 +146,7 @@ static void call_tr_reverse(val *a, val *o) {
     o->p = geng_prim_tr_to_array(w);
 }
 
-/* D904's and D905's four (m4-visiterm.md §VA11), as `check.erl`'s: a
+/* D904's and D905's four (m4-puritty.md §VA11), as `check.erl`'s: a
  * transient pushed from empty, so that the primitive writes in place, and the
  * array it answers (D976: nothing reads the older transient). */
 static void *pushed(geng_array *in) {

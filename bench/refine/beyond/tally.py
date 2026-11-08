@@ -24,7 +24,7 @@ def line(label, rs, key="rung", order=RUNGS):
 files = {
     "census re-judged: core, libraries, format": "retier-core-libraries-format.tsv",
     "census re-judged: compiler, backends": "retier-compiler-backends.tsv",
-    "visiterm": "visiterm.tsv",
+    "puritty": "puritty.tsv",
     "properties: core, os": "properties-core-os.tsv",
 }
 every = []

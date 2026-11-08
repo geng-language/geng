@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA34 RF+W: items-moved.py --writes.
+"""m4-puritty.md §VA34 RF+W: items-moved.py --writes.
 python3 -I items-moved-writes.py BUILD_DIR"""
 import pathlib, runpy, sys
 

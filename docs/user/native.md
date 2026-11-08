@@ -134,7 +134,7 @@ it then does not run out of memory. A library silences them.
 and nothing else: `SIGINT` and `SIGTERM` end the program at once, and its
 `Task.bracket` release handlers do not run, unless the program listens for
 them with `Os.Signal.listen`, which delivers them into a `Source` instead
-([`m4-visiterm.md` §VA5]). A C row that blocks a signal itself with
+([`m4-puritty.md` §VA5]). A C row that blocks a signal itself with
 `pthread_sigmask` blocks it for the whole program, since the runtime's other
 thread blocks every signal (D895). A thread a C row starts should be started with
 `geng_thread_start`, which blocks every signal in it, so that a signal the
@@ -158,7 +158,7 @@ pointer keeps what it points at, so:
   never read as pointers, so binary data cannot keep anything alive by
   accident (D900). A minor collection is a fraction of a
   millisecond. A large structure of few objects (one `Bytes` per page of rows
-  rather than one per row) is nearly free to mark ([`m4-visiterm.md`
+  rather than one per row) is nearly free to mark ([`m4-puritty.md`
   §VA7]). `GENG_GC_PAUSES=<file>` makes a program write every collection it
   ran, and how long it took, when it exits (D899).
 
@@ -224,7 +224,7 @@ no `TERM`: the program's variables are yours to give.
 
 **A C row's blocking work goes on a thread of its own**, started with
 `geng_thread_start`, and comes back through a *post* (D897,
-[`m4-visiterm.md` §VA6]): the row opens one on the program's thread, the
+[`m4-puritty.md` §VA6]): the row opens one on the program's thread, the
 thread sends it `malloc`'d messages, and the loop hands each to the row's
 `ready` on the program's thread, which builds the Geng values and answers.
 The thread must hold no Geng value, not even the wait it answers: the
@@ -242,7 +242,7 @@ A package reaches C through `@extern(c, …)` rows, whose implementations are
 the package's `src/Ext/*.c` ([`m3-native.md` §NA31]).
 
 **A package names the C libraries it links** in its `geng.toml`, and a
-native application may too ([`m4-visiterm.md` §VA2], D890, D891):
+native application may too ([`m4-puritty.md` §VA2], D890, D891):
 
 ```toml
 [native]
@@ -262,7 +262,7 @@ TARGET`, naming what it reached. `node` is the node runtime's; `os` is
 native's. `url` builds natively, its two externs having Geng bodies.
 
 **A `c` row is checked against how the program calls it** (D893,
-[`m4-visiterm.md` §VA3]). The build compiles each `src/Ext/*.c` with the
+[`m4-puritty.md` §VA3]). The build compiles each `src/Ext/*.c` with the
 prototype of every row the program calls after it, so a row with a wrong
 number of arguments, a wrong scalar type, or a plain function where the
 program calls a `Task` row, does not compile:
@@ -360,9 +360,9 @@ computed once for each natively, since the program is copied per type, so a
 [`m3-native.md` §NA30]: ../m3-native.md
 [`m3-native.md` §NA31]: ../m3-native.md
 [`m3-embed.md`]: ../m3-embed.md
-[`m4-visiterm.md` §VA2]: ../m4-visiterm.md
-[`m4-visiterm.md` §VA7]: ../m4-visiterm.md
-[`m4-visiterm.md` §VA3]: ../m4-visiterm.md
+[`m4-puritty.md` §VA2]: ../m4-puritty.md
+[`m4-puritty.md` §VA7]: ../m4-puritty.md
+[`m4-puritty.md` §VA3]: ../m4-puritty.md
 [`m3-embed.md` §EM9]: ../m3-embed.md
 [`m3-os.md` §OS4]: ../m3-os.md
 [`m3-os.md` §OS15]: ../m3-os.md
@@ -371,8 +371,8 @@ computed once for each natively, since the program is copied per type, so a
 [`m3-closeout.md` §CL13]: ../m3-closeout.md
 [`m3-closeout.md` §CL18]: ../m3-closeout.md
 [`m3-remset.md` §RS13]: ../m3-remset.md
-[`m4-visiterm.md` §VA5]: ../m4-visiterm.md
-[`m4-visiterm.md` §VA6]: ../m4-visiterm.md
+[`m4-puritty.md` §VA5]: ../m4-puritty.md
+[`m4-puritty.md` §VA6]: ../m4-puritty.md
 [`m3-memory.md` §MM12]: ../m3-memory.md
 [`warts.md` §9.4]: ../warts.md
 [Keeping Geng programs linear]: performance.md

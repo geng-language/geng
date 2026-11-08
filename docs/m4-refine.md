@@ -4077,13 +4077,13 @@ case-runs, 3821 pass, 60 diverge, as before plus the two cases.
 
 The other two defects of `m4-refine-next.md` RX6. Both were record aliases a
 caller could forge: `Bytes.toBytes { b | count = -2 }` answered bytes never
-written, and visiterm's `decode { lead = 0x41 }` read the EUC-KR index from
+written, and puritty's `decode { lead = 0x41 }` read the EUC-KR index from
 its end.
 
 - **`Bytes.Builder`** is `type Builder = Builder State`, with `State` the
   record it was, kept to the module; `roomFor` works on the `State`. Nothing
   outside `core` read its fields, so no caller changed.
-- **visiterm's `Decoder`** is `type Decoder = Decoder Int`. visiterm's app
+- **puritty's `Decoder`** is `type Decoder = Decoder Int`. puritty's app
   only passes back what `decode` answered. Its charset harness asked whether a
   lead was kept by reading the field, so `Vt.Charset` gains
   `pending : Decoder -> Bool`; the EUC-KR probe carries a `Decoder` beside
@@ -4113,7 +4113,7 @@ which constructor through a Core function, which this lowers too.
 Rebuilt with it, the probe ran 400.2 and 400.5 million cycles and 1,855.5
 million instructions, beside 399.9 for the record built by the same compiler.
 Its `charset`, `bytewise` and `runs` modes check what they decode against the
-UTF-8 and agree, and visiterm's charset gate passes its 17 lines. JavaScript and the BEAM do not
+UTF-8 and agree, and puritty's charset gate passes its 17 lines. JavaScript and the BEAM do not
 change: JavaScript keeps a one-constructor type's tag, and `--optimize` unboxes
 a one-field one as it did.
 

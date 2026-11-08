@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA31 SAME: a set of a pointer into a builder that already
+"""m4-puritty.md §VA31 SAME: a set of a pointer into a builder that already
 holds it there stores nothing and makes no ownership test, as when
 `Builder.update` puts back the row it took out. The buffer's shape is checked
 first, so the slot is read as what it holds; the index is in range, as the Geng

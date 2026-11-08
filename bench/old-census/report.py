@@ -101,7 +101,7 @@ def symbolize(binary: Path, addrs):
 
 
 def short(fn: str) -> str:
-    # g_github_ocom_sgilramir_svisiterm_hvt__Vt_oResize__reflowCols -> Vt.Resize.reflowCols
+    # g_github_ocom_sgilramir_spuritty_hvt__Vt_oResize__reflowCols -> Vt.Resize.reflowCols
     if fn.startswith("g_") and "__" in fn:
         parts = fn.split("__")
         return parts[1].replace("_o", ".") + "." + "__".join(parts[2:])

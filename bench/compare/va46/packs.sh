@@ -1,6 +1,6 @@
 #!/bin/sh
-# m4-visiterm.md §VA46: D901's packed pages against cells pages, on the probe
-# as it is (visiterm b99e31b, core with D1017). Builds `onepass` (onepass.py),
+# m4-puritty.md §VA46: D901's packed pages against cells pages, on the probe
+# as it is (puritty b99e31b, core with D1017). Builds `onepass` (onepass.py),
 # `onepass7` (its run bytes through fromCodePoints, masked to 7 bits: wrong
 # attributes by design, a bound), and check builds of the probe and onepass
 # whose summary sums every page's bytes, then times each PACK and reads the
@@ -10,7 +10,7 @@
 # usage: packs.sh WORK
 set -e
 W=$(realpath "$1"); R=/home/gram/prj/geng-lang; C=$R/vendor/gren-lang/compiler
-P=$HOME/prj/visiterm/probes/geng/core; IN=$R/.harness-work/compare/inputs/visiterm-va43
+P=$HOME/prj/puritty/probes/geng/core; IN=$R/.harness-work/compare/inputs/puritty-va43
 for i in vte-scrolling gitlog ls cup editing vte-unicode; do cp $IN/$i.txt $W/; done
 make_() { # SRC OUT
   (cd $1 && PATH=$R/.devbox/nix/profile/default/bin:$PATH GENG_BIN=$C/geng \
@@ -37,7 +37,7 @@ fresh src-onepass;  python3 -I $R/bench/compare/va46/onepass.py $W/src-onepass/s
 fresh src-onepass7; python3 -I $R/bench/compare/va46/onepass.py $W/src-onepass7/src/Hot.geng
 edit $W/src-onepass7/src/Hot.geng "[('$ATTRS','$ATTRS7')]"; make_ $W/src-onepass7 $W/prog-onepass7
 for v in base onepass; do
-  fresh chk-$v; (cd $W/chk-$v && patch -s -p1 < $R/bench/compare/visiterm-pages.patch)
+  fresh chk-$v; (cd $W/chk-$v && patch -s -p1 < $R/bench/compare/puritty-pages.patch)
   [ $v = onepass ] && python3 -I $R/bench/compare/va46/onepass.py $W/chk-$v/src/Hot.geng
   edit $W/chk-$v/src/Hot.geng "[('$JOINED','$JOINED1')]"; make_ $W/chk-$v $W/prog-chk-$v
 done

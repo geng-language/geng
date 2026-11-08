@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA35: the runtime as it was before D1014 (geng-lang
+"""m4-puritty.md §VA35: the runtime as it was before D1014 (geng-lang
 6973dce1), its handle keeping `owner` and reaching its items through `link`.
 Written over a kept build's copy of the runtime. python3 -I before.py BUILD_DIR"""
 import pathlib, subprocess, sys

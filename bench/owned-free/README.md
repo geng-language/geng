@@ -14,10 +14,10 @@ are read for the last time. `GENG_EXP_FREE` picks what is freed:
 a static array the nursery scans it as roots, which pins young objects and
 changes what is freed (§FR3).
 
-To rebuild (visiterm 2078fc4, geng-lang c3889591):
+To rebuild (puritty 2078fc4, geng-lang c3889591):
 
-    cp -r ~/prj/visiterm/harness/bench/{geng.toml,geng.lock,src,build.sh} DIR/
-    # in DIR/geng.toml, the visiterm-vt path made absolute
+    cp -r ~/prj/puritty/harness/bench/{geng.toml,geng.lock,src,build.sh} DIR/
+    # in DIR/geng.toml, the puritty-vt path made absolute
     (cd DIR && ./build.sh --debug-info)
     ./apply.py DIR/core-bench.native-build
     sh DIR/core-bench.native-build/compile.sh DIR/core-bench-exp

@@ -1,19 +1,19 @@
-# M4 · visiterm's pages held affinely (survey for D1027, 2026-11-01)
+# M4 · puritty's pages held affinely (survey for D1027, 2026-11-01)
 
 Status: **survey, answered 2026-11-01 (§OP10, D1031–D1035): all five
 leanings taken; §OP11 explains D1034, which Gilbert then asked built
 first, and §OP12 builds it. §OP13 builds D1031 and D1032. §OP15 builds
-visiterm's rewrite (D1035) and finds two things in the compiler it needs
+puritty's rewrite (D1035) and finds two things in the compiler it needs
 first, the marks over a builder of affine records and the drops through a
 loop; §OP16 asks Gilbert about them, and §OP17 has his answers (D1036–D1039):
 the marks are surveyed next. §OP18 builds D1036 and D1037, and §OP19
-lands the rewrite in visiterm (D1038). §OP20 leaves `dropOver`'s page to
+lands the rewrite in puritty (D1038). §OP20 leaves `dropOver`'s page to
 the collector (D1040), which closes D1027. §OP21 measures what freeing it
 buys, finds §OP20 underestimated it, and asks Gilbert about a rule;
 §OP22 has his answers and builds it (D1041). §OP23 fixes a wrong drop
-visiterm's fuzzer found (D1046), and §OP24 the root numbers it found
+puritty's fuzzer found (D1046), and §OP24 the root numbers it found
 colliding (D1047).** Measured against
-visiterm 60a4d07, geng-lang 83114c9a and the compiler 60bf73b8. The census
+puritty 60a4d07, geng-lang 83114c9a and the compiler 60bf73b8. The census
 is `bench/owned-pages/census.sh`, which needs nothing built beyond the
 compiler.
 
@@ -24,7 +24,7 @@ Governing decisions: **D901** (cold scrollback as pages of `Bytes`),
 (`Bytes.fromUInt8s`), **D1026** (a builder's buffer freed where the checker
 sees it dropped), **D1027** (this), **D1028** (the collector stays).
 
-D1027 says: visiterm's pages hold their bytes affinely, with an owned bytes
+D1027 says: puritty's pages hold their bytes affinely, with an owned bytes
 type in `core` (`m4-free.md` §FR6 a), so that the resize that consumes the
 old pages drops them and D1026's pass frees them. It starts as a survey of
 what reads a page and whether each read can borrow. The pages are three
@@ -37,7 +37,7 @@ histories (§FR4).
 |---|---|
 | **Every read of a page can borrow.** 40 functions read one; none keeps a page or a view of one past the resize or dump it serves, except `Recut`'s three records that hold a `Bytes` view while new pages are written | OP2, OP4 |
 | **A page made affine, with nothing else changed, gives 16 refusals in three modules**, in five shapes: a record update that reads a page after moving it (3), a copy of the pages' builder (2), a function that answers a page it was only lent (4), an array of pages split and read again (3), and a lent page handed to `Maybe.map` (4) | OP3 |
-| **Each shape has a rewrite in visiterm under today's rules.** No new checker rule is needed. One refusal is the checker being less exact than it could be (`Maybe.map` over a borrow whose callback only looks), and `when` gets around it | OP3, OP7 |
+| **Each shape has a rewrite in puritty under today's rules.** No new checker rule is needed. One refusal is the checker being less exact than it could be (`Maybe.map` over a borrow whose callback only looks), and `when` gets around it | OP3, OP7 |
 | **What a page holds makes three more sites the census cannot show**: `Recut`'s `Out.pend`, `Span.text` and its chunk source each store a `Bytes` view of an old page's text. Under an owned type they hold the page's index instead, and the copy reads the page at that point | OP4 |
 | **Pages die in six places**: a resize's old pages after they are cut again, the pages a resize takes back into the ring, the oldest page over the byte limit (`dropOver`, during output as well as at a resize), and the whole scrollback at ED 3 and at RIS | OP5 |
 | **Dropping pages during output saves memory, not collections.** Feeding `gitlog` at the default 4 MB limit runs 3 full collections, the same as with no limit, and the heap ends at 49 MB against about 5 MB live | OP5 |
@@ -75,7 +75,7 @@ the scrollback only through `Vt.dump`, `historyBound` and `recutHolds`. The
 
 ## OP3 · What the checker refuses
 
-`bench/owned-pages/census.sh` copies visiterm's `vt` and `core-bench`, adds
+`bench/owned-pages/census.sh` copies puritty's `vt` and `core-bench`, adds
 one field to `Page`, `own : Builder UInt8`, set to `Builder.empty 0`
 wherever a page is made (`affine-page.diff`, three lines), and builds with
 the checker on. The builder makes the page affine (D922) and changes
@@ -169,7 +169,7 @@ and copying them (D1018's `fromUInt8s`), which saves a copy natively. But:
   `Builder UInt8` is a byte an item. On node it is an array of numbers,
   and on the BEAM a tuple or tree. D901 put cold scrollback in `Bytes` to
   make it small and keep the collector from reading it. A page as a
-  builder there would be several times its bytes and all scanned. visiterm's core is
+  builder there would be several times its bytes and all scanned. puritty's core is
   `runtime = "any"`.
 - **A builder grows by doubling**, so a page's text would carry its slack
   unless each builder were made at its exact size. `finish` knows the size,
@@ -248,7 +248,7 @@ and nothing measured asks for it.
 **The checker's one imprecision**, OP3 e: `Maybe.map f m`, where `m` is a
 borrow and `f` only looks and answers nothing affine, is refused because
 `Maybe.map` hands its contents over (D936). It is sound to accept, since
-nothing affine leaves the call. visiterm can write `when`. It is a
+nothing affine leaves the call. puritty can write `when`. It is a
 register entry, not part of D1027.
 
 ## OP8 · What it costs and what it buys
@@ -293,9 +293,9 @@ the first 20 resizes and the cost of each after them.
    and the container buffers. *Leaning: yes*, as D1026 leaves pointer
    buffers. Revisit if a measurement shows them.
 4. **`Maybe.map` over a borrow** (OP7). *Leaning: register it as checker
-   precision.* visiterm writes `when`, and D1027 does not wait on it.
+   precision.* puritty writes `when`, and D1027 does not wait on it.
 5. **The order**: the type, its drop and the container drop in geng-lang
-   with their corpus cases. Then visiterm's rewrite (OP3's five shapes and
+   with their corpus cases. Then puritty's rewrite (OP3's five shapes and
    OP4's three views), checked by replay, esctest2, the differential
    fuzzer and the dump hashes. Then measured with §FR4's matrix, D1029's
    two numbers, and the heap after a feed at the default limit (OP5).
@@ -319,12 +319,12 @@ All five leanings of §OP9, as asked.
   buffers, are left to the collector**, as D1026 leaves buffers of
   pointers. To revisit if a measurement shows them.
 - **D1034 · `Maybe.map` over a borrow is registered as the checker's
-  imprecision** (§OP11), not built. visiterm writes `when`.
+  imprecision** (§OP11), not built. puritty writes `when`.
   ***Amended the same day**: Gilbert asked for it built now rather than
   registered, before D1031, since D1031 makes borrows of pages common and
   the fact enters every package's interface. Built in §OP12.*
 - **D1035 · The order**: D1031 and D1032 in geng-lang with their corpus
-  cases; then visiterm's rewrite (§OP3's five shapes, §OP4's three views),
+  cases; then puritty's rewrite (§OP3's five shapes, §OP4's three views),
   held by replay, esctest2, the differential fuzzer and the dump hashes;
   then measured with §FR4's matrix, D1029's two numbers, and the heap after
   a feed at the default limit (§OP5).
@@ -379,10 +379,10 @@ Array.get i pages is Just p -> p.text` (two in `fastLine`, one in
 `resizeScreen`) gives 12 refusals where it gave 16: all four of shape e.
 The fold closure at Recut:608 and `anyLine`'s double use at 229 go with
 the sites at 611, as §OP3 said, and nothing new appears. So the workaround costs three `when`s
-in visiterm, and the precise rule is a change to every summary. That is
+in puritty, and the precise rule is a change to every summary. That is
 why it is registered (D1034) rather than built: worth weighing before the
 public release (M7), where users will meet `Maybe.map` over `Array.get`
-more often than visiterm does.
+more often than puritty does.
 
 ## OP12 · D1034 built: a borrow handed through a callback (2026-11-01)
 
@@ -454,7 +454,7 @@ keeps the error, which is a use that takes `result` without handing it.
 That is right for an error that holds a builder, and less exact than it
 could be for one that cannot hold one; it is left so.
 
-**visiterm.** `census.sh` with the `Maybe.map` sites left as written now
+**puritty.** `census.sh` with the `Maybe.map` sites left as written now
 gives 12 refusals, where it gave 16, and none at a `Maybe.map`: §OP3's
 shape e is gone without the `when` rewrite.
 
@@ -580,17 +580,17 @@ e89ee0a, compiler 6643a223.
 
 ## OP14 · The marks read `$P` as the drops now do (2026-11-01)
 
-Gilbert asked whether the in-place pass should be looked at before visiterm's
+Gilbert asked whether the in-place pass should be looked at before puritty's
 rewrite, since §OP13 left it reading `Mono`'s pointer shape as holding no
 affine record, the reading that made a wrong drop, and the rewrite makes
-visiterm's pages affine records whose `Owned` fields `Mono` types `$P`.
+puritty's pages affine records whose `Owned` fields `Mono` types `$P`.
 
 **What was changed.** `holdsRecAffineNode` and `declHolds` take `$P` as able to
 hold an affine record, as a type variable is, and not as affine itself, so it
 makes no record eligible for a mark that was not.
 
 **What it moved.** No mark. `core-golden`'s 215 items, its `mono/` among them,
-are byte for byte what they were. In visiterm's `core-bench`, built with
+are byte for byte what they were. In puritty's `core-bench`, built with
 `GENG_INPLACE_REPORT` by the binary before and after, every update's decision
 is the same, 302 in place of 630, and the only lines that differ are three
 explanations in `Json.Value`; the two `core-bench` binaries are identical, so
@@ -611,9 +611,9 @@ as plain it did, the same day the same reading was found unsound in the drops.
 
 ## OP15 · D1035's rewrite built, and two things in the compiler it needs first (2026-11-01)
 
-visiterm's core was rewritten as §OP3 and §OP4 say, against visiterm 60a4d07,
+puritty's core was rewritten as §OP3 and §OP4 say, against puritty 60a4d07,
 geng-lang 72ebe71f and the compiler 44b2fc24. It is not committed in
-visiterm: it fails `harness/perf.py` by up to 126%, for a reason in the
+puritty: it fails `harness/perf.py` by up to 126%, for a reason in the
 marks, and the drops it was written for do not fire, for a reason in the
 drop pass. The diff is `bench/owned-pages/rewrite.diff`, and
 `bench/owned-pages/rewrite.sh DIR` builds it and prints the two numbers
@@ -629,7 +629,7 @@ below.
   `Builder.toArray`, `Array.dropFirst` and `Builder.fromArray`. `pagesOf` is
   gone. A resize takes the pages out of the scrollback (`takePages`), and
   `Dump` reads them in place with a loop over the slots (`readBack`). It is
-  a loop, not a fold with a function: visiterm found earlier that a part
+  a loop, not a fold with a function: puritty found earlier that a part
   of the term handed to a function value is taken as kept for every
   in-place update in the program.
 - **Shape c** (a lent page answered): `settlePlain` became a question,
@@ -740,7 +740,7 @@ was lent (D920), but its facts are a Geng package's (`Geng.Own.Check`) and do
 not reach the Haskell pass, which takes only the `moved` marks from the
 signatures (D1026).
 
-**Found on the way, apart from D1027.** visiterm's `clearScrollback`
+**Found on the way, apart from D1027.** puritty's `clearScrollback`
 (ED 3) empties the pages but leaves `Back.bytes` and `rows`. Each page
 pushed after it is then taken as over the limit and dropped. Measured on
 60a4d07's `core-dump`, 20×5 with a 12,000-byte limit: 3,000 lines, ED 3,
@@ -765,12 +765,12 @@ leave 1,500.
    facts carried into the Haskell passes, and it would rest the drops on
    the checker beyond the `moved` marks.*
 3. **The order.** *Leaning: 1, then 2, in geng-lang with their corpus
-   cases. Then the rewrite lands in visiterm, held by replay, esctest2, the
+   cases. Then the rewrite lands in puritty, held by replay, esctest2, the
    fuzzers and the dumps as D1035 says, and is measured.* Both items are
    compiler work that D1035 took D1031 and D1032 to cover. They did not:
    the census (§OP3) asked the checker, not the marks or the drop pass.
-4. **`clearScrollback`** is visiterm's bug, apart from D1027. *Leaning:
-   fix it in visiterm now, with a replay case of ED 3 and then more output
+4. **`clearScrollback`** is puritty's bug, apart from D1027. *Leaning:
+   fix it in puritty now, with a replay case of ED 3 and then more output
    under a limit.*
 
 ## OP17 · Gilbert's answers (2026-11-01)
@@ -787,10 +787,10 @@ All four leanings of §OP16, as asked.
   everything the loop reads. The pass proves it for itself (D984); the
   checker's facts are not carried into the Haskell passes.
 - **D1038 · The order**: D1036, then D1037, in geng-lang with their corpus
-  cases; then the rewrite lands in visiterm, held and measured as D1035
+  cases; then the rewrite lands in puritty, held and measured as D1035
   says.
-- **D1039 · visiterm's `clearScrollback` is fixed now**, apart from D1027.
-  *Done the same day: visiterm 9db8e51, `vt-core.md` §VC38. ED 3 sets
+- **D1039 · puritty's `clearScrollback` is fixed now**, apart from D1027.
+  *Done the same day: puritty 9db8e51, `vt-core.md` §VC38. ED 3 sets
   `Back.bytes` and `rows` to 0; the replay case
   `scrollback-erase-3-limit`, seeded from Ghostty, failed before it (464
   rows of 2,000 kept) and passes after. Replay 325, esctest2 392.*
@@ -807,7 +807,7 @@ that is not fresh without a callee to blame. The rewrite had 22. Following
 each to its leaf gave four shapes, three in the marks and one in `answers`,
 the fact both walks read:
 
-| shape | where in visiterm | what the marks did | what they do now |
+| shape | where in puritty | what the marks did | what they do now |
 |---|---|---|---|
 | **a primitive's result** | `Builder.empty`, `pushLast`, `set`, `toArray`, `fromArray`; `Array.dropFirst` | never its own | its own when every argument it may hold is handed over (`primHolds`, as the drops count it since §OP13). A read of an element (`arr_get`, `tr_get`) is still not its own, since its container holds it too |
 | **a read of an element** | `dropOver`'s `Builder.get` before its `Builder.set` | taints the container, as handing it on | links to the container, as a field access does, and hands nothing on, as the drops since §OP13 |
@@ -817,7 +817,7 @@ the fact both walks read:
 The last is D1037, and it was found here first: the marks read `answers`
 too, so the loops kept `takeSpans` not fresh until `answers` followed jumps.
 
-Two leaves were visiterm's, and the rewrite changed them:
+Two leaves were puritty's, and the rewrite changed them:
 
 - `resizeScreen` handed the screen to `recutPages` and then to `resized`,
   which read only `s.saved`. It now takes the saved cursor.
@@ -901,10 +901,10 @@ grow by their two modules (310 to 312 pre-pass, 971 to 973 post-pass).
 
 ## OP19 · The rewrite landed (D1038, 2026-11-01)
 
-visiterm 9496e75 is the rewrite of §OP15, built with the fork at
+puritty 9496e75 is the rewrite of §OP15, built with the fork at
 9cb38c60, with two changes since `rewrite.diff`: `popLast` shortens the
 last page by copying its kept rows into a page of their own, and the
-resize hands `resized` the saved screen apart from the pages. visiterm's
+resize hands `resized` the saved screen apart from the pages. puritty's
 `vt-core.md` §VC39 has it in full. `rewrite.diff` and `rewrite.sh` stay
 as §OP15's record, against 60a4d07.
 
@@ -1015,7 +1015,7 @@ heap in use at a feed's last full collection, less the input file, about
 9 MB. That snapshot is from mid-feed, with 2 or 3 collections in a feed.
 This measures the gain directly (`bench/owned-pages/dropover.sh`).
 
-**The experiment.** visiterm a46a997's `core-bench` was built with
+**The experiment.** puritty a46a997's `core-bench` was built with
 `--debug-info`, so that its C is kept. Three `geng_bo_drop` calls were put
 by hand into `dropOver`'s C, on the old page's `text`, `heads` and `runs`,
 after its sizes are read and before `Builder.set` writes over it. The
@@ -1083,7 +1083,7 @@ hold nothing.
 
 1. **Build the rule (D1041)?** Leaning yes: it halves a full pane's memory
    in the experiment, uses facts the pass has, and leaves the marks alone.
-   It would land with the corpus case above, the 16 gates, visiterm's
+   It would land with the corpus case above, the 16 gates, puritty's
    replay, esctest2, dumps and fuzzers, and this table measured again on
    the build.
 2. **`setMany` too?** Leaning no. Nothing writes affine elements with it
@@ -1150,7 +1150,7 @@ and `geng-c-gc`, each showing emptied bytes.
 
 `core-golden` moves one other case, `accept/inplace-affine-elements`: its
 `trim` writes over a slot with `Builder.set`, and now drops what it wrote
-over. Its output is the same on every target. visiterm's bench has one
+over. Its output is the same on every target. puritty's bench has one
 such call, `dropOver`'s (`GENG_DROP_REPORT`: `drop over set {each .heads
 (owned) .runs (owned) .text (owned)}`). The marks stay at 312.
 
@@ -1158,7 +1158,7 @@ such call, `dropOver`'s (`GENG_DROP_REPORT`: `drop over set {each .heads
 run, on a test of the BEAM runtime's process-held sources ("wanted {1,0},
 got {2,0}"); the drop pass is native only, and the rerun passed.
 
-**visiterm** (`vt-core.md` §VC42): replay 325 of 325, esctest2 392, the
+**puritty** (`vt-core.md` §VC42): replay 325 of 325, esctest2 392, the
 dumps the same on 153 of 153, both fuzzers clean (`--diff` coverage 6,272,
 the core's own 6,144). The feed at the default limit, against a46a997
 built before D1041 (`dropover.sh`'s build with the frees off):
@@ -1177,7 +1177,7 @@ record, which keeps the new counts, and every time is within its budget.
 
 ## OP23 · D1046: a scalar read off a record is no alias for the drops (2026-11-02)
 
-**How it was found.** visiterm V33 (`phase2-window.md` §15.6) made a page's
+**How it was found.** puritty V33 (`phase2-window.md` §15.6) made a page's
 rows a field of `Back`, and `resizeScreen` reads it first:
 
 ```gren
@@ -1222,7 +1222,7 @@ drop has just emptied, or, with the pages read after, is not made at all;
 three shapes tried (pages read again, 40,000-byte pages past the nursery's
 chunk, a builder grown past its capacity) answered right without the fix.
 The fix shows in the drop report (`drop left .pages …` and `drop pages
-[…]`, no drop of `ring`) and in the C, and visiterm's crashing input runs
+[…]`, no drop of `ring`) and in the C, and puritty's crashing input runs
 clean. `core-golden` holds it all the same: the monomorphized golden is
 the Core after the drops, so the row's pins `tr_drop` on `left.pages` and
 no drop of `ring`, and the bug back would move it.
@@ -1327,7 +1327,7 @@ stash bit cleared (`Array.partitionHelp`'s fifth), and
 `Protobuf.Encode.fixed`'s result fresh; in the cases, `drop-builder`'s
 `rowAt` and `drop-owned`'s `ownedFrom` gain an exclusive parameter.
 
-visiterm's drop report, its fuzzer built with the compiler before and
+puritty's drop report, its fuzzer built with the compiler before and
 after: every line under `Vt` the same, 451 drops; what differs is eight
 library summaries and four reasons.
 

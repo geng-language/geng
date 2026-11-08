@@ -111,7 +111,7 @@ right-hand column**: 0.1–0.2 s on three, nothing on four, half a second on
 `bench/unique/unique.patch` gives the runtime an unsound mode in which every
 builder write is assumed to be through the only handle: no new handle, no
 record. It is what the compiler could emit if it had proved every older
-handle dead (Q1). visiterm's builder screen, ms, least–most of five runs,
+handle dead (Q1). puritty's builder screen, ms, least–most of five runs,
 every checksum the same:
 
 | input | today (D903) | handle removed | D902's budget |
@@ -131,7 +131,7 @@ The budget is met on 4 inputs of 13, where today it is met on 1. On
 they build their arrays through whole-array calls and the transients, which
 already write in place.
 
-**So the handle is visiterm's cost and not the benchmark programs'.** It is
+**So the handle is puritty's cost and not the benchmark programs'.** It is
 a quarter to a half of a program that writes a builder one cell at a time,
 and does not reach D902's budget alone.
 
@@ -142,7 +142,7 @@ used again and emit a plain store for them, with no new handle and no record?
 Every other write would stay D903's, which is always correct.
 
 **Answered: yes (D913), with an exchange added to `Array.Builder` first**
-(`swap` or `update`, below). The exchange makes visiterm's rows provable, and
+(`swap` or `update`, below). The exchange makes puritty's rows provable, and
 it is the shape the proof needs. (This also said the exchange makes today's
 D903 builds cheaper. Measured in §UQ14, it does not: level on text, 7–16%
 slower on region scrolls until the proof makes its writes stores.)
@@ -185,11 +185,11 @@ put in the first class that proves it:
 | A | used once on every path: a local rule proves it | 97 |
 | B | linear once the rule follows the handle through a record field, a helper or mutual recursion | 16 |
 | E | linear once the rule knows how often a higher-order function calls its argument | 54 |
-| C | a builder inside a builder (visiterm's rows) | 9 |
+| C | a builder inside a builder (puritty's rows) | 9 |
 | D | really shared: an older handle used after a newer one is made | 50 |
 
 By tree: `core` is 35 A, 5 B, 12 E and nothing else. The parser in
-`compiler-common` is 13 A, 1 B, 25 E and 2 D. visiterm's `Hot.geng` is 8 B,
+`compiler-common` is 13 A, 1 B, 25 E and 2 D. puritty's `Hot.geng` is 8 B,
 9 C and 1 E. The corpus holds 48 of the 50 D sites, and they are deliberate:
 `builder-runs` and `builder-stale` exist to test that older handles still
 read correctly.
@@ -254,7 +254,7 @@ continuation, so at run time `acc` is used once. The rule must know that.
 
 ### The case that cannot be proved without an API change
 
-visiterm's screen is a builder of row builders. Writing a cell does this:
+puritty's screen is a builder of row builders. Writing a cell does this:
 
 ```
 row = rowAt y screen                -- the row is still in the screen
@@ -289,7 +289,7 @@ function.
 *Corrected 2026-10-25 (`m4-unique.md` §UQ14): this said that under D903 as
 it stands `update` would also be faster today. Measured, it is not. Built in
 `core` as a `get`, the function and a `set`, it is level with the old shape
-on visiterm's text inputs, and `swap` and `moveWithin` are 7–16% slower on
+on puritty's text inputs, and `swap` and `moveWithin` are 7–16% slower on
 the four region scrolls, since each makes two D903 writes where the old
 shape made one. The exchange pays only with the proof.*
 
@@ -301,7 +301,7 @@ vacated slots with a value the caller names would remove the need.
 ### What it buys, and what it does not
 
 - It buys the "handle removed" column in Q0 on code that writes a builder an
-  element at a time: visiterm's screen, `core`'s `map`, `keepIf` and
+  element at a time: puritty's screen, `core`'s `map`, `keepIf` and
   `mapAndFlatten` loops, the parser's loops. On `bench/memory`'s programs it
   buys nothing.
 - It works the same on JS. The BEAM has no builder writes to change.
@@ -352,7 +352,7 @@ default's glyph. Because `step` no longer consumes `acc` in one place, its
 signature says the parameter is not owned. Every call from the fold then
 goes to the D903 `step`, so **every** cell pays the handle, not only the wide
 ones. The output does not change. Only the time does: a program that spends
-its time in such a loop, as visiterm's `ls` does, goes back from 99–104 ms
+its time in such a loop, as puritty's `ls` does, goes back from 99–104 ms
 to 157 (Q0). The census would report the
 site as "shared: `acc`, captured by a lambda, `Render.geng` 14".
 
@@ -510,7 +510,7 @@ examples need.
 
 **3. The steps.** Each is a checkpoint with the gates passing:
 
-1. `core`: `Builder.update`, `swap` and `moveWithin`. visiterm's probe is
+1. `core`: `Builder.update`, `swap` and `moveWithin`. puritty's probe is
    rewritten on them and measured on D903 alone.
 2. The shared constants: `Json.Value`'s `noElements` and `noPairs` and the
    parser's seeds are made fresh at each use.
@@ -523,7 +523,7 @@ examples need.
    which the unsound mode got wrong.
 5. Signatures across functions (class B), then `String.foldl` in `FoldSpec`
    and the `oneOf`/`loop` facts (class E).
-6. Measured: visiterm's probe against Q0's "handle removed" column, and
+6. Measured: puritty's probe against Q0's "handle removed" column, and
    `bench/memory`, natively and on node.
 
 *Amended 2026-10-25 (`m4-unique.md` §UQ14): step 1 is built and measured;
@@ -769,8 +769,8 @@ What Q0 says about the choice between them:
   uncounted, which has not been done.
 - **Pauses.** Counting would trade collection pauses for pauses when a large
   structure dies. G7's measurement no longer argues for that trade: with
-  D900 and D901 the longest native pause on visiterm's heap is 3.0–3.7 ms at
-  four panes, under the 4 ms goal (`m4-visiterm.md` §VA7.7).
+  D900 and D901 the longest native pause on puritty's heap is 3.0–3.7 ms at
+  four panes, under the 4 ms goal (`m4-puritty.md` §VA7.7).
 - **Where counting wins**: `undo`'s shape, every version kept (Q3).
 
 ### The languages Gilbert named
@@ -814,7 +814,7 @@ What Q0 says about the choice between them:
 
 | lever | what it removes | measured ceiling | source |
 |---|---|---|---|
-| uniqueness, inferred (Q1) or written | the handle and record per builder write | visiterm's builder screen 1.1–2.1× faster; `bench/memory` unchanged | Q0 |
+| uniqueness, inferred (Q1) or written | the handle and record per builder write | puritty's builder screen 1.1–2.1× faster; `bench/memory` unchanged | Q0 |
 | reuse of a matched constructor under uniqueness (Perceus's reuse without counts) | allocating a node rebuilt from one taken apart | not measured; D579's transients already write `Dict` folds in place | |
 | locality (stack or region allocation) | nursery allocation of values that never escape | at most Q0's right-hand column; how many values escape is not measured | Q0 |
 | no tracing collector (linear plus counts) | the collector | Q0's right-hand column: 0.1–0.2 s on three programs, 0.5 s on `undo` | Q0 |
@@ -846,7 +846,7 @@ that its census shows where inference gives up in real code:
 
 1. A locality census over Core: how many allocations, by count and by
    bytes, never escape their function, on `bench/memory`, the self-compile
-   and visiterm's probe. That is the ceiling of stack allocation.
+   and puritty's probe. That is the ceiling of stack allocation.
 2. Q1's census after the pass is built: which unproved sites a written mode
    would turn into proved ones, and which into errors.
 3. Modes or multiplicities: written beside `m4-refine.md`'s checker, with
@@ -918,7 +918,7 @@ Q1's analysis.
 `undo`: every version kept. The nursery copies what survives, so a program
 whose data all survives pays to copy all of it. §MM6 measured counting at its
 best there (0.69 s against the nursery's 1.51 by hand). A text editor's undo
-history or an event-sourced log has this shape. visiterm's scrollback is
+history or an event-sourced log has this shape. puritty's scrollback is
 close: rows live long, but they are written in place through builders, not
 kept as versions.
 
@@ -973,7 +973,7 @@ repeated writes to the same place, with a card table or a remembered set
 that removes duplicates?
 
 **Answered: yes (D916). It is the condition on Q1's native half**, and
-measure on visiterm's screen once its rows are linear.
+measure on puritty's screen once its rows are linear.
 
 ### Background
 
@@ -994,7 +994,7 @@ Builder.set y row2 screen    -- remembered again: slot y
 ### The measurement
 
 The first form of the unsound mode wrote every pointer in place. On
-visiterm's `bottom_small_region` it took **7.4 s where today's build takes
+puritty's `bottom_small_region` it took **7.4 s where today's build takes
 247 ms**, and `perf` put 95% of that in the nursery's `forward` (71%) and
 `minor_scan` (24%), the remembered set being processed. Today's build never
 meets this, because D903's epoch rule copies a builder buffer the first time
@@ -1022,7 +1022,7 @@ growing list.
 
 D903's rule writes a buffer **over 1 MiB** in place without copying, so a
 pointer buffer that large already pays one remembered entry per write today.
-visiterm keeps 100,000 lines a pane (D902); kept as one builder of row
+puritty keeps 100,000 lines a pane (D902); kept as one builder of row
 handles, that is 800 KB of pointers, just under the threshold, and a larger
 scrollback or a wider cell would cross it. This was not measured. It is the first thing to measure
 if the answer is yes.
@@ -1039,11 +1039,11 @@ if the answer is yes.
 | if… | then… |
 |---|---|
 | Q1 yes | `Builder.update`/`swap` in `core` first, then the analysis over Core; Q5 decides its native half |
-| Q1 no | visiterm's core is written on D903 as it is, and §VA14.1's second item (`map`, `keepIf`, `mapAndFlatten` written as runs) is the next lever |
+| Q1 no | puritty's core is written on D903 as it is, and §VA14.1's second item (`map`, `keepIf`, `mapAndFlatten` written as runs) is the next lever |
 | Q2 yes | a type-system design survey of its own, after Q1 shows where inference gives up |
 | Q3 yes | §MM6's model over today's nursery first; a native runtime rewrite after |
 | Q4 yes | a collector design survey; it pairs with Q5's card table |
-| Q5 yes | measure the >1 MiB case first, then a card table or deduping set, measured on visiterm's screen |
+| Q5 yes | measure the >1 MiB case first, then a card table or deduping set, measured on puritty's screen |
 
 The answers together (Q1, Q3, Q4 and Q5 answered, Q2 asked again): **keep
 the collector; add the exchange to `Array.Builder`; prove builder writes
@@ -1063,7 +1063,7 @@ What was not measured, and would change a leaning if it came out differently:
 - a card table or deduping remembered set;
 - reference counting on today's programs (§MM6's numbers are by hand, against
   Boehm before the nursery);
-- `Builder.update`/`swap` and what visiterm's rows cost through them;
+- `Builder.update`/`swap` and what puritty's rows cost through them;
 - how many of Geng's allocations never escape their function (Q2's
   locality).
 

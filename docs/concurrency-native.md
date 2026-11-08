@@ -42,7 +42,7 @@ already bounce through an indirection, so a scheduler can check a preempt flag
 there for very close to nothing. That is the BEAM's reduction counter, arriving
 free from a decision made for entirely unrelated reasons.
 *Under clang D14's tail calls are `musttail` calls since D989
-(`m4-visiterm.md` §VA18), which do not return to a loop; a preemption check
+(`m4-puritty.md` §VA18), which do not return to a loop; a preemption check
 there is a check before the call, not free.*
 
 ## N2 · Purity buys something here that it buys nowhere else

@@ -95,7 +95,7 @@ What A offers, read from what the project has already decided:
 - **D903 was built because an unchecked builder was unsound** (D753 found a
   stale read). A makes that impossible by the type, so the runtime can go
   back to the plain buffer: `Builder.set` measured 3.8–3.9 ns before D903 and
-  4.8–5.1 ns after (`m4-visiterm.md` §VA10).
+  4.8–5.1 ns after (`m4-puritty.md` §VA10).
 
 What A costs, from `m4-unique.md` §UQ6's census, by hand, to be measured:
 
@@ -135,7 +135,7 @@ Each item is measured or read, and says which.
    `Array.set`, `pushLast` and `Dict` update, under A's rule and P's
    inference, and gives for each refusal the use that caused it. It is run
    over the self-compile, `geng fmt`, every ported suite, the corpus and
-   visiterm's probe. This replaces §UQ6's hand census with the rule's own
+   puritty's probe. This replaces §UQ6's hand census with the rule's own
    count.
 2. **The higher-order facts.** Which of `core`'s higher-order functions need
    an ownership type for their callers to compile under A (folds, `oneOf`,
@@ -160,7 +160,7 @@ Each item is measured or read, and says which.
 the fork at `4afee030`: a report, not a pass. It runs on Core as lowered,
 before any pass, so it judges the program as written, and it leaves the Core
 as it was. `bench/own/census.py build` builds the self-compile, `geng fmt`,
-every ported suite (node and native) and visiterm's builder probe with it,
+every ported suite (node and native) and puritty's builder probe with it,
 and `report` takes each line once however many programs hold it. Every
 suite passed under it. Built and run 2026-10-25 against `core` `c06a315`.
 
@@ -239,18 +239,18 @@ Writes to a builder, each once (test suites' own modules left out):
 | `core` | 30 | 3 |
 | `compiler-common` | 3 | 25 |
 | `gren-format-lib` | 76 | 4 |
-| visiterm's probe | 15 | 7 |
+| puritty's probe | 15 | 7 |
 | `c-backend`, `gren-bignum`, `gren-diff`, `os`, `protobuf`, `url`, `core-wire` | 25 | 0 |
 
 **Under P, a proof needs no annotation for 149 of 188 writes outside the
-tests (79%), and for every write outside the parser and visiterm but
+tests (79%), and for every write outside the parser and puritty but
 three.** `core`'s three shared are `String.Parser.Advanced`'s
 `sequenceEnd…` loops, the parser shape below.
 
 Violations, each once, outside the test suites, leaving out `to-many` (56,
 each following from one of these in a callee):
 
-| kind | `compiler-common` | `core` | `gren-format-lib` | visiterm | all |
+| kind | `compiler-common` | `core` | `gren-format-lib` | puritty | all |
 |---|---:|---:|---:|---:|---:|
 | `generic-many` | 108 | 4 | 0 | 0 | 113¹ |
 | `closure-many` | 23 | 3 | 2 | 5 | 33 |
@@ -283,22 +283,22 @@ shapes, each something a design must answer:
    form for it. The alternative is the library: D720's collecting `many`
    (`m3-pushlast.md` §PL22) already parses a sequence without a loop that
    captures its accumulator.
-3. **A closure that only reads (`closure-many`, visiterm's `checksum`,
+3. **A closure that only reads (`closure-many`, puritty's `checksum`,
    `gren-format-lib`'s two folds).** A closure reading a builder, run once an
    element. It needs closures that borrow, which OxCaml's documentation says
    it plans and does not have.
-4. **A callback known to run once (`closure-many`, visiterm's `main`).**
+4. **A callback known to run once (`closure-many`, puritty's `main`).**
    `Task.andThen`'s callback runs once, but its summary says "more than
    once". A `once` on callback types states it; the census has no way to
    know it.
-5. **A record passed on after a field was moved out (`twice`, visiterm's
+5. **A record passed on after a field was moved out (`twice`, puritty's
    `written`, `printUnicode`, `copyRows`).** `putBack x (update p f
    t.screen.rows) t` hands on `t` whose `screen.rows` was consumed; the
    stale field is never read, but Rust refuses the same ("use of partially
    moved value"). Either the checker lets a moved field be replaced before
    the record is used, or the code puts it back first.
 6. **A strict `let` a branch does not need, and try-then-fall-back
-   (`twice`, `captured-and-used`).** visiterm's `eraseDisplay` computes
+   (`twice`, `captured-and-used`).** puritty's `eraseDisplay` computes
    `line = eraseLine how t` before branching and then uses `t` in a branch
    that does not use `line`: two uses, and work thrown away.
    `gren-format-lib`'s `addOneComment` hands `state` to
@@ -307,9 +307,9 @@ shapes, each something a design must answer:
    them in the other branch, which a rule that moves captures when a closure
    is called, not made, would take.
 7. **Seeds and placeholders (`top-level` 8, `element` 7).** `Json.Value`'s
-   `noElements` and `noPairs` and visiterm's `holeRow` are one shared
+   `noElements` and `noPairs` and puritty's `holeRow` are one shared
    value; an affine type needs a fresh one at each use, or an empty builder
-   that is not affine. visiterm's `element`s are rows read out with `get`
+   that is not affine. puritty's `element`s are rows read out with `get`
    for the checksum and the scrollback, which need a borrowed view of an
    element.
 
@@ -361,12 +361,12 @@ column grows.
 mode `-DGENG_TR_UNIQUE` writes every builder write in place with no handle
 and no record, which is unsound for a persistent builder and is exactly an
 affine builder's runtime, sound once the checker has refused the programs it
-would get wrong. visiterm's builder screen is 1.1–2.1× faster under it and
+would get wrong. puritty's builder screen is 1.1–2.1× faster under it and
 meets D902 on 4 inputs of 13 where D903 meets 1 (`m4-unique-questions.md` Q0
 has the table); `bench/memory` does not move. Natively it keeps D903's copy
 once a collection, or D916's merging barrier: what A removes is the handle
 and the record, not the generational question. `Builder.set` a cell was
-3.8–3.9 ns before D903 and 4.8–5.1 after (`m4-visiterm.md` §VA10).
+3.8–3.9 ns before D903 and 4.8–5.1 after (`m4-puritty.md` §VA10).
 
 ## OW6 · The design (2026-10-25)
 
@@ -509,10 +509,10 @@ Its errors need the source excerpts the refinement errors already draw
 |---|---|---|
 | the parser's comments | `compiler-common`'s payload (`Space.geng`) | an `Array`, or collected after parsing; 113 errors become none |
 | parser loops capturing an accumulator | `compiler-common` (21), `core`'s `sequenceEnd…` (3) | `many` (D720), or the loop's step answering the item |
-| seeds and placeholders | `Json.Value`'s `noElements`, `noPairs`; visiterm's `holeRow`; `Compiler.Parse.Context.empty` | a fresh builder at each use; an empty builder could be made unrestricted, since writing it allocates anyway |
+| seeds and placeholders | `Json.Value`'s `noElements`, `noPairs`; puritty's `holeRow`; `Compiler.Parse.Context.empty` | a fresh builder at each use; an empty builder could be made unrestricted, since writing it allocates anyway |
 | try-then-fall-back | `gren-format-lib`'s `addOneComment` | `tryLeadingGluedAttach` borrows the state and answers what to change |
 | a local closure over builders | `gren-format-lib`'s `flattenBinopHelp` | `finish` a function of the two builders |
-| partial moves, strict `let` | visiterm's `written`, `printUnicode`, `copyRows`, `eraseDisplay` | put the field back with an update first; move the `let` into its branch |
+| partial moves, strict `let` | puritty's `written`, `printUnicode`, `copyRows`, `eraseDisplay` | put the field back with an update first; move the `let` into its branch |
 | tests of persistence | `accept/builder-runs`, `builder-stale`, `core`'s suite | become tests of the error, and of `Builder.copy` |
 
 ### OW6.5 · What it means for D913
@@ -750,7 +750,7 @@ along with its four `generic-many`, leaving its four `top-level` seeds
 `generic-many` nor its `top-level` (`Context.empty`'s builder). Outside the
 test suites, **§OW4.2's 208 violations are 44**: 163 gone as D923 counted
 them, and `Context.empty`. What is left is `gren-format-lib`'s 17 (shapes
-3 and 6) and visiterm's probe's 23 (shapes 3, 4, 5 and 7), as §OW6.4 lists
+3 and 6) and puritty's probe's 23 (shapes 3, 4, 5 and 7), as §OW6.4 lists
 them. Builder writes outside the tests are **146 proved of 157 (93%)**, where
 they were 149 of 188: the 31 that went were compiler-common's 28 and
 `core`'s three, 28 of them shared. Every program the census builds passes,
@@ -799,7 +799,7 @@ and measures that rule with the census (`bench/own/census.py --borrow`,
 ### OW11.1 · The sites, read again
 
 §OW6.1 counted 12 sites for F5. Read one by one after D927, **nine are F5**,
-all in visiterm's probe, and all are one thing: reading a row of a
+all in puritty's probe, and all are one thing: reading a row of a
 `Builder (Builder Int)` without taking it out.
 
 - `rowAt y s` answers the row at `y` (`Builder.get`), which stays in the
@@ -883,7 +883,7 @@ own.
 
 **A copying read.** `Builder.toArray` takes its builder: under D922 the
 array it answers is the builder's buffer, frozen, with no copy. A borrowed
-row cannot be given to it, and both of visiterm's remaining sites need the
+row cannot be given to it, and both of puritty's remaining sites need the
 same thing, a read that copies. `core` would gain a function that only looks
 and answers a fresh array (and one that answers a fresh builder, which
 §OW6.3's error hint already names as `Builder.copy`).
@@ -919,7 +919,7 @@ read, is `borrow-escapes`. `census.py known --borrow` holds the rule to
 
 | tree | §OW10 | the rule | what moved |
 |---|---:|---:|---|
-| visiterm's probe | 23 | 17 | the 7 `element`s go; one of `checksum`'s 2 `closure-many` goes, and the other stays only because its closure hands a borrowed row to `toArray`; that, and `screenUp`'s, are 2 `borrow-escapes` |
+| puritty's probe | 23 | 17 | the 7 `element`s go; one of `checksum`'s 2 `closure-many` goes, and the other stays only because its closure hands a borrowed row to `toArray`; that, and `screenUp`'s, are 2 `borrow-escapes` |
 | `core` | 4 | 5 | its 4 seeds stay; `Array.mergeRuns` is new |
 | `gren-format-lib` | 17 | 17 | none of its shapes is F5 |
 | `test` | 0 | 2 | `Queue.front` and `dequeue`: the census's limit, below |
@@ -1028,7 +1028,7 @@ read together with the rest of the array it consumed.
    it, and `diff` holds it.
 4. **The copying read.** `Builder.toArray` stays the consuming freeze that
    costs nothing. The copy needs a name: `Builder.copyToArray`, or
-   `Builder.slice` with `Array.slice`'s arguments (which visiterm's
+   `Builder.slice` with `Array.slice`'s arguments (which puritty's
    scrolled-off line wants anyway, the row's first `extent` cells), and
    `Builder.copy` for a builder. *Leaning: `Builder.slice` and
    `Builder.copy`.*
@@ -1068,7 +1068,7 @@ Gilbert took §OW11.6's leanings.
   `diff`, where a result that becomes a borrow is MAJOR and one that stops
   being one is MINOR. The functions that answer one are element readers
   (`Array.get`, `first`, `findFirst`, `Builder.get`) whose borrow only exists
-  at an affine element type, and helpers like visiterm's `rowAt`.
+  at an affine element type, and helpers like puritty's `rowAt`.
 - **D931 · `core` gains `Builder.slice` and `Builder.copy`**, each of which
   only looks at its builder. `slice : Int -> Int -> Builder a -> Array a`
   answers a fresh array of the elements between two indexes, with
@@ -1135,7 +1135,7 @@ a long array it answers a view, and copies nothing.
 
 A copy of a 160-cell row is about 370 ns natively and 650 ns on node. A
 `tr_slice` primitive would save about 2 ns an element natively, 330 ns a row,
-and 2–3 ns an element on node. visiterm's use is a scrolled-off line, one row a
+and 2–3 ns an element on node. puritty's use is a scrolled-off line, one row a
 line scrolled, so it is not built; if a program copies builders in a loop
 that matters, the primitive is the step (`open-items.md`). The BEAM is not
 measured: there a builder is a persistent tree, and each loop step is a
@@ -1175,7 +1175,7 @@ the module alone.
 ### OW14.1 · A plain field after its record was moved
 
 **Measured.** In everything the census builds, **two** sites read a plain
-field of a record after moving it, both in visiterm's probe:
+field of a record after moving it, both in puritty's probe:
 
 - `feed` (`Hot:564`): `csi bytes n 0 { t | ps = 0, params = [] } t.params
   t.cur t.priv`, the update consuming `t` before the three fields are read
@@ -1340,7 +1340,7 @@ out.
 
 - **D933 · A plain field may be read after its record was moved.** A move
   takes a record's affine fields; its plain fields stay readable, since
-  sharing them costs nothing at run time (§OW14.1, Q1's A). visiterm's two
+  sharing them costs nothing at run time (§OW14.1, Q1's A). puritty's two
   sites are accepted as written, and the guide's draft error reads an affine
   field after the move instead of `report.title`. The one-line rule is "a
   move takes the builders out of a record", not Rust's "a moved value is
@@ -1533,7 +1533,7 @@ the checker refuses, not before:
 
 - **Natively and on JavaScript, D903's handle goes**: no owner, passed and
   frozen states, no record, no links. A write writes the buffer and answers
-  the same handle, which is §UQ3's mode, 1.1–2.1× faster on visiterm's
+  the same handle, which is §UQ3's mode, 1.1–2.1× faster on puritty's
   probe. `accept/builder-stale` and `builder-runs` become reject cases and
   tests of `Builder.copy`.
 - **D916 first.** Writing pointers in place into an old buffer with no copy
@@ -1569,7 +1569,7 @@ is one.
    edit.
 5. **The refusal**, with the errors, a gate of its own as `refine.py` is
    (`corpus/own/`, each case's errors pinned), and the reject cases.
-   visiterm's and `gren-format-lib`'s remaining violations (§OW10's 44, §OW11's
+   puritty's and `gren-format-lib`'s remaining violations (§OW10's 44, §OW11's
    41) are rewritten first, as §OW6.4 lists, so that nothing the gates build
    is refused.
 6. **The facts in `geng docs` and `geng package diff`**, D929, D930, D935
@@ -1908,7 +1908,7 @@ each program's lines, census against checker, as sets over the same builds:
 | everything, `borrow` | 39 | 57,869 | 57,869 | 0 | 0 |
 | everything, `open` | 39 | 80,756 | 80,756 | 0 | 0 |
 
-"Everything" is `self`, `fmt`, visiterm's probe and the 36 suites `census.py`
+"Everything" is `self`, `fmt`, puritty's probe and the 36 suites `census.py`
 builds, each over the Core its builds dumped. No line differs, so the
 census's counts are the checker's.
 
@@ -1916,7 +1916,7 @@ census's counts are the checker's.
 
 Each line once, over the same 39 programs: 127 `V`, 203 `W`, 3,667 `S`,
 23 `R`, 1,083 `G`, 520 `E` and 159 `M`. The violations are the census's,
-less the `plain-after` lines D933 accepts: in visiterm (74), the `core`
+less the `plain-after` lines D933 accepts: in puritty (74), the `core`
 suite's own tests (11 in each of its node and native builds),
 `gren-format-lib` (17), `core` (12: ten `top-level`, two `borrow-escapes`) and
 `test` (2).
@@ -1941,15 +1941,15 @@ the transients' `get` and `length`, none needs a mark. `Builder.toArray` is a
 `Array.Transient.length` and `Bytes.Transient.length`, so marking `toArray`
 means naming its argument first.
 
-Outside `core`: 32 in `gren-format-lib`, 36 in visiterm's probe, 3 each in
+Outside `core`: 32 in `gren-format-lib`, 36 in puritty's probe, 3 each in
 `os` and `protobuf`, one each in `core-wire` and `url`, and one in the `core`
-suite's tests (in both builds), all `takes` and unmarked; and visiterm's 4
+suite's tests (in both builds), all `takes` and unmarked; and puritty's 4
 that look.
 
 **F4's `once`, against the report.** A closure that captures a builder and is
 handed to a parameter that may call it more than once is `closure-many`, and
 there are six in everything: five through `Array.foldl`, whose function does
-run more than once, and one through `Task.andThen`, in visiterm's `main`,
+run more than once, and one through `Task.andThen`, in puritty's `main`,
 three places in one call. `once` would accept the last and nothing else, and
 `Builder.update`'s function is below the rule (D939) and not refused. So the
 report gives `once` one call to be designed against (§OW22.5).
@@ -1976,7 +1976,7 @@ report is the census's line for line.
 **F4's `once`: design it now, or when a program needs it?** *Leaning: when
 one does, with the refusal (piece 5).* §OW16.6 had it designed in this piece
 against what the report needs, and the report needs it at one call,
-visiterm's `Task.andThen` in `main`, which the refusal's rewrite of visiterm
+puritty's `Task.andThen` in `main`, which the refusal's rewrite of puritty
 (§OW10's list) reaches anyway. Designed, it is an inferred fact as D929's
 escapes are: a function parameter called at most once on every path and
 never stored or handed on, read off the body, with the task primitives'
@@ -1994,8 +1994,8 @@ cache (piece 4).
 Gilbert took §OW22.5's leaning.
 
 - **D952 · F4's `once` is designed with the refusal (piece 5)**, not before:
-  the report needs it at one call, visiterm's `Task.andThen` in `main`,
-  which the refusal's rewrite of visiterm reaches anyway, and nothing the
+  the report needs it at one call, puritty's `Task.andThen` in `main`,
+  which the refusal's rewrite of puritty reaches anyway, and nothing the
   report shows now would test it. Its shape stays §OW22.5's: an inferred
   fact, a function parameter called at most once on every path and never
   stored or handed on, with the task primitives' callbacks declared once.
@@ -2087,7 +2087,7 @@ instead: a `when` that binds an affine value takes its scrutinee, and
   nothing**, with the rest of D939's trust: `update`'s body reads the
   element out of the builder before writing the slot back, which the walk
   sees as a lend, and the trust is that the callback is handed the element.
-  The first measurement had visiterm's probe refused at `Hot.written`, which
+  The first measurement had puritty's probe refused at `Hot.written`, which
   hands its row writer to `Builder.update`.
 
 `known/src/Lend.geng` is D936's shapes with known answers, each function's
@@ -2288,7 +2288,7 @@ cut and staged as before.
   them a build has seen. A record is only read through its key, so a stale
   one is never wrong, only kept.
 
-**Next**: the refusal (piece 5), with `once` (D952), visiterm's and
+**Next**: the refusal (piece 5), with `once` (D952), puritty's and
 `gren-format-lib`'s rewrites, and the cache's numbers above.
 
 ## OW27 · The refusal (2026-10-26)
@@ -2307,7 +2307,7 @@ with `GENG_OWN_REPORT`, each line once:
 
 | where | `V` lines | what |
 |---|---:|---|
-| visiterm's probe | 74 | 4 `top-level` (`holeRow`), 11 `twice` at 4 roots, 3 `closure-many` (`Task.andThen` in `main`), `checksum`'s and `screenUp`'s `toArray` of a borrowed row, and 50 `to-many` that follow from those in the functions called |
+| puritty's probe | 74 | 4 `top-level` (`holeRow`), 11 `twice` at 4 roots, 3 `closure-many` (`Task.andThen` in `main`), `checksum`'s and `screenUp`'s `toArray` of a borrowed row, and 50 `to-many` that follow from those in the functions called |
 | `core`'s Builder tests | 14 | D903's older builders (12) and `Array.map Builder.toArray` (D956) |
 | `gren-format-lib` | 17 | `assembleFlowImpl`, `renderWhenBranchesBox`, `addOneComment`, the two flatten helpers |
 | `core` | 12 | 10 `top-level`: `Json.Value`'s `noElements` and `noPairs`; 2 `borrow-escapes`: `Builder.copyRange`'s and the merge sort's `mergeRuns` |
@@ -2357,7 +2357,7 @@ Read against the rules, four of those were the checker's and not the code's.
   to a parameter that may use it twice is `closure-many`; and a lambda handed
   to a parameter that neither keeps it nor may call it twice takes once what
   it captures at a type variable, where it was `captured`, a use many times.
-  visiterm's three `closure-many` go, and `corpus/own/once` holds the rest:
+  puritty's three `closure-many` go, and `corpus/own/once` holds the rest:
   a step taking a builder accepted, the task holding it run twice refused, a
   record of functions holding it called twice refused.
 - **D961 · A function a `let` binds has its parameters' facts, as a
@@ -2402,7 +2402,7 @@ With the checker corrected, everything left was the code's.
   `number` in the local, through a method the checker cannot see, so the
   local is taken to take the record (§OW27.7). The formatter's fixtures and
   fuzzers are its gates.
-- **visiterm's probe**: `holeRow {}`; a `Term`'s row written by `written`
+- **puritty's probe**: `holeRow {}`; a `Term`'s row written by `written`
   and `printUnicode` with the term rebuilt once, `putBack` folded into each;
   `eraseDisplay`'s `let` moved into the branches that use it; `dispatch`
   answers `{ t | saved = Nothing }` where it answered `t` after taking
@@ -2553,7 +2553,7 @@ gate takes about 10 s, and fails on an edited expectation.
 
 - **D920's marks are not held yet.** A function whose signature takes an
   affine parameter it does not mark `moved` is refused by D920, and the
-  report has 71 such `M` lines outside `core` (visiterm 34, `gren-format-lib`
+  report has 71 such `M` lines outside `core` (puritty 34, `gren-format-lib`
   32, `os` 3, `protobuf` 3, `core-wire` 1, `url` 1, a `core` test 1) and a few
   in corpus cases. Holding them needs to know which definitions have a
   written signature, which Core does not say: it carries a signature only
@@ -2655,7 +2655,7 @@ marked; none was a body to change, none was `moved-looks` or `moved-plain`.
 | where | parameters | which |
 |---|---|---|
 | `gren-format-lib` | 32 | `MakeLogical`'s 15 `process…` functions' `root` and `addRootChild`'s builder; `SortSymbols`' five accumulators; `Comments`' four `state`s; `InsertExpressions`' four; `Compare`'s two; `Box.flattenInto` |
-| visiterm's probe | 34 | 20 functions' `Term`, 11 functions' `Screen`, three rows; the probe-hot binary is byte for byte the same |
+| puritty's probe | 34 | 20 functions' `Term`, 11 functions' `Screen`, three rows; the probe-hot binary is byte for byte the same |
 | `protobuf` | 3 | `Decode.packed`, `repeatedRun`, `Wire.group` |
 | `os` | 3 | `Os.Internal.octetsFrom`, `Os.Path.keep` and `split` |
 | `core-wire`, `url`, `beam-backend` | 1 each | `eachFrom`, `decodeFrom`, `binaryChar` |
@@ -2694,7 +2694,7 @@ twice with one error, and a pattern's argument: eight errors.
   held, and nothing is wrong: its marks are not checked.
 - **An instance's method** is written without a signature of its own, and
   the class's is not held to it.
-- **visiterm's `core-ops` probe** is refused, for a borrow that escapes
+- **puritty's `core-ops` probe** is refused, for a borrow that escapes
   `builderBoth` (since §OW27) and two marks; no gate builds it.
 
 **The gates.** All sixteen a non-syntax change needs pass. The first run
@@ -2947,7 +2947,7 @@ rules decided, and after it write the same 102,061 lines, byte for byte.
 now, and `run` over its dumps gives each program the same lines as the old
 dumps did: 85,741, each program's once. The programs are 38, not the 39
 §OW22 on counted: 35 of `suites.py`'s 41 suites (the six on the BEAM are
-not built), `self`, `fmt` and visiterm's probe; the census's runs dumped
+not built), `self`, `fmt` and puritty's probe; the census's runs dumped
 the same 38.
 
 ### OW31.2 · What was kept
@@ -2965,7 +2965,7 @@ the same 38.
 - **`bench/own/measure.py`**, the census's driver without the census.
   `build` dumps the Core of every build of the 39 programs with the fork's
   own `geng` (`GENG_DUMP_WIRE`), the check off (`GENG_UNCHECKED_OWNERSHIP`)
-  so that visiterm's probe, which is refused, is dumped too; `run NAME`
+  so that puritty's probe, which is refused, is dumped too; `run NAME`
   runs the report app over every dump into `measure/NAME/`, a program's
   builds' lines once each; `diff A B` says which lines a change moves, by
   program and kind; and `report NAME` is the census's summary of `V`, `W`
@@ -3239,7 +3239,7 @@ handle out natively and on node.
 §OW16.6's piece 7, surveyed before it is built: what writing a builder in
 place with no record would change, what it buys, what D916 asks first, and
 what still makes an array transient without the checker having seen it.
-Nothing is built. The fork is at `bb7ef72b`, `core` at `2457d83`, visiterm at
+Nothing is built. The fork is at `bb7ef72b`, `core` at `2457d83`, puritty at
 `12e61ef`; the measuring patch is `bench/unique/inplace.patch`, which is
 `unique.patch` (§UQ3) with two switches added, below.
 
@@ -3288,7 +3288,7 @@ D903's rule. `-DGENG_TR_NOCOPY` drops that copy. On JavaScript the same
 mode is `bench/unique/jsinplace.py`, which rewrites a built program's
 `_ArrayPrim_tr*` functions.
 
-**visiterm's builder screen** (`probes/geng/core`, `Hot.geng` on the
+**puritty's builder screen** (`probes/geng/core`, `Hot.geng` on the
 exchange, §UQ14), ms, least–most of five runs, every checksum the same:
 
 | input | D903 | in place | D902's budget |
@@ -3438,7 +3438,7 @@ scaling series would measure that.
 4. **Unchecked builds** (§OW34.6's question 3).
 5. **The documents**: `Array/Transient.geng`'s and `Array/Builder.geng`'s
    doc comments, which promise a non-linear use stays correct; `core.md`'s
-   C7; `user/memory.md`; visiterm's `Hot.geng`, whose comment says the
+   C7; `user/memory.md`; puritty's `Hot.geng`, whose comment says the
    same; `m3-pushlast.md` §PL5's cost rule.
 
 The gates then: `own`'s new oracle, `run`, `optimize`, `suites` (`core`'s fuzz of every older
@@ -3534,7 +3534,7 @@ CLI build it takes the same loops as before.
 
 ### OW35.2 · Measured
 
-**visiterm's builder screen**, the same inputs and build as §OW34.2, ms,
+**puritty's builder screen**, the same inputs and build as §OW34.2, ms,
 least–most of five runs, every checksum the same:
 
 | input | D903 | piece 7 | §OW34.2's mode | D902's budget |
@@ -3614,7 +3614,7 @@ cases.
 
 ## OW37 · A primitive that stores a value many times (D1016, 2026-10-29)
 
-`m4-visiterm.md` §VA43's survey found a builder of builders whose rows were
+`m4-puritty.md` §VA43's survey found a builder of builders whose rows were
 one buffer. The probe's erase was `Builder.fill pf (pf + run) (blankRow {})
 s.rows`, and a character printed after it showed in every erased row. The
 checker accepted it. §OW14 had named the case: `Array.repeat` and
@@ -3659,10 +3659,10 @@ they disagreed with the third.
 `corpus/own/fill-rows` holds it. Its program uses all four functions on a
 builder of builders, each refused, and `swap` accepted beside them.
 
-**What it takes from programs.** visiterm's probe filled rows with one
+**What it takes from programs.** puritty's probe filled rows with one
 blank row, and it moved them with `moveWithin`, leaving D913's hole rows,
 which are made fresh at each use but stored in every vacated slot. Both are
-refused now. The probe no longer does either: H4 (`m4-visiterm.md` §VA43)
+refused now. The probe no longer does either: H4 (`m4-puritty.md` §VA43)
 keeps its cells in one builder of `Int`s, where `fill` and `copyWithin` are
 what they look like. `docs/user/affine.md`'s table of refusals has the four
 functions, and its advice for moving rows names `rotate` and `swap`.

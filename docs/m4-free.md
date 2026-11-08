@@ -3,7 +3,7 @@
 Status: **survey, answered 2026-11-01 (§FR9, D1026–D1030): all five
 leanings taken. D1026 built the same day (§FR11)**; D1027 surveyed in
 `m4-owned-pages.md` and answered (D1031–D1035). The
-survey's measurements are a hand-patched build of visiterm's `core-bench`
+survey's measurements are a hand-patched build of puritty's `core-bench`
 (`bench/owned-free/`), whose frees stand in for a proof. §FR10 answers
 whether Geng should map memory ahead as Ghostty is thought to.
 
@@ -15,11 +15,11 @@ roots), **D914** (reference counting in place of the collector: no, on
 registered, not now), **D918**–**D922** (affine builders, `m4-own.md`),
 **D963** (every build is checked).
 
-visiterm's §VC35 left the core 1.35 times Ghostty's time on one input, a
+puritty's §VC35 left the core 1.35 times Ghostty's time on one input, a
 line of 10,000 rows resized 20 times (`vt-core.md` §VC32's method). Gilbert
 asked why. The answer was memory (§FR2), and Gilbert asked two more
 questions: whether Geng should give up the collector, and what to think of
-memory handling here. Visiterm is an exercise of Geng, so Geng's design may
+memory handling here. Puritty is an exercise of Geng, so Geng's design may
 change. This survey measures what freeing the resize's dead buffers would
 buy, at the point an ownership proof would free them. It then asks what a
 proof needs, and what would be left for giving up the collector to win.
@@ -37,7 +37,7 @@ proof needs, and what would be left for giving up the collector to win.
 | **`gitlog` does not move** (1,467 ms to 1,448 for 20 resizes of 542,000 rows). Its time is the cutting of lines that are not plain, not memory | FR5 |
 | **While output is fed, the collector already costs little**: 3 to 6 full collections over 8 to 26 MB of input, the longest 1.2 ms, and 86 minor ones for `gitlog`. G7's pauses were the marking of live scrollback over many panes, which freeing does not shorten. D900 and D901 answered those | FR5 |
 | **The ring's free is provable now.** `Array.Builder` is affine (D921), and the checker knows where one is dropped. The pages' free needs the pages held affinely, an inference over persistent values, or a count on large blocks | FR6 |
-| **Giving up the collector would win nothing more here than freeing at an affine drop.** The case against it stands on D914's reason, now measured on visiterm too | FR7 |
+| **Giving up the collector would win nothing more here than freeing at an affine drop.** The case against it stands on D914's reason, now measured on puritty too | FR7 |
 
 ## FR2 · Why the first resizes are slow, and how Ghostty avoids it
 
@@ -199,19 +199,19 @@ The experiment's build is the harness's with `-g` added. Its mode 0 is
 - **`gitlog`'s resize is work.** Of its 1.45 s for 20 resizes, freeing 451
   MB saves 19 ms. Its lines have colour, so they are cut on their bytes
   (§VC31), not by V22's arithmetic. §VC34 left that open, and it is a
-  visiterm question.
+  puritty question.
 - **The rows between the old ring and the new.** `flowFrom` makes an array
   a row (`ringRowOf`), `splitLine` makes them again at the new width, and
   `rebuild` copies them into the new ring. They are young, but a resize
   allocates 2.5 MB young and they live across it, so the nursery promotes
   22 MB of them in 20 resizes. That is most of what the heap still grows by in mode 2
   (4,833 faults). Rows written straight from the old ring into the new one
-  would not be allocated at all. That too is visiterm's code.
+  would not be allocated at all. That too is puritty's code.
 - **Output.** While a file is fed the nursery already does the work:
   `gitlog`'s 25.8 MB allocate 345 MB young, promote 6.5% of it, and run 3
   full collections, the longest 1.2 ms. `ls` runs 6, the longest 0.6 ms.
   Little dies old during output, so freeing has little to free there.
-- **Pauses (G7).** `m4-visiterm.md` §VA7 measured 16 to 62 ms pauses over
+- **Pauses (G7).** `m4-puritty.md` §VA7 measured 16 to 62 ms pauses over
   4 to 8 panes, every one a full collection marking live scrollback.
   Freeing makes full collections rarer on resizes. It does not shorten the
   marking of what is live. D901 (cold pages as one `Bytes`, which Boehm does
@@ -260,7 +260,7 @@ prove it:
   consuming the old pages would drop them. The proof is the ring's. Reads
   of a page (the dump, a search, the renderer) borrow. A row handed out as
   a `Bytes` is a copy or a view whose lifetime the checker bounds. This is
-  a change to visiterm's types and needs an owned bytes type in `core`.
+  a change to puritty's types and needs an owned bytes type in `core`.
 - **b. Inference over persistent values.** D913's analysis (`m4-unique.md`
   §UQ9 A) widened from builders to any value whose only reference dies at
   a known point. It is fragile across modules (§UQ9 B), and views make
@@ -280,7 +280,7 @@ rather than a silent slowdown").
 ## FR7 · Giving up the collector
 
 Gilbert's question was whether Geng should abandon the collector. On
-visiterm's measurements:
+puritty's measurements:
 
 - **Freeing what is owned gets what giving up the collector would.** With
   the dead buffers freed, a resize with no collector at all is level with
@@ -290,7 +290,7 @@ visiterm's measurements:
   sharing: rows, `Dict` nodes, closures, views into `Bytes`. Freeing that
   without it is reference counting everywhere, which D914 turned down
   because the collector is within 0.1 s of an arena that never frees on
-  six programs of eight (`m4-unique.md` §UQ4). Visiterm adds a seventh: once the owned
+  six programs of eight (`m4-unique.md` §UQ4). Puritty adds a seventh: once the owned
   buffers are freed, nothing is left for counting to win.
 - **JavaScript and the BEAM keep their collectors.** Geng's semantics stay
   collector-shaped whatever the native runtime does, so giving it up
@@ -298,7 +298,7 @@ visiterm's measurements:
 - **What a terminal needs from memory** is short pauses and a heap that
   does not grow for nothing. Freeing at affine drops serves the second. A
   precise collector (D915), or an old generation of Geng's own
-  (`m4-visiterm.md` §VA7.6 I), is where the first goes if pauses come back
+  (`m4-puritty.md` §VA7.6 I), is where the first goes if pauses come back
   in a shape D901 does not answer.
 
 So my reading is a hybrid. Owned values (builders, and whatever holds
@@ -317,12 +317,12 @@ the nursery empty for it.
 1. **Free at an affine drop, natively.** The compiler emits the free of an
    `OWNER` builder's buffer at each point the ownership checker sees the
    builder dropped, and does nothing on JavaScript or the BEAM.
-   *Leaning: yes.* It is provable today. On its own it moves visiterm only
+   *Leaning: yes.* It is provable today. On its own it moves puritty only
    a little (the ring, §FR4), but every builder in `core` and every program
    gets it. Its corpus cases would be a dropped builder, a frozen one that
    must not be freed, and a builder dropped inside a fold.
-2. **Visiterm's pages, held affinely (§FR6 a).** *Leaning: yes, after 1,
-   as visiterm's change with an owned bytes type in `core`.* It is
+2. **Puritty's pages, held affinely (§FR6 a).** *Leaning: yes, after 1,
+   as puritty's change with an owned bytes type in `core`.* It is
    three quarters of the bytes and the whole of the win on large histories.
    b is fragile and c is counting. Its survey would start with what reads a
    page and whether each read can borrow.
@@ -332,9 +332,9 @@ the nursery empty for it.
 4. **How the comparison with Ghostty is made.** §VC32's 20 resizes in a
    fresh process count the core's start-up. *Leaning: report the first 20
    and the cost a resize after them, both, from now on.*
-5. **The two visiterm costs this found** (§FR5): rows copied through
+5. **The two puritty costs this found** (§FR5): rows copied through
    arrays between the old ring and the new, and `gitlog`'s cut of coloured
-   lines. *Leaning: registered in visiterm, after 1 and 2, since what is
+   lines. *Leaning: registered in puritty, after 1 and 2, since what is
    allocated changes once the pages are owned.*
 
 ## FR9 · Gilbert's answers (2026-11-01)
@@ -349,18 +349,18 @@ All five leanings of §FR8, as asked.
   buffer must be old and the start of its block (§FR6). JavaScript and the
   BEAM emit nothing. Its corpus cases: a dropped builder, a frozen one
   that must not be freed, and a builder dropped inside a fold.
-- **D1027 · visiterm's pages hold their bytes affinely**, after D1026, with
+- **D1027 · puritty's pages hold their bytes affinely**, after D1026, with
   an owned bytes type in `core` (§FR6 a), so that `recut` consuming the old
   pages drops them and D1026 frees them. It starts as a survey of what reads
   a page and whether each read can borrow.
 - **D1028 · The collector stays.** Owned values are freed where the checker
   sees them dropped; shared, persistent values are collected (§FR7). D914
-  stands, with §FR4's no-collector columns as visiterm's measurement, and
+  stands, with §FR4's no-collector columns as puritty's measurement, and
   D915 stays registered for pauses.
 - **D1029 · A comparison of resizes with Ghostty reports the first 20
   resizes and the cost a resize after them, both** (`vt-core.md` §VC32's
   method, amended in §VC36).
-- **D1030 · visiterm registers the two costs of §FR5**: the rows copied
+- **D1030 · puritty registers the two costs of §FR5**: the rows copied
   through arrays between the old ring and the new, and `gitlog`'s cut of
   coloured lines. Both come after D1026 and D1027, since what a resize
   allocates changes once the pages are owned.
@@ -458,7 +458,7 @@ parameter, or that uses a borrow taken from it after that: tried, it says
 "`s.rows` is a Builder … used here … and read again after that". An affine
 value is never held twice. So a `moved` affine parameter has no other holder
 and no borrow outliving the call, which is what the walk's own facts could
-not show in visiterm: the term reaches `Vt.resize` through `Task.andThen`'s
+not show in puritty: the term reaches `Vt.resize` through `Task.andThen`'s
 closures, which the walk takes as sharing whatever they capture. Without the
 marks, no drop in the core fired; with them, `resizeTo` drops each screen it
 reflows. A parameter is matched to its mark by name and the signature to the
@@ -483,7 +483,7 @@ value it wraps is computed into a temporary first.
 binding reads for the last time and why it is not dropped, and each
 function's facts.
 
-**What it found in visiterm** (`core-bench`, with `drop` in its passes):
+**What it found in puritty** (`core-bench`, with `drop` in its passes):
 four drops in `resizeTo` (`active`, `main`, `alt`), ten in `reset`, whose old
 term goes whole, and drops in eleven functions the inliner had already
 inlined everywhere, whose parameters are their own because nothing calls
@@ -529,7 +529,7 @@ where a record is read last; its `deps` move by the new case's lines.
 which is now `tr_drop`'s; it names 199. `suites` failed once on node's
 `geng-test` scaling row ("a quadratic scan passed as linear"), a timed test
 the drops cannot reach, and passed alone. The fork's unit tests pass, 436.
-In visiterm: replay 324 of 324, esctest2 392 (Ghostty 388), the thirteen
+In puritty: replay 324 of 324, esctest2 392 (Ghostty 388), the thirteen
 throughput counts level and inside their budgets, and the differential
 fuzzer 86,018 inputs in 20 minutes with no finding. The self-fuzzer's 20
 minutes went to running its 59,905 saved inputs once, which it merged to

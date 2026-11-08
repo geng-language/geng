@@ -26,7 +26,7 @@ Geng before the compiler's own code benefits.
 | Is an append onto a growing left side quadratic in Geng? | **No, on every Geng target, in every form measured.** A fold's accumulator on the left, a recursion's own result on the left, and a left-leaning tree flattened are all linear natively, on node and on the BEAM, for `Array` and `String`. Stock Gren is quadratic on them for `Array` (slope 2.0). | QD2 |
 | What append is quadratic? | **One version appended to twice** (D708): node slope 1.97, stock 2.00, native 0.10 s at 8,000 and steepening; linear on the BEAM. | QD2 |
 | Is a recursion that walks again what it walks quadratic? | Yes, on every target, when the structure is a list or an array walked by slicing (slope 1.9–2.1). On a balanced tree it is n log n and does not show. | QD2 |
-| What does a prototype of the checks flag on real code? | 275 distinct sites over the corpus, 37 suite builds, the self-compile and visiterm. 170 are appends, which QD2 says are linear in Geng. | QD4 |
+| What does a prototype of the checks flag on real code? | 275 distinct sites over the corpus, 37 suite builds, the self-compile and puritty. 170 are appends, which QD2 says are linear in Geng. | QD4 |
 | How much of the rest is quadratic? | Of the 105 other sites, read one by one: 29 quadratic, 17 of them corpus fixtures written to be. **The other 12 are 8 functions in real code**, 6 of them in the toolchain's own Geng code. The biggest group is D577's `union acc x` again, in the refinement checker. There are 2 more n·depth; the rest are bounded (35), false (29), once (7) or n log n (3). | QD5 |
 | What do the checks miss? | A loop over an index, a walk handed in as a function, anything in Haskell, and costs that differ by target. Both of D1059's defects were in Haskell. | QD6 |
 | Its own report, or beside `GENG_APPEND_REPORT`? | Its own. It reads the front end's Core before any pass, on every target, and asks about cost, not about memory. | QD7 |
@@ -164,17 +164,17 @@ Before 4 and 5 the C backend alone had 101 `rewalk` sites; after them, 13.
 Run over the corpus's accept cases (`run.py -t geng-hs -k accept`, 221
 builds), the 37 node builds of the ported suites and their prebuilt apps,
 the native self-compile driver (`bench/native-self`, which is the C backend
-and `core-wire`), and visiterm. Visiterm's C link needs its own devbox's
+and `core-wire`), and puritty. Puritty's C link needs its own devbox's
 `pkg-config`; the report is written before that point and covers `Vt` and
 its packages. Sites seen in several builds count once.
 
 | | `accwalk` | `append-acc` | `append-rec` | `forked` | `rewalk` | `rewalk-fold` |
 |---|---:|---:|---:|---:|---:|---:|
-| corpus programs, suites' tests, visiterm's app | 23 | 39 | 25 | 0 | 3 | 3 |
+| corpus programs, suites' tests, puritty's app | 23 | 39 | 25 | 0 | 3 | 3 |
 | `c-backend` | 4 | 46 | 7 | 1 | 13 | 0 |
 | `refine` | 13 | 5 | 2 | 0 | 3 | 1 |
 | `gren-format-lib` | 3 | 7 | 4 | 0 | 8 | 0 |
-| `visiterm-vt` | 9 | 9 | 0 | 0 | 0 | 0 |
+| `puritty-vt` | 9 | 9 | 0 | 0 | 0 | 0 |
 | `core` | 6 | 2 | 4 | 0 | 0 | 0 |
 | `gren-toml` | 0 | 9 | 2 | 0 | 0 | 1 |
 | `gren-bignum` | 4 | 0 | 1 | 0 | 2 | 0 |
@@ -313,7 +313,7 @@ once on a switch past 128 arms, not again on its chunks.
 
 - The real findings of QD5 were read, not timed, except where a sweep probe
   already holds the shape (`set-union`'s canary is `Dict.union`'s twin).
-- Visiterm's own app module and `Vt` were read through the report only;
+- Puritty's own app module and `Vt` were read through the report only;
   no resize or frame was timed.
 - The BEAM's and stock's costs for the real findings.
 - What the report says after the passes. It was not run there, on purpose
@@ -380,7 +380,7 @@ All four leanings taken.
   functions, the Haskell compiler) is left to D1061's inferred bounds and to
   the scaling gate until D797's port.
 
-**Visiterm**, asked the same day: its 20 sites (`Vt`, its packages and the
+**Puritty**, asked the same day: its 20 sites (`Vt`, its packages and the
 app's `Main`) hold no quadratic. Nine are appends, linear. The `Array.set`s
 in `Vt.Pages.unpackText` are bounded by a row's width, `Vt.Resize.splitCell`'s
 mark walks by a line's few pins, and `Vt.Term.popKeys` by a ring of 8. One is

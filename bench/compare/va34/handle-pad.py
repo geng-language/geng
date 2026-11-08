@@ -1,4 +1,4 @@
-"""m4-visiterm.md §VA34 PAD: RD's control, the handle 16 bytes longer, as
+"""m4-puritty.md §VA34 PAD: RD's control, the handle 16 bytes longer, as
 RD's two fields make it, and nothing reads them; with `8` the handle 8
 bytes longer, as the bound's one field makes it. In a kept build's copy of
 the runtime. python3 -I handle-pad.py BUILD_DIR [8]"""

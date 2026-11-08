@@ -3030,12 +3030,12 @@ primModes n count =
             "tr_length" ->
                 Array.takeFirst count [ Borrow ]
 
-            -- a copy out, the transient left as it was (m4-visiterm.md §VA16)
+            -- a copy out, the transient left as it was (m4-puritty.md §VA16)
             "tr_slice" ->
                 Array.takeFirst count [ Borrow, Borrow, Borrow ]
 
             -- a copy of a run of the second onto the first, the second left
-            -- as it was (m4-visiterm.md §VA24)
+            -- as it was (m4-puritty.md §VA24)
             "tr_append_slice" ->
                 Array.takeFirst count [ Consume, Borrow, Borrow, Borrow ]
 
@@ -3178,14 +3178,14 @@ prim env sp whole op args =
         -- them, so it keeps a value of each type variable of its element
         -- twice (D935), as the loop of `get` and `push` it replaced did, and
         -- `Builder.slice` is refused at an affine element (D932,
-        -- m4-visiterm.md §VA16). `tr_append_slice` copies them onto another,
+        -- m4-puritty.md §VA16). `tr_append_slice` copies them onto another,
         -- and `Builder.appendSlice` is refused as `slice` is (D996, §VA24).
         -- `tr_fill` stores its one value in every slot of the run, and
         -- `tr_copy_within` copies elements over others and leaves them
         -- where they were, so `Array.repeat`, `Builder.fill`, `copyWithin`
         -- and `moveWithin` keep a value twice and are refused there too: a
         -- builder filled into many slots was one buffer written through
-        -- each (m4-own.md §OW14, m4-visiterm.md §VA43).
+        -- each (m4-own.md §OW14, m4-puritty.md §VA43).
         copies =
             if Array.member n [ "tr_slice", "tr_append_slice", "tr_fill", "tr_copy_within" ] then
                 [ { uses = Dict.empty, out = { noOut | dups = dataVars whole.type_ } } ]
@@ -3451,7 +3451,7 @@ out, D936), and is refused nothing. Their tests hold them. `moveWithin` keeps
 what it keeps twice, as any function does: it copies elements over others
 (`tr_copy_within`) and stores its filler in every slot it vacates
 (`tr_fill`), and is refused at an affine element as `copyWithin` and `fill`
-are (m4-visiterm.md §VA43). `update`'s and `swap`'s reads of the element
+are (m4-puritty.md §VA43). `update`'s and `swap`'s reads of the element
 they take out stay trusted, which is their exchange (D913).
 -}
 defn : Env -> Core.Bind -> Defined
