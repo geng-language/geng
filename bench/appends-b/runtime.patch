@@ -1,0 +1,117 @@
+diff -u a/geng.c b/geng.c
+--- a/packages/c-backend/runtime/geng.c	2026-11-08 04:01:41.210805702 -0600
++++ b/packages/c-backend/runtime/geng.c	2026-11-08 04:01:41.211485718 -0600
+@@ -393,7 +393,7 @@
+     case GENG_KIND_ARRAY: {
+         const geng_array *a = (const geng_array *) object;
+         if (a->form == GENG_ARRAY_VIEW) return GENG_BODY(sizeof(geng_array_view));
+-        if (a->form == GENG_ARRAY_BUFFER) return GENG_BODY(sizeof(geng_array_buffer) + (size_t) a->length * a->size);
++        if (GENG_IS_BUFFER(a->form)) return GENG_BODY(sizeof(geng_array_buffer) + (size_t) a->length * a->size);
+         return GENG_BODY(sizeof(geng_array) + (size_t) a->length * a->size);
+     }
+     case GENG_KIND_LAYOUT: return GENG_BODY(((const uint32_t *) (uintptr_t) (h & ~(geng_header) 7))[0]);
+@@ -898,7 +898,7 @@
+         /* An exact array's or a buffer's items are in itself, and move with it. */
+         geng_array *a = (geng_array *) copy;
+         if (a->form == GENG_ARRAY_EXACT) a->data = GENG_INLINE_ITEMS(a);
+-        else if (a->form == GENG_ARRAY_BUFFER) {
++        else if (GENG_IS_BUFFER(a->form)) {
+             a->data = GENG_BUFFER_ITEMS(a);
+             /* An append writes only from `front` to `used`. */
+             if (!atomic) {
+@@ -1011,7 +1011,7 @@
+             break;
+         }
+         int32_t from = 0, to = a->length;
+-        if (a->form == GENG_ARRAY_BUFFER) {
++        if (GENG_IS_BUFFER(a->form)) {
+             from = ((geng_array_buffer *) a)->front;
+             to = ((geng_array_buffer *) a)->used;
+         }
+@@ -1803,7 +1803,7 @@
+  * of pointers may have remembered slots in it. */
+ void geng_u_outgrown_array(void *block) {
+     geng_array *old = block;
+-    if (old->pointers != 0) return;
++    if (old->pointers != 0 || old->form != GENG_ARRAY_BUFFER_OWN) return;
+     geng_u_outgrown(block);
+ }
+ 
+diff -u a/geng.h b/geng.h
+--- a/packages/c-backend/runtime/geng.h	2026-11-08 04:01:41.209334830 -0600
++++ b/packages/c-backend/runtime/geng.h	2026-11-08 04:01:41.210108475 -0600
+@@ -336,6 +336,9 @@
+ #define GENG_ARRAY_EXACT 0
+ #define GENG_ARRAY_VIEW 1
+ #define GENG_ARRAY_BUFFER 2
++/* B: a buffer an accumulator's append made, which alone may be given back. */
++#define GENG_ARRAY_BUFFER_OWN 3
++#define GENG_IS_BUFFER(f) ((f) >= GENG_ARRAY_BUFFER)
+ 
+ typedef struct geng_array_view {
+     geng_array a;
+diff -u a/geng_prim.h b/geng_prim.h
+--- a/packages/c-backend/runtime/geng_prim.h	2026-11-08 04:01:41.212250564 -0600
++++ b/packages/c-backend/runtime/geng_prim.h	2026-11-08 04:01:41.212957070 -0600
+@@ -377,7 +377,7 @@
+ static inline __attribute__((always_inline)) void *geng_str_append_mode(void *a, void *b, int mode) {
+     geng_bytes *x = a;
+     geng_bytes *y = b;
+-    if (x->length == 0 && mode != GENG_APPEND_U) return b;
++    if (x->length == 0 && (mode != GENG_APPEND_U || y->buffer == NULL || y->buffer->pad != 1)) return b;
+     if (y->length == 0) return a;
+     if ((int64_t) x->length + y->length > INT32_MAX) geng_crash("String.append: the result is longer than 2^31 - 1 bytes");
+     int32_t n = x->length + y->length;
+@@ -402,13 +402,13 @@
+         buf->front = front;
+         buf->used = front + n;
+         buf->capacity = capacity;
+-        buf->pad = 0;
++        buf->pad = mode == GENG_APPEND_PLAIN ? 0 : 1;
+         data = (uint8_t *) (buf + 1) + front;
+         memcpy(data, x->data, (size_t) x->length);
+         memcpy(data + x->length, y->data, (size_t) y->length);
+     }
+-    if (mode != GENG_APPEND_PLAIN && xbuf && xbuf != buf && xbuf != ybuf) geng_u_outgrown(xbuf);
+-    if (mode == GENG_APPEND_UU && ybuf && ybuf != buf && ybuf != xbuf) geng_u_outgrown(ybuf);
++    if (mode != GENG_APPEND_PLAIN && xbuf && xbuf != buf && xbuf != ybuf && xbuf->pad == 1) geng_u_outgrown(xbuf);
++    if (mode == GENG_APPEND_UU && ybuf && ybuf != buf && ybuf != xbuf && ybuf->pad == 1) geng_u_outgrown(ybuf);
+     /* Made after the buffer, so that a collection in that allocation never
+      * sees it half built (D561). */
+     geng_bytes *it = geng_alloc(sizeof *it, GENG_HEADER_BYTES(sizeof *it));
+@@ -859,7 +859,7 @@
+ static inline __attribute__((always_inline)) void *geng_arr_append_mode(void *x, void *y, int mode) {
+     geng_array *a = x;
+     geng_array *b = y;
+-    if (a->length == 0 && mode != GENG_APPEND_U) return b;
++    if (a->length == 0 && (mode != GENG_APPEND_U || geng_array_block(b)->form != GENG_ARRAY_BUFFER_OWN)) return b;
+     if (b->length == 0) return a;
+     if ((int64_t) a->length + b->length > INT32_MAX) geng_crash("Array.append: the result is longer than 2^31 - 1 items");
+     int32_t n = a->length + b->length;
+@@ -870,7 +870,7 @@
+     geng_array *bblock = geng_array_block(b);
+     geng_array_buffer *buf;
+     char *data;
+-    if (ablock && ablock->form == GENG_ARRAY_BUFFER &&
++    if (ablock && GENG_IS_BUFFER(ablock->form) &&
+         GENG_ITEMS(a) + (size_t) a->length * size == GENG_BUFFER_ITEMS(ablock) + (size_t) ((geng_array_buffer *) ablock)->used * size &&
+         (int64_t) ((geng_array_buffer *) ablock)->used + b->length <= ablock->length) {
+         buf = (geng_array_buffer *) ablock;
+@@ -879,7 +879,7 @@
+         buf->used += b->length;
+         geng_array_written(&buf->a, at, b->length);
+         data = GENG_ITEMS(a);
+-    } else if (mode != GENG_APPEND_U && bblock->form == GENG_ARRAY_BUFFER &&
++    } else if (mode != GENG_APPEND_U && GENG_IS_BUFFER(bblock->form) &&
+                GENG_ITEMS(b) == GENG_BUFFER_ITEMS(bblock) + (size_t) ((geng_array_buffer *) bblock)->front * size &&
+                a->length <= ((geng_array_buffer *) bblock)->front) {
+         buf = (geng_array_buffer *) bblock;
+@@ -896,7 +896,7 @@
+         buf->a.length = capacity;
+         buf->a.size = (uint16_t) size;
+         buf->a.pointers = (uint8_t) pointers;
+-        buf->a.form = GENG_ARRAY_BUFFER;
++        buf->a.form = mode == GENG_APPEND_PLAIN ? GENG_ARRAY_BUFFER : GENG_ARRAY_BUFFER_OWN;
+         buf->a.data = GENG_BUFFER_ITEMS(buf);
+         buf->front = front;
+         buf->used = front + n;

@@ -1267,3 +1267,113 @@ D1055's condition stands: measured again after D1051–D1054 and Gilbert's
 daily use of puritty, with a resize as the first block. What it would free
 depends on what escapes: rows `screenOf` keeps from the layout are part of
 the result and stay on the heap.
+
+
+## MP19 · Survey: an empty left in an `_u` append, and which buffers are given back (2026-11-08)
+
+puritty's `perf.py` found the appends pass making short lines' reflow 35%
+dearer (puritty `vt-core.md` §VC47): `Resize.joinLines` starts each line
+from `[]`, and an `_u` append onto an empty left copies the right into a
+new buffer twice its length, where the plain append answers the right. §VC47
+measured four ways out and leaned to D, an exact buffer on an empty left,
+with B, the whole answer, to be surveyed first, since B changes what the
+runtime frees. Gilbert asked for B to be measured. Nothing is changed by
+this section; B is `bench/appends-b/runtime.patch`.
+
+### MP19.1 · Why an `_u` append copies an empty left today
+
+D1056's `_u` form is for a left operand the pass proved nothing else holds
+or reads after, and a right one it did not. `geng_arr_append_mode` and
+`geng_str_append_mode` give back the left operand's buffer when the result
+outgrows it (`geng_u_outgrown`), and the right one's in `_uu`. So an `_u`
+append must never make the right operand the result: the accumulator would
+then hold a buffer someone else holds, and a later append that outgrew it
+would free it under them. That is why, in `_u` mode, an empty left is
+copied and the right's front room is not written. The rule is right; its
+cost on an accumulator that starts empty each round is §VC47's.
+
+### MP19.2 · B: the mark says whose a buffer is
+
+The give-back's question is "is this buffer the accumulator's", and today
+it answers it with the pass's proof about the operand, which an empty left
+cannot carry over to the right. B answers it on the buffer:
+
+1. **A buffer an `_u` or `_uu` append makes is marked as an accumulator's**:
+   an array buffer's form is `GENG_ARRAY_BUFFER_OWN` (3) where the plain
+   append's is `GENG_ARRAY_BUFFER` (2); a string buffer's `pad` word, unused
+   and zero in every other buffer the runtime makes, is 1.
+2. **Only a marked buffer is given back.** Today any block of a proven
+   left operand may be, a plain buffer or an exact array among them.
+3. **An `_u` append onto an empty left answers the right, unless the
+   right's buffer is marked.** A marked right may be another accumulator's,
+   which the pass did not prove this one's, so it is copied as today.
+
+Why nothing is freed that should not be: a marked buffer is made only by an
+accumulator's append and is that accumulator's value; it reaches another
+`_u` append's left only where the pass proved that operand unshared, as
+today. Rule 3 hands an accumulator the right operand only when its buffer
+is unmarked, and an unmarked buffer is never given back, so the
+accumulator holding a shared right frees nothing. Writing into it in place
+is D607's rule for every append: past the buffer's written end only, which
+no other view reads. `_uu` answers the right as today, a right the pass
+proved. So B frees a subset of what today's rule frees, and never the right
+operand rule 3 adopts.
+
+What the mark costs: a fourth array form, so the five places in
+`geng.c` and `geng_prim.h` that test for a buffer test `GENG_IS_BUFFER` (form
+2 or 3); a string buffer has its spare word. The collector copies a buffer
+with its header and `pad`, so the mark survives a minor collection. Only
+the native runtime gives back, so the BEAM and JavaScript are untouched.
+
+### MP19.3 · What B measures
+
+Built from the kept C of puritty's `core-bench` (`--debug-info`), counted as
+`perf.py` counts, against today's runtime:
+
+| case | today | B | |
+|---|---:|---:|---:|
+| throughput, 13 inputs | | | within 0.13% each |
+| `short-10000`, 20 resizes | 470.5 M | 345.7 M | −26.5% |
+| `short-100000` | 1,476.4 M | 1,383.5 M | −6.3% |
+| `short-100000`, no limit | 1,920.3 M | 1,809.2 M | −5.8% |
+| `long-10000` | 261.7 M | 265.1 M | +1.3% |
+| `long-100000` | 301.1 M | 290.4 M | −3.6% |
+| `long-100000`, no limit | 706.1 M | 709.2 M | +0.4% |
+| `gitlog`, both limits | | | −0.06%, −0.01% |
+
+`short-10000` is at its record (348.9 M) and `short-100000` under it
+(1,401.2 M); `long-10000` keeps all but 3.4 M of what the pass gained.
+
+**What is given back** (`GENG_NURSERY_STATS`): the same on puritty, 122
+buffers and 35.9 MB on `long-10000` and on `long-100000`, nothing on
+`short-10000` either way, whose full collections go from 7 to 3. **The
+self-compile** (`bench/native-self`), the workload §MP14 found giving back
+24.5 MB, gives back 11 buffers in both, 24.7 MB today and 34.1 MB with B,
+writes the same C byte for byte, and counts 7,229.8 M instructions today
+and 7,227.0 M with B.
+
+**What holds it.** With the patch applied, embedded and the fork built,
+the corpus on `geng-c` and on `geng-c-gc` (`GENG_GC_STRESS`, under which a
+given-back block is filled with `0xA5` first, so a free that should not
+have been made is read) passes: 732 case-runs, 644 pass, the two
+divergences `let-generalized-log`'s recorded one, `accept/append-accumulator`'s
+twelve rows among them. The `native` gate passes, 12 programs. The other
+gates were not run with B.
+
+Not measured: the frame loop, which §MP14 found giving back 0.3 MB from
+`collectRow`'s worklist.
+
+### MP19.4 · Leaning: B, instead of D
+
+| option | `short-10000` | `long-10000` | what is freed |
+|---|---:|---:|---|
+| A. as built | 470.5 | 261.7 | as today |
+| C. `joinLines` makes no form | 346.5 | 285.2 | as today |
+| D. an exact buffer on an empty left | 416.9 | 260.8 | as today |
+| **B. the mark** | **345.7** | **265.1** | **a subset of today's** |
+
+B is the whole answer on short lines, costs long ones 1.3%, gives back as
+much or more where it was measured, and frees nothing today's rule would
+not. D is one line but recovers half. If B is taken, it would be a
+decision amending D1056's give-back rule, built with this survey's patch,
+held by the eighteen gates and puritty's `perf.py` re-recorded.

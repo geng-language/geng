@@ -10781,6 +10781,11 @@ the way to build the first Geng-written compiler from source.
       buffer on an empty left (one line, half the cost back). Leaning: the
       exact buffer now, the mark after a survey of its own. Gilbert to
       decide; puritty's `perf.py` fails on three resize cases until then.
+      *The mark surveyed 2026-11-08 (`m4-memory-proofs.md` §MP19,
+      `bench/appends-b/runtime.patch`): `short-10000` at its record,
+      `long-10000` +1.3%, the self-compile giving back 34.1 MB where it gave
+      24.7, the native corpus passing under `GENG_GC_STRESS`; it frees a
+      subset of what today's rule frees. Leaning now: the mark.*
 - [x] **A refined constructor passed as a value names Core's lambda
       argument** (`m4-refine-t1.md` TO13.3): `Array.map Decoder bytes` is
       refused, as it should be, but its counterexample reads `$0 = -1`, the
