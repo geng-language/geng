@@ -85,6 +85,14 @@ select { font: inherit; font-size: 14px; padding: 4px 8px; border: 1px solid var
 .src .l.target { outline: 2px solid var(--accent); outline-offset: -2px; }
 .note { font-size: 13px; color: var(--muted); padding: 8px 12px; border-top: 1px solid var(--line); white-space: normal; font-family: var(--sans); grid-column: 1 / -1; }
 .src .note { background: var(--panel); }
+nav.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); margin: 0 calc(-1 * max(16px, env(safe-area-inset-left, 0px))); padding: 8px max(16px, env(safe-area-inset-left, 0px)); display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14px; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+nav.bar a { color: var(--accent); text-decoration: none; font-weight: 500; } nav.bar a:hover { text-decoration: underline; }
+nav.bar .c { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+section[id], h2[id] { scroll-margin-top: calc(56px + env(safe-area-inset-top, 0px)); }
+a.cls { color: inherit; text-decoration: none; } a.cls:hover { border-color: var(--c); }
+a.cls .go { font-size: 12.5px; color: var(--accent); margin-top: 4px; }
+.srchead { display: grid; gap: 6px; }
 footer { font-size: 13px; color: var(--muted); display: grid; gap: 6px; }
 .legend { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
@@ -101,35 +109,41 @@ footer { font-size: 13px; color: var(--muted); display: grid; gap: 6px; }
       <button type="button" id="scope-all" aria-pressed="false">the whole program, libraries and core too</button>
     </div>
   </header>
+  <nav class="bar" aria-label="Sections" id="nav"></nav>
 
-  <section aria-labelledby="h-classes">
+  <section aria-labelledby="h-classes" id="summary">
     <h2 id="h-classes">What the checker says</h2>
     <div class="classes" id="classes"></div>
     <p class="muted" style="font-size:13px">A check that holds says one thing about one place: a sum there cannot wrap, a refined argument meets its condition, a branch never runs. It does not say the function computes the right answer. That would take a refinement on the function's own result, and puritty does not write any yet.</p>
   </section>
 
-  <section aria-labelledby="h-look">
+  <section aria-labelledby="h-look" id="look-section">
     <h2 id="h-look">Where to look</h2>
     <p>Each place below handles a missing value (<code>Nothing</code> or <code>Err</code>) with a fallback, and the checker found values that reach it. That is often right. Ask whether the program can really be in that state, and whether the fallback is the correct answer when it is. Index reads come first: a stated bound on the index would let the checker show their fallbacks never run.</p>
     <div class="filters scope" role="group" aria-label="Filter" id="filters"></div>
     <div id="look" style="display:grid;gap:22px"></div>
   </section>
 
-  <section aria-labelledby="h-open">
+  <section aria-labelledby="h-open" id="open-section">
     <h2 id="h-open">Open</h2>
     <p>Checks that do not hold, or that the checker could not decide. A normal build does not ask the overflow checks of this code, because no refinement leads there; the report asks them anyway.</p>
     <div id="open" style="display:grid;gap:10px"></div>
   </section>
 
-  <section aria-labelledby="h-mods" class="mod">
+  <section aria-labelledby="h-mods" class="mod" id="modules">
     <h2 id="h-mods">Modules</h2>
     <div class="tablewrap"><table id="modtable"></table></div>
     <div class="modhead">
       <h3 id="modname"></h3>
       <label class="muted" style="font-size:13px">Module <select id="modpick"></select></label>
     </div>
+    <p class="muted" style="font-size:13px">Click a module in the table, or pick one here. Its top-level functions are listed with their labels; click a function's name to jump to it in the source below.</p>
     <div class="defs" id="defs"></div>
-    <div class="src" id="src" tabindex="0" aria-label="Source"></div>
+    <div class="srchead">
+      <h3 id="srcname">Source</h3>
+      <p class="muted" style="font-size:13px">The module's own source, scrollable. A line the checker asked something about is shaded and marked in the narrow column: <span class="chip held">✓ held</span> <span class="chip never">✓ never runs</span> <span class="chip reach">! reachable</span> <span class="chip open">✕ open</span>. The note under a marked line says what was asked and what the checker answered.</p>
+    </div>
+    <div class="src" id="src" tabindex="0" aria-label="Source of the chosen module"></div>
   </section>
 
   <footer>
@@ -205,13 +219,14 @@ function renderClasses() {
   const t = totals();
   $("intro").textContent = `${scope === "all" ? "Every module of puritty's program" : "puritty's own modules"}: ${fmt(t.mods)} modules, ${fmt(t.defs)} definitions, ${fmt(t.lines)} lines. Made from the refinement checker with a prototype probe that asks, at every Nothing or Err branch, whether any values reach it.`;
   const cls = [
-    ["k-lang", fmt(t.lines), "lines: language guarantees", "Every line Geng compiles: types hold, every case is handled, no null, no exception, no read past an array's end."],
-    ["k-held", fmt(t.refs + t.sums), "checks hold", `${fmt(t.refs)} refined conditions met at calls, ${fmt(t.sums)} sums that cannot wrap.`],
-    ["k-never", fmt(t.never), "fallbacks never run", "A Nothing or Err branch no values reach. The program is right either way."],
-    ["k-reach", fmt(t.reach), "fallbacks reachable", "A branch that substitutes a default, with the values that reach it."],
-    ["k-open", fmt(t.open), "open", "A check that fails or that the checker could not decide."],
+    ["k-lang", fmt(t.lines), "lines: language guarantees", "Every line Geng compiles: types hold, every case is handled, no null, no exception, no read past an array's end.", "modules", "Browse the modules"],
+    ["k-held", fmt(t.refs + t.sums), "checks hold", `${fmt(t.refs)} refined conditions met at calls, ${fmt(t.sums)} sums that cannot wrap.`, "modules", "See them in the source"],
+    ["k-never", fmt(t.never), "fallbacks never run", "A Nothing or Err branch no values reach. The program is right either way.", "modules", "See them in the source"],
+    ["k-reach", fmt(t.reach), "fallbacks reachable", "A branch that substitutes a default, with the values that reach it.", "look-section", "Where to look"],
+    ["k-open", fmt(t.open), "open", "A check that fails or that the checker could not decide.", "open-section", "See the open checks"],
   ];
-  $("classes").innerHTML = cls.map(([k, n, t2, d]) => `<div class="cls ${k}"><div class="n">${n}</div><div class="t">${t2}</div><div class="d">${esc(d)}</div></div>`).join("");
+  $("classes").innerHTML = cls.map(([k, n, t2, d, to, go]) => `<a class="cls ${k}" href="#${to}"><div class="n">${n}</div><div class="t">${t2}</div><div class="d">${esc(d)}</div><div class="go">${go} ↓</div></a>`).join("");
+  $("nav").innerHTML = `<a href="#summary">Summary</a><a href="#look-section">Where to look <span class="c">${fmt(t.reach)}</span></a><a href="#open-section">Open <span class="c">${fmt(t.open)}</span></a><a href="#modules">Modules <span class="c">${fmt(t.mods)}</span></a>`;
 }
 
 function excerpt(m, rows, marks) {
@@ -333,6 +348,7 @@ function showModule(name, row, scroll) {
     html = `<div class="note">Source not included for this module.</div>`;
   }
   $("src").innerHTML = html;
+  $("srcname").innerHTML = `Source of <span class="mono">${esc(m.name)}</span>`;
   try { history.replaceState(null, "", "#" + mid(name)); } catch (e) {}
   if (row) markRow(row);
   else if (scroll) $("h-mods").scrollIntoView();
@@ -343,8 +359,8 @@ function markRow(row) {
   const el = document.getElementById("L" + row);
   if (!el) return;
   el.classList.add("target");
+  $("srcname").scrollIntoView({ block: "start" });
   $("src").scrollTop = el.offsetTop - $("src").offsetTop - 80;
-  $("defs").scrollIntoView({ block: "start" });
 }
 
 function wireJumps(root) {

@@ -214,3 +214,22 @@ and `Result`, had 12 of PR4's fallback goals; the page leaves out
 compiler-written definitions, so the whole program has 377 reachable
 fallbacks, not 389. puritty's own code has 110 reachable, 2 never run, 7
 undecided, 36 sums that cannot wrap and 8 that can.
+
+## PR8 · The ratchet (Dnene20, 2026-11-08)
+
+Gilbert took both contexts for PR6's question 5: the ability goes into the
+command, for any Geng program's CI, and the project uses it first.
+`bench/proof-report/ratchet.py` is what the command's `--baseline FILE`
+will do, written over the probe's report until the command exists. It keeps
+a list of the reachable fallbacks and open checks by module, definition and
+what was asked, without line numbers so that moving code does not move it,
+with a count where a definition has two of the same. A new entry fails;
+an entry gone is reported and passes; `--update` writes the list again.
+
+`bench/proof-report/puritty-baseline.tsv` is puritty's whole program: 398
+entries. Run against its own report it passes; with one reachable
+`Nothing` added to `Vt.Resize.countBlank` it fails, naming it.
+
+The HTML report has a bar of links to its sections, its summary cards link
+to theirs, and the source window under the module table is named and
+explained.
