@@ -1030,3 +1030,86 @@ to it:
    `reject/measure-*` for each rule; the formatter's fixture; a
    `compiler-common` parser test; the fork's `cabal test`; the user guide's
    refinements section. All nineteen gates, `fmt-fuzz` among them.
+
+### TO14.1 · What was built
+
+Built 2026-11-08, to the plan above, with one change to it (item 5) and one
+addition (the parser's bare call).
+
+| where | what |
+|---|---|
+| fork, `Parse/Declaration.hs`, `Parse/Module.hs` | `@measure`, bare, on an annotated value, else `MISPLACED ATTRIBUTE`; `Src.Module` lists the module's measures |
+| fork, `Parse/Type.hs` | a predicate's name followed by a name is a call, `size t`, looked ahead at so that a name before an operator is a name as before |
+| fork, `Canonicalize/Measure.hs` (new) | the rules, each `NOT A MEASURE` with the rule: one argument by name, a type of this module, an `Int` or `Bool` answer, a body of terms, no call of itself |
+| fork, `Canonicalize/Type.hs`, `Environment*.hs` | the environment's measures, imported (from each interface) and the module's own (from its annotations as written); a predicate calls its own bare, held to the type it measures by name, and an imported one qualified or exposed; an own or imported function that is no measure is `NOT A MEASURE`, naming `@measure` |
+| fork, `Gren/Interface.hs` | an interface lists its exposed measures |
+| fork, Core | `_moduleMeasures`, written at field 20 and read back held to name order and to the module's bindings; printed Core shows a `measures` section only when there is one; the checker's cut keeps what a kept measure's body calls |
+| `core-wire` | `Core.Module.measures`, its wire codec and `MeasureNotABinding`; `Geng.Core.V7` regenerated |
+| `packages/refine` | a measure's call unfolded, in a predicate and in code |
+| `compiler-common` | `@measure` and the bare call, as the fork parses them |
+| `gren-format-lib` | `@measure` laid out as `@inline` is, in its AST, `Compare` and JSON |
+
+**Item 5, as built.** The plan had the checker walk the body with the
+evaluator. In code it does (`unfold`, under `callDirect`), with no goal
+asked inside the body and a measure being unfolded not unfolded again, so
+two that call each other end. A predicate is read by a pure function,
+though, which has no state for an `Int` measure's atom, so a predicate's
+calls are first rewritten (`unfoldMeasures`, at each of the four places a
+predicate is read: a goal, a constructor's contract, a call's result, a
+definition's own arguments): a `Bool` measure's call becomes its condition,
+for each arm "the argument is this arm's constructor and the arm holds"; an
+`Int` measure's an atom for that measure of that value, defined as each
+arm's value under its arm's condition, as §RF27's `if` is. An arm is under
+the negation of the arms before it unless every arm so far tests one
+constructor and nothing inside it, which their tags already keep apart.
+The patterns' constructors name their tags, so an error says `s is not
+Empty`.
+
+**Measured on the corpus case.** `corpus/refine/measures`: a `Bool` measure
+and a three-armed `Int` one over a custom type, and an accessor over a record
+alias, in a module of their own, used bare there and qualified and exposed in
+`Main`. Eleven goals: a call on a constructor built in place, after a `when`
+that took `Empty`, under `if isEmpty s`, and under the caller's own
+refinement, proved; one with nothing known, refuted (`s is not Empty`); a
+result promised as `Shape.corners s`, proved arm by arm, and refuted in the
+arm that answers 1 for a `Circle`; the accessor's bound proving a
+`getProven`.
+
+**What is open.** `geng package diff` compares a refinement that calls a
+package's own measure by its text: unchanged is no change, changed is MAJOR
+("cannot read it"). A measure whose body changes changes what every
+refinement naming it means, unseen. A measure is not yet recursive (piece
+6).
+
+**Tests.** `corpus/refine/measures`; seven reject cases, one a rule:
+`measure-argument`, `-not-own-type`, `-answer`, `-term`, `-recursion`,
+`-misplaced` (on a custom type), and `refinement-not-measure-own` (a
+predicate calling its module's own function not declared one);
+`refinement-content` re-recorded for `NOT A MEASURE`'s new wording, which
+now names `@measure`; `compiler-common`'s suite 491 (five tests: the
+attribute, refused without an annotation and on a type, the bare call, a
+name before an operator); `gren-format-lib`'s `Attributes/MeasureAttribute`
+fixture; the fork's `cabal test` 446 (the wire's round trip of `measures`,
+and its refusals).
+
+**The gates.** All nineteen pass. Two moved, both explained: `wire`'s
+`unknown-field` case wrote field 20 as the field no reader knows, and field
+20 is now `measures`, so it was refused as an empty packed field instead; it
+moves to field 21, as it moved from 15 to 19 each time a field was added.
+`fmt`'s first run refused `measure-misplaced`, a reject case that does not
+parse (`@measure` on a type is a parse error), until its `case.json` said
+`"parses": false`. Nothing else moved: `core-golden` holds its 234 items
+byte for byte, since a module with no measures writes no field 20 and
+prints no `measures` section; `refine` 25/25 and `oracle` 28/28 (9505
+questions) with the new case among them; `fmt-fuzz` 4/4 over the new
+syntax.
+
+### TO14.2 · The rows
+
+Of TO9's 86, 39 are provable after five pieces, as Dnene16 counted
+(`tally-ctor.py`, judged from the pieces each row needs, as TO13.5 judged
+its rows; none was changed in its package or tried): the eight that needed
+`measure1` beside the pieces built, `Dict.geng:417` (`set`'s root colour),
+`Low.geng:1743` (`childCount`), `BigDecimal.geng:354` and `:1028` and
+`BigInt.geng:1268` (`isZero` through `BigInt`'s record), `BinopLayout.geng:77`,
+`FlowAssembly.geng:1325`, and puritty's `Outbox.geng:131`.

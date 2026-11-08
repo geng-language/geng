@@ -10768,7 +10768,16 @@ the way to build the first Geng-written compiler from source.
       (Dnene16), reaching 45 of their 86 rows; Gilbert took TO9.5's three
       syntax leanings (Dnene17); a builder's length (TO10) and
       constructors in the checker (TO11), which constructor a `Maybe` is
-      (TO12) and refined payloads (TO13) are built: 31 of the 86 rows.*
+      (TO12) and refined payloads (TO13) are built: 31 of the 86 rows.
+      A package's own measures, `@measure` (TO14), built 2026-11-08: 39
+      of the 86. Recursive measures (piece 6) are next.*
+- [ ] **A measure's body changed is unseen by `geng package diff`**
+      (`m4-refine-t1.md` TO14.1): a refinement that calls a package's own
+      `@measure` is compared by its text, so a version that changes the
+      measure's body changes what every such refinement means, and the
+      diff says nothing. The comparison would hold the measure's two bodies
+      to each other, as it holds two predicates. Waits on a package that
+      publishes a measure.
 - [x] **The appends pass makes short lines' reflow 35% dearer**
       (puritty `vt-core.md` §VC47, survey 2026-11-08): `Resize.joinLines`
       starts each line from `[]`, and an `_u` append onto an empty left

@@ -3,7 +3,7 @@
 **Repository:** `gren-lang/test`
 **Found against:** `gren` 0.6.6, `gren-lang/test` 5.0.0 (`main` at `1366507`), `gren-lang/core` 7.4.2, `gren-lang/node` 6.1.3, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-11-07-queue-updatefront-loses-items
-**Filed:** not yet.
+**Filed:** [gren-lang/test#5](https://github.com/gren-lang/test/issues/5), 2026-11-08.
 
 `Queue` (internal to the package, vendored from turboMaCk/queue 1.1.0) keeps
 a front and a rear array, and its functions rely on the front being empty

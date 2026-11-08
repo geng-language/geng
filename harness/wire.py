@@ -1049,15 +1049,16 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         BOTH,
     ),
     (
-        # Field 20, whose tag takes two bytes. It was field 15 until D196 gave
+        # Field 21, whose tag takes two bytes. It was field 15 until D196 gave
         # that tag to `Module.externs` (m1b-extern.md §H12), 16 until D545
         # gave that one to `Module.inline`, 17 until D630 gave that one to
         # `Module.aliases` (m3-embed.md §EM18), 18 until D824 gave that one
-        # to `Module.signatures` (m4-refine.md §RF18), and 19 until D964 gave
-        # that one to `Module.typed` (m4-own.md §OW28).
+        # to `Module.signatures` (m4-refine.md §RF18), 19 until D964 gave
+        # that one to `Module.typed` (m4-own.md §OW28), and 20 until TO14
+        # gave that one to `Module.measures` (m4-refine-t1.md).
         "unknown-field",
-        HEADER + MODULE_NAME_EMPTY + bytes([0xA2, 0x01, 0x00]),
-        "unknown field 20",
+        HEADER + MODULE_NAME_EMPTY + bytes([0xAA, 0x01, 0x00]),
+        "unknown field 21",
         BOTH,
     ),
     (
@@ -1518,7 +1519,7 @@ GENG_SAYS = {
     "kind-says-program": "round-trip | { offset = 10, rule = UnknownField { number = 4, wireType = 2 } } | byte 10: UnknownField { number = 4, wireType = 2 }",
     "future-version": "header | header: SchemaVersion (8 : UInt64)",
     "non-minimal-varint": "header | header: VersionNotMinimal",
-    "unknown-field": "round-trip | { offset = 12, rule = UnknownField { number = 20, wireType = 2 } } | byte 12: UnknownField { number = 20, wireType = 2 }",
+    "unknown-field": "round-trip | { offset = 12, rule = UnknownField { number = 21, wireType = 2 } } | byte 12: UnknownField { number = 21, wireType = 2 }",
     "out-of-order": "re-encoding differs | { offset = 16, rule = NotCanonical (FieldOutOfOrder { after = 14, number = 10 }) } | byte 16: NotCanonical (FieldOutOfOrder { after = 14, number = 10 })",
     "repeated-singular": "re-encoding differs | { offset = 12, rule = NotCanonical (FieldRepeated 4) } | byte 12: NotCanonical (FieldRepeated 4)",
     "present-with-default": "re-encoding differs | { offset = 12, rule = NotCanonical (DefaultWritten 4) } | byte 12: NotCanonical (DefaultWritten 4)",

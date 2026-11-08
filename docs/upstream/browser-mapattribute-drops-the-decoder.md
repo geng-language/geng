@@ -3,7 +3,7 @@
 **Repository:** `gren-lang/browser`
 **Found against:** `gren` 0.6.6, `gren-lang/browser` 6.0.2, `gren-lang/core` 7.4.2, Chromium 1248 (Playwright 1.64.1); still in `main` at `2c8c8fb`
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-11-05-mapattribute-drops-the-decoder
-**Filed:** not yet.
+**Filed:** [gren-lang/browser#107](https://github.com/gren-lang/browser/issues/107), 2026-11-08.
 
 ## Summary
 

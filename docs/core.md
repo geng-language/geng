@@ -133,6 +133,16 @@ ownership checker holds a definition listed here to its `taken` marks, and
 infers the facts of the rest. No pass reads it, and the refinement stage's
 Core leaves it empty.
 
+```
+measures : [QualName]                                             -- TO14
+```
+
+And the bindings declared `@measure`, sorted by name, each a binding in
+`defs` (`Module.measures`, wire field 20, `m4-refine-t1.md` TO14): functions
+a refinement's predicate may call, which the refinement checker unfolds
+where one is called. No pass reads them. Printed Core shows them as a
+`measures` section only when a module has one.
+
 An `InstanceDecl`'s methods are **references, not bodies** — each `Expr` is an
 `EGlobal` naming a binding in `defs` (`m1b-classes.md` D123). The grammar is
 unchanged and so is the wire format; what changed is that a resolved call has

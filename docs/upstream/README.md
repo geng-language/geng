@@ -84,13 +84,17 @@ corpus entry changes colour on its own.
 | `core-chompuntil-counts-its-offset-twice.md` | `gren-lang/core` | — | [core#175](https://github.com/gren-lang/core/issues/175), closed 2026-10-18, fixed in 7.6.1 by `3fe20b3`; a regression from `d90f90d`, the fix for core#158, which the fork did not take (`m3-comments.md` §CM8.5) |
 | `compiler-common-semver-fromstring-drops-parts.md` | `gren-lang/compiler-common` | — | not filed; fixed upstream 2026-10-22 by `d510bb9`, the same fix as the fork's D817, so it need not be filed; found by the refinement census (`m4-refine.md` §RF7) |
 | `compiler-build-reporter-wait-can-pass-early.md` | `gren-lang/compiler` | `reject/extern-erlang-not-found` (under load) | [compiler#392](https://github.com/gren-lang/compiler/issues/392); follows up `compiler#304`, which `compiler#326` closed; the fork's fix is D887 (`m4-refine.md` §RF39) |
-| `browser-mapattribute-drops-the-decoder.md` | `gren-lang/browser` | — | not yet |
-| `test-queue-updatefront-loses-items.md` | `gren-lang/test` | — | not yet filed — waiting for review (2026-11-07); latent, `Queue` is internal and nothing calls `updateFront`; found by the refinement checker (`m4-refine-t1.md` TO7) |
+| `browser-mapattribute-drops-the-decoder.md` | `gren-lang/browser` | — | [browser#107](https://github.com/gren-lang/browser/issues/107), filed by Gilbert 2026-11-08 |
+| `test-queue-updatefront-loses-items.md` | `gren-lang/test` | — | [test#5](https://github.com/gren-lang/test/issues/5), filed by Gilbert 2026-11-08; latent, `Queue` is internal and nothing calls `updateFront`; found by the refinement checker (`m4-refine-t1.md` TO7); the reproduction's sources checked in 2026-11-08 |
+| `elm-queue-updatefront-loses-items.md` | `turboMaCk/queue` | — | [queue#8](https://github.com/turboMaCk/queue/issues/8), filed by Gilbert 2026-11-08; the Elm original of the row above, the same defect in its latest release 1.2.0, where `updateFront` is exposed |
 
-Sixty-seven of the sixty-eight were found against **stock `gren` 0.6.6**, with
+Seventy-one of the seventy-three were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against
-the Erlang/OTP 27 this repository's devbox pins. Forty-nine have been filed,
-the latest core#175 (2026-10-18, below). Two were already recorded upstream,
+the Erlang/OTP 27 this repository's devbox pins, and the `turboMaCk/queue` one,
+the Elm original of `gren-lang/test`'s `Queue`, against Elm 0.19.1. Fifty-six
+rows link an issue upstream, the latest test#5 and queue#8 (2026-11-08); the
+counts below were written as of core#175 (2026-10-18) and twelve rows now wait
+for review. Two were already recorded upstream,
 and one was taken up from its reproduction before it was filed
 (compiler-common#40, below). Four are not being filed: one judged not worth
 it, one behaviour upstream intends, one known to the maintainer, and one that

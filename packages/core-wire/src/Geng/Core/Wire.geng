@@ -175,6 +175,9 @@ type Table
   - `InlineNotABinding`: an entry of `inline` that is not the name of a binding
     in this module's `defs` (D545). Entries out of name order, or one named
     twice, are `NotAscending`.
+  - `MeasureNotABinding`: an entry of `measures` that is not the name of a
+    binding in this module's `defs` (geng-lang `m4-refine-t1.md` TO14).
+    Entries out of name order, or one named twice, are `NotAscending`.
   - `AliasNotThisModule`: an entry of `aliases` named in another module (D630).
     Entries out of name order, or one named twice, are `NotAscending`.
   - `SignatureNamesNothing`: a `Signature` with no `named` (D824). Signatures
@@ -207,6 +210,7 @@ type Rule
     | BodyWithoutBinding
     | BindingWithoutBody
     | InlineNotABinding
+    | MeasureNotABinding
     | AliasNotThisModule
     | SignatureNamesNothing
     | NamedWithoutPath
@@ -736,7 +740,13 @@ moduleBody ctx (V7.Module m) =
                                                                                                                                                                     |> Result.andThen
                                                                                                                                                                         (\typed ->
                                                                                                                                                                             ascending "typed" ctx (compareArrays compare) (Array.map (\b -> spanStart b.span) typed)
-                                                                                                                                                                                |> Result.map (\_ -> { inline = inline, aliases = aliases, signatures = signatures, typed = typed })
+                                                                                                                                                                                |> Result.andThen (\_ -> each "measures" nameAt ctx m.measures)
+                                                                                                                                                                                |> Result.andThen
+                                                                                                                                                                                    (\measures ->
+                                                                                                                                                                                        ascending "measures" ctx compare m.measures
+                                                                                                                                                                                            |> Result.andThen (\_ -> each "measures" (measureBinding name (Array.map (\b -> b.binder.name) defs)) ctx measures)
+                                                                                                                                                                                            |> Result.map (\_ -> { inline = inline, aliases = aliases, signatures = signatures, typed = typed, measures = measures })
+                                                                                                                                                                                    )
                                                                                                                                                                         )
                                                                                                                                                             )
                                                                                                                                                 )
@@ -757,6 +767,7 @@ moduleBody ctx (V7.Module m) =
                                                                                                                                         , aliases = kept.aliases
                                                                                                                                         , signatures = kept.signatures
                                                                                                                                         , typed = kept.typed
+                                                                                                                                        , measures = kept.measures
                                                                                                                                         }
                                                                                                                                     )
                                                                                                                         )
@@ -1179,12 +1190,23 @@ externBody bound ctx e =
 
 {-| D545: an `@inline` entry names a binding of this module. -}
 inlineBinding : Core.ModuleName -> Array String -> Ctx -> Core.QualName -> Result Failure {}
-inlineBinding home bound ctx q =
+inlineBinding =
+    bindingOrFail InlineNotABinding
+
+
+{-| TO14: a `@measure` entry names a binding of this module. -}
+measureBinding : Core.ModuleName -> Array String -> Ctx -> Core.QualName -> Result Failure {}
+measureBinding =
+    bindingOrFail MeasureNotABinding
+
+
+bindingOrFail : Rule -> Core.ModuleName -> Array String -> Ctx -> Core.QualName -> Result Failure {}
+bindingOrFail failure home bound ctx q =
     if q.home == home && Array.member q.name bound then
         Ok {}
 
     else
-        fail ctx InlineNotABinding
+        fail ctx failure
 
 
 {-| D630: a record alias of this module, its parameters and its body. -}
@@ -2044,6 +2066,7 @@ seeModule m seen =
         |> (\s -> Array.foldl (\a acc -> seeType a.type_ (Array.foldl seeString (seeName a.name acc) a.params)) s m.aliases)
         |> (\s -> Array.foldl seeSignature s m.signatures)
         |> (\s -> Array.foldl seeBinder s m.typed)
+        |> (\s -> Array.foldl seeName s m.measures)
         |> (\s -> Array.foldl seeExtern s m.externs)
 
 
@@ -2510,6 +2533,7 @@ toWire m =
                                                                                                                                 |> Result.andThen (\partial -> allOk (emitAlias t) m.aliases |> Result.map (\aliases -> { externs = partial.externs, inline = partial.inline, aliases = aliases }))
                                                                                                                                 |> Result.andThen (\partial -> allOk (emitSignature t) m.signatures |> Result.map (\signatures -> { externs = partial.externs, inline = partial.inline, aliases = partial.aliases, signatures = signatures }))
                                                                                                                                 |> Result.andThen (\partial -> allOk (emitBinder t zeroBases) m.typed |> Result.map (\typed -> { externs = partial.externs, inline = partial.inline, aliases = partial.aliases, signatures = partial.signatures, typed = typed }))
+                                                                                                                                |> Result.andThen (\partial -> allOk (nameIx t) m.measures |> Result.map (\measures -> { externs = partial.externs, inline = partial.inline, aliases = partial.aliases, signatures = partial.signatures, typed = partial.typed, measures = measures }))
                                                                                                                                 |> Result.map
                                                                                                                                     (\emitted ->
                                                                                                                                         V7.Module
@@ -2530,6 +2554,7 @@ toWire m =
                                                                                                                                             , aliases = emitted.aliases
                                                                                                                                             , signatures = emitted.signatures
                                                                                                                                             , typed = emitted.typed
+                                                                                                                                            , measures = emitted.measures
                                                                                                                                             , unknown_fields = []
                                                                                                                                             }
                                                                                                                                     )

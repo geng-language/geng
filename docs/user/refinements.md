@@ -101,14 +101,75 @@ firstOf : (a : Array x where Array.length a > 0) -> x
   keeps it, `toArray`'s array has it;
 - `Maybe.isJust` and `Result.isOk`, measures that answer a `Bool`: which
   constructor a value is, a condition of its own (Dnene17, below);
+- a measure of your own, a function declared `@measure`, applied to a name
+  or a field of the type it measures: `isEmpty s`, `Shape.corners s`
+  (TO14, below);
 - `+`, `-`, unary `-`, and `*` with a literal on one side;
 - `<`, `<=`, `>`, `>=`, `==` and `/=`, each comparing two numbers, and `==`
   and `/=` comparing two conditions, never a condition and a number;
 - `&&`, `||`, `not`, `True`, `False` and parentheses.
 
-Nothing else: no function calls of your own, no record built in a
-predicate, no floats. Both parsers refuse anything outside the list where it
+Nothing else: no call of a function of your own that is not a measure, no
+record built in a predicate, no floats. Both parsers refuse anything outside the list where it
 stands, with `BAD REFINEMENT`.
+
+**Your own measures** ([`m4-refine-t1.md` TO14]). A function declared
+`@measure` may be called in a predicate, and the checker reads what it says
+of each constructor:
+
+```gren
+type Shape
+    = Circle Int
+    | Square Int
+    | Empty
+
+
+@measure
+isEmpty : Shape -> Bool
+isEmpty s =
+    when s is
+        Empty ->
+            True
+
+        _ ->
+            False
+
+
+@measure
+corners : Shape -> Int
+corners s =
+    when s is
+        Square _ ->
+            4
+
+        _ ->
+            0
+
+
+side : (s : Shape where not (isEmpty s)) -> Int
+```
+
+`side (Circle 3)` is proved, since a `Circle` is not `Empty`; so is `side s`
+under a `when s is` that has already taken `Empty`, or under `if isEmpty s
+then ... else`, since a measure called in code is read the same way. `side
+s` with nothing known of `s` is refused, with `s is not Empty` as what it
+asks. A result promised as `r == corners s` is proved branch by branch.
+
+A measure is held to rules, each refused with the rule it breaks, `NOT A
+MEASURE`:
+
+- it takes one argument, named in its definition, and is declared in the
+  module of the type it measures, a custom type or a record alias, so what
+  it says is known wherever that type is matched;
+- it answers an `Int` or a `Bool`;
+- its body is one `when` over its argument, each branch a predicate's term
+  over what the pattern binds, or such a term over the argument itself, an
+  accessor such as `b.used` or `Array.length b.items`;
+- it does not call itself: a recursive measure, a tree's size, is the next
+  step.
+
+Its own module names it bare, `isEmpty s`; another module names it as it
+names `Array.length`, `Shape.isEmpty s`, or bare when the import exposes it.
 
 **Which constructor a value is.** `core`'s functions that answer a `Maybe`
 say when it is a `Just`:
@@ -665,8 +726,11 @@ too.
 
 `getProven`'s `0 <= i && i < len` rewritten as `0 <= i && i <= len - 1` is a
 PATCH. Keeping back the last four bytes, `i < len - 4`, is MAJOR. A published
-refinement names only arguments, literals and `core`'s measures (D808), so
-two versions can always be compared. The package documentation prints each
+refinement that names only arguments, literals and `core`'s measures (D808)
+can always be compared. One that calls the package's own measure is compared
+by its text: unchanged is no change, and changed is MAJOR, "the checker
+cannot read it". A measure whose body changes changes what every refinement
+naming it means, and the comparison does not see that yet. The package documentation prints each
 refinement as it was written (D810, D812, D854), and so does the diff:
 
 ```
@@ -761,7 +825,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | 8 | semver: the comparison above, and documentation that prints refinements | built (§RF29) |
 | after | refined type aliases, and `core`'s `Nat` | built (§RF35) |
 | T1 | records: the checker reads fields, and a predicate reads a record's fields | built (`m4-refine-t1.md` TO4, TO5); a refined alias in a signature's record (TO6, Dnene14); 13 of the 30 rows proved, 10 waiting on constructors (TO7); a predicate on a field (TO8, Dnene15) |
-| T1 | measures with constructors, in six pieces (Dnene16, Dnene17) | `Array.Builder.length` (TO10), constructors and array patterns as facts (TO11), and `Maybe.isJust` and `Result.isOk` in `core`'s contracts (TO12) built; refined payloads, `@measure` and recursive measures to come |
+| T1 | measures with constructors, in six pieces (Dnene16, Dnene17) | `Array.Builder.length` (TO10), constructors and array patterns as facts (TO11), `Maybe.isJust` and `Result.isOk` in `core`'s contracts (TO12), refined payloads (TO13) and `@measure` (TO14) built; recursive measures to come |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
 resolves each predicate's names and type-checks it, then proves every call,
@@ -811,3 +875,4 @@ has used the first design.
 [`m4-refine-t1.md` TO11]: ../m4-refine-t1.md#to11--piece-2-built-constructors-in-the-checker
 [`m4-refine-t1.md` TO12]: ../m4-refine-t1.md#to12--piece-3-built-which-constructor-a-maybe-is
 [`m4-refine-t1.md` TO13]: ../m4-refine-t1.md#to13--piece-4-built-refined-payloads
+[`m4-refine-t1.md` TO14]: ../m4-refine-t1.md#to14--piece-5-a-packages-own-measures-measure--the-build

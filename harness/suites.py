@@ -210,10 +210,14 @@ SUITES = [
     # 486 since 2026-11-07: `moved` is `taken` (Dnene18), its three tests
     # say `taken`, and two more: `moved` before a name is refused, and
     # `(moved : Int)` is still a name (m4-own.md §OW38).
+    # 491 since 2026-11-08: `@measure` on an annotated value, refused without
+    # an annotation and on a custom type, and a bare name applied to a name
+    # in a predicate a call, a name before an operator still a name
+    # (m4-refine-t1.md TO14).
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 486, "failed": 0})],
+        [Run("Main", {"passed": 491, "failed": 0})],
         beam=True,
         native=True,
     ),

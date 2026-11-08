@@ -1,0 +1,88 @@
+module Main exposing (main)
+
+{-| Calls that a measure's refinement asks of: proved from a constructor
+built in place, from a `when` that left `Empty` out, from an `if` over the
+measure in code, and from the caller's own refinement; refuted where nothing
+is known. A result promised as a measure's value is proved arm by arm, and
+refuted where an arm answers otherwise.
+-}
+
+import Shape exposing (Box, Shape(..), isEmpty)
+import Task exposing (Task)
+
+
+side : (s : Shape where not (Shape.isEmpty s)) -> Int
+side s =
+    when s is
+        Circle r ->
+            r
+
+        Square w ->
+            w
+
+        Empty ->
+            0
+
+
+built : Int
+built =
+    side (Circle 3) + Shape.area (Square 2)
+
+
+matched : Shape -> Int
+matched s =
+    when s is
+        Empty ->
+            0
+
+        _ ->
+            side s
+
+
+tested : Shape -> Int
+tested s =
+    if isEmpty s then
+        0
+
+    else
+        side s
+
+
+passedOn : (s : Shape where not (isEmpty s)) -> Int
+passedOn s =
+    side s
+
+
+unknown : Shape -> Int
+unknown s =
+    side s
+
+
+cornerCount : (s : Shape) -> (r : Int where r == Shape.corners s)
+cornerCount s =
+    when s is
+        Square _ ->
+            4
+
+        _ ->
+            0
+
+
+wrongCount : (s : Shape) -> (r : Int where r == Shape.corners s)
+wrongCount s =
+    when s is
+        Circle _ ->
+            1
+
+        _ ->
+            Shape.corners s
+
+
+slot : (b : Box where 0 <= Shape.used b && Shape.used b < Array.length b.items) -> Int
+slot b =
+    Array.getProven b.used b.items
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
