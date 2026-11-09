@@ -166,4 +166,36 @@ and the limit is 24"). puritty's scrolling, 117% slower after an edit to
 its resize, came down to one line of this: `resizeTo`'s result was not
 fresh (geng-lang `m4-investigate.md` I3).
 
+## A build trained on the program's work
+
+`geng profile` says where the time goes in the program as written. A
+profile-guided build changes how the C compiler lays the program out:
+clang is told which branches are taken and which calls are hot, from runs
+of the program itself.
+
+```bash
+geng make Main --output=app --profile-generate   # a program that counts
+./app typical-input-1                            # each run adds its counts
+./app typical-input-2                            #   to app.profile/
+geng make Main --output=app --profile-use=app.profile
+```
+
+The first build is slower to run and writes into `app.profile/` beside
+it, which each `--profile-generate` build empties. `--profile-use` takes
+that directory, one `.profraw` file, or a `.profdata` file already merged
+by `llvm-profdata`. It needs clang (not gcc), and `llvm-profdata` of the
+same version on `PATH` or named by `GENG_LLVM_PROFDATA`; the geng-lang
+devbox has both.
+
+**Train on all the work that matters.** Code the runs never reached is laid
+out as rarely run. On puritty, trained on all thirteen of its benchmark
+inputs, every input took 7% to 32% fewer cycles; trained on six, two of
+the inputs left out took up to 11% more (`m4-profile.md` §PF12).
+
+**The counts can come from another program** that runs the same code:
+puritty trains its terminal core in its benchmark, and builds the terminal
+with that profile. Clang matches functions by name and shape, and says in
+one line how many no longer match, as after an edit; those are compiled as
+without a profile. Train again after changing the code the profile covers.
+
 [`m4-profile.md` §PF8]: ../m4-profile.md

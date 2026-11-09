@@ -400,3 +400,58 @@ together, nor which of it ran how often.
 the check fails unless the C's test of it carries the condition's row (and
 fails, asked for another row); and the write's line has to report
 instructions that ran once a write.
+
+## PF12 · Profile-guided builds (2026-11-09)
+
+puritty's kept C, compiled by hand with clang's `-fprofile-instr-generate`,
+trained on its thirteen bench inputs and compiled with
+`-fprofile-instr-use`, took 7% to 32% fewer cycles on every input (puritty
+`docs/vt-core.md` §VC53). `geng make` now does it.
+
+| where | what |
+|---|---|
+| fork, `Terminal/Parser.geng` | `make`'s `--profile-generate` and `--profile-use=PATH` |
+| fork, `Main.geng` | `nativeProfile`: the two together refused; `geng run`, `geng profile` and the test runner build without |
+| fork, `Terminal/Native.geng` | `Profile`; `profileFlags`, added to `GENG_CFLAGS`'s place, so Boehm and every C file get them; `llvm-profdata` (`GENG_LLVM_PROFDATA`) merges a directory or `.profraw`; a library refused |
+| geng-lang `devbox.json` | `llvm.out`, for `llvm-profdata` 21.1.8, clang's version |
+| `harness/native.py` | `check_pgo` |
+
+**Generate.** `-fprofile-instr-generate=<dir>/<program>.profile/%m.profraw`,
+the directory made absolute and emptied by the build. `%m` is clang's
+merging of every run of one binary into one file, so two runs leave one
+file and a profile never mixes builds; `LLVM_PROFILE_FILE` overrides it at
+run time.
+
+**Use.** A `.profdata` is used as it is; a directory's `.profraw` files, or
+one, are merged into the build directory's `program.profdata`. The build
+passes `-Wno-profile-instr-unprofiled -Wno-profile-instr-missing`, which
+warn of each function with no counts, and keeps
+`-Wprofile-instr-out-of-date`, one line counting the functions whose counts
+no longer match.
+
+**Measured** (puritty, cycles, the least of seven runs of each input ten
+times over, interleaved, against a build of the same source without):
+`--profile-use` from `harness/bench/pgo.sh`'s training, `cup` −24.4%,
+`gitlog` −19.9%, `ls` −31.7%, `vte-dense_cells` −22.6%, `vte-light_cells`
+−7.5%, `vte-scrolling_fullscreen` −30.2%, `vte-scrolling_top_region`
+−24.7%, `vte-scrolling` −23.6%, `vte-unicode` −8.1%: what the hand-run
+build gave, to within 4 points. The profile trained in puritty's bench,
+used for puritty itself, a different program over the same `vt`: of 2,782
+functions clang found 38 out of date and compiled the rest with their
+counts.
+
+**Not done.** gcc's profiles (`-fprofile-generate`, `.gcda`) are not
+supported: gcc refuses clang's flag with its own error. A Windows cross
+build would need the mingw profile runtime, and is not tried. gmktec7's
+devbox has no `llvm-profdata` until its own `devbox install`, and `native.py`
+skips the check there.
+
+### Dnene31 · Profile-guided builds are a `geng make` option, trained by the project
+
+`geng make --profile-generate` builds a program that counts where it goes;
+`--profile-use=PATH` builds one with the counts. The training runs are the
+project's (puritty's are a script over its bench inputs), not a list in
+`geng.toml` as the register first sketched: the program that trains is not
+always the one built, and a GUI program cannot be run on a list of inputs.
+No `.profdata` is kept in a tree, since it belongs to one clang. Gilbert
+asked, 2026-11-09, that the toolchain do what the hand-run measurement did.

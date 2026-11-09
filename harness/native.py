@@ -57,6 +57,10 @@ on its standard output and its status must be what `geng make` and `./app`
 give. Its compile is headless, so a build that printed progress to standard
 output would be caught here.
 
+**Then a profile-guided build** (`m4-profile.md` §PF12, Dnene31):
+`native-profile/`'s loop built with `--profile-generate`, run twice, and
+built again with `--profile-use` from what the runs counted.
+
 **Then `--debug-info`** (D511–D514, §NA30): `native-lines/`'s program built
 with it, and its line table read with readelf. Every file the table names has
 to be on disk, which is the claim that every `#line` name was mapped to a real
@@ -569,6 +573,54 @@ def check_profile() -> str | None:
     return None
 
 
+def check_pgo() -> str | None:
+    """A profile-guided build (m4-profile.md §PF12, Dnene31) over
+    `native-profile/`'s loop: `--profile-generate` builds a program whose two
+    runs write one `.profraw` into `gen.profile/`; `--profile-use` with that
+    directory builds one that prints the same, and clang finds no function's
+    counts out of date; with both flags, or with a directory holding no
+    counts, `geng make` refuses. Skipped where `llvm-profdata` is missing.
+    Returns the failure, or None."""
+    target = run.TARGETS["geng-c"]
+    env = target.env()
+    env.pop("GENG_CFLAGS", None)
+    profdata = env.get("GENG_LLVM_PROFDATA") or shutil.which("llvm-profdata", path=env.get("PATH"))
+    if not profdata:
+        print("[ skip ] profile-guided build: no llvm-profdata")
+        return None
+    project = WORK / "pgo"
+    shutil.rmtree(project, ignore_errors=True)
+    shutil.copytree(PROFILE / "src", project / "src")
+    target.write_manifest(project)
+    gen = sh(target.gren() + ["make", "Main", "--output=gen", "--profile-generate"], project, env)
+    if gen.returncode != 0:
+        return "geng make --profile-generate refused it:\n" + indent(gen.stdout + gen.stderr)
+    first = sh(capped([str(project / "gen")]), project, env)
+    second = sh(capped([str(project / "gen")]), project, env)
+    if first.returncode != 0 or second.stdout != first.stdout:
+        return f"the instrumented program exited {first.returncode}, or printed two things: {first.stdout!r} {second.stdout!r}"
+    raws = sorted((project / "gen.profile").glob("*.profraw")) if (project / "gen.profile").is_dir() else []
+    if len(raws) != 1:
+        return f"two runs wrote {len(raws)} .profraw files into gen.profile/, not one"
+    used = sh(target.gren() + ["make", "Main", "--output=used", "--profile-use=gen.profile"], project, env)
+    if used.returncode != 0:
+        return "geng make --profile-use refused it:\n" + indent(used.stdout + used.stderr)
+    if "out of date" in used.stdout + used.stderr:
+        return "clang found the counts of the program they came from out of date:\n" + indent(used.stdout + used.stderr)
+    ran = sh(capped([str(project / "used")]), project, env)
+    if (ran.returncode, ran.stdout) != (first.returncode, first.stdout):
+        return f"the profile-guided program printed {ran.stdout!r}, the instrumented one {first.stdout!r}"
+    both = sh(target.gren() + ["make", "Main", "--output=both", "--profile-generate", "--profile-use=gen.profile"], project, env)
+    if both.returncode == 0 or "ONE HALF OF A PROFILE-GUIDED BUILD" not in both.stdout + both.stderr:
+        return "geng make took both --profile-generate and --profile-use:\n" + indent(both.stdout + both.stderr)
+    (project / "empty").mkdir()
+    empty = sh(target.gren() + ["make", "Main", "--output=none", "--profile-use=empty"], project, env)
+    if empty.returncode == 0 or "THERE IS NO PROFILE THERE" not in empty.stdout + empty.stderr:
+        return "geng make took a profile directory with no counts:\n" + indent(empty.stdout + empty.stderr)
+    print("[  ok  ] profile-guided build: two runs counted into one file, the build with them prints the same, and both refusals")
+    return None
+
+
 # `prim-coverage` is the corpus's largest program; `os-exit-status` ends with a
 # status of its own (D509), which `geng run` has to hand on.
 RUN_CASES = ["prim-coverage", "os-exit-status"]
@@ -679,6 +731,11 @@ def main() -> int:
         if failure:
             failures += 1
             print("[ FAIL ] geng profile")
+            print(indent(failure))
+        failure = check_pgo()
+        if failure:
+            failures += 1
+            print("[ FAIL ] profile-guided build")
             print(indent(failure))
         failure = check_lines()
         if failure:

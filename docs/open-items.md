@@ -10869,7 +10869,7 @@ the way to build the first Geng-written compiler from source.
       dependable way into C. Emitting LLVM IR, or lower, would carry them
       (`nsw`, branch weights, `noalias`) and fix the layout's inputs. To
       weigh once the C's fragility costs more than a backend would.
-- [ ] **Profile-guided builds** (puritty `docs/vt-core.md` §VC53,
+- [x] **Profile-guided builds** (puritty `docs/vt-core.md` §VC53,
       2026-11-09): puritty's kept C compiled with clang's
       `-fprofile-instr-generate`, run over its thirteen bench inputs, and
       compiled with `-fprofile-instr-use`: every input 7% to 32% fewer
@@ -10882,7 +10882,10 @@ the way to build the first Geng-written compiler from source.
       since it belongs to one clang. It also gives branch weights and
       layout to the C, the inputs the entry above says the C lacks;
       `llvm-profdata` is not in the devbox and was fetched from the Nix
-      cache for the measurement.
+      cache for the measurement. **Built** (`m4-profile.md` §PF12,
+      Dnene31): `geng make --profile-generate` and `--profile-use=PATH`;
+      the training runs are the project's, not `geng.toml`'s, since the
+      program that trains is not always the one built.
 - [ ] **Code inlined into one large function compiles by its neighbours**
       (puritty §VC51, §VC52): puritty's parser is one C function, and a
       change anywhere in it moved its ASCII scan by 10% to 75%, both ways.
