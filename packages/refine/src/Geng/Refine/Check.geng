@@ -1260,7 +1260,26 @@ refined ctx env written loopInfo bind state =
         bound =
             when given is
                 Just values ->
-                    { values = values, state = state }
+                    -- a loop's parameters are the values its inference walked
+                    -- with; each keeps its type's invariant here as a fresh
+                    -- one would (`m4-refine-t1.md` TO19.1)
+                    { values = values
+                    , state =
+                        Array.foldl
+                            (\pair st ->
+                                assumeInvariant pair.type_
+                                    pair.value
+                                    (when pair.value is
+                                        VRecord r ->
+                                            { st | assumed = Dict.remove r.key st.assumed }
+
+                                        _ ->
+                                            st
+                                    )
+                            )
+                            state
+                            (Array.map2 (\b v -> { type_ = b.type_, value = v }) binders values)
+                    }
 
                 Nothing ->
                     Array.foldl
@@ -4987,10 +5006,28 @@ is not in it unless the goal or a fact in it reads that value.
 gather : Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
 gather facts { sums, defined } goal =
     let
-        -- a fact about a product is about its factors too: `Array.length a
-        -- == rows * cols` bears on a read at `y * cols`
+        -- each conjunct of a fact on its own, so that a goal about `t.x`
+        -- takes the invariant's comparisons that reach `t.x` and not the
+        -- other twenty (`m4-refine-t1.md` TO19.2); and a fact about a product
+        -- is about its factors too: `Array.length a == rows * cols` bears on
+        -- a read at `y * cols`
         each =
-            Array.indexedMap (\i fact -> { index = i, formula = fact.formula, origin = fact.origin, atoms = withFactors (atomSet fact.formula) }) facts
+            facts
+                |> Array.indexedMap
+                    (\i fact ->
+                        F.conjuncts fact.formula
+                            |> Array.indexedMap
+                                (\j c ->
+                                    { index = i
+                                    , order = i * 100000 + j
+                                    , key = String.fromInt i ++ "." ++ String.fromInt j
+                                    , formula = c
+                                    , origin = fact.origin
+                                    , atoms = withFactors (atomSet c)
+                                    }
+                                )
+                    )
+                |> Array.flatten
 
         -- A sum's exact value, or what a merged `if` or a `min` is (D850):
         -- a definition, followed from the atom it defines and never back.
@@ -5009,7 +5046,7 @@ gather facts { sums, defined } goal =
                 joining =
                     Array.keepIf
                         (\h ->
-                            Basics.not (Dict.member (String.fromInt h.index) chosen)
+                            Basics.not (Dict.member h.key chosen)
                                 && (Dict.all (\name _ -> isTag name) h.atoms || Dict.any (\name _ -> Dict.member name reached) h.atoms)
                         )
                         each
@@ -5029,7 +5066,7 @@ gather facts { sums, defined } goal =
                         (Array.foldl (\h acc -> Dict.union h.atoms acc) reached joining)
                         opened
                     )
-                    (Array.foldl (\h acc -> Dict.set (String.fromInt h.index) h acc) chosen joining)
+                    (Array.foldl (\h acc -> Dict.set h.key h acc) chosen joining)
                     (Array.foldl (\a acc -> Dict.set a {} acc) expanded opened)
 
         grown =
@@ -5045,12 +5082,18 @@ gather facts { sums, defined } goal =
             Array.keepIf (\a -> Dict.member a defined) atoms
     in
     { hypotheses =
-        (Dict.values grown.chosen |> Array.sortBy .index |> Array.map .formula)
+        (Dict.values grown.chosen |> Array.sortBy .order |> Array.map .formula)
             ++ Array.mapAndKeepJust definitionOf reachedSums
             ++ Array.mapAndKeepJust definitionOf reachedDefined
             ++ productLemmas atoms
     , facts =
-        (Dict.values grown.chosen |> Array.sortBy .index |> Array.map (\h -> { formula = h.formula, origin = h.origin }))
+        -- shown as written: each fact any of whose conjuncts was chosen
+        (Dict.values grown.chosen
+            |> Array.map .index
+            |> Array.foldl (\i acc -> Dict.set i {} acc) Dict.empty
+            |> Dict.keys
+            |> Array.mapAndKeepJust (\i -> Array.get i facts)
+        )
             ++ Array.mapAndKeepJust (\a -> Dict.get a defined) reachedDefined
     , atoms = atoms
     , sums = reachedSums |> Array.sortBy atomIndex
@@ -5105,7 +5148,11 @@ solve kind definitionName problem goal state =
                     first
 
                 _ ->
-                    first ++ productBounds first problem.atoms
+                    if kind == "obligation" then
+                        first ++ productBounds first (Array.keepIf isProduct (F.atoms goal))
+
+                    else
+                        first
 
         verdict =
             if Array.length hypotheses == Array.length first then
@@ -5114,8 +5161,30 @@ solve kind definitionName problem goal state =
             else
                 F.valid hypotheses goal
 
-        outcome =
+        -- values whose products are not their factors' products are asked
+        -- again with each factor held to its value and each product to
+        -- theirs, a linear problem whose every solution is one of the
+        -- integers: one that has a solution has a counterexample
+        -- (`m4-refine-t1.md` TO19.4)
+        settled =
             when verdict is
+                F.Refuted model ->
+                    if productsHold model problem.atoms then
+                        verdict
+
+                    else
+                        when F.valid (hypotheses ++ pinProducts model problem.atoms) goal is
+                            F.Refuted again ->
+                                F.Refuted again
+
+                            _ ->
+                                verdict
+
+                _ ->
+                    verdict
+
+        outcome =
+            when settled is
                 F.Proved ->
                     Proved
 
@@ -5155,7 +5224,7 @@ solve kind definitionName problem goal state =
     in
     { outcome = outcome
     , model =
-        when verdict is
+        when settled is
             F.Refuted model ->
                 Just model
 
@@ -5163,18 +5232,20 @@ solve kind definitionName problem goal state =
                 Nothing
     , state =
         if state.recording then
-            { state | queries = Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = hypotheses, goal = goal, verdict = verdict } state.queries }
+            { state | queries = Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = hypotheses, goal = goal, verdict = settled } state.queries }
 
         else
             state
     }
 
 
-{-| For each product in `atoms` whose factors the hypotheses hold to a box,
-`|x| <= 2^k` and `|y| < 2^(31 - k)` for some `k`, the bound that box gives
-it, `|x * y| <= 2^k * (2^(31 - k) - 1)`, which is inside `Int`. The boxes
-are tried from the square one out, the first proved kept: each is a linear
-question, and a bound is a fact of the integers, so the problem stays one.
+{-| For each product in `atoms` whose factors the hypotheses bound, the bound
+it has: each factor's least power of two `2^k` with `|x| <= 2^k` proved,
+found by halving, and the product's `2^(kx + ky)` when that is inside
+`Int`. Each is a linear question, about ten for a product, and a bound is a
+fact of the integers, so the problem stays one. Only an obligation's own
+products are bounded (`solve`): a bound is what its range needs, and
+nothing else does.
 -}
 productBounds : Array Formula -> Array String -> Array Formula
 productBounds hypotheses atoms =
@@ -5182,59 +5253,54 @@ productBounds hypotheses atoms =
         power k =
             BigInt.fromInt 2 |> BigInt.powBy k
 
-        order =
-            [ 15, 16, 14, 17, 13, 18, 12, 19, 11, 20, 10, 21, 9, 22, 8, 23, 7, 24, 6, 25, 5, 26, 4, 27, 3, 28, 2, 29, 1, 30, 0 ]
-
         within x limit =
             [ F.ge (Lin.variable x) (Lin.constant (BigInt.negate limit)), F.le (Lin.variable x) (Lin.constant limit) ]
 
-        boxFor f k =
-            let
-                xLimit =
-                    power k
-
-                yLimit =
-                    power (31 - k) |> BigInt.subBy BigInt.one
-            in
-            { holds = F.all (within f.left xLimit ++ within f.right yLimit)
-            , swapped = F.all (within f.right xLimit ++ within f.left yLimit)
-            , bound = BigInt.mul xLimit yLimit
-            }
-
-        proved g =
-            when F.valid hypotheses g is
+        holds k x =
+            when F.valid hypotheses (F.all (within x (power k))) is
                 F.Proved ->
                     True
 
                 _ ->
                     False
 
+        -- the least k in [lo, hi] with `|x| <= 2^k`, if any
+        least x lo hi =
+            if lo >= hi then
+                if holds lo x then
+                    Just lo
+
+                else
+                    Nothing
+
+            else
+                let
+                    mid =
+                        (lo + hi) // 2
+                in
+                if holds mid x then
+                    least x lo mid
+
+                else
+                    least x (mid + 1) hi
+
         boundOf key f =
-            Array.foldl
-                (\k found ->
-                    when found is
-                        Just _ ->
-                            found
+            when { kx = least f.left 0 31, ky = least f.right 0 31 } is
+                { kx = Just kx, ky = Just ky } ->
+                    if kx + ky <= 30 then
+                        within key (power (kx + ky))
 
-                        Nothing ->
-                            let
-                                box =
-                                    boxFor f k
-                            in
-                            if proved box.holds || proved box.swapped then
-                                Just (within key box.bound)
+                    else
+                        []
 
-                            else
-                                Nothing
-                )
-                Nothing
-                order
+                _ ->
+                    []
     in
     Array.mapAndFlatten
         (\a ->
             when productFactors a is
                 Just f ->
-                    boundOf a f |> Maybe.withDefault []
+                    boundOf a f
 
                 Nothing ->
                     []
@@ -5244,7 +5310,31 @@ productBounds hypotheses atoms =
 
 productReason : String
 productReason =
-    "it is about a product of two values, and what I know of products does not settle it: two values at least 0 multiply to one at least 0, a row's cells end before the next row's begin, and a product stays inside `Int` when one value is at most 2^k and the other below 2^(31 - k), as when both are at most 46,340. A tighter bound on one of them, or a test just before it, can settle it"
+    "it is about a product of two values, and what I know of products does not settle it: two values at least 0 multiply to one at least 0, a row's cells end before the next row's begin, and a product stays inside `Int` when one value is at most 2^j and the other at most 2^k, with j + k at most 30, as when both are at most 32,768. A tighter bound on one of them, or a test just before it, can settle it"
+
+
+{-| For each product in `atoms`, its factors held to their values in `model`
+and the product to theirs.
+-}
+pinProducts : Lin.Model -> Array String -> Array Formula
+pinProducts model atoms =
+    let
+        at a =
+            Dict.get a model |> Maybe.withDefault BigInt.zero
+
+        held a value =
+            F.eq (Lin.variable a) (Lin.constant value)
+    in
+    Array.mapAndFlatten
+        (\a ->
+            when productFactors a is
+                Just f ->
+                    [ held f.left (at f.left), held f.right (at f.right), held a (BigInt.mul (at f.left) (at f.right)) ]
+
+                Nothing ->
+                    []
+        )
+        atoms
 
 
 {-| Whether a model's product atoms are their factors' products, so that it

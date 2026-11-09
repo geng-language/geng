@@ -12,8 +12,9 @@ inequalities over the integers has a solution, and one if it has (geng-lang
 An inequality says its form is at least 0, an equality that it is 0.
 Equalities are solved first: one with a coefficient of 1 or −1 is solved for
 that variable, which is substituted everywhere, and one with none is first
-given a variable whose coefficient is, by Pugh's "mod hat" step. A pair of
-opposite inequalities is taken as an equality. Then the inequalities lose one
+given a variable whose coefficient is, by Pugh's "mod hat" step. Of the
+inequalities with the same coefficients only the tightest is kept, and a
+pair of opposite ones is a contradiction or an equality. Then the inequalities lose one
 variable at a time: exactly, by Fourier–Motzkin, when every lower or every
 upper bound on the variable has coefficient 1; otherwise through the real
 shadow (no solution there, none at all), the dark shadow (a solution there,
@@ -33,7 +34,6 @@ bounds, so that an error shows `level = -1` rather than the bottom of `Int`.
 import BigInt exposing (BigInt)
 import Dict exposing (Dict)
 import Geng.Refine.Lin as Lin exposing (Lin, Model)
-import Set
 
 
 {-| `Sat` with a solution, `Unsat`, or `Unknown` when the grey shadow needs more
@@ -252,52 +252,104 @@ solve p =
                     solveEq first { p | eqs = rest, ineqs = ineqs }
 
                 Nothing ->
-                    when opposite ineqs is
-                        Just e ->
-                            solve { p | eqs = [ e ], ineqs = ineqs }
+                    when tighten ineqs is
+                        Contradiction ->
+                            Unsat
 
-                        Nothing ->
-                            eliminate { p | eqs = [], ineqs = ineqs }
+                        Equality { equal, kept } ->
+                            solve { p | eqs = [ equal ], ineqs = kept }
+
+                        Tight kept ->
+                            eliminate { p | eqs = [], ineqs = kept }
 
         _ ->
             Unsat
 
 
-{-| Two inequalities that are each other's negation, `e >= 0` and `-e >= 0`,
-which together say `e = 0`: the first such `e`. Pugh's test finds these, since
-an equality is solved exactly where the pair would be eliminated through the
-shadows. -}
-opposite : Array Lin -> Maybe Lin
-opposite ineqs =
-    let
-        -- A form's key, and its negation's: `coeffs` holds no zero, so a form
-        -- is another's negation exactly when their keys are each other's
-        -- negated. Looked up in a set of every form's key, not against every
-        -- form, which was quadratic in the forms (D1069).
-        key sign e =
-            Dict.foldl
-                (\name c acc -> acc ++ ";" ++ String.fromInt (String.count name) ++ ":" ++ name ++ "=" ++ BigInt.toString (sign c))
-                (BigInt.toString (sign e.const))
-                e.coeffs
+type Tightened
+    = Contradiction
+    | Equality { equal : Lin, kept : Array Lin }
+    | Tight (Array Lin)
 
-        keys =
-            Array.foldl (\e acc -> Set.set (key identity e) acc) Set.empty ineqs
-    in
-    Array.foldl
-        (\a found ->
-            when found is
-                Just _ ->
-                    found
+
+{-| Normalized inequalities with each set of coefficients kept once, at its
+smallest constant, the tightest: `x - y + 5 >= 0` says nothing
+`x - y + 2 >= 0` does not. A form and its negation together bound one
+expression from both sides: when the bounds cross there is no solution, and
+when they meet, `e >= 0` and `-e >= 0`, the expression is `e = 0`, an
+equality, which Pugh's test solves exactly where the pair would be
+eliminated through the shadows. Without it, every elimination kept every
+weaker copy of a bound, an atom's `Int` range among them, and combined each
+with every bound on the other side (`m4-refine-t1.md` TO19.3). Forms are
+matched by a key of their coefficients in a dictionary, not against every
+form, which was quadratic in the forms (D1069); the first form of each key
+keeps its place, so the order is the problem's own.
+-}
+tighten : Array Lin -> Tightened
+tighten ineqs =
+    let
+        number n =
+            when BigInt.toInt n is
+                Just i ->
+                    String.fromInt i
 
                 Nothing ->
-                    if Set.member (key BigInt.negate a) keys then
-                        Just a
+                    BigInt.toString n
 
-                    else
-                        Nothing
+        key sign e =
+            Dict.foldl
+                (\name c acc -> acc ++ ";" ++ String.fromInt (String.count name) ++ ":" ++ name ++ "=" ++ number (sign c))
+                ""
+                e.coeffs
+
+        found =
+            Array.foldl
+                (\a acc ->
+                    let
+                        k =
+                            key identity a
+                    in
+                    when Dict.get k acc.best is
+                        Just b ->
+                            if BigInt.compare a.const b.const == LT then
+                                { acc | best = Dict.set k a acc.best }
+
+                            else
+                                acc
+
+                        Nothing ->
+                            { best = Dict.set k a acc.best, order = Array.pushLast k acc.order }
+                )
+                { best = Dict.empty, order = [] }
+                ineqs
+
+        kept =
+            Array.mapAndFlatten (\k -> Dict.get k found.best |> Maybe.map (\a -> [ a ]) |> Maybe.withDefault []) found.order
+    in
+    Array.foldl
+        (\a acc ->
+            when acc is
+                Tight _ ->
+                    when Dict.get (key BigInt.negate a) found.best is
+                        Just b ->
+                            when BigInt.compare (BigInt.add a.const b.const) BigInt.zero is
+                                LT ->
+                                    Contradiction
+
+                                EQ ->
+                                    Equality { equal = a, kept = kept }
+
+                                GT ->
+                                    acc
+
+                        Nothing ->
+                            acc
+
+                _ ->
+                    acc
         )
-        Nothing
-        ineqs
+        (Tight kept)
+        kept
 
 
 {-| A variable whose coefficient in `e` is 1 or −1, if there is one. -}

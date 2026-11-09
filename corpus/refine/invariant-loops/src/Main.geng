@@ -1,0 +1,47 @@
+module Main exposing (main, dropAll, shrinkAll)
+
+{-| A loop's parameter keeps its type's invariant, as any parameter does
+(m4-refine-t1.md TO19.1): the walk that follows a loop's inference binds the
+values the inference walked with, and assumes their invariants again. -}
+
+import Task exposing (Task)
+
+
+type alias Back =
+    { head : Int
+    , rows : Int where 16 <= rows && rows <= 4096
+    }
+
+
+dropAll : Back -> Back
+dropAll back =
+    drop 3 back
+
+
+drop : Int -> Back -> Back
+drop n back =
+    if n <= 0 then
+        back
+
+    else
+        drop (n - 1) { back | head = back.head + 1 }
+
+
+{-| A loop that breaks it: refused, as it would be outside one. -}
+shrinkAll : Back -> Back
+shrinkAll back =
+    shrink 2 back
+
+
+shrink : Int -> Back -> Back
+shrink n back =
+    if n <= 0 then
+        back
+
+    else
+        shrink (n - 1) { back | rows = back.rows - 1 }
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

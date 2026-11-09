@@ -10803,6 +10803,13 @@ the way to build the first Geng-written compiler from source.
       `own`, `suites`'s) in their job; (3) `run.py --shard i/n` for a target
       that stays the longest job with 8 workers (`geng-c-gc` was 1,877 s
       with 3).
+- [x] **puritty's `vt` took 12 minutes to check with its invariants**
+      (`m4-refine-t1.md` TO19.3, Dnene25): every `or` of a question was
+      split in turn, and two of `printPoint`'s walked 13,477 Omega tests
+      each to come back undecided. *Built 2026-11-09: an `or` is split only
+      where the solver's values break it, the last broken first, and the
+      Omega test keeps only the tightest of a bound's copies; `vt` builds
+      in 7.4 s. Some counterexamples show other values.*
 - [ ] **A record crossing an invariant's boundary is asked even if it is only
       read** (`m4-refine-t1.md` TO18.4, Dnene23): a call of a package that
       cannot see a refined record alias, answering a record of its shape, is

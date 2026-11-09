@@ -6,6 +6,7 @@ module Geng.Refine.Formula exposing
     , atoms
     , branchBudget
     , cone
+    , conjuncts
     , eq
     , ge
     , gt
@@ -24,9 +25,10 @@ others (geng-lang `m4-refine.md` §RF19, piece 4a).
 
 A formula is the comparisons of linear forms joined by `and`, `or` and `not`.
 To decide one, negation is pushed down to the comparisons, where it is
-exact over the integers (`not (a < b)` is `a >= b`), and each `or`, and each
-`/=` as the `or` of `<` and `>`, is split one branch at a time, the Omega test
-answering at each leaf (§RF9.2, `Geng.Refine.Omega`). More leaves than
+exact over the integers (`not (a < b)` is `a >= b`). The comparisons go to
+the Omega test (§RF9.2, `Geng.Refine.Omega`), and an `or`, or a `/=` as the
+`or` of `<` and `>`, is split only when the values the test gives break it,
+one branch at a time, each branch put to the test again. More tests than
 `branchBudget` answer undecided, as a grey shadow past its budget does.
 
 @docs Formula, lt, le, gt, ge, eq, ne, all, any, not
@@ -133,7 +135,7 @@ type Verdict
     | Undecided
 
 
-{-| The most leaves one decision visits before it is `Undecided`. -}
+{-| The most Omega tests one decision makes before it is `Undecided`. -}
 branchBudget : Int
 branchBudget =
     1024
@@ -209,7 +211,12 @@ conjuncts f =
 {-| Whether every one of `fs` can hold at once. -}
 satisfiable : Array Formula -> Answer
 satisfiable fs =
-    (search { eqs = [], ineqs = [] } (Array.map (normal True) fs) branchBudget).answer
+    when gather (Array.map (normal True) fs) { conj = { eqs = [], ineqs = [] }, ors = [] } is
+        Just { conj, ors } ->
+            (decide conj ors branchBudget).answer
+
+        Nothing ->
+            Unsat
 
 
 {-| `f` with negation pushed down to the comparisons: `f` itself when
@@ -273,122 +280,141 @@ type alias Conjunction =
     }
 
 
-{-| The comparisons gathered so far, and the formulas still to add, each in
-normal form; `left` is how many more leaves the budget allows.
+{-| Formulas in normal form split into the comparisons that must all hold and
+the `or`s still to decide, each as its alternatives, a `/=` as `<` or `>`;
+`Nothing` when one is false outright.
 -}
-search : Conjunction -> Array Formula -> Int -> { answer : Answer, left : Int }
-search conj pending left =
+gather : Array Formula -> { conj : Conjunction, ors : Array (Array Formula) } -> Maybe { conj : Conjunction, ors : Array (Array Formula) }
+gather fs start =
+    Array.foldl
+        (\f acc ->
+            when acc is
+                Nothing ->
+                    Nothing
+
+                Just { conj, ors } ->
+                    when f is
+                        Truth True ->
+                            acc
+
+                        Truth False ->
+                            Nothing
+
+                        AtLeastZero l ->
+                            Just { conj = { conj | ineqs = Array.pushLast l conj.ineqs }, ors = ors }
+
+                        Zero l ->
+                            Just { conj = { conj | eqs = Array.pushLast l conj.eqs }, ors = ors }
+
+                        NonZero l ->
+                            Just
+                                { conj = conj
+                                , ors =
+                                    Array.pushLast
+                                        [ AtLeastZero (Lin.sub (Lin.negate l) (Lin.fromInt 1))
+                                        , AtLeastZero (Lin.sub l (Lin.fromInt 1))
+                                        ]
+                                        ors
+                                }
+
+                        And inner ->
+                            gather inner { conj = conj, ors = ors }
+
+                        Or alternatives ->
+                            Just { conj = conj, ors = Array.pushLast alternatives ors }
+
+                        Not inner ->
+                            gather [ normal False inner ] { conj = conj, ors = ors }
+        )
+        (Just start)
+        fs
+
+
+{-| The comparisons `conj` with the `or`s `ors`: the comparisons alone go to
+the Omega test, and when the values it gives meet every `or` as well, those
+values are the answer. Otherwise the last `or` they break is split, each
+alternative tried in order with the rest, and each try is one more of the
+`left` tests. A split is made only where the values so far break an `or`,
+so a problem whose `or`s its comparisons already settle is one test, where
+splitting each `or` in turn walked every combination of them and a goal
+with twelve ran past the budget (`m4-refine-t1.md` TO19.3). The last is the
+goal's negation, put after the hypotheses, and then the `or`s a split
+brought: splitting the goal first is what a proof needs, where the first
+`or` broken was a hypothesis the goal may not depend on.
+-}
+decide : Conjunction -> Array (Array Formula) -> Int -> { answer : Answer, left : Int }
+decide conj ors left =
     if left <= 0 then
         { answer = Unknown, left = 0 }
 
     else
-        when Array.popFirst pending is
-            Nothing ->
-                { answer = Omega.satisfiable conj.eqs conj.ineqs, left = left - 1 }
+        when Omega.satisfiable conj.eqs conj.ineqs is
+            Sat m ->
+                when Array.findLast (\alternatives -> Basics.not (Array.any (holds m) alternatives)) ors is
+                    Nothing ->
+                        { answer = Sat m, left = left - 1 }
 
-            Just { first, rest } ->
-                when first is
-                    Truth True ->
-                        search conj rest left
+                    Just { index, value } ->
+                        let
+                            rest =
+                                Array.takeFirst index ors ++ Array.dropFirst (index + 1) ors
+                        in
+                        Array.foldl
+                            (\alternative acc ->
+                                when acc.answer is
+                                    Sat _ ->
+                                        acc
 
-                    Truth False ->
-                        { answer = Unsat, left = left }
+                                    _ ->
+                                        when gather [ alternative ] { conj = conj, ors = rest } is
+                                            Nothing ->
+                                                acc
 
-                    AtLeastZero l ->
-                        search { conj | ineqs = Array.pushLast l conj.ineqs } rest left
+                                            Just next ->
+                                                let
+                                                    tried =
+                                                        decide next.conj next.ors acc.left
+                                                in
+                                                when tried.answer is
+                                                    Unsat ->
+                                                        { answer = acc.answer, left = tried.left }
 
-                    Zero l ->
-                        search { conj | eqs = Array.pushLast l conj.eqs } rest left
+                                                    _ ->
+                                                        tried
+                            )
+                            { answer = Unsat, left = left - 1 }
+                            value
 
-                    NonZero l ->
-                        -- l < 0 or l > 0
-                        prunedOr conj
-                            rest
-                            [ AtLeastZero (Lin.sub (Lin.negate l) (Lin.fromInt 1))
-                            , AtLeastZero (Lin.sub l (Lin.fromInt 1))
-                            ]
-                            left
-
-                    And fs ->
-                        search conj (fs ++ rest) left
-
-                    Or fs ->
-                        prunedOr conj rest fs left
-
-                    Not inner ->
-                        search conj (Array.pushFirst (normal False inner) rest) left
+            other ->
+                { answer = other, left = left - 1 }
 
 
-{-| A split, unless what is already known has no solution: the comparisons
-gathered and the ones still to come outside any `or` are put to the Omega
-test first, and when they cannot all hold, no branch can, and none is
-tried. Without it every split is walked to its leaves, and a goal whose
-negation contradicts one fact runs past the budget when its cone holds ten
-`or`s it does not need (`m4-proof-report.md` PR13). A branch pruned held
-no solution, and the branches are tried in the same order, so a problem
-that was decided is decided the same, with the same values.
+{-| Whether `f`, in normal form, holds for the values `m`, a name `m` leaves
+out being 0.
 -}
-prunedOr : Conjunction -> Array Formula -> Array Formula -> Int -> { answer : Answer, left : Int }
-prunedOr conj rest alternatives left =
-    let
-        known =
-            Array.foldl plainParts conj rest
-    in
-    when Omega.satisfiable known.eqs known.ineqs is
-        Unsat ->
-            { answer = Unsat, left = left }
-
-        _ ->
-            branches conj rest alternatives left
-
-
-{-| The comparisons of `f` that hold whichever branch is taken: itself, or
-an `and`'s, but nothing under an `or`.
--}
-plainParts : Formula -> Conjunction -> Conjunction
-plainParts f conj =
+holds : Model -> Formula -> Bool
+holds m f =
     when f is
+        Truth b ->
+            b
+
         AtLeastZero l ->
-            { conj | ineqs = Array.pushLast l conj.ineqs }
+            Basics.not (BigInt.isNegative (Lin.valueIn m l))
 
         Zero l ->
-            { conj | eqs = Array.pushLast l conj.eqs }
+            BigInt.isZero (Lin.valueIn m l)
+
+        NonZero l ->
+            Basics.not (BigInt.isZero (Lin.valueIn m l))
 
         And fs ->
-            Array.foldl plainParts conj fs
+            Array.all (holds m) fs
 
-        _ ->
-            conj
+        Or fs ->
+            Array.any (holds m) fs
 
-
-{-| Each of `alternatives` tried with `rest`: `Sat` as soon as one is, `Unsat`
-when all are, and `Unknown` when none is `Sat` and one is `Unknown`.
--}
-branches : Conjunction -> Array Formula -> Array Formula -> Int -> { answer : Answer, left : Int }
-branches conj rest alternatives left =
-    Array.foldl
-        (\alternative acc ->
-            when acc.answer is
-                Sat _ ->
-                    acc
-
-                _ ->
-                    let
-                        tried =
-                            search conj (Array.pushFirst alternative rest) acc.left
-                    in
-                    when tried.answer is
-                        Sat _ ->
-                            tried
-
-                        Unknown ->
-                            { answer = Unknown, left = tried.left }
-
-                        Unsat ->
-                            { answer = acc.answer, left = tried.left }
-        )
-        { answer = Unsat, left = left }
-        alternatives
+        Not inner ->
+            Basics.not (holds m inner)
 
 
 -- WHAT A FORMULA MENTIONS

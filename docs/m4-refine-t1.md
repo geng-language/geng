@@ -1616,11 +1616,15 @@ around it stays linear, so the solver and the oracle do not change.
   <= n * s`, a row's last cell before the next row's first.
 - **Its range.** A product in code is a sum (D827) whose exact value is the
   product atom, and owes that it stays inside `Int`. The lemma settles the
-  layout's: `y * cols + cols <= rows * cols`, which is a length. When a
-  problem with a product is not proved, its factors are tried against
-  boxes, `|x| <= 2^k` and `|y| < 2^(31 - k)` from the square one out, and
-  the first the facts prove bounds the product inside `Int`, a fact added
-  and the problem asked again. And an obligation that is one product, still
+  layout's: `y * cols + cols <= rows * cols`, which is a length. When an
+  obligation with a product is not proved, each factor's least power of
+  two, `|x| <= 2^k`, is found by halving, and when the two powers multiply
+  to at most `2^30` that bounds the product inside `Int`, a fact added and
+  the problem asked again (TO19.3; first built as boxes tried from the
+  square one out, for every problem with a product, which TO19.3 measured).
+  The halving is a factor of two short of the boxes at the edge: `2^16`
+  and `2^15 - 1` was a box, and is `2^31` by powers, so not shown.
+  And an obligation that is one product, still
   undecided, is refuted when the facts allow both factors past 46,340 (with
   either sign), whose square is past `Int`: those values, and the product
   they make, are the report's.
@@ -1640,3 +1644,149 @@ inside `Int` but which no box shows. `obligations`'s `area`, whose
 `r >= 0` was refuted with `w * h = -1`, a value no product of its factors
 has, is proved, and its range refuted at 46,341 each.
 `reject/refinement-content` refuses `n * m * n`, where it refused `n * m`.
+
+### TO19.1 · A loop's parameters keep their invariant
+
+A self-calling local function walks its body once with values it infers
+for its parameters, and each call checks its arguments against them. The
+values the walk was given held no type invariant: a fresh parameter of a
+type with one is assumed to keep it, but a loop's were not, so a loop over
+a `Back` lost `16 <= pageRows` from its second step on. Each parameter now
+keeps its type's invariant as a fresh one does.
+
+**Test.** `corpus/refine/invariant-loops`: a `Back` whose invariant is
+`16 <= rows && rows <= 4096`; `dropAll`, a loop that calls a function
+needing the invariant, is proved, and `shrinkAll`, whose loop shrinks
+`rows` past it, is refuted with `back.rows = 16`.
+
+### TO19.2 · A fact's conjuncts chosen one at a time
+
+The cone (§RF19) chose whole facts: a fact any atom of which the goal
+reached joined the problem whole. A type invariant is one fact of many
+conjuncts, and puritty's `Term` has twenty-one, so a goal about the cursor's
+`x` brought the scroll region, the margins and the stored configuration's
+sizes, and each atom those name brought more. Each conjunct is now a fact
+of its own to the cone, chosen when it reaches the goal, and the error
+still shows the facts as written: each of which a conjunct was chosen.
+
+It did not make puritty's build faster by itself (12:30 where the build
+before it took 10 minutes, with more refinements in puritty at the same
+time to check); TO19.3 found where the time was.
+
+### TO19.3 · The search's cost: split only where the values break an `or`
+
+With TO18's invariants on `Screen` and `Term` and the 1000 × 1000 caps,
+puritty's `vt` took 12 min 31 s to build (860 s of CPU), where it took
+about 5 s before them. Two causes, each measured on the 2,622 questions the
+build recorded (`GENG_REFINE_QUERIES`) and replayed through a Python port
+of the solver that follows it step for step, `bench/refine/replay`, which
+gives every recorded verdict back:
+
+- **Products bounded on every problem.** The boxes of TO19 were tried, 31 of
+  them each two linear questions, on every problem with a product that was
+  not proved, a goal's or an obligation's. A V8 profile had them the
+  largest cost: the build ran past 25 minutes. Only an obligation's own
+  products are bounded now, each factor's power of two found by halving,
+  about ten questions for a product: the build was 4.5 minutes with
+  `Screen`'s invariant alone, 10 with `Term`'s configuration, and the
+  12:31 above with the rest of `Term`'s and the screen helpers'
+  refinements.
+- **Every `or` split in turn.** Each `or` of the problem, and each `/=`,
+  was split in order, the plain comparisons put to the Omega test first
+  (PR13's pruning), and each leaf put to it again. A question whose facts
+  hold a dozen `or`s walked their combinations: two of `printPoint`'s
+  questions used up the budget of 1,024 leaves, with 12,453 prunings
+  besides, which the budget does not count, and came back undecided after
+  13,477 Omega tests each (on the recording before `Term`'s invariants,
+  226 s of the replay's 262 s).
+
+**The change (Dnene25).** The comparisons alone go to the Omega test, and
+when the values it gives meet every `or` too, they are the answer. When
+they break one, the last broken is split, and each branch is put to the
+test again. A problem whose comparisons settle its `or`s is one test. The
+goal's negation is put after the hypotheses, so splitting the last broken
+splits the goal's first, which is what a proof needs. The budget counts
+Omega tests. And the Omega test keeps, of the inequalities with the same
+coefficients, only the tightest, where it kept every weaker copy of a
+bound, each atom's `Int` range among them, and combined each with every
+bound on the other side; a pair of opposite forms whose constants cross
+is a contradiction, and one whose constants meet is an equality, which is
+what the old step found for exact opposites.
+
+**Measured.** On the replay of the 2,622 questions (Python, so slower than
+the checker):
+
+| search | time | Omega tests | verdicts moved |
+| --- | ---: | ---: | --- |
+| before (each `or` in turn) | 302.5 s | 75,400 | — |
+| split where broken, first broken | 16.2 s | 7,873 | 8 undecided decided |
+| … and tightest bound kept | 8.5 s | 7,826 | the same 8 |
+| … and last broken split (built) | 1.9 s | 6,067 | the same 8 |
+
+The 8 that moved were undecided at the budget: 6 are proved and 2
+refuted, and Z3 agrees with each (`replay.py --z3`). No decided verdict
+moved, of those recorded. On the older recording of 1,394 questions (before `Term`'s
+invariants), the search before took 262 s and the built one 2.6 s, with
+the same kind of 8 moved.
+
+puritty's `vt` builds in **7.4 s** (12 s of CPU), from 12 min 31 s, with 90
+errors where it had 96. A counterexample is now the values of the branch the search
+reached, not of the first leaf in order, so some differ: 259 of the 1,586
+refutations recorded show other values, each still breaking its goal
+(the oracle gate holds every one to Z3). puritty's next checks snapshot
+will show them.
+
+**What moved in the corpus.** `constructors`, `loops`, `obligations`,
+`results` and `errors` show other values for one or two refutations each,
+as does `reject/refinement-not-proved`'s first error (`i = 0` for `-1`),
+`midpoint`'s `lo + hi` now `lo = 2, hi = 2147483646` where it was the two
+halves. `errors`' `manyCases`, the goal past the budget, was proved: ten
+values each 0 or 1 settle the goal in one test now. It is written again
+as twelve values each −1 or 1, whose sum is even, so that `i == sum` and
+`-1 <= i` give `0 <= i` only by parity; the values the solver gives the
+`/=`s not yet split always break one more, so the search walks 3,432
+tests where the budget is 1,024, and the read is undecided, as the case
+means. Z3 finds it `unsat`.
+
+### TO19.4 · Values whose products break, asked again with them held
+
+A model of the linear problem may give a product atom a value its
+factors do not multiply to, and TO19 answered such a question undecided,
+with the products' reason. With `Screen`'s invariant every problem about
+a screen holds `size * stride == Array.Builder.length cells`, so a goal
+that has nothing to do with the product, `rowOffset`'s `y` with no bound
+on `y`, was undecided whenever the values the solver chose broke that
+product: 63 of puritty's 90 errors were, each saying that it was about a
+product of two values, which it was not.
+
+Such a question is now asked once more with each product's factors held
+to their values in the model and the product to theirs. That problem is
+still linear, and each of its solutions keeps every product, so a
+solution is a counterexample of the integers: the error is a refutation
+with values, `y = -2` and a screen of one cell. When it has none, the
+question stays undecided with the products' reason. A goal that holds
+within `Int` only by the product's value, as `corpus/refine/products`'
+sides of 50,000 and 40,000, stays undecided, since held to values that
+multiply inside `Int` it has no solution.
+
+The products' reason said a product stays inside `Int` when one value is
+at most `2^k` and the other below `2^(31 - k)`, "as when both are at most
+46,340": the boxes of TO19, which never showed 46,340 (no box holds it).
+It now says what the halving shows: values at most `2^j` and `2^k` with
+`j + k` at most 30, as when both are at most 32,768
+(`docs/user/refinements.md` too).
+
+puritty's 63 are now refutations, each a call whose row the caller does
+not bound, which is the adoption's to settle.
+
+### Dnene25 · Split an `or` only where the solver's values break it
+
+A disjunction is split only when the values the Omega test gives the
+comparisons break it, the last broken first, and the budget counts Omega
+tests; the Omega test keeps the tightest of the bounds with the same
+coefficients. A decided question is decided the same, and a counterexample
+is a solution of the branch reached, which can differ from the first leaf
+the walk in order found, as an error's values (PR13's promise of the same
+values is withdrawn). Chosen for TO19.3's measurements: the walk in order
+spent most of puritty's build on two undecided questions.
+

@@ -528,8 +528,9 @@ cell rows cols a y x =
 
 A product in code owes that it stays inside `Int`, like a sum. The layout
 settles it here, since `y * cols + x` is below a length. Otherwise the
-checker looks for bounds that keep it inside: one value at most 2^k and the
-other below 2^(31 - k), as when both are at most 46,340. When the bounds let
+checker looks for bounds that keep it inside: one value at most 2^j and the
+other at most 2^k, with j + k at most 30, as when both are at most 32,768 or
+one is at most 4,096 and the other 100,000. When the bounds let
 both values pass 46,340, it says the product may wrap, with those values. In
 between, as with sides up to 50,000 and 40,000, it cannot decide, and says
 so: a tighter bound on one side, or a test, settles it. More than two values
