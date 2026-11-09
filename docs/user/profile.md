@@ -137,4 +137,25 @@ read. `--top 40` lists more of each table.
   the code lands in memory alone moved puritty's hottest loop by up to 30%.
   Time a change as well as profiling it.
 
+## What two builds decided differently
+
+When a change makes a program slower and the profile shows only where the
+time went (`memmove`, say), `geng decisions` says what the compiler did
+differently:
+
+```bash
+geng decisions before.native-build after.native-build
+```
+
+Each is the directory a native build with `--debug-info` keeps beside the
+program (`geng profile` keeps one too); copy the first aside before
+building the second. It lists the functions whose updates went from in
+place to a copy, and why, and first the results that are no longer
+fresh, since that is where a copy starts: one function whose result stops
+being its own can make every caller's update a copy. Then the callees the
+compiler now leaves calls in more places, with why ("its body is 30 nodes,
+and the limit is 24"). puritty's scrolling, 117% slower after an edit to
+its resize, came down to one line of this: `resizeTo`'s result was not
+fresh (geng-lang `m4-investigate.md` I3).
+
 [`m4-profile.md` §PF8]: ../m4-profile.md

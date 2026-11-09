@@ -3,6 +3,8 @@ module Geng.Refine.Check exposing
     , Goal
     , Outcome(..)
     , Query
+    , renderProfile
+    , renderSummary
     , aboutText
     , atomBounds
     , check
@@ -61,7 +63,7 @@ loop's body and raises it at every call, its line written only when it is not
 proved. A loop used as a value has nothing inferred.
 
 @docs check, refused, Goal, About, aboutText, Outcome, render
-@docs checkWith, Query, renderQueries
+@docs checkWith, Query, renderQueries, renderProfile, renderSummary
 @docs predicateOver, atomBounds, requires
 
 -}
@@ -154,6 +156,190 @@ aboutText about =
             kind ++ " " ++ text ++ " stays within Int"
 
 
+{-| The checker's work by definition (`GENG_REFINE_PROFILE`, geng-lang
+`m4-investigate.md` I1): each definition's goals by outcome, its questions
+and the Omega tests they took, most tests first; then the costliest
+questions. Counts of work, not seconds, so that two builds, or two machines,
+compare exactly.
+-}
+renderProfile : Array Goal -> Array Query -> String
+renderProfile goals queries =
+    let
+        -- a loop's questions are filed under its binder's key, `go@0:12:5`,
+        -- its goals under its name
+        nameOf m d =
+            if d == "" then
+                "(loops' invariants)"
+
+            else
+                m ++ "." ++ (String.split "@" d |> Array.first |> Maybe.withDefault d)
+
+        byGoal =
+            Array.foldl
+                (\g acc ->
+                    let
+                        key =
+                            nameOf g.module_ g.definition
+
+                        row =
+                            Dict.get key acc |> Maybe.withDefault { proved = 0, refuted = 0, undecided = 0, other = 0 }
+
+                        next =
+                            when g.outcome is
+                                Proved ->
+                                    { row | proved = row.proved + 1 }
+
+                                Inferred _ ->
+                                    { row | proved = row.proved + 1 }
+
+                                Refuted _ ->
+                                    { row | refuted = row.refuted + 1 }
+
+                                Undecided _ ->
+                                    { row | undecided = row.undecided + 1 }
+
+                                NotChecked _ ->
+                                    { row | other = row.other + 1 }
+                    in
+                    Dict.set key next acc
+                )
+                Dict.empty
+                goals
+
+        byQuery =
+            Array.foldl
+                (\q acc ->
+                    let
+                        key =
+                            nameOf q.module_ q.definition
+
+                        row =
+                            Dict.get key acc |> Maybe.withDefault { questions = 0, tests = 0 }
+                    in
+                    Dict.set key { questions = row.questions + 1, tests = row.tests + q.tests } acc
+                )
+                Dict.empty
+                queries
+
+        names =
+            Dict.keys byGoal ++ Array.keepIf (\k -> Basics.not (Dict.member k byGoal)) (Dict.keys byQuery)
+
+        rows =
+            names
+                |> Array.map
+                    (\k ->
+                        { name = k
+                        , goals = Dict.get k byGoal |> Maybe.withDefault { proved = 0, refuted = 0, undecided = 0, other = 0 }
+                        , work = Dict.get k byQuery |> Maybe.withDefault { questions = 0, tests = 0 }
+                        }
+                    )
+                |> Array.sortBy (\r -> 0 - r.work.tests)
+
+        num n w =
+            String.padLeft w ' ' (String.fromInt n)
+
+        line r =
+            num r.work.tests 9 ++ num r.work.questions 10 ++ num r.goals.proved 8 ++ num r.goals.refuted 9 ++ num r.goals.undecided 11 ++ "  " ++ r.name
+
+        total =
+            Array.foldl (\q acc -> { questions = acc.questions + 1, tests = acc.tests + q.tests }) { questions = 0, tests = 0 } queries
+
+        verdictText v =
+            when v is
+                F.Proved ->
+                    "proved"
+
+                F.Refuted _ ->
+                    "refuted"
+
+                F.Undecided ->
+                    "undecided"
+
+        costliest =
+            queries
+                |> Array.sortBy (\q -> 0 - q.tests)
+                |> Array.takeFirst 10
+                |> Array.map (\q -> num q.tests 9 ++ "  " ++ String.padRight 10 ' ' (verdictText q.verdict) ++ String.padRight 12 ' ' q.kind ++ nameOf q.module_ q.definition)
+    in
+    String.join "\n"
+        ([ "The refinement checker's work, by definition (geng-lang m4-investigate.md I1)."
+         , "A test is one run of the Omega test; a question's budget is " ++ String.fromInt F.branchBudget ++ "."
+         , ""
+         , "    tests questions  proved  refuted  undecided  definition"
+         ]
+            ++ Array.map line rows
+            ++ [ num total.tests 9 ++ num total.questions 10 ++ "                            (all)"
+               , ""
+               , "The costliest questions:"
+               , ""
+               , "    tests  verdict   kind        definition"
+               ]
+            ++ costliest
+        )
+        ++ "\n"
+
+
+{-| The refused goals grouped by what was asked (`GENG_REFINE_SUMMARY`,
+geng-lang `m4-investigate.md` I2): a callee's argument, a result, an
+invariant, a sum that may wrap; the largest group first, each with its
+places, `Module:line` and, for arithmetic, the sum.
+-}
+renderSummary : Array Goal -> String
+renderSummary goals =
+    let
+        failing =
+            refused goals
+
+        groupOf g =
+            when g.about is
+                Obligation { kind } ->
+                    kind ++ " may wrap"
+
+                other ->
+                    aboutText other
+
+        placeOf g =
+            g.module_
+                ++ ":"
+                ++ String.fromInt (UInt32.toInt g.span.startRow)
+                ++ (when g.about is
+                        Obligation { text } ->
+                            "  " ++ text
+
+                        _ ->
+                            ""
+                   )
+                ++ (when g.outcome is
+                        Undecided _ ->
+                            "  (undecided)"
+
+                        _ ->
+                            ""
+                   )
+
+        groups =
+            Array.foldl
+                (\g acc -> Dict.update (groupOf g) (\old -> Just (Array.pushLast (placeOf g) (Maybe.withDefault [] old))) acc)
+                Dict.empty
+                failing
+                |> Dict.foldl (\k v acc -> Array.pushLast { name = k, places = v } acc) []
+                |> Array.sortBy (\grp -> 0 - Array.length grp.places)
+    in
+    if Array.isEmpty failing then
+        "No refinement errors.\n"
+
+    else
+        String.join "\n"
+            (Array.pushFirst
+                (String.fromInt (Array.length failing) ++ " refinement errors, in " ++ String.fromInt (Array.length groups) ++ " groups by what was asked (geng-lang m4-investigate.md I2):")
+                (Array.mapAndFlatten
+                    (\grp -> [ "", String.fromInt (Array.length grp.places) ++ "  " ++ grp.name ] ++ Array.map (\p -> "      " ++ p) grp.places)
+                    groups
+                )
+            )
+            ++ "\n"
+
+
 {-| A goal raised where it is, with nothing yet of what an error shows. -}
 newGoal : String -> Core.Span -> About -> String -> Outcome -> Goal
 newGoal definitionName span about requirement outcome =
@@ -200,6 +386,8 @@ type alias Query =
     , hypotheses : Array Formula
     , goal : Formula
     , verdict : F.Verdict
+    -- the Omega tests it took, every try of it added (`F.validCounted`)
+    , tests : Int
     }
 
 
@@ -5192,8 +5380,11 @@ solve kind definitionName problem goal state =
         first =
             distinct (problem.hypotheses ++ bounds)
 
+        firstTry =
+            F.validCounted first goal
+
         firstVerdict =
-            F.valid first goal
+            firstTry.verdict
 
         -- a product's range, when its factors' bounds show one and the
         -- problem was not proved without it
@@ -5209,34 +5400,44 @@ solve kind definitionName problem goal state =
                     else
                         first
 
-        verdict =
+        secondTry =
             if Array.length hypotheses == Array.length first then
-                firstVerdict
+                { verdict = firstVerdict, tests = 0 }
 
             else
-                F.valid hypotheses goal
+                F.validCounted hypotheses goal
+
+        verdict =
+            secondTry.verdict
 
         -- values whose products are not their factors' products are asked
         -- again with each factor held to its value and each product to
         -- theirs, a linear problem whose every solution is one of the
         -- integers: one that has a solution has a counterexample
         -- (`m4-refine-t1.md` TO19.4)
-        settled =
+        pinned =
             when verdict is
                 F.Refuted model ->
                     if productsHold model problem.atoms then
-                        verdict
+                        { verdict = verdict, tests = 0 }
 
                     else
-                        when F.valid (hypotheses ++ pinProducts model problem.atoms) goal is
-                            F.Refuted again ->
-                                F.Refuted again
+                        let
+                            again =
+                                F.validCounted (hypotheses ++ pinProducts model problem.atoms) goal
+                        in
+                        when again.verdict is
+                            F.Refuted m ->
+                                { verdict = F.Refuted m, tests = again.tests }
 
                             _ ->
-                                verdict
+                                { verdict = verdict, tests = again.tests }
 
                 _ ->
-                    verdict
+                    { verdict = verdict, tests = 0 }
+
+        settled =
+            pinned.verdict
 
         outcome =
             when settled is
@@ -5287,7 +5488,7 @@ solve kind definitionName problem goal state =
                 Nothing
     , state =
         if state.recording then
-            { state | queries = Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = hypotheses, goal = goal, verdict = settled } state.queries }
+            { state | queries = Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = hypotheses, goal = goal, verdict = settled, tests = firstTry.tests + secondTry.tests + pinned.tests } state.queries }
 
         else
             state
@@ -5899,12 +6100,15 @@ minimal recording invariant =
                 hypotheses =
                     Array.map .formula others
 
+                tried =
+                    F.validCounted hypotheses c.formula
+
                 verdict =
-                    F.valid hypotheses c.formula
+                    tried.verdict
 
                 queries =
                     if recording then
-                        Array.pushLast { module_ = "", definition = "", kind = "pruning", hypotheses = hypotheses, goal = c.formula, verdict = verdict } acc.queries
+                        Array.pushLast { module_ = "", definition = "", kind = "pruning", hypotheses = hypotheses, goal = c.formula, verdict = verdict, tests = tried.tests } acc.queries
 
                     else
                         acc.queries

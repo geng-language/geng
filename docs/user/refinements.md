@@ -781,6 +781,19 @@ values it is about just before it, or a function of its own with the fact as a
 refinement, makes it one I can decide.
 ```
 
+### Many errors, or a slow check
+
+When adding refinements to a program brings many errors at once, set
+`GENG_REFINE_SUMMARY` to a file name for them grouped by what was asked
+(a callee's argument, a type's invariant, a sum that may wrap), the
+largest group first, each with its places: ninety errors are often five
+causes. When the check is slow, `GENG_REFINE_PROFILE` names a file for its
+work by definition, the questions each put to the solver and the Omega
+tests they took, most first, and the costliest questions. A test is one
+run of the solver; a question may take 1,024 before it is undecided. These
+are counts, not seconds, so two builds compare exactly (geng-lang
+`m4-investigate.md` I1, I2).
+
 ## In a package
 
 A refinement on an exposed function is part of its type, so changing one is

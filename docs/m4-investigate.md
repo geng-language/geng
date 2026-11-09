@@ -100,3 +100,35 @@ fact about it was dropped. Larger than the rest; after them.
    small and can go with I3. I5 waits for a case that needs it.
 2. Counts of work, not seconds, wherever the work is deterministic (I1);
    cycles beside instructions wherever it is not (I4).
+
+## IV5 · I1, I2 and I3 built (2026-11-09)
+
+| where | what |
+|---|---|
+| `packages/refine`, `Formula` | `validCounted`, the verdict and the Omega tests it took (`branchBudget` less what was left); `valid` is its verdict |
+| `packages/refine`, `Check` | each `Query` carries its `tests`, every try of it added (the first, the one with products' bounds, the one with products pinned, TO19.4); `renderProfile` and `renderSummary` |
+| fork, `Terminal/Refine.geng` | `GENG_REFINE_PROFILE` and `GENG_REFINE_SUMMARY` name files for the two; the profile records the questions as `GENG_REFINE_QUERIES` does |
+| fork, `Terminal/Decisions.geng`, `Parser`, `Main` | `geng decisions OLD NEW [--top N]`: two `--debug-info` builds' `inline.tsv` and `inplace.tsv` compared, names without their specializations' suffixes, a copy counted as `geng profile` counts one |
+
+**On puritty.** `GENG_REFINE_PROFILE` over `vt` lists `Vt.View.hashRows`'
+loop first, 462 tests over 72 questions, and `Vt.new`'s one question of
+202 tests the costliest; `GENG_REFINE_SUMMARY` over
+`corpus/refine/bool-refinements` gives its two errors in two groups,
+`onlyOn's flag` and `push's room`. `geng decisions` over puritty's last
+commit and the cell reads with `getProven` (§VC52) says no function copies
+more and that `Vt.Cursor.rowWrapped` is left a call in three places (30
+nodes, the limit 24), the change in layout that cost 15%; and over a report
+given the morning's line "a call of resizeTo, whose result is not fresh",
+it names `resizeTo` first.
+
+`refine`, `oracle`, `suites`, `own` and `quad` pass; the queries file the
+oracle reads is as it was.
+
+### Dnene30 · Tools for finding where the time goes
+
+The checker's work is reported in Omega tests, not seconds, by definition
+and by question (`GENG_REFINE_PROFILE`); its errors grouped by what was
+asked (`GENG_REFINE_SUMMARY`); and two builds' inline and in-place
+decisions compared (`geng decisions`). Gilbert asked, 2026-11-09, that what
+was done by hand that day be made easy for the next code base. I4 and I5
+are not built.

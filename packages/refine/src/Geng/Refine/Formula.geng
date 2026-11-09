@@ -18,6 +18,7 @@ module Geng.Refine.Formula exposing
     , toSmtLib
     , toString
     , valid
+    , validCounted
     )
 
 {-| Formulas of linear integer arithmetic, and whether one follows from
@@ -32,7 +33,7 @@ one branch at a time, each branch put to the test again. More tests than
 `branchBudget` answer undecided, as a grey shadow past its budget does.
 
 @docs Formula, lt, le, gt, ge, eq, ne, all, any, not
-@docs Verdict, valid, satisfiable, branchBudget
+@docs Verdict, valid, validCounted, satisfiable, branchBudget
 @docs atoms, cone, toString, toSmtLib
 
 -}
@@ -146,6 +147,15 @@ goal's negation have no solution.
 -}
 valid : Array Formula -> Formula -> Verdict
 valid hypotheses goal0 =
+    (validCounted hypotheses goal0).verdict
+
+
+{-| `valid`, and how many Omega tests it took: the checker's unit of work,
+which repeats exactly where its time does not (`GENG_REFINE_PROFILE`,
+geng-lang `m4-investigate.md` I1). 0 when the goal held with no search.
+-}
+validCounted : Array Formula -> Formula -> { verdict : Verdict, tests : Int }
+validCounted hypotheses goal0 =
     let
         -- A conjunct of the goal that is a conjunct of a hypothesis holds
         -- with no search. Left in, its negation is one more branch on every
@@ -162,18 +172,25 @@ valid hypotheses goal0 =
             all left
     in
     if Array.isEmpty left then
-        Proved
+        { verdict = Proved, tests = 0 }
 
     else
-        when satisfiable (Array.pushLast (Not goal) hypotheses) is
-            Unsat ->
-                Proved
+        let
+            asked =
+                satisfiableCounted (Array.pushLast (Not goal) hypotheses)
+        in
+        { verdict =
+            when asked.answer is
+                Unsat ->
+                    Proved
 
-            Sat m ->
-                Refuted m
+                Sat m ->
+                    Refuted m
 
-            Unknown ->
-                Undecided
+                Unknown ->
+                    Undecided
+        , tests = asked.tests
+        }
 
 
 {-| A comparison of constants that holds: `start <= start`, once a call's
@@ -211,12 +228,21 @@ conjuncts f =
 {-| Whether every one of `fs` can hold at once. -}
 satisfiable : Array Formula -> Answer
 satisfiable fs =
+    (satisfiableCounted fs).answer
+
+
+satisfiableCounted : Array Formula -> { answer : Answer, tests : Int }
+satisfiableCounted fs =
     when gather (Array.map (normal True) fs) { conj = { eqs = [], ineqs = [] }, ors = [] } is
         Just { conj, ors } ->
-            (decide conj ors branchBudget).answer
+            let
+                decided =
+                    decide conj ors branchBudget
+            in
+            { answer = decided.answer, tests = branchBudget - decided.left }
 
         Nothing ->
-            Unsat
+            { answer = Unsat, tests = 0 }
 
 
 {-| `f` with negation pushed down to the comparisons: `f` itself when
