@@ -24,6 +24,14 @@ It needs **valgrind** and **addr2line** (binutils). If they are not on your
 
 ## What it says
 
+Its first line is the program run natively, outside callgrind, five times
+under `perf stat`: the median of its instructions and of its cycles, and
+the instructions a cycle. The rest of the report charges instructions,
+which callgrind counts the same every run; the cycles are the time, and two
+builds can move the two apart (a SIMD step reads 16 bytes in an instruction
+or two). `GENG_PERF` names a `perf` other than the one on the path; without
+one the line says so, and the rest is the same.
+
 ```
 PROFILE: 741.5 instructions an operation, of 2000000
 

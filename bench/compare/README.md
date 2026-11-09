@@ -4,7 +4,11 @@
 its variants; `compare.py` builds each variant once, holds its output on every
 input to the first variant's, and measures what the surveys measured by hand:
 instructions, cycles and the task's clock, least and most of several runs, and
-the clock again of a build with loops aligned.
+the clock again of a build with loops aligned. Its table shows the change in
+cycles beside the change in instructions, and marks with `!` a row where the two
+move opposite ways, each by more than the base's own spread: instructions are
+not time (a SIMD step, or code compiled without wrapping, counts more and runs
+faster; geng-lang `m4-investigate.md` I4).
 
     systemd-run --user --scope -q -p MemoryMax=12G \
       python3 -I bench/compare/compare.py bench/compare/puritty.toml \

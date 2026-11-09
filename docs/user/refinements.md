@@ -792,7 +792,13 @@ work by definition, the questions each put to the solver and the Omega
 tests they took, most first, and the costliest questions. A test is one
 run of the solver; a question may take 1,024 before it is undecided. These
 are counts, not seconds, so two builds compare exactly (geng-lang
-`m4-investigate.md` I1, I2).
+`m4-investigate.md` I1, I2). And when an error says "I know nothing here
+that bears on it" where you expected a fact, `GENG_REFINE_EXPLAIN=1` has
+each error name the values in its goal nothing given to the solver
+mentions, and say where a fact about each was let go of: learned in a
+branch of an `if` and dropped when its branches merged, or a record's
+invariant not assumed because it came from a module that cannot see it
+(I5).
 
 ## In a package
 

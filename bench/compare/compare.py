@@ -265,7 +265,11 @@ def fmt_range(r, scale=1.0, digits=0):
 
 
 def rows(results, spec):
-    """(variant, input, instructions M, per op, change, ms, aligned) for every measured pair."""
+    """(variant, input, instructions M, per op, change, cycles' change, ms,
+    aligned) for every measured pair. A `!` after the cycles' change marks
+    the two moving opposite ways, each by more than the base's own spread:
+    a SIMD step, or code compiled without wrapping, counts more
+    instructions and takes less time (geng-lang `m4-investigate.md` I4)."""
     base = results["variants"][0]
     out = []
     for v in results["variants"]:
@@ -276,17 +280,23 @@ def rows(results, spec):
             b = base["inputs"].get(name)
             ins = m["instructions"][0]
             change = ""
+            cycles = ""
             if b and v is not base:
                 spread = (b["instructions"][1] - b["instructions"][0]) / b["instructions"][0]
                 d = (ins - b["instructions"][0]) / b["instructions"][0]
                 change = (f"{d * 100:+.1f}%".replace("-0.0%", "+0.0%")) + (" ~" if abs(d) <= spread else "")
+                if b.get("cycles") and m.get("cycles"):
+                    cspread = (b["cycles"][1] - b["cycles"][0]) / b["cycles"][0]
+                    dc = (m["cycles"][0] - b["cycles"][0]) / b["cycles"][0]
+                    apart = abs(d) > spread and abs(dc) > cspread and (d > 0) != (dc > 0)
+                    cycles = (f"{dc * 100:+.1f}%".replace("-0.0%", "+0.0%")) + (" ~" if abs(dc) <= cspread else "") + (" !" if apart else "")
             per = f"{ins / spec.ops[name]:,.0f}" if name in spec.ops else ""
-            out.append((v["name"], name, f"{ins / 1e6:,.0f}", per, change,
+            out.append((v["name"], name, f"{ins / 1e6:,.0f}", per, change, cycles,
                         fmt_range(m["ms"]) if "ms" in m else "", fmt_range(m["ms_aligned"]) if "ms_aligned" in m else ""))
     return out
 
 
-HEAD = ("variant", "input", "instructions, M", "a line", "change", "ms", "aligned, ms")
+HEAD = ("variant", "input", "instructions, M", "a line", "change", "cycles", "ms", "aligned, ms")
 
 
 def kept(table):
@@ -306,7 +316,7 @@ def text_report(results, spec):
     widths = [max(len(r[c]) for r in table) for c in range(len(head))]
     for r in table:
         lines.append("  ".join(cell.rjust(w) if c >= 2 else cell.ljust(w) for c, (cell, w) in enumerate(zip(r, widths))))
-    lines.append("~: inside the base's own spread between runs")
+    lines.append("~: inside the base's own spread between runs; !: instructions and cycles moved opposite ways")
     return "\n".join(lines)
 
 

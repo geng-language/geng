@@ -1,0 +1,62 @@
+module Main exposing (main, lost, never, kept)
+
+{-| With `GENG_REFINE_EXPLAIN` (this case's `explain` file), an error says
+which atoms of its goal nothing given to the solver mentions, and where a
+fact about each was let go of (m4-investigate.md I5). `lost`'s `0 < n` was
+learned in a branch and dropped at the merge, since it does not reach the
+branch's value; nothing was ever learned of `never`'s `n`; `kept` is
+proved, and says nothing.
+-}
+
+import Task exposing (Task)
+
+
+needsPositive : (k : Int where 0 < k) -> Int
+needsPositive k =
+    k
+
+
+{-| Says something of its argument, not of its result. -}
+ensure : (n : Int) -> (r : Int where 0 < n)
+ensure n =
+    if n > 0 then
+        n
+
+    else
+        Debug.todo "not positive"
+
+
+lost : Bool -> Int -> Int
+lost flag n =
+    let
+        m =
+            if flag then
+                ensure n
+
+            else
+                0
+    in
+    if flag then
+        needsPositive n + m
+
+    else
+        0
+
+
+never : Int -> Int
+never n =
+    needsPositive n
+
+
+kept : Int -> Int
+kept n =
+    if n > 0 then
+        needsPositive n
+
+    else
+        0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

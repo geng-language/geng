@@ -10830,7 +10830,10 @@ the way to build the first Geng-written compiler from source.
       puritty** (`m4-refine-t1.md` TO19.8): `Vt.Scroll.hiddenHist`, a `when`
       over `Maybe Screen` answering `main.hist`, was refuted with `hist =
       -1`; the same shape over a two-field `Screen`, in one module or two,
-      with a builder field, is proved. Not reduced; puritty clamps.
+      with a builder field, is proved. `GENG_REFINE_EXPLAIN` says why
+      (`m4-investigate.md` IV6): the `Just` was taken as from a module that
+      cannot see `Screen`'s invariant (TO18.3's boundary), in a dependency
+      package; the small programs never crossed one. puritty clamps.
 - [ ] **A record chosen by a three-way `if` is not decided** (TO19.6): with
       its branches' facts carried, each field is a disjunction at each level
       and the search runs out of its 1,024 tests (`printPoint`'s insert,

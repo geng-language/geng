@@ -80,10 +80,14 @@ source-directories = ["{src}"]
 """
 
 
-def env(work: Path, with_core: bool = False) -> dict[str, str]:
+def env(work: Path, with_core: bool = False, explain: bool = False) -> dict[str, str]:
     e = dict(os.environ)
     if with_core:
         e["GENG_REFINE_CORE"] = "1"
+    # A case with an `explain` file has its errors say where a fact about each
+    # goal was let go of (m4-investigate.md I5).
+    if explain:
+        e["GENG_REFINE_EXPLAIN"] = "1"
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
     e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_HOME"] = str(WORK / "home")
@@ -105,7 +109,7 @@ def report(case: Path) -> tuple[str | None, str]:
     proc = subprocess.run(
         ["node", str(FORK / "app"), "make", "Main", "--output=out.js"],
         cwd=work,
-        env=env(work, (case / "checks-core").exists()),
+        env=env(work, (case / "checks-core").exists(), (case / "explain").exists()),
         capture_output=True,
         timeout=600,
     )

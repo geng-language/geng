@@ -474,7 +474,7 @@ read for their signatures.
 -}
 check : (Core.ModuleName -> Bool) -> Array Core.Module -> Array Goal
 check own modules =
-    (checkWith { recording = False, everyModule = False } own modules).goals
+    (checkWith { recording = False, everyModule = False, explain = False } own modules).goals
 
 
 {-| `check`, and with `recording` every question it put to the solver. With
@@ -482,7 +482,7 @@ check own modules =
 signature or a call to a refined function, so that a gate can put the
 questions a whole package's loops raise to the oracle.
 -}
-checkWith : { recording : Bool, everyModule : Bool } -> (Core.ModuleName -> Bool) -> Array Core.Module -> { goals : Array Goal, queries : Array Query }
+checkWith : { recording : Bool, everyModule : Bool, explain : Bool } -> (Core.ModuleName -> Bool) -> Array Core.Module -> { goals : Array Goal, queries : Array Query }
 checkWith options own modules =
     let
         globals =
@@ -961,8 +961,8 @@ walked to infer their invariants, with goals off, and then walked again
 knowing them; the second walk's atoms start where the first's stopped, so the
 loops' parameters keep the atoms their invariants are about.
 -}
-checkModule : { recording : Bool, everyModule : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, seenOf : Dict String (Dict String {}), mentionsOf : Dict String { shapes : Array String, direct : Maybe String } } -> Core.Module -> { goals : Array Goal, queries : Array Query }
-checkModule { recording, everyModule } { globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, seenOf, mentionsOf } m =
+checkModule : { recording : Bool, everyModule : Bool, explain : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, seenOf : Dict String (Dict String {}), mentionsOf : Dict String { shapes : Array String, direct : Maybe String } } -> Core.Module -> { goals : Array Goal, queries : Array Query }
+checkModule { recording, everyModule, explain } { globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, seenOf, mentionsOf } m =
     let
         -- The invariants this module sees, the modules that cannot see one
         -- of them, and the values of those whose types name its shape
@@ -1042,7 +1042,7 @@ checkModule { recording, everyModule } { globals, constants, prims, ctorTags, ct
             measureNames m.name.package { blank | measureDefs = measureDefs, invariants = visibleHere, blind = blind, foreignShaped = foreignShaped }
 
         blank =
-            emptyState recording
+            emptyState recording explain
 
         walkAll c start first =
             Array.foldl
@@ -1257,6 +1257,11 @@ type alias State =
     , foreignShaped : Dict String { shapes : Array String, direct : Maybe String }
     , foreign : Dict String {}
     , blindDepth : Int
+    -- `GENG_REFINE_EXPLAIN` (geng-lang `m4-investigate.md` I5): the facts the
+    -- walk let go of, each with the atoms it was about and why, so that an
+    -- error can say where a fact about its goal was lost
+    , explaining : Bool
+    , dropped : Array { atoms : Array String, why : String }
     }
 
 
@@ -1313,8 +1318,8 @@ emptyEnv =
     { locals = Dict.empty, names = Dict.empty, facts = [], definition = "", inLoops = Dict.empty, notes = [], scope = [] }
 
 
-emptyState : Bool -> State
-emptyState recording =
+emptyState : Bool -> Bool -> State
+emptyState recording explaining =
     { fresh = 0
     , goals = []
     , known = []
@@ -1339,6 +1344,8 @@ emptyState recording =
     , foreignShaped = Dict.empty
     , foreign = Dict.empty
     , blindDepth = 0
+    , explaining = explaining
+    , dropped = []
     }
 
 
@@ -3748,11 +3755,14 @@ evalCase ctx env tail e scrutinee alts fallback state =
 
                 exact =
                     acc.exact && facts.known
+
+                left =
+                    leaveBranch entered.env.scope exact (F.all facts.here) (Array.length bound.state.known) walked.value walked.state
             in
             { prior = facts.after
             , exact = exact
-            , state = walked.state
-            , leaving = acc.leaving ++ leaveBranch entered.env.scope exact (F.all facts.here) (Array.length bound.state.known) walked.value walked.state
+            , state = noteDropped exact e left.dropped walked.state
+            , leaving = acc.leaving ++ left.leaving
             , branches = Array.pushLast { condition = F.all facts.here, known = facts.known, value = walked.value } acc.branches
             }
 
@@ -3774,10 +3784,13 @@ evalCase ctx env tail e scrutinee alts fallback state =
 
                         walked =
                             eval ctx { inner | facts = env.facts ++ Array.map (\f -> { formula = f, origin = caseOrigin subject e }) walkedAlts.prior } tail body entered.state
+
+                        left =
+                            leaveBranch inner.scope walkedAlts.exact (F.all walkedAlts.prior) (Array.length entered.state.known) walked.value walked.state
                     in
                     { walkedAlts
-                        | state = walked.state
-                        , leaving = walkedAlts.leaving ++ leaveBranch inner.scope walkedAlts.exact (F.all walkedAlts.prior) (Array.length entered.state.known) walked.value walked.state
+                        | state = noteDropped walkedAlts.exact e left.dropped walked.state
+                        , leaving = walkedAlts.leaving ++ left.leaving
                         , branches = Array.pushLast { condition = F.all walkedAlts.prior, known = True, value = walked.value } walkedAlts.branches
                     }
 
@@ -3861,7 +3874,7 @@ reaches it from after the `case`: every `setU8` result in
 `Bytes.Builder.pushCodePoint`'s branches, kept, was a disjunction more in
 every later goal there and left them undecided.
 -}
-leaveBranch : Array Int -> Bool -> Formula -> Int -> Value -> State -> Array Fact
+leaveBranch : Array Int -> Bool -> Formula -> Int -> Value -> State -> { leaving : Array Fact, dropped : Array Known }
 leaveBranch scope exact condition before value state =
     let
         keys =
@@ -3879,11 +3892,15 @@ leaveBranch scope exact condition before value state =
             in
             Array.any (\k -> key == k || String.startsWith (k ++ ".") key) keys
     in
+    let
+        mine =
+            Array.dropFirst before state.known
+                |> Array.keepIf (\k -> k.scope == scope)
+    in
     if exact && Basics.not (Array.isEmpty keys) then
         let
             learned =
-                Array.dropFirst before state.known
-                    |> Array.keepIf (\k -> k.scope == scope)
+                mine
                     |> Array.map (\k -> { fact = k, atoms = F.atoms k.formula })
 
             -- the facts that reach the value through the branch's own
@@ -3916,7 +3933,7 @@ leaveBranch scope exact condition before value state =
                             acc.rest
                 in
                 if Array.isEmpty fresh then
-                    acc.kept
+                    acc
 
                 else
                     reach { atoms = atoms, kept = acc.kept ++ sorted.more, rest = sorted.left } (atomsOf sorted.more)
@@ -3936,11 +3953,37 @@ leaveBranch scope exact condition before value state =
                     []
                     state.defined
         in
-        reach { atoms = Dict.empty, kept = first, rest = Array.keepIf (\l -> Basics.not (Array.any about l.atoms)) learned } (atomsOf first ++ aboutDefined)
-            |> Array.map (\l -> { formula = F.any [ F.not condition, l.fact.formula ], origin = l.fact.origin })
+        let
+            reached =
+                reach { atoms = Dict.empty, kept = first, rest = Array.keepIf (\l -> Basics.not (Array.any about l.atoms)) learned } (atomsOf first ++ aboutDefined)
+        in
+        { leaving = Array.map (\l -> { formula = F.any [ F.not condition, l.fact.formula ], origin = l.fact.origin }) reached.kept
+        , dropped = Array.map .fact reached.rest
+        }
 
     else
-        []
+        { leaving = [], dropped = mine }
+
+
+{-| The facts a branch let go of at its `case`, noted when explaining. -}
+noteDropped : Bool -> Expr -> Array Known -> State -> State
+noteDropped exact e dropped state =
+    if state.explaining && Basics.not (Array.isEmpty dropped) then
+        let
+            line =
+                String.fromInt (UInt32.toInt e.span.startRow)
+
+            why =
+                if exact then
+                    "a fact about it was learned in a branch of the case on line " ++ line ++ " and let go of when the case's branches were merged, since it does not reach the branch's value"
+
+                else
+                    "a fact about it was learned in a branch of the case on line " ++ line ++ " and let go of when its branches were merged, since that branch's condition is not one the checker states exactly"
+        in
+        { state | dropped = state.dropped ++ Array.map (\k -> { atoms = F.atoms k.formula, why = why }) dropped }
+
+    else
+        state
 
 
 {-| The keys a value is made of: an `Int`'s atoms, a container's key, a
@@ -4862,8 +4905,15 @@ decideHow always env span about source goal state =
             let
                 raised =
                     newGoal env.definition span about source outcome
+
+                explained =
+                    if after.explaining && Basics.not (isProved outcome) then
+                        explainGoal after goal problem.hypotheses
+
+                    else
+                        []
             in
-            { after | goals = Array.pushLast { raised | here = renderFormula after goal, facts = shownFacts after problem.facts, notes = env.notes } after.goals }
+            { after | goals = Array.pushLast { raised | here = renderFormula after goal, facts = shownFacts after problem.facts, notes = env.notes ++ explained } after.goals }
 
         else
             after
@@ -7193,10 +7243,10 @@ assumeInvariant type_ value state =
             else if state.blindDepth > 0 then
                 -- bound out of a constructor of a module that cannot see the
                 -- invariant: from it, so foreign
-                { state | foreign = Dict.set r.key {} state.foreign }
+                noteNotAssumed key r.key { state | foreign = Dict.set r.key {} state.foreign }
 
             else if isForeign r.key state then
-                state
+                noteNotAssumed key r.key state
 
             else
                 when Dict.get key state.invariants is
@@ -7225,6 +7275,55 @@ assumeInvariant type_ value state =
 
         _ ->
             state
+
+
+{-| An invariant not assumed of a record, noted when explaining. -}
+noteNotAssumed : String -> String -> State -> State
+noteNotAssumed shape key state =
+    if state.explaining then
+        let
+            alias =
+                Dict.get shape state.invariants |> Maybe.map (\inv -> inv.alias.name) |> Maybe.withDefault "its type"
+        in
+        { state | dropped = Array.pushLast { atoms = [ key ], why = "the invariant of `" ++ alias ++ "` was not assumed of it, since it came from a module that cannot see the invariant (m4-refine-t1.md TO18.3)" } state.dropped }
+
+    else
+        state
+
+
+{-| For a goal not proved, when explaining: each atom of the goal that no
+fact the solver was given mentions, and for each, where a fact about it was
+let go of, or that none was learned (geng-lang `m4-investigate.md` I5). An
+atom matches a note about a record's key when it reads a field of it. -}
+explainGoal : State -> Formula -> Array Formula -> Array String
+explainGoal state goal given =
+    let
+        mentioned =
+            Array.foldl (\f acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (F.atoms f)) Dict.empty given
+
+        keyOf atom =
+            String.split " " atom |> Array.last |> Maybe.withDefault atom
+
+        about atom note =
+            Array.any (\d -> d == atom || keyOf atom == d || String.startsWith (d ++ ".") (keyOf atom)) note.atoms
+
+        alone =
+            F.atoms goal |> Array.keepIf (\a -> Basics.not (Dict.member a mentioned))
+    in
+    alone
+        |> Array.map
+            (\a ->
+                let
+                    name =
+                        "`" ++ displayOf state a ++ "`"
+                in
+                when Array.findLast (about a) state.dropped is
+                    Just found ->
+                        "Nothing given to the solver mentions " ++ name ++ ": " ++ found.value.why ++ "."
+
+                    Nothing ->
+                        "Nothing given to the solver mentions " ++ name ++ ", and no fact about it was learned and let go of."
+            )
 
 
 {-| Whether a value's key, or a key it was read out of, is of a record that

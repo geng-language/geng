@@ -136,3 +136,35 @@ asked (`GENG_REFINE_SUMMARY`); and two builds' inline and in-place
 decisions compared (`geng decisions`). Gilbert asked, 2026-11-09, that what
 was done by hand that day be made easy for the next code base. I4 and I5
 are not built.
+
+## IV6 · I4 and I5 built (2026-11-09)
+
+**I4.** `geng profile`'s report begins with the program run natively five
+times under `perf stat` (`GENG_PERF`, `perf` by default): the median
+instructions, cycles and instructions a cycle, and that the report charges
+the instructions while the cycles are the time. `bench/compare` gains a
+column for the cycles' change beside the instructions', and a `!` where the
+two move opposite ways, each by more than the base's own spread between
+runs: over the morning's unwrapped arithmetic it would print `+7.0%` and
+`-4.6% !`.
+
+**I5.** With `GENG_REFINE_EXPLAIN`, the checker keeps what it lets go of:
+each fact a branch learned that `leaveBranch` does not carry out of its
+`case` (which now answers what it drops beside what it keeps), and each
+record whose type's invariant is not assumed because it came from a module
+that cannot see the invariant (TO18.3). A goal not proved then gets a note
+for each atom of it that nothing given to the solver mentions: where a fact
+about it was let go of, the latest, or that none was.
+`corpus/refine/explain` holds both: `lost`'s `0 < n`, learned in a branch
+and dropped at the merge, and `never`'s `n`, of which nothing was learned;
+`refine.py` sets the variable for a case with an `explain` file.
+
+**What it found at once.** puritty's `hiddenHist`, without its clamp, is
+refused with `other.Just.0.hist = -1`, and its explanation says the
+invariant of `Screen` was not assumed of the screen out of the `Maybe`
+because it came from a module that cannot see the invariant: a `Just`
+bound out of `core`'s `Maybe`, in a dependency package. The small
+programs that tried to reproduce it were proved because they never crossed
+a package; the register's entry now says so.
+
+`refine` (32 cases), `oracle`, `suites`, `own`, `quad` and `native` pass.
