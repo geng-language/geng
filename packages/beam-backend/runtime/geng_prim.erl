@@ -123,6 +123,10 @@
          tr_fill/4, tr_set_array/3, tr_copy_within/4, tr_generate/4, tr_slice/3,
          tr_rotate/4, tr_append_slice/4, tr_drop/2]).
 
+%% Dnene32's three (geng-lang m3-bytes-access.md §BA21): a code point's
+%% UTF-8 onto bytes, a run of words alike under a mask, and words' low bytes.
+-export([tr_push_utf8/2, tr_span_masked/5, tr_append_narrowed/4]).
+
 %% DictOp, all 4 (D582, geng-lang m3-fold.md §FL10).
 -export([dict_owner/1, dict_node/6, dict_edit/5, dict_edit_value/3]).
 -export([debug_log/2]).
@@ -1882,6 +1886,51 @@ tr_append_slice(T, _S, From, To) when To =< From -> T;
 tr_append_slice({geng_tr, Live, G, F}, S, From, To) ->
     Run = [tr_get(S, K) || K <- lists:seq(From, To - 1)],
     tr_write_list(Live + To - From, G, F, Live, Run).
+
+%% Dnene32: a code point's UTF-8 pushed, U+FFFD's for a value that is not a
+%% scalar value.
+tr_push_utf8({geng_tr, Live, G, F}, Cp) ->
+    Bytes = utf8_of(Cp),
+    tr_write_list(Live + erlang:length(Bytes), G, F, Live, Bytes).
+
+utf8_of(Cp) when Cp >= 0, Cp < 16#80 -> [Cp];
+utf8_of(Cp) when Cp < 0; Cp > 16#10FFFF; Cp >= 16#D800, Cp =< 16#DFFF -> [16#EF, 16#BF, 16#BD];
+utf8_of(Cp) when Cp < 16#800 -> [16#C0 bor (Cp bsr 6), 16#80 bor (Cp band 16#3F)];
+utf8_of(Cp) when Cp < 16#10000 ->
+    [16#E0 bor (Cp bsr 12), 16#80 bor ((Cp bsr 6) band 16#3F), 16#80 bor (Cp band 16#3F)];
+utf8_of(Cp) ->
+    [16#F0 bor (Cp bsr 18), 16#80 bor ((Cp bsr 12) band 16#3F),
+     16#80 bor ((Cp bsr 6) band 16#3F), 16#80 bor (Cp band 16#3F)].
+
+%% Dnene32: the first index from `From`, below `Stop` and the length, whose
+%% word masked is not `Want`; `From` when there is none to look at.
+tr_span_masked(T, Mask, Want, From, Stop) ->
+    End = erlang:min(Stop, tr_length(T)),
+    I = erlang:max(From, 0),
+    if
+        I >= End -> From;
+        true -> span_masked(T, Mask, Want, I, End)
+    end.
+
+span_masked(T, Mask, Want, I, End) when I < End ->
+    case tr_get(T, I) band Mask of
+        Want -> span_masked(T, Mask, Want, I + 1, End);
+        _ -> I
+    end;
+span_masked(_T, _Mask, _Want, I, _End) -> I.
+
+%% Dnene32: `S`'s words `From` up to `Stop`, clamped, pushed as their low
+%% bytes, `S` as it was: `tr_append_slice` with a conversion.
+tr_append_narrowed(T, S, From, Stop) ->
+    Start = erlang:max(From, 0),
+    End = erlang:min(Stop, tr_length(S)),
+    if
+        End =< Start -> T;
+        true ->
+            {geng_tr, Live, G, F} = T,
+            Run = [tr_get(S, K) band 16#FF || K <- lists:seq(Start, End - 1)],
+            tr_write_list(Live + End - Start, G, F, Live, Run)
+    end.
 
 %% D1026 (m4-free.md): the value, the transient left to the collector. Only
 %% the native drop pass makes one; a tree has no buffer to give back.

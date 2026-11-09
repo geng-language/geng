@@ -1064,6 +1064,28 @@ tr_rows() ->
              geng_prim:tr_to_array(geng_prim:tr_append_slice(T, S, 3, 3)),
              geng_prim:tr_to_array(S)}
         end),
+    row("tr_push_utf8: one to four bytes, and U+FFFD for a surrogate", {{16#41, 16#C3, 16#A9, 16#E2, 16#82, 16#AC, 16#F0, 16#9F, 16#98, 16#80}, {16#EF, 16#BF, 16#BD}},
+        fun() ->
+            T = lists:foldl(fun(Cp, Acc) -> geng_prim:tr_push_utf8(Acc, Cp) end, geng_prim:tr_new(0), [16#41, 16#E9, 16#20AC, 16#1F600]),
+            {geng_prim:tr_to_array(T), geng_prim:tr_to_array(geng_prim:tr_push_utf8(geng_prim:tr_new(0), 16#D800))}
+        end),
+    row("tr_span_masked: stops at the first word masked otherwise, clamped, and from when there is none", {2, 4, -5},
+        fun() ->
+            T = geng_prim:tr_from_array({16#0141, 16#0142, 16#0241, 16#0143}),
+            S = geng_prim:tr_from_array({-1, -1, 16#FF, -1}),
+            {geng_prim:tr_span_masked(T, 16#FF00, 16#0100, 0, 4),
+             geng_prim:tr_span_masked(geng_prim:tr_from_array({-256, -255, -1, -2}), -256, -256, 0, 99),
+             geng_prim:tr_span_masked(S, 16#FF, 16#FF, -5, -3)}
+        end),
+    row("tr_append_narrowed: low bytes pushed, clamped, and the source as it was", {{7, 16#41, 16#42}, {7}, {16#0141, 16#0142, -1}, {16#41, 16#42, 16#FF}},
+        fun() ->
+            S = geng_prim:tr_from_array({16#0141, 16#0142, -1}),
+            T = geng_prim:tr_push(geng_prim:tr_new(1), 7),
+            {geng_prim:tr_to_array(geng_prim:tr_append_narrowed(T, S, 0, 2)),
+             geng_prim:tr_to_array(geng_prim:tr_append_narrowed(T, S, 2, 1)),
+             geng_prim:tr_to_array(S),
+             geng_prim:tr_to_array(geng_prim:tr_append_narrowed(geng_prim:tr_new(0), S, -3, 99))}
+        end),
     row("tr_slice: a range copied out, through the focus, and the transient as it was", {{2, 9, 4}, {}, {1, 2, 9, 4, 5}},
         fun() ->
             T = geng_prim:tr_set(geng_prim:tr_from_array({1, 2, 3, 4, 5}), 2, 9),

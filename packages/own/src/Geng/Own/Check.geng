@@ -3039,6 +3039,15 @@ primModes n count =
             "tr_append_slice" ->
                 Array.takeFirst count [ Consume, Borrow, Borrow, Borrow ]
 
+            -- Dnene32 (m3-bytes-access.md §BA21): a read of a run of words,
+            -- and their low bytes onto a builder of bytes, the words' builder
+            -- left as it was
+            "tr_span_masked" ->
+                Array.takeFirst count [ Borrow, Borrow, Borrow, Borrow, Borrow ]
+
+            "tr_append_narrowed" ->
+                Array.takeFirst count [ Consume, Borrow, Borrow, Borrow ]
+
             "tr_new" ->
                 Array.takeFirst count [ Borrow ]
 
@@ -3093,7 +3102,7 @@ primModes n count =
 
 isPrimWrite : String -> Bool
 isPrimWrite n =
-    Array.member n [ "tr_push", "tr_set", "tr_fill", "tr_set_array", "tr_copy_within", "tr_generate", "tr_rotate", "tr_append_slice", "bt_set_u8", "bt_set_bytes", "bo_append_to" ]
+    Array.member n [ "tr_push", "tr_set", "tr_fill", "tr_set_array", "tr_copy_within", "tr_generate", "tr_rotate", "tr_append_slice", "tr_push_utf8", "tr_append_narrowed", "bt_set_u8", "bt_set_bytes", "bo_append_to" ]
 
 
 {-| The primitives that run the callback they are handed, their first

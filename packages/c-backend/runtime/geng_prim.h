@@ -1260,6 +1260,76 @@ static inline void *geng_prim_tr_append_slice(void *transient, void *source, int
     return t;
 }
 
+/* `pushUtf8`'s write of a code point's UTF-8 onto a builder of bytes
+ * (m3-bytes-access.md §BA21, Dnene32): one test of the handle for one to
+ * four bytes, where a push a byte tested it for each. A value that is not a
+ * scalar value is U+FFFD's three bytes. */
+static GENG_UNUSED void *geng_tr_push_utf8_wide(geng_transient *t, int32_t cp);
+
+/* The ASCII byte inline, as `tr_push_I1` is, and the rest out of line. */
+GENG_TR_INLINE void *geng_prim_tr_push_utf8(void *transient, int32_t cp) {
+    geng_transient *t = transient;
+    if (__builtin_expect((uint32_t) cp < 0x80, 1)) {
+        geng_array *buffer = geng_transient_writable(t, t->live + 1, 1, 0);
+        ((uint8_t *) GENG_ITEMS(buffer))[t->live] = (uint8_t) cp;
+        t->live++;
+        return t;
+    }
+    return geng_tr_push_utf8_wide(t, cp);
+}
+
+static GENG_UNUSED void *geng_tr_push_utf8_wide(geng_transient *t, int32_t cp) {
+    uint8_t b[4];
+    int32_t n;
+    if (cp < 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
+        b[0] = 0xEF, b[1] = 0xBF, b[2] = 0xBD, n = 3;
+    } else if (cp < 0x800) {
+        b[0] = (uint8_t) (0xC0 | (cp >> 6)), b[1] = (uint8_t) (0x80 | (cp & 0x3F)), n = 2;
+    } else if (cp < 0x10000) {
+        b[0] = (uint8_t) (0xE0 | (cp >> 12)), b[1] = (uint8_t) (0x80 | ((cp >> 6) & 0x3F));
+        b[2] = (uint8_t) (0x80 | (cp & 0x3F)), n = 3;
+    } else {
+        b[0] = (uint8_t) (0xF0 | (cp >> 18)), b[1] = (uint8_t) (0x80 | ((cp >> 12) & 0x3F));
+        b[2] = (uint8_t) (0x80 | ((cp >> 6) & 0x3F)), b[3] = (uint8_t) (0x80 | (cp & 0x3F)), n = 4;
+    }
+    int32_t index = t->live;
+    geng_array *buffer = geng_transient_run(t, index, n, 1, 0);
+    memcpy((uint8_t *) GENG_ITEMS(buffer) + index, b, (size_t) n);
+    return t;
+}
+
+/* `spanMasked` over a builder of `Int64` (Dnene32): the first index from
+ * `from`, below `stop` and the length, whose word masked is not `want`;
+ * `from` when there is none to look at. It only reads. */
+static inline int32_t geng_prim_tr_span_masked(void *transient, int64_t mask, int64_t want, int32_t from, int32_t stop) {
+    geng_transient *t = transient;
+    int32_t end = stop < t->live ? stop : t->live;
+    int32_t i = from < 0 ? 0 : from;
+    if (i >= end) return from;
+    const int64_t *items = (const int64_t *) t->items;
+    while (i < end && (items[i] & mask) == want) i++;
+    return i;
+}
+
+/* `appendNarrowed`: the low byte of each of `source`'s words from `from` up
+ * to `stop`, clamped, pushed onto a builder of bytes in one write (Dnene32).
+ * The two are never one builder, their items being of two sizes; the
+ * source's buffer is read after the write, which may have collected. */
+static inline void *geng_prim_tr_append_narrowed(void *transient, void *source, int32_t from, int32_t stop) {
+    geng_transient *t = transient;
+    geng_transient *s = source;
+    int32_t end = stop < s->live ? stop : s->live;
+    int32_t start = from < 0 ? 0 : from;
+    int32_t n = end - start;
+    if (n <= 0) return t;
+    int32_t index = t->live;
+    geng_array *buffer = geng_transient_run(t, index, n, 1, 0);
+    uint8_t *to = (uint8_t *) GENG_ITEMS(buffer) + index;
+    const int64_t *items = (const int64_t *) GENG_ITEMS((geng_array *) s->link) + start;
+    for (int32_t k = 0; k < n; k++) to[k] = (uint8_t) items[k];
+    return t;
+}
+
 static inline int32_t geng_prim_tr_length(void *t) { return ((geng_transient *) t)->live; }
 
 /* Items `from` up to `to` copied into an array, the transient left as it was

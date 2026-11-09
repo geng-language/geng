@@ -1031,3 +1031,64 @@ moves by. puritty's instruction record was moved to these counts.
 With the scan out of the parser, the cell reads with `getProven` that had
 cost 15% (puritty §VC52) were counted again on top: still a loss, 59 to 72
 ms on `vte-light_cells`, so they were not kept.
+
+## BA21 · Builders of bytes and words: three primitives (2026-11-09)
+
+`geng profile` over puritty (its `docs/vt-core.md` §VC53) put packing rows
+into scrollback pages at 46% of its `gitlog` input's instructions: each
+cell's code point pushed onto a builder of bytes a byte at a time, each push
+testing that the builder is its own and has room (D1000), up to four for a
+code point. A probe that pushed nothing for plain cells counted 25.5% fewer.
+
+A primitive for puritty's packing was proposed first (the low byte of each
+cell while its masked bits are a style's) and refused by Gilbert,
+2026-11-09, as application-specific. These three are the general pieces
+under it:
+
+| primitive | code | `core` | what |
+|---|---|---|---|
+| `tr_push_utf8` | 217 | `Array.Builder.pushUtf8 : Int -> Builder UInt8 -> Builder UInt8` | a code point's UTF-8, one to four bytes in one write; a value that is not a scalar value is U+FFFD's three |
+| `tr_span_masked` | 218 | `Array.Builder.spanMasked : Int64 -> Int64 -> Int -> Int -> Builder Int64 -> Int` | the first index from `from`, below `stop`, whose word masked is not `want`; clamped as `Bytes.spanWithin` is |
+| `tr_append_narrowed` | 219 | `Array.Builder.appendNarrowed : Int -> Int -> Builder Int64 -> Builder UInt8 -> Builder UInt8` | words' low bytes pushed onto a builder of bytes, in one write; `appendSlice` with a conversion |
+
+An encoder writes UTF-8 (JSON, protobuf strings, a string builder); a
+reader of tagged words wants the run that carries one tag or has its flags
+clear; and the two words-to-bytes pieces together pack any run of words
+whose high bits are known.
+
+**Where.** The fork: `Core.Prim`'s `TransientPrim`, appended after
+`bytes_span_within`, with their types (`Transient UInt8`,
+`Transient Int64`), JavaScript helpers (BigInt words), and `PrimSpec`'s
+pins (220 primitives). `core`: `Array.Builder`, each a function over its
+`@prim`, with refinements: `pushUtf8` grows the builder by one to four,
+`spanMasked`'s result is `spanWithin`'s, and `appendNarrowed` grows by
+`stop - from` when the run is within the source. The C runtime:
+`pushUtf8`'s ASCII byte always inlined and the rest out of line (inlined
+whole, it made puritty's short rows 4.7% dearer), `spanMasked` a loop,
+`appendNarrowed` one `geng_transient_run` and a loop. The BEAM: three
+functions over the transient tree, with rows in `geng_prim_rules`. The
+ownership checker: `spanMasked` borrows; `appendNarrowed` takes its
+builder of bytes and borrows its words; both writes are writes.
+`core-wire`'s table and `wire.py`'s first unused code (220) follow.
+`prim-coverage` holds each on every target: seven code points, six spans
+(words below 0 among them) and three narrowings.
+
+The front end that builds the front end did not know codes 217 to 219, so
+it was built first with `core`'s change set aside, as for §BA20.
+
+**puritty.** `Vt.Pages.packCells` takes the run of plain ASCII cells in
+the style in hand with `spanMasked` (every bit above the low seven equal
+to the style's) and packs it with `appendNarrowed`; a cell that is not one
+goes the old way, and its code point is `pushUtf8`'s. Instructions, against
+the build before (`perf.py`): `vte-scrolling_fullscreen` −54.7%, `ls`
+−43.5%, `gitlog` −33.6%, every other input within 0.3%. Cycles (the least
+of seven runs of each input ten times over): `vte-scrolling_fullscreen`
+−54.5%, `ls` −45.4%, `gitlog` −25.7%, the rest within run-to-run noise
+(puritty §VC55).
+
+### Dnene32 · General builder primitives, not a packing primitive
+
+`Array.Builder.pushUtf8`, `spanMasked` and `appendNarrowed` are primitives
+217 to 219. A primitive shaped to one program's loop is not `core`'s: the
+same speed comes from pieces each of which another program needs on its
+own (Gilbert, 2026-11-09).

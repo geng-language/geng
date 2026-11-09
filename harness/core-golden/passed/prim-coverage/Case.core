@@ -54,6 +54,9 @@ module Case
   strings
   arrays
   bytes
+  utf8s
+  masked
+  narrowed
   spans
   owned
   json
@@ -972,12 +975,12 @@ foldlHelp$q56 =
         index
         len
 
-foldlHelp$q80 : ((String.String -> Task.Internal.Task Basics.Never {  }), Task.Internal.Task Basics.Never {  }, Array.Array String.String, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
-foldlHelp$q80 =
-  \$q81, acc, array, index, len ->
+foldlHelp$q81 : ((String.String -> Task.Internal.Task Basics.Never {  }), Task.Internal.Task Basics.Never {  }, Array.Array String.String, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
+foldlHelp$q81 =
+  \$q82, acc, array, index, len ->
     join
       $t0 =
-        \$q81, acc, array, index, len ->
+        \$q82, acc, array, index, len ->
           let
             $m0 =
               prim i32_lt
@@ -989,37 +992,78 @@ foldlHelp$q80 =
             of
               Basics.True#0 ->
                 let
-                  $q85 =
+                  $q86 =
                     prim arr_get
                       array
                       index
-                  $q86 =
+                  $q87 =
                     acc
-                  $q88 =
+                  $q89 =
                     app
                       Task.andThen
-                      \$q87 ->
+                      \$q88 ->
                         app
-                          $q81
-                          $q85
-                      $q86
-                  $q89 =
+                          $q82
+                          $q86
+                      $q87
+                  $q90 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q81
-                    $q88
-                    array
+                    $q82
                     $q89
+                    array
+                    $q90
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q81
+        $q82
+        acc
+        array
+        index
+        len
+
+foldlHelp$q96 : (Array.Transient.Transient Basics.UInt8, Array.Array Basics.Int, Basics.Int, Basics.Int -> Array.Transient.Transient Basics.UInt8)
+foldlHelp$q96 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  let
+                    $n0 =
+                      prim arr_get
+                        array
+                        index
+                  in
+                    prim tr_push_utf8
+                      acc
+                      $n0
+                  array
+                  prim i32_add
+                    index
+                    1i32
+                  len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
         acc
         array
         index
@@ -2130,7 +2174,7 @@ arrays =
               let
                 $n158 =
                   app
-                    Dict.foldl$q161
+                    Dict.foldl$q168
                     prim tr_new
                       0i32
                     $n157
@@ -2251,6 +2295,122 @@ json =
         prim str_append
           "Json value"
           $n9
+
+masked : Array.Array Basics.Int
+masked =
+  let
+    $n0 =
+      Int64.fromInt
+    $n1 =
+      array
+        321i32
+        322i32
+        577i32
+        323i32
+    $n2 =
+      prim arr_length
+        $n1
+    $n3 =
+      app
+        Array.mapHelp
+        $n0
+        $n1
+        0i32
+        $n2
+        prim tr_new
+          $n2
+    $n4 =
+      prim tr_to_array
+        $n3
+    words =
+      prim tr_from_array
+        $n4
+  in
+    let
+      $n5 =
+        Int64.fromInt
+      $n6 =
+        array
+          -256i32
+          -255i32
+          -1i32
+          -2i32
+      $n7 =
+        prim arr_length
+          $n6
+      $n8 =
+        app
+          Array.mapHelp
+          $n5
+          $n6
+          0i32
+          $n7
+          prim tr_new
+            $n7
+      $n9 =
+        prim tr_to_array
+          $n8
+      negative =
+        prim tr_from_array
+          $n9
+    in
+      let
+        mask =
+          prim i32_to_i64
+            65280i32
+      in
+        let
+          want =
+            prim i32_to_i64
+              256i32
+        in
+          array
+            prim tr_span_masked
+              words
+              mask
+              want
+              0i32
+              4i32
+            prim tr_span_masked
+              words
+              mask
+              want
+              1i32
+              99i32
+            prim tr_span_masked
+              words
+              mask
+              want
+              -5i32
+              -3i32
+            prim tr_span_masked
+              words
+              mask
+              want
+              3i32
+              99i32
+            let
+              $n10 =
+                prim i32_to_i64
+                  -256i32
+            in
+              let
+                $n11 =
+                  prim i32_to_i64
+                    -256i32
+              in
+                prim tr_span_masked
+                  negative
+                  $n10
+                  $n11
+                  0i32
+                  99i32
+            prim tr_span_masked
+              words
+              mask
+              want
+              2i32
+              2i32
 
 narrow : Array.Array String.String
 narrow =
@@ -2583,6 +2743,155 @@ narrow =
         prim str_append
           "UInt16 + * toInt fromIntWrap"
           $n51
+
+narrowed : Array.Array (Array.Array Basics.Int)
+narrowed =
+  let
+    $n0 =
+      Int64.fromInt
+    $n1 =
+      array
+        321i32
+        322i32
+        -1i32
+        511i32
+    $n2 =
+      prim arr_length
+        $n1
+    $n3 =
+      app
+        Array.mapHelp
+        $n0
+        $n1
+        0i32
+        $n2
+        prim tr_new
+          $n2
+    $n4 =
+      prim tr_to_array
+        $n3
+    words =
+      prim tr_from_array
+        $n4
+  in
+    let
+      $q73 =
+        prim tr_new
+          4i32
+      $n6 =
+        prim i32_to_u8
+          7i32
+      seven =
+        prim tr_push
+          $q73
+          $n6
+    in
+      array
+        let
+          $n8 =
+            UInt8.toInt
+        in
+          let
+            $n7 =
+              prim tr_append_narrowed
+                seven
+                words
+                0i32
+                4i32
+            $n9 =
+              prim tr_to_array
+                $n7
+          in
+            let
+              $n10 =
+                prim arr_length
+                  $n9
+            in
+              let
+                $n11 =
+                  app
+                    Array.mapHelp
+                    $n8
+                    $n9
+                    0i32
+                    $n10
+                    prim tr_new
+                      $n10
+              in
+                prim tr_to_array
+                  $n11
+        let
+          $n15 =
+            UInt8.toInt
+        in
+          let
+            $n13 =
+              prim tr_new
+                2i32
+            $n14 =
+              prim tr_append_narrowed
+                $n13
+                words
+                -3i32
+                2i32
+            $n16 =
+              prim tr_to_array
+                $n14
+          in
+            let
+              $n17 =
+                prim arr_length
+                  $n16
+            in
+              let
+                $n18 =
+                  app
+                    Array.mapHelp
+                    $n15
+                    $n16
+                    0i32
+                    $n17
+                    prim tr_new
+                      $n17
+              in
+                prim tr_to_array
+                  $n18
+        let
+          $n22 =
+            UInt8.toInt
+        in
+          let
+            $n20 =
+              prim tr_new
+                2i32
+            $n21 =
+              prim tr_append_narrowed
+                $n20
+                words
+                3i32
+                1i32
+            $n23 =
+              prim tr_to_array
+                $n21
+          in
+            let
+              $n24 =
+                prim arr_length
+                  $n23
+            in
+              let
+                $n25 =
+                  app
+                    Array.mapHelp
+                    $n22
+                    $n23
+                    0i32
+                    $n24
+                    prim tr_new
+                      $n24
+              in
+                prim tr_to_array
+                  $n25
 
 opaque : (Basics.Int, a -> a)
 opaque =
@@ -3379,29 +3688,29 @@ int64 =
 owned : String.String
 owned =
   let
-    $q75 =
+    $q76 =
       prim tr_new
         4i32
     $n1 =
       prim i32_to_u8
         104i32
-    $q74 =
+    $q75 =
       prim tr_push
-        $q75
+        $q76
         $n1
     $n2 =
       prim i32_to_u8
         105i32
-    $q73 =
+    $q74 =
       prim tr_push
-        $q74
+        $q75
         $n2
     $n3 =
       prim i32_to_u8
         33i32
     $n4 =
       prim tr_push
-        $q73
+        $q74
         $n3
     o =
       prim bo_from_builder
@@ -3713,701 +4022,6 @@ spans =
         48i32
         0i32
         100i32
-
-bytes : Array.Array String.String
-bytes =
-  let
-    $n2 =
-      array
-        Bytes.Encode.U8#3
-          prim u8_to_i32
-            250i32
-        Bytes.Encode.I16#1
-          record
-            .endian =
-              Bytes.BE#1
-            .number =
-              prim i16_to_i32
-                -2i32
-        Bytes.Encode.U16#4
-          record
-            .endian =
-              Bytes.LE#0
-            .number =
-              prim u16_to_i32
-                65000i32
-        Bytes.Encode.I32#2
-          record
-            .endian =
-              Bytes.BE#1
-            .number =
-              -70000i32
-        Bytes.Encode.U32#5
-          record
-            .endian =
-              Bytes.LE#0
-            .number =
-              4000000000u32
-        Bytes.Encode.F32#6
-          record
-            .endian =
-              Bytes.BE#1
-            .number =
-              1.5f64
-        let
-          $n0 =
-            prim f64_neg
-              0.25f64
-        in
-          Bytes.Encode.F64#7
-            record
-              .endian =
-                Bytes.LE#0
-              .number =
-                $n0
-        let
-          $n1 =
-            app
-              Bytes.fromString
-              "xy"
-        in
-          Bytes.Encode.Bytes#9
-            $n1
-    $n5 =
-      Bytes.Encode.Seq#8
-        let
-          $n3 =
-            app
-              Bytes.Encode.foldlHelp$q28
-              0i32
-              $n2
-              0i32
-              prim arr_length
-                $n2
-        in
-          let
-            $n4 =
-              $n2
-          in
-            record
-              .items =
-                $n4
-              .width =
-                $n3
-    $n9 =
-      app
-        Bytes.Encode.write
-        $n5
-        let
-          $n8 =
-            case
-              $n5
-            of
-              (Bytes.Encode.Seq#8 _) ->
-                case
-                  $n5
-                of
-                  (Bytes.Encode.Seq#8 { width = $n6 }) ->
-                    $n6
-
-
-        in
-          prim bt_new
-            $n8
-        0i32
-    encoded =
-      prim bt_to_bytes
-        $n9
-  in
-    let
-      decoder =
-        app
-          Bytes.Decode.map5
-          \a, b, c, d, e ->
-            let
-              $n15 =
-                app
-                  Inspect.$i$Inspect$Array$inspect$s481937b7
-                  array
-                    prim u8_to_i32
-                      a
-                    prim i16_to_i32
-                      b
-                    prim u16_to_i32
-                      c
-                    d
-            in
-              let
-                $n10 =
-                  app
-                    String.fromUInt32
-                    e
-                $n11 =
-                  prim str_append
-                    "UInt32"
-                    ")"
-                $n12 =
-                  prim str_append
-                    " : "
-                    $n11
-                $n13 =
-                  prim str_append
-                    $n10
-                    $n12
-                $n14 =
-                  prim str_append
-                    "("
-                    $n13
-                $n16 =
-                  prim str_append
-                    " "
-                    $n14
-              in
-                prim str_append
-                  $n15
-                  $n16
-          Bytes.Decode.unsignedInt8
-          app
-            Bytes.Decode.signedInt16
-            Bytes.BE#1
-          app
-            Bytes.Decode.unsignedInt16
-            Bytes.LE#0
-          app
-            Bytes.Decode.signedInt32
-            Bytes.BE#1
-          app
-            Bytes.Decode.unsignedInt32
-            Bytes.LE#0
-    in
-      let
-        rest =
-          app
-            Bytes.Decode.map3
-            \f, g, s ->
-              let
-                $n18 =
-                  app
-                    Inspect.$i$Inspect$Array$inspect$sf9418aad
-                    array
-                      f
-                      g
-              in
-                let
-                  $n17 =
-                    app
-                      Inspect.$i$Inspect$String$inspect
-                      s
-                  $n19 =
-                    prim str_append
-                      " "
-                      $n17
-                in
-                  prim str_append
-                    $n18
-                    $n19
-            app
-              Bytes.Decode.float32
-              Bytes.BE#1
-            app
-              Bytes.Decode.float64
-              Bytes.LE#0
-            app
-              Bytes.Decode.string
-              2i32
-      in
-        array
-          let
-            $n20 =
-              app
-                Bytes.length
-                encoded
-            $n26 =
-              let
-                $m0 =
-                  prim i32_lt
-                    $n20
-                    0i32
-              in
-                case
-                  $m0
-                of
-                  Basics.True#0 ->
-                    let
-                      $n21 =
-                        app
-                          String.intDigits
-                          $n20
-                    in
-                      prim str_append
-                        "-"
-                        $n21
-                  Basics.False#1 ->
-                    app
-                      String.intDigits
-                      prim i32_neg
-                        $n20
-
-            $n22 =
-              Bytes.empty
-            $n23 =
-              app
-                Bytes.length
-                $n22
-            $n25 =
-              let
-                $m1 =
-                  prim i32_eq
-                    $n23
-                    0i32
-              in
-                case
-                  $m1
-                of
-                  Basics.True#0 ->
-                    "True"
-                  Basics.False#1 ->
-                    "False"
-
-            $n27 =
-              prim str_append
-                " "
-                $n25
-            $n28 =
-              prim str_append
-                $n26
-                $n27
-          in
-            let
-              $n29 =
-                prim str_append
-                  " = "
-                  $n28
-            in
-              prim str_append
-                "Bytes length"
-                $n29
-          let
-            $n31 =
-              app
-                Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
-                app
-                  Bytes.Decode.decode
-                  app
-                    Bytes.Decode.map2
-                    \x, y ->
-                      let
-                        $n30 =
-                          prim str_append
-                            " "
-                            y
-                      in
-                        prim str_append
-                          x
-                          $n30
-                    decoder
-                    rest
-                  encoded
-          in
-            let
-              $n32 =
-                prim str_append
-                  " = "
-                  $n31
-            in
-              prim str_append
-                "Bytes decode"
-                $n32
-          let
-            $n41 =
-              app
-                Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
-                let
-                  $n33 =
-                    app
-                      Bytes.fromString
-                      "hé 😃"
-                in
-                  let
-                    $m2 =
-                      prim str_utf8_valid
-                        $n33
-                  in
-                    case
-                      $m2
-                    of
-                      Basics.True#0 ->
-                        Maybe.Just#0
-                          prim str_from_utf8
-                            $n33
-                      Basics.False#1 ->
-                        Maybe.Nothing#1
-
-            $n38 =
-              app
-                Bytes.length
-                let
-                  $n34 =
-                    array
-                      app
-                        Bytes.fromString
-                        "a"
-                      app
-                        Bytes.fromString
-                        "b"
-                in
-                  let
-                    $n35 =
-                      prim arr_length
-                        $n34
-                  in
-                    let
-                      $n36 =
-                        app
-                          Bytes.totalFrom
-                          $n34
-                          $n35
-                          0i32
-                          0i32
-                    in
-                      let
-                        $n37 =
-                          app
-                            Bytes.flattenFrom
-                            $n34
-                            $n35
-                            0i32
-                            0i32
-                            prim bt_new
-                              $n36
-                            $n36
-                      in
-                        prim bt_to_bytes
-                          $n37
-            $n40 =
-              let
-                $m3 =
-                  prim i32_lt
-                    $n38
-                    0i32
-              in
-                case
-                  $m3
-                of
-                  Basics.True#0 ->
-                    let
-                      $n39 =
-                        app
-                          String.intDigits
-                          $n38
-                    in
-                      prim str_append
-                        "-"
-                        $n39
-                  Basics.False#1 ->
-                    app
-                      String.intDigits
-                      prim i32_neg
-                        $n38
-
-            $n42 =
-              prim str_append
-                " "
-                $n40
-            $n43 =
-              prim str_append
-                $n41
-                $n42
-          in
-            let
-              $n44 =
-                prim str_append
-                  " = "
-                  $n43
-            in
-              prim str_append
-                "Bytes strings"
-                $n44
-          let
-            $n45 =
-              app
-                Inspect.$i$Inspect$Array$inspect$s3725294c
-                array
-                  app
-                    Bytes.$i$Eq$Bytes$eq
-                    app
-                      Bytes.fromString
-                      "a"
-                    app
-                      Bytes.fromString
-                      "a"
-          in
-            let
-              $n46 =
-                prim str_append
-                  " = "
-                  $n45
-            in
-              prim str_append
-                "Bytes =="
-                $n46
-          let
-            $n50 =
-              app
-                Inspect.$i$Inspect$Maybe$inspect$scea7e557
-                let
-                  $m5 =
-                    app
-                      Bytes.Decode.decode
-                      app
-                        Bytes.Decode.bytes
-                        2i32
-                      app
-                        Bytes.fromString
-                        "abc"
-                in
-                  case
-                    $m5
-                  of
-                    (Maybe.Just#0 _) ->
-                      case
-                        $m5
-                      of
-                        (Maybe.Just#0 $n49) ->
-                          Maybe.Just#0
-                            let
-                              $m4 =
-                                prim str_utf8_valid
-                                  $n49
-                            in
-                              case
-                                $m4
-                              of
-                                Basics.True#0 ->
-                                  Maybe.Just#0
-                                    prim str_from_utf8
-                                      $n49
-                                Basics.False#1 ->
-                                  Maybe.Nothing#1
-
-
-                    Maybe.Nothing#1 ->
-                      Maybe.Nothing#1
-
-          in
-            let
-              $n51 =
-                prim str_append
-                  " = "
-                  $n50
-            in
-              prim str_append
-                "Bytes decode bytes"
-                $n51
-          let
-            $n71 =
-              app
-                Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
-                let
-                  $n52 =
-                    UInt8.fromInt
-                  $n53 =
-                    array
-                      104i32
-                      195i32
-                      169i32
-                  $n54 =
-                    prim arr_length
-                      $n53
-                  $n55 =
-                    app
-                      Array.mapHelp
-                      $n52
-                      $n53
-                      0i32
-                      $n54
-                      prim tr_new
-                        $n54
-                  $n56 =
-                    prim tr_to_array
-                      $n55
-                  $n57 =
-                    prim bytes_from_array
-                      $n56
-                in
-                  let
-                    $m6 =
-                      prim str_utf8_valid
-                        $n57
-                  in
-                    case
-                      $m6
-                    of
-                      Basics.True#0 ->
-                        Maybe.Just#0
-                          prim str_from_utf8
-                            $n57
-                      Basics.False#1 ->
-                        Maybe.Nothing#1
-
-            $n68 =
-              app
-                Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
-                let
-                  $q71 =
-                    prim tr_new
-                      2i32
-                  $n59 =
-                    prim i32_to_u8
-                      111i32
-                  $q70 =
-                    prim tr_push
-                      $q71
-                      $n59
-                  $n60 =
-                    prim i32_to_u8
-                      107i32
-                  $n61 =
-                    prim tr_push
-                      $q70
-                      $n60
-                  $n62 =
-                    prim tr_to_array
-                      $n61
-                  $n63 =
-                    prim bytes_from_array
-                      $n62
-                in
-                  let
-                    $m7 =
-                      prim str_utf8_valid
-                        $n63
-                  in
-                    case
-                      $m7
-                    of
-                      Basics.True#0 ->
-                        Maybe.Just#0
-                          prim str_from_utf8
-                            $n63
-                      Basics.False#1 ->
-                        Maybe.Nothing#1
-
-            $n65 =
-              app
-                Bytes.length
-                let
-                  $n64 =
-                    array
-                in
-                  prim bytes_from_array
-                    $n64
-            $n67 =
-              let
-                $m8 =
-                  prim i32_lt
-                    $n65
-                    0i32
-              in
-                case
-                  $m8
-                of
-                  Basics.True#0 ->
-                    let
-                      $n66 =
-                        app
-                          String.intDigits
-                          $n65
-                    in
-                      prim str_append
-                        "-"
-                        $n66
-                  Basics.False#1 ->
-                    app
-                      String.intDigits
-                      prim i32_neg
-                        $n65
-
-            $n69 =
-              prim str_append
-                " "
-                $n67
-            $n70 =
-              prim str_append
-                $n68
-                $n69
-            $n72 =
-              prim str_append
-                " "
-                $n70
-            $n73 =
-              prim str_append
-                $n71
-                $n72
-          in
-            let
-              $n74 =
-                prim str_append
-                  " = "
-                  $n73
-            in
-              prim str_append
-                "Bytes fromUInt8s"
-                $n74
-          let
-            $n75 =
-              Case.owned
-          in
-            let
-              $n76 =
-                prim str_append
-                  " = "
-                  $n75
-            in
-              prim str_append
-                "Bytes.Owned"
-                $n76
-          let
-            $n81 =
-              app
-                String.join
-                " "
-                let
-                  $n77 =
-                    String.fromInt
-                in
-                  let
-                    $n78 =
-                      Case.spans
-                  in
-                    let
-                      $n79 =
-                        prim arr_length
-                          $n78
-                    in
-                      let
-                        $n80 =
-                          app
-                            Array.mapHelp
-                            $n77
-                            $n78
-                            0i32
-                            $n79
-                            prim tr_new
-                              $n79
-                      in
-                        prim tr_to_array
-                          $n80
-          in
-            let
-              $n82 =
-                prim str_append
-                  " = "
-                  $n81
-            in
-              prim str_append
-                "Bytes spanWithin"
-                $n82
 
 strings : Array.Array String.String
 strings =
@@ -6445,6 +6059,913 @@ uint64 =
               "UInt64 from floats"
               $n38
 
+utf8s : Array.Array Basics.Int
+utf8s =
+  let
+    $n2 =
+      UInt8.toInt
+  in
+    let
+      $q91 =
+        array
+          65i32
+          233i32
+          8364i32
+          128512i32
+          55296i32
+          -1i32
+          1114112i32
+      $q93 =
+        prim tr_new
+          4i32
+      $n1 =
+        app
+          Case.foldlHelp$q96
+          $q93
+          $q91
+          0i32
+          prim arr_length
+            $q91
+      $n3 =
+        prim tr_to_array
+          $n1
+    in
+      let
+        $n4 =
+          prim arr_length
+            $n3
+      in
+        let
+          $n5 =
+            app
+              Array.mapHelp
+              $n2
+              $n3
+              0i32
+              $n4
+              prim tr_new
+                $n4
+        in
+          prim tr_to_array
+            $n5
+
+bytes : Array.Array String.String
+bytes =
+  let
+    $n2 =
+      array
+        Bytes.Encode.U8#3
+          prim u8_to_i32
+            250i32
+        Bytes.Encode.I16#1
+          record
+            .endian =
+              Bytes.BE#1
+            .number =
+              prim i16_to_i32
+                -2i32
+        Bytes.Encode.U16#4
+          record
+            .endian =
+              Bytes.LE#0
+            .number =
+              prim u16_to_i32
+                65000i32
+        Bytes.Encode.I32#2
+          record
+            .endian =
+              Bytes.BE#1
+            .number =
+              -70000i32
+        Bytes.Encode.U32#5
+          record
+            .endian =
+              Bytes.LE#0
+            .number =
+              4000000000u32
+        Bytes.Encode.F32#6
+          record
+            .endian =
+              Bytes.BE#1
+            .number =
+              1.5f64
+        let
+          $n0 =
+            prim f64_neg
+              0.25f64
+        in
+          Bytes.Encode.F64#7
+            record
+              .endian =
+                Bytes.LE#0
+              .number =
+                $n0
+        let
+          $n1 =
+            app
+              Bytes.fromString
+              "xy"
+        in
+          Bytes.Encode.Bytes#9
+            $n1
+    $n5 =
+      Bytes.Encode.Seq#8
+        let
+          $n3 =
+            app
+              Bytes.Encode.foldlHelp$q28
+              0i32
+              $n2
+              0i32
+              prim arr_length
+                $n2
+        in
+          let
+            $n4 =
+              $n2
+          in
+            record
+              .items =
+                $n4
+              .width =
+                $n3
+    $n9 =
+      app
+        Bytes.Encode.write
+        $n5
+        let
+          $n8 =
+            case
+              $n5
+            of
+              (Bytes.Encode.Seq#8 _) ->
+                case
+                  $n5
+                of
+                  (Bytes.Encode.Seq#8 { width = $n6 }) ->
+                    $n6
+
+
+        in
+          prim bt_new
+            $n8
+        0i32
+    encoded =
+      prim bt_to_bytes
+        $n9
+  in
+    let
+      decoder =
+        app
+          Bytes.Decode.map5
+          \a, b, c, d, e ->
+            let
+              $n15 =
+                app
+                  Inspect.$i$Inspect$Array$inspect$s481937b7
+                  array
+                    prim u8_to_i32
+                      a
+                    prim i16_to_i32
+                      b
+                    prim u16_to_i32
+                      c
+                    d
+            in
+              let
+                $n10 =
+                  app
+                    String.fromUInt32
+                    e
+                $n11 =
+                  prim str_append
+                    "UInt32"
+                    ")"
+                $n12 =
+                  prim str_append
+                    " : "
+                    $n11
+                $n13 =
+                  prim str_append
+                    $n10
+                    $n12
+                $n14 =
+                  prim str_append
+                    "("
+                    $n13
+                $n16 =
+                  prim str_append
+                    " "
+                    $n14
+              in
+                prim str_append
+                  $n15
+                  $n16
+          Bytes.Decode.unsignedInt8
+          app
+            Bytes.Decode.signedInt16
+            Bytes.BE#1
+          app
+            Bytes.Decode.unsignedInt16
+            Bytes.LE#0
+          app
+            Bytes.Decode.signedInt32
+            Bytes.BE#1
+          app
+            Bytes.Decode.unsignedInt32
+            Bytes.LE#0
+    in
+      let
+        rest =
+          app
+            Bytes.Decode.map3
+            \f, g, s ->
+              let
+                $n18 =
+                  app
+                    Inspect.$i$Inspect$Array$inspect$sf9418aad
+                    array
+                      f
+                      g
+              in
+                let
+                  $n17 =
+                    app
+                      Inspect.$i$Inspect$String$inspect
+                      s
+                  $n19 =
+                    prim str_append
+                      " "
+                      $n17
+                in
+                  prim str_append
+                    $n18
+                    $n19
+            app
+              Bytes.Decode.float32
+              Bytes.BE#1
+            app
+              Bytes.Decode.float64
+              Bytes.LE#0
+            app
+              Bytes.Decode.string
+              2i32
+      in
+        array
+          let
+            $n20 =
+              app
+                Bytes.length
+                encoded
+            $n26 =
+              let
+                $m0 =
+                  prim i32_lt
+                    $n20
+                    0i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n21 =
+                        app
+                          String.intDigits
+                          $n20
+                    in
+                      prim str_append
+                        "-"
+                        $n21
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        $n20
+
+            $n22 =
+              Bytes.empty
+            $n23 =
+              app
+                Bytes.length
+                $n22
+            $n25 =
+              let
+                $m1 =
+                  prim i32_eq
+                    $n23
+                    0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    "True"
+                  Basics.False#1 ->
+                    "False"
+
+            $n27 =
+              prim str_append
+                " "
+                $n25
+            $n28 =
+              prim str_append
+                $n26
+                $n27
+          in
+            let
+              $n29 =
+                prim str_append
+                  " = "
+                  $n28
+            in
+              prim str_append
+                "Bytes length"
+                $n29
+          let
+            $n31 =
+              app
+                Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
+                app
+                  Bytes.Decode.decode
+                  app
+                    Bytes.Decode.map2
+                    \x, y ->
+                      let
+                        $n30 =
+                          prim str_append
+                            " "
+                            y
+                      in
+                        prim str_append
+                          x
+                          $n30
+                    decoder
+                    rest
+                  encoded
+          in
+            let
+              $n32 =
+                prim str_append
+                  " = "
+                  $n31
+            in
+              prim str_append
+                "Bytes decode"
+                $n32
+          let
+            $n41 =
+              app
+                Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
+                let
+                  $n33 =
+                    app
+                      Bytes.fromString
+                      "hé 😃"
+                in
+                  let
+                    $m2 =
+                      prim str_utf8_valid
+                        $n33
+                  in
+                    case
+                      $m2
+                    of
+                      Basics.True#0 ->
+                        Maybe.Just#0
+                          prim str_from_utf8
+                            $n33
+                      Basics.False#1 ->
+                        Maybe.Nothing#1
+
+            $n38 =
+              app
+                Bytes.length
+                let
+                  $n34 =
+                    array
+                      app
+                        Bytes.fromString
+                        "a"
+                      app
+                        Bytes.fromString
+                        "b"
+                in
+                  let
+                    $n35 =
+                      prim arr_length
+                        $n34
+                  in
+                    let
+                      $n36 =
+                        app
+                          Bytes.totalFrom
+                          $n34
+                          $n35
+                          0i32
+                          0i32
+                    in
+                      let
+                        $n37 =
+                          app
+                            Bytes.flattenFrom
+                            $n34
+                            $n35
+                            0i32
+                            0i32
+                            prim bt_new
+                              $n36
+                            $n36
+                      in
+                        prim bt_to_bytes
+                          $n37
+            $n40 =
+              let
+                $m3 =
+                  prim i32_lt
+                    $n38
+                    0i32
+              in
+                case
+                  $m3
+                of
+                  Basics.True#0 ->
+                    let
+                      $n39 =
+                        app
+                          String.intDigits
+                          $n38
+                    in
+                      prim str_append
+                        "-"
+                        $n39
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        $n38
+
+            $n42 =
+              prim str_append
+                " "
+                $n40
+            $n43 =
+              prim str_append
+                $n41
+                $n42
+          in
+            let
+              $n44 =
+                prim str_append
+                  " = "
+                  $n43
+            in
+              prim str_append
+                "Bytes strings"
+                $n44
+          let
+            $n45 =
+              app
+                Inspect.$i$Inspect$Array$inspect$s3725294c
+                array
+                  app
+                    Bytes.$i$Eq$Bytes$eq
+                    app
+                      Bytes.fromString
+                      "a"
+                    app
+                      Bytes.fromString
+                      "a"
+          in
+            let
+              $n46 =
+                prim str_append
+                  " = "
+                  $n45
+            in
+              prim str_append
+                "Bytes =="
+                $n46
+          let
+            $n50 =
+              app
+                Inspect.$i$Inspect$Maybe$inspect$scea7e557
+                let
+                  $m5 =
+                    app
+                      Bytes.Decode.decode
+                      app
+                        Bytes.Decode.bytes
+                        2i32
+                      app
+                        Bytes.fromString
+                        "abc"
+                in
+                  case
+                    $m5
+                  of
+                    (Maybe.Just#0 _) ->
+                      case
+                        $m5
+                      of
+                        (Maybe.Just#0 $n49) ->
+                          Maybe.Just#0
+                            let
+                              $m4 =
+                                prim str_utf8_valid
+                                  $n49
+                            in
+                              case
+                                $m4
+                              of
+                                Basics.True#0 ->
+                                  Maybe.Just#0
+                                    prim str_from_utf8
+                                      $n49
+                                Basics.False#1 ->
+                                  Maybe.Nothing#1
+
+
+                    Maybe.Nothing#1 ->
+                      Maybe.Nothing#1
+
+          in
+            let
+              $n51 =
+                prim str_append
+                  " = "
+                  $n50
+            in
+              prim str_append
+                "Bytes decode bytes"
+                $n51
+          let
+            $n71 =
+              app
+                Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
+                let
+                  $n52 =
+                    UInt8.fromInt
+                  $n53 =
+                    array
+                      104i32
+                      195i32
+                      169i32
+                  $n54 =
+                    prim arr_length
+                      $n53
+                  $n55 =
+                    app
+                      Array.mapHelp
+                      $n52
+                      $n53
+                      0i32
+                      $n54
+                      prim tr_new
+                        $n54
+                  $n56 =
+                    prim tr_to_array
+                      $n55
+                  $n57 =
+                    prim bytes_from_array
+                      $n56
+                in
+                  let
+                    $m6 =
+                      prim str_utf8_valid
+                        $n57
+                  in
+                    case
+                      $m6
+                    of
+                      Basics.True#0 ->
+                        Maybe.Just#0
+                          prim str_from_utf8
+                            $n57
+                      Basics.False#1 ->
+                        Maybe.Nothing#1
+
+            $n68 =
+              app
+                Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
+                let
+                  $q71 =
+                    prim tr_new
+                      2i32
+                  $n59 =
+                    prim i32_to_u8
+                      111i32
+                  $q70 =
+                    prim tr_push
+                      $q71
+                      $n59
+                  $n60 =
+                    prim i32_to_u8
+                      107i32
+                  $n61 =
+                    prim tr_push
+                      $q70
+                      $n60
+                  $n62 =
+                    prim tr_to_array
+                      $n61
+                  $n63 =
+                    prim bytes_from_array
+                      $n62
+                in
+                  let
+                    $m7 =
+                      prim str_utf8_valid
+                        $n63
+                  in
+                    case
+                      $m7
+                    of
+                      Basics.True#0 ->
+                        Maybe.Just#0
+                          prim str_from_utf8
+                            $n63
+                      Basics.False#1 ->
+                        Maybe.Nothing#1
+
+            $n65 =
+              app
+                Bytes.length
+                let
+                  $n64 =
+                    array
+                in
+                  prim bytes_from_array
+                    $n64
+            $n67 =
+              let
+                $m8 =
+                  prim i32_lt
+                    $n65
+                    0i32
+              in
+                case
+                  $m8
+                of
+                  Basics.True#0 ->
+                    let
+                      $n66 =
+                        app
+                          String.intDigits
+                          $n65
+                    in
+                      prim str_append
+                        "-"
+                        $n66
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        $n65
+
+            $n69 =
+              prim str_append
+                " "
+                $n67
+            $n70 =
+              prim str_append
+                $n68
+                $n69
+            $n72 =
+              prim str_append
+                " "
+                $n70
+            $n73 =
+              prim str_append
+                $n71
+                $n72
+          in
+            let
+              $n74 =
+                prim str_append
+                  " = "
+                  $n73
+            in
+              prim str_append
+                "Bytes fromUInt8s"
+                $n74
+          let
+            $n75 =
+              Case.owned
+          in
+            let
+              $n76 =
+                prim str_append
+                  " = "
+                  $n75
+            in
+              prim str_append
+                "Bytes.Owned"
+                $n76
+          let
+            $n81 =
+              app
+                String.join
+                " "
+                let
+                  $n77 =
+                    String.fromInt
+                in
+                  let
+                    $n78 =
+                      Case.spans
+                  in
+                    let
+                      $n79 =
+                        prim arr_length
+                          $n78
+                    in
+                      let
+                        $n80 =
+                          app
+                            Array.mapHelp
+                            $n77
+                            $n78
+                            0i32
+                            $n79
+                            prim tr_new
+                              $n79
+                      in
+                        prim tr_to_array
+                          $n80
+          in
+            let
+              $n82 =
+                prim str_append
+                  " = "
+                  $n81
+            in
+              prim str_append
+                "Bytes spanWithin"
+                $n82
+          let
+            $n87 =
+              app
+                String.join
+                " "
+                let
+                  $n83 =
+                    String.fromInt
+                in
+                  let
+                    $n84 =
+                      Case.utf8s
+                  in
+                    let
+                      $n85 =
+                        prim arr_length
+                          $n84
+                    in
+                      let
+                        $n86 =
+                          app
+                            Array.mapHelp
+                            $n83
+                            $n84
+                            0i32
+                            $n85
+                            prim tr_new
+                              $n85
+                      in
+                        prim tr_to_array
+                          $n86
+          in
+            let
+              $n88 =
+                prim str_append
+                  " = "
+                  $n87
+            in
+              prim str_append
+                "Builder pushUtf8"
+                $n88
+          let
+            $n93 =
+              app
+                String.join
+                " "
+                let
+                  $n89 =
+                    String.fromInt
+                in
+                  let
+                    $n90 =
+                      Case.masked
+                  in
+                    let
+                      $n91 =
+                        prim arr_length
+                          $n90
+                    in
+                      let
+                        $n92 =
+                          app
+                            Array.mapHelp
+                            $n89
+                            $n90
+                            0i32
+                            $n91
+                            prim tr_new
+                              $n91
+                      in
+                        prim tr_to_array
+                          $n92
+          in
+            let
+              $n94 =
+                prim str_append
+                  " = "
+                  $n93
+            in
+              prim str_append
+                "Builder spanMasked"
+                $n94
+          let
+            $n102 =
+              app
+                String.join
+                " / "
+                let
+                  $n99 =
+                    Case.narrowed
+                in
+                  let
+                    $n100 =
+                      prim arr_length
+                        $n99
+                  in
+                    let
+                      $n101 =
+                        app
+                          Array.mapHelp
+                          \bs ->
+                            let
+                              $n95 =
+                                prim arr_length
+                                  bs
+                            in
+                              let
+                                $m9 =
+                                  prim i32_eq
+                                    $n95
+                                    0i32
+                              in
+                                case
+                                  $m9
+                                of
+                                  Basics.True#0 ->
+                                    "-"
+                                  Basics.False#1 ->
+                                    app
+                                      String.join
+                                      " "
+                                      let
+                                        $n96 =
+                                          String.fromInt
+                                      in
+                                        let
+                                          $n97 =
+                                            prim arr_length
+                                              bs
+                                        in
+                                          let
+                                            $n98 =
+                                              app
+                                                Array.mapHelp
+                                                $n96
+                                                bs
+                                                0i32
+                                                $n97
+                                                prim tr_new
+                                                  $n97
+                                          in
+                                            prim tr_to_array
+                                              $n98
+
+                          $n99
+                          0i32
+                          $n100
+                          prim tr_new
+                            $n100
+                    in
+                      prim tr_to_array
+                        $n101
+          in
+            let
+              $n103 =
+                prim str_append
+                  " = "
+                  $n102
+            in
+              prim str_append
+                "Builder appendNarrowed"
+                $n103
+
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
@@ -6483,15 +7004,15 @@ run =
             Case.tasks
             write
         let
-          $q77 =
+          $q78 =
             app
               Task.succeed
               record
         in
           app
-            Case.foldlHelp$q80
+            Case.foldlHelp$q81
             write
-            $q77
+            $q78
             rows
             0i32
             prim arr_length
