@@ -907,3 +907,127 @@ three `deps.sha256`, and `mono/deps.sha256` moved on `core.Array` and
 smaller modules. The ten gates other than `fmt-fuzz` pass: seven on the first
 run (4,616 s), and `core-golden`, `fmt` and `beam`, which had failed only on
 these goldens, after the update (1,748 s).
+
+## BA19 · A run of bytes in a range: surveyed for a primitive (2026-11-09)
+
+D232 keeps the byte primitives to D233's eight "until a profile says
+otherwise". This is such a profile, from puritty.
+
+**What is hot.** puritty's parser prints a run of printable ASCII at once
+(`Vt.Parse.printAscii`), and finds its end with `Vt.Cell.asciiEnd`: the
+first index from `i`, below `stop`, whose byte is outside `0x20`–`0x7E`.
+Profiled by source line (`--debug-info`, `perf record --sort srcline`), that
+loop is the largest single cost of `vte-light_cells`, 19% of its
+instructions, and after an unrelated change to puritty's cell reads it was
+32% (62 M to 108 M) with the loop's Geng the same: it is compiled inside the
+parser's one large function, and clang compiles it differently as the code
+around it changes. Each byte is also read through `Bytes.get` with
+`Maybe.withDefault`, so the C tests the index against 0 and the length,
+through two `switch`es, for every byte.
+
+**Three ways, measured.** The kept C of puritty's `core-bench` (41bef5c)
+with `asciiEnd`'s function replaced by hand, compiled again by its
+`compile.sh`; instructions (`perf stat`), and the least of seven times
+`core-bench` reports over each input repeated ten times:
+
+| input | as built | a C loop, one test a byte | 16 bytes a step (SSE2), then the loop |
+|---|---:|---:|---:|
+| `vte-light_cells` | 328.5 M, 79 ms | −4.8%, 74 ms | −20.7%, 71 ms |
+| `ls` | 2,658.5 M, 727 ms | −1.4%, 728 ms | −7.3%, 681 ms |
+| `gitlog` | 3,026.4 M, 948 ms | −1.0%, 923 ms | −5.5%, 921 ms |
+| `cup` | 1,633.9 M, 491 ms | +1.0%, 493 ms | +0.2%, 493 ms |
+| `vte-unicode` | 574.5 M, 151 ms | 0, 155 ms | +1.2%, 152 ms |
+
+The step of 16 bytes compares each against the two bounds as signed bytes
+(a byte from `0x80` up is negative, so outside), and stops at the first
+lane that fails (`movemask`, count of trailing zeros). Inputs with short
+runs (`cup`, `unicode`) neither gain nor lose more than layout moves them.
+
+**What the primitive would be.** Not puritty's "printable", but what a
+scanner asks: how far the bytes stay in a range. C has `strspn` for a set;
+a JSON string, a header's token, a run of digits or of letters are each a
+range or two. A sketch:
+
+```gren
+-- the first index from `from`, below `stop`, whose byte is outside lo..hi
+-- (both included); `from` when it is at `stop` or past it
+Bytes.spanWithin : Int -> Int -> (from : Int) -> (stop : Int) -> Bytes -> (r : Int where from <= r && (r == from || r <= stop))
+```
+
+`bytes_span_within`, one row of the primitive table: C as above (a 16-byte
+step on x86-64 and AArch64, the loop elsewhere), JavaScript a loop over
+the `DataView`, the BEAM a loop over the binary or a match of bytes in the
+range. `stop` and `from` are clamped to the bytes, as `slice`'s ends are,
+so it needs no refinement on its arguments. puritty's `asciiEnd` becomes
+`Bytes.spanWithin 0x20 0x7E i stop bytes`.
+
+**Without a primitive.** If puritty's parser said `n <= Bytes.length
+bytes` (its read's length), `asciiEnd` could read with `Bytes.getProven`
+and lose its two tests a byte; that is about the middle column, and only
+if clang compiles the loop as well where it is inlined, which this profile
+says it may not.
+
+**For Gilbert.**
+
+1. A primitive for a run of bytes in a range, `Bytes.spanWithin`, with the
+   16-byte step in C: −10% on `vte-light_cells`, −6% on `ls`, −3% on
+   `gitlog` in time; or no primitive, and the parser's refinement instead.
+2. A range (two bounds) or a set of bytes (256 bits) as its argument: a
+   range is what puritty and most scanners need and has the cheap 16-byte
+   step; a set covers whitespace and delimiters (`" \t\r\n"`) too, at a
+   table lookup a byte or a shuffle-based step.
+
+### Dnene27 · A run of bytes in a range is a primitive, 16 bytes a step natively
+
+**`Bytes.spanWithin lo hi from stop bytes`**, the first index from `from`,
+below `stop`, whose byte is outside `lo..hi` (both included), is a ninth
+byte primitive, `bytes_span_within`, code 216: a 16-byte step in C where
+the machine has SSE2 or NEON, a loop on JavaScript and the BEAM. Its
+argument is a range, not a set of bytes: what puritty and most scanners
+need, with the cheap step; a set waits for a profile. Gilbert's decision,
+2026-11-09, of §BA19's two questions.
+
+## BA20 · Dnene27 built
+
+| where | what |
+|---|---|
+| fork, `Core/Prim.hs` | `BSpanWithin`, appended after Dnene5's 215 (the D1031 group's `[BoFromBuilder .. maxBound]` now ends at `BoDrop`, so no code moved); name `bytes_span_within`, arity 5 |
+| fork, `Canonicalize/Prim.hs` | its type, `Bytes -> Int -> Int -> Int -> Int -> Int` |
+| fork, `Generate/CoreJS/Prim.hs` | `_BytesPrim_spanWithin`, a loop over the `DataView` |
+| fork, `tests/Core/PrimSpec.hs` | 217 primitives; code 216 pinned after 215, `bo_drop` still 205 |
+| `core`, `Bytes` | `spanWithin`, and `primSpanWithin` with its result refinement, `from <= r && (r == from \|\| (r <= stop && r <= Bytes.length bytes))`, which a caller may read the byte at `r` by |
+| `c-backend`, `geng_prim.h` | `geng_prim_bytes_span_within`, a function of its own (not `inline`): a byte's value less `lo`, compared unsigned with `hi - lo` (`_mm_min_epu8`, `vcleq_u8`), 16 a step, then a byte at a time; `lo` and `hi` clamped to 0..255 |
+| `beam-backend` | `bytes_span_within/5` over `binary:at`, three rows in `geng_prim_rules` |
+| `core-wire`, `wire.py` | the name at 216; the first code past the table is now 217 |
+| `corpus/accept/prim-coverage` | a row of seven spans: 4, a run of 40 past the step, bytes from 0x80, `from` below 0 with `stop` below 0 (it answers `from`), `stop` past the end, an empty range, a run of 33 |
+
+`from` below 0 starts at 0 and `stop` past the end stops there, so the
+primitive has no precondition; when there is nothing to look at, after
+that clamping, it answers `from` itself, so that its refinement holds when
+`from` and `stop` are both below 0.
+
+The front end is built by the front end before it, which did not know code
+216, so the first build of it was with `core`'s change set aside, and the
+second with it.
+
+**puritty.** `Vt.Cell.asciiEnd` is `Bytes.spanWithin 0x20 0x7E i stop bytes`,
+and its refinement is the primitive's. Its `perf.py`, with a new
+`--against` that counts another build beside this one (puritty
+`docs/vt-core.md` §VC52), against 41bef5c, in instructions: `vte-light_cells`
+−20.5%, `ls` −7.2%, `vte-scrolling_fullscreen` −7.9%, `gitlog` −5.4%; the
+region cases +1.8% and `vte-scrolling`, `vte-unicode` +1.2%, the layout of
+the parser moving by what it no longer inlines. In time (the least of nine
+runs over each input repeated ten times): `vte-light_cells` 78 to 59 ms,
+`ls` 726 to 659, `gitlog` 948 to 896, `vte-scrolling_fullscreen` 212 to
+196; `vte-scrolling_top_region` 247 to 257, `vte-scrolling` 369 to 377.
+
+In cycles (`perf.py --against`, the median of five, the machine quiet):
+`vte-light_cells` −24.9%, `vte-scrolling_fullscreen` −12.3%, `ls` −8.4%,
+`gitlog` −5.6%; the region cases +3.5% to +4.0%, `vte-scrolling` +2.8%,
+`cup` +1.8%. The resizes, the same to 0.1 M in instructions, moved from
+−9.8% to +6.3% in cycles, which is what a difference of two runs' cycles
+moves by. puritty's instruction record was moved to these counts.
+
+With the scan out of the parser, the cell reads with `getProven` that had
+cost 15% (puritty §VC52) were counted again on top: still a loss, 59 to 72
+ms on `vte-light_cells`, so they were not kept.

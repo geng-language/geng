@@ -872,6 +872,13 @@ bytes_rows() ->
         fun() -> geng_prim:bytes_get_u8(<<0, 255>>, 1) end),
     row("bytes_slice: a middle run", <<2, 3>>,
         fun() -> geng_prim:bytes_slice(<<1, 2, 3, 4>>, 1, 3) end),
+    %% Dnene27 (geng-lang m3-bytes-access.md §BA19).
+    row("bytes_span_within: stops at the first byte outside", 4,
+        fun() -> geng_prim:bytes_span_within(<<"2026-11-09">>, $0, $9, 0, 10) end),
+    row("bytes_span_within: stops at stop, clamped to the length", 3,
+        fun() -> geng_prim:bytes_span_within(<<"123">>, $0, $9, 0, 99) end),
+    row("bytes_span_within: from when there is none to look at", -5,
+        fun() -> geng_prim:bytes_span_within(<<"123">>, $0, $9, -5, -3) end),
     row("bytes_eq: is content and not identity", true,
         fun() ->
             Slice = geng_prim:bytes_slice(<<9, 1, 2, 9>>, 1, 3),

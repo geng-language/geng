@@ -104,6 +104,9 @@
 -export([bo_from_builder/1, bo_length/1, bo_get_u8/2, bo_append_to/4,
          bo_take_first/2, bo_to_bytes/1, bo_drop/2]).
 
+%% Dnene27: a run of bytes in a range (geng-lang m3-bytes-access.md §BA19).
+-export([bytes_span_within/5]).
+
 %% D1056's four (geng-lang m4-memory-proofs.md §MP12): only the native appends
 %% pass makes one, and here each is the append it is made of.
 -export([str_append_u/2, arr_append_u/2, str_append_uu/2, arr_append_uu/2]).
@@ -1597,6 +1600,25 @@ bytes_get_u8(B, I) -> binary:at(B, I).
 
 %% Precondition: `0 =< From =< To =< length`.
 bytes_slice(B, From, To) -> binary:part(B, From, To - From).
+
+%% Dnene27: the first index from `From`, below `Stop` and the length, whose
+%% byte is outside `Lo..Hi` (both included); `From` when there is none to look
+%% at (geng-lang m3-bytes-access.md §BA19).
+bytes_span_within(B, Lo, Hi, From, Stop) ->
+    End = erlang:min(Stop, erlang:byte_size(B)),
+    I = erlang:max(From, 0),
+    if
+        I >= End -> From;
+        true -> span_within(B, Lo, Hi, I, End)
+    end.
+
+span_within(B, Lo, Hi, I, End) when I < End ->
+    C = binary:at(B, I),
+    if
+        C >= Lo, C =< Hi -> span_within(B, Lo, Hi, I + 1, End);
+        true -> I
+    end;
+span_within(_B, _Lo, _Hi, I, _End) -> I.
 
 bytes_eq(A, B) -> A =:= B.
 

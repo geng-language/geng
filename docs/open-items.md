@@ -10837,6 +10837,19 @@ the way to build the first Geng-written compiler from source.
       `Vt.Print.decodeRun`, a loop; the same shape outside a loop is proved
       (`orTest` in a scratch program). Not reduced; puritty now tests a
       `fits` it names.
+- [ ] **A sum the checker proves could be emitted without wrapping**
+      (puritty `docs/vt-core.md` §VC52): `geng_prim.h` adds through
+      `uint32_t`, so clang assumes nothing of a sum. Every sum unwrapped,
+      unsoundly, measured the most it could give puritty: `gitlog` 948 to
+      907 ms, the rest within a few ms. Not built; the checker would hand
+      the backend the sums it proved.
+- [ ] **Code inlined into one large function compiles by its neighbours**
+      (puritty §VC51, §VC52): puritty's parser is one C function, and a
+      change anywhere in it moved its ASCII scan by 10% to 75%, both ways.
+      `Bytes.spanWithin` took the scan out (Dnene27); cell reads with
+      `getProven`, fewer tests, are still slower there. Whether the inliner
+      should keep a loop's callees apart, or the backend mark cold paths,
+      is open.
 - [ ] **A record crossing an invariant's boundary is asked even if it is only
       read** (`m4-refine-t1.md` TO18.4, Dnene23): a call of a package that
       cannot see a refined record alias, answering a record of its shape, is

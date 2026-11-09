@@ -30,6 +30,12 @@
 
 #include "geng.h"
 
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#elif defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
 #define GENG_BOOL(x) ((x) ? GENG_TRUE : GENG_FALSE)
 
 /* ---- IntOp: Int ------------------------------------------------------------ */
@@ -758,6 +764,47 @@ GENG_FOLD(P, void *)
 static inline int32_t geng_prim_bytes_length(void *b) { return ((geng_bytes *) b)->length; }
 static inline int8_t geng_prim_bytes_get_u8(void *b, int32_t i) { return (int8_t) ((geng_bytes *) b)->data[i]; }
 static inline void *geng_prim_bytes_slice(void *b, int32_t from, int32_t to) { return geng_bytes_view(b, from, to); }
+
+/* Dnene27: `bytes_span_within b lo hi from stop`, the first index from
+ * `from`, below `stop` and the length, whose byte is outside `lo..hi` (both
+ * included); `from` when there is none to look at. A function of its own,
+ * not inlined into the loop that calls it, so that how clang compiles a large
+ * caller does not change it; 16 bytes a step where the machine has SSE2 or
+ * NEON, a byte's value less `lo` compared unsigned with `hi - lo`
+ * (geng-lang m3-bytes-access.md §BA19). */
+static GENG_UNUSED int32_t geng_prim_bytes_span_within(void *b, int32_t lo, int32_t hi, int32_t from, int32_t stop) {
+    const geng_bytes *bytes = (const geng_bytes *) b;
+    int32_t end = stop < bytes->length ? stop : bytes->length;
+    int32_t i = from < 0 ? 0 : from;
+    if (i >= end) return from;
+    if (lo < 0) lo = 0;
+    if (hi > 255) hi = 255;
+    if (lo > hi) return i;
+    const uint8_t *d = bytes->data;
+    const uint8_t base = (uint8_t) lo, width = (uint8_t) (hi - lo);
+#if defined(__SSE2__)
+    {
+        const __m128i vbase = _mm_set1_epi8((char) base), vwidth = _mm_set1_epi8((char) width);
+        while (end - i >= 16) {
+            __m128i x = _mm_sub_epi8(_mm_loadu_si128((const __m128i *) (d + i)), vbase);
+            int in = _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_min_epu8(x, vwidth), x));
+            if (in != 0xFFFF) return i + __builtin_ctz((unsigned) ~in & 0xFFFFu);
+            i += 16;
+        }
+    }
+#elif defined(__ARM_NEON)
+    {
+        const uint8x16_t vbase = vdupq_n_u8(base), vwidth = vdupq_n_u8(width);
+        while (end - i >= 16) {
+            uint8x16_t in = vcleq_u8(vsubq_u8(vld1q_u8(d + i), vbase), vwidth);
+            if (vminvq_u8(in) != 0xFF) break;
+            i += 16;
+        }
+    }
+#endif
+    while (i < end && (uint8_t) (d[i] - base) <= width) i++;
+    return i;
+}
 static inline int32_t geng_prim_bytes_eq(void *a, void *b) { return GENG_BOOL(geng_string_equal(a, b)); }
 
 /* A size below 0 stands for one past 2^31 - 1 (D863, m4-refine.md §RF32). */
