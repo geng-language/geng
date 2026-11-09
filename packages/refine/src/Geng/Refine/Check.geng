@@ -542,6 +542,32 @@ checkWith options own modules =
                 Dict.empty
                 modules
 
+        -- The constructors every field of which is a type variable, `Just`
+        -- and `Ok`: such a constructor cannot have built what it holds, so
+        -- matching one of a module that cannot see an invariant does not
+        -- make what it binds foreign (TO18.3; `m4-investigate.md` IV6)
+        parametric =
+            Array.foldl
+                (\m acc ->
+                    Array.foldl
+                        (\data inner ->
+                            Array.foldl
+                                (\c most ->
+                                    if Basics.not (Array.isEmpty c.fields) && Array.all isTypeVar c.fields then
+                                        Dict.set (qualKey c.name) {} most
+
+                                    else
+                                        most
+                                )
+                                inner
+                                data.ctors
+                        )
+                        acc
+                        m.dataDecls
+                )
+                Dict.empty
+                modules
+
         -- Each constructor whose argument is refined, and its contract
         -- (`m4-refine-t1.md` TO13), from every module, as `ctorTags`.
         ctorContracts =
@@ -747,7 +773,7 @@ checkWith options own modules =
             (\m acc ->
                 let
                     checked =
-                        checkModule options { globals = globals, constants = constants, prims = prims, ctorTags = ctorTags, ctorContracts = ctorContracts, measureDefs = measureDefs, invariants = invariants, seenOf = seenOf, mentionsOf = mentionsOf } m
+                        checkModule options { globals = globals, constants = constants, prims = prims, ctorTags = ctorTags, ctorContracts = ctorContracts, measureDefs = measureDefs, invariants = invariants, seenOf = seenOf, mentionsOf = mentionsOf, parametric = parametric } m
                 in
                 { goals = acc.goals ++ checked.goals, queries = acc.queries ++ checked.queries }
             )
@@ -961,8 +987,8 @@ walked to infer their invariants, with goals off, and then walked again
 knowing them; the second walk's atoms start where the first's stopped, so the
 loops' parameters keep the atoms their invariants are about.
 -}
-checkModule : { recording : Bool, everyModule : Bool, explain : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, seenOf : Dict String (Dict String {}), mentionsOf : Dict String { shapes : Array String, direct : Maybe String } } -> Core.Module -> { goals : Array Goal, queries : Array Query }
-checkModule { recording, everyModule, explain } { globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, seenOf, mentionsOf } m =
+checkModule : { recording : Bool, everyModule : Bool, explain : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, seenOf : Dict String (Dict String {}), mentionsOf : Dict String { shapes : Array String, direct : Maybe String }, parametric : Dict String {} } -> Core.Module -> { goals : Array Goal, queries : Array Query }
+checkModule { recording, everyModule, explain } { globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, seenOf, mentionsOf, parametric } m =
     let
         -- The invariants this module sees, the modules that cannot see one
         -- of them, and the values of those whose types name its shape
@@ -1039,7 +1065,7 @@ checkModule { recording, everyModule, explain } { globals, constants, prims, cto
             }
 
         initial =
-            measureNames m.name.package { blank | measureDefs = measureDefs, invariants = visibleHere, blind = blind, foreignShaped = foreignShaped }
+            measureNames m.name.package { blank | measureDefs = measureDefs, invariants = visibleHere, blind = blind, foreignShaped = foreignShaped, parametric = parametric }
 
         blank =
             emptyState recording explain
@@ -1262,6 +1288,8 @@ type alias State =
     -- error can say where a fact about its goal was lost
     , explaining : Bool
     , dropped : Array { atoms : Array String, why : String }
+    -- constructors whose every field is a type variable (`checkWith`)
+    , parametric : Dict String {}
     }
 
 
@@ -1346,6 +1374,7 @@ emptyState recording explaining =
     , blindDepth = 0
     , explaining = explaining
     , dropped = []
+    , parametric = Dict.empty
     }
 
 
@@ -4753,7 +4782,7 @@ bindPattern contracts subject pattern env state =
                 -- this one does: what it binds came from there
                 -- (`m4-refine-t1.md` TO18.3)
                 blindCtor =
-                    Dict.member (moduleKey name.home) state.blind
+                    Dict.member (moduleKey name.home) state.blind && Basics.not (Dict.member (qualKey name) state.parametric)
 
                 entered =
                     if blindCtor then
@@ -7275,6 +7304,16 @@ assumeInvariant type_ value state =
 
         _ ->
             state
+
+
+isTypeVar : Core.Type -> Bool
+isTypeVar t =
+    when t is
+        Core.TVar _ ->
+            True
+
+        _ ->
+            False
 
 
 {-| An invariant not assumed of a record, noted when explaining. -}

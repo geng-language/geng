@@ -1984,3 +1984,26 @@ is a condition: it may stand alone, be joined with `&&`, `||` and `not`,
 and be compared with `==` or `/=` to another condition. Amends D822, whose
 reason (the checker reasons about `Int`s) did not hold for a `Bool`.
 Gilbert asked for it, 2026-11-09, after TO19.8's run-time tests.
+
+### TO20.1 · A constructor whose fields are type variables makes nothing foreign
+
+TO18.3's boundary takes what a constructor of a module that cannot see an
+invariant binds as from that module, since records are structural and such
+a module could have built one of the invariant's shape that breaks it. That
+holds for a constructor with a record among its fields; it does not for
+`Just`, `Ok` or `Err`, whose fields are type variables: by parametricity
+`Maybe` cannot have built the `Screen` a `Just` holds, which came from
+whoever applied `Just`. `GENG_REFINE_EXPLAIN` showed it was this
+(`m4-investigate.md` IV6): puritty's `hiddenHist`, matching `Just main` on
+a `Maybe Screen`, was refused with `hist = -1`, `core`'s `Maybe` being among
+the modules that cannot see `Screen`. `checkWith` now gathers the
+constructors every field of which is a type variable, and a match of one of
+them is not a boundary. puritty's clamp in `hiddenHist` is gone.
+
+No small program reproduces the refusal: an application or a package with
+an invariant of its own, matching `Just` on a `Maybe` of it, with `core`
+built from source or not, was proved by the checker before the change too,
+so `core`'s `Maybe` is among the blind modules only in a build like
+puritty's, which was not reduced further; the boundary's own cases
+(`corpus/refine/package/boundary`) still refuse what crosses from the
+package, `maybeSpan`'s record among them, built inside it.

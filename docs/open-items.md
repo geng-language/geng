@@ -10826,8 +10826,9 @@ the way to build the first Geng-written compiler from source.
       (`m4-refine-t1.md` TO19.8): `back.gone` grew without end and would
       wrap after 2^31 rows. *Built 2026-11-09, Gilbert's choice: `Back`
       counts at most 2^29 rows held and 2^29 dropped, saturating.*
-- [ ] **A screen out of a `Maybe` field did not keep its invariant in
-      puritty** (`m4-refine-t1.md` TO19.8): `Vt.Scroll.hiddenHist`, a `when`
+- [x] **A screen out of a `Maybe` field did not keep its invariant in
+      puritty** (fixed 2026-11-09, `m4-refine-t1.md` TO20.1: a constructor
+      whose fields are type variables makes nothing foreign) (`m4-refine-t1.md` TO19.8): `Vt.Scroll.hiddenHist`, a `when`
       over `Maybe Screen` answering `main.hist`, was refuted with `hist =
       -1`; the same shape over a two-field `Screen`, in one module or two,
       with a builder field, is proved. `GENG_REFINE_EXPLAIN` says why
