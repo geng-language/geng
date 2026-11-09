@@ -80,10 +80,14 @@ fresh" to the definition where it starts. With `--costs`, each line priced
 from a T2 run of the new build, so the diff is ranked by what it costs. In
 `Terminal.Profile`, which already reads both accounts' files.
 
-**I4 · Cycles and time in `bench/compare` and `geng profile`.** Both
-measure instructions; each to report the median of five counts of
-`cycles:u` beside them, as puritty's `perf.py --cycles` does now, and say
-when they disagree.
+**I4 · Cycles beside instructions in `geng profile`, and a word when they
+disagree.** `bench/compare` already measures `cycles:u` and the task's clock
+beside the instructions, least and most of its runs; it does not say when
+they move in opposite directions. `geng profile` counts instructions alone,
+since callgrind simulates the machine; it would run the program a few times
+under `perf stat` as well and give the median cycles in its header. puritty's
+`perf.py --cycles` and `--against` do this for puritty now. (This survey's
+first text said `bench/compare` counted instructions only; it was wrong.)
 
 **I5 · Which fact was not known, and where it was lost.** An error's "What I
 know" lists what reached the goal; the facts that did not (a branch's,
