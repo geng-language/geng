@@ -1176,6 +1176,8 @@ one way. `where` is reserved in both (§RF3) and appears only in `class` and
 - **Content**: arguments, integer literals, `core`'s measures applied to
   arguments, `+`, `-`, `*` by a literal, `<`, `<=`, `>`, `>=`, `==`, `/=`,
   `&&`, `||`, `not` and parentheses (D808); its arithmetic is exact (D809).
+  (Widened 2026-11-08: `*` of two values, read as an atom of its own;
+  `m4-refine-t1.md` TO19, Dnene21.)
 - **Where**: a top-level signature or a `let`'s. A `let` loop's facts are
   inferred (D805), so its author writes one only to state more.
 - **Not in the first design**: a refined type alias (§RF3: aliases are

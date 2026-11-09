@@ -1,0 +1,62 @@
+module Main exposing (main)
+
+{-| A product of two values (m4-refine-t1.md TO19, Dnene21): an atom of its
+own, a factor's facts its own, at least 0 when both are, and a flat array of
+rows read in range when its length is the product of its sides. -}
+
+import Task exposing (Task)
+
+cell :
+    (rows : Int where 0 < rows)
+    -> (cols : Int where 0 < cols)
+    -> (a : Array Int where Array.length a == rows * cols)
+    -> (y : Int where 0 <= y && y < rows)
+    -> (x : Int where 0 <= x && x < cols)
+    -> Int
+cell rows cols a y x =
+    Array.getProven (y * cols + x) a
+
+
+{-| One past the row: `x` may be `cols`, and the last row's last read is the
+array's length. -}
+pastTheRow :
+    (rows : Int where 0 < rows)
+    -> (cols : Int where 0 < cols)
+    -> (a : Array Int where Array.length a == rows * cols)
+    -> (y : Int where 0 <= y && y < rows)
+    -> (x : Int where 0 <= x && x <= cols)
+    -> Int
+pastTheRow rows cols a y x =
+    Array.getProven (y * cols + x) a
+
+
+{-| Two values at least 0 multiply to one at least 0; nothing bounds them, so
+whether the product stays inside `Int` cannot be decided. -}
+area : (w : Int where 0 <= w) -> (h : Int where 0 <= h) -> (r : Int where 0 <= r)
+area w h =
+    w * h
+
+
+{-| Bounded sides: the product is inside `Int`. -}
+boundedArea : (w : Int where 0 <= w && w <= 4096) -> (h : Int where 0 <= h && h <= 100000) -> (r : Int where 0 <= r)
+boundedArea w h =
+    w * h
+
+
+{-| Too big a side for a box: `w` may be 2^20 and `h` 2^12, but `h` may also
+be 2^20, so no box holds both. -}
+largeArea : (w : Int where 0 <= w && w <= 1048576) -> (h : Int where 0 <= h && h <= 1048576) -> (r : Int where 0 <= r)
+largeArea w h =
+    w * h
+
+
+{-| Inside `Int` (2,000,000,000 at most), but no box shows it and no values
+make it wrap, so it cannot be decided either way. -}
+nearTheLimit : (w : Int where 0 <= w && w <= 50000) -> (h : Int where 0 <= h && h <= 40000) -> (r : Int where 0 <= r)
+nearTheLimit w h =
+    w * h
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

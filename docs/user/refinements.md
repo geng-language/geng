@@ -104,7 +104,8 @@ firstOf : (a : Array x where Array.length a > 0) -> x
 - a measure of your own, a function declared `@measure`, applied to a name
   or a field of the type it measures: `isEmpty s`, `Shape.corners s`
   (TO14, below);
-- `+`, `-`, unary `-`, and `*` with a literal on one side;
+- `+`, `-`, unary `-`, and `*` of two values at most, `2 * n` or `rows *
+  cols` but not `a * b * c` (TO19, below);
 - `<`, `<=`, `>`, `>=`, `==` and `/=`, each comparing two numbers, and `==`
   and `/=` comparing two conditions, never a condition and a number;
 - `&&`, `||`, `not`, `True`, `False` and parentheses.
@@ -505,6 +506,34 @@ the checker says so:
 |---|---|
 | `at + 8 <= Bytes.length b` with only `at <= Bytes.length b` known | `at <= Bytes.length b - 8` |
 | `(lo + hi) // 2` | `lo + (hi - lo) // 2` |
+
+**A product of two values** ([`m4-refine-t1.md` TO19]). `rows * cols` may be
+written in a refinement and in code, and the checker reads it as a value of
+its own, with two things it knows of every product: two values at least 0
+multiply to one at least 0, and a row's cells end before the next row's
+begin, `y < rows` giving `y * cols + cols <= rows * cols`. That is what a
+grid kept in one flat array needs:
+
+```gren
+cell :
+    (rows : Int where 0 < rows)
+    -> (cols : Int where 0 < cols)
+    -> (a : Array Int where Array.length a == rows * cols)
+    -> (y : Int where 0 <= y && y < rows)
+    -> (x : Int where 0 <= x && x < cols)
+    -> Int
+cell rows cols a y x =
+    Array.getProven (y * cols + x) a
+```
+
+A product in code owes that it stays inside `Int`, like a sum. The layout
+settles it here, since `y * cols + x` is below a length. Otherwise the
+checker looks for bounds that keep it inside: one value at most 2^k and the
+other below 2^(31 - k), as when both are at most 46,340. When the bounds let
+both values pass 46,340, it says the product may wrap, with those values. In
+between, as with sides up to 50,000 and 40,000, it cannot decide, and says
+so: a tighter bound on one side, or a test, settles it. More than two values
+(`a * b * c`) is refused in a refinement and not checked in code.
 
 **A loop's facts are inferred in 32 bits too** (D848). A loop that starts at
 0 and adds 2 while `i < Array.length a` does not keep `0 <= i`: at the
@@ -923,3 +952,4 @@ has used the first design.
 [`m4-refine-t1.md` TO12]: ../m4-refine-t1.md#to12--piece-3-built-which-constructor-a-maybe-is
 [`m4-refine-t1.md` TO13]: ../m4-refine-t1.md#to13--piece-4-built-refined-payloads
 [`m4-refine-t1.md` TO14]: ../m4-refine-t1.md#to14--piece-5-a-packages-own-measures-measure--the-build
+[`m4-refine-t1.md` TO19]: ../m4-refine-t1.md#to19--route-b-a-product-of-two-values

@@ -1,31 +1,17 @@
--- REFINEMENT NOT CHECKED ---------------------------------------- src/Main.geng
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
 
-I cannot check that `w * h` stays inside `Int` here:
-
-78|     w * h
-        ^^^^^
-
-The reason: a product of two values is not linear.
-
-
--- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
-
-`area` promises this of its result:
-
-    r >= 0
-
-and I cannot show it here:
+I cannot show that `w * h` stays inside `Int` here:
 
 78|     w * h
         ^^^^^
 
-Here, with this value for its result, that is:
+What I know here:
 
-    0 <= w * h
+    0 <= w    from the refinement on `w`
+    0 <= h    from the refinement on `h`
 
-I know nothing here that bears on it.
-
-With `w * h = -1`, it is False.
+With `h = 46341` and `w = 46341`, `w * h` is 2147488281, past the largest `Int`,
+2147483647.
 
 
 -- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng

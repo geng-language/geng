@@ -66,7 +66,7 @@ title goal =
                 _ ->
                     "CANNOT SHOW A REFINEMENT"
 
-        Undecided ->
+        Undecided _ ->
             "CANNOT DECIDE A REFINEMENT"
 
         _ ->
@@ -106,16 +106,20 @@ blocks source goal =
                     , rewritten goal
                     ]
 
-        Undecided ->
+        Undecided reason ->
             Array.flatten
                 [ opening goal True
                 , shown
                 , reading goal
                 , known goal
                 , [ Prose
-                        ("The facts here need more cases than I try for one goal ("
-                            ++ String.fromInt F.branchBudget
-                            ++ "). A test of the values it is about just before it, or a function of its own with the fact as a refinement, makes it one I can decide."
+                        (if reason == "" then
+                            "The facts here need more cases than I try for one goal ("
+                                ++ String.fromInt F.branchBudget
+                                ++ "). A test of the values it is about just before it, or a function of its own with the fact as a refinement, makes it one I can decide."
+
+                         else
+                            "I cannot decide it: " ++ reason ++ "."
                         )
                   ]
                 , rewritten goal

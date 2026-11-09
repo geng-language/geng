@@ -1586,3 +1586,57 @@ builds its own. `accept/refined-fields`, which TO18.2 found refused in
 **Not yet**: a record of the shape that crosses and is only read, never
 passed on, is asked all the same; asking only where a crossing record is
 passed on, stored or returned would let a module test its fields first.
+
+## TO19 · Route B: a product of two values (2026-11-08)
+
+Built to Dnene21's second point, on TO15.3's design: a product of two
+values is an atom of its own, in a refinement and in code, and the problem
+around it stays linear, so the solver and the oracle do not change.
+
+- **The atom.** `a * b` multiplies out over its operands' linear forms,
+  `(A + c)(B + d) = AB + dA + cB + cd`, and each product of two atoms is the
+  atom `p[x*y]`, the same whichever is written first. Its name holds both
+  factors (a measure's space and a field's dot written `~` and `!`), so a
+  refinement's product, which `term` makes with no state, is the same atom
+  as code's: `Array.length a == rows * cols` and a read at `y * cols` share
+  `cols`, and two writings of `phys s y * s.stride` are one atom. A product
+  of three values (`a * b * c`, or a product atom times another value) is
+  not multiplied out: in code it is `not checked`, as every product of two
+  values was; the fork refuses it in a refinement (`NONLINEAR REFINEMENT`,
+  now "multiplies more than two values", D808 widened).
+- **What a problem knows of it.** A product atom is exact, as a
+  refinement's arithmetic is (D809): it is not held to `Int`'s range. The
+  cone follows it to its factors as it follows a sum to its operands, and a
+  fact about a product counts as about its factors when the cone chooses
+  facts, so `Array.length a == rows * cols` joins a problem that reaches
+  `y * cols` through `cols`. Each product the problem reaches brings two
+  facts of the integers, as disjunctions: two factors at least 0 make a
+  product at least 0; and for two products with a factor in common, `a *
+  s` and `n * s`, the layout lemma: `a < n` and `s >= 0` give `a * s + s
+  <= n * s`, a row's last cell before the next row's first.
+- **Its range.** A product in code is a sum (D827) whose exact value is the
+  product atom, and owes that it stays inside `Int`. The lemma settles the
+  layout's: `y * cols + cols <= rows * cols`, which is a length. When a
+  problem with a product is not proved, its factors are tried against
+  boxes, `|x| <= 2^k` and `|y| < 2^(31 - k)` from the square one out, and
+  the first the facts prove bounds the product inside `Int`, a fact added
+  and the problem asked again. And an obligation that is one product, still
+  undecided, is refuted when the facts allow both factors past 46,340 (with
+  either sign), whose square is past `Int`: those values, and the product
+  they make, are the report's.
+- **No false counterexamples.** A model of the linear problem may give a
+  product atom a value its factors do not multiply to. Such a model is not
+  a counterexample of the integers, so the outcome is `undecided`, with a
+  reason of its own (`Undecided` now carries one; the solver's budget is
+  the empty one), and not `refuted`.
+
+**Tests.** `corpus/refine/products`: a read at `y * cols + x` of an array
+`rows * cols` long, proved with its product's and its sum's range; the same
+with `x <= cols`, refuted with one row and one column, `x = 1`; a product of
+two values at least 0 at least 0, proved, its range refuted at 46,341 each
+without bounds or with sides up to 2^20, proved with sides up to 4,096 and
+100,000 (a box), and undecided with sides up to 50,000 and 40,000, which is
+inside `Int` but which no box shows. `obligations`'s `area`, whose
+`r >= 0` was refuted with `w * h = -1`, a value no product of its factors
+has, is proved, and its range refuted at 46,341 each.
+`reject/refinement-content` refuses `n * m * n`, where it refused `n * m`.

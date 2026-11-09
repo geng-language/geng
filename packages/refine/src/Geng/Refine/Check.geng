@@ -175,12 +175,13 @@ newGoal definitionName span about requirement outcome =
 {-| `Refuted` carries the values that break the goal, each named as the
 program writes it, nearest 0 where its bounds allow (§RF12.2). `NotChecked`
 is a goal the checker cannot state, with the reason; like `Undecided`, it
-refuses the program.
+refuses the program. `Undecided`'s reason is "" when the solver ran past its
+budget, and otherwise says why there is no answer.
 -}
 type Outcome
     = Proved
     | Refuted (Array { name : String, value : String })
-    | Undecided
+    | Undecided String
     | NotChecked String
     | Inferred String
 
@@ -3010,14 +3011,7 @@ applyOperation env e op args values state =
                 written =
                     operand state a ++ " * " ++ operand state b
             in
-            if Lin.isConstant a then
-                arithmetic env e "the product" written (Just (Lin.scale a.const b)) state
-
-            else if Lin.isConstant b then
-                arithmetic env e "the product" written (Just (Lin.scale b.const a)) state
-
-            else
-                arithmetic env e "the product" written Nothing state
+            arithmetic env e "the product" written (multiply a b) state
 
         { op = ONegate, values = [ VInt a ] } ->
             arithmetic env e "the negation" ("-" ++ operand state a) (Just (Lin.negate a)) state
@@ -3217,6 +3211,147 @@ isAtom l =
 
         _ ->
             False
+
+
+-- PRODUCTS (m4-refine-t1.md TO19, Dnene21)
+
+
+{-| `a * b` as a linear form over atoms and products of two atoms: a constant
+side scales the other, and two forms multiply out term by term, each product
+of two atoms an atom of its own, `productKey`. `Nothing` for a product with
+more than two values in it, which stays not linear.
+-}
+multiply : Lin -> Lin -> Maybe Lin
+multiply a b =
+    if Lin.isConstant a then
+        Just (Lin.scale a.const b)
+
+    else if Lin.isConstant b then
+        Just (Lin.scale b.const a)
+
+    else if Array.any isProduct (Lin.variables a ++ Lin.variables b) then
+        Nothing
+
+    else
+        let
+            -- (A + c)(B + d) = AB + dA + cB + cd
+            bare l =
+                { l | const = BigInt.zero }
+
+            cross =
+                Dict.foldl
+                    (\x cx acc ->
+                        Dict.foldl
+                            (\y cy inner -> Lin.add inner (Lin.scale (BigInt.mul cx cy) (Lin.variable (productKey x y))))
+                            acc
+                            b.coeffs
+                    )
+                    (Lin.constant BigInt.zero)
+                    a.coeffs
+        in
+        Just
+            (cross
+                |> Lin.add (Lin.scale b.const (bare a))
+                |> Lin.add (Lin.scale a.const (bare b))
+                |> Lin.add (Lin.constant (BigInt.mul a.const b.const))
+            )
+
+
+{-| The atom for the product of the atoms `x` and `y`, the same whichever is
+written first. Its name holds both, so that what a problem knows of it (its
+factors, `productFactors`) needs no state: a refinement's product (`term`) is
+made with none. A space and a dot, which a measure's and a field's atom hold
+and which `isMeasure` and `keyDisplay` read, are written `~` and `!`.
+-}
+productKey : String -> String -> String
+productKey x y =
+    let
+        escaped name =
+            name |> String.replace " " "~" |> String.replace "." "!"
+
+        sorted =
+            if x <= y then
+                { first = x, second = y }
+
+            else
+                { first = y, second = x }
+    in
+    "p[" ++ escaped sorted.first ++ "*" ++ escaped sorted.second ++ "]"
+
+
+isProduct : String -> Bool
+isProduct atom =
+    String.startsWith "p[" atom
+
+
+productFactors : String -> Maybe { left : String, right : String }
+productFactors atom =
+    if isProduct atom then
+        let
+            unescape name =
+                name |> String.replace "~" " " |> String.replace "!" "."
+        in
+        when String.split "*" (atom |> String.dropFirst 2 |> String.dropLast 1) is
+            [ x, y ] ->
+                Just { left = unescape x, right = unescape y }
+
+            _ ->
+                Nothing
+
+    else
+        Nothing
+
+
+{-| What every product of two values keeps, for the products a problem
+reaches: two factors at least 0 make a product at least 0, and for two
+products with a factor in common, `a * s` and `n * s`, the layout lemma: if
+`a < n` and `s >= 0` then `a * s + s <= n * s`, which is what a flat array
+of rows rests on (a row's last cell is before the next row's first). Each is
+a fact of the integers, written as a disjunction; the problem stays linear.
+-}
+productLemmas : Array String -> Array Formula
+productLemmas atoms =
+    let
+        products =
+            Array.mapAndKeepJust (\a -> productFactors a |> Maybe.map (\f -> { key = a, left = f.left, right = f.right })) atoms
+
+        v =
+            Lin.variable
+
+        zero =
+            Lin.fromInt 0
+
+        sign p =
+            F.any [ F.lt (v p.left) zero, F.lt (v p.right) zero, F.ge (v p.key) zero ]
+
+        -- `a * s` and `n * s`: the factor in common and each one's other
+        shared p q =
+            [ { s = p.left, a = p.right, n = q.left, sq = q.right }
+            , { s = p.left, a = p.right, n = q.right, sq = q.left }
+            , { s = p.right, a = p.left, n = q.left, sq = q.right }
+            , { s = p.right, a = p.left, n = q.right, sq = q.left }
+            ]
+                |> Array.keepIf (\c -> c.s == c.sq && c.a /= c.n)
+
+        layout p q c =
+            F.any [ F.lt (v c.s) zero, F.ge (v c.a) (v c.n), F.le (Lin.add (v p.key) (v c.s)) (v q.key) ]
+
+        pairs =
+            Array.mapAndFlatten
+                (\p ->
+                    Array.mapAndFlatten
+                        (\q ->
+                            if p.key == q.key then
+                                []
+
+                            else
+                                Array.map (layout p q) (shared p q)
+                        )
+                        products
+                )
+                products
+    in
+    Array.map sign products ++ pairs
 
 
 newSum : Env -> Expr -> String -> String -> Maybe Lin -> State -> Walked
@@ -4852,8 +4987,10 @@ is not in it unless the goal or a fact in it reads that value.
 gather : Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
 gather facts { sums, defined } goal =
     let
+        -- a fact about a product is about its factors too: `Array.length a
+        -- == rows * cols` bears on a read at `y * cols`
         each =
-            Array.indexedMap (\i fact -> { index = i, formula = fact.formula, origin = fact.origin, atoms = atomSet fact.formula }) facts
+            Array.indexedMap (\i fact -> { index = i, formula = fact.formula, origin = fact.origin, atoms = withFactors (atomSet fact.formula) }) facts
 
         -- A sum's exact value, or what a merged `if` or a `min` is (D850):
         -- a definition, followed from the atom it defines and never back.
@@ -4879,7 +5016,7 @@ gather facts { sums, defined } goal =
 
                 opened =
                     Dict.keys reached
-                        |> Array.keepIf (\a -> (isSum a || Dict.member a defined) && Basics.not (Dict.member a expanded))
+                        |> Array.keepIf (\a -> (isSum a || isProduct a || Dict.member a defined) && Basics.not (Dict.member a expanded))
             in
             if Array.isEmpty joining && Array.isEmpty opened then
                 { reached = reached, chosen = chosen }
@@ -4888,7 +5025,7 @@ gather facts { sums, defined } goal =
                 grow
                     -- the small sets first: `union` sets each of its first
                     -- argument's pairs into the second (D1069)
-                    (Array.foldl (\a acc -> Dict.union (definitionOf a |> Maybe.map atomSet |> Maybe.withDefault Dict.empty) acc)
+                    (Array.foldl (\a acc -> Dict.union (definitionOf a |> Maybe.map atomSet |> Maybe.withDefault (factorSet a)) acc)
                         (Array.foldl (\h acc -> Dict.union h.atoms acc) reached joining)
                         opened
                     )
@@ -4911,12 +5048,31 @@ gather facts { sums, defined } goal =
         (Dict.values grown.chosen |> Array.sortBy .index |> Array.map .formula)
             ++ Array.mapAndKeepJust definitionOf reachedSums
             ++ Array.mapAndKeepJust definitionOf reachedDefined
+            ++ productLemmas atoms
     , facts =
         (Dict.values grown.chosen |> Array.sortBy .index |> Array.map (\h -> { formula = h.formula, origin = h.origin }))
             ++ Array.mapAndKeepJust (\a -> Dict.get a defined) reachedDefined
     , atoms = atoms
     , sums = reachedSums |> Array.sortBy atomIndex
     }
+
+
+withFactors : Dict String {} -> Dict String {}
+withFactors atoms =
+    Dict.foldl (\a _ acc -> Dict.union (factorSet a) acc) atoms atoms
+
+
+{-| A product's two factors, which the cone follows it to as it follows a sum
+to its operands.
+-}
+factorSet : String -> Dict String {}
+factorSet atom =
+    when productFactors atom is
+        Just f ->
+            Dict.empty |> Dict.set f.left {} |> Dict.set f.right {}
+
+        Nothing ->
+            Dict.empty
 
 
 atomSet : Formula -> Dict String {}
@@ -4935,11 +5091,28 @@ solve kind definitionName problem goal state =
         bounds =
             atomBounds problem.atoms
 
-        hypotheses =
+        first =
             distinct (problem.hypotheses ++ bounds)
 
+        firstVerdict =
+            F.valid first goal
+
+        -- a product's range, when its factors' bounds show one and the
+        -- problem was not proved without it
+        hypotheses =
+            when firstVerdict is
+                F.Proved ->
+                    first
+
+                _ ->
+                    first ++ productBounds first problem.atoms
+
         verdict =
-            F.valid hypotheses goal
+            if Array.length hypotheses == Array.length first then
+                firstVerdict
+
+            else
+                F.valid hypotheses goal
 
         outcome =
             when verdict is
@@ -4947,32 +5120,38 @@ solve kind definitionName problem goal state =
                     Proved
 
                 F.Refuted model ->
-                    problem.atoms
-                        |> Array.keepIf (\a -> (Basics.not (isSum a) || isNothing (Dict.get a state.sums |> Maybe.andThen .exact)) && Basics.not (String.startsWith "c" a) && Basics.not (isTag a))
-                        |> Array.map
-                            (\a ->
-                                let
-                                    number =
-                                        Dict.get a model |> Maybe.withDefault BigInt.zero
-                                in
-                                { name = displayOf state a
-                                , value =
-                                    if String.startsWith "b" a then
-                                        if BigInt.compare number BigInt.one == EQ then
-                                            "True"
+                    if Basics.not (productsHold model problem.atoms) then
+                        -- the values break the goal only where a product is
+                        -- not its factors' product: no counterexample
+                        Undecided productReason
+
+                    else
+                        problem.atoms
+                            |> Array.keepIf (\a -> (Basics.not (isSum a) || isNothing (Dict.get a state.sums |> Maybe.andThen .exact)) && Basics.not (String.startsWith "c" a) && Basics.not (isTag a) && Basics.not (isProduct a))
+                            |> Array.map
+                                (\a ->
+                                    let
+                                        number =
+                                            Dict.get a model |> Maybe.withDefault BigInt.zero
+                                    in
+                                    { name = displayOf state a
+                                    , value =
+                                        if String.startsWith "b" a then
+                                            if BigInt.compare number BigInt.one == EQ then
+                                                "True"
+
+                                            else
+                                                "False"
 
                                         else
-                                            "False"
-
-                                    else
-                                        BigInt.toString number
-                                }
-                            )
-                        |> Array.sortBy .name
-                        |> Refuted
+                                            BigInt.toString number
+                                    }
+                                )
+                            |> Array.sortBy .name
+                            |> Refuted
 
                 F.Undecided ->
-                    Undecided
+                    Undecided ""
     in
     { outcome = outcome
     , model =
@@ -4989,6 +5168,104 @@ solve kind definitionName problem goal state =
         else
             state
     }
+
+
+{-| For each product in `atoms` whose factors the hypotheses hold to a box,
+`|x| <= 2^k` and `|y| < 2^(31 - k)` for some `k`, the bound that box gives
+it, `|x * y| <= 2^k * (2^(31 - k) - 1)`, which is inside `Int`. The boxes
+are tried from the square one out, the first proved kept: each is a linear
+question, and a bound is a fact of the integers, so the problem stays one.
+-}
+productBounds : Array Formula -> Array String -> Array Formula
+productBounds hypotheses atoms =
+    let
+        power k =
+            BigInt.fromInt 2 |> BigInt.powBy k
+
+        order =
+            [ 15, 16, 14, 17, 13, 18, 12, 19, 11, 20, 10, 21, 9, 22, 8, 23, 7, 24, 6, 25, 5, 26, 4, 27, 3, 28, 2, 29, 1, 30, 0 ]
+
+        within x limit =
+            [ F.ge (Lin.variable x) (Lin.constant (BigInt.negate limit)), F.le (Lin.variable x) (Lin.constant limit) ]
+
+        boxFor f k =
+            let
+                xLimit =
+                    power k
+
+                yLimit =
+                    power (31 - k) |> BigInt.subBy BigInt.one
+            in
+            { holds = F.all (within f.left xLimit ++ within f.right yLimit)
+            , swapped = F.all (within f.right xLimit ++ within f.left yLimit)
+            , bound = BigInt.mul xLimit yLimit
+            }
+
+        proved g =
+            when F.valid hypotheses g is
+                F.Proved ->
+                    True
+
+                _ ->
+                    False
+
+        boundOf key f =
+            Array.foldl
+                (\k found ->
+                    when found is
+                        Just _ ->
+                            found
+
+                        Nothing ->
+                            let
+                                box =
+                                    boxFor f k
+                            in
+                            if proved box.holds || proved box.swapped then
+                                Just (within key box.bound)
+
+                            else
+                                Nothing
+                )
+                Nothing
+                order
+    in
+    Array.mapAndFlatten
+        (\a ->
+            when productFactors a is
+                Just f ->
+                    boundOf a f |> Maybe.withDefault []
+
+                Nothing ->
+                    []
+        )
+        atoms
+
+
+productReason : String
+productReason =
+    "it is about a product of two values, and what I know of products does not settle it: two values at least 0 multiply to one at least 0, a row's cells end before the next row's begin, and a product stays inside `Int` when one value is at most 2^k and the other below 2^(31 - k), as when both are at most 46,340. A tighter bound on one of them, or a test just before it, can settle it"
+
+
+{-| Whether a model's product atoms are their factors' products, so that it
+is a counterexample of the integers and not only of the linear problem.
+-}
+productsHold : Lin.Model -> Array String -> Bool
+productsHold model atoms =
+    let
+        at a =
+            Dict.get a model |> Maybe.withDefault BigInt.zero
+    in
+    Array.all
+        (\a ->
+            when productFactors a is
+                Just f ->
+                    BigInt.compare (at a) (BigInt.mul (at f.left) (at f.right)) == EQ
+
+                Nothing ->
+                    True
+        )
+        atoms
 
 
 {-| `fs` with each formula after its first left out. A repeated hypothesis
@@ -5049,7 +5326,7 @@ oweSum sum state =
     in
     when sum.exact is
         Nothing ->
-            { state | goals = Array.pushLast (raised (NotChecked "a product of two values is not linear")) state.goals }
+            { state | goals = Array.pushLast (raised (NotChecked "a product of more than two values is not linear")) state.goals }
 
         Just l ->
             let
@@ -5062,8 +5339,23 @@ oweSum sum state =
                 owing =
                     oweSums problem.sums state
 
-                asked =
+                solved =
                     solve "obligation" sum.definition problem (withinInt l) owing
+
+                -- a product that cannot be bounded may still be shown to
+                -- wrap: its factors both past the square root of `Int`'s range
+                asked =
+                    when solved.outcome is
+                        Undecided _ ->
+                            when overflowOf solved.state problem l is
+                                Just wraps ->
+                                    { solved | outcome = Refuted wraps.values, model = Just wraps.model }
+
+                                Nothing ->
+                                    solved
+
+                        _ ->
+                            solved
 
                 offered =
                     if isProved asked.outcome then
@@ -5088,6 +5380,81 @@ oweSum sum state =
                         }
                         after.goals
             }
+
+
+{-| For an obligation that is one product, `x * y`, values of its factors the
+facts allow that make it wrap: both past 46,340 in size, whose square is past
+`Int`'s range, with the signs either way. The model given back holds the
+product's own value, so the report's `exact` is the product's.
+-}
+overflowOf : State -> { p | hypotheses : Array Formula, atoms : Array String } -> Lin -> Maybe { values : Array { name : String, value : String }, model : Lin.Model }
+overflowOf state problem l =
+    when Lin.variables l is
+        [ only ] ->
+            when productFactors only is
+                Just f ->
+                    let
+                        hypotheses =
+                            distinct (problem.hypotheses ++ atomBounds problem.atoms)
+
+                        past =
+                            Lin.fromInt 46341
+
+                        below =
+                            Lin.fromInt -46341
+
+                        x =
+                            Lin.variable f.left
+
+                        y =
+                            Lin.variable f.right
+
+                        boxes =
+                            [ [ F.ge x past, F.ge y past ]
+                            , [ F.le x below, F.le y below ]
+                            , [ F.ge x past, F.le y below ]
+                            , [ F.le x below, F.ge y past ]
+                            ]
+
+                        at model a =
+                            Dict.get a model |> Maybe.withDefault BigInt.zero
+
+                        wraps box =
+                            when F.valid hypotheses (F.not (F.all box)) is
+                                F.Refuted model ->
+                                    let
+                                        full =
+                                            Dict.set only (BigInt.mul (at model f.left) (at model f.right)) model
+                                    in
+                                    Just
+                                        { values =
+                                            [ { name = displayOf state f.left, value = BigInt.toString (at model f.left) }
+                                            , { name = displayOf state f.right, value = BigInt.toString (at model f.right) }
+                                            ]
+                                                |> Array.sortBy .name
+                                        , model = full
+                                        }
+
+                                _ ->
+                                    Nothing
+                    in
+                    Array.foldl
+                        (\box found ->
+                            when found is
+                                Just _ ->
+                                    found
+
+                                Nothing ->
+                                    wraps box
+                        )
+                        Nothing
+                        boxes
+
+                Nothing ->
+                    Nothing
+
+        _ ->
+            Nothing
 
 
 {-| `l` within `Int`'s 32 bits. -}
@@ -6286,14 +6653,7 @@ term names e =
                     Just (Lin.sub a b)
 
                 { op = Just OMul, terms = [ Just a, Just b ] } ->
-                    if Lin.isConstant a then
-                        Just (Lin.scale a.const b)
-
-                    else if Lin.isConstant b then
-                        Just (Lin.scale b.const a)
-
-                    else
-                        Nothing
+                    multiply a b
 
                 { op = Just ONegate, terms = [ Just a ] } ->
                     Just (Lin.negate a)
@@ -6377,7 +6737,12 @@ atomBounds atoms =
                 atom =
                     Lin.variable a
             in
-            if isMeasure a then
+            if isProduct a then
+                -- exact, as a refinement's arithmetic is (D809): a product in
+                -- code owes its range as the sum that holds it
+                []
+
+            else if isMeasure a then
                 [ F.ge atom (Lin.fromInt 0), F.le atom (Lin.fromInt intMax) ]
 
             else
@@ -7185,6 +7550,16 @@ isMeasure atom =
 
 displayOf : State -> String -> String
 displayOf state atom =
+    when productFactors atom is
+        Just f ->
+            displayOf state f.left ++ " * " ++ displayOf state f.right
+
+        Nothing ->
+            displayOfAtom state atom
+
+
+displayOfAtom : State -> String -> String
+displayOfAtom state atom =
     when String.split " " atom is
         [ measure, key ] ->
             measureShown state measure ++ " " ++ keyDisplay state key
@@ -7319,7 +7694,7 @@ outcomeText outcome =
         Refuted values ->
             "refuted, with " ++ String.join ", " (Array.map (\v -> v.name ++ " = " ++ v.value) values)
 
-        Undecided ->
+        Undecided _ ->
             "undecided"
 
         NotChecked reason ->
