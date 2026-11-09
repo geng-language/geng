@@ -1,0 +1,106 @@
+module Main exposing (main, kept, keptOnTest, notKept, short, onlyOn, refused, fromConfig, tested)
+
+{-| A `Bool` read directly in a refinement is a condition (m4-refine-t1.md
+TO20, Dnene29): `not keep || 0 < room` asks for room only when `keep` is
+`True`, and a caller that passes `False` owes nothing. A refinement on a
+`Bool` argument itself, a `Bool` field of a record, and a `Bool` result
+equal to a comparison are read the same way.
+-}
+
+import Task exposing (Task)
+
+
+needsRoom : (room : Int where 0 < room) -> Int
+needsRoom room =
+    room
+
+
+{-| Room is asked for only when the row is kept. -}
+push : (keep : Bool) -> (room : Int where not keep || 0 < room) -> Int
+push keep room =
+    if keep then
+        needsRoom room
+
+    else
+        0
+
+
+kept : Int
+kept =
+    push True 3
+
+
+{-| The caller's own test gives it. -}
+keptOnTest : Bool -> Int -> Int
+keptOnTest keep room =
+    if not keep || room > 0 then
+        push keep room
+
+    else
+        0
+
+
+notKept : Int
+notKept =
+    push False 0
+
+
+{-| Refused: kept, with no room. -}
+short : Int
+short =
+    push True 0
+
+
+{-| A refinement on a `Bool` argument itself. -}
+onlyOn : (flag : Bool where flag) -> Int
+onlyOn flag =
+    1
+
+
+refused : Int
+refused =
+    onlyOn False + onlyOn True
+
+
+type alias Config =
+    { on : Bool
+    , limit : Int
+    }
+
+
+{-| A `Bool` field read through a record. -}
+limited : (cfg : Config) -> (n : Int where not cfg.on || n < cfg.limit) -> Int
+limited cfg n =
+    n
+
+
+fromConfig : Config -> Int
+fromConfig cfg =
+    if not cfg.on then
+        limited cfg 1000
+
+    else if cfg.limit > 0 then
+        limited cfg 0
+
+    else
+        0
+
+
+{-| A `Bool` result equal to a comparison. -}
+positive : (n : Int) -> (r : Bool where r == (0 < n))
+positive n =
+    n > 0
+
+
+tested : Int -> Int
+tested n =
+    if positive n then
+        needsRoom n
+
+    else
+        0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

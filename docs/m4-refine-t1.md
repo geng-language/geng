@@ -1941,3 +1941,46 @@ through the definition of the value an inner `case` merged; not every
 definition such a fact names. Chosen for TO19.6's measurements: the facts
 about the value alone lost a call inside a call, and every definition in
 reach made one of puritty's questions run out of its budget.
+
+## TO20 · A `Bool` in a refinement (2026-11-09)
+
+D822 let a predicate read a name directly only if it was an `Int`, since
+the checker reasons about `Int`s; a `Bool` was among the types "it cannot
+use". It could: the checker already gave a `Bool` argument an atom that is
+1 when it is `True` (`boolAtom`), and `predicate` read such a name as a
+condition. What refused it was the front end. puritty needed it twice
+(TO19.8): `screenUp` keeps a row only when its caller has made room in the
+ring, and `unheadIf` reads the row above `y` only when `stale`, and with a
+`Bool` that could say neither, each tested at run time what its callers
+already knew.
+
+**Built.**
+
+| where | what |
+|---|---|
+| fork, `Canonicalize/Type.hs` | a name or field read directly may be a `Bool` (`isBool`); `boolPath` says whether a path is one, by the types of the names it starts from, and the shape check counts it a condition, so `r == (0 < n)` compares two conditions, as Dnene17's `==` does, and `(n < 0) == n` is still refused as comparing a condition with a sum |
+| fork, `Type/Constrain/Expression.hs` | `atInt` gives `==` and `/=` their `Bool` signature when a side is a `Bool` read directly, by the signature's names' types |
+| fork, `Reporting/Error/Canonicalize.hs` | "not an `Int` or a `Bool`", and that a `Bool` is a condition |
+
+**Tests.** `corpus/refine/bool-refinements`: `push : (keep : Bool) -> (room :
+Int where not keep || 0 < room)`, proved from `push True 3`, `push False 0`
+and a caller's own test, refuted from `push True 0`; `onlyOn : (flag : Bool
+where flag)`, refuted from `onlyOn False`; a `Bool` field, `not cfg.on || n
+< cfg.limit`; and `positive : (n : Int) -> (r : Bool where r == (0 <
+n))`, whose `True` proves `0 < n` at a call. `reject/refinement-content` and
+`reject/refinement-fields` move only in the message's words.
+
+**puritty.** `screenUp`'s `bottom` says `not keep || screen0.hist +
+screen0.rows < screen0.size`, which its callers prove from their own test
+before `pageOut` or from `pageOut`'s result, and `unheadIf`'s `y` says `not
+stale || 1 - s.hist <= y`, which every `stale` gives, since each includes
+`t.y > 0`. The two run-time tests are gone, and `perf.py` counts the same
+to 0.1 M: they cost nothing, and were never taken.
+
+### Dnene29 · A predicate may read a `Bool` as a condition
+
+A name or field a predicate reads directly is an `Int`, or a `Bool`, which
+is a condition: it may stand alone, be joined with `&&`, `||` and `not`,
+and be compared with `==` or `/=` to another condition. Amends D822, whose
+reason (the checker reasons about `Int`s) did not hold for a `Bool`.
+Gilbert asked for it, 2026-11-09, after TO19.8's run-time tests.

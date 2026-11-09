@@ -1,0 +1,102 @@
+# Investigating where the time goes: what the toolchain lacks (survey, 2026-11-09)
+
+Gilbert, 2026-11-09: two investigations of one day, why the refinement
+checker was slow on puritty and which of puritty's changes made it slower,
+were done with scripts written for the day; "you and others will need to do
+this again on other code bases, so let's make it easy; if we need to add to
+the geng toolchain, let's do it."
+
+This survey lists what each step of those investigations needed, what the
+toolchain already had for it, and what was done by hand, and proposes what
+to add. Governing documents: `m4-profile.md` (T1 `bench/compare`, T2 `geng
+profile`, T3 the compiler's accounts, T4 checks joined with costs), and
+`m4-refine-t1.md` TO19.3 (the checker's replay).
+
+## IV1 · What the two investigations did
+
+**Why the checker was slow** (`m4-refine-t1.md` TO19.3, TO19.6, TO19.8):
+
+| step | done with | in the toolchain? |
+|---|---|---|
+| time a build of `vt` | `time` around `geng make` | yes |
+| which definitions cost the time | `GENG_REFINE_QUERIES` to record every question, then `bench/refine/replay/replay.py`, a Python port of the solver, to time each | half: the recording is, the port is a bench script |
+| which questions are slowest, and why | the replay's `--top`, counting Omega tests and rows | bench script |
+| what the errors are, grouped | a script grouping `geng make`'s output by kind, callee and argument | no |
+| why a fact was not known | small programs reproducing it, then reading `leaveBranch` | no |
+| what a checker change costs | building four variants of the front end and timing each | no |
+
+**Why puritty got slower** (puritty `docs/vt-core.md` §VC51, §VC52):
+
+| step | done with | in the toolchain? |
+|---|---|---|
+| count each input's instructions | puritty's `perf.py` | puritty's |
+| compare two builds | copying binaries aside and running `perf stat` on each by hand; later `perf.py --against` | puritty's, since today |
+| which functions grew | `perf record`, then `perf report --sort srcline` on a `--debug-info` build | `geng profile` does this with callgrind (T2), unused today |
+| which decisions changed | `GENG_INPLACE_REPORT` and `GENG_INLINE_REPORT` on both builds, diffed with `awk` | the reports are (T3); the diff is not |
+| what made a result not fresh | reading the in-place report's lines until "a call of resizeTo, whose result is not fresh" | the reason is in the report; the chain is not |
+| which edit cost what | reverting one file at a time, building with `GENG_UNCHECKED_REFINEMENTS` | no |
+| the C clang compiled | `--debug-info`'s kept directory, and `compile.sh` to compile it again changed | yes (D1002) |
+| time, not instructions | inputs repeated ten times, the least of seven | no |
+
+## IV2 · What was learned about the tools themselves
+
+- **Instructions are not time.** A SIMD step reads 16 bytes in an
+  instruction or two, and code compiled without wrapping counted 7% more
+  instructions and ran 4% faster. Cycles follow time, and move by a few
+  percent from run to run (3% to 10% on a loaded machine, and up to ±10% for
+  a resize's difference of two runs).
+- **The checker's cost is deterministic in its work.** The replay's counts
+  (Omega tests, rows, leaves) repeat exactly; its seconds do not. A count of
+  work is the number to keep, as `perf.py` keeps instructions.
+- **A decision diff finds a regression faster than a profile.** The
+  scrolling regression (+117%) was one changed in-place decision
+  (`resizeTo`'s result not fresh), visible at once in the diff of the two
+  reports and invisible in a profile, where everything was inlined into one
+  function.
+
+## IV3 · Proposed
+
+**I1 · The checker's own account (`GENG_REFINE_PROFILE=FILE`).** For each
+definition the checker walks: its goals, its questions, the Omega tests and
+rows they took, and whether each was proved, refuted or undecided; and the
+ten questions that took the most tests, with the definition and the goal.
+Counts, not seconds, so that two builds and two machines compare exactly.
+The replay stays for trying a change to the solver in seconds; this says
+where to look. In `packages/refine`, which already counts its tests against
+the budget.
+
+**I2 · A summary of the refinement errors (`geng checks --summary`, or
+`GENG_REFINE_SUMMARY=1` on `geng make`).** The errors counted by kind,
+by what was asked (`rowOffset`'s `y`, the invariant of `Term`, a sum that may
+wrap) and by file, most first, each with its places: the view that told
+puritty's 90 errors apart into five causes. In `packages/refine`, beside the
+errors it already writes.
+
+**I3 · `geng profile --diff OLD NEW`.** Two builds' T3 accounts, the inline
+and in-place decisions, compared by function: each call that stopped being
+inlined and why, each update that went from in place to a copy and why,
+and for a copy the chain behind it, followed through "whose result is not
+fresh" to the definition where it starts. With `--costs`, each line priced
+from a T2 run of the new build, so the diff is ranked by what it costs. In
+`Terminal.Profile`, which already reads both accounts' files.
+
+**I4 · Cycles and time in `bench/compare` and `geng profile`.** Both
+measure instructions; each to report the median of five counts of
+`cycles:u` beside them, as puritty's `perf.py --cycles` does now, and say
+when they disagree.
+
+**I5 · Which fact was not known, and where it was lost.** An error's "What I
+know" lists what reached the goal; the facts that did not (a branch's,
+dropped at its `case`; a field's invariant not assumed) are what an
+investigation needs. Under `GENG_REFINE_EXPLAIN`, an error names the
+atoms of its goal that no fact mentions and, for each, the last place a
+fact about it was dropped. Larger than the rest; after them.
+
+## IV4 · For Gilbert
+
+1. I1, I2 and I3 first, in that order: each replaces a script written
+   today, and I1 and I2 are in the checker, where the next adoption of
+   refinements (another program, or more of puritty) will need them. I4 is
+   small and can go with I3. I5 waits for a case that needs it.
+2. Counts of work, not seconds, wherever the work is deterministic (I1);
+   cycles beside instructions wherever it is not (I4).

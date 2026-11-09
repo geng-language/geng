@@ -92,8 +92,10 @@ firstOf : (a : Array x where Array.length a > 0) -> x
   the callback's own predicates; never a value in scope;
 - a record's fields, `m.index` and `o.move.index`, of a name that is a
   record (Dnene13, below);
-- a name or field read directly is an `Int` (D822); one of any other type is
-  read through a measure: `core`'s sizes, `Array.length`, `Bytes.length`,
+- a name or field read directly is an `Int` (D822) or a `Bool`, which is a
+  condition (Dnene29): `(room : Int where not keep || 0 < room)` asks for
+  room only when `keep` is `True`, and a caller passing `False` owes
+  nothing; one of any other type is read through a measure: `core`'s sizes, `Array.length`, `Bytes.length`,
   `Bytes.Owned.length`, `String.count`, `Dict.count`, `Set.count` and
   `Array.Builder.length`, each applied to a name or a field, `Array.length
   m.items`. A builder is read in range with `Array.Builder.getProven`, and
@@ -933,7 +935,7 @@ for the check: a warm build of a small program calling `Array.getProven` took
 
 **Not in the first design:** refinements on record fields and expression
 annotations (D816); an alias with a value as a parameter (D868); a refinement on an argument that is not an
-`Int` and has no measure, such as a `UInt8` or a `Bool` (D822); facts about sets, such as an element being in
+`Int` or a `Bool` and has no measure, such as a `UInt8` (D822); facts about sets, such as an element being in
 a `Dict` (D804); and a cap on lengths, which would let two of them be added
 without a check (D801). Each is to be looked at again once a real program
 has used the first design.
