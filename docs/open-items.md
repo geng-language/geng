@@ -10852,8 +10852,23 @@ the way to build the first Geng-written compiler from source.
       (puritty `docs/vt-core.md` §VC52): `geng_prim.h` adds through
       `uint32_t`, so clang assumes nothing of a sum. Every sum unwrapped,
       unsoundly, measured the most it could give puritty: `gitlog` 948 to
-      907 ms, the rest within a few ms. Not built; the checker would hand
-      the backend the sums it proved.
+      907 ms, the rest within a few ms. Measured again with
+      `Bytes.spanWithin` in (2026-11-09, the least of nine runs of each
+      input ten times over): `gitlog` 876 and 876 ms, `vte-scrolling` 376
+      and 368, `vte-light_cells` 58 and 62, the rest within 3 ms; the
+      first gain was in the ASCII scan the primitive replaced. Not built:
+      it would buy at most 2% here, and a sum emitted without wrapping
+      that a checker bug proved wrongly is undefined behaviour in C. A
+      design if a program needs it: the checker gives the C backend the
+      spans (start and end) of the sums it proved, both in the CLI's
+      process, and the backend emits signed arithmetic at those alone.
+- [ ] **Code generation through C depends on how clang reads it**
+      (Gilbert, 2026-11-09): puritty's parse loop moved by 10% to 75% with
+      edits elsewhere in it (§VC51, §VC52), and facts the compiler proves
+      (no wrap, a branch never taken, a builder used once) have no
+      dependable way into C. Emitting LLVM IR, or lower, would carry them
+      (`nsw`, branch weights, `noalias`) and fix the layout's inputs. To
+      weigh once the C's fragility costs more than a backend would.
 - [ ] **Code inlined into one large function compiles by its neighbours**
       (puritty §VC51, §VC52): puritty's parser is one C function, and a
       change anywhere in it moved its ASCII scan by 10% to 75%, both ways.
