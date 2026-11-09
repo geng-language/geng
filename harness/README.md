@@ -819,6 +819,79 @@ built, and `devbox run build-dev` builds the `-O0` one.
 Two runs of the *same* gate at once still collide, since they share that gate's
 directory. Nothing here needs that.
 
+### Scheduled by what each job costs (Dnene24, 2026-11-08)
+
+Until 2026-11-08 every gate started at once with three workers each, and the
+eighteen took 5,216 s. Seventeen of them were done by 2,229 s; `run`, its
+thirteen targets one after another, went on alone for another 48 minutes with
+the load average near 4 on 32 cores. Now `gates.py` hands a graph of jobs to
+`jobsched.py`:
+
+- **A job per gate, and a job per target for `run` and `optimize`.** Each
+  target already built in a directory of its own (`WORK / target.name`; the
+  one shell two targets could share, `core-pass`, only `geng-hs-staged`
+  builds), so the split needed no change to `run.py`. `run.log` and
+  `optimize.log` are their parts' logs put together, and their last line is
+  the parts' counts added up.
+- **Cores and memory, and the load.** A job starts when the cores and memory
+  it needs fit in what the running ones leave free: all the machine's cores,
+  and three quarters of its memory (`--cpus`, `--mem`). It also has to fit
+  in the threads ready to run, read from `/proc/loadavg` and smoothed,
+  because a job's declaration can be far under what it uses: three workers
+  each run a compiler with threads of its own, and the first run under this
+  scheduler, by declarations alone, had a load average of 141 on 32 cores.
+  One job starts at a time, three seconds apart while others run, so each
+  shows in the load before the next is judged. Among the jobs that fit, the
+  one with the longest chain of work behind it goes first.
+- **Dependencies.** A job names the jobs it waits for, and does not run if
+  one of them failed (nor do the jobs waiting on it; they are reported as
+  skipped). `--build` is a job every gate waits for. `suites` still runs
+  alone, first; `scaling` waits for it, since both build the CLI's `app`.
+- **A warm cache.** The dependencies' artifacts in `~/.cache/geng` are filed
+  under a key of the compiler build, so after every rebuild of the fork the
+  cache is cold, and a target's workers, and the gates that build in the
+  real cache, would each compile `core` and the shell's packages at the same
+  moment. So each `geng-*` target has a `warm:` job first, one small case
+  (`WARM_CASE`) on one worker, and that target's `run` and `optimize` jobs,
+  and `wire`, `beam`, `native`, `embed` and `scaling` (`WARMED_BY`), wait
+  for it. A warm job always succeeds: the gate after it shows what is wrong.
+- **Learned costs.** `jobwrap.py` runs inside each job's systemd scope and,
+  when the job ends, reads the scope's `memory.peak`, `cpu.stat` and
+  `memory.events`: the whole job, every process it started.
+  `.harness-work/gates/history.json` keeps each job's last five runs, and
+  the next run schedules a job by the median wall time and CPU of its last
+  three good ones (cores = CPU over wall) and their highest peak, plus a
+  quarter. A job with no history yet is scheduled by its declaration and
+  `FIRST_WALL`, and `--plan` prints which is which.
+- **A cap per job.** Each scope's `MemoryMax` is 2.5 times what the job is
+  scheduled for, never under 6 GiB, and 16 GiB for a job not yet measured.
+  A job the cap kills is named as such. The gates that start systemd scopes
+  of their own (`native`, `oracle`, `own`, `suites`) have that part of their
+  memory outside their job's count.
+- **Workers by size.** A job that takes `-j` is given more workers when its
+  history says it would take more than about half the floor below, as many
+  as bring it under that, up to 8 (`MAX_WORKERS`); its history is kept per
+  worker, so a run with more workers is scheduled for them.
+- **The floor.** At the end `gates.py` prints each job's start, wall time,
+  average cores and peak, and the shortest the run could have been: all the
+  CPU time spread over every core, or the longest job, whichever is more.
+
+Measured on 2026-11-08, 32 CPUs, the eighteen with nothing changed between
+runs:
+
+| run | wall | CPU | floor | load average |
+|---|---:|---:|---:|---:|
+| every gate at once, `-j 3` (before) | 5,216 s | | | near 4 for the last 48 min |
+| scheduled, by declarations only | 3,463 s | 21.0 core-h | 2,602 s (`fmt`, the longest job) | up to 141 |
+| scheduled, by history, workers by size | 3,231 s | 20.0 core-h | 2,253 s (the CPU) | near 72 |
+
+The second run's longest jobs were halved (`fmt` 2,602 s to 1,212 s, `embed`
+2,537 s to 1,187 s), and the run is now bound by the CPU, 20 core-hours,
+rather than by one job. It still finished 978 s over its floor, with the load
+near 72 where the load check was meant to hold it near 32: the jobs with
+many workers start and then grow, and `scaling`'s work is outside every
+count. What is left is on the register (`docs/open-items.md`, Dnene24).
+
 ## Targets
 
 A target is a (compiler, backend, runtime) triple, not just a backend.

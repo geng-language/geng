@@ -10791,6 +10791,18 @@ the way to build the first Geng-written compiler from source.
       read a screen's cells, which wait on the nesting limit as well
       (PR11), so it is taken up with that: a cone that follows a sum back
       when its operands are all reached, or a form that compiles as today's.
+- [ ] **The gates' scheduler: below 54 minutes** (Dnene24,
+      `harness/README.md`, "Scheduled by what each job costs"). The
+      eighteen went from 5,216 s to 3,231 s by running `run` and `optimize`
+      a job per target, by learned cost, with long jobs given more workers.
+      What is left, in order: (1) a quick mode that runs only the gates and
+      targets a change's files reach, since the full set is 20 core-hours, a
+      floor of 2,253 s on 32 CPUs whatever the order; (2) the load check,
+      which let the load reach 72: find from the start column which jobs
+      crowd, and count `scaling`'s capped runs (and `native`, `oracle`,
+      `own`, `suites`'s) in their job; (3) `run.py --shard i/n` for a target
+      that stays the longest job with 8 workers (`geng-c-gc` was 1,877 s
+      with 3).
 - [ ] **A record crossing an invariant's boundary is asked even if it is only
       read** (`m4-refine-t1.md` TO18.4, Dnene23): a call of a package that
       cannot see a refined record alias, answering a record of its shape, is
