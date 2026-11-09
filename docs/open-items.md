@@ -10810,6 +10810,33 @@ the way to build the first Geng-written compiler from source.
       where the solver's values break it, the last broken first, and the
       Omega test keeps only the tightest of a bound's copies; `vt` builds
       in 7.4 s. Some counterexamples show other values.*
+- [x] **A callee's predicate that read a field's record knew nothing of it,
+      and a branch dropped a call inside a call** (`m4-refine-t1.md` TO19.5,
+      TO19.6, Dnene26). *Built 2026-11-09: a record a predicate reads a field
+      of keeps its invariant; a branch keeps the facts that reach its value
+      through its own and through its value's definition.*
+- [x] **puritty's scrollback counts were not bounded, and one wrapped**
+      (`m4-refine-t1.md` TO19.8): `back.gone` grew without end and would
+      wrap after 2^31 rows. *Built 2026-11-09, Gilbert's choice: `Back`
+      counts at most 2^29 rows held and 2^29 dropped, saturating.*
+- [ ] **A screen out of a `Maybe` field did not keep its invariant in
+      puritty** (`m4-refine-t1.md` TO19.8): `Vt.Scroll.hiddenHist`, a `when`
+      over `Maybe Screen` answering `main.hist`, was refuted with `hist =
+      -1`; the same shape over a two-field `Screen`, in one module or two,
+      with a builder field, is proved. Not reduced; puritty clamps.
+- [ ] **A record chosen by a three-way `if` is not decided** (TO19.6): with
+      its branches' facts carried, each field is a disjunction at each level
+      and the search runs out of its 1,024 tests (`printPoint`'s insert,
+      `toAlt`). A merge that keeps one choice for all of a record's fields,
+      or a search that fixes a `case`'s branch once for every disjunction
+      that names it, would decide it; puritty uses functions of their own.
+- [ ] **An `Int` chosen by an `||` test lost its link in `decodeRun`**
+      (`m4-refine-t1.md` TO19.8): `cp = if len == 0 || len > n - i then -1
+      else wellFormed …`, then `w` chosen from `cp`, then `i + len` under
+      `w == 1`, was refuted with `len > n - i` true, in puritty's
+      `Vt.Print.decodeRun`, a loop; the same shape outside a loop is proved
+      (`orTest` in a scratch program). Not reduced; puritty now tests a
+      `fits` it names.
 - [ ] **A record crossing an invariant's boundary is asked even if it is only
       read** (`m4-refine-t1.md` TO18.4, Dnene23): a call of a package that
       cannot see a refined record alias, answering a record of its shape, is

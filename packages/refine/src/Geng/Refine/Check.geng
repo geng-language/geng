@@ -3692,9 +3692,64 @@ leaveBranch scope exact condition before value state =
             Array.any (\k -> key == k || String.startsWith (k ++ ".") key) keys
     in
     if exact && Basics.not (Array.isEmpty keys) then
-        Array.dropFirst before state.known
-            |> Array.keepIf (\k -> k.scope == scope && Array.any about (F.atoms k.formula))
-            |> Array.map (\k -> { formula = F.any [ F.not condition, k.formula ], origin = k.origin })
+        let
+            learned =
+                Array.dropFirst before state.known
+                    |> Array.keepIf (\k -> k.scope == scope)
+                    |> Array.map (\k -> { fact = k, atoms = F.atoms k.formula })
+
+            -- the facts that reach the value through the branch's own
+            -- facts, and through the definition of the value itself when an
+            -- inner `case` merged it: `set`'s result's length is its
+            -- argument's, a `set` inside it, whose length is the builder's;
+            -- an inner `if`'s value is defined from its branches', each
+            -- known of a call's result
+            atomsOf fs =
+                Array.mapAndFlatten .atoms fs
+
+            reach acc frontier =
+                let
+                    fresh =
+                        Array.keepIf (\a -> Basics.not (Dict.member a acc.atoms)) frontier
+
+                    atoms =
+                        Array.foldl (\a inner -> Dict.set a {} inner) acc.atoms fresh
+
+                    sorted =
+                        Array.foldl
+                            (\l inner ->
+                                if Array.any (\a -> Dict.member a atoms) l.atoms then
+                                    { inner | more = Array.pushLast l inner.more }
+
+                                else
+                                    { inner | left = Array.pushLast l inner.left }
+                            )
+                            { more = [], left = [] }
+                            acc.rest
+                in
+                if Array.isEmpty fresh then
+                    acc.kept
+
+                else
+                    reach { atoms = atoms, kept = acc.kept ++ sorted.more, rest = sorted.left } (atomsOf sorted.more)
+
+            first =
+                Array.keepIf (\l -> Array.any about l.atoms) learned
+
+            aboutDefined =
+                Dict.foldl
+                    (\k d acc ->
+                        if about k then
+                            acc ++ F.atoms d.formula
+
+                        else
+                            acc
+                    )
+                    []
+                    state.defined
+        in
+        reach { atoms = Dict.empty, kept = first, rest = Array.keepIf (\l -> Basics.not (Array.any about l.atoms)) learned } (atomsOf first ++ aboutDefined)
+            |> Array.map (\l -> { formula = F.any [ F.not condition, l.fact.formula ], origin = l.fact.origin })
 
     else
         []
@@ -6218,7 +6273,11 @@ condition. A call it cannot unfold is left as it is, which `predicate` does
 not read.
 -}
 unfoldMeasures : State -> Dict String Value -> Expr -> { names : Dict String Value, expr : Expr, state : State }
-unfoldMeasures state names e =
+unfoldMeasures state0 names e =
+    let
+        state =
+            assumeRead names e state0
+    in
     if Dict.isEmpty state.measureDefs then
         { names = names, expr = e, state = state }
 
@@ -6242,6 +6301,45 @@ unfoldMeasures state names e =
                 state
                 done.acc.defined
         }
+
+
+{-| Each record a predicate reads a field out of, `t.screen` in
+`t.screen.hist`, keeps its alias's invariant, as `fieldOf` has it kept where
+a body reads the field: a callee's predicate read with the caller's values
+reads fields the caller's body may never have (`m4-refine-t1.md` TO19.5).
+-}
+assumeRead : Dict String Value -> Expr -> State -> State
+assumeRead names e state =
+    when e.node is
+        EAccess { base } ->
+            let
+                inner =
+                    assumeRead names base state
+            in
+            when pathValue names e is
+                Just value ->
+                    assumeInvariant e.type_ value inner
+
+                Nothing ->
+                    inner
+
+        EApp { fn, args } ->
+            Array.foldl (assumeRead names) (assumeRead names fn state) args
+
+        ECase { scrutinee, alts, fallback } ->
+            let
+                bodies =
+                    Array.foldl (\alt acc -> assumeRead names alt.body acc) (assumeRead names scrutinee state) alts
+            in
+            when fallback is
+                Just f ->
+                    assumeRead names f bodies
+
+                Nothing ->
+                    bodies
+
+        _ ->
+            state
 
 
 type alias Unfolding =

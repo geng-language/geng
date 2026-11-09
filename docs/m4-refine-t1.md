@@ -1790,3 +1790,154 @@ the walk in order found, as an error's values (PR13's promise of the same
 values is withdrawn). Chosen for TO19.3's measurements: the walk in order
 spent most of puritty's build on two undecided questions.
 
+
+### TO19.5 · A record a callee's predicate reads keeps its invariant
+
+A body that reads `t.screen` assumes `Screen`'s invariant of it (`fieldOf`,
+TO15). A callee's predicate read with the caller's values did not: `ringRows
+0 t.rows t`, whose `y` must be at least `0 - t.screen.hist`, asked for
+`0 <= t.screen.hist` and knew nothing of `t.screen`, since the caller's
+body never read it. `unfoldMeasures`, which every predicate read with
+values goes through, now walks the predicate first and assumes the
+invariant of each record it reads a field out of (`assumeRead`).
+
+### TO19.6 · A branch's facts that reach its value through its own
+
+A `case` keeps, under each alternative's condition, the facts the
+alternative learned about its own value (`leaveBranch`, D850's era), and
+drops the rest, since every fact kept is a disjunction in every later
+question. A fact about a call inside a call was dropped: in
+
+```gren
+left =
+    if x > 0 then
+        Builder.set 0 x (Builder.set 1 x cells)
+
+    else
+        cells
+```
+
+the outer `set`'s fact names the branch's value and the inner one's, and
+the inner `set`'s fact names the inner one's and `cells`; only the first
+was kept, so `left` was not known to have `cells`' length. puritty's
+`splitWhole` and three writers of a row were refused so.
+
+`leaveBranch` now keeps every fact of the alternative that reaches its
+value through the alternative's own facts, and through the definition of
+the value when an inner `case` merged it, so that `else if` chains and an
+`if` inside a `when`'s alternative carry their calls' results out too
+(Dnene26). A version that also followed every definition any such fact
+named (C) found 3 more of puritty's errors while they were being fixed
+but took its build from 42 s to 2 min 8 s: it pulled in every merged field
+of every record in reach, and `toAlt`'s question, a record of ten fields
+merged over three levels, ran out of its 1,024 Omega tests, 20 s by
+itself. The version built steps only from the value to its own
+definition, which each level then does again for the level inside it.
+
+Measured on puritty's `vt` as committed (TO19.8), the machine idle, the
+least of three builds:
+
+| checker | errors left | build |
+|---|---:|---:|
+| before this work (Dnene25) | 6 | 12.7 s |
+| A: TO19.5 | 3 | 16.0 s |
+| B: A, and the facts that reach the value through the branch's own | 0 | 16.8 s |
+| as built: B, and through the value's own definition | 0 | 17.5 s |
+
+TO19.5 costs the most: every function that reads `t.screen` now asks its
+questions with `Screen`'s invariant, eleven conjuncts and a product, in
+them. The last row's step costs puritty 0.7 s and gains it nothing (it
+has its `else if` chains in functions of their own, below); it is what
+makes `chosen` and `inWhen` below proved.
+
+A three-way `if` choosing a screen in a `let` (`printPoint`'s insert,
+`toAlt`'s alternate screen) is still not decided: with the facts now
+carried, its question merges each of the screen's fields at each level,
+and the search runs out of its budget. puritty gives each its own function
+with a result refinement (`insertFor`, `altScreen`), which costs nothing
+at run time (TO19.8).
+
+**Tests.** `corpus/refine/call-reads`: a `Term` holding a `Screen` whose
+invariant gives `0 <= hist`, passed to a function whose `y` must be at
+least `0 - t.screen.hist`, proved from two callers that never read the
+screen; `twice` (a `set` of a `set` in one branch), `chosen` (the same in
+an `else if`) and `inWhen` (an `if` inside a `when`'s alternative)
+proved; `grown`, whose inner branch pushes, refuted with `cells` empty and
+`left` of one element.
+
+### TO19.7 · `core`: lengths `setMany` and `takeFirst` keep
+
+puritty's `writeRow` writes `Array.takeFirst s.cols row.cells` into its
+row with `Array.Builder.setMany`, and neither said anything of a length.
+`Array.Builder.bound` and `Array.sliceBound` now say their result is at
+most the index when the index is not negative, which `setMany` and
+`Array.slice` need; `setMany` says the builder's length is kept when its
+values fit (`index < 0 || length builder < index + length values ||
+length r == length builder`); `slice` and `takeFirst` say they answer at
+most the array's length and at most `to` (`n`) elements when that is not
+negative. Each is proved; `corpus/refine/core` gains those five goals and
+moves the rest by the lines the documentation took.
+
+### TO19.8 · puritty: every read of a screen row in range
+
+puritty's `vt` went from 90 errors at TO19.4 to none. What it took:
+
+- `Term`'s invariant says its screen is its size (`screen.rows == rows`,
+  `screen.cols == cols`), and `Screen`'s that its scrollback fits in its
+  ring (`0 <= hist`, `hist + rows <= size`, and `rows < size`, which every
+  ring but a view's already was; a view takes one row more).
+- Every function that makes a screen from a screen says it keeps its
+  `rows`, `cols`, `hist` and `size` (36 of them), and every row a function
+  takes is refined: a logical row `0 - s.hist <= y && y < s.rows`, or the
+  ring's bounds for the functions that move rows (`moveRows`).
+- A resize sets the new screen in the same update as the new size
+  (`Scroll.resized` takes the screen), the old one settled into the term
+  first so that nothing takes it twice.
+- Where a fact cannot be written, a test the code already passes says it:
+  the hidden screen of `toAlt`/`toMain` is the term's size, which a
+  `Maybe Screen` cannot carry, so one that were not is made again (or the
+  main screen not shown); `screenUp` keeps a row only when there is room,
+  which `pageOut` makes, and `pageOut` packs at most `hist` rows; a queued
+  cell of `spreadWork` outside the screen is skipped; `cursorOf` reads the
+  cursor's row only once it knows the row is in view; `unheadAbove` does
+  nothing with no row above; the hidden screen's `hist` is clamped to what
+  its invariant says, which the checker does not know of a screen out of a
+  `Maybe` there (`open-items.md`). None of these
+  branches is taken by puritty's 68 unit tests or its 325 replay cases,
+  which all pass.
+
+The last 10 were in `Vt`'s scrollback and selection arithmetic
+(`rowsBetween`, `rowsHash`, `promptJump`): they subtracted counts of rows
+nothing bounded, the scrollback's (`t.back.rows`) and every row ever
+pushed out of it (`t.back.gone`, `rowsPushed`). The second only grew, and
+at 32 bits would have wrapped after 2^31 rows, about an hour of `yes`.
+Gilbert chose to cap them: `Back` counts at most 2^29 rows in its pages and
+2^29 dropped, an invariant kept by adding with saturation and by dropping a
+page at the cap as at the byte limit, so that the ring's, the pages' and
+the dropped rows' sum stays inside `Int`; an absolute row from the app is
+read through one function that saturates far above any scrollback. `vt`
+now builds with every refinement proved (puritty `docs/vt-core.md` §VC51).
+
+**What it costs at run time.** The first build was up to 118% slower on
+scrolling, and the cause was not a check: `resizeTo`, rewritten to settle
+the screen into the term, handed `t.screen` to a reader, so its result was
+not fresh, nor `dispatch`'s, and the in-place pass copied the screen at
+every line feed. Taking the screen first, as before, and setting the new
+one with the new size in one update, put it back. Of the run-time tests
+added, one form of `printAscii`'s stop, `i + min (n - i) (cols - t.x)`,
+cost 17% on `vte-light_cells` though it does no more than `min n (i + cols
+- t.x)`; `if n - i <= room then n else i + room`, computed once, costs
+nothing. puritty's counts are now within 1% of its record but for
+`vte-scrolling` (+1.35%), the four region cases (+1.87%), `vte-unicode`
+(+1.35%), all from the overflow-safe forms in `decodeRun` and `printAscii`,
+and two resizes (+3.7%, with two others 3.5% lower); Gilbert accepted them
+and the record was moved.
+
+### Dnene26 · A branch keeps the facts that reach its value
+
+`leaveBranch` keeps, under an alternative's condition, every fact the
+alternative learned that reaches its value through its other facts or
+through the definition of the value an inner `case` merged; not every
+definition such a fact names. Chosen for TO19.6's measurements: the facts
+about the value alone lost a call inside a call, and every definition in
+reach made one of puritty's questions run out of its budget.

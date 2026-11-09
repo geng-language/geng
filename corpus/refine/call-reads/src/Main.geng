@@ -1,0 +1,147 @@
+module Main exposing (main, screenFromTerm, rowOfTerm, twice, chosen, inWhen, grown, written, cut)
+
+{-| What a call's refinements and a branch's facts carry (m4-refine-t1.md
+TO19.5, TO19.6).
+
+A callee's predicate that reads a field of a record argument, `t.screen.hist`
+of a `Term`, knows the invariant of that field's alias, as the caller's body
+would had it read the field (TO19.5). A `let` chosen by an `if` keeps what a
+call inside a call in its branch promised, `set` of a `set`, and so does one
+chosen by an `if` inside another branch, an `else if` or a `when`'s
+alternative (TO19.6); a branch that does change the length is refused.
+`Builder.setMany` keeps the length when its values fit, and `Array.takeFirst`
+answers at most `n` elements.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Task exposing (Task)
+
+
+type alias Screen =
+    { rows : Int
+    , hist : Int where 0 <= hist && hist <= rows
+    }
+
+
+type alias Term =
+    { screen : Screen
+    , rows : Int where screen.rows == rows
+    }
+
+
+{-| A row of the scrollback or the screen, as a caller names it. -}
+rowOf : (y : Int where 0 - t.screen.hist <= y && y < t.rows) -> (t : Term) -> Int
+rowOf y t =
+    y
+
+
+{-| The screen's first row: its invariant gives `0 <= hist`, though this body
+never reads `t.screen`. -}
+screenFromTerm : Term -> Int
+screenFromTerm t =
+    if t.rows > 0 then
+        rowOf 0 t
+
+    else
+        0
+
+
+{-| The oldest row of the scrollback. -}
+rowOfTerm : Term -> Int
+rowOfTerm t =
+    if t.rows > 0 then
+        rowOf (0 - t.screen.hist) t
+
+    else
+        0
+
+
+{-| Two writes in one branch: the inner `set`'s length is the builder's. -}
+twice : Int -> (taken cells : Builder Int) -> (r : Builder Int where Builder.length r == Builder.length cells)
+twice x cells =
+    let
+        left =
+            if x > 0 then
+                Builder.set 0 x (Builder.set 1 x cells)
+
+            else
+                cells
+    in
+    left
+
+
+{-| The same, the `if` a branch of another. -}
+chosen : Int -> (taken cells : Builder Int) -> (r : Builder Int where Builder.length r == Builder.length cells)
+chosen x cells =
+    let
+        left =
+            if x > 1 then
+                Builder.set 0 x (Builder.set 1 x cells)
+
+            else if x > 0 then
+                Builder.set 0 x cells
+
+            else
+                cells
+    in
+    left
+
+
+{-| An `if` inside a `when`'s alternative: what the inner branches' calls
+promised is carried out of the `when` too. -}
+inWhen : Maybe Int -> (taken cells : Builder Int) -> (r : Builder Int where Builder.length r == Builder.length cells)
+inWhen m cells =
+    let
+        left =
+            when m is
+                Just x ->
+                    if x > 0 then
+                        Builder.set 0 x cells
+
+                    else
+                        Builder.set 1 x cells
+
+                Nothing ->
+                    cells
+    in
+    left
+
+
+{-| One branch that pushes: refused. -}
+grown : Maybe Int -> (taken cells : Builder Int) -> (r : Builder Int where Builder.length r == Builder.length cells)
+grown m cells =
+    let
+        left =
+            when m is
+                Just x ->
+                    if x > 0 then
+                        Builder.set 0 x cells
+
+                    else
+                        Builder.pushLast x cells
+
+                Nothing ->
+                    cells
+    in
+    left
+
+
+{-| Values that fit leave the builder's length as it was. -}
+written : (taken cells : Builder Int) -> (r : Builder Int where Builder.length r == Builder.length cells)
+written cells =
+    if Builder.length cells >= 2 then
+        Builder.setMany 0 [ 7, 8 ] cells
+
+    else
+        cells
+
+
+{-| At most `n` of them. -}
+cut : (n : Int where 0 <= n) -> Array Int -> (r : Array Int where Array.length r <= n)
+cut n xs =
+    Array.takeFirst n xs
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -551,7 +551,11 @@ field. A `when` over more cases does not merge `Int`s. A `Bool` is followed too:
 `if wrap && x < cols - 1` knows `x < cols - 1` inside, whatever `wrap` is.
 `f <| x` and `x |> f` are the call `f x`. What a call's result refinement
 says holds where the call was made: after `if b then below n else need n`,
-nothing `below` promised is known in the `else` branch. The same
+nothing `below` promised is known in the `else` branch, but after the `if`
+it is, under `b`, and so is what a call inside a call promised, `set` of a
+`set` (TO19.6). A function that names a field of an argument's field,
+`(y : Int where 0 - t.screen.hist <= y)`, is given what `Screen`'s invariant
+says of `t.screen` at each call, though the caller never read it (TO19.5). The same
 sum written twice is two values, and the second knows nothing of the tests on
 the first, so test a sum once and use the name:
 
