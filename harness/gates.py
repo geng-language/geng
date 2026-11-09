@@ -41,7 +41,10 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 import re
+import shlex
+import socket
 import subprocess
 import sys
 import time
@@ -157,6 +160,55 @@ MAX_WORKERS = 8
 HISTORY = LOGS / "history.json"
 PARTS = LOGS / "parts"
 
+# Gates that stay on this machine when another is given (`--remote`):
+# `suites` and `scaling` measure time and instructions, which are the
+# machine's; `wire` writes its reports into the repository; `browser` needs
+# Playwright's browsers, installed here. Every other gate, and each part of
+# `run` and `optimize`, reads the repository and writes only its work
+# directory and its log, so it may run in a mirror there (Dnene28).
+LOCAL_ONLY = {"suites", "scaling", "wire", "browser"}
+# What the mirror leaves out: the vendored checkouts' git history (this one's
+# is kept, 51 MB: `fmt` lists its files with `git ls-files`), the compilers'
+# caches, the gates' work, the machine's own devbox (the mirror's is linked to
+# the remote checkout's, `REMOTE_DEVBOX`, the same lock).
+SYNC_INCLUDES = ["/.git"]
+SYNC_EXCLUDES = [".git", ".gren", "dist-newstyle", ".harness-work", ".devbox", "__pycache__", "erl_crash.dump"]
+REMOTE_DEVBOX = "prj/geng-lang/.devbox"
+
+
+def remote_host(name: str) -> sched.Host:
+    """A remote host: its cores, three quarters of its memory, and the mirror's
+    path, under `~/geng-gates/` there, named after this machine."""
+    out = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", name,
+                          "nproc; grep MemTotal /proc/meminfo; echo $HOME"],
+                         capture_output=True, text=True, timeout=30)  # fmt: skip
+    lines = out.stdout.split("\n")
+    if out.returncode != 0 or len(lines) < 3:
+        sys.exit(f"gates.py: cannot reach {name} by ssh:\n{out.stderr}")
+    # The mirror's path is as long as this checkout's: an expectation that
+    # holds a path the compiler wrapped at 80 columns before the harness
+    # wrote `{WORK}` over it wraps where it did here only then.
+    prefix = f"{lines[2].strip()}/geng-gates/"
+    room = len(str(REPO)) - len(prefix)
+    if room < 1:
+        sys.exit(f"gates.py: {name}'s home is too long for a mirror as long as {REPO}")
+    root = prefix + (socket.gethostname() + "x" * room)[:room]
+    return sched.Host(name, ncpu=int(lines[0]), mem_mb=int(lines[1].split()[1]) // 1024 * 3 // 4,
+                      root=root, home=f"{root}-home", local_root=REPO)  # fmt: skip
+
+
+def sync_job(h: sched.Host, after: list[str]) -> sched.Job:
+    """The mirror brought up to this checkout, as it is, before any job there."""
+    excludes = " ".join([*(f"--include={shlex.quote(i)}" for i in SYNC_INCLUDES),
+                         *(f"--exclude={shlex.quote(e)}" for e in SYNC_EXCLUDES)])  # fmt: skip
+    script = (
+        f"ssh -o BatchMode=yes {h.name} 'mkdir -p {h.root} {h.home} && test -d ~/{REMOTE_DEVBOX} "
+        f"&& ln -sfn ~/{REMOTE_DEVBOX} {h.root}/.devbox' && "
+        f"rsync -a --delete {excludes} ./ {h.name}:{h.root}/"
+    )
+    return sched.Job(f"sync:{h.name}", ["sh", "-c", script], PARTS / f"sync-{h.name}.log", cores=1, mem_mb=512,
+                     wall=30, after=after, group="sync", cwd=REPO, beside_alone=True)  # fmt: skip
+
 
 def ready_targets() -> tuple[list[str], list[str]]:
     """`run.py`'s targets that can run here, and the ones it would skip."""
@@ -179,8 +231,10 @@ def workers_for(name: str, default: int, history: sched.History, aim: float) -> 
     return max(default, min(MAX_WORKERS, math.ceil(default * wall / aim)))
 
 
-def jobs_for(names: list[str], default_workers: int, build: bool, history: sched.History, ncpu: int) -> list[sched.Job]:
+def jobs_for(names: list[str], default_workers: int, build: bool, history: sched.History, ncpu: int,
+             hosts: list[sched.Host] | None = None) -> list[sched.Job]:  # fmt: skip
     jobs: list[sched.Job] = []
+    hosts = hosts or []
     aim = max(600.0, history.cpu_total() / ncpu / 2)
     first = ["build"] if build else []
     if build:
@@ -232,7 +286,14 @@ def jobs_for(names: list[str], default_workers: int, build: bool, history: sched
         jobs.append(sched.Job(g, cmd, LOGS / f"{g}.log", cores=workers if g in TAKES_JOBS else 1, mem_mb=4096,
                               wall=FIRST_WALL.get(g, 300), after=after, alone=g in QUIET, group=g, cwd=REPO,
                               workers=workers, escapes=g in ESCAPES))  # fmt: skip
-    return jobs
+    # Each host's mirror is synced once the build is done, and every job that
+    # may run there waits for it.
+    syncs = [sync_job(h, ["build"] if build else []) for h in hosts]
+    for j in jobs:
+        if hosts and j.group not in LOCAL_ONLY and j.group not in ("build", "warm"):
+            j.remote = True
+            j.after = [*j.after, *(x.name for x in syncs)]
+    return jobs + syncs
 
 
 SUMMARY = re.compile(r"^(\d+) case-runs: (.*)$")
@@ -276,12 +337,17 @@ def main() -> int:
     ap.add_argument("--mem", type=float, default=round(mem_total * 0.75 / 1024),
                     help="GiB of memory to schedule over (default 3/4 of the machine's)")  # fmt: skip
     ap.add_argument("--plan", action="store_true", help="print the jobs and what each needs, and run nothing")
+    ap.add_argument("--remote", action="append", metavar="HOST",
+                    help="another machine to run jobs on, by ssh (default: $GENG_GATES_REMOTE, comma-separated)")  # fmt: skip
+    ap.add_argument("--local", action="store_true", help="no remote host, whatever $GENG_GATES_REMOTE says")
     args = ap.parse_args()
+    remotes = [] if args.local else (args.remote or [r for r in os.environ.get("GENG_GATES_REMOTE", "").split(",") if r])
+    hosts = [remote_host(r) for r in remotes]
 
     LOGS.mkdir(parents=True, exist_ok=True)
     names = args.gate or list(GATES)
     history = sched.History(HISTORY)
-    jobs = jobs_for(names, args.jobs, args.build, history, args.cpus)
+    jobs = jobs_for(names, args.jobs, args.build, history, args.cpus, hosts)
 
     if args.plan:
         needs = {j.name: history.need(j, args.cpus) for j in jobs}
@@ -293,8 +359,9 @@ def main() -> int:
                   f"{'history' if n.learned else 'first guess'}")  # fmt: skip
         return 0
 
-    print(f"running {', '.join(names)}: {len(jobs)} jobs over {args.cpus} cores and {args.mem:.0f}G; "
-          f"logs in {LOGS.relative_to(REPO)}/")  # fmt: skip
+    print(f"running {', '.join(names)}: {len(jobs)} jobs over {args.cpus} cores and {args.mem:.0f}G"
+          + "".join(f", and {h.ncpu} cores and {h.mem_mb // 1024}G on {h.name}" for h in hosts)
+          + f"; logs in {LOGS.relative_to(REPO)}/")  # fmt: skip
     sys.stdout.flush()
     start = time.monotonic()
     groups: dict[str, list[sched.Job]] = {}
@@ -322,19 +389,19 @@ def main() -> int:
         sys.stdout.flush()
 
     outcomes = sched.run(jobs, history, ncpu=args.cpus, mem_budget_mb=int(args.mem * 1024),
-                         on_done=on_done, stats_dir=PARTS)  # fmt: skip
+                         on_done=on_done, stats_dir=PARTS, hosts=hosts)  # fmt: skip
     history.save()
     wall = time.monotonic() - start
 
     # What each job cost, and the floor the machine sets: all the CPU time
     # spread over every core, or the longest job, whichever is more.
     ran = [o for o in outcomes if o.code >= 0]
-    cpu = sum(o.cpu or 0 for o in ran)
+    cpu = sum(o.cpu or 0 for o in ran if not o.host)
     longest = max((o.wall for o in ran), default=0)
-    print(f"\n{'job':28} {'start':>6} {'wall':>6} {'cores':>6} {'peak':>7}")
+    print(f"\n{'job':28} {'start':>6} {'wall':>6} {'cores':>6} {'peak':>7}  where")
     for o in sorted(ran, key=lambda o: o.started):
         avg = f"{o.cpu / o.wall:.1f}" if o.cpu and o.wall else "?"
-        print(f"{o.job.name:28} {o.started - start:6.0f} {o.wall:6.0f} {avg:>6} {fmt_mb(o.peak_mb):>7}")
+        print(f"{o.job.name:28} {o.started - start:6.0f} {o.wall:6.0f} {avg:>6} {fmt_mb(o.peak_mb):>7}  {o.host or 'here'}")
     print(f"\nCPU time {cpu / 3600:.1f} core-hours; the floor is {max(cpu / args.cpus, longest):.0f}s "
           f"(CPU over {args.cpus} cores {cpu / args.cpus:.0f}s, longest job {longest:.0f}s)")  # fmt: skip
     print(f"\n{len(names) - len(failed)}/{len(names)} gates pass in {wall:.0f}s")

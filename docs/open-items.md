@@ -10803,6 +10803,13 @@ the way to build the first Geng-written compiler from source.
       `own`, `suites`'s) in their job; (3) `run.py --shard i/n` for a target
       that stays the longest job with 8 workers (`geng-c-gc` was 1,877 s
       with 3).
+- [ ] **Gates on another machine: the placement** (Dnene28,
+      `harness/README.md`, "Gates on another machine"): with gmktec7 the
+      nineteen took 2,866 s where they took 3,585 s, but gmktec7 sat idle
+      for 17 minutes at a `slow` factor of 1.3, now 1.1, not yet run. A job
+      waiting here for a slot could be judged by when it would start here,
+      not only by its chain; and a remote job that outlives an interrupted
+      `gates.py` is not stopped.
 - [x] **puritty's `vt` took 12 minutes to check with its invariants**
       (`m4-refine-t1.md` TO19.3, Dnene25): every `or` of a question was
       split in turn, and two of `printPoint`'s walked 13,477 Omega tests

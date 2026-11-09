@@ -892,7 +892,63 @@ near 72 where the load check was meant to hold it near 32: the jobs with
 many workers start and then grow, and `scaling`'s work is outside every
 count. What is left is on the register (`docs/open-items.md`, Dnene24).
 
-## Targets
+### Gates on another machine (Dnene28, 2026-11-09)
+
+`./harness/gates.py --remote HOST` (or `GENG_GATES_REMOTE=HOST`, comma
+separated for more than one; `--local` for none) runs jobs on another
+machine too, by ssh, with no shared filesystem:
+
+- **A mirror.** A `sync:HOST` job `rsync`s this checkout to
+  `~/geng-gates/<this machine>` there, as it is, uncommitted edits and built
+  compilers included: leaving out the vendored checkouts' git history, the
+  compilers' caches (`.gren`, `dist-newstyle`), the gates' work and this
+  machine's devbox. Its `.devbox` is a link to the remote checkout's
+  (`~/prj/geng-lang/.devbox`, `REMOTE_DEVBOX`), which has the same lock, so
+  the binaries built here find their libraries there. The first sync sent
+  1.3 GB in 28 s; later ones, the changes, in seconds.
+- **A path as long as this one.** The mirror is named so that its path is
+  exactly as long as this checkout's (`/home/gram/geng-gates/ne` beside
+  `/home/gram/prj/geng-lang`): `resolve`'s expectation holds a path the
+  compiler wrapped at 80 columns before the harness wrote `{WORK}` over it,
+  and it wrapped elsewhere in a longer mirror.
+- **Its own dependency cache.** Remote jobs run with `GENG_HOME` in the
+  mirror's own directory, never the remote machine's `~/.cache/geng`, which
+  another checkout there uses.
+- **Which jobs.** Every gate, and each part of `run` and `optimize`, may run
+  there but `suites` and `scaling`, which measure time and instructions,
+  the machine's own; `wire`, which writes its reports into the repository;
+  and `browser`, whose browsers are installed here (`LOCAL_ONLY`). A job
+  goes there when it does not fit here and fits there, by its cores, its
+  memory and the remote machine's own load, read by ssh every 5 s, so that
+  another user of the machine is counted; and only when, at the host's
+  `slow` factor, it would not become the longest chain left. While `suites`
+  runs alone here, jobs start there.
+- **The same job.** The command runs under `jobwrap.py` in a systemd scope
+  there, its paths moved to the mirror's; its output streams back into its
+  log here, and its costs file is read back when it ends. `history.json`
+  notes where each run was.
+
+Measured with gmktec7 (16 cores, a Ryzen 7 8845HS, 59 GB) beside this
+machine (32 cores, a Ryzen 9 9950X), the nineteen with nothing changed
+between runs:
+
+| run | wall | CPU here |
+|---|---:|---:|
+| here alone | 3,585 s | 19.9 core-h |
+| with gmktec7, first (no `slow` factor, `fmt` failing in 1 s on the mirror's missing `.git`) | 2,208 s | 13.2 core-h |
+| with gmktec7, `slow` 1.3 | 2,866 s | 17.2 core-h |
+
+The first run sent `fmt-fuzz` there in its first seconds, where it took
+1,524 s (1,089 s here) and was the longest job; at 1.3 the second kept every
+long job here, gmktec7 ran three jobs from second 170 to 1,230, and `fmt`
+took 1,933 s here, crowded, where alone it takes about 670. Measured that
+second run, the jobs that ran on both machines took 0.85 to 1.1 times as
+long there, so `slow` is now 1.1.
+
+**Dnene28 · The gates may run jobs on another machine, by ssh, in a mirror
+of this checkout.** Gilbert's, 2026-11-09: gmktec7, 16 slower cores on the
+same network, with ssh and devbox but no shared filesystem.
+
 
 A target is a (compiler, backend, runtime) triple, not just a backend.
 

@@ -1,4 +1,5 @@
-"""A small scheduler for a graph of jobs on one machine.
+"""A small scheduler for a graph of jobs on one machine, and on others it
+can reach by ssh.
 
 Each job declares the cores and memory it needs and the jobs it waits on.
 The scheduler starts a ready job when its cores and memory fit in what the
@@ -11,12 +12,22 @@ time and peak memory (`jobwrap.py` reads them from the job's cgroup) into a
 history file, and the next run schedules by those numbers rather than by the
 job's declaration, which is only the first guess. `gates.py` is the user;
 `harness/README.md`, "Running the gates together", says what it does.
+
+A **remote host** (`Host`) is another machine with a copy of the repository,
+a mirror `gates.py` syncs before the jobs that may run there. A job marked
+`remote` starts here when it fits and there when it does not: the same
+command, under the same `jobwrap.py` in a systemd scope there, its paths
+moved to the mirror's and its output streamed back into its log here. The
+remote machine's own load, read by ssh every few seconds, is counted as this
+one's is, since others may be using it ("Gates on another machine",
+Dnene28).
 """
 
 from __future__ import annotations
 
 import json
 import os
+import shlex
 import statistics
 import subprocess
 import sys
@@ -74,6 +85,65 @@ class Job:
     # Its work runs in systemd scopes of its own, outside its cgroup, so what
     # it learns understates it: schedule it at least at its declaration.
     escapes: bool = False
+    # It may run on a remote host: it reads the repository and writes only
+    # its work directory and its log.
+    remote: bool = False
+    # It may start beside a job that runs alone: it is light enough not to
+    # disturb what that job measures (a sync, mostly the network).
+    beside_alone: bool = False
+
+
+@dataclass
+class Host:
+    """A machine reached by ssh, with a mirror of the repository at `root`."""
+
+    name: str  # the ssh destination
+    ncpu: int
+    mem_mb: int
+    root: str  # the mirror's path there
+    home: str  # the GENG_HOME jobs there use, the mirror's own
+    local_root: Path  # the repository here, whose paths a job's command names
+    # How much longer a job takes there than here: a job goes there only
+    # when, that much longer, it is not the longest chain left. gmktec7's
+    # second run measured 0.85 to 1.1 (`run:geng-hs-staged` 722 s here, 605 s
+    # there; `run:geng-beam` 548 s and 602 s); at 1.3, from a first run where
+    # it was crowded too, it sat idle for 17 minutes (Dnene28).
+    slow: float = 1.1
+    used_cores: int = 0
+    used_mem: int = 0
+    busy: float = 0.0
+    polled: float = 0.0
+
+    def load(self) -> float:
+        """Threads ready to run there, as `runnable` counts them here."""
+        try:
+            out = subprocess.run(["ssh", "-o", "BatchMode=yes", self.name, "cat /proc/loadavg"],
+                                 capture_output=True, text=True, timeout=10).stdout  # fmt: skip
+            return max(0, int(out.split()[3].split("/")[0]) - 1)
+        except (subprocess.SubprocessError, OSError, ValueError, IndexError):
+            return float(self.ncpu)  # unreachable: as if full
+
+    def moved(self, arg: str) -> str:
+        """An argument with the repository's path here moved to the mirror's."""
+        if arg == sys.executable:
+            return "python3"
+        here = str(self.local_root)
+        return self.root + arg[len(here):] if arg.startswith(here) else arg
+
+    def command(self, job: Job, cap_mb: int, stats: str) -> list[str]:
+        inner = ["systemd-run", "--user", "--scope", "-q", "-p", f"MemoryMax={cap_mb}M", "-p", "MemorySwapMax=0",
+                 "python3", f"{self.root}/harness/jobwrap.py", stats, "--", *(self.moved(a) for a in job.cmd)]  # fmt: skip
+        cwd = self.moved(str(job.cwd or self.local_root))
+        line = f"cd {shlex.quote(cwd)} && GENG_HOME={shlex.quote(self.home)} exec {shlex.join(inner)}"
+        return ["ssh", "-o", "BatchMode=yes", self.name, line]
+
+    def stats(self, path: str) -> dict:
+        try:
+            out = subprocess.run(["ssh", "-o", "BatchMode=yes", self.name, f"cat {shlex.quote(path)}"],
+                                 capture_output=True, text=True, timeout=30).stdout  # fmt: skip
+            return json.loads(out)
+        except (subprocess.SubprocessError, OSError, ValueError):
+            return {}
 
 
 @dataclass
@@ -85,6 +155,7 @@ class Outcome:
     peak_mb: int | None = None
     oom: bool = False
     started: float = 0.0
+    host: str = ""  # the remote host it ran on, or "" here
 
 
 @dataclass
@@ -151,6 +222,8 @@ class History:
             entry["oom"] = True
         if o.job.workers:
             entry["workers"] = o.job.workers
+        if o.host:
+            entry["host"] = o.host
         self.data.setdefault(o.job.name, []).append(entry)
         self.data[o.job.name] = self.data[o.job.name][-KEEP:]
 
@@ -185,7 +258,9 @@ def run(
     mem_budget_mb: int,
     on_done=None,
     stats_dir: Path,
+    hosts: list[Host] | None = None,
 ) -> list[Outcome]:
+    hosts = hosts or []
     by_name = {j.name: j for j in jobs}
     for j in jobs:
         j.after = [d for d in j.after if d in by_name]
@@ -200,6 +275,24 @@ def run(
     used_mem = 0
     busy = float(runnable())
     last_start = 0.0
+
+    def remote_for(n: str) -> Host | None:
+        """A remote host the job fits on now, if it may run on one."""
+        if not by_name[n].remote:
+            return None
+        need = needs[n]
+        longest = max((rank[p] for p in pending), default=0.0)
+        for h in hosts:
+            if rank[n] * h.slow > longest:
+                continue
+            if time.monotonic() - h.polled > 5:
+                h.busy = (1 - SMOOTH) * h.busy + SMOOTH * h.load() if h.polled else h.load()
+                h.polled = time.monotonic()
+            c = min(need.cores, h.ncpu)
+            if (h.used_cores + c <= h.ncpu and h.used_mem + need.mem_mb <= h.mem_mb
+                    and (h.busy + c <= h.ncpu or not h.used_cores)):  # fmt: skip
+                return h
+        return None
 
     def finish(o: Outcome) -> None:
         done[o.job.name] = o
@@ -219,9 +312,19 @@ def run(
         alone_running = any(o.job.alone for _, o, _ in running.values())
         if alone_ready:
             # Start no one else, so the machine drains, then run it by itself.
-            to_start = [alone_ready[0]] if not running else []
+            to_start = [(alone_ready[0], None)] if not any(o.host == "" for _, o, _ in running.values()) else []
         elif alone_running:
+            # The job alone is alone on this machine; another may take work.
             to_start = []
+            if time.monotonic() - last_start >= SETTLE:
+                for n in ready:
+                    if by_name[n].beside_alone:
+                        to_start.append((n, None))
+                        break
+                    h = remote_for(n)
+                    if h:
+                        to_start.append((n, h))
+                        break
         elif running and time.monotonic() - last_start < SETTLE:
             to_start = []
         else:
@@ -234,17 +337,21 @@ def run(
                     and mem + need.mem_mb <= mem_budget_mb
                     and load + need.cores <= ncpu
                 ):
-                    to_start.append(n)
+                    to_start.append((n, None))
                     cores += need.cores
                     mem += need.mem_mb
                     load += need.cores
                     # One at a time, idle machine or not, so each shows in the load.
                     break
+                placed = remote_for(n)
+                if placed:
+                    to_start.append((n, placed))
+                    break
             # What was just started counts before it shows in the load.
             busy = load
         if to_start:
             last_start = time.monotonic()
-        for n in to_start:
+        for n, host in to_start:
             job = by_name[n]
             need = needs[n]
             pending.remove(n)
@@ -253,6 +360,19 @@ def run(
             stats.unlink(missing_ok=True)
             job.log.parent.mkdir(parents=True, exist_ok=True)
             out = job.log.open("wb")
+            if host:
+                cores = min(need.cores, host.ncpu)
+                remote_stats = host.moved(str(stats))
+                cmd = host.command(job, cap, remote_stats)
+                subprocess.run(["ssh", "-o", "BatchMode=yes", host.name,
+                                f"mkdir -p {shlex.quote(str(Path(remote_stats).parent))} && rm -f {shlex.quote(remote_stats)}"],
+                               capture_output=True, timeout=30)  # fmt: skip
+                proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+                host.used_cores += cores
+                host.used_mem += need.mem_mb
+                host.busy += cores
+                running[n] = (proc, Outcome(job, 0, started=time.monotonic(), host=host.name), out)
+                continue
             cmd = [
                 "systemd-run", "--user", "--scope", "-q",
                 "-p", f"MemoryMax={cap}M", "-p", "MemorySwapMax=0",
@@ -272,17 +392,23 @@ def run(
                 continue
             out.close()
             del running[n]
-            used_cores -= needs[n].cores
-            used_mem -= needs[n].mem_mb
             o.code = code
             o.wall = time.monotonic() - o.started
-            try:
-                s = json.loads((stats_dir / f"{n}.json").read_text())
-                o.cpu = s.get("cpu")
-                o.peak_mb = s.get("peak_mb")
-                o.oom = bool(s.get("oom_kills"))
-            except (OSError, ValueError):
-                pass
+            host = next((h for h in hosts if h.name == o.host), None)
+            if host:
+                host.used_cores -= min(needs[n].cores, host.ncpu)
+                host.used_mem -= needs[n].mem_mb
+                s = host.stats(host.moved(str(stats_dir / f"{n}.json")))
+            else:
+                used_cores -= needs[n].cores
+                used_mem -= needs[n].mem_mb
+                try:
+                    s = json.loads((stats_dir / f"{n}.json").read_text())
+                except (OSError, ValueError):
+                    s = {}
+            o.cpu = s.get("cpu")
+            o.peak_mb = s.get("peak_mb")
+            o.oom = bool(s.get("oom_kills"))
             finish(o)
     return [done[j.name] for j in jobs]
 
