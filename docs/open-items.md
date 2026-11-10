@@ -10993,6 +10993,16 @@ the way to build the first Geng-written compiler from source.
       a lookup call that asks the system, keys folded to one case on
       Windows, or a note that says to fold them. To decide before puritty
       on Windows reads one.
+- [ ] **A Windows package's system libraries and the GUI subsystem**
+      (puritty `docs/windows.md` WS15, 2026-11-09). puritty's Windows
+      window calls `gdi32`, `user32` and `imm32`, which have no
+      `pkg-config` module for a `[native]` table to name (D890), and has to
+      be linked for the GUI subsystem (`-mwindows`), or Windows opens a
+      console beside it. Geng's build has neither; its probe passes both in
+      `GENG_LDFLAGS`, which reaches every program in the shell. Candidates:
+      a `[native]` key for system libraries and one for the subsystem in
+      an application's manifest, or a package's own `.pc` file for the
+      libraries. Gilbert to choose.
 - [ ] **D1063: the compiler on Windows.** The self-hosted compiler,
       cross-compiled from Linux with D1062's target (clang for
       `x86_64-w64-mingw32`, tested on Windows), and from then built on
