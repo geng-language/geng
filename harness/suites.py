@@ -335,6 +335,15 @@ SUITES = [
         beam=True,
         native=True,
     ),
+    # gren-i18next, ported for puritty's settings window (Dnene43): 34, as
+    # stock Gren 0.6.6 passes the same suite.
+    Suite(
+        "i18next",
+        "vendor/gilramir/gren-i18next/tests",
+        [Run("Main", {"passed": 34, "failed": 0})],
+        beam=True,
+        native=True,
+    ),
     # The formatter's CLI, whose suite spawns the built app as `../app`: the
     # modes that write files, `--diff`, `--show`, `--remove-unused-imports`
     # (m1a-fmt.md §F18). 90 where it was 92: an import starts at column 1

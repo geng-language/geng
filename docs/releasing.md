@@ -151,7 +151,7 @@ its parser and syntax tree (`go/ast`, `go/parser`); these could be offered
 later for tools, once their shape settles.
 
 **Hosted,** Gilbert's: `gren-toml`, `gren-argparse`, `gren-bignum`,
-`gren-civil-time`, `gren-diff`, `gren-format-lib`, and the tools
+`gren-civil-time`, `gren-diff`, `gren-format-lib`, `gren-i18next`, and the tools
 `gren-unit-node`, `gren-format`, `gren-coverage-node`. The toolchain needs
 `gren-toml` (reading `geng.toml`) and `gren-bignum` (the refinement checker)
 and carries pinned copies of them; applications get them as hosted packages
@@ -162,6 +162,20 @@ first release, TOML among them; he will update this list. Go's standard
 library has the counterparts of three (`math/big` for bignum, `time` for
 civil-time, `flag` for argparse), and a library the toolchain itself needs,
 as TOML is, is already tied to its versions.
+
+**`gren-i18next` (Dnene43, 2026-11-10).** Gilbert's port of elm-i18next:
+translations as flat dotted keys, `{{name}}` placeholders, and a list of
+languages tried in order. Gilbert asked for it to be ported to Geng and
+used for puritty's settings window in English and Korean, and in time
+added to the standard library. It is vendored as the others are
+(`vendor/gilramir/gren-i18next`, branch `geng`, pinned at its `main`).
+The port changed one thing in the module: `customReplace` compared two
+`CustomTranslationElement a` with `==`, which asks for equality on the
+replacement type and which Geng's classes refuse as ambiguous, so it
+matches the placeholder by name instead. The suite (`suites` gate,
+`i18next`) passes 34 of 34 on node, the BEAM and native, as stock Gren
+0.6.6 does. It is hosted until the list above is revised; its examples
+are still Gren browser apps and are not built.
 
 What it costs: a fix to a standard library package waits for a toolchain
 point release (Go accepts this and makes point releases cheap); the corpus's
