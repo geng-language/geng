@@ -102,48 +102,30 @@ rule). The plain `D<N>` numbers up to D1102 stay, and no machine adds more.
 ## The gate
 
 `./harness/run.py` is the criterion: one corpus program, every target, compare
-observable output. `./harness/core-golden.py` pins the Core the fork emits,
-`./harness/fmt.py` says the formatter does not change one, `./harness/native.py`
-runs the kernel's primitives against the JavaScript, and the spike's programs and
-five more through the C backend, under clang, gcc
-and UBSan (`m3-native.md` §NA21), `./harness/wire.py`
-holds the Core wire format to C10's canonical profile with a second codec built
-from the schema, `./harness/cache.py` builds every case twice and demands
-the same bytes, `./harness/proto.py` holds `geng protobuf`'s reader and
-generator to `corpus/proto/`, and `./harness/resolve.py` holds the resolver and
-`geng.lock` to `corpus/resolve/` against a local git daemon, `./harness/refine.py`
-holds the refinement checker's report of every goal, and the errors it
-refuses with, to `corpus/refine/`,
-`./harness/oracle.py` puts every question the checker asks its solver to Z3 and
-demands the same answer (`m4-refine.md` §RF25, D803), `./harness/own.py` holds
-the ownership checker's errors and facts to `corpus/own/`, each case built cold
-and warm and the warm report held to the cold one byte for byte (`m4-own.md`
-§OW27), and its semver cases' `diff`, `bump`, `validate` and `docs` (§OW33),
-`./harness/quad.py` holds the quadratic shapes report to `corpus/quad/`
-(`m4-quadratic.md` §QD12, D1070),,
-`./harness/browser.py` runs `corpus/browser/` in Playwright's Chromium, Firefox
-and WebKit (`browser.md` §BR8, D1098), and
-`./harness/suites.py` builds the ported packages' own test suites, `core`'s among
-them, and holds each to its count and to the bindings the specializer gives
-up on in it (D356), and six of them to the same count on the BEAM (D459) and natively (D759), `./harness/beam.py` compiles the BEAM runtime and holds
-it to §E18's rules, and holds the Geng linker to the compiler's own link on
-129 of the 131 accept cases, `Geng.Core.Prim` to the compiler's own
-primitive table, every emitted form's `-file` attribute to a real Geng row,
-and the emitted Erlang to the `-spec`s derived from its Core types under
-`dialyzer` (`m2-beam.md` §BM19, §BM21, §BM26), `./harness/embed.py` builds
-every pure accept case as a `runtime = "host"` library and holds it to its
-expected output from C and Go hosts, threads, `fork` and `GENG_GC_STRESS`
-(`m3-embed.md` §EM19), `./harness/scaling.py` holds every sweep probe's
-instructions, native bytes and the compiler's own bytes to how they grow over three sizes,
-against a recorded list of the flags it must raise (`m3-scaling.md` §SG10, D726),
-`run.py --optimize` is the `optimize` gate, the accept cases compiled with
-`--optimize` on `geng-hs`, `geng-beam` and `geng-c` (D659, `m3-closeout.md`
-§CL11), and `./harness/fmt-fuzz.py` runs the formatter's fuzzers
-over Geng's syntax with the `gren-format` CLI built by the fork (§F18). `./harness/gates.py`
-runs all of them at once, each into
-`.harness-work/gates/<gate>.log`, all nineteen (the eighteen a non-syntax change
-needs, and `fmt-fuzz`, 35 minutes on top), `suites` alone first because
-some suites measure wall-clock time and the others together after it, instead
-of run one after another
-(`harness/README.md`, "Running the gates together"). A change that moves any of them without an explanation in the
-same commit is not finished.
+observable output. Nineteen gates in all, each with its section in
+`harness/README.md` (which says what it holds and why):
+
+| gate | holds |
+|---|---|
+| `run` | every corpus case on every target |
+| `optimize` | the accept cases with `--optimize` on geng-hs, geng-beam, geng-c |
+| `core-golden` | the Core the fork emits |
+| `fmt` | the formatter changes no case |
+| `native` | the kernel's primitives and the C backend, under clang, gcc, UBSan |
+| `wire` | the Core wire format, against a second codec from the schema |
+| `cache` | every case built twice gives the same bytes |
+| `proto`, `resolve` | `geng protobuf`; the resolver and `geng.lock` |
+| `refine`, `oracle` | the refinement checker's reports; its solver against Z3 |
+| `own` | the ownership checker, cold and warm, and its semver commands |
+| `quad` | the quadratic shapes report |
+| `browser` | `corpus/browser/` in Chromium, Firefox and WebKit |
+| `suites` | the ported packages' own suites, their counts and give-ups (D356) |
+| `beam` | the BEAM runtime, linker, prims, `-file` rows and `dialyzer` |
+| `embed` | every pure case as a host library, from C and Go |
+| `scaling` | how instructions and bytes grow over three sizes (D726) |
+| `fmt-fuzz` | the formatter's fuzzers, 35 minutes: only when Geng's syntax changed |
+
+`./harness/gates.py` runs them all (`suites` alone first, since some suites
+time themselves), each into `.harness-work/gates/<gate>.log`; `--remote
+gmktec7` runs them there. A change that moves any of them without an
+explanation in the same commit is not finished.
