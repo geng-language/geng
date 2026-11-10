@@ -902,9 +902,13 @@ machine too, by ssh, with no shared filesystem:
   `~/geng-gates/<this machine>` there, as it is, uncommitted edits and built
   compilers included: leaving out the vendored checkouts' git history, the
   compilers' caches (`.gren`, `dist-newstyle`), the gates' work and this
-  machine's devbox. Its `.devbox` is a link to the remote checkout's
-  (`~/prj/geng-lang/.devbox`, `REMOTE_DEVBOX`), which has the same lock, so
-  the binaries built here find their libraries there. The first sync sent
+  machine's devbox. The mirror has a devbox of its own, installed there
+  from this checkout's `devbox.json` when `devbox.lock` differs from the one
+  it was installed from (`.devbox/synced.lock`), so that a package added
+  here (`llvm`, for `llvm-profdata`, Dnene31) is there before a job needs
+  it, and the binaries built here find their libraries there (Dnene33). It
+  was a link to the remote checkout's own `.devbox` until that checkout,
+  another person's, did not have the package. The first sync sent
   1.3 GB in 28 s; later ones, the changes, in seconds.
 - **A path as long as this one.** The mirror is named so that its path is
   exactly as long as this checkout's (`/home/gram/geng-gates/ne` beside
@@ -944,6 +948,19 @@ long job here, gmktec7 ran three jobs from second 170 to 1,230, and `fmt`
 took 1,933 s here, crowded, where alone it takes about 670. Measured that
 second run, the jobs that ran on both machines took 0.85 to 1.1 times as
 long there, so `slow` is now 1.1.
+
+At 1.1, the nineteen with the three primitives of `m3-bytes-access.md`
+§BA21 (a change to `core`, so every gate rebuilt its cases): 2,306 s,
+12.5 core-hours here, `cache`, `fmt-fuzz`, `native`, `beam` and parts of
+`run` and `optimize` there; the longest job, `fmt-fuzz` there, 1,335 s.
+
+### Dnene33 · The mirror has its own devbox
+
+A remote machine's checkout belongs to whoever works there, and its
+`devbox.json` need not be this one's: gmktec7's had no `llvm` when
+`native.py` came to need `llvm-profdata` (Dnene31), and installing it there
+would have changed another checkout. The mirror installs its own from this
+checkout's lock, once a lock.
 
 **Dnene28 · The gates may run jobs on another machine, by ssh, in a mirror
 of this checkout.** Gilbert's, 2026-11-09: gmktec7, 16 slower cores on the

@@ -169,11 +169,13 @@ PARTS = LOGS / "parts"
 LOCAL_ONLY = {"suites", "scaling", "wire", "browser"}
 # What the mirror leaves out: the vendored checkouts' git history (this one's
 # is kept, 51 MB: `fmt` lists its files with `git ls-files`), the compilers'
-# caches, the gates' work, the machine's own devbox (the mirror's is linked to
-# the remote checkout's, `REMOTE_DEVBOX`, the same lock).
+# caches, the gates' work, and this machine's devbox: the mirror has its own,
+# installed there from this checkout's `devbox.json` whenever `devbox.lock`
+# differs from the one it was installed from (`.devbox/synced.lock`), so that
+# a package added here is there too and nothing of the remote's own
+# checkout is used or changed (Dnene33).
 SYNC_INCLUDES = ["/.git"]
 SYNC_EXCLUDES = [".git", ".gren", "dist-newstyle", ".harness-work", ".devbox", "__pycache__", "erl_crash.dump"]
-REMOTE_DEVBOX = "prj/geng-lang/.devbox"
 
 
 def remote_host(name: str) -> sched.Host:
@@ -201,10 +203,14 @@ def sync_job(h: sched.Host, after: list[str]) -> sched.Job:
     """The mirror brought up to this checkout, as it is, before any job there."""
     excludes = " ".join([*(f"--include={shlex.quote(i)}" for i in SYNC_INCLUDES),
                          *(f"--exclude={shlex.quote(e)}" for e in SYNC_EXCLUDES)])  # fmt: skip
+    install = (
+        f"cd {h.root} && {{ test -L .devbox && rm .devbox; "
+        "cmp -s devbox.lock .devbox/synced.lock || { devbox install && cp devbox.lock .devbox/synced.lock; }; }"
+    )
     script = (
-        f"ssh -o BatchMode=yes {h.name} 'mkdir -p {h.root} {h.home} && test -d ~/{REMOTE_DEVBOX} "
-        f"&& ln -sfn ~/{REMOTE_DEVBOX} {h.root}/.devbox' && "
-        f"rsync -a --delete {excludes} ./ {h.name}:{h.root}/"
+        f"ssh -o BatchMode=yes {h.name} 'mkdir -p {h.root} {h.home}' && "
+        f"rsync -a --delete {excludes} ./ {h.name}:{h.root}/ && "
+        f"ssh -o BatchMode=yes {h.name} {shlex.quote(install)}"
     )
     return sched.Job(f"sync:{h.name}", ["sh", "-c", script], PARTS / f"sync-{h.name}.log", cores=1, mem_mb=512,
                      wall=30, after=after, group="sync", cwd=REPO, beside_alone=True)  # fmt: skip
