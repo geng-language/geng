@@ -9,7 +9,8 @@
 
 /* The index of `Os.Error.ErrorKind`'s constructor, in its order. */
 enum { NOT_FOUND, PERMISSION_DENIED, ALREADY_EXISTS, NOT_A_DIRECTORY, IS_A_DIRECTORY,
-       DIRECTORY_NOT_EMPTY, STORAGE_FULL, INVALID_PATH, OTHER };
+       DIRECTORY_NOT_EMPTY, STORAGE_FULL, INVALID_PATH, CONNECTION_REFUSED, CONNECTION_RESET,
+       TIMED_OUT, UNREACHABLE, OTHER };
 
 static int32_t kind(int32_t code) {
     switch (code) {
@@ -34,6 +35,22 @@ static int32_t kind(int32_t code) {
     case ERROR_INVALID_NAME:
     case ERROR_BAD_PATHNAME:
     case ERROR_CANT_RESOLVE_FILENAME: return INVALID_PATH;
+    case WSAECONNREFUSED:
+    case ERROR_CONNECTION_REFUSED: return CONNECTION_REFUSED;
+    case WSAECONNRESET:
+    case WSAECONNABORTED:
+    case ERROR_NETNAME_DELETED:
+    case ERROR_CONNECTION_ABORTED: return CONNECTION_RESET;
+    case WSAETIMEDOUT:
+    case ERROR_SEM_TIMEOUT: return TIMED_OUT;
+    case WSAEHOSTUNREACH:
+    case WSAENETUNREACH:
+    case WSAENETDOWN:
+    case WSATRY_AGAIN:
+    case ERROR_HOST_UNREACHABLE:
+    case ERROR_NETWORK_UNREACHABLE: return UNREACHABLE;
+    case WSAHOST_NOT_FOUND:
+    case WSANO_DATA: return NOT_FOUND;
     default: return OTHER;
     }
 }

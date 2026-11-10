@@ -20,6 +20,10 @@
  * `InvalidPath`. */
 #define GENG_OS_NUL_IN_PATH (-1)
 
+/* A name lookup's failure (Dnene41): getaddrinfo(3)'s code, which is
+ * negative, added to this. `EAI_SYSTEM`'s is `errno`'s code instead. */
+#define GENG_OS_GAI (-1000)
+
 /* Added to a code about the second of a call's two paths. */
 #define GENG_OS_SECOND (1 << 20)
 
@@ -67,6 +71,8 @@ static inline char *geng_os_cpath(void *path) {
  * does. `terminal` is 1 for the master of a pty a child was started on
  * (`m3-os.md` §OS25), a pipe too, whose read answers `EIO` once every slave
  * is closed: the end, which the read answers as a pipe's 0.
+ * A connection (`Os.Net`, `geng_os_net.c`) is a pipe as well: its socket is
+ * non-blocking, read and written as a child's pipe is.
  *
  * `kept` holds what a read took from the descriptor and then gave back
  * because it lost a race before its answer was read (D1045, `m3-os.md`

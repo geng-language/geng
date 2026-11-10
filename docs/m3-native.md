@@ -284,7 +284,7 @@ package, and fifteen `node` and package cases:
 |---|---|---|
 | P5's `os` modules as written | `node-filepath`, `node-filehandle-metadata`, `node-process`, `node-childprocess` | `Os.Path`, `Os.File`, `Os.Env`, `Os.Process` (`node-process` also asks for the platform and architecture, which P5 does not list) |
 | `os` with streaming reads | `node-filesystem`, `node-childprocess-spawn` | a `Stream` over a file or a pipe, and a timer beside a child |
-| outside P5 | `node-filesystem-watch`, `node-signals`, `node-http-server`, `node-httpclient`, `core-stream`, `core-crypto`, `core-crypto-unreleased`, `inspect-core-types`, `main-crash-exit-status` | `Os.Net` is post-M3; signals are not portable (P5 rule 3); crypto and Web Streams have `js` rows only; the crash case's expected text is V8's |
+| outside P5 | `node-filesystem-watch`, `node-signals`, `node-http-server`, `node-httpclient`, `core-stream`, `core-crypto`, `core-crypto-unreleased`, `inspect-core-types`, `main-crash-exit-status` | `Os.Net` is post-M3 (built since, `m4-puritty.md` §VA66, Dnene41); signals are not portable (P5 rule 3); crypto and Web Streams have `js` rows only; the crash case's expected text is V8's |
 
 So **the portable corpus is M3's floor and the `os` package is its second
 half**, as the `beam` package was M2's.

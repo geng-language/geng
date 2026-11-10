@@ -785,8 +785,10 @@ geng_cancel geng_os_file_close(void *handle, geng_wait *wait) {
     h->kept = NULL;
     if (h->standard && h->which >= 0) return geng_os_succeed(wait, geng_slot_U(0));
     if (h->pipe) CancelIoEx(s, NULL);
-    BOOL closed = CloseHandle(s);
-    DWORD error = closed ? 0 : GetLastError();
+    /* A connection's is a socket (`geng_os_net.c`), which only closesocket
+     * may close. */
+    BOOL closed = h->socket ? closesocket((SOCKET) s) == 0 : CloseHandle(s);
+    DWORD error = closed ? 0 : h->socket ? (DWORD) WSAGetLastError() : GetLastError();
     /* A terminal's: what is typed, then the console, which hangs it up. */
     if (h->terminal) {
         if (h->input != NULL) {

@@ -4,11 +4,16 @@
  * `Interrupted` (D530): a row waits on `EAGAIN` and retries on `EINTR`, so one
  * that reaches here is a row's bug and is `Other`. */
 
+#define _GNU_SOURCE
+
+#include <netdb.h>
+
 #include "geng_os.h"
 
 /* The index of `Os.Error.ErrorKind`'s constructor, in its order. */
 enum { NOT_FOUND, PERMISSION_DENIED, ALREADY_EXISTS, NOT_A_DIRECTORY, IS_A_DIRECTORY,
-       DIRECTORY_NOT_EMPTY, STORAGE_FULL, INVALID_PATH, OTHER };
+       DIRECTORY_NOT_EMPTY, STORAGE_FULL, INVALID_PATH, CONNECTION_REFUSED, CONNECTION_RESET,
+       TIMED_OUT, UNREACHABLE, OTHER };
 
 static int32_t kind(int32_t code) {
     switch (code) {
@@ -24,6 +29,17 @@ static int32_t kind(int32_t code) {
     case EDQUOT: return STORAGE_FULL;
     case ENAMETOOLONG:
     case ELOOP: return INVALID_PATH;
+    case ECONNREFUSED: return CONNECTION_REFUSED;
+    case ECONNRESET:
+    case ECONNABORTED: return CONNECTION_RESET;
+    case ETIMEDOUT: return TIMED_OUT;
+    case EHOSTUNREACH:
+    case ENETUNREACH:
+    case ENETDOWN: return UNREACHABLE;
+    case GENG_OS_GAI + EAI_NONAME:
+    case GENG_OS_GAI + EAI_NODATA:
+    case GENG_OS_GAI + EAI_ADDRFAMILY: return NOT_FOUND;
+    case GENG_OS_GAI + EAI_AGAIN: return UNREACHABLE;
     default: return OTHER;
     }
 }
@@ -35,6 +51,10 @@ geng_cancel geng_os_error_kind(int32_t code, geng_wait *wait) {
 geng_cancel geng_os_error_detail(int32_t code, geng_wait *wait) {
     if (code == GENG_OS_NUL_IN_PATH) {
         const char *text = "the path holds a NUL byte";
+        return geng_os_succeed(wait, geng_slot_P(geng_os_bytes(text, strlen(text))));
+    }
+    if (code < GENG_OS_GAI + 100 && code > GENG_OS_GAI - 100) {
+        const char *text = gai_strerror(code - GENG_OS_GAI);
         return geng_os_succeed(wait, geng_slot_P(geng_os_bytes(text, strlen(text))));
     }
     /* One thread calls this, so `strerror`'s static buffer is safe. */

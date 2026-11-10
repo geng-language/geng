@@ -2235,3 +2235,85 @@ same three lines on `geng-c`, `geng-c-gc` and `geng-c-windows`, with and
 without `--optimize`, and on Windows 11 (beelink1), where the program was
 renamed and answered its new name. The C compiles with `-Wall -Wextra
 -Werror` under gcc and the Windows toolchain's clang.
+
+## VA66 · Connections over TCP, and secure random bytes (Dnene41) (2026-11-10)
+
+puritty's built-in ssh client (puritty `docs/ssh-client.md`, its step 2 of
+SC11, which Gilbert took with every leaning of its SC12 on 2026-11-10)
+needs a connection to a host and more secure random bytes than
+`Random.seedFromEntropy`'s eight. `m3-native.md` §NA had left `Os.Net` for
+after M3, and `os` had no socket on either platform.
+
+### Dnene41 · `Os.Net` and `Os.Random` in `os`
+
+**`Os.Net.connect : Permission -> { host, port } -> Task Error Socket`.**
+The name is looked up on a thread of the runtime's (`getaddrinfo` on
+Linux, `GetAddrInfoW` on Windows), which answers through a post (D897), so
+the program runs meanwhile; a cancelled lookup closes its post and the
+thread's answer is dropped. The addresses are then tried as RFC 8305 says:
+one family's and the other's in turn, starting with the first address's,
+each attempt started 250 ms after the one before unless that one failed
+sooner, and the first to connect is the answer. The schedule is Geng, in
+`Os.Net`; C does one attempt. Waiting on an attempt does not stop it, so
+the race that waits on several cancels nothing it should not, and every
+attempt is started inside a `Task.bracket` whose release closes it: a
+connect that ends however it ends, a race against a timer included, leaves
+no socket but the one it answered. A connect has no timeout of its own;
+the program races it against `Process.sleep`, as `core`'s `Task.race` doc
+shows for any task.
+
+**A connection is a handle.** The connected socket is the
+`geng_os_handle` a pipe to a child is, so `Os.File`'s rows read, write,
+wait to write and close it: on Linux non-blocking in the scheduler's
+`poll`, with `SIGPIPE` blocked around its writes; on Windows overlapped
+`ReadFile` and `WriteFile` through the completion port, with
+`ConnectEx`, and a new `socket` flag on the handle that makes its close
+`closesocket`. D1045 (a read that loses a race keeps its bytes) and D1049
+(`writeSome`, `writable`) hold for it as they do for a pipe. `Os.Net`
+names the rows over again, with its own operation names in errors:
+`connect host:port`, `read host:port`. `TCP_NODELAY` is set on every
+connection, since the first user is a terminal's keys.
+
+**Listening**, `listen`, `listenerPort`, `accept` and `closeListener`,
+is there so that a case can be its own server on both platforms, and a
+Geng server can follow. An accept that loses a race keeps the connection
+it took for the next, as a read keeps bytes. On Windows the listener is
+`SO_EXCLUSIVEADDRUSE`, not `SO_REUSEADDR`, which there lets another socket
+take the port.
+
+**Four kinds join `Os.Error.ErrorKind`**, before `Other`:
+`ConnectionRefused`, `ConnectionReset` (reset or aborted), `TimedOut`
+(the system's own wait for a connection) and `Unreachable` (no route to
+the host or its network, the network down, or a lookup the resolver could
+not finish). A name that names nothing is `NotFound`. On Linux a lookup's
+failure is `getaddrinfo`'s code added to `GENG_OS_GAI` (-1000), with
+`gai_strerror` for its words; Windows' are its own `WSA` codes, which
+`FormatMessageW` has words for.
+
+**Every Windows executable links `ws2_32`**, in the fork's
+`Terminal.Native`, as every one links `m`: `os` is the platform, its
+Windows rows call Winsock, and Dnene36's `[native]` libraries are a
+package's for every platform, so `os` could not name it there without
+Linux's link failing. `ConnectEx` and `AcceptEx` are asked of Winsock
+through `WSAIoctl`, so `mswsock` is not linked. What the extra import
+costs a program's start was not measured.
+
+**`Os.Random.bytes : Int -> Task Error Bytes`**, `n` bytes from
+`getrandom(2)` on Linux, and on Windows from the UCRT's `rand_s`, four
+bytes a call, which asks the generator `BCryptGenRandom` does and needs no
+library linked, as `core`'s entropy row already does (D499).
+
+**How it is held.** `accept/os-net` is its own server: it listens on
+127.0.0.1, connects by the name `localhost`, sends both ways, writes 4 MiB
+while the other side reads to the end, races a read against timers (with
+nothing sent the timer wins; with bytes sent, whichever wins, they are
+read once), closes, connects to the closed port (`ConnectionRefused`),
+gives a bad port and no host, races a connect against a timer, and draws
+random bytes. The same fifteen lines on `geng-c`, `geng-c-gc` and
+`geng-c-windows` (Wine), and on Windows 11 (beelink1) fifteen runs gave
+one output. Measured with `getent ahosts` and .NET's lookup: on nene
+`localhost` names 127.0.0.1 alone, and on beelink1 `::1` first, so there
+the case's connect is refused by `::1` and falls back to 127.0.0.1, and on
+nene it does not exercise that. Happy Eyeballs' 250 ms stagger, an
+unreachable address and `TimedOut` have no case: each needs a network the
+harness does not have.

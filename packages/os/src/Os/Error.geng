@@ -40,6 +40,11 @@ A call that has to wait for a pipe or a child waits, and one the platform
 interrupted is made again, so no kind says "not ready" or "interrupted" (D530).
 Anything the other kinds do not name is `Other`, with the platform's message in
 the error's `detail`.
+
+The four about a connection (Dnene41, [`Os.Net`](Os.Net)): the other end
+refused it, or reset or abandoned it after it was made; the system gave up
+waiting for it; or no route reaches the address or its network. A host name
+that names nothing is `NotFound`.
 -}
 type ErrorKind
     = NotFound
@@ -50,6 +55,10 @@ type ErrorKind
     | DirectoryNotEmpty
     | StorageFull
     | InvalidPath
+    | ConnectionRefused
+    | ConnectionReset
+    | TimedOut
+    | Unreachable
     | Other
 
 
@@ -96,6 +105,18 @@ kindToString kind =
 
         InvalidPath ->
             "InvalidPath"
+
+        ConnectionRefused ->
+            "ConnectionRefused"
+
+        ConnectionReset ->
+            "ConnectionReset"
+
+        TimedOut ->
+            "TimedOut"
+
+        Unreachable ->
+            "Unreachable"
 
         Other ->
             "Other"

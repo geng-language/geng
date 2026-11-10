@@ -222,6 +222,17 @@ a terminal showing EUC-KR sets it `False` (D1043). A size is 1 to 65,535
 each, and anything else fails before the program starts (D1044). `os` sets
 no `TERM`: the program's variables are yours to give.
 
+**Connections.** `Os.Net.connect permission { host, port }` looks the
+name up on a thread, tries its addresses as RFC 8305 says (Happy Eyeballs:
+one family and the other in turn, each 250 ms after the last), and answers
+the first that connects, closing the rest ([`m4-puritty.md` §VA66],
+Dnene41). It has no timeout: race it against `Process.sleep`, and what it
+had started is closed. A `Socket` is read and written as a pipe is, with
+`read`, `write`, `writeSome` and `writable`; `listen` and `accept` take
+connections. A failure's kind says `ConnectionRefused`, `ConnectionReset`,
+`TimedOut`, `Unreachable`, or `NotFound` for a name that names nothing.
+`Os.Random.bytes n` is `n` bytes from the system's secure generator.
+
 **A C row's blocking work goes on a thread of its own**, started with
 `geng_thread_start`, and comes back through a *post* (D897,
 [`m4-puritty.md` §VA6]): the row opens one on the program's thread, the
@@ -397,6 +408,7 @@ computed once for each natively, since the program is copied per type, so a
 [`m3-remset.md` §RS13]: ../m3-remset.md
 [`m4-puritty.md` §VA5]: ../m4-puritty.md
 [`m4-puritty.md` §VA6]: ../m4-puritty.md
+[`m4-puritty.md` §VA66]: ../m4-puritty.md
 [`m3-memory.md` §MM12]: ../m3-memory.md
 [`warts.md` §9.4]: ../warts.md
 [Keeping Geng programs linear]: performance.md

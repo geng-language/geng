@@ -1,0 +1,444 @@
+module Os.Net exposing
+    ( Listener
+    , Permission
+    , Socket
+    , accept
+    , close
+    , closeListener
+    , connect
+    , initialize
+    , listen
+    , listenerPort
+    , read
+    , writable
+    , write
+    , writeSome
+    )
+
+{-| Connections over TCP (geng-lang `m4-puritty.md` §VA66, Dnene41): a
+host's name looked up, a connection made to it, and bytes read and written
+as on a pipe.
+
+    Net.connect permission { host = "example.com", port = 22 }
+        |> Task.andThen (\socket -> Net.write (Bytes.fromString "hello") socket)
+
+A connect has no timeout of its own: race it against
+[`Process.sleep`](Process#sleep), and the connection that lost is given up
+and closed.
+
+@docs Permission, initialize, Socket, connect, read, write, writeSome, writable, close
+
+## Listening
+
+@docs Listener, listen, listenerPort, accept, closeListener
+
+-}
+
+import Bytes exposing (Bytes)
+import Extern
+import Os.Error exposing (Error, ErrorKind(..))
+import Os.Internal.Row as Row
+import Process
+import Task exposing (Task)
+import UInt8
+
+
+{-| The right to make connections.
+-}
+type Permission
+    = Permission
+
+
+{-| The `Permission`. Only the application may call this, not a package it
+depends on (D258).
+-}
+@capability
+initialize : Task x Permission
+initialize =
+    Task.succeed Permission
+
+
+{-| A connection, open until [`close`](#close). `name` is the host and the
+port as `connect` was given them, for its errors.
+-}
+type Socket
+    = Socket { name : String, handle : Extern.Handle }
+
+
+{-| Connect to a host by its name or its address, IPv4 or IPv6 (written
+without brackets), at a port from 1 to 65535.
+
+The name is looked up while the rest of the program runs, and its addresses
+are tried as RFC 8305 says (Happy Eyeballs): one family's and then the
+other's in turn, each started 250 ms after the one before unless that one
+failed sooner, and the first to connect is the answer. The others are
+closed. A connection's keys are not held back to fill a packet (`TCP_NODELAY`).
+
+A name that names nothing fails with `NotFound`; an address that refuses
+with `ConnectionRefused`; one that cannot be reached with `Unreachable` or,
+after the system's own wait, `TimedOut`. When every address fails, the
+error is the last one's.
+-}
+connect : Permission -> { host : String, port : Int } -> Task Error Socket
+connect _ target =
+    let
+        name =
+            target.host ++ ":" ++ String.fromInt target.port
+
+        operation =
+            "connect " ++ name
+    in
+    if target.port < 1 || target.port > 65535 then
+        Task.fail { kind = Other, operation = operation, path = Nothing, detail = "a port is from 1 to 65535" }
+
+    else if String.isEmpty target.host then
+        Task.fail { kind = NotFound, operation = operation, path = Nothing, detail = "no host was given" }
+
+    else
+        lookupExtern (Bytes.fromString target.host)
+            |> Task.andThen
+                (\found ->
+                    eyeballs target.port
+                        { waiting = interleave (entries found)
+                        , flying = []
+                        , last = 0
+                        }
+                )
+            |> Row.attempt operation Nothing
+            |> Task.map (\handle -> Socket { name = name, handle = handle })
+
+
+{-| The next bytes the other end sent, at most 65,536, waiting until some
+come; none once it has closed its side. A read that loses a race keeps
+what it had taken for the next (D1045), as a pipe's does.
+-}
+read : Socket -> Task Error Bytes
+read (Socket s) =
+    readExtern s.handle
+        |> Row.attempt ("read " ++ s.name) Nothing
+
+
+{-| Send every byte, waiting while the connection takes no more.
+-}
+write : Bytes -> Socket -> Task Error {}
+write bytes (Socket s) =
+    writeExtern s.handle bytes
+        |> Row.attempt ("write " ++ s.name) Nothing
+
+
+{-| Send what the connection takes now, and answer how many bytes that was,
+0 when it takes none (D1049). It never waits: a loop keeps the rest and races
+[`writable`](#writable) beside its read.
+-}
+writeSome : Bytes -> Socket -> Task Error Int
+writeSome bytes (Socket s) =
+    writeSomeExtern s.handle bytes
+        |> Row.attempt ("write " ++ s.name) Nothing
+
+
+{-| Wait until the connection takes bytes again, at once if it does now. It
+takes nothing, so a race may cancel it and lose nothing.
+-}
+writable : Socket -> Task Error {}
+writable (Socket s) =
+    writableExtern s.handle
+        |> Row.attempt ("write " ++ s.name) Nothing
+
+
+{-| Close the connection. A read or a write after it fails.
+-}
+close : Socket -> Task Error {}
+close (Socket s) =
+    closeExtern s.handle
+        |> Row.attempt ("close " ++ s.name) Nothing
+
+
+-- LISTENING
+
+
+{-| A socket that takes connections, open until
+[`closeListener`](#closeListener).
+-}
+type Listener
+    = Listener { name : String, handle : Extern.Handle }
+
+
+{-| Listen at an address, or a name's first address, and a port: 0 for one
+the system chooses, which [`listenerPort`](#listenerPort) answers.
+`"127.0.0.1"` takes connections from this machine only, `"0.0.0.0"` from
+anywhere.
+-}
+listen : Permission -> { host : String, port : Int } -> Task Error Listener
+listen _ target =
+    let
+        name =
+            target.host ++ ":" ++ String.fromInt target.port
+
+        operation =
+            "listen " ++ name
+    in
+    if target.port < 0 || target.port > 65535 then
+        Task.fail { kind = Other, operation = operation, path = Nothing, detail = "a port is from 0 to 65535" }
+
+    else
+        lookupExtern (Bytes.fromString target.host)
+            |> Task.andThen
+                (\found ->
+                    when Array.first (entries found) is
+                        Just entry ->
+                            listenExtern entry target.port
+
+                        Nothing ->
+                            Task.fail 0
+                )
+            |> Row.attempt operation Nothing
+            |> Task.map (\handle -> Listener { name = name, handle = handle })
+
+
+{-| The port the listener is at.
+-}
+listenerPort : Listener -> Task Error Int
+listenerPort (Listener l) =
+    listenerPortExtern l.handle
+        |> Row.attempt ("listen " ++ l.name) Nothing
+
+
+{-| The next connection made to the listener, waiting until one is. An
+accept that loses a race keeps the connection it took for the next.
+-}
+accept : Listener -> Task Error Socket
+accept (Listener l) =
+    acceptExtern l.handle
+        |> Row.attempt ("accept " ++ l.name) Nothing
+        |> Task.map (\handle -> Socket { name = l.name, handle = handle })
+
+
+{-| Stop listening. Connections already accepted stay open.
+-}
+closeListener : Listener -> Task Error {}
+closeListener (Listener l) =
+    listenerCloseExtern l.handle
+        |> Row.attempt ("close " ++ l.name) Nothing
+
+
+-- HAPPY EYEBALLS
+
+
+{-| The addresses not tried yet, the attempts in flight, and the last
+failure's code. -}
+type alias Eyeballs =
+    { waiting : Array Bytes
+    , flying : Array Extern.Handle
+    , last : Int
+    }
+
+
+type Turn
+    = Connected Int
+    | Failed { index : Int, code : Int }
+    | NextDue
+
+
+{-| How long an attempt has before the next address is tried beside it
+(RFC 8305 §5, "Connection Attempt Delay"). -}
+attemptDelay : Float
+attemptDelay =
+    250
+
+
+{-| The first attempt to connect, of those in flight and those still to
+start. Each attempt is started inside a bracket that closes it when the
+connect ends, however it ends: the one taken has no socket left to close. -}
+eyeballs : Int -> Eyeballs -> Task Int Extern.Handle
+eyeballs port state =
+    if Array.isEmpty state.flying then
+        startNext port state
+
+    else
+        let
+            dones =
+                Array.indexedMap
+                    (\index attempt ->
+                        attemptDoneExtern attempt
+                            |> Task.map (\_ -> Connected index)
+                            |> Task.onError (\code -> Task.succeed (Failed { index = index, code = code }))
+                    )
+                    state.flying
+
+            next =
+                if Array.isEmpty state.waiting then
+                    []
+
+                else
+                    [ Process.sleep attemptDelay |> Task.map (\_ -> NextDue) ]
+        in
+        when Array.popFirst (dones ++ next) is
+            Nothing ->
+                Task.fail state.last
+
+            Just { first, rest } ->
+                Task.race first rest
+                    |> Task.andThen
+                        (\turn ->
+                            when turn is
+                                Connected index ->
+                                    when Array.get index state.flying is
+                                        Just attempt ->
+                                            attemptTakeExtern attempt
+
+                                        Nothing ->
+                                            Task.fail state.last
+
+                                Failed failed ->
+                                    let
+                                        gone =
+                                            Array.get failed.index state.flying
+                                                |> Maybe.map (\attempt -> attemptCloseExtern attempt)
+                                                |> Maybe.withDefault (Task.succeed {})
+                                    in
+                                    gone
+                                        |> Task.andThen
+                                            (\_ ->
+                                                eyeballs port
+                                                    { state
+                                                        | flying = Array.remove failed.index state.flying
+                                                        , last = failed.code
+                                                    }
+                                            )
+
+                                NextDue ->
+                                    startNext port state
+                        )
+
+
+{-| The next address's attempt started, in a bracket of its own, and the
+race again; an attempt that fails to start is a failure like any other. -}
+startNext : Int -> Eyeballs -> Task Int Extern.Handle
+startNext port state =
+    when Array.popFirst state.waiting is
+        Nothing ->
+            Task.fail state.last
+
+        Just { first, rest } ->
+            Task.bracket
+                (attemptExtern first port
+                    |> Task.map Ok
+                    |> Task.onError (\code -> Task.succeed (Err code))
+                )
+                (\started ->
+                    when started is
+                        Ok attempt ->
+                            attemptCloseExtern attempt
+
+                        Err _ ->
+                            Task.succeed {}
+                )
+                (\started ->
+                    when started is
+                        Ok attempt ->
+                            eyeballs port { state | waiting = rest, flying = Array.pushLast attempt state.flying }
+
+                        Err code ->
+                            eyeballs port { state | waiting = rest, last = code }
+                )
+
+
+{-| The lookup's addresses, `entrySize` bytes each. -}
+entries : Bytes -> Array Bytes
+entries found =
+    Array.range 0 (Bytes.length found // entrySize - 1)
+        |> Array.map (\i -> Bytes.slice (i * entrySize) ((i + 1) * entrySize) found)
+
+
+entrySize : Int
+entrySize =
+    17
+
+
+{-| One family's addresses and the other's in turn, starting with the
+family of the first (RFC 8305 §4), each family's in the lookup's order. -}
+interleave : Array Bytes -> Array Bytes
+interleave found =
+    let
+        familyOf entry =
+            Bytes.get 0 entry |> Maybe.map UInt8.toInt |> Maybe.withDefault 0
+
+        firstFamily =
+            Array.first found |> Maybe.map familyOf |> Maybe.withDefault 0
+
+        mine =
+            Array.keepIf (\e -> familyOf e == firstFamily) found
+
+        others =
+            Array.keepIf (\e -> familyOf e /= firstFamily) found
+    in
+    alternate mine others []
+
+
+alternate : Array Bytes -> Array Bytes -> Array Bytes -> Array Bytes
+alternate these those done =
+    when Array.popFirst these is
+        Nothing ->
+            done ++ those
+
+        Just { first, rest } ->
+            alternate those rest (Array.pushLast first done)
+
+
+-- EXTERNS
+
+
+@extern(c, "geng_os_net_lookup")
+lookupExtern : Bytes -> Task Int Bytes
+
+
+@extern(c, "geng_os_net_attempt")
+attemptExtern : Bytes -> Int -> Task Int Extern.Handle
+
+
+@extern(c, "geng_os_net_attemptDone")
+attemptDoneExtern : Extern.Handle -> Task Int {}
+
+
+@extern(c, "geng_os_net_attemptTake")
+attemptTakeExtern : Extern.Handle -> Task Int Extern.Handle
+
+
+@extern(c, "geng_os_net_attemptClose")
+attemptCloseExtern : Extern.Handle -> Task x {}
+
+
+@extern(c, "geng_os_net_listen")
+listenExtern : Bytes -> Int -> Task Int Extern.Handle
+
+
+@extern(c, "geng_os_net_listenerPort")
+listenerPortExtern : Extern.Handle -> Task Int Int
+
+
+@extern(c, "geng_os_net_accept")
+acceptExtern : Extern.Handle -> Task Int Extern.Handle
+
+
+@extern(c, "geng_os_net_listenerClose")
+listenerCloseExtern : Extern.Handle -> Task Int {}
+
+
+@extern(c, "geng_os_file_read")
+readExtern : Extern.Handle -> Task Int Bytes
+
+
+@extern(c, "geng_os_file_write")
+writeExtern : Extern.Handle -> Bytes -> Task Int {}
+
+
+@extern(c, "geng_os_file_writeSome")
+writeSomeExtern : Extern.Handle -> Bytes -> Task Int Int
+
+
+@extern(c, "geng_os_file_writable")
+writableExtern : Extern.Handle -> Task Int {}
+
+
+@extern(c, "geng_os_file_close")
+closeExtern : Extern.Handle -> Task Int {}

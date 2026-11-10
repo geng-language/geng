@@ -1,0 +1,226 @@
+module Main exposing (main)
+
+{-| `Os.Net` and `Os.Random` (`m4-puritty.md` §VA66, Dnene41).
+
+The case is its own server: a listener on 127.0.0.1, which a connect to
+`localhost` reaches whichever of `::1` and `127.0.0.1` the name gives
+first, since an attempt that is refused gives way to the next address.
+What a race decides is unspecified, so each line says only what holds
+whichever branch won.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Os.Error
+import Os.Net as Net
+import Os.Random
+import Process
+import Task exposing (Task)
+
+
+line : String -> Task x {}
+line s =
+    Console.write (s ++ "\n")
+
+
+main : Task Never {}
+main =
+    Net.initialize
+        |> Task.andThen
+            (\perm ->
+                Net.listen perm { host = "127.0.0.1", port = 0 }
+                    |> Task.andThen (\listener -> Net.listenerPort listener |> Task.andThen (\port -> session perm listener port))
+            )
+        |> Task.andThen (\_ -> random)
+        |> Task.onError (\e -> line ("failed: " ++ Os.Error.toString e))
+
+
+type Side
+    = Server Net.Socket
+    | Client Net.Socket
+
+
+session : Net.Permission -> Net.Listener -> Int -> Task Os.Error.Error {}
+session perm listener port =
+    Task.concurrent
+        [ Net.accept listener |> Task.map Server
+        , Net.connect perm { host = "localhost", port = port } |> Task.map Client
+        ]
+        |> Task.andThen
+            (\sides ->
+                when { server = serverOf sides, client = clientOf sides } is
+                    { server = Just server, client = Just client } ->
+                        line "connected by name"
+                            |> Task.andThen (\_ -> exchange server client)
+                            |> Task.andThen (\_ -> Net.closeListener listener)
+                            |> Task.andThen (\_ -> refusals perm port)
+
+                    _ ->
+                        line "not connected"
+            )
+
+
+serverOf : Array Side -> Maybe Net.Socket
+serverOf sides =
+    Array.findFirst
+        (\s ->
+            when s is
+                Server _ ->
+                    True
+
+                Client _ ->
+                    False
+        )
+        sides
+        |> Maybe.andThen
+            (\found ->
+                when found.value is
+                    Server s ->
+                        Just s
+
+                    Client _ ->
+                        Nothing
+            )
+
+
+clientOf : Array Side -> Maybe Net.Socket
+clientOf sides =
+    Array.findFirst
+        (\s ->
+            when s is
+                Client _ ->
+                    True
+
+                Server _ ->
+                    False
+        )
+        sides
+        |> Maybe.andThen
+            (\found ->
+                when found.value is
+                    Client s ->
+                        Just s
+
+                    Server _ ->
+                        Nothing
+            )
+
+
+{-| Read until `n` bytes have come, or the end. -}
+readExactly : Int -> Net.Socket -> Bytes -> Task Os.Error.Error Bytes
+readExactly n socket got =
+    if Bytes.length got >= n then
+        Task.succeed got
+
+    else
+        Net.read socket
+            |> Task.andThen
+                (\more ->
+                    if Bytes.isEmpty more then
+                        Task.succeed got
+
+                    else
+                        readExactly n socket (Bytes.flatten [ got, more ])
+                )
+
+
+{-| Read to the end, counting. -}
+countToEnd : Net.Socket -> Int -> Task Os.Error.Error Int
+countToEnd socket count =
+    Net.read socket
+        |> Task.andThen
+            (\more ->
+                if Bytes.isEmpty more then
+                    Task.succeed count
+
+                else
+                    countToEnd socket (count + Bytes.length more)
+            )
+
+
+text : Bytes -> String
+text b =
+    Bytes.toStringLossy b
+
+
+exchange : Net.Socket -> Net.Socket -> Task Os.Error.Error {}
+exchange server client =
+    let
+        big =
+            Bytes.flatten (Array.repeat 4096 (Bytes.fromString (String.repeat 1024 "x")))
+    in
+    Net.write (Bytes.fromString "hello") client
+        |> Task.andThen (\_ -> readExactly 5 server Bytes.empty)
+        |> Task.andThen (\got -> line ("the server read: " ++ text got))
+        |> Task.andThen (\_ -> Net.write (Bytes.fromString "and back") server)
+        |> Task.andThen (\_ -> readExactly 8 client Bytes.empty)
+        |> Task.andThen (\got -> line ("the client read: " ++ text got))
+        -- nothing sent: the timer wins, and the read it cancelled took nothing
+        |> Task.andThen (\_ -> Task.race (Net.read server |> Task.map (\_ -> "read")) [ Process.sleep 50 |> Task.map (\_ -> "timer") ])
+        |> Task.andThen (\won -> line ("a read with nothing to read lost to: " ++ won))
+        -- sent, then a read raced against a timer of 0: whichever wins, the
+        -- bytes are read once
+        |> Task.andThen (\_ -> Net.write (Bytes.fromString "xyz") client)
+        |> Task.andThen (\_ -> Process.sleep 50)
+        |> Task.andThen (\_ -> Task.race (Net.read server |> Task.map Just) [ Process.sleep 0 |> Task.map (\_ -> Nothing) ])
+        |> Task.andThen
+            (\won ->
+                when won is
+                    Just got ->
+                        readExactly 3 server got
+
+                    Nothing ->
+                        readExactly 3 server Bytes.empty
+            )
+        |> Task.andThen (\got -> line ("after the race the server has: " ++ text got))
+        |> Task.andThen (\_ -> Net.writable client)
+        |> Task.andThen (\_ -> line "the client is writable")
+        -- 4 MiB, more than the system buffers: the write waits for the reader
+        |> Task.andThen
+            (\_ ->
+                Task.concurrent
+                    [ Net.write big client |> Task.andThen (\_ -> Net.close client) |> Task.map (\_ -> -1)
+                    , countToEnd server 0
+                    ]
+            )
+        |> Task.andThen (\counts -> line ("the server read to the end: " ++ String.fromInt (Array.foldl max 0 counts) ++ " bytes"))
+        |> Task.andThen (\_ -> Net.close server)
+        |> Task.andThen (\_ -> Net.read server |> Task.map (\_ -> "read") |> Task.onError (\_ -> Task.succeed "fails"))
+        |> Task.andThen (\r -> line ("a read after close: " ++ r))
+
+
+refusals : Net.Permission -> Int -> Task Os.Error.Error {}
+refusals perm port =
+    let
+        tryConnect target =
+            Net.connect perm target
+                |> Task.andThen (\s -> Net.close s |> Task.map (\_ -> "connected"))
+                |> Task.onError (\e -> Task.succeed (Os.Error.kindToString e.kind))
+    in
+    tryConnect { host = "127.0.0.1", port = port }
+        |> Task.andThen (\r -> line ("the closed listener's port: " ++ r))
+        |> Task.andThen (\_ -> tryConnect { host = "127.0.0.1", port = 0 })
+        |> Task.andThen (\r -> line ("port 0: " ++ r))
+        |> Task.andThen (\_ -> tryConnect { host = "127.0.0.1", port = 70000 })
+        |> Task.andThen (\r -> line ("port 70000: " ++ r))
+        |> Task.andThen (\_ -> tryConnect { host = "", port = 22 })
+        |> Task.andThen (\r -> line ("no host: " ++ r))
+        -- a connect given up by a race closes what it started
+        |> Task.andThen (\_ -> Task.race (tryConnect { host = "localhost", port = port }) [ Process.sleep 0 |> Task.map (\_ -> "timer") ])
+        |> Task.andThen (\_ -> line "a connect raced against a timer ends")
+
+
+random : Task Os.Error.Error {}
+random =
+    Task.map2 (\a b -> { a = a, b = b }) (Os.Random.bytes 64) (Os.Random.bytes 64)
+        |> Task.andThen
+            (\r ->
+                line
+                    ("random: "
+                        ++ String.fromInt (Bytes.length r.a)
+                        ++ " bytes, "
+                        ++ (if r.a == r.b then "the same twice" else "fresh each time")
+                    )
+            )
+        |> Task.andThen (\_ -> Os.Random.bytes 0)
+        |> Task.andThen (\z -> line ("random 0: " ++ String.fromInt (Bytes.length z) ++ " bytes"))

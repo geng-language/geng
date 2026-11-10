@@ -18,6 +18,7 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <winsock2.h>
 
 #include <string.h>
 
@@ -73,7 +74,9 @@ wchar_t *geng_os_wide(geng_bytes *bytes, int *code);
  * closing what it names. `terminal` is 1 for a pseudo console's pipes
  * (§WN18): `handle` is the one its output is read from and `input` the one
  * what is typed is written to, both overlapped, and `console` is the pseudo
- * console, NULL once it is closed.
+ * console, NULL once it is closed. `socket` is 1 for a connection
+ * (`Os.Net`, `geng_os_net.c`), a pipe too, whose `handle` is a SOCKET that
+ * only closesocket may close.
  *
  * `kept` holds what a read took and then gave back because it lost a race
  * before its answer was read (D1045, `m3-os.md` §OS27), in the order the
@@ -109,6 +112,8 @@ typedef struct geng_os_handle {
     int which;
     int writing;
     int failed;
+    int socket;
+    int pad;
 } geng_os_handle;
 
 #define GENG_OS_HANDLE_HEADER                                                                   \
@@ -130,6 +135,8 @@ static inline geng_os_handle *geng_os_handle_new(HANDLE handle, int pipe) {
     h->which = -1;
     h->writing = 0;
     h->failed = 0;
+    h->socket = 0;
+    h->pad = 0;
     return h;
 }
 
