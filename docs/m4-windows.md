@@ -1745,3 +1745,33 @@ provides with no `pkg-config` module, linked as `-l<name>` after everything
 `subsystem = "gui"` in an application's `[native]` table links a Windows
 program for the GUI subsystem; `"console"` is the default, a package may
 not say, and a Linux build does not read it.
+
+## WN27 · A package's headers for other packages' C (Dnene38)
+
+puritty's window on Windows (its `docs/windows.md` V52, WS18) draws with the
+same C as its window on X11: the face lookup, the shaping, the rasterising,
+the box drawing and the ink. That C is a package of its own,
+`puritty-text`, which `puritty-x11` and `puritty-win32` both depend on, and
+their C calls its functions and it calls theirs. A package's C was compiled
+with the runtime's directories and its `pkg-config` modules' `--cflags` on
+its include path and nothing else, so one package's C could not include a
+header of another's: the only ways were a path out of the package
+(`#include "../../../text/..."`), which holds only while the packages sit
+side by side in one checkout, or each package declaring the other's
+functions and types again.
+
+### Dnene38 · A package's `src/Ext/include` is on every C file's include path
+
+A package that has a `src/Ext/include` directory puts it on the include
+path of every C file a native build compiles, executable or library, after
+the runtime's own directories (so a package's header cannot stand in for
+`geng.h` or `geng_sys.h`) and in the order the packages come. The package's
+own `src/Ext/*.c` define what its headers declare, and the link joins them,
+as it joined every package's objects already. No `.c` file in
+`src/Ext/include` is compiled. Every package's directory is given to every
+file, not only to the packages that depend on it: the dependency is in the
+manifests, and a header no file includes costs nothing.
+
+`accept/native-package-header` holds it: `scale`'s header declares
+`scale_by`, its own C defines it, and `doubler`'s row calls it through the
+header, on `geng-c`, `geng-c-gc` and `geng-c-windows`.

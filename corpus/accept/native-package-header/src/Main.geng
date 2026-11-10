@@ -1,0 +1,14 @@
+module Main exposing (main)
+
+import Console
+import Doubler
+import Scale
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Task.map2 (\d f -> "scaled 21: " ++ String.fromInt d ++ "\nscale's own: " ++ String.fromInt f ++ "\n")
+        (Doubler.scaled 21)
+        Scale.factor
+        |> Task.andThen Console.write

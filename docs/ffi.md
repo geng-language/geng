@@ -215,6 +215,15 @@ platform's directory, each through the same wrapper. Nothing is compiled
 conditionally: a row a platform does not have is missing from its build and
 fails to link, naming the row.
 
+*A package's headers, 2026-11-10 (`m4-windows.md` §WN27, Dnene38).* A
+package's `src/Ext/include` directory, where it has one, is on the include
+path of every C file of a native build, the program's own and every
+package's, in the order the packages come and after the runtime's
+directories, so no package's header stands in for `geng.h`. It is how one
+package gives another's C a function to call: the header there declares it,
+the package's own `src/Ext/*.c` defines it, and both are linked into the one
+program. `src/Ext/include` holds headers only; no `.c` in it is compiled.
+
 *Amended 2026-09-18 (`warts.md` X20, `m1b-bracket.md` §E18).* **The arity an
 implementation is checked against is each language's own.** On JavaScript it
 is the declared arguments plus `succeed` and `fail` for a `Task` (D193), since a
