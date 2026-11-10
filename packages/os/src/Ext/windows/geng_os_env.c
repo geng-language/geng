@@ -148,3 +148,15 @@ geng_cancel geng_os_env_standardOutputTerminal(geng_wait *wait) {
     int32_t rows = info.srWindow.Bottom - info.srWindow.Top + 1;
     return geng_os_succeed(wait, geng_slot_I4(columns * 65536 + rows));
 }
+
+/* GetModuleFileNameW of the program itself, with a buffer that grows
+ * until the path fits (Dnene40): a long path is cut to the buffer and
+ * answered with ERROR_INSUFFICIENT_BUFFER. */
+geng_cancel geng_os_env_executable(geng_wait *wait) {
+    for (DWORD size = 260;; size *= 2) {
+        wchar_t *buffer = geng_alloc_atomic(size * sizeof *buffer, GENG_HEADER_RAW(size * sizeof *buffer));
+        DWORD n = GetModuleFileNameW(NULL, buffer, size);
+        if (n == 0) return geng_os_fail_last(wait);
+        if (n < size) return geng_os_succeed(wait, geng_slot_P(geng_os_wtf8(buffer, (ptrdiff_t) n)));
+    }
+}

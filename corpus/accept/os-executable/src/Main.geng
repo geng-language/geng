@@ -1,0 +1,38 @@
+module Main exposing (main)
+
+{-| `Os.Env.executable` (`m4-puritty.md` §VA65, Dnene40): the path of the
+program's own file, absolute, there, and named as the harness builds it
+(`app`, or `app.exe` on Windows).
+-}
+
+import Console
+import Os.Env
+import Os.Error
+import Os.File as File
+import Os.Path as Path
+import Task exposing (Task)
+
+
+line : String -> Task x {}
+line s =
+    Console.write (s ++ "\n")
+
+
+main : Task Never {}
+main =
+    Task.map2 (\p fs -> { path = p, fs = fs }) Os.Env.executable File.initialize
+        |> Task.andThen
+            (\r ->
+                let
+                    name =
+                        Path.filename r.path
+
+                    bare =
+                        if String.endsWith ".exe" name then String.dropLast 4 name else name
+                in
+                line ("absolute: " ++ (if Path.isAbsolute r.path then "yes" else "no"))
+                    |> Task.andThen (\_ -> line ("named: " ++ bare))
+                    |> Task.andThen (\_ -> File.exists r.fs r.path)
+                    |> Task.andThen (\there -> line ("there: " ++ (if there then "yes" else "no")))
+            )
+        |> Task.onError (\e -> line ("failed: " ++ Os.Error.toString e))

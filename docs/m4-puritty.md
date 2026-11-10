@@ -2212,3 +2212,26 @@ way.
 program gave the same lines on Windows 11; `accept/os-directory-watch-gone`
 on `geng-c` and `geng-c-gc`. The new C compiles with `-Wall -Wextra
 -Werror` under gcc, clang and the Windows toolchain's clang.
+
+## VA65 · A program's own file (Dnene40) (2026-11-10)
+
+puritty's terminals open its settings window by starting the program
+again as `puritty settings` (puritty `docs/settings.md` ST9, V57), so a
+program needs its own file's path; `os` had none.
+
+### Dnene40 · `Os.Env.executable : Task Error Path`
+
+The file the program was started from, absolute. On Linux it is
+`readlink` of `/proc/self/exe`, with a buffer that grows until the path
+fits, so a link the program was started through is read through and a
+file removed since reads with the kernel's ` (deleted)` after it; on
+Windows `GetModuleFileNameW` of the program itself, its buffer grown while
+the system cuts the path to it. A failure is the system's code, as
+`workingDirectory`'s.
+
+**How it is held.** `accept/os-executable` writes whether the path is
+absolute, the file's name without `.exe`, and whether it is there: the
+same three lines on `geng-c`, `geng-c-gc` and `geng-c-windows`, with and
+without `--optimize`, and on Windows 11 (beelink1), where the program was
+renamed and answered its new name. The C compiles with `-Wall -Wextra
+-Werror` under gcc and the Windows toolchain's clang.
