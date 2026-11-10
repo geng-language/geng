@@ -2129,3 +2129,86 @@ is the loop's own: each byte read through `Bytes.get`'s `Maybe` and the
 index through `Array.get`'s. Reading with `Bytes.getProven` under the checker's
 proof that the index is in range changed nothing measurable (62–78 ms,
 ASCII 14–15).
+
+## VA64 · A directory watched for changes (Dnene39) (2026-11-10)
+
+puritty's settings plan (puritty `docs/settings.md` ST3, V58) has each
+terminal follow `config.toml` as the settings window and hand edits change
+it, which needs `os` to say when a file changes. It could not: `Os.File`
+has `metadata`, with the modification time, and nothing that waits.
+
+### Dnene39 · `Os.Directory.watch`: a directory's changes into a `Source`
+
+```gren
+type Change
+    = Added Path      -- made, or moved in
+    | Removed Path    -- removed, or moved out
+    | Changed Path    -- contents or attributes
+    | Lost            -- the system dropped changes: list the directory again
+    | Gone            -- the directory itself went; the watcher has stopped
+
+watch : Permission -> Path -> Source msg -> (Change -> msg) -> Task Error Watcher
+unwatch : Watcher -> Task x {}
+```
+
+It is `Os.Signal.listen`'s shape (§VA5): changes are events, delivered into
+a `Source` the program races with its others, until `unwatch`, the source
+closing, or `Gone`. `Os.File.Permission` is the permission, as for the rest
+of `Os.Directory`. A directory is watched rather than a file because a
+careful writer replaces a file by a rename, which a watch on the old file
+does not see; only the directory's own entries are watched, not those of
+the directories in it. A change names the entry as `list` names it: the
+directory's path with the entry's name appended.
+
+**Linux**: one inotify descriptor a watcher, on the scheduler's poll
+(`geng_io_wait`, D527), re-armed after each wake. `IN_CREATE` and
+`IN_MOVED_TO` are `Added`; `IN_DELETE` and `IN_MOVED_FROM` `Removed`;
+`IN_MODIFY`, `IN_ATTRIB` and `IN_CLOSE_WRITE` `Changed`; `IN_Q_OVERFLOW`
+`Lost`; the directory's own removal, move, unmount or `IN_IGNORED` `Gone`.
+
+**Windows**: a handle on the directory opened for overlapped I/O
+(`FILE_FLAG_BACKUP_SEMANTICS`, shared for delete so that the directory can
+still be removed), bound to the loop's completion port (D1075), with one
+`ReadDirectoryChangesW` of 64 KB outstanding: an add or a rename's new
+name is `Added`, a removal or a rename's old name `Removed`, a
+modification `Changed`. A read completing empty, or with
+`ERROR_NOTIFY_ENUM_DIR`, is `Lost`; any other failure, completing or
+starting the next read, is `Gone`. `unwatch` cancels the read
+(`CancelIoEx`), and the handle is closed when the system hands the read
+back.
+
+**The row's message.** A row calls the program's function through an
+adapter (`geng_call`), and every C row so far calls one of one argument,
+so the message is one `Bytes`: the kind in its first byte, the name after
+it (WTF-8 on Windows), which `Os.Directory.changeOf` makes a `Change`. The
+watcher is allocated in the old generation, as `Os.Signal`'s listeners
+are, since the callback holds it across the allocations its messages make.
+
+**Measured, 2026-11-10.** One operation is told in different numbers of
+events (a file written: create, modify, close on Linux; add and modify on
+Windows), so `accept/os-directory-watch` ends each step by making a
+directory and writes the set of changes before its `Added`. Where the
+three systems differ:
+
+| step | Linux | Windows 11 (beelink1) | Wine |
+|---|---|---|---|
+| a file written, appended, renamed, removed | the same on all three | | |
+| a file moved over `b` | `Added b` | `Removed b` and `Added b` | as Linux |
+| the watched directory removed with two entries | each `Removed`, then `Gone` | one `Removed`, then `Gone` | nothing: the read never completes |
+
+So the case leaves out the replaced file's `Removed`, and `Gone` is
+`accept/os-directory-watch-gone`'s, which is POSIX's; Windows' `Gone` was
+measured on beelink1 by the same program. Wine also puts each
+`FILE_NOTIFY_INFORMATION` at the offset after the last one's name, not
+rounded up to four bytes as Windows does, which UBSan's alignment check
+trapped on; the row reads each entry's fields by copy, which holds either
+way.
+
+`Lost` is not held by a case: overflowing inotify's queue takes more than
+16,384 events between two reads, and Windows' buffer more than 64 KB.
+
+**How it is held.** `accept/os-directory-watch` passes on `geng-c`,
+`geng-c-gc` and `geng-c-windows`, with and without `--optimize`, and its
+program gave the same lines on Windows 11; `accept/os-directory-watch-gone`
+on `geng-c` and `geng-c-gc`. The new C compiles with `-Wall -Wextra
+-Werror` under gcc, clang and the Windows toolchain's clang.

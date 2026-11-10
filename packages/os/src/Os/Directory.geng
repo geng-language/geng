@@ -7,6 +7,10 @@ module Os.Directory exposing
     , remove
     , removeAll
     , temporary
+    , Watcher
+    , Change(..)
+    , watch
+    , unwatch
     )
 
 {-| Directories: making them, reading what they hold, and removing them
@@ -17,15 +21,23 @@ Each call is made in place, as [`Os.File`](Os.File)'s are, and takes the same
 
 @docs create, createAll, list, remove, removeAll, temporary, makeTemporary, makeTemporaryAsBytes
 
+
+## Watching
+
+@docs Watcher, Change, watch, unwatch
+
 -}
 
 import Bytes exposing (Bytes)
+import Extern
 import Os.Error exposing (Error)
 import Os.File as File exposing (Kind(..), Permission)
 import Os.Internal
 import Os.Internal.Row as Row
 import Os.Path as Path exposing (Path)
+import Source exposing (Source)
 import Task exposing (Task)
+import UInt8
 
 
 {-| Make a directory. The one it is in must be there, and nothing may be at
@@ -140,6 +152,90 @@ makeTemporaryAsBytes _ prefix =
         |> Row.attempt "makeTemporary" (Just (Path.fromBytes prefix))
 
 
+-- WATCHING
+
+
+{-| A directory being watched, until [`unwatch`](#unwatch).
+-}
+type Watcher
+    = Watcher Extern.Handle
+
+
+{-| What changed in a watched directory. Each names the entry's path: the
+directory's, with the entry's name appended, as [`list`](#list) names them.
+
+  - `Added`: an entry was made, or moved in from elsewhere.
+  - `Removed`: an entry was removed, or moved out.
+  - `Changed`: an entry's contents or attributes changed. A file written in
+    several pieces may say so once a piece.
+  - `Lost`: the system dropped changes it could not keep up with, so what
+    the program knows of the directory may be out of date; look again with
+    [`list`](#list).
+  - `Gone`: the directory itself was removed or moved away. Nothing more
+    arrives, and the watcher has stopped.
+
+A rename within the directory is a `Removed` of the old name and an `Added`
+of the new one. A file replaced by moving another over it, as editors and
+careful writers save, is an `Added` of its name; Windows also says the one
+replaced was `Removed`, and Linux does not.
+-}
+type Change
+    = Added Path
+    | Removed Path
+    | Changed Path
+    | Lost
+    | Gone
+
+
+{-| Deliver each change in a directory into the source, made into a message,
+until the watcher is stopped, the source is closed, or the directory is
+`Gone`. Only the directory's own entries are watched, not those of the
+directories in it.
+
+It fails when the path is not a directory, or the system will not watch
+it. On Linux it costs one inotify descriptor, which the scheduler waits on;
+on Windows a handle on the directory and a read the system completes when
+something changes (geng-lang `m4-puritty.md` §VA64).
+-}
+watch : Permission -> Path -> Source msg -> (Change -> msg) -> Task Error Watcher
+watch _ path events toMsg =
+    watchExtern (Path.toBytes path) events (\message -> toMsg (changeOf path message))
+        |> Row.attempt "watch" (Just path)
+        |> Task.map Watcher
+
+
+{-| Stop a watcher. A change that arrived and was not yet delivered is
+dropped. Stopping a watcher twice, or one that is `Gone`, is not an error.
+-}
+unwatch : Watcher -> Task x {}
+unwatch (Watcher handle) =
+    unwatchExtern handle
+
+
+{-| The row's message: the kind in its first byte, the name after it. -}
+changeOf : Path -> Bytes -> Change
+changeOf directory message =
+    let
+        name =
+            Path.append (Path.fromBytes (Bytes.slice 1 (Bytes.length message) message)) directory
+    in
+    when Maybe.map UInt8.toInt (Bytes.get 0 message) is
+        Just 0 ->
+            Added name
+
+        Just 1 ->
+            Removed name
+
+        Just 2 ->
+            Changed name
+
+        Just 3 ->
+            Lost
+
+        _ ->
+            Gone
+
+
 -- EXTERNS
 
 
@@ -169,3 +265,11 @@ temporaryExtern : Task x Bytes
 
 @extern(c, "geng_os_directory_makeTemporary")
 makeTemporaryExtern : Bytes -> Task Int Bytes
+
+
+@extern(c, "geng_os_directory_watch")
+watchExtern : Bytes -> Source msg -> (Bytes -> msg) -> Task Int Extern.Handle
+
+
+@extern(c, "geng_os_directory_unwatch")
+unwatchExtern : Extern.Handle -> Task x {}

@@ -6,7 +6,9 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <ftw.h>
+#include <poll.h>
 #include <stdlib.h>
+#include <sys/inotify.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -189,3 +191,117 @@ geng_cancel geng_os_directory_makeTemporary(void *prefix, geng_wait *wait) {
     if (mkdtemp(template) == NULL) return geng_os_fail(wait, errno);
     return geng_os_succeed(wait, geng_slot_P(geng_os_bytes(template, n)));
 }
+
+/* WATCHING (geng-lang docs/m4-puritty.md §VA64, Dnene39)
+ *
+ * A watcher is one inotify descriptor on one directory, which the
+ * scheduler's poll waits on while the watcher runs. Each event becomes a
+ * message, `Bytes` of the change's kind (`Os.Directory.changeOf`'s order)
+ * and then the entry's name, made into the program's message by `build`
+ * and emitted into `source`. A watcher whose source is closed, that was
+ * stopped, or whose directory is gone closes its descriptor. */
+
+enum { CHANGE_ADDED, CHANGE_REMOVED, CHANGED, CHANGE_LOST, CHANGE_GONE };
+
+typedef struct watcher {
+    void *source;
+    void *build;
+    void *adapter;
+    geng_io *io;
+    int32_t fd;
+    int32_t stopped;
+} watcher;
+
+#define WATCHER_HEADER                                                                             \
+    (GENG_HEADER_WORDS(watcher) | GENG_HEADER_POINTER(watcher, source) |                            \
+     GENG_HEADER_POINTER(watcher, build) | GENG_HEADER_POINTER(watcher, io))
+
+static void watch_ready(void *env, short revents);
+
+static void watch_stop(watcher *w) {
+    if (w->stopped) return;
+    w->stopped = 1;
+    if (w->io != NULL) geng_io_cancel(w->io);
+    w->io = NULL;
+    close(w->fd);
+    w->fd = -1;
+}
+
+/* Emits one change; answers 0 once the watcher has stopped. */
+static int emit(watcher *w, int kind, const char *name, size_t n) {
+    geng_bytes *b = geng_os_bytes_alloc(n + 1);
+    b->data[0] = (uint8_t) kind;
+    if (n > 0) memcpy(b->data + 1, name, n);
+    geng_slot msg = geng_call(w->build, w->adapter, (geng_slot[]) {geng_slot_P(b)});
+    if (!geng_source_emit(w->source, msg)) watch_stop(w);
+    return !w->stopped;
+}
+
+static void watch_arm(watcher *w) {
+    w->io = geng_io_wait(w->fd, POLLIN, watch_ready, w);
+    geng_write_barrier(w, &w->io, w->io);
+}
+
+static void watch_ready(void *env, short revents) {
+    (void) revents;
+    watcher *w = env;
+    w->io = NULL;
+    if (w->stopped) return;
+    char buffer[16384] __attribute__((aligned(__alignof__(struct inotify_event))));
+    for (;;) {
+        ssize_t got = read(w->fd, buffer, sizeof buffer);
+        if (got < 0 && errno == EINTR) continue;
+        if (got <= 0) break;
+        for (char *at = buffer; at < buffer + got;) {
+            struct inotify_event *e = (struct inotify_event *) at;
+            at += sizeof *e + e->len;
+            size_t n = e->len > 0 ? strnlen(e->name, e->len) : 0;
+            int kind = -1;
+            if (e->mask & IN_Q_OVERFLOW) kind = CHANGE_LOST;
+            else if (e->mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_UNMOUNT | IN_IGNORED)) kind = CHANGE_GONE;
+            else if (e->mask & (IN_CREATE | IN_MOVED_TO)) kind = CHANGE_ADDED;
+            else if (e->mask & (IN_DELETE | IN_MOVED_FROM)) kind = CHANGE_REMOVED;
+            else if (e->mask & (IN_MODIFY | IN_ATTRIB | IN_CLOSE_WRITE)) kind = CHANGED;
+            if (kind < 0) continue;
+            if (kind == CHANGE_LOST || kind == CHANGE_GONE) n = 0;
+            if (!emit(w, kind, e->name, n)) return;
+            if (kind == CHANGE_GONE) {
+                watch_stop(w);
+                return;
+            }
+        }
+    }
+    watch_arm(w);
+}
+
+geng_cancel geng_os_directory_watch(void *path, void *source, void *build, void *adapter, geng_wait *wait) {
+    GENG_OS_CPATH(p, path, wait);
+    int fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (fd < 0) return geng_os_fail(wait, errno);
+    uint32_t mask = IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_MODIFY | IN_ATTRIB | IN_CLOSE_WRITE |
+                    IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR;
+    if (inotify_add_watch(fd, p, mask) < 0) {
+        int error = errno;
+        close(fd);
+        return geng_os_fail(wait, error);
+    }
+    /* in the old generation, which does not move: `watch_ready` holds it
+     * across the allocations its messages make */
+    watcher *w = geng_alloc_old(sizeof *w, WATCHER_HEADER);
+    w->source = source;
+    geng_write_barrier(w, &w->source, source);
+    w->build = build;
+    geng_write_barrier(w, &w->build, build);
+    w->adapter = adapter;
+    w->io = NULL;
+    w->fd = fd;
+    w->stopped = 0;
+    watch_arm(w);
+    return geng_os_succeed(wait, geng_slot_P(w));
+}
+
+geng_cancel geng_os_directory_unwatch(void *handle, geng_wait *wait) {
+    watch_stop(handle);
+    return geng_os_succeed(wait, geng_slot_U(0));
+}
+

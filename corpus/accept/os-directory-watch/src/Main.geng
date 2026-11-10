@@ -1,0 +1,166 @@
+module Main exposing (main)
+
+{-| `Os.Directory.watch` (`m4-puritty.md` §VA64, Dnene39).
+
+Systems tell of one operation in different numbers of events: a file
+written is a create, a modify and a close on Linux, an add and a modify or
+two on Windows. So each step ends by making a directory, `mark-N`, whose
+`Added` closes it, and the case writes the set of changes seen before it.
+
+A file moved over another is also a `Removed` of the one replaced on
+Windows, and not on Linux or under Wine, so that step leaves it out.
+`Gone` is `accept/os-directory-watch-gone`'s, since Wine never says it
+(§VA64).
+-}
+
+import Bytes
+import Console
+import Os.Directory as Directory exposing (Change(..))
+import Os.Error
+import Os.File as File
+import Os.Path as Path exposing (Path)
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+line : String -> Task x {}
+line s =
+    Console.write (s ++ "\n")
+
+
+type alias Run =
+    { perm : File.Permission
+    , dir : Path
+    , events : Source Change
+    }
+
+
+at : Run -> String -> Path
+at run name =
+    Path.append (Path.fromString name) run.dir
+
+
+nameOf : Run -> Path -> String
+nameOf run path =
+    String.dropFirst (String.count (Path.toString run.dir) + 1) (Path.toString path)
+
+
+describe : Run -> Change -> String
+describe run change =
+    when change is
+        Added p ->
+            "Added " ++ nameOf run p
+
+        Removed p ->
+            "Removed " ++ nameOf run p
+
+        Changed p ->
+            "Changed " ++ nameOf run p
+
+        Lost ->
+            "Lost"
+
+        Gone ->
+            "Gone"
+
+
+{-| The changes up to the mark's `Added`, each once, sorted. -}
+until : Run -> String -> Array String -> Task x (Array String)
+until run mark seen =
+    Source.next run.events
+        |> Task.andThen
+            (\got ->
+                when got is
+                    Nothing ->
+                        Task.succeed (Array.pushLast "the source closed" seen)
+
+                    Just change ->
+                        let
+                            said =
+                                describe run change
+                        in
+                        if said == "Added " ++ mark then
+                            Task.succeed (Array.sort seen)
+
+                        else if Array.member said seen then
+                            until run mark seen
+
+                        else
+                            until run mark (Array.pushLast said seen)
+            )
+
+
+step : Run -> Int -> String -> Task Os.Error.Error {} -> Task Os.Error.Error {}
+step run n label act =
+    stepWithout run n label [] act
+
+
+stepWithout : Run -> Int -> String -> Array String -> Task Os.Error.Error {} -> Task Os.Error.Error {}
+stepWithout run n label left act =
+    let
+        mark =
+            "mark-" ++ String.fromInt n
+    in
+    act
+        |> Task.andThen (\_ -> Directory.create run.perm (at run mark))
+        |> Task.andThen (\_ -> until run mark [])
+        |> Task.andThen (\seen -> line (label ++ ": " ++ String.join ", " (Array.keepIf (\c -> not (Array.member c left)) seen)))
+
+
+main : Task Never {}
+main =
+    Task.map2 (\perm events -> { perm = perm, events = events }) File.initialize Source.new
+        |> Task.andThen
+            (\s ->
+                Directory.makeTemporary s.perm "watch-"
+                    |> Task.andThen (\dir -> steps { perm = s.perm, dir = dir, events = s.events })
+            )
+        |> Task.onError (\e -> line ("failed: " ++ Os.Error.toString e))
+
+
+steps : Run -> Task Os.Error.Error {}
+steps run =
+    let
+        write name text =
+            File.writeFile run.perm (Bytes.fromString text) (at run name)
+    in
+    Directory.watch run.perm run.dir run.events identity
+        |> Task.andThen
+            (\watcher ->
+                [ step run 1 "a file written" (write "a" "one")
+                , step run 2 "the file appended to" (File.appendFile run.perm (Bytes.fromString " two") (at run "a"))
+                , step run 3 "the file renamed" (File.move run.perm { from = at run "a", to = at run "b" })
+                , stepWithout run 4 "another moved over it" [ "Removed b" ] (write "c.new" "three" |> Task.andThen (\_ -> File.move run.perm { from = at run "c.new", to = at run "b" }))
+                , step run 5 "the file removed" (File.remove run.perm (at run "b"))
+                , Directory.unwatch watcher
+                    |> Task.andThen (\_ -> Directory.unwatch watcher)
+                    |> Task.andThen (\_ -> line "unwatch twice: not an error")
+                ]
+                    |> Task.sequence
+                    |> Task.map (\_ -> {})
+            )
+        |> Task.andThen (\_ -> refused run)
+        |> Task.andThen (\_ -> Directory.removeAll run.perm run.dir)
+
+
+refused : Run -> Task Os.Error.Error {}
+refused run =
+    Directory.makeTemporary run.perm "watch-file-"
+        |> Task.andThen
+            (\dir ->
+                let
+                    file =
+                        Path.append (Path.fromString "f") dir
+
+                    tryWatch path =
+                        Directory.watch run.perm path run.events identity
+                            |> Task.map (\_ -> "watched")
+                            |> Task.onError (\e -> Task.succeed (Os.Error.kindToString e.kind))
+                in
+                File.writeFile run.perm (Bytes.fromString "x") file
+                    |> Task.andThen (\_ -> tryWatch file)
+                    |> Task.andThen (\r -> line ("a file: " ++ r))
+                    |> Task.andThen (\_ -> tryWatch (Path.append (Path.fromString "missing") dir))
+                    |> Task.andThen (\r -> line ("a missing path: " ++ r))
+                    |> Task.andThen (\_ -> Directory.removeAll run.perm dir)
+            )

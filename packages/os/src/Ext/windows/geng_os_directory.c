@@ -281,3 +281,176 @@ geng_cancel geng_os_directory_makeTemporary(void *prefix, geng_wait *wait) {
     }
     return geng_os_fail(wait, ERROR_ALREADY_EXISTS);
 }
+
+/* WATCHING (geng-lang docs/m4-puritty.md §VA64, Dnene39)
+ *
+ * A watcher is a handle on the directory, opened for overlapped I/O and
+ * bound to the loop's completion port, with one `ReadDirectoryChangesW`
+ * outstanding at a time: the system completes it when something changes,
+ * with the changes in its buffer, and `watch_done` emits them and starts the
+ * next. Each change is a message, `Bytes` of its kind (`Os.Directory`'s
+ * `changeOf` order) and then the entry's name as WTF-8, made into the
+ * program's message by `build` and emitted into `source`.
+ *
+ * A read that completes with nothing in it, or `ERROR_NOTIFY_ENUM_DIR`, is
+ * the system's buffer overflowing: `Lost`. Any other failure, completing or
+ * starting the next read, is the directory gone (removed, which the handle's
+ * `FILE_SHARE_DELETE` allows, or its volume): `Gone`, and the watcher stops.
+ * A watcher whose source is closed, that was stopped, or that is gone closes
+ * its handle, once its read has completed: `unwatch` cancels the read and
+ * `watch_done` closes the handle when the system hands it back. */
+
+enum { CHANGE_ADDED, CHANGE_REMOVED, CHANGED, CHANGE_LOST, CHANGE_GONE };
+
+#define WATCH_BUFFER 65536
+#define WATCH_FILTER                                                                                         \
+    (FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_ATTRIBUTES |            \
+     FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_CREATION)
+
+typedef struct watcher {
+    void *source;
+    void *build;
+    void *adapter;
+    HANDLE handle;
+    geng_overlapped *op;
+    int32_t stopped;
+    int32_t pad;
+} watcher;
+
+#define WATCHER_HEADER                                                                                       \
+    (GENG_HEADER_WORDS(watcher) | GENG_HEADER_POINTER(watcher, source) | GENG_HEADER_POINTER(watcher, build))
+
+static void watch_done(void *env, uint8_t *buffer, uint32_t bytes, uint32_t error);
+
+/* Closes the handle, once no read is outstanding. */
+static void watch_close(watcher *w) {
+    w->stopped = 1;
+    if (w->op == NULL && w->handle != NULL) {
+        CloseHandle(w->handle);
+        w->handle = NULL;
+    }
+}
+
+/* Emits one change; answers 0 once the watcher has stopped. */
+static int emit(watcher *w, int kind, const wchar_t *name, ptrdiff_t units) {
+    geng_bytes *n = units > 0 ? geng_os_wtf8(name, units) : NULL;
+    size_t length = n != NULL ? (size_t) n->length : 0;
+    geng_bytes *b = geng_os_bytes_alloc(length + 1);
+    b->data[0] = (uint8_t) kind;
+    if (length > 0) memcpy(b->data + 1, n->data, length);
+    geng_slot msg = geng_call(w->build, w->adapter, (geng_slot[]) {geng_slot_P(b)});
+    if (!geng_source_emit(w->source, msg)) w->stopped = 1;
+    return !w->stopped;
+}
+
+/* Starts the next read; answers 0, or the system's error with none started. */
+static int watch_arm(watcher *w) {
+    geng_overlapped *o = geng_overlapped_new(WATCH_BUFFER, watch_done, w);
+    if (!ReadDirectoryChangesW(w->handle, geng_overlapped_buffer(o), WATCH_BUFFER, FALSE, WATCH_FILTER, NULL,
+                               geng_overlapped_os(o), NULL)) {
+        DWORD error = GetLastError();
+        if (error != ERROR_IO_PENDING) {
+            geng_overlapped_drop(o);
+            return (int) error;
+        }
+    }
+    w->op = o;
+    return 0;
+}
+
+static void watch_done(void *env, uint8_t *buffer, uint32_t bytes, uint32_t error) {
+    watcher *w = env;
+    w->op = NULL;
+    if (w->stopped || error == ERROR_OPERATION_ABORTED) {
+        watch_close(w);
+        return;
+    }
+    if (error == ERROR_NOTIFY_ENUM_DIR || (error == 0 && bytes == 0)) {
+        if (!emit(w, CHANGE_LOST, NULL, 0)) {
+            watch_close(w);
+            return;
+        }
+    } else if (error != 0) {
+        emit(w, CHANGE_GONE, NULL, 0);
+        watch_close(w);
+        return;
+    } else {
+        for (uint8_t *at = buffer; at + offsetof(FILE_NOTIFY_INFORMATION, FileName) <= buffer + bytes;) {
+            /* the entry's fields read by copy: Wine does not round an
+             * entry's offset up to four bytes as Windows does (§VA64) */
+            FILE_NOTIFY_INFORMATION f;
+            memcpy(&f, at, offsetof(FILE_NOTIFY_INFORMATION, FileName));
+            int kind = -1;
+            switch (f.Action) {
+            case FILE_ACTION_ADDED:
+            case FILE_ACTION_RENAMED_NEW_NAME: kind = CHANGE_ADDED; break;
+            case FILE_ACTION_REMOVED:
+            case FILE_ACTION_RENAMED_OLD_NAME: kind = CHANGE_REMOVED; break;
+            case FILE_ACTION_MODIFIED: kind = CHANGED; break;
+            }
+            if (kind >= 0) {
+                size_t units = f.FileNameLength / sizeof(wchar_t);
+                wchar_t *name = malloc((units + 1) * sizeof *name);
+                if (name == NULL) geng_crash("Os.Directory.watch: out of memory for a name");
+                memcpy(name, at + offsetof(FILE_NOTIFY_INFORMATION, FileName), units * sizeof *name);
+                int going = emit(w, kind, name, (ptrdiff_t) units);
+                free(name);
+                if (!going) {
+                    watch_close(w);
+                    return;
+                }
+            }
+            if (f.NextEntryOffset == 0) break;
+            at += f.NextEntryOffset;
+        }
+    }
+    if (watch_arm(w) != 0) {
+        emit(w, CHANGE_GONE, NULL, 0);
+        watch_close(w);
+    }
+}
+
+geng_cancel geng_os_directory_watch(void *path, void *source, void *build, void *adapter, geng_wait *wait) {
+    GENG_OS_WPATH(p, path, wait);
+    DWORD a = GetFileAttributesW(p);
+    if (a == INVALID_FILE_ATTRIBUTES) return fail_at(wait, p);
+    if (!(a & FILE_ATTRIBUTE_DIRECTORY)) return geng_os_fail(wait, ERROR_DIRECTORY);
+    HANDLE h = CreateFileW(p, FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                           OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, NULL);
+    if (h == INVALID_HANDLE_VALUE) return fail_at(wait, p);
+    if (!geng_overlapped_bind(h)) {
+        DWORD error = GetLastError();
+        CloseHandle(h);
+        return geng_os_fail(wait, (int) error);
+    }
+    /* in the old generation, which does not move: `watch_done` holds it
+     * across the allocations its messages make */
+    watcher *w = geng_alloc_old(sizeof *w, WATCHER_HEADER);
+    w->source = source;
+    geng_write_barrier(w, &w->source, source);
+    w->build = build;
+    geng_write_barrier(w, &w->build, build);
+    w->adapter = adapter;
+    w->handle = h;
+    w->op = NULL;
+    w->stopped = 0;
+    w->pad = 0;
+    int error = watch_arm(w);
+    if (error != 0) {
+        w->stopped = 1;
+        CloseHandle(h);
+        w->handle = NULL;
+        return geng_os_fail(wait, error);
+    }
+    return geng_os_succeed(wait, geng_slot_P(w));
+}
+
+geng_cancel geng_os_directory_unwatch(void *handle, geng_wait *wait) {
+    watcher *w = handle;
+    if (!w->stopped) {
+        w->stopped = 1;
+        if (w->op != NULL) CancelIoEx(w->handle, geng_overlapped_os(w->op));
+        else watch_close(w);
+    }
+    return geng_os_succeed(wait, geng_slot_U(0));
+}

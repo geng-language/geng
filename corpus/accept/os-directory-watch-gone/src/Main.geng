@@ -1,0 +1,75 @@
+module Main exposing (main)
+
+{-| `Os.Directory.watch`'s `Gone` (`m4-puritty.md` §VA64, Dnene39).
+
+The directory, with two entries, is removed under the watcher. Linux says
+each entry `Removed`, then `Gone`. Windows says `Gone` too, after fewer of
+the entries (measured on Windows 11, §VA64), and Wine never says it, so
+this case is POSIX's.
+-}
+
+import Bytes
+import Console
+import Os.Directory as Directory exposing (Change(..))
+import Os.Error
+import Os.File as File
+import Os.Path as Path exposing (Path)
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+line : String -> Task x {}
+line s =
+    Console.write (s ++ "\n")
+
+
+main : Task Never {}
+main =
+    Task.map2 (\perm events -> { perm = perm, events = events }) File.initialize Source.new
+        |> Task.andThen
+            (\s ->
+                Directory.makeTemporary s.perm "watch-gone-"
+                    |> Task.andThen
+                        (\dir ->
+                            File.writeFile s.perm (Bytes.fromString "x") (Path.append (Path.fromString "a") dir)
+                                |> Task.andThen (\_ -> Directory.create s.perm (Path.append (Path.fromString "d") dir))
+                                |> Task.andThen (\_ -> Directory.watch s.perm dir s.events identity)
+                                |> Task.andThen (\_ -> Directory.removeAll s.perm dir)
+                                |> Task.andThen (\_ -> untilGone dir s.events [])
+                                |> Task.andThen (\seen -> line ("removed: " ++ String.join ", " seen))
+                        )
+            )
+        |> Task.onError (\e -> line ("failed: " ++ Os.Error.toString e))
+
+
+untilGone : Path -> Source Change -> Array String -> Task x (Array String)
+untilGone dir events seen =
+    Source.next events
+        |> Task.andThen
+            (\got ->
+                let
+                    named p =
+                        String.dropFirst (String.count (Path.toString dir) + 1) (Path.toString p)
+
+                    add said =
+                        untilGone dir events (if Array.member said seen then seen else Array.pushLast said seen)
+                in
+                when got is
+                    Nothing ->
+                        Task.succeed (Array.pushLast "the source closed" (Array.sort seen))
+
+                    Just Gone ->
+                        Task.succeed (Array.pushLast "Gone" (Array.sort seen))
+
+                    Just (Added p) ->
+                        add ("Added " ++ named p)
+
+                    Just (Removed p) ->
+                        add ("Removed " ++ named p)
+
+                    Just (Changed p) ->
+                        add ("Changed " ++ named p)
+
+                    Just Lost ->
+                        add "Lost"
+            )
