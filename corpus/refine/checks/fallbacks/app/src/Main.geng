@@ -1,0 +1,67 @@
+module Main exposing (main, lastOf, headOr, firstWord, at, parsed, total)
+
+{-| `geng checks` (m4-proof-report.md PR15, Dnene34): each kind of fallback,
+one that never runs and one that can, and a sum that can wrap. -}
+
+import Task exposing (Task)
+
+
+{-| Never runs: the array is not empty. -}
+lastOf : (a : Array Int where Array.length a > 0) -> Int
+lastOf a =
+    when Array.last a is
+        Just x ->
+            x
+
+        Nothing ->
+            0
+
+
+{-| Can run, when the array is empty. -}
+headOr : Array Int -> Int
+headOr a =
+    Array.first a |> Maybe.withDefault -1
+
+
+{-| Never used: index 0 of an array that is not empty. -}
+firstWord : (a : Array Int where Array.length a > 0) -> Int
+firstWord a =
+    Maybe.withDefault 0 (Array.get 0 a)
+
+
+{-| A catch-all after `Just`, which can run. -}
+at : Int -> Int
+at i =
+    when Array.get i [ 1, 2, 3 ] is
+        Just x ->
+            x
+
+        _ ->
+            0
+
+
+{-| An `Err` branch, which can run. -}
+parsed : String -> Int
+parsed s =
+    when Result.fromMaybe "no" (String.toInt s) is
+        Ok n ->
+            n
+
+        Err _ ->
+            0
+
+
+{-| Open: the sum can wrap, and it feeds a read. -}
+total : Int -> Int -> Int
+total a b =
+    when Array.get (a + b) [ 1, 2, 3 ] is
+        Just x ->
+            x
+
+        Nothing ->
+            0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

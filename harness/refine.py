@@ -57,6 +57,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import json
 import os
 import re
 import shutil
@@ -282,6 +283,55 @@ def package(case: Path, queries: Path | None = None, root: Path = WORK) -> tuple
     ), ""
 
 
+CHECKS = CORPUS / "checks"
+
+
+def checks(case: Path) -> tuple[str | None, str]:
+    """`geng checks Main` in a checks case's `app` (m4-proof-report.md PR15,
+    Dnene34), its text with the exit status, and `--json` and `--html` held
+    to being written: the JSON parses with its totals, and the page has the
+    data in place of its placeholder. A `baseline.tsv` in the case is the
+    list `--baseline` holds the run to. None and why, when it could not run."""
+    work = WORK / "checks" / case.name
+    shutil.rmtree(work, ignore_errors=True)
+    shutil.copytree(case, work)
+    # the case is a repository of its own, so that its program is named
+    # after it and a package beside the application is the program's own
+    subprocess.run(["git", "init", "-q"], cwd=work, check=True, capture_output=True)
+    app = work / "app"
+    e = env(work)
+    e.pop("GENG_UNCHECKED_REFINEMENTS", None)
+    e.pop("GENG_REFINE_REPORT", None)
+    e.pop("GENG_REFINE_ERRORS", None)
+    command = ["node", str(FORK / "app"), "checks", "Main", "--json", "out.json", "--html", "page"]
+    if (work / "baseline.tsv").exists():
+        command += ["--baseline", "../baseline.tsv"]
+    try:
+        proc = subprocess.run(command, cwd=app, env=e, stdin=subprocess.DEVNULL, capture_output=True, timeout=600)
+    except (subprocess.SubprocessError, OSError) as failed:
+        return None, str(failed)
+    text = (proc.stdout + proc.stderr).decode("utf-8", "replace")
+    text = "\n".join(line.split("\r")[-1].rstrip() for line in text.split("\n"))
+    text = re.sub(r"(?m)^(Compiling \.\.\.|Success! Compiled \d+ modules?\.)$\n?", "", text).replace(str(work), "<work>").strip("\n") + "\n"
+    problems = []
+    try:
+        data = json.loads((app / "out.json").read_text())
+        if "totals" not in data:
+            problems.append("out.json has no totals")
+    except (OSError, ValueError) as bad:
+        problems.append(f"out.json: {bad}")
+    page = app / "page" / "index.html"
+    if not page.exists() or "/*DATA*/null" in page.read_text():
+        problems.append("the page was not written with its data")
+    if problems:
+        return None, "; ".join(problems) + "\n" + text
+    return f"exit {'0' if proc.returncode == 0 else 'non-zero'}\n{text}", ""
+
+
+def checks_cases() -> list[Path]:
+    return sorted(p for p in CHECKS.iterdir() if (p / "app").is_dir()) if CHECKS.is_dir() else []
+
+
 def package_cases() -> list[Path]:
     return sorted(p for p in PACKAGES.iterdir() if (p / "Refined.geng").exists()) if PACKAGES.is_dir() else []
 
@@ -302,6 +352,10 @@ def main() -> int:
         name = args.show or args.show_errors
         if name.startswith("package/"):
             text, errors = package(CORPUS / name)
+            sys.stdout.write(text if text is not None else errors)
+            return 0 if text is not None else 1
+        if name.startswith("checks/"):
+            text, errors = checks(CORPUS / name)
             sys.stdout.write(text if text is not None else errors)
             return 0 if text is not None else 1
         if name.startswith("semver/"):
@@ -408,7 +462,26 @@ def main() -> int:
         else:
             refused = text.count("\n-- ")
             print(f"[  ok  ] {name}: {refused} errors over three commands")
-    cases = cases + versions + packages
+    reports = checks_cases()
+    if args.filter:
+        reports = [c for c in reports if any(f in f"checks/{c.name}" for f in args.filter)]
+    for case in reports:
+        text, why = checks(case)
+        name = f"checks/{case.name}"
+        path = case / "expected.txt"
+        want = path.read_text() if path.exists() else None
+        if text is None or text != want:
+            print(f"[ FAIL ] {name}: " + ("does not run" if text is None else "expected.txt differs" if want is not None else "no expected.txt"))
+            if args.verbose and text is None:
+                print(why)
+            if args.verbose and text is not None and want is not None:
+                sys.stdout.writelines(
+                    difflib.unified_diff(want.splitlines(keepends=True), text.splitlines(keepends=True), fromfile=f"{name}/expected.txt", tofile="now")
+                )
+            failed.append(name)
+        else:
+            print(f"[  ok  ] {name}: {text.splitlines()[0]}")
+    cases = cases + versions + packages + reports
     print(f"\n{len(cases) - len(failed)}/{len(cases)} cases pass")
     if failed:
         print("failed: " + " ".join(failed))

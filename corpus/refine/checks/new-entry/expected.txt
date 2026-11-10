@@ -1,0 +1,23 @@
+exit non-zero
+geng checks: new-entry/app
+
+  0 checks hold    2 fallbacks never run    4 can run    1 open
+
+Main
+  never runs   lastOf:17       the Nothing branch never runs
+  can run      headOr:23       the default of Maybe.withDefault is used when Array.length a = 0
+  never runs   firstWord:29    the default of Maybe.withDefault is never used
+  can run      at:40           the _ branch runs when Array.length the array at 35:22 = 3, i = 3
+  can run      parsed:51       the Err branch runs
+  open         total:57        the sum a + b can wrap, when a = -2147483648, b = -1
+  can run      total:62        the Nothing branch runs when Array.length the array at 57:28 = 3, a = 3, b = 0
+
+NEW   1  Main  parsed  the Err branch reachable
+5 entries against ../baseline.tsv: 1 new, 0 gone.
+-- NEW FALLBACKS OR OPEN CHECKS ------------------------------------------------
+
+The report has entries the baseline ../baseline.tsv does not: each NEW line above
+is a fallback that can run, or a check that is open, that was not there before.
+
+Look at each: prove it away with a refinement, or, when it runs by design, record
+the list again with --update.

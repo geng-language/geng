@@ -122,6 +122,7 @@ type About
     | Invariant String
     | TypeInvariant String
     | Obligation { kind : String, text : String }
+    | Fallback { kind : String, text : String }
 
 
 {-| The report's words for what a goal is about. -}
@@ -154,6 +155,9 @@ aboutText about =
 
         Obligation { kind, text } ->
             kind ++ " " ++ text ++ " stays within Int"
+
+        Fallback { kind, text } ->
+            kind ++ " " ++ text ++ " is unreachable"
 
 
 {-| The checker's work by definition (`GENG_REFINE_PROFILE`, geng-lang
@@ -474,7 +478,7 @@ read for their signatures.
 -}
 check : (Core.ModuleName -> Bool) -> Array Core.Module -> Array Goal
 check own modules =
-    (checkWith { recording = False, everyModule = False, explain = False } own modules).goals
+    (checkWith { recording = False, everyModule = False, explain = False, fallbacks = False } own modules).goals
 
 
 {-| `check`, and with `recording` every question it put to the solver. With
@@ -482,7 +486,7 @@ check own modules =
 signature or a call to a refined function, so that a gate can put the
 questions a whole package's loops raise to the oracle.
 -}
-checkWith : { recording : Bool, everyModule : Bool, explain : Bool } -> (Core.ModuleName -> Bool) -> Array Core.Module -> { goals : Array Goal, queries : Array Query }
+checkWith : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool } -> (Core.ModuleName -> Bool) -> Array Core.Module -> { goals : Array Goal, queries : Array Query }
 checkWith options own modules =
     let
         globals =
@@ -964,17 +968,36 @@ refused : Array Goal -> Array Goal
 refused goals =
     Array.keepIf
         (\g ->
-            when g.outcome is
-                Proved ->
-                    False
+            if isFallback g.about then
+                -- a fallback's reachability is a question the checks report
+                -- asks (geng-lang m4-proof-report.md, Dnene20); it never
+                -- refuses a program
+                False
 
-                Inferred _ ->
-                    False
+            else
+                when g.outcome is
+                    Proved ->
+                        False
 
-                _ ->
-                    True
+                    Inferred _ ->
+                        False
+
+                    _ ->
+                        True
         )
         goals
+
+
+{-| Whether a goal asks if a fallback can run: a `Nothing` or `Err` branch,
+a catch-all after `Just` or `Ok`, or a `withDefault`'s default. -}
+isFallback : About -> Bool
+isFallback about =
+    when about is
+        Fallback _ ->
+            True
+
+        _ ->
+            False
 
 
 isTopLevel : Core.Module -> Core.Signature -> Bool
@@ -987,8 +1010,8 @@ walked to infer their invariants, with goals off, and then walked again
 knowing them; the second walk's atoms start where the first's stopped, so the
 loops' parameters keep the atoms their invariants are about.
 -}
-checkModule : { recording : Bool, everyModule : Bool, explain : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, seenOf : Dict String (Dict String {}), mentionsOf : Dict String { shapes : Array String, direct : Maybe String }, parametric : Dict String {} } -> Core.Module -> { goals : Array Goal, queries : Array Query }
-checkModule { recording, everyModule, explain } { globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, seenOf, mentionsOf, parametric } m =
+checkModule : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, seenOf : Dict String (Dict String {}), mentionsOf : Dict String { shapes : Array String, direct : Maybe String }, parametric : Dict String {} } -> Core.Module -> { goals : Array Goal, queries : Array Query }
+checkModule { recording, everyModule, explain, fallbacks } { globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, seenOf, mentionsOf, parametric } m =
     let
         -- The invariants this module sees, the modules that cannot see one
         -- of them, and the values of those whose types name its shape
@@ -1065,7 +1088,7 @@ checkModule { recording, everyModule, explain } { globals, constants, prims, cto
             }
 
         initial =
-            measureNames m.name.package { blank | measureDefs = measureDefs, invariants = visibleHere, blind = blind, foreignShaped = foreignShaped, parametric = parametric }
+            measureNames m.name.package { blank | measureDefs = measureDefs, invariants = visibleHere, blind = blind, foreignShaped = foreignShaped, parametric = parametric, fallbacks = fallbacks }
 
         blank =
             emptyState recording explain
@@ -1290,6 +1313,7 @@ type alias State =
     , dropped : Array { atoms : Array String, why : String }
     -- constructors whose every field is a type variable (`checkWith`)
     , parametric : Dict String {}
+    , fallbacks : Bool
     }
 
 
@@ -1375,6 +1399,7 @@ emptyState recording explaining =
     , explaining = explaining
     , dropped = []
     , parametric = Dict.empty
+    , fallbacks = False
     }
 
 
@@ -2315,7 +2340,7 @@ call ctx env e fn args state =
                                     -- not assumed to keep it, and is asked
                                     -- (`m4-refine-t1.md` TO18.3)
                                     walked =
-                                        callDirect ctx env e head args { state | blindDepth = state.blindDepth + 1 }
+                                        callDirect ctx env e head args (probeDefault ctx env e head args { state | blindDepth = state.blindDepth + 1 })
 
                                     st =
                                         walked.state
@@ -2323,10 +2348,10 @@ call ctx env e fn args state =
                                 boundary env e q True { walked | state = { st | blindDepth = st.blindDepth - 1 } }
 
                             else
-                                callDirect ctx env e head args state
+                                callDirect ctx env e head args (probeDefault ctx env e head args state)
 
                         _ ->
-                            callDirect ctx env e head args state
+                            callDirect ctx env e head args (probeDefault ctx env e head args state)
 
 
 {-| A constructor given every argument through the lambda Core wraps it in
@@ -3779,8 +3804,21 @@ evalCase ctx env tail e scrutinee alts fallback state =
                 inner =
                     bound.env
 
+                innerFacts =
+                    { inner | facts = env.facts ++ Array.map (\f -> { formula = f, origin = caseOrigin subject e }) facts.here }
+
+                -- the checks report's question (geng-lang
+                -- m4-proof-report.md): can a fallback alternative run?
+                probed =
+                    when fallbackKind scrutinee.type_ (Array.isEmpty acc.branches) alt.pattern is
+                        Just kind ->
+                            askFallback innerFacts alt.body.span kind bound.state
+
+                        Nothing ->
+                            bound.state
+
                 walked =
-                    eval ctx { inner | facts = env.facts ++ Array.map (\f -> { formula = f, origin = caseOrigin subject e }) facts.here } tail alt.body bound.state
+                    eval ctx innerFacts tail alt.body probed
 
                 exact =
                     acc.exact && facts.known
@@ -3811,8 +3849,19 @@ evalCase ctx env tail e scrutinee alts fallback state =
                         inner =
                             entered.env
 
+                        fallbackFacts =
+                            { inner | facts = env.facts ++ Array.map (\f -> { formula = f, origin = caseOrigin subject e }) walkedAlts.prior }
+
+                        probed =
+                            when catchAll scrutinee.type_ (Array.isEmpty walkedAlts.branches) "_" is
+                                Just kind ->
+                                    askFallback fallbackFacts body.span kind entered.state
+
+                                Nothing ->
+                                    entered.state
+
                         walked =
-                            eval ctx { inner | facts = env.facts ++ Array.map (\f -> { formula = f, origin = caseOrigin subject e }) walkedAlts.prior } tail body entered.state
+                            eval ctx fallbackFacts tail body probed
 
                         left =
                             leaveBranch inner.scope walkedAlts.exact (F.all walkedAlts.prior) (Array.length entered.state.known) walked.value walked.state
@@ -4946,6 +4995,103 @@ decideHow always env span about source goal state =
 
         else
             after
+
+
+{-| The checks report's question at a fallback (geng-lang
+`m4-proof-report.md`, Dnene20): does `False` follow from the facts here?
+Proved is a fallback that never runs; refuted comes with values that reach
+it. Asked only when the report asks (`checkWith`'s `fallbacks`). -}
+askFallback : Env -> Core.Span -> String -> State -> State
+askFallback env span kind state =
+    if state.fallbacks then
+        decide env span (Fallback { kind = kind, text = "on line " ++ String.fromInt (UInt32.toInt span.startRow) }) "" (F.Truth False) state
+
+    else
+        state
+
+
+{-| An alternative a program writes for a value that is missing: a
+`Nothing` or an `Err`, or a catch-all after the first alternative of a
+`when` over a `Maybe` or a `Result`. -}
+fallbackKind : Core.Type -> Bool -> Core.Pattern -> Maybe String
+fallbackKind type_ first pattern =
+    when pattern is
+        PWild ->
+            catchAll type_ first "_"
+
+        PVar b ->
+            catchAll type_ first b.name
+
+        PCtor { name } ->
+            if isCore "Maybe" "Nothing" name then
+                Just "the Nothing branch"
+
+            else if isCore "Result" "Err" name then
+                Just "the Err branch"
+
+            else
+                Nothing
+
+        PAs { pattern = inner } ->
+            fallbackKind type_ first inner
+
+        _ ->
+            Nothing
+
+
+{-| A `_` or a name after `Just` or `Ok` is the program's `Nothing` or `Err`
+branch written another way; a first alternative is the whole `when`. -}
+catchAll : Core.Type -> Bool -> String -> Maybe String
+catchAll type_ first name =
+    when type_ is
+        Core.TCon { name = q } ->
+            if first then
+                Nothing
+
+            else if isCore "Maybe" "Maybe" q || isCore "Result" "Result" q then
+                Just ("the " ++ name ++ " branch")
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| The checks report's question at `Maybe.withDefault d m`,
+`Maybe.withDefaultLazy` and `Result.withDefault`: is `m` always `Just` (or
+`Ok`), so that the default is never used? `m` is walked once for the
+question and that walk's own goals are dropped, so the call's own walk
+raises them once. -}
+probeDefault : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> State
+probeDefault ctx env e head args state =
+    if Basics.not state.fallbacks then
+        state
+
+    else
+        when { fn = head.fn.node, arg = Array.get 1 args } is
+            { fn = EGlobal q, arg = Just m } ->
+                if Array.length args == 2 && (isCore "Maybe" "withDefault" q || isCore "Result" "withDefault" q || isCore "Maybe" "withDefaultLazy" q) then
+                    let
+                        walked =
+                            eval ctx env Nothing m state
+                    in
+                    when walked.value is
+                        VCustom c ->
+                            let
+                                asked =
+                                    decide env e.span (Fallback { kind = "the default of " ++ q.home.module_ ++ "." ++ q.name, text = "on line " ++ String.fromInt (UInt32.toInt e.span.startRow) }) "" (F.eq c.tag (Lin.fromInt 0)) walked.state
+                            in
+                            { state | goals = state.goals ++ Array.dropFirst (Array.length walked.state.goals) asked.goals }
+
+                        _ ->
+                            state
+
+                else
+                    state
+
+            _ ->
+                state
 
 
 isProved : Outcome -> Bool

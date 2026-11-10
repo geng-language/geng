@@ -524,3 +524,47 @@ unchanged line for line.
 The ratchet: 0 entries new, 3 gone, the three fallbacks; its list is
 written again, 568 entries. Kept: `puritty-report-5-invariants.txt` and
 `puritty-baseline-5-invariants.tsv`, `puritty-report.txt` now the same.
+
+## PR15 · `geng checks` built (2026-11-09)
+
+Dnene20's command, built: the probe moved into the checker, and the
+prototype's report, page and ratchet into the toolchain. Gilbert asked for
+it, 2026-11-09, before puritty's sixth round, so that the round is made with
+the command and not the patch.
+
+| where | what |
+|---|---|
+| `packages/refine`, `Check` | `About`'s `Fallback`; `checkWith`'s `fallbacks` asks at each `Nothing` or `Err` alternative, each catch-all after the first alternative of a `when` over a `Maybe` or `Result`, and each `withDefault` (`Maybe`'s, `withDefaultLazy`, `Result`'s) whether `False` follows there (`askFallback`, `fallbackKind`, `catchAll`, `probeDefault`, PR4, PR9); `refused` never counts one |
+| fork, `Terminal/Refine.geng` | `checks`: the build held at the cut as `build` holds it, every module staged (`GENG_REFINE_EVERY_MODULE`), the checker over the modules the command calls the program's own, the goals to the report, and the binary told to stop |
+| fork, `Terminal/Checks.geng` | the report: the four groups, type invariants counted apart (PR14), compiler-written definitions left out; text, `--json FILE`, `--html DIR`, `--baseline FILE` and `--update` (PR8) |
+| fork, `Terminal/ChecksPage.geng` | the prototype's `template.html`, its puritty-specific words and its scope toggle gone, carried as a string; the data replaces its placeholder |
+| fork, `Main`, `Parser` | `geng checks [MODULE...]`; the program's own code is the application and each package from a path inside the repository the project is in (the nearest directory above it with a `.git`) |
+| `harness/refine.py`, `corpus/refine/checks/` | three cases: every kind of fallback with its list (passes), the same with an entry missing from the list (fails, naming it), and a package beside the application, reported as the program's own, `core` not |
+
+**What is the program's own.** The prototype took puritty's packages by
+name. The command takes the application and each package its manifest takes
+from a path, when that path is inside the project's repository: puritty's
+`vt` and `x11`, and not geng-lang's `os`, which puritty also takes from a
+path. A fetched package and `core` are read for what they promise and not
+reported. The checker is given the same predicate, so it walks only those
+modules: puritty's report takes 23 s.
+
+**puritty, against the prototype's fifth snapshot.** `vt` alone: 178
+fallbacks can run (177 at PR14), 14 never run (14), 13 checks open (14
+refuted). The checks that hold are 1,218 where PR14 counted 112 (and 291
+type invariant checks where it counted 234): the day's refinements of every
+screen row's read (puritty `vt-core.md` §VC51) are most of the difference.
+The application and `x11` add 43 fallbacks that can run and 10 open checks.
+
+**Not done.** The page's line ranges are read from the source's text, as
+the prototype's were, not from Core's binders; `--baseline`'s keys hold the
+text of what was asked, so a reworded message moves them.
+
+### Dnene34 · `geng checks` is a command of the toolchain
+
+`geng checks [MODULE...]` builds the program as `make` does up to the
+refinement checker, has the checker ask of every fallback in the program's
+own code whether it can run, and reports what holds, what never runs, what
+can run with the values that reach it, and what is open; `--json`, `--html`
+and `--baseline` as Dnene20 set them. The probe is part of the checker,
+asked only by this command, and never refuses a program.
