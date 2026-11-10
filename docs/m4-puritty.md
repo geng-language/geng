@@ -2317,3 +2317,27 @@ the case's connect is refused by `::1` and falls back to 127.0.0.1, and on
 nene it does not exercise that. Happy Eyeballs' 250 ms stagger, an
 unreachable address and `TimedOut` have no case: each needs a network the
 harness does not have.
+
+## VA67 · A Unix-domain connection (Dnene42) (2026-11-10)
+
+puritty's ssh client asks an agent for signatures (its `ssh-client.md`
+SC11 step 6), and OpenSSH's `ssh-agent` on Linux listens on a Unix-domain
+socket whose path is `SSH_AUTH_SOCK`. `Os.Net` connected only over TCP.
+
+### Dnene42 · `Os.Net.connectLocal : Permission -> Path -> Task Error Socket`
+
+A connection to a Unix-domain stream socket by its path, the same `Socket`
+`connect` answers, read and written by the same rows. connect(2) on such a
+socket is answered at once, so it is made in place; a path with no socket
+is `NotFound`, a file that is not one, or one nothing listens on,
+`ConnectionRefused`. On Windows it fails with `Other`
+(`ERROR_NOT_SUPPORTED`): an agent there, OpenSSH's or Pageant, listens on a
+named pipe, which is `Os.File.open`'s to open, and Windows' own `AF_UNIX`
+sockets are not known to work with the overlapped reads a `Socket` uses
+(not measured). There is no `listenLocal`: nothing has needed one.
+
+**How it is held.** `accept/os-net-local` (`posix`) holds the two
+refusals on `geng-c` and `geng-c-gc`. A connection it makes is held by
+puritty's `packages/ssh/tests/sshd.py`, whose four agent cases connect to
+an `ssh-agent` of their own, list its keys, and have it sign a login
+OpenSSH 9.6 takes.

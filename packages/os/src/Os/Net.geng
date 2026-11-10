@@ -6,6 +6,7 @@ module Os.Net exposing
     , close
     , closeListener
     , connect
+    , connectLocal
     , initialize
     , listen
     , listenerPort
@@ -26,7 +27,7 @@ A connect has no timeout of its own: race it against
 [`Process.sleep`](Process#sleep), and the connection that lost is given up
 and closed.
 
-@docs Permission, initialize, Socket, connect, read, write, writeSome, writable, close
+@docs Permission, initialize, Socket, connect, connectLocal, read, write, writeSome, writable, close
 
 ## Listening
 
@@ -38,6 +39,7 @@ import Bytes exposing (Bytes)
 import Extern
 import Os.Error exposing (Error, ErrorKind(..))
 import Os.Internal.Row as Row
+import Os.Path as Path exposing (Path)
 import Process
 import Task exposing (Task)
 import UInt8
@@ -106,6 +108,22 @@ connect _ target =
                 )
             |> Row.attempt operation Nothing
             |> Task.map (\handle -> Socket { name = name, handle = handle })
+
+
+{-| Connect to a Unix-domain stream socket by its path, as `ssh-agent`'s
+(`SSH_AUTH_SOCK`) is (Dnene42). It is answered at once. A path where no
+socket is fails with `NotFound`, one nothing listens on with
+`ConnectionRefused`.
+
+Only on POSIX: on Windows it fails with `Other`, since an agent or a
+server there listens on a named pipe, which [`Os.File.open`](Os.File#open)
+opens.
+-}
+connectLocal : Permission -> Path -> Task Error Socket
+connectLocal _ path =
+    connectLocalExtern (Path.toBytes path)
+        |> Row.attempt "connect" (Just path)
+        |> Task.map (\handle -> Socket { name = Path.toString path, handle = handle })
 
 
 {-| The next bytes the other end sent, at most 65,536, waiting until some
@@ -386,6 +404,10 @@ alternate these those done =
 
 
 -- EXTERNS
+
+
+@extern(c, "geng_os_net_connectLocal")
+connectLocalExtern : Bytes -> Task Int Extern.Handle
 
 
 @extern(c, "geng_os_net_lookup")

@@ -474,3 +474,13 @@ geng_cancel geng_os_net_listenerClose(void *handle, geng_wait *wait) {
     return geng_os_succeed(wait, geng_slot_U(0));
 }
 
+
+
+/* LOCAL CONNECTIONS */
+
+/* A Unix-domain connection is POSIX's here: Windows' agents and servers
+ * listen on named pipes, which `Os.File.open` opens (Dnene42). */
+geng_cancel geng_os_net_connectLocal(void *path, geng_wait *wait) {
+    (void) path;
+    return geng_os_fail(wait, ERROR_NOT_SUPPORTED);
+}

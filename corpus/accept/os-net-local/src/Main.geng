@@ -1,0 +1,49 @@
+module Main exposing (main)
+
+{-| `Os.Net.connectLocal` (`m4-puritty.md` §VA67, Dnene42): what it
+refuses. A connection it makes is held by puritty's ssh agent test, against
+`ssh-agent`, since `os` has no Unix-domain listener for a case to be its
+own server with.
+-}
+
+import Bytes
+import Console
+import Os.Directory as Directory
+import Os.Error
+import Os.File as File
+import Os.Net as Net
+import Os.Path as Path
+import Task exposing (Task)
+
+
+line : String -> Task x {}
+line s =
+    Console.write (s ++ "\n")
+
+
+main : Task Never {}
+main =
+    Task.map2 (\net fs -> { net = net, fs = fs }) Net.initialize File.initialize
+        |> Task.andThen
+            (\r ->
+                Directory.makeTemporary r.fs "net-local-"
+                    |> Task.andThen
+                        (\dir ->
+                            let
+                                try path =
+                                    Net.connectLocal r.net path
+                                        |> Task.andThen (\s -> Net.close s |> Task.map (\_ -> "connected"))
+                                        |> Task.onError (\e -> Task.succeed (Os.Error.kindToString e.kind ++ " (" ++ e.operation ++ ")"))
+
+                                file =
+                                    Path.append (Path.fromString "plain") dir
+                            in
+                            try (Path.append (Path.fromString "missing") dir)
+                                |> Task.andThen (\r1 -> line ("no socket there: " ++ r1))
+                                |> Task.andThen (\_ -> File.writeFile r.fs (Bytes.fromString "x") file)
+                                |> Task.andThen (\_ -> try file)
+                                |> Task.andThen (\r2 -> line ("a file, not a socket: " ++ r2))
+                                |> Task.andThen (\_ -> Directory.removeAll r.fs dir)
+                        )
+            )
+        |> Task.onError (\e -> line ("failed: " ++ Os.Error.toString e))

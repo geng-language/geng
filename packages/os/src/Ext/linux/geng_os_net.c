@@ -411,3 +411,32 @@ geng_cancel geng_os_net_listenerClose(void *handle, geng_wait *wait) {
     l->fd = -1;
     return geng_os_succeed(wait, geng_slot_U(0));
 }
+
+
+/* LOCAL CONNECTIONS */
+
+#include <sys/un.h>
+
+/* A connection to a Unix-domain stream socket at `path`, as ssh-agent's
+ * (SSH_AUTH_SOCK) is. connect(2) on one is answered at once, so it is made
+ * in place; a socket whose listener's queue is full answers EAGAIN, which
+ * is the failure. */
+geng_cancel geng_os_net_connectLocal(void *path, geng_wait *wait) {
+    GENG_OS_CPATH(name, path, wait);
+    struct sockaddr_un to = {0};
+    size_t n = strlen(name);
+    if (n == 0 || n >= sizeof to.sun_path) return geng_os_fail(wait, ENAMETOOLONG);
+    to.sun_family = AF_UNIX;
+    memcpy(to.sun_path, name, n);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (fd < 0) return geng_os_fail(wait, errno);
+    int r;
+    do r = connect(fd, (struct sockaddr *) &to, sizeof to);
+    while (r < 0 && errno == EINTR);
+    if (r < 0) {
+        int error = errno;
+        close(fd);
+        return geng_os_fail(wait, error);
+    }
+    return geng_os_succeed(wait, geng_slot_P(geng_os_handle_new(fd, 1)));
+}
