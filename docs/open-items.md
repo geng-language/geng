@@ -11095,6 +11095,15 @@ below, as D439 put it, stays the bar for a release past alpha.
       --enable-source-maps` names `Crash:9:8`, the module without its
       directory or extension, for a bundle 3.0× the size; `geng run` asks for
       neither.*
+- [ ] **"Core dump" reads as a crash (Gilbert, 2026-11-10).** A tool or
+      variable that says it dumps Core sounds to a developer like a
+      segfault's core file, which is alarming. Either such tools are renamed
+      (`coreir-dump`, say) or the IR itself is. Where the name shows today:
+      the fork's `GENG_DUMP_CORE`, `GENG_DUMP_PROGRAM_CORE`, `Core.Dump`;
+      the `core-golden` gate; and puritty's `harness/dump/core-dump`
+      (`core-dump.exe` on Windows), whose "core" is the terminal core and
+      not the IR, but which reads the same. Decided with the command-line
+      review above, as part of naming what a person meets.
 - [ ] **The standard library's shape.** Gilbert's direction: **one large,
       varied collection of packages that comes with the language**, as Go's
       standard library, Python's and OTP's applications do, rather than a
