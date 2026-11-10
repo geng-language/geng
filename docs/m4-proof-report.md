@@ -568,3 +568,84 @@ own code whether it can run, and reports what holds, what never runs, what
 can run with the values that reach it, and what is open; `--json`, `--html`
 and `--baseline` as Dnene20 set them. The probe is part of the checker,
 asked only by this command, and never refuses a program.
+
+## PR16 · puritty's sixth round, made with `geng checks` (2026-11-09)
+
+The first round made with the command. `vt`'s fallbacks that could run, read
+against PR11's classes: 93 intended, 36 an invariant of a record inside
+another, 15 restructures, 14 parameters, 7 the checker's, 8 unsure, 1 a
+loop, 4 new since PR11. Nearly all of the 36 were `Builder.get` reads of a
+screen's cells, with no values beside them: `core`'s `Array.Builder.get`
+promised nothing (PR13).
+
+**`Builder.get`'s contract.** For an index of 0 or more, the answer is a
+`Just` exactly when the index is inside the builder:
+
+```gren
+get : (index : Int) -> (builder : Builder a) -> (r : Maybe a where index < 0 || Maybe.isJust r == (index < Array.Builder.length builder))
+```
+
+`actualIndex`'s result now says what it is for such an index (the index,
+or -1 past the end), and both are proved of their bodies. PR13's obstacle
+was the negative index's sum; the contract leaves it out. Nothing runs
+differently: refinements are erased.
+
+**What it cost, and two changes to the checker.** With the contract, every
+`Builder.get` whose index is a sum made that sum owe its range wherever the
+call's fact joined a goal's problem, and a normal build of puritty was
+refused at sums no goal needed (`o + cols` in `Screen.extendTo`, where the
+goal was about the cells' length). `Array.get`'s contract does the same
+today (`Array.get (a + b) arr` beside an unrelated `getProven` is refused).
+Two changes to `packages/refine`, Dnene35:
+
+1. **A fact's sum owes only when the goal needs the fact.** When the facts
+   bring sums into a goal's problem that the goal does not reach itself,
+   the goal is first decided without those facts, and without the values
+   defined through them; when it holds, those sums owe nothing (dropping a
+   hypothesis only weakens what is assumed, so this is sound). Otherwise
+   the goal is decided as before. It removed all but three of the refusals.
+2. **Products of equal factors are equal.** `productLemmas` adds, for each
+   pair of products in a problem, `p == q` unless a factor differs, in
+   either order: a screen's `size * stride` and that of the screen a
+   helper gave back with the same `size` and `stride`. This is the
+   equality PR13 and puritty §VC52 met, which had cost 36 refined functions;
+   with it, a helper that promises the screen's size and width carries its
+   cells' length.
+
+**puritty** (its `vt-core.md` §VC57): row offsets refined through 46 signatures
+(`metaAt`, `extentAt`, `cellAt`, `peekCell`, `widen`, `trim`, `shifted`,
+`cutAt`, the margin edits, the view's readers, …), `extentAt` clamped to
+the row's width (one compare, no measured cost), a read at -1 in
+`splitWhole` guarded, and `eraseChars`'s `x + count` and `wordRight`'s
+`x + 1` written so they cannot wrap. Instructions within 0.2% on every
+input, cycles within noise.
+
+| `vt` | before (PR15) | after |
+|---|---:|---:|
+| fallbacks never run | 14 | 41 |
+| fallbacks can run | 178 | 151 |
+| checks hold | 1,218 | 1,597 |
+| open | 13 | 24 |
+
+The 11 more open checks are sums the contract now asks about and nothing
+yet bounds: the renderer's previous frame read at `y * cols + x` (its
+`Shadow` keeps no rule tying its length to `rows * cols`), `withPen`'s
+style cache, `scanY`. They are the next round's. puritty keeps its list in
+`corpus/checks/baseline.tsv` (228 entries).
+
+**Found on the way.** `splitWhole o x x`, from an insert at column 0, read
+its last cell at `o - 1`, which on the buffer's first row is -1, and
+`Builder.get` counts that from the end: it looked at the buffer's last
+cell instead of nothing. Harmless (a meta slot never reads as a wide
+head), and now guarded. And the site's guide gave `Array.initialize` a
+signature promising its callback an index in range; `core`'s takes an
+offset and promises nothing (the site is corrected).
+
+### Dnene35 · A fact's sum owes only where the goal needs the fact; products of equal factors are equal
+
+A goal is decided first without the facts that bring in sums it does not
+reach, and those sums owe their range only when it does not hold without
+them. Each pair of products in a problem is equal when their factors are.
+Both make the checker accept more programs without assuming anything
+unproved, and both were needed for `Array.Builder.get`'s contract, which
+is now `core`'s.

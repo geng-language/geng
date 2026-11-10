@@ -3618,8 +3618,30 @@ productLemmas atoms =
                         products
                 )
                 products
+
+        -- products of equal factors are equal, in either order (Dnene35):
+        -- `s.size * s.stride` and `s0.size * s0.stride` of a screen and the
+        -- one a helper gave back with the same size and stride
+        differ x y =
+            [ F.lt (v x) (v y), F.lt (v y) (v x) ]
+
+        congruent p q =
+            if p.key >= q.key then
+                []
+
+            else
+                [ F.any ([ F.eq (v p.key) (v q.key) ] ++ differ p.left q.left ++ differ p.right q.right) ]
+                    ++ (if p.left == p.right || q.left == q.right then
+                            []
+
+                        else
+                            [ F.any ([ F.eq (v p.key) (v q.key) ] ++ differ p.left q.right ++ differ p.right q.left) ]
+                       )
+
+        equalities =
+            Array.mapAndFlatten (\p -> Array.mapAndFlatten (congruent p) products) products
     in
-    Array.map sign products ++ pairs
+    Array.map sign products ++ pairs ++ equalities
 
 
 newSum : Env -> Expr -> String -> String -> Maybe Lin -> State -> Walked
@@ -4964,14 +4986,67 @@ decideHow always env span about source goal state =
 
     else
         let
-            problem =
-                gather (env.facts ++ visible env.scope state.known) state goal
+            facts =
+                env.facts ++ visible env.scope state.known
 
-            owing =
-                oweSums problem.sums state
+            full =
+                gather facts state goal
+
+            -- A fact that brings in a sum the goal does not reach is tried
+            -- without first (Dnene35): when the goal holds without it, that
+            -- sum owes nothing, since nothing here relied on its value. A
+            -- call's promise about an index that is a sum, `Array.get (o +
+            -- cols) cells`, is such a fact for a goal about `cells`.
+            ownSums =
+                (gather [] state goal).sums
+
+            extra =
+                Array.keepIf (\k -> Basics.not (Array.member k ownSums)) full.sums
+
+            lean =
+                if Array.isEmpty extra then
+                    Nothing
+
+                else
+                    let
+                        bringsExtra f =
+                            Array.any (\k -> Dict.member k (withFactors (atomSet f.formula))) extra
+
+                        kept =
+                            Array.keepIf (\f -> Basics.not (bringsExtra f)) facts
+
+                        -- a value defined through such a sum, a `withDefault`
+                        -- of the call, is left undefined too
+                        smaller =
+                            gather kept { sums = state.sums, defined = Dict.keepIf (\_ f -> Basics.not (bringsExtra f)) state.defined } goal
+                    in
+                    if Array.any (\k -> Basics.not (Array.member k ownSums)) smaller.sums then
+                        Nothing
+
+                    else
+                        let
+                            tried =
+                                solve "goal" env.definition smaller goal (oweSums smaller.sums state)
+                        in
+                        if isProved tried.outcome then
+                            Just { problem = smaller, asked = tried }
+
+                        else
+                            Nothing
+
+            chosen =
+                when lean is
+                    Just found ->
+                        found
+
+                    Nothing ->
+                        { problem = full, asked = solve "goal" env.definition full goal (oweSums full.sums state) }
+
+            problem =
+                chosen.problem
 
             asked =
-                solve "goal" env.definition problem goal owing
+                chosen.asked
 
             outcome =
                 asked.outcome

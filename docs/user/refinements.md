@@ -500,7 +500,10 @@ read.
 **`Int` is 32 bits** (D799, D800, D801). Where the program's `+` or `-` feeds
 a refined fact, the checker must also show that it does not wrap. This is
 the check that finds the `Bytes.Decode` crash. Arithmetic that feeds no
-refinement wraps as it always has and is checked for nothing. Lengths are
+refinement wraps as it always has and is checked for nothing. A sum in what
+a call promised, `Array.get (a + b) arr`'s answer, owes only when a goal
+needs that promise: a goal that holds without it asks nothing of the sum
+(Dnene35). Lengths are
 not capped, so two positions or two lengths added together can wrap, and
 the checker says so:
 
@@ -511,10 +514,12 @@ the checker says so:
 
 **A product of two values** ([`m4-refine-t1.md` TO19]). `rows * cols` may be
 written in a refinement and in code, and the checker reads it as a value of
-its own, with two things it knows of every product: two values at least 0
-multiply to one at least 0, and a row's cells end before the next row's
-begin, `y < rows` giving `y * cols + cols <= rows * cols`. That is what a
-grid kept in one flat array needs:
+its own, with three things it knows of every product: two values at least 0
+multiply to one at least 0, a row's cells end before the next row's begin,
+`y < rows` giving `y * cols + cols <= rows * cols`, and two products of
+equal values are equal, in either order, so that a record a helper gives
+back with the same `rows` and `cols` keeps its cells' length `rows * cols`
+(Dnene35). That is what a grid kept in one flat array needs:
 
 ```gren
 cell :
@@ -673,6 +678,11 @@ mirrored a =
     in
     Array.indexedMap (\i x -> x * 100 + Array.getProven i back) a
 ```
+
+`Array.Builder.get` answers a `Just` exactly when an index of 0 or more is
+inside the builder (`index < 0 || Maybe.isJust r == (index <
+Array.Builder.length builder)`), as `Array.get` does for an array; a
+negative index counts from the end, and nothing is promised of it.
 
 `Maybe.map` answers a `Just` exactly when it is given one
 (`Maybe.isJust r == Maybe.isJust maybe`), so what a read says of its index
