@@ -256,6 +256,30 @@ is an error naming the package and the module. With devbox's toolchain the
 libraries must come from Nix too: devbox's clang does not search
 `/usr/include`, and its `pkg-config` reads `PKG_CONFIG_PATH`.
 
+A library the system provides that has no `pkg-config` module, such as
+Windows' `gdi32` or `user32`, is named under `libraries`, and linked as
+`-l<name>` after every object and every module's libraries (Dnene36):
+
+```toml
+[native]
+libraries = ["gdi32", "user32", "imm32"]
+```
+
+**A Windows program with a window** is built for the GUI subsystem, so that
+Windows opens no console beside it when it is started from the desktop. An
+application says so; a package cannot, since it is linked into a program
+(Dnene37):
+
+```toml
+[native]
+subsystem = "gui"
+```
+
+It is `"console"` when not given, and a Linux build does not read it. A GUI
+program started from the desktop has no console, so what it writes to its
+standard output goes nowhere: the write answers an error, and the program
+goes on.
+
 **`stream`, `crypto` and `node` have no `c` rows**, so a native program that
 imports one is refused before any C is written, as `EXTERNS DO NOT SERVE THE
 TARGET`, naming what it reached. `node` is the node runtime's; `os` is

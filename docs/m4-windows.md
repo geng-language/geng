@@ -1701,3 +1701,47 @@ columns, which `stty size` reports. Both pass on Linux (`geng-c`,
 5,040 s. `run`: 4,628 case-runs, 3,821 pass, 60 recorded, as at §RF41;
 `os-process-terminal`'s new row is one of the passes on `geng-c` and
 `geng-c-gc`, and its twin matches its Wine record.
+
+## WN26 · A package's system libraries, and the GUI subsystem (Dnene36, Dnene37)
+
+puritty's window on Windows (puritty `docs/windows.md` WS15) calls `gdi32`,
+`user32` and `imm32`, which no `pkg-config` module names, and has to be
+linked for the GUI subsystem, or Windows opens a console beside it. Gilbert,
+2026-11-09, took both leanings of WS13: keys in the `[native]` table.
+
+| where | what |
+|---|---|
+| `compiler-node`, `Compiler.Outline` | `[native]`'s `libraries` (names as `pkg-config`'s are, each once) for applications and packages, and `subsystem`, `"console"` or `"gui"`, for applications; a package's `subsystem` is refused at `native.subsystem`; written back by the encoder; an application not built for native may have neither, as D891 holds `pkg-config` |
+| fork, `Terminal.Native` | each linked package's libraries, once each, as `-l<name>` after every object and every module's `--libs`, in an executable's link and a library's; `-mwindows` in a Windows executable's link when the application's subsystem is `gui` |
+| fork, `Main` | a package with libraries and no `pkg-config` modules is a linked one too |
+| corpus | `accept/native-libraries`: a package that names `m` and calls `cbrt` and `hypot` from its C, on `geng-c`, `geng-c-gc` and `geng-c-windows`; `reject/native-subsystem-in-package` |
+
+On beelink1, puritty's window probe (`bench/windows/geng-window`) built with
+`libraries = ["gdi32", "user32"]` and `subsystem = "gui"`, and no flag in
+`GENG_LDFLAGS`, is a GUI program (`objdump`: subsystem 2), and started from
+the desktop with no console it opened its window and ended with status 0.
+
+**A defect the first platform package found.** puritty's `x11`, declared
+for Linux (`runtime = "linux"`, as D1074 said it would be), could not be
+built at all: `compiler-common`'s `Runtime.toPlatform` had no case for
+`linux` and `windows`, so such a package reached the Haskell backend under
+its runtime's name, which the backend's outline decoder refuses, and the
+build ended in a `DecodeProblem`. D1083's refusal of another platform's
+package had never met one, since no package had declared a platform. The
+two platforms under `os` are now `os`'s to the backend (`Platform.Node`),
+and two cases hold them: `accept/package-for-linux`, a package declared for
+Linux built for Linux (`posix` targets), and
+`reject/package-for-linux-on-windows`, the same refused by name in a build
+for Windows.
+
+### Dnene36 · A package names its system libraries in `[native]`
+
+`libraries = [...]` in a `[native]` table names libraries the system
+provides with no `pkg-config` module, linked as `-l<name>` after everything
+`pkg-config` gave.
+
+### Dnene37 · An application chooses its subsystem in `[native]`
+
+`subsystem = "gui"` in an application's `[native]` table links a Windows
+program for the GUI subsystem; `"console"` is the default, a package may
+not say, and a Linux build does not read it.
