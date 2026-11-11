@@ -700,15 +700,58 @@ their `--json`), puritty 18c7a61 before and f3c7669 after.
    id, read the terminal at its index" stays a fallback. A contract (the
    index inside the array when the answer is `Just`) is `core`'s to add; it
    would prove each such read in puritty, and in its tabs.
-4. **A cost: a `let` before an `if` in a tail-recursive function.**
-   puritty's `Resize.writeRows` with `at = if … then from + y else -1`
-   bound before its `if` made `perf.py`'s long-line resizes 12% dearer
-   (268.4 M instructions against 238.8 M); the same expression inside the
-   branch costs nothing measurable. The value is pure, so this looks like
-   the screen (`taken s`) no longer being updated in place, or the call no
-   longer a plain tail call; not yet investigated. Register item.
+4. **A cost first put on a `let` before an `if`; it is a stale stack word
+   (PR17.1).** puritty's `Resize.writeRows` with `at = if … then from + y
+   else -1` bound before its `if` made `perf.py`'s long-line resizes 12%
+   dearer (265 M instructions against 237 M); inside the branch it costs
+   nothing. PR17.1 found why, and it is neither the `let` nor any pass.
 
 **The ratchet.** The list (`puritty corpus/checks/baseline.tsv`, 480
 lines) was last recorded at PR16 for the core, `x11` and `Main`; the 376
 entries the new code brought were read by kind and module and recorded, so
 `geng checks` fails again on anything new. That is the guard for the tabs.
+
+### PR17.1 · The 12%: a stack word left by one call pins for another (2026-11-11)
+
+Gilbert asked for the compiler to be fixed before puritty's tabs, taking
+PR17's item 4 as a compiler defect. Measured on two `core-bench` builds of
+puritty, A with the `let` and B without, `--debug-info` (puritty
+`vt-core.md` §VC58 has the code):
+
+1. **The passes do the same.** `GENG_INPLACE_REPORT` gives the same 7,080
+   lines for both (the screen updated in place alike), and
+   `GENG_DUMP_PASSED` differs only in `writeRows`, whose `let` the passes
+   had already moved into the branch. Its C differs only in where an
+   `int32_t` is computed, before or after a call to `phys`.
+2. **The program does the same.** `GENG_NURSERY_STATS`: 260,429,289 bytes
+   allocated in both, the same buffers dropped, outgrown and appended, 42
+   minor collections each. But A **promotes 45.3 MB** from the nursery and
+   B 27.2 MB, with 18 more objects pinned (1,555 against 1,537).
+   Callgrind puts A's extra instructions in the minor's copying
+   (`forward`, `copy_alloc`, `scan`, `old_alloc`) and Boehm's large-block
+   allocation, not in any of puritty's functions.
+3. **One stack word.** A runtime patched to log each stack word that pins
+   (in the kept build's `geng.c`, not committed) shows A with one more, at
+   every other minor from the fifth on: 7,032 bytes below the stack's top,
+   pinning a 32-byte array whose contents are what the extra megabytes
+   are. gdb at the fifth minor puts that word 8 bytes above the stack
+   pointer of `Recut.recut`'s frame (with `lines` and `plainSpans` inlined
+   into it): a slot `recut` has not written yet in that call, still
+   holding what an earlier call left at that depth. That earlier call is
+   `writeRows`, whose frame A lays out differently, leaving a pointer
+   there where B leaves none. The nursery's scan of the stack is
+   conservative (D561), so it pins.
+4. **What does not move it:** a change elsewhere in the program (a string
+   in `Vt.Dcs` the benchmark never reaches: 237 M, as B), and clang's
+   `-ftrivial-auto-var-init=zero` (265 M and 237 M again: the word is in a
+   spill slot, not a declared variable).
+
+**So it is the cost Q4 registered** (`m4-unique-questions.md`, D915: a
+stale word on the stack keeps what it reaches, `m3-remset.md` §RS13), met
+again: any change to a function's frame can move such a word onto or off a
+large young object. Nothing in the passes is wrong, and moving the `let`
+in puritty did not fix anything; it moved the word. The remedy Q4 priced is
+precise stack roots for the nursery, a shadow stack in every emitted frame
+that holds pointers, costing a store per pointer per call; D915 registered
+it and did not take it. Gilbert to decide whether to take it up now.
+
