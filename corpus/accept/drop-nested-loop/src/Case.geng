@@ -1,0 +1,147 @@
+module Case exposing (results)
+
+{-| A builder of `Back`s, each holding a builder of `Page`s whose fields
+are owned bytes, as puritty keeps a terminal for each tmux pane. A function
+that only looks at it, by index in a fold, is handed a fresh one, so the
+drop pass drops it where it is read last: a loop over the backs, and inside
+it, for each back, a loop over its pages (`m4-owned-pages.md` D1032).
+
+The inner loop's lambda names the outer loop's element. On JavaScript,
+under the native passes (`geng-hs-mono`), the outer loop is a `while`, and
+the lifting of closures made in a loop took the inner loop's own lambda for
+one, so its body was written in a maker where its jumps were out of scope
+(`Generate.CoreJS: jump to a join that is not in scope`). Every target
+answers what it answers with no drop at all.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Bytes.Owned as Owned exposing (Owned)
+import UInt8
+
+
+type alias Page =
+    { text : Owned
+    , heads : Owned
+    , cols : Int
+    }
+
+
+type alias Back =
+    { pages : Builder Page
+    , count : Int
+    }
+
+
+bytesFrom : Int -> Int -> Owned
+bytesFrom n seed =
+    Owned.fromBuilder (pushFrom 0 n seed (Builder.empty n))
+
+
+pushFrom : Int -> Int -> Int -> (taken b : Builder UInt8) -> Builder UInt8
+pushFrom i n seed b =
+    if i >= n then
+        b
+
+    else
+        pushFrom (i + 1) n seed (Builder.pushLast (UInt8.fromInt (modBy 256 (seed + 7 * i))) b)
+
+
+page : Int -> Int -> Page
+page n seed =
+    { text = bytesFrom n seed
+    , heads = bytesFrom 16 (seed + 1)
+    , cols = n
+    }
+
+
+total : Owned -> Int
+total o =
+    sumFrom 0 0 o
+
+
+sumFrom : Int -> Int -> Owned -> Int
+sumFrom i acc o =
+    when Owned.get i o is
+        Just b ->
+            sumFrom (i + 1) (acc + UInt8.toInt b) o
+
+        Nothing ->
+            acc
+
+
+pageTotal : Page -> Int
+pageTotal p =
+    total p.text + total p.heads + p.cols
+
+
+backOf : Int -> Int -> Int -> Back
+backOf k n seed =
+    { pages = pagesInto 0 k n seed (Builder.empty k)
+    , count = k
+    }
+
+
+pagesInto : Int -> Int -> Int -> Int -> (taken b : Builder Page) -> Builder Page
+pagesInto i k n seed b =
+    if i >= k then
+        b
+
+    else
+        pagesInto (i + 1) k n seed (Builder.pushLast (page n (seed + i)) b)
+
+
+backTotal : Back -> Int
+backTotal b =
+    backFrom 0 0 b.pages
+
+
+backFrom : Int -> Int -> Builder Page -> Int
+backFrom i acc pages =
+    when Builder.get i pages is
+        Just p ->
+            backFrom (i + 1) (acc + pageTotal p) pages
+
+        Nothing ->
+            acc
+
+
+backsOf : Int -> Int -> Builder Back
+backsOf k seed =
+    backsInto 0 k seed (Builder.empty k)
+
+
+backsInto : Int -> Int -> Int -> (taken b : Builder Back) -> Builder Back
+backsInto i k seed b =
+    if i >= k then
+        b
+
+    else
+        backsInto (i + 1) k seed (Builder.pushLast (backOf 3 500 (seed + 10 * i)) b)
+
+
+{-| The backs at these places, each looked at, by index, in a fold: the
+builder is only read here, and its last read is the fold. -}
+placed : Builder Back -> Array Int -> Int
+placed backs places =
+    Array.foldl
+        (\i acc ->
+            when Builder.get i backs is
+                Just b ->
+                    acc + backTotal b + b.count
+
+                Nothing ->
+                    acc
+        )
+        0
+        places
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "backs read by index in a fold, dropped whole after it, each back's pages in a loop of their own"
+      , value = String.fromInt (placed (backsOf 4 1) [ 0, 2, 3, 9, 1 ])
+      }
+    , { name = "an empty builder of backs, dropped"
+      , value = String.fromInt (placed (backsOf 0 1) [ 0 ])
+      }
+    ]

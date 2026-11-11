@@ -1,0 +1,389 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Back = { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } }
+  Case.Page = { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }
+
+-- files
+  0 Case
+
+-- typed
+  bytesFrom
+  pushFrom
+  page
+  total
+  sumFrom
+  pageTotal
+  backOf
+  pagesInto
+  backTotal
+  backFrom
+  backsOf
+  backsInto
+  placed
+  results
+
+signature pushFrom at 41:1 : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient Basics.UInt8 -> Array.Transient.Transient Basics.UInt8)
+  arg 3 taken b : Array.Transient.Transient Basics.UInt8
+
+signature pagesInto at 85:1 : (Basics.Int, Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned })
+  arg 4 taken b : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }
+
+signature backsInto at 114:1 : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } } -> Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } })
+  arg 3 taken b : Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } }
+
+
+pushFrom : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient Basics.UInt8 -> Array.Transient.Transient Basics.UInt8)
+pushFrom =
+  \i, n, seed, b ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        b
+      Basics.False#1 ->
+        app
+          Case.pushFrom
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          seed
+          app
+            Array.Builder.pushLast
+            app
+              UInt8.fromInt
+              app
+                Basics.$i$Integral$Int$modBy
+                256i32
+                app
+                  Basics.$i$Num$Int$add
+                  seed
+                  app
+                    Basics.$i$Num$Int$mul
+                    7i32
+                    i
+            b
+
+
+bytesFrom : (Basics.Int, Basics.Int -> Bytes.Owned.Owned)
+bytesFrom =
+  \n, seed ->
+    app
+      Bytes.Owned.fromBuilder
+      app
+        Case.pushFrom
+        0i32
+        n
+        seed
+        app
+          Array.Builder.empty
+          n
+
+page : (Basics.Int, Basics.Int -> { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned })
+page =
+  \n, seed ->
+    let
+      $ftext =
+        app
+          Case.bytesFrom
+          n
+          seed
+    in
+      let
+        $fheads =
+          app
+            Case.bytesFrom
+            16i32
+            app
+              Basics.$i$Num$Int$add
+              seed
+              1i32
+      in
+        let
+          $fcols =
+            n
+        in
+          record
+            .cols =
+              $fcols
+            .heads =
+              $fheads
+            .text =
+              $ftext
+
+pagesInto : (Basics.Int, Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned })
+pagesInto =
+  \i, k, n, seed, b ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        k
+    of
+      Basics.True#0 ->
+        b
+      Basics.False#1 ->
+        app
+          Case.pagesInto
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          k
+          n
+          seed
+          app
+            Array.Builder.pushLast
+            app
+              Case.page
+              n
+              app
+                Basics.$i$Num$Int$add
+                seed
+                i
+            b
+
+
+backOf : (Basics.Int, Basics.Int, Basics.Int -> { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } })
+backOf =
+  \k, n, seed ->
+    let
+      $fpages =
+        app
+          Case.pagesInto
+          0i32
+          k
+          n
+          seed
+          app
+            Array.Builder.empty
+            k
+    in
+      let
+        $fcount =
+          k
+      in
+        record
+          .count =
+            $fcount
+          .pages =
+            $fpages
+
+backsInto : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } } -> Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } })
+backsInto =
+  \i, k, seed, b ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        k
+    of
+      Basics.True#0 ->
+        b
+      Basics.False#1 ->
+        app
+          Case.backsInto
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          k
+          seed
+          app
+            Array.Builder.pushLast
+            app
+              Case.backOf
+              3i32
+              500i32
+              app
+                Basics.$i$Num$Int$add
+                seed
+                app
+                  Basics.$i$Num$Int$mul
+                  10i32
+                  i
+            b
+
+
+backsOf : (Basics.Int, Basics.Int -> Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } })
+backsOf =
+  \k, seed ->
+    app
+      Case.backsInto
+      0i32
+      k
+      seed
+      app
+        Array.Builder.empty
+        k
+
+sumFrom : (Basics.Int, Basics.Int, Bytes.Owned.Owned -> Basics.Int)
+sumFrom =
+  \i, acc, o ->
+    case
+      app
+        Bytes.Owned.get
+        i
+        o
+    of
+      (Maybe.Just#0 b) ->
+        app
+          Case.sumFrom
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          app
+            Basics.$i$Num$Int$add
+            acc
+            app
+              UInt8.toInt
+              b
+          o
+      Maybe.Nothing#1 ->
+        acc
+
+
+total : (Bytes.Owned.Owned -> Basics.Int)
+total =
+  \o ->
+    app
+      Case.sumFrom
+      0i32
+      0i32
+      o
+
+pageTotal : ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Basics.Int)
+pageTotal =
+  \p ->
+    app
+      Basics.$i$Num$Int$add
+      app
+        Basics.$i$Num$Int$add
+        app
+          Case.total
+          access .text
+            p
+        app
+          Case.total
+          access .heads
+            p
+      access .cols
+        p
+
+backFrom : (Basics.Int, Basics.Int, Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Basics.Int)
+backFrom =
+  \i, acc, pages ->
+    case
+      app
+        Array.Builder.get
+        i
+        pages
+    of
+      (Maybe.Just#0 p) ->
+        app
+          Case.backFrom
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          app
+            Basics.$i$Num$Int$add
+            acc
+            app
+              Case.pageTotal
+              p
+          pages
+      Maybe.Nothing#1 ->
+        acc
+
+
+backTotal : ({ count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } } -> Basics.Int)
+backTotal =
+  \b ->
+    app
+      Case.backFrom
+      0i32
+      0i32
+      access .pages
+        b
+
+placed : (Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } }, Array.Array Basics.Int -> Basics.Int)
+placed =
+  \backs, places ->
+    app
+      Array.foldl
+      \i, acc ->
+        case
+          app
+            Array.Builder.get
+            i
+            backs
+        of
+          (Maybe.Just#0 b) ->
+            app
+              Basics.$i$Num$Int$add
+              app
+                Basics.$i$Num$Int$add
+                acc
+                app
+                  Case.backTotal
+                  b
+              access .count
+                b
+          Maybe.Nothing#1 ->
+            acc
+
+      0i32
+      places
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "backs read by index in a fold, dropped whole after it, each back's pages in a loop of their own"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.placed
+            app
+              Case.backsOf
+              4i32
+              1i32
+            array
+              0i32
+              2i32
+              3i32
+              9i32
+              1i32
+    record
+      .name =
+        "an empty builder of backs, dropped"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.placed
+            app
+              Case.backsOf
+              0i32
+              1i32
+            array
+              0i32
+

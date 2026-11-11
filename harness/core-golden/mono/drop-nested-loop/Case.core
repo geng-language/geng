@@ -1,0 +1,1106 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Back = { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } }
+  Case.Page = { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Builder
+  3 Array.Transient
+  4 Basics
+  5 Bytes.Owned
+  6 String
+  7 UInt8
+
+-- typed
+  bytesFrom
+  pushFrom
+  page
+  total
+  sumFrom
+  pageTotal
+  backOf
+  pagesInto
+  backTotal
+  backFrom
+  backsOf
+  backsInto
+  placed
+  results
+
+signature pushFrom at 41:1 : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient Basics.UInt8 -> Array.Transient.Transient Basics.UInt8)
+  arg 3 taken b : Array.Transient.Transient Basics.UInt8
+
+signature pagesInto at 85:1 : (Basics.Int, Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned })
+  arg 4 taken b : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned }
+
+signature backsInto at 114:1 : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } } -> Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } })
+  arg 3 taken b : Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } }
+
+
+pushFrom : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient Basics.UInt8 -> Array.Transient.Transient Basics.UInt8)
+pushFrom =
+  \i, n, seed, b ->
+    join
+      $t0 =
+        \i, n, seed, b ->
+          let
+            $m4 =
+              prim i32_lt
+                i
+                n
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_add
+                    i
+                    1i32
+                  n
+                  seed
+                  let
+                    $n6 =
+                      prim i32_mul
+                        7i32
+                        i
+                    $n7 =
+                      prim i32_add
+                        seed
+                        $n6
+                    $n8 =
+                      prim i32_rem
+                        $n7
+                        256i32
+                    $n9 =
+                      let
+                        $m0 =
+                          app
+                            Basics.signsDisagree
+                            $n8
+                            256i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            prim i32_add
+                              $n8
+                              256i32
+                          Basics.False#1 ->
+                            $n8
+
+                    $n10 =
+                      let
+                        $m3 =
+                          prim i32_lt
+                            $n9
+                            0i32
+                      in
+                        case
+                          $m3
+                        of
+                          Basics.True#0 ->
+                            0i32
+                          Basics.False#1 ->
+                            let
+                              $m2 =
+                                let
+                                  $m1 =
+                                    prim i32_lt
+                                      $n9
+                                      255i32
+                                in
+                                  case
+                                    $m1
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.False#1
+                                    Basics.False#1 ->
+                                      prim i32_lt
+                                        255i32
+                                        $n9
+
+                            in
+                              case
+                                $m2
+                              of
+                                Basics.True#0 ->
+                                  255i32
+                                Basics.False#1 ->
+                                  prim i32_to_u8
+                                    $n9
+
+
+                  in
+                    prim tr_push
+                      b
+                      $n10
+              Basics.False#1 ->
+                b
+
+    in
+      jump $t0
+        i
+        n
+        seed
+        b
+
+bytesFrom : (Basics.Int, Basics.Int -> Bytes.Owned.Owned)
+bytesFrom =
+  \n, seed ->
+    let
+      $n1 =
+        app
+          Case.pushFrom
+          0i32
+          n
+          seed
+          let
+            $n0 =
+              let
+                $m2 =
+                  prim i32_lt
+                    n
+                    0i32
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    0i32
+                  Basics.False#1 ->
+                    let
+                      $m1 =
+                        let
+                          $m0 =
+                            prim i32_lt
+                              n
+                              65536i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              Basics.False#1
+                            Basics.False#1 ->
+                              prim i32_lt
+                                65536i32
+                                n
+
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          65536i32
+                        Basics.False#1 ->
+                          n
+
+
+          in
+            prim tr_new
+              $n0
+    in
+      prim bo_from_builder
+        $n1
+
+page : (Basics.Int, Basics.Int -> { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned })
+page =
+  \n, seed ->
+    let
+      $ftext =
+        app
+          Case.bytesFrom
+          n
+          seed
+    in
+      let
+        $fheads =
+          app
+            Case.bytesFrom
+            16i32
+            prim i32_add
+              seed
+              1i32
+      in
+        let
+          $fcols =
+            n
+        in
+          record
+            .cols =
+              $fcols
+            .heads =
+              $fheads
+            .text =
+              $ftext
+
+pagesInto : (Basics.Int, Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned })
+pagesInto =
+  \i, k, n, seed, b ->
+    join
+      $t0 =
+        \i, k, n, seed, b ->
+          let
+            $m0 =
+              prim i32_lt
+                i
+                k
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_add
+                    i
+                    1i32
+                  k
+                  n
+                  seed
+                  let
+                    $n5 =
+                      prim i32_add
+                        seed
+                        i
+                    $n6 =
+                      app
+                        Case.bytesFrom
+                        n
+                        $n5
+                    $n7 =
+                      app
+                        Case.bytesFrom
+                        16i32
+                        prim i32_add
+                          $n5
+                          1i32
+                    $n8 =
+                      n
+                    $n9 =
+                      record
+                        .cols =
+                          $n8
+                        .heads =
+                          $n7
+                        .text =
+                          $n6
+                  in
+                    prim tr_push
+                      b
+                      $n9
+              Basics.False#1 ->
+                b
+
+    in
+      jump $t0
+        i
+        k
+        n
+        seed
+        b
+
+backOf : (Basics.Int, Basics.Int, Basics.Int -> { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } })
+backOf =
+  \k, n, seed ->
+    let
+      $fpages =
+        app
+          Case.pagesInto
+          0i32
+          k
+          n
+          seed
+          let
+            $n0 =
+              let
+                $m2 =
+                  prim i32_lt
+                    k
+                    0i32
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    0i32
+                  Basics.False#1 ->
+                    let
+                      $m1 =
+                        let
+                          $m0 =
+                            prim i32_lt
+                              k
+                              65536i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              Basics.False#1
+                            Basics.False#1 ->
+                              prim i32_lt
+                                65536i32
+                                k
+
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          65536i32
+                        Basics.False#1 ->
+                          k
+
+
+          in
+            prim tr_new
+              $n0
+    in
+      let
+        $fcount =
+          k
+      in
+        record
+          .count =
+            $fcount
+          .pages =
+            $fpages
+
+backsInto : (Basics.Int, Basics.Int, Basics.Int, Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } } -> Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } })
+backsInto =
+  \i, k, seed, b ->
+    join
+      $t0 =
+        \i, k, seed, b ->
+          let
+            $m0 =
+              prim i32_lt
+                i
+                k
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_add
+                    i
+                    1i32
+                  k
+                  seed
+                  let
+                    $n3 =
+                      app
+                        Case.backOf
+                        3i32
+                        500i32
+                        let
+                          $n2 =
+                            prim i32_mul
+                              10i32
+                              i
+                        in
+                          prim i32_add
+                            seed
+                            $n2
+                  in
+                    prim tr_push
+                      b
+                      $n3
+              Basics.False#1 ->
+                b
+
+    in
+      jump $t0
+        i
+        k
+        seed
+        b
+
+backsOf : (Basics.Int, Basics.Int -> Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } })
+backsOf =
+  \k, seed ->
+    app
+      Case.backsInto
+      0i32
+      k
+      seed
+      let
+        $n0 =
+          let
+            $m2 =
+              prim i32_lt
+                k
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                0i32
+              Basics.False#1 ->
+                let
+                  $m1 =
+                    let
+                      $m0 =
+                        prim i32_lt
+                          k
+                          65536i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          prim i32_lt
+                            65536i32
+                            k
+
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      65536i32
+                    Basics.False#1 ->
+                      k
+
+
+      in
+        prim tr_new
+          $n0
+
+sumFrom : (Basics.Int, Basics.Int, Bytes.Owned.Owned -> Basics.Int)
+sumFrom =
+  \i, acc, o ->
+    join
+      $t0 =
+        \i, acc, o ->
+          let
+            $m1 =
+              let
+                $m0 =
+                  prim i32_lt
+                    i
+                    0i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
+                    let
+                      $n0 =
+                        prim bo_length
+                          o
+                    in
+                      prim i32_lt
+                        i
+                        $n0
+
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n2 =
+                    prim bo_get_u8
+                      o
+                      i
+                in
+                  jump $t0
+                    prim i32_add
+                      i
+                      1i32
+                    let
+                      $n3 =
+                        prim u8_to_i32
+                          $n2
+                    in
+                      prim i32_add
+                        acc
+                        $n3
+                    o
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        i
+        acc
+        o
+
+backFrom : (Basics.Int, Basics.Int, Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Basics.Int)
+backFrom =
+  \i, acc, pages ->
+    join
+      $t0 =
+        \i, acc, pages ->
+          let
+            $n0 =
+              prim tr_length
+                pages
+            $n2 =
+              let
+                $m2 =
+                  prim i32_lt
+                    i
+                    0i32
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    let
+                      $n1 =
+                        prim i32_add
+                          $n0
+                          i
+                    in
+                      let
+                        $m0 =
+                          prim i32_lt
+                            $n1
+                            0i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            -1i32
+                          Basics.False#1 ->
+                            $n1
+
+                  Basics.False#1 ->
+                    let
+                      $m1 =
+                        prim i32_lt
+                          i
+                          $n0
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          i
+                        Basics.False#1 ->
+                          -1i32
+
+
+          in
+            let
+              $m3 =
+                prim i32_lt
+                  $n2
+                  0i32
+            in
+              case
+                $m3
+              of
+                Basics.True#0 ->
+                  acc
+                Basics.False#1 ->
+                  let
+                    $n7 =
+                      prim tr_get
+                        pages
+                        $n2
+                  in
+                    jump $t0
+                      prim i32_add
+                        i
+                        1i32
+                      let
+                        $n8 =
+                          app
+                            Case.sumFrom
+                            0i32
+                            0i32
+                            access .text
+                              $n7
+                        $n9 =
+                          app
+                            Case.sumFrom
+                            0i32
+                            0i32
+                            access .heads
+                              $n7
+                        $n10 =
+                          prim i32_add
+                            $n8
+                            $n9
+                        $n11 =
+                          prim i32_add
+                            $n10
+                            access .cols
+                              $n7
+                      in
+                        prim i32_add
+                          acc
+                          $n11
+                      pages
+
+    in
+      jump $t0
+        i
+        acc
+        pages
+
+backTotal : ({ count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } } -> Basics.Int)
+backTotal =
+  \b ->
+    app
+      Case.backFrom
+      0i32
+      0i32
+      access .pages
+        b
+
+foldlHelp$q56 : (Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } }, Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q56 =
+  \$q57, acc, array, index, len ->
+    join
+      $t0 =
+        \$q57, acc, array, index, len ->
+          let
+            $m4 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                let
+                  $q61 =
+                    prim arr_get
+                      array
+                      index
+                  $q62 =
+                    acc
+                  $n0 =
+                    prim tr_length
+                      $q57
+                  $n2 =
+                    let
+                      $m2 =
+                        prim i32_lt
+                          $q61
+                          0i32
+                    in
+                      case
+                        $m2
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n1 =
+                              prim i32_add
+                                $n0
+                                $q61
+                          in
+                            let
+                              $m0 =
+                                prim i32_lt
+                                  $n1
+                                  0i32
+                            in
+                              case
+                                $m0
+                              of
+                                Basics.True#0 ->
+                                  -1i32
+                                Basics.False#1 ->
+                                  $n1
+
+                        Basics.False#1 ->
+                          let
+                            $m1 =
+                              prim i32_lt
+                                $q61
+                                $n0
+                          in
+                            case
+                              $m1
+                            of
+                              Basics.True#0 ->
+                                $q61
+                              Basics.False#1 ->
+                                -1i32
+
+
+                  $q64 =
+                    let
+                      $m3 =
+                        prim i32_lt
+                          $n2
+                          0i32
+                    in
+                      case
+                        $m3
+                      of
+                        Basics.True#0 ->
+                          $q62
+                        Basics.False#1 ->
+                          let
+                            $n5 =
+                              prim tr_get
+                                $q57
+                                $n2
+                          in
+                            let
+                              $n6 =
+                                app
+                                  Case.backFrom
+                                  0i32
+                                  0i32
+                                  access .pages
+                                    $n5
+                              $n7 =
+                                prim i32_add
+                                  $q62
+                                  $n6
+                            in
+                              prim i32_add
+                                $n7
+                                access .count
+                                  $n5
+
+                  $q65 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q57
+                    $q64
+                    array
+                    $q65
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q57
+        acc
+        array
+        index
+        len
+
+pageTotal : ({ cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } -> Basics.Int)
+pageTotal =
+  \p ->
+    let
+      $n0 =
+        app
+          Case.sumFrom
+          0i32
+          0i32
+          access .text
+            p
+      $n1 =
+        app
+          Case.sumFrom
+          0i32
+          0i32
+          access .heads
+            p
+      $n2 =
+        prim i32_add
+          $n0
+          $n1
+    in
+      prim i32_add
+        $n2
+        access .cols
+          p
+
+placed : (Array.Transient.Transient { count : Basics.Int, pages : Array.Transient.Transient { cols : Basics.Int, heads : Bytes.Owned.Owned, text : Bytes.Owned.Owned } }, Array.Array Basics.Int -> Basics.Int)
+placed =
+  \backs, places ->
+    app
+      Case.foldlHelp$q56
+      backs
+      0i32
+      places
+      0i32
+      prim arr_length
+        places
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "backs read by index in a fold, dropped whole after it, each back's pages in a loop of their own"
+      .value =
+        let
+          $n1 =
+            app
+              Case.backsInto
+              0i32
+              4i32
+              1i32
+              prim tr_new
+                4i32
+          $n2 =
+            array
+              0i32
+              2i32
+              3i32
+              9i32
+              1i32
+          $n3 =
+            let
+              $drop0r =
+                app
+                  Case.foldlHelp$q56
+                  $n1
+                  0i32
+                  $n2
+                  0i32
+                  prim arr_length
+                    $n2
+            in
+              join
+                $drop0loop =
+                  \$drop0i ->
+                    case
+                      $drop0i
+                    of
+                      0i32 ->
+                        $drop0r
+                      _ ->
+                        let
+                          $drop0j =
+                            prim i32_sub
+                              $drop0i
+                              1i32
+                          $drop0e =
+                            prim tr_get
+                              $n1
+                              $drop0j
+                          $drop0u =
+                            prim tr_drop
+                              access .pages
+                                $drop0e
+                              let
+                                $drop0_0r =
+                                  0i32
+                              in
+                                join
+                                  $drop0_0loop =
+                                    \$drop0_0i ->
+                                      case
+                                        $drop0_0i
+                                      of
+                                        0i32 ->
+                                          $drop0_0r
+                                        _ ->
+                                          let
+                                            $drop0_0j =
+                                              prim i32_sub
+                                                $drop0_0i
+                                                1i32
+                                            $drop0_0e =
+                                              prim tr_get
+                                                access .pages
+                                                  $drop0e
+                                                $drop0_0j
+                                            $drop0_0u =
+                                              prim bo_drop
+                                                access .text
+                                                  $drop0_0e
+                                                prim bo_drop
+                                                  access .heads
+                                                    $drop0_0e
+                                                  0i32
+                                          in
+                                            jump $drop0_0loop
+                                              $drop0_0j
+
+                                in
+                                  jump $drop0_0loop
+                                    prim tr_length
+                                      access .pages
+                                        $drop0e
+                        in
+                          jump $drop0loop
+                            $drop0j
+
+              in
+                jump $drop0loop
+                  prim tr_length
+                    $n1
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n3
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n4 =
+                    app
+                      String.intDigits
+                      $n3
+                in
+                  prim str_append_uu
+                    "-"
+                    $n4
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n3
+
+    record
+      .name =
+        "an empty builder of backs, dropped"
+      .value =
+        let
+          $n6 =
+            app
+              Case.backsInto
+              0i32
+              0i32
+              1i32
+              prim tr_new
+                0i32
+          $n7 =
+            array
+              0i32
+          $n8 =
+            let
+              $drop6r =
+                app
+                  Case.foldlHelp$q56
+                  $n6
+                  0i32
+                  $n7
+                  0i32
+                  prim arr_length
+                    $n7
+            in
+              join
+                $drop6loop =
+                  \$drop6i ->
+                    case
+                      $drop6i
+                    of
+                      0i32 ->
+                        $drop6r
+                      _ ->
+                        let
+                          $drop6j =
+                            prim i32_sub
+                              $drop6i
+                              1i32
+                          $drop6e =
+                            prim tr_get
+                              $n6
+                              $drop6j
+                          $drop6u =
+                            prim tr_drop
+                              access .pages
+                                $drop6e
+                              let
+                                $drop6_0r =
+                                  0i32
+                              in
+                                join
+                                  $drop6_0loop =
+                                    \$drop6_0i ->
+                                      case
+                                        $drop6_0i
+                                      of
+                                        0i32 ->
+                                          $drop6_0r
+                                        _ ->
+                                          let
+                                            $drop6_0j =
+                                              prim i32_sub
+                                                $drop6_0i
+                                                1i32
+                                            $drop6_0e =
+                                              prim tr_get
+                                                access .pages
+                                                  $drop6e
+                                                $drop6_0j
+                                            $drop6_0u =
+                                              prim bo_drop
+                                                access .text
+                                                  $drop6_0e
+                                                prim bo_drop
+                                                  access .heads
+                                                    $drop6_0e
+                                                  0i32
+                                          in
+                                            jump $drop6_0loop
+                                              $drop6_0j
+
+                                in
+                                  jump $drop6_0loop
+                                    prim tr_length
+                                      access .pages
+                                        $drop6e
+                        in
+                          jump $drop6loop
+                            $drop6j
+
+              in
+                jump $drop6loop
+                  prim tr_length
+                    $n6
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n8
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n9 =
+                    app
+                      String.intDigits
+                      $n8
+                in
+                  prim str_append_uu
+                    "-"
+                    $n9
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n8
+
+
+total : (Bytes.Owned.Owned -> Basics.Int)
+total =
+  \o ->
+    app
+      Case.sumFrom
+      0i32
+      0i32
+      o
+

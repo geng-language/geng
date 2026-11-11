@@ -390,6 +390,20 @@ building it:
   that, and named nowhere else; the twins are found by the specializer's own
   names.
 
+
+**A join's lambda is not a closure (Dnene44, 2026-11-11).** A join bound in
+the loop's body, as the native `drop` pass binds one to drop each element of
+a builder held by each element of another (D1032), has a lambda as its
+binding's value. The walk took it for a closure made in the loop, since it
+names the loop's element, and wrote its body in a maker, where the join's
+own jumps are out of scope: `Generate.CoreJS: jump to a join that is not in
+scope: $drop0_0loop`. Only a JavaScript build under the native passes makes
+the shape, `geng-hs-mono` and puritty's core tests, which met it with
+`Vt.compose`'s builder of terminals. The walk now steps into a join's lambda
+as into one applied on the spot: it stays where it is, and the closures its
+body makes are looked at. `accept/drop-nested-loop` is the shape, and fails
+without the change.
+
 ### FL10.1 · The fold pass
 
 The prototype's pass (§FL2), with five changes:
