@@ -649,3 +649,66 @@ them. Each pair of products in a problem is equal when their factors are.
 Both make the checker accept more programs without assuming anything
 unproved, and both were needed for `Array.Builder.get`'s contract, which
 is now `core`'s.
+
+## PR17 · puritty's seventh round: the whole program, before local tabs (2026-11-11)
+
+Gilbert asked, before puritty's local tabs, where it stands. Since PR16 the
+report's scope had grown with puritty: `geng checks Main` in `app/linux`
+now covers the ssh and tmux packages, the settings window and the app,
+written after PR16 without refinements. Snapshots:
+`bench/proof-report/puritty-report-7-before.txt` and `-after.txt` (with
+their `--json`), puritty 18c7a61 before and f3c7669 after.
+
+| whole program | before | after |
+|---|---:|---:|
+| checks hold | 1,662 | 1,891 |
+| fallbacks never run | 42 | 46 |
+| fallbacks can run | 740 | 736 |
+| open | 51 | 0 |
+| type invariant checks | 298 | 420 |
+
+**The narrative, report entry to refinement** (puritty `vt-core.md` §VC58,
+§VC59, `tmux.md` TM33, TM34):
+
+- PR16's open `y * cols` sums in the renderer: the rows the frame walks were
+  `0 - s.hist <= y`; they start at 0, which the signatures now say, so a
+  negative row cannot reach the shadow (where `Builder.get` would count it
+  from the end). The checker shows a product of two bounded values does
+  not wrap but not its size, so a helper states the row's first index
+  (`rowStart`, `clamp 0 999000 (y * cols)`), and the sums after it hold.
+- 12 open sums over tmux pane boxes and menu boxes: one type invariant on
+  `Tmux.Layout.Pane` (0 to 16,384 on each axis, clamped as tmux's layout is
+  read) settled the pane sums; menu and view boxes take the window's size
+  and promise their box inside it.
+- 12 open sums in the window's event decoder (`at + 9 + n` over bytes from
+  C): every read and step held to the bytes left, through a top-level
+  `advance` with a stated result.
+- A new invariant, not a fallback: TmuxMode's pane ids and terminals are
+  two lists; `Array.length ids == Builder.length panes` on the state, 116
+  more type invariant checks.
+
+**What the round found about the checker and `core`:**
+
+1. **A local function's result is opaque.** `next k = advance b at k`
+   inside `decode`'s `let` hid `advance`'s refined result: every call
+   `decode b (next 5)` was refused `0 <= at`. Calling the top-level function
+   directly settled it. Worth stating in the guide, or carrying a local
+   function's result type through.
+2. **A function passed to a fold is not followed** (D829, already known):
+   `Array.foldl sizePane` had to become a loop for its invariant to hold.
+3. **`Array.findFirst` promises nothing about its index**: every "find the
+   id, read the terminal at its index" stays a fallback. A contract (the
+   index inside the array when the answer is `Just`) is `core`'s to add; it
+   would prove each such read in puritty, and in its tabs.
+4. **A cost: a `let` before an `if` in a tail-recursive function.**
+   puritty's `Resize.writeRows` with `at = if … then from + y else -1`
+   bound before its `if` made `perf.py`'s long-line resizes 12% dearer
+   (268.4 M instructions against 238.8 M); the same expression inside the
+   branch costs nothing measurable. The value is pure, so this looks like
+   the screen (`taken s`) no longer being updated in place, or the call no
+   longer a plain tail call; not yet investigated. Register item.
+
+**The ratchet.** The list (`puritty corpus/checks/baseline.tsv`, 480
+lines) was last recorded at PR16 for the core, `x11` and `Main`; the 376
+entries the new code brought were read by kind and module and recorded, so
+`geng checks` fails again on anything new. That is the guard for the tabs.
