@@ -933,3 +933,16 @@ passes: 989 series, 1,523 counts judged, its 87 expected flags, no failure,
 in 516 s where it took 1,301 s, the BEAM's points no longer spinning on 32
 threads each beside the others. `array-builder-hint` and `core-loops` on the
 BEAM alone, three times at `-j 8`: no failure in any. `sizes.tsv` is unchanged.
+
+## SG13 · A zero count once, under the whole gate run (2026-11-12)
+
+In a full run of the gates (`gates.py`, every gate but fmt-fuzz, 44 jobs
+over 32 cores), the gate failed one series: `source/exposing -
+native-bin allocated at 1000: inf, 8.44 (bound 6)`. An infinite first
+ratio is a count of zero at the smallest size, which no compiled program
+allocates, so the reading, not the program, was wrong. The same probe run
+alone straight after (`scaling.py --probe exposing`) read 4.15 and 4.13,
+and every other series of the run passed. The change under test touched
+only `Os.File` (§OS35), which the probe's program does not import. Seen
+once; not chased. If it comes again, the place to look is how
+`native-bin allocated` is read back when the machine is loaded.

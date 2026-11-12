@@ -739,6 +739,22 @@ geng_cancel geng_os_file_setLength(void *handle, int64_t length, geng_wait *wait
     return geng_os_succeed(wait, geng_slot_U(0));
 }
 
+/* An exclusive lock on the whole file, taken without waiting (m3-os.md
+ * §OS35): 1 when taken, 0 when another handle holds one. Windows lets a
+ * handle's locks go when it closes or its process ends. The lock also keeps
+ * other handles from reading or writing the bytes it covers, so a lock is
+ * best taken on a file kept for it. */
+geng_cancel geng_os_file_tryLock(void *handle, geng_wait *wait) {
+    geng_os_handle *h = handle;
+    if (h->handle == NULL) return geng_os_fail(wait, ERROR_INVALID_HANDLE);
+    OVERLAPPED at = {0};
+    if (LockFileEx(h->handle, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, MAXDWORD, MAXDWORD, &at))
+        return geng_os_succeed(wait, geng_slot_I4(1));
+    DWORD e = GetLastError();
+    if (e == ERROR_LOCK_VIOLATION || e == ERROR_SHARING_VIOLATION) return geng_os_succeed(wait, geng_slot_I4(0));
+    return geng_os_fail(wait, e);
+}
+
 geng_cancel geng_os_file_handleMetadata(void *handle, geng_wait *wait) {
     geng_os_handle *h = handle;
     if (h->handle == NULL) return geng_os_fail(wait, ERROR_INVALID_HANDLE);

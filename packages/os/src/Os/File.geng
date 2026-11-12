@@ -25,6 +25,7 @@ module Os.File exposing
     , standardError
     , standardInput
     , standardOutput
+    , tryLock
     , withHandle
     , writable
     , write
@@ -61,7 +62,7 @@ A handle is an open file, or a pipe to a child, read and written in pieces. [`wi
 closes it however the task that uses it ends, and is the way to use one; a
 handle [`open`](#open) gave is the program's to [`close`](#close).
 
-@docs Handle, Access, Creation, open, withHandle, read, write, writeSome, writable, Position, seek, setLength, handleMetadata, close
+@docs Handle, Access, Creation, open, withHandle, read, write, writeSome, writable, Position, seek, setLength, tryLock, handleMetadata, close
 
 ## Standard input, output and error
 
@@ -427,6 +428,24 @@ setLength length (Internal.Handle h) =
         |> Row.attempt "setLength" h.path
 
 
+{-| Take an exclusive lock on the file a handle has open, without waiting:
+`True` when it is taken, `False` when another handle, in this program or
+another, holds one (geng-lang `m3-os.md` §OS35). The lock lasts until the
+handle is closed or the program ends, however it ends, so a lock that can
+be taken says that whoever held it is gone: a program can tell its own
+earlier runs that crashed from ones still running.
+
+On Linux it is `flock`'s, which only other locks heed. On Windows it is
+`LockFileEx`'s, which also keeps other handles from reading or writing the
+file, so take it on a file kept for the lock, not one with data in it.
+-}
+tryLock : Handle -> Task Error Bool
+tryLock (Internal.Handle h) =
+    tryLockExtern h.handle
+        |> Task.map (\taken -> taken == 1)
+        |> Row.attempt "tryLock" h.path
+
+
 {-| The metadata of the file a handle has open.
 -}
 handleMetadata : Handle -> Task Error Metadata
@@ -560,6 +579,10 @@ seekExtern : Extern.Handle -> Int -> Int64 -> Task Int Int64
 
 @extern(c, "geng_os_file_setLength")
 setLengthExtern : Extern.Handle -> Int64 -> Task Int {}
+
+
+@extern(c, "geng_os_file_tryLock")
+tryLockExtern : Extern.Handle -> Task Int Int
 
 
 @extern(c, "geng_os_file_handleMetadata")

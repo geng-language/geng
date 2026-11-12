@@ -15,7 +15,8 @@ here: `AlreadyExists` from `create` and from `open` that expects no file,
 listing a file, `DirectoryNotEmpty`, `NotFound` about the second of `copy`'s
 paths, and `InvalidPath` for a NUL. A handle is read and written in pieces,
 moved with `seek` and cut with `setLength`, and fails after `close` with
-`Other`, since the platform's `EBADF` is a program's bug and has no kind.
+`Other`, since the platform's `EBADF` is a program's bug and has no kind. A
+second handle's `tryLock` is refused while the first holds the lock (§OS35).
 -}
 
 import Bytes exposing (Bytes)
@@ -219,6 +220,24 @@ steps fs dir =
                     (File.withHandle fs (ForWrite CreateOrEmpty) (at "c.txt") (File.write (Bytes.fromString "new"))
                         |> Task.andThen (\_ -> File.withHandle fs (ForWrite CreateIfMissing) (at "f.txt") (File.write (Bytes.fromString "made")))
                         |> Task.andThen (\_ -> Task.map2 (\c f -> text c ++ " and " ++ text f) (File.readFile fs (at "c.txt")) (File.readFile fs (at "f.txt")))
+                    )
+            )
+        |> Task.andThen
+            (\_ ->
+                -- two handles on one file: the second's lock is refused while
+                -- the first holds one, and taken once the first is closed
+                row "a lock"
+                    (Task.map2 (\a b -> { a = a, b = b })
+                        (File.open fs (ForWrite CreateIfMissing) (at "g.lock"))
+                        (File.open fs (ForWrite CreateIfMissing) (at "g.lock"))
+                        |> Task.andThen
+                            (\h ->
+                                File.tryLock h.a
+                                    |> Task.andThen (\first -> File.tryLock h.b |> Task.map (\second -> "first " ++ yesNo first ++ ", second " ++ yesNo second))
+                                    |> Task.andThen (\answer -> File.close h.a |> Task.map (\_ -> answer))
+                                    |> Task.andThen (\answer -> File.tryLock h.b |> Task.map (\again -> answer ++ ", second after the first closed " ++ yesNo again))
+                                    |> Task.andThen (\answer -> File.close h.b |> Task.map (\_ -> answer))
+                            )
                     )
             )
         |> Task.andThen (\_ -> row "read a directory" (File.readFile fs (at "sub") |> Task.map text))

@@ -1926,3 +1926,39 @@ at about one run in a hundred under the stress collector.
 gives up while its lookup runs, as closing an ssh tab or window while it
 connects would, cancelled with that garbage post: a crash, or a write to
 whatever the word happened to point at.
+
+## OS35 · A lock on a file, taken without waiting (Dnene49, 2026-11-12)
+
+*Why.* puritty restores a window's tabs after a restart (puritty
+`docs/tabs.md` TB10), one window to a process. A window's saved state
+must say whether the window that wrote it is still running: a starting
+puritty claims only the states whose window is gone, and a window closed
+by its button is remembered only when no other is open. A lock held for
+the window's life says it with no pid and no pid reused, and the platform
+lets it go however the process ends, a crash or a kill included. Gilbert,
+2026-11-12: Geng's stdlib may change for it.
+
+**`Os.File.tryLock : Handle -> Task Error Bool`** takes an exclusive lock
+on the whole file without waiting: `True` taken, `False` held by another
+handle, in this program or another. It lasts until the handle closes or
+the process ends. There is no unlock and no waiting lock: closing the
+handle is the unlock, and no caller yet wants to wait.
+
+- Linux: `flock(LOCK_EX | LOCK_NB)`, `EWOULDBLOCK` answering `False`. The
+  lock belongs to the open file description, so two `open`s in one
+  process refuse each other, as two processes do. Advisory: only other
+  locks heed it.
+- Windows: `LockFileEx(LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY)`
+  over every byte, `ERROR_LOCK_VIOLATION` answering `False`. Mandatory:
+  the bytes it covers cannot be read or written through another handle,
+  so the documentation says to lock a file kept for the lock. The
+  package's handles are synchronous, so it answers at once.
+
+**Tested.** `accept/os-filesystem` gains a row: two handles on one file,
+the first's lock taken, the second's refused, the second's taken once the
+first is closed. It passes on `geng-c`, `geng-c-gc` and `geng-c-windows`
+(Wine), and on beelink1 (Windows 11), where the case's program, built by
+`bench/windows-kit/build.py -f os-filesystem`, prints `expected.txt` to
+the line. The release at a process's end is what both platforms promise;
+puritty's restore measures it by killing windows (TB10), on Linux and on
+beelink1.

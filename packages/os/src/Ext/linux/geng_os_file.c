@@ -25,6 +25,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -523,6 +524,20 @@ geng_cancel geng_os_file_setLength(void *handle, int64_t length, geng_wait *wait
     while (r < 0 && errno == EINTR);
     if (r < 0) return geng_os_fail(wait, errno);
     return geng_os_succeed(wait, geng_slot_U(0));
+}
+
+/* An exclusive lock on the whole file, taken without waiting (m3-os.md
+ * §OS35): 1 when taken, 0 when another open file description holds one.
+ * flock's lock goes with the descriptor, so closing the handle, or the
+ * process ending however it ends, lets it go. */
+geng_cancel geng_os_file_tryLock(void *handle, geng_wait *wait) {
+    geng_os_handle *h = handle;
+    int r;
+    do r = flock(h->fd, LOCK_EX | LOCK_NB);
+    while (r < 0 && errno == EINTR);
+    if (r == 0) return geng_os_succeed(wait, geng_slot_I4(1));
+    if (errno == EWOULDBLOCK) return geng_os_succeed(wait, geng_slot_I4(0));
+    return geng_os_fail(wait, errno);
 }
 
 geng_cancel geng_os_file_handleMetadata(void *handle, geng_wait *wait) {
