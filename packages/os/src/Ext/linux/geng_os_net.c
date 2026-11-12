@@ -107,14 +107,18 @@ geng_cancel geng_os_net_lookup(void *host, geng_wait *wait) {
         free(l);
         return geng_os_fail(wait, e);
     }
+    /* The post is read before the thread starts: the thread frees `l` when
+     * it ends, which can be before `geng_thread_start` answers, and `l->post`
+     * read after it was freed memory, a cancel with a garbage post (§OS34). */
+    geng_post *post = l->post;
     if (geng_thread_start(lookup_run, l) != 0) {
-        geng_post_close(l->post);
-        geng_post_done(l->post);
+        geng_post_close(post);
+        geng_post_done(post);
         free(copy);
         free(l);
         return geng_os_fail(wait, EAGAIN);
     }
-    return (geng_cancel) {lookup_stop, l->post};
+    return (geng_cancel) {lookup_stop, post};
 }
 
 

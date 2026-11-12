@@ -1891,3 +1891,38 @@ the handle, hanging `head` up: ended by `SIGHUP`, whose status is -1. The
 case's fault, not `Os.Process`'s: `readToEnd` now waits for the child and
 closes after.
 
+
+## OS34 · A lookup's cancel read freed memory (2026-11-11)
+
+Found while running the `os` cases eleven times under load for §OS32:
+`accept/os-net` on `geng-c-gc` once ended in UBSan's "member access within
+misaligned address 0x…012 for type `geng_post`", in `geng_post_close`. Its
+own binary, run 200 times eight at a time, did it twice, each time in the
+row "a connect raced against a timer ends"; the stack, symbolized, was
+`geng_post_close` ← `lookup_stop` ← `raw_kill` ← the race's `cancel_all`.
+
+**The cause.** `geng_os_net_lookup` started the lookup's thread and then
+returned `{lookup_stop, l->post}`, reading `l` after the thread was
+running; the thread frees `l` when it ends, which can be before
+`geng_thread_start` answers. The value read was the freed chunk's word,
+which glibc's safe-linking writes as a mangled free-list pointer, so the
+cancel's post was garbage, misaligned, and a race that then cancelled the
+lookup closed it. Not the collector's doing: `geng-c-gc` only made the
+timing likelier. Windows' lookup did the same.
+
+**The fix.** Both lookups read the post into a local before the thread
+starts, and use it after. No other `geng_thread_start` caller touches what
+it handed the thread afterwards (Windows' file reader does not).
+
+**How it is held.** With a 20 ms sleep put after the thread's start, the
+old code fails `accept/os-net` every time on `geng-c` and `geng-c-gc`,
+with the same message, and the fixed code passes; the sleep is not kept.
+The fixed binary on `geng-c-gc`, run 800 times eight at a time: no
+failure, against 2 of 200 before. No case can force the order without
+such a hook, so the row that found it stays the one that would catch it,
+at about one run in a hundred under the stress collector.
+
+**What it could do in puritty.** Any `Os.Net.connect` by name that a race
+gives up while its lookup runs, as closing an ssh tab or window while it
+connects would, cancelled with that garbage post: a crash, or a write to
+whatever the word happened to point at.
