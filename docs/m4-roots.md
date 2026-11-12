@@ -118,7 +118,21 @@ ended that leak.
 | `fmt` | 203,249 → 202,616 | 245.7 → 245.7 MB | +1.1% |
 | every other | within 7 pins | the same | −0.6% to +1.4% |
 
-It removes some pins and nothing they reached. The words that matter are
+It removes some pins and nothing they reached. But these programs ran in
+their usual layout, where puritty's resize has no stale word at all
+(27.2 MB, RT3). *Gilbert asked, 2026-11-11, how zeroing old stack data
+could fail to remove it.* The fair test is clearing on a layout that has
+the word: `shadowclear` is `shadow`'s frames (45.4 MB, RT3) with `clear`'s
+runtime, and it promotes **44.3 MB**. The 18 MB stays.
+
+Why: zeroing works only in a window. The word must be zeroed after
+`writeRows` returns, when it lies in free stack below the stack pointer,
+and before `recut`'s frame is pushed over it. After that it is inside a
+live frame, above the stack pointer, and nothing can tell it from a
+live spill, so nothing may zero it. `clear` zeroes only when the nursery
+takes a chunk, at whatever depth that happens, and that seldom falls in
+the window. Zeroing that never missed it would mean zeroing every frame as
+it is pushed, which is close to a shadow stack's cost again. The words that matter are
 not in dead stack when a minor runs. They are in live frames, in slots
 written by an earlier call at that depth after the last clearing, as
 PR17.1's was (written by `writeRows`, read by `recut` a few calls later).
@@ -200,7 +214,8 @@ code; no run-time figure for the original was found.
   matter of milliseconds.
 - **Pinning's memory cost,** up to 650 KB of 4 MB held per minor, is
   real. Only model A, the expensive one, removes it.
-- **Clearing dead stack words is not an answer** (RT4).
+- **Clearing dead stack words is not an answer** (RT4), tried on a layout
+  that has the word, too.
 - The finding Q4 rested on, "none of the defects it would prevent is
   open", still holds. PR17.1 is a performance accident of a few
   milliseconds, not a defect: nothing is wrong, and nothing is kept for
@@ -213,11 +228,13 @@ code; no run-time figure for the original was found.
    remove a variance of a few percent on three programs.
 2. **What to do about the variance it leaves?** A count that a stale word
    can move by 12% (PR17.1) will trip `perf.py`'s 3% tolerance again.
-   *Leaning:* when a resize or throughput case moves, run the case at the
-   six layouts of RT3 (one command, kept here) before reading the change
-   as the code's. If one layout reproduces it, it is a word. That turns
-   PR17.1's day of tracing into a minute, and costs nothing at run time.
-   A change of `perf.py` to report this itself is the step, if wanted.
+   **Answered, Gilbert 2026-11-11: add the layout check (Dnene47).**
+   puritty's `perf.py --layouts -f CASE` (its `vt-core.md` §VC60) builds
+   core-bench at five layouts and compares what the nursery promotes on the
+   same allocation. It names PR17.1's version A in one command (45.3 MB at
+   two layouts, 27.2 MB at three), and found a word in today's code at
+   `-O1` (`long-100000`, 31.3 MB against 23.9). Instructions are not
+   compared, since the flags change the code's own.
 3. **If precise roots are ever taken up** (a Geng collector of its own,
    Q4's larger form, or an embedding that needs to move objects): the
    design is model A, liveness-precise, frames given back before each

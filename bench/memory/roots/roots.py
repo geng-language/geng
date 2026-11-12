@@ -15,6 +15,7 @@ program's C compiled again:
 | `attr` | `geng.c` patched to pin the stack's candidates first, scan those objects first and drain the copies they reach before any other root, and count: objects the stack pins, their bytes, and what copying from them promotes (§RT2) |
 | `clear` | `geng.c` patched to clear the stack's dead words below the stack pointer, down to the deepest point seen, at each chunk the nursery takes, with `attr`'s counters (§RT4) |
 | `O1`, `O3`, `noinline`, `fp` | `attr` with the C compiled at `-O1`, `-O3`, `-fno-inline-functions`, or `-fno-omit-frame-pointer`: the same program with other frames, so other stale words (§RT3) |
+| `shadowclear` | `shadow`'s frames with `clear`'s runtime: clearing tried on a layout that has PR17.1's stale word (§RT4) |
 | `shadow` | the program's C rewritten so that each function takes a slot on a root stack for each pointer variable, writes the variable's address there, and gives the slots back before each return: a shadow stack's cost, without a collector that reads it (§RT5) |
 
 `run` runs each under `perf stat -e instructions:u` with
@@ -76,7 +77,7 @@ def programs(only: list[str]) -> list:
 def home_of(p) -> str:
     """Where a program's build and variants are: puritty's cases share one."""
     return "puritty" if p.name.startswith("puritty") else p.name
-VARIANTS = ["base", "attr", "clear", "O1", "O3", "noinline", "fp", "shadow"]
+VARIANTS = ["base", "attr", "clear", "O1", "O3", "noinline", "fp", "shadow", "shadowclear"]
 FLAGS = {"O1": ["-O1"], "O3": ["-O3"], "noinline": ["-fno-inline-functions"], "fp": ["-fno-omit-frame-pointer"]}
 STATS = ["minors", "promoted_bytes", "pinned", "stack_pinned", "stack_pinned_bytes", "stack_reached_bytes",
          "static_pinned", "kept_chunks", "cleared_bytes", "allocated_bytes"]
@@ -362,9 +363,10 @@ def variant(name: str, v: str) -> Path:
     where = WORK / name / "v" / v
     shutil.rmtree(where, ignore_errors=True)
     shutil.copytree(original, where)
-    (where / "geng.c").write_text(patch_runtime((original / "geng.c").read_text(), "attr" if v in FLAGS else v))
+    runtime = "attr" if v in FLAGS else "clear" if v == "shadowclear" else v
+    (where / "geng.c").write_text(patch_runtime((original / "geng.c").read_text(), runtime))
     note = ""
-    if v == "shadow":
+    if v in ("shadow", "shadowclear"):
         for c in sorted(where.glob("*.c")):
             if c.name in ("geng.c",) or c.parent != where:
                 continue
