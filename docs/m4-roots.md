@@ -225,7 +225,10 @@ code; no run-time figure for the original was found.
 
 1. **Precise stack roots now?** *Leaning: no; D915 stands, now with its
    price measured* (RT5 against RT3). The C backend would pay 16–65% to
-   remove a variance of a few percent on three programs.
+   remove a variance of a few percent on three programs. **Answered,
+   Gilbert 2026-11-11: no.** "We'll leave it at that, a known behavior of
+   our GC": D915 stands, and a stale word's cost is diagnosed with
+   `perf.py --layouts` (question 2), not removed.
 2. **What to do about the variance it leaves?** A count that a stale word
    can move by 12% (PR17.1) will trip `perf.py`'s 3% tolerance again.
    **Answered, Gilbert 2026-11-11: add the layout check (Dnene47).**
