@@ -754,4 +754,7 @@ in puritty did not fix anything; it moved the word. The remedy Q4 priced is
 precise stack roots for the nursery, a shadow stack in every emitted frame
 that holds pointers, costing a store per pointer per call; D915 registered
 it and did not take it. Gilbert to decide whether to take it up now.
+*Surveyed in `m4-roots.md` (2026-11-11): the shadow stack measured at
+16–65% more instructions, against stale words that moved what is
+promoted on three programs of twelve, this one the largest.*
 

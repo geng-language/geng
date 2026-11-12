@@ -933,7 +933,10 @@ nursery, on all eight programs, before writing any of it.
 precise collector that knows where every pointer is, including on the stack?
 
 **Answered: registered, not now (D915).** Q0 leaves it little time to win, and none
-of the defects it would prevent is open.
+of the defects it would prevent is open. *Measured 2026-11-11 (`m4-roots.md`):
+a shadow stack costs 16–65% more instructions on Q0's programs and
+puritty's, against stale words that moved what is promoted on three
+programs of twelve.*
 
 ### Background
 
