@@ -113,7 +113,8 @@ typedef struct geng_os_handle {
     int writing;
     int failed;
     int socket;
-    int pad;
+    /* a pseudo console's: the process started on it, for `foreground` */
+    int pid;
 } geng_os_handle;
 
 #define GENG_OS_HANDLE_HEADER                                                                   \
@@ -136,7 +137,7 @@ static inline geng_os_handle *geng_os_handle_new(HANDLE handle, int pipe) {
     h->writing = 0;
     h->failed = 0;
     h->socket = 0;
-    h->pad = 0;
+    h->pid = 0;
     return h;
 }
 

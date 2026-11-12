@@ -29,6 +29,11 @@ repeat cannot change.
     starts, and so does one of 40,000, which once reached Windows as
     -25,536 and started a child that could not start (§WN25).
   - A terminal child has no pipes, and a piped child no terminal.
+  - Nothing is in the console's foreground while the child reads a line,
+    and `app.exe` is while a program it started runs; once the child has
+    ended, nothing is (`m3-os.md` §OS32).
+  - The program's working directory is the one it was started in, read
+    from the process (§OS33), and `Nothing` once it has ended.
 
 -}
 
@@ -108,6 +113,21 @@ child mode =
         "sleep" ->
             Sleep.sleep 10000
 
+        "parent" ->
+            say "ready"
+                |> Task.andThen (\_ -> readLine)
+                |> Task.andThen (\_ -> Process.initialize)
+                |> Task.andThen
+                    (\cp ->
+                        Process.spawn cp self [ "nap" ] (Process.defaultSpawnOptions Ignored)
+                            |> Task.andThen (\napping -> say "started" |> Task.mapError never |> Task.andThen (\_ -> Process.waitForExit napping))
+                            |> Task.andThen (\_ -> say "done" |> Task.mapError never)
+                            |> Task.onError (\e -> say ("failed: " ++ Os.Error.toString e))
+                    )
+
+        "nap" ->
+            Sleep.sleep 1500
+
         _ ->
             Task.succeed {}
 
@@ -184,6 +204,8 @@ rows cp =
     , row "a resize to 0 rows" (badResize cp)
     , row "a program that is not there" (Process.spawn cp "geng-no-such-program" [] (Process.defaultSpawnOptions (Terminal consoleSize)) |> Task.map (\_ -> "started"))
     , row "pipes and console apart" (apart cp)
+    , row "the program in the foreground" (inFront cp)
+    , row "the program's directory" (whereItIs cp)
     ]
         |> Task.sequence
         |> Task.map (\_ -> {})
@@ -509,6 +531,85 @@ typed cp mode keys =
                                 |> Task.andThen (\_ -> readToEnd first started)
                         )
             )
+
+
+inFront : Process.Permission -> Task Error String
+inFront cp =
+    spawnOn cp consoleSize "parent"
+        |> Task.andThen
+            (\started ->
+                let
+                    handle =
+                        Process.terminalHandle started.terminal
+                in
+                readUntil "ready" handle ""
+                    |> Task.andThen (\_ -> Process.foreground started.terminal)
+                    |> Task.andThen
+                        (\reading ->
+                            File.write (Bytes.fromString "go\u{000D}") handle
+                                |> Task.andThen (\_ -> readUntil "started" handle "")
+                                |> Task.andThen (\_ -> Process.foreground started.terminal)
+                                |> Task.andThen
+                                    (\running ->
+                                        readUntil "done" handle ""
+                                            |> Task.andThen (\_ -> Process.waitForExit started.child)
+                                            |> Task.andThen (\_ -> Process.foreground started.terminal)
+                                            |> Task.andThen
+                                                (\ended ->
+                                                    File.close handle
+                                                        |> Task.map (\_ -> "while it reads " ++ named reading ++ ", running another " ++ named running ++ ", ended " ++ named ended)
+                                                )
+                                    )
+                        )
+            )
+
+
+whereItIs : Process.Permission -> Task Error String
+whereItIs cp =
+    let
+        options =
+            Process.defaultSpawnOptions (Terminal consoleSize)
+
+        shownPath got =
+            got |> Maybe.map (\p -> String.toLower (Path.toString p)) |> Maybe.withDefault "nothing"
+    in
+    Process.spawn cp self [ "resize" ] { options | workingDirectory = Just (Path.fromString "C:\\Windows") }
+        |> Task.andThen
+            (\started ->
+                when Process.terminal started is
+                    Just term ->
+                        let
+                            handle =
+                                Process.terminalHandle term
+                        in
+                        readUntil "ready" handle ""
+                            |> Task.andThen (\_ -> Process.directory term)
+                            |> Task.andThen
+                                (\inside ->
+                                    File.write (Bytes.fromString "go\u{000D}") handle
+                                        |> Task.andThen (\_ -> readUntil "size" handle "")
+                                        |> Task.andThen (\_ -> Process.waitForExit started)
+                                        |> Task.andThen (\_ -> Process.directory term)
+                                        |> Task.andThen
+                                            (\ended ->
+                                                File.close handle
+                                                    |> Task.map (\_ -> "started in " ++ shownPath inside ++ ", ended " ++ shownPath ended)
+                                            )
+                                )
+
+                    Nothing ->
+                        Task.fail { kind = Os.Error.Other, operation = "terminal", path = Nothing, detail = "no terminal" }
+            )
+
+
+named : Maybe String -> String
+named got =
+    when got is
+        Just name ->
+            name
+
+        Nothing ->
+            "nothing"
 
 
 hungUp : Process.Permission -> Task Error String

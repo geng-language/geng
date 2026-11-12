@@ -41,6 +41,9 @@
 
 #include "geng_os.h"
 
+#include <tlhelp32.h>
+#include <winternl.h>
+
 /* `Os.Process.Connection`'s constructors, and `run`'s own: standard input
  * from the null device and the two outputs piped; `TERMINAL` is `Terminal`. */
 enum { INTEGRATED, EXTERNAL, IGNORED, CAPTURED, TERMINAL };
@@ -613,6 +616,7 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
         h->input = typed;
         h->console = console;
         h->terminal = 1;
+        h->pid = (int) info.dwProcessId;
         child->terminal = h;
         geng_write_barrier(child, &child->terminal, h);
         items[1] = h;
@@ -637,6 +641,111 @@ geng_cancel geng_os_process_resize(void *handle, int32_t columns, int32_t rows, 
     if (FAILED(done))
         return geng_os_fail(wait, (int) hresult_error(done));
     return geng_os_succeed(wait, geng_slot_U(0));
+}
+
+/* A FILETIME as one number, for comparing two. */
+static ULONGLONG filetime(FILETIME t) { return ((ULONGLONG) t.dwHighDateTime << 32) | t.dwLowDateTime; }
+
+/* When the process `pid` was created, or 0 when it cannot be opened. */
+static ULONGLONG created(DWORD pid) {
+    HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (p == NULL) return 0;
+    FILETIME creation, exit, kernel, user;
+    ULONGLONG answer = GetProcessTimes(p, &creation, &exit, &kernel, &user) ? filetime(creation) : 0;
+    CloseHandle(p);
+    return answer;
+}
+
+/* What runs in the foreground of the pseudo console `handle` (m3-os.md
+ * OS32): none, while the program started on it has no program of its own
+ * running, else the name of the newest it started (its executable's,
+ * UTF-8). Windows has no foreground process group; a child of the started
+ * program stands for one. A process whose parent id is the program's but
+ * which was created before it had a parent of that id that ended, and is
+ * not counted. A console closed, or whose program ended, has none. */
+geng_cancel geng_os_process_foreground(void *handle, geng_wait *wait) {
+    geng_os_handle *h = handle;
+    if (h->handle == NULL && h->console == NULL) return geng_os_fail(wait, ERROR_INVALID_HANDLE);
+    geng_array *none = geng_array_alloc(0, sizeof(void *), 0);
+    if (h->console == NULL || h->pid == 0) return geng_os_succeed(wait, geng_slot_P(none));
+    ULONGLONG started = created((DWORD) h->pid);
+    if (started == 0) return geng_os_succeed(wait, geng_slot_P(none));
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return geng_os_fail_last(wait);
+    PROCESSENTRY32W entry = {.dwSize = sizeof entry};
+    ULONGLONG newest = 0;
+    wchar_t name[MAX_PATH] = {0};
+    for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry)) {
+        if (entry.th32ParentProcessID != (DWORD) h->pid) continue;
+        ULONGLONG when = created(entry.th32ProcessID);
+        if (when < started || when < newest) continue;
+        newest = when;
+        wcsncpy(name, entry.szExeFile, MAX_PATH - 1);
+    }
+    CloseHandle(snapshot);
+    if (newest == 0) return geng_os_succeed(wait, geng_slot_P(none));
+    char utf8[MAX_PATH * 3];
+    int n = WideCharToMultiByte(CP_UTF8, 0, name, -1, utf8, (int) sizeof utf8, NULL, NULL);
+    geng_bytes *b = geng_os_bytes(utf8, n > 0 ? (size_t) n - 1 : 0);
+    geng_array *one = geng_array_alloc(1, sizeof(void *), 0);
+    void **items = geng_array_items(one);
+    items[0] = b;
+    geng_write_barrier(one, &items[0], b);
+    return geng_os_succeed(wait, geng_slot_P(one));
+}
+
+/* The working directory of the program started on the pseudo console
+ * `handle` (m3-os.md OS33): its process parameters' current directory, read
+ * from its memory, which `SetCurrentDirectory` moves (cmd's `cd` does,
+ * PowerShell's `Set-Location` does not). The layout read is 64-bit
+ * Windows': the parameters at 0x20 in the PEB, the directory's
+ * UNICODE_STRING at 0x38 in them. None once the console is closed or the
+ * process is gone, and on a 32-bit build. */
+geng_cancel geng_os_process_directory(void *handle, geng_wait *wait) {
+    geng_os_handle *h = handle;
+    if (h->handle == NULL && h->console == NULL) return geng_os_fail(wait, ERROR_INVALID_HANDLE);
+    geng_array *none = geng_array_alloc(0, sizeof(void *), 0);
+#if defined(_WIN64)
+    if (h->console == NULL || h->pid == 0) return geng_os_succeed(wait, geng_slot_P(none));
+    typedef NTSTATUS(NTAPI * query_fn)(HANDLE, PROCESSINFOCLASS, PVOID, ULONG, PULONG);
+    query_fn query = (query_fn) (void *) GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess");
+    if (query == NULL) return geng_os_fail_last(wait);
+    HANDLE p = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, (DWORD) h->pid);
+    if (p == NULL) {
+        DWORD code = GetLastError();
+        if (code == ERROR_INVALID_PARAMETER) return geng_os_succeed(wait, geng_slot_P(none));
+        return geng_os_fail(wait, (int) code);
+    }
+    PROCESS_BASIC_INFORMATION basic;
+    ULONG got = 0;
+    void *params = NULL;
+    UNICODE_STRING dir = {0};
+    DWORD error = 0;
+    if (query(p, ProcessBasicInformation, &basic, sizeof basic, &got) != 0)
+        error = ERROR_ACCESS_DENIED;
+    else if (!ReadProcessMemory(p, (char *) basic.PebBaseAddress + 0x20, &params, sizeof params, NULL) ||
+             !ReadProcessMemory(p, (char *) params + 0x38, &dir, sizeof dir, NULL))
+        error = GetLastError();
+    wchar_t *text = NULL;
+    size_t length = dir.Length / sizeof(wchar_t);
+    if (error == 0 && (length == 0 || length > 32767)) error = ERROR_INVALID_DATA;
+    if (error == 0) {
+        text = geng_alloc_atomic(length * sizeof *text + 2, GENG_HEADER_RAW(length * sizeof *text + 2));
+        if (!ReadProcessMemory(p, dir.Buffer, text, length * sizeof *text, NULL)) error = GetLastError();
+    }
+    CloseHandle(p);
+    if (error != 0) return geng_os_fail(wait, (int) error);
+    /* "C:\dir\" as "C:\dir"; a drive's root keeps its separator */
+    if (length > 3 && text[length - 1] == L'\\') length--;
+    geng_bytes *b = geng_os_wtf8(text, (ptrdiff_t) length);
+    geng_array *one = geng_array_alloc(1, sizeof(void *), 0);
+    void **items = geng_array_items(one);
+    items[0] = b;
+    geng_write_barrier(one, &items[0], b);
+    return geng_os_succeed(wait, geng_slot_P(one));
+#else
+    return geng_os_succeed(wait, geng_slot_P(none));
+#endif
 }
 
 static geng_task *exit_stop(void *env) {

@@ -1806,3 +1806,88 @@ reader has gone fail. Each rule broken in turn:
 | `writable` answers without waiting | the timer row: `writable won` |
 | `writeSome` answers 0 when the pipe fills after some bytes | a full terminal: `took 0`; the loop: 401,850 bytes of 400,004 |
 | `writeSome` waits for every byte, as `write` does | the case times out: the loop hangs, as puritty's did |
+
+## OS32 · What runs in a terminal's foreground (Dnene45, 2026-11-11)
+
+puritty's local tabs (its `docs/tabs.md` TB1 item 5) ask before closing a
+tab whose shell is running something, as the survey of tabbed terminals
+found users expect, and not before closing an idle shell, which is the
+nag they complain of. That needs to know, from the terminal alone, whether
+the shell is in front.
+
+**Dnene45.** `Os.Process.foreground : Terminal -> Task Error (Maybe
+String)`, and `foregroundAsBytes` for the name as the system's bytes
+(D546): `Nothing` while the program started on the terminal is in front,
+else the name of the program that is. A program that has ended has
+nothing in front. The answer is a name and not a bare `Bool`, so that the
+question can say what would be ended.
+
+- **Linux.** `tcgetsid` on the master gives the session, whose id is the
+  started program's (it was spawned with `POSIX_SPAWN_SETSID`, §OS26), and
+  `tcgetpgrp` the foreground process group. The same id is `Nothing`;
+  another is the group's leader's name from `/proc/PID/comm`, empty when it
+  cannot be read. A session that has ended answers `ENOTTY`, which is
+  `Nothing`. Only a shell with job control (an interactive one, or `set
+  -m`) puts a command line in a group of its own, so a non-interactive
+  `sh -c` running `sleep` answers `Nothing`; a terminal emulator runs an
+  interactive shell.
+- **Windows.** A console has no foreground group. The newest process whose
+  parent is the started program, created after it (an older one had a
+  parent of that id that ended), stands for one, from a Toolhelp snapshot;
+  its name is its executable's. `geng_os_handle` keeps the started
+  program's id, in the field that was padding.
+
+**How it is held.** `accept/os-process-terminal` gains a row: `sh` with
+`set -m` reading a line has nothing in front, `sleep` once it runs, and
+nothing once the shell has ended; without `set -m` the middle answer is
+`nothing` and the row fails. It passes on `geng-c` and `geng-c-gc`.
+`accept/os-process-terminal-windows` gains its twin: the case's own
+program reading a line, then starting itself again as a 1.5 s nap
+(`app.exe` in front), then ended. Under Wine it is in the recorded
+divergence's file with the same answer as Windows'; on beelink1 (Windows
+11), run in the desktop session, every row matches `expected.txt`.
+
+## OS33 · A terminal's program's working directory (Dnene46, 2026-11-11)
+
+puritty's new local tab opens where the user is (its `docs/tabs.md` TB1
+item 6). A shell reports its directory with OSC 7 only when configured to;
+its own working directory, which `cd` moves, is there without asking.
+
+**Dnene46.** `Os.Process.directory : Terminal -> Task Error (Maybe Path)`:
+the working directory of the program started on the terminal, `Nothing`
+once it has ended. A `Path` carries its bytes, so it needs no `…AsBytes`
+form (D546).
+
+- **Linux.** `/proc/SID/cwd`, read with `readlink`, where `SID` is the
+  terminal's session from `tcgetsid` (§OS32), the started program's id. A
+  session that has ended (`ENOTTY`) or a process gone (`ENOENT`, `ESRCH`)
+  is `Nothing`.
+- **Windows.** The process's current directory, read from its memory: the
+  process parameters' pointer at 0x20 in its PEB (from
+  `NtQueryInformationProcess`), the directory's `UNICODE_STRING` at 0x38 in
+  them, the layout of 64-bit Windows since XP, which Process Explorer and
+  others read the same way. `cmd`'s `cd` moves it; PowerShell's
+  `Set-Location` does not, so a PowerShell answers where it started. A
+  trailing separator is dropped except a drive's root's. A 32-bit build
+  answers `Nothing`.
+
+The local named `directory` inside `spawn` is `inDirectory` now, since
+Geng does not shadow.
+
+**How it is held.** `accept/os-process-terminal` gains a row: `sh` after
+`cd /tmp` answers `/tmp`, and `Nothing` once it has ended; it passes on
+`geng-c` and `geng-c-gc`. `accept/os-process-terminal-windows` gains one:
+the case's program started in `C:\Windows` answers it (compared in lower
+case, since Wine spells it `C:\windows`), and `Nothing` once it has ended;
+the same answer under Wine and on beelink1, where every row of the case
+matches `expected.txt`.
+
+**A race in the case, found on the way.** Run eleven times under load
+(`geng-c`, `geng-c-gc` and `geng-c-windows` at `-j 6`), the older row "the
+terminal's echo" once answered `exit -1` for `exit 0`. `head` closes its
+descriptors 0, 1 and 2 before `exit_group` (`strace`), so the read can
+answer the end while it still runs, and the case's `readToEnd` then closed
+the handle, hanging `head` up: ended by `SIGHUP`, whose status is -1. The
+case's fault, not `Os.Process`'s: `readToEnd` now waits for the child and
+closes after.
+

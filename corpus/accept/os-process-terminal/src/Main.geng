@@ -21,6 +21,11 @@ Each row holds one of §OS25's rules:
   - A size of 0 or 32,768 fails the spawn, and the resize, before anything
     starts, and says why.
   - A terminal child has no pipes, and a piped child no terminal.
+  - Nothing is in the foreground while the shell reads a line, and `sleep`
+    is once the shell runs it with job control (`set -m`); once the shell
+    has ended, nothing is (§OS32).
+  - The program's working directory is where its `cd` left it, and is
+    `Nothing` once it has ended (§OS33).
 
 -}
 
@@ -57,6 +62,8 @@ rows cp =
     , row "a resize to 0 rows" (badResize cp)
     , row "a program that is not there" (Process.spawn cp "geng-no-such-program" [] (Process.defaultSpawnOptions (Terminal size)) |> Task.map (\_ -> "started"))
     , row "pipes and terminal apart" (apart cp)
+    , row "the program in the foreground" (inFront cp)
+    , row "the program's directory" (whereItIs cp)
     ]
         |> Task.sequence
         |> Task.map (\_ -> {})
@@ -110,7 +117,10 @@ onTerminal cp script =
 
 
 {-| What is read up to the end, shown with its `\r` and `\n`, then the
-child's status. -}
+child's status. The child is waited for before the handle is closed: a
+program can close its descriptors before it ends (`head` closes 0, 1 and
+2, then exits), so the end can come while it still runs, and a close then
+would hang it up, ending it by `SIGHUP`, whose status is -1. -}
 readToEnd : String -> { child : Process.Child, terminal : Process.Terminal } -> Task Error String
 readToEnd before started =
     let
@@ -120,9 +130,8 @@ readToEnd before started =
     readAll handle before
         |> Task.andThen
             (\out ->
-                File.close handle
-                    |> Task.andThen (\_ -> Process.waitForExit started.child)
-                    |> Task.map (\code -> shown out ++ ", exit " ++ String.fromInt code)
+                Process.waitForExit started.child
+                    |> Task.andThen (\code -> File.close handle |> Task.map (\_ -> shown out ++ ", exit " ++ String.fromInt code))
             )
 
 
@@ -235,6 +244,89 @@ hungUp cp =
                     |> Task.andThen (\_ -> Process.waitForExit started.child)
                     |> Task.map (\code -> "exit " ++ String.fromInt code)
             )
+
+
+inFront : Process.Permission -> Task Error String
+inFront cp =
+    shOn cp size "set -m; echo ready; read line; sleep 1; echo done"
+        |> Task.andThen
+            (\started ->
+                let
+                    handle =
+                        Process.terminalHandle started.terminal
+                in
+                readUntil "ready\u{000D}\n" handle ""
+                    |> Task.andThen (\_ -> Process.foreground started.terminal)
+                    |> Task.andThen
+                        (\reading ->
+                            File.write (Bytes.fromString "go\n") handle
+                                |> Task.andThen (\_ -> untilInFront 40 started.terminal)
+                                |> Task.andThen
+                                    (\running ->
+                                        readUntil "done" handle ""
+                                            |> Task.andThen (\_ -> Process.waitForExit started.child)
+                                            |> Task.andThen (\_ -> Process.foreground started.terminal)
+                                            |> Task.andThen
+                                                (\ended ->
+                                                    File.close handle
+                                                        |> Task.map (\_ -> "while it reads " ++ named reading ++ ", running sleep " ++ named running ++ ", ended " ++ named ended)
+                                                )
+                                    )
+                        )
+            )
+
+
+whereItIs : Process.Permission -> Task Error String
+whereItIs cp =
+    shOn cp size "cd /tmp && echo ready; read line"
+        |> Task.andThen
+            (\started ->
+                let
+                    handle =
+                        Process.terminalHandle started.terminal
+
+                    shownPath got =
+                        got |> Maybe.map Path.toString |> Maybe.withDefault "nothing"
+                in
+                readUntil "ready\u{000D}\n" handle ""
+                    |> Task.andThen (\_ -> Process.directory started.terminal)
+                    |> Task.andThen
+                        (\inside ->
+                            File.write (Bytes.fromString "go\n") handle
+                                |> Task.andThen (\_ -> Process.waitForExit started.child)
+                                |> Task.andThen (\_ -> Process.directory started.terminal)
+                                |> Task.andThen
+                                    (\ended ->
+                                        File.close handle
+                                            |> Task.map (\_ -> "after cd " ++ shownPath inside ++ ", ended " ++ shownPath ended)
+                                    )
+                        )
+            )
+
+
+{-| The foreground asked every 50 ms until something is in it, `tries`
+times at most. -}
+untilInFront : Int -> Process.Terminal -> Task Error (Maybe String)
+untilInFront tries term =
+    Process.foreground term
+        |> Task.andThen
+            (\got ->
+                if got /= Nothing || tries <= 1 then
+                    Task.succeed got
+
+                else
+                    Sleep.sleep 50 |> Task.andThen (\_ -> untilInFront (tries - 1) term)
+            )
+
+
+named : Maybe String -> String
+named got =
+    when got is
+        Just name ->
+            name
+
+        Nothing ->
+            "nothing"
 
 
 badResize : Process.Permission -> Task Error String

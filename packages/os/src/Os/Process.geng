@@ -18,6 +18,9 @@ module Os.Process exposing
     , kill
     , pipes
     , resize
+    , foreground
+    , foregroundAsBytes
+    , directory
     , run
     , runAsBytes
     , spawn
@@ -552,6 +555,49 @@ resize (TerminalOf (Handle.Handle handle)) size =
         |> Task.andThen (\_ -> resizeExtern handle.handle size.columns size.rows |> Row.attempt "resize" Nothing)
 
 
+{-| What runs in the terminal's foreground: `Nothing` while the program
+started on it does, and the name of another it started that does, as a
+shell's command line runs in front of it. A terminal emulator asks before
+closing a terminal whose shell is running something.
+
+On Linux the terminal's foreground process group is the program's own
+while it is in front, and another's while a command line runs, which only
+a shell with job control (an interactive one, or `set -m`) gives it; the
+name is the group's leader's, as `/proc` says it, and empty when it cannot
+be read. On Windows a console has no foreground group: the newest program
+the started one started and still running stands for one, and its name is
+its executable's. A program that has ended has `Nothing` in front.
+-}
+foreground : Terminal -> Task Error (Maybe String)
+foreground given =
+    foregroundAsBytes given |> Task.map (Maybe.map Bytes.toStringLossy)
+
+
+{-| [`foreground`](#foreground), the name as the system's bytes.
+-}
+foregroundAsBytes : Terminal -> Task Error (Maybe Bytes)
+foregroundAsBytes (TerminalOf (Handle.Handle handle)) =
+    foregroundExtern handle.handle
+        |> Row.attempt "foreground" Nothing
+        |> Task.map Array.first
+
+
+{-| The working directory of the program started on the terminal, as a
+shell's `cd` leaves it: so that a terminal emulator can open a new terminal
+where the user is. `Nothing` once the program has ended.
+
+On Linux it is the program's own, as `/proc` says it. On 64-bit Windows it
+is the process's current directory, read from it, which `cmd`'s `cd` moves
+and PowerShell's `Set-Location` does not: a PowerShell's is where it
+started. A 32-bit Windows build answers `Nothing`.
+-}
+directory : Terminal -> Task Error (Maybe Path)
+directory (TerminalOf (Handle.Handle handle)) =
+    directoryExtern handle.handle
+        |> Row.attempt "directory" Nothing
+        |> Task.map (\found -> Array.first found |> Maybe.map Path.fromBytes)
+
+
 {-| A terminal's size held to what every platform can say, 1 to 32,767 each:
 Linux's `unsigned short` holds 65,535, but a Windows console's size is a
 signed `SHORT` (geng-lang `m4-windows.md` §WN25, Dnene6).
@@ -642,12 +688,12 @@ start operation program arguments workingDirectory environmentVariables connecti
         programPath =
             Path.fromBytes program
 
-        spawned hasDirectory directory =
+        spawned hasDirectory inDirectory =
             spawnExtern
                 program
                 arguments
                 hasDirectory
-                directory
+                inDirectory
                 variables.mode
                 variables.given.names
                 variables.given.values
@@ -674,9 +720,9 @@ start operation program arguments workingDirectory environmentVariables connecti
                     { columns = 0, rows = 0, utf8 = 0 }
     in
     when workingDirectory is
-        Just directory ->
-            spawned 1 (Path.toBytes directory)
-                |> Row.attemptBetween operation programPath directory
+        Just runIn ->
+            spawned 1 (Path.toBytes runIn)
+                |> Row.attemptBetween operation programPath runIn
 
         Nothing ->
             spawned 0 Bytes.empty
@@ -734,6 +780,14 @@ waitExtern : Extern.Handle -> Task x Int
 
 @extern(c, "geng_os_process_kill")
 killExtern : Extern.Handle -> Task x {}
+
+
+@extern(c, "geng_os_process_foreground")
+foregroundExtern : Extern.Handle -> Task Int (Array Bytes)
+
+
+@extern(c, "geng_os_process_directory")
+directoryExtern : Extern.Handle -> Task Int (Array Bytes)
 
 
 @extern(c, "geng_os_process_resize")

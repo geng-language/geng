@@ -42,6 +42,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
@@ -374,6 +375,77 @@ geng_cancel geng_os_process_resize(void *handle, int32_t columns, int32_t rows, 
     struct winsize window = {.ws_row = (unsigned short) rows, .ws_col = (unsigned short) columns};
     if (ioctl(h->fd, TIOCSWINSZ, &window) < 0) return geng_os_fail(wait, errno);
     return geng_os_succeed(wait, geng_slot_U(0));
+}
+
+/* What runs in the foreground of the terminal whose master is `handle`
+ * (m3-os.md OS32): none while the session's leader, the program started
+ * on it, holds the foreground (its process group is the session's id),
+ * else the name of the foreground group's leader, from /proc/PID/comm, or
+ * empty when that cannot be read. A terminal whose session has ended has
+ * none. A closed handle fails with `EBADF`. */
+geng_cancel geng_os_process_foreground(void *handle, geng_wait *wait) {
+    geng_os_handle *h = handle;
+    if (h->fd < 0) return geng_os_fail(wait, EBADF);
+    geng_array *none = geng_array_alloc(0, sizeof(void *), 0);
+    pid_t session = tcgetsid(h->fd);
+    if (session < 0) {
+        if (errno == ENOTTY) return geng_os_succeed(wait, geng_slot_P(none));
+        return geng_os_fail(wait, errno);
+    }
+    pid_t group = tcgetpgrp(h->fd);
+    if (group < 0) return geng_os_fail(wait, errno);
+    if (group == session) return geng_os_succeed(wait, geng_slot_P(none));
+    char path[64], name[64];
+    snprintf(path, sizeof path, "/proc/%d/comm", (int) group);
+    size_t n = 0;
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        ssize_t got;
+        do got = read(fd, name, sizeof name);
+        while (got < 0 && errno == EINTR);
+        n = got > 0 ? (size_t) got : 0;
+        close(fd);
+    }
+    if (n > 0 && name[n - 1] == '\n') n--;
+    geng_bytes *b = geng_os_bytes(name, n);
+    geng_array *one = geng_array_alloc(1, sizeof(void *), 0);
+    void **items = geng_array_items(one);
+    items[0] = b;
+    geng_write_barrier(one, &items[0], b);
+    return geng_os_succeed(wait, geng_slot_P(one));
+}
+
+/* The working directory of the program started on the terminal whose
+ * master is `handle` (m3-os.md OS33): the session leader's, from
+ * /proc/SID/cwd, which a shell's `cd` moves. None once the session has
+ * ended, or the process is gone. A closed handle fails with `EBADF`. */
+geng_cancel geng_os_process_directory(void *handle, geng_wait *wait) {
+    geng_os_handle *h = handle;
+    if (h->fd < 0) return geng_os_fail(wait, EBADF);
+    geng_array *none = geng_array_alloc(0, sizeof(void *), 0);
+    pid_t session = tcgetsid(h->fd);
+    if (session < 0) {
+        if (errno == ENOTTY) return geng_os_succeed(wait, geng_slot_P(none));
+        return geng_os_fail(wait, errno);
+    }
+    char link[64];
+    snprintf(link, sizeof link, "/proc/%d/cwd", (int) session);
+    for (size_t size = 256;; size *= 2) {
+        char *buffer = geng_alloc_atomic(size, GENG_HEADER_RAW(size));
+        ssize_t n = readlink(link, buffer, size);
+        if (n < 0) {
+            if (errno == ENOENT || errno == ESRCH) return geng_os_succeed(wait, geng_slot_P(none));
+            return geng_os_fail(wait, errno);
+        }
+        if ((size_t) n < size) {
+            geng_bytes *b = geng_os_bytes(buffer, (size_t) n);
+            geng_array *one = geng_array_alloc(1, sizeof(void *), 0);
+            void **items = geng_array_items(one);
+            items[0] = b;
+            geng_write_barrier(one, &items[0], b);
+            return geng_os_succeed(wait, geng_slot_P(one));
+        }
+    }
 }
 
 /* EXIT */
