@@ -502,3 +502,118 @@ definitions); both parsers, the formatter and its fuzzers.
 **Suggested:** 1, with the count. It needs no change to expressions,
 states the reason once beside the code, and keeps the baseline as the
 list of what nobody has explained.
+
+
+## RX10 · A fallback meant, at the fallback: proposals (2026-11-13)
+
+Gilbert turned down RX9.2's `@fallbacks N "why"` on the function ("we
+need a better design"), and asked for proposals, per branch perhaps, to
+read later. Nothing here is decided; each proposal is shown on the same
+two fallbacks from puritty, a `Nothing` branch and a default:
+
+```gren
+replied lines =
+    when Array.first lines is
+        Just line ->
+            parse line
+
+        Nothing ->
+            noAnswer
+
+width =
+    String.toInt word |> Maybe.withDefault 80
+```
+
+**What any design has to cover** (puritty's list, RX9.2): 625 `Nothing`
+branches, 421 `Maybe.withDefault` defaults, 43 `Err` branches, 21 `_`
+branches. A design that marks only branches leaves 38% (the defaults)
+unmarked unless each is rewritten as a `when`.
+
+**What any design should keep.** The guard: a fallback that can run and is
+not marked fails `geng checks`, so a new one is still caught, now without
+a baseline file; the list empties as marks are written. And the other
+direction: a marked fallback the checker shows never runs is said in the
+report (it is not a compiler warning, D-rule "no compiler warnings"; it is
+a line of the report, as "never runs" is), so a mark outlives nothing.
+
+### A · A decorator on the branch
+
+```gren
+        @meant "tmux may not answer"
+        Nothing ->
+            noAnswer
+```
+
+Geng's decorators (`@measure`, `@capability`, `@extern`) sit before a
+definition; this puts one before a branch. Reads well, sits on the
+fallback, and the reason is beside it. Costs: syntax inside an
+expression, Geng's first, in both parsers, the formatter and its fuzzers
+(the `fmt-fuzz` gate); and it does not reach `Maybe.withDefault`, whose
+default is an argument, not a branch, so A comes with a second form for
+defaults (C's function, or a rewrite to `when`).
+
+### B · A decorator with a named reason
+
+As A, but the reason is declared once in the module and named at each
+branch:
+
+```gren
+@reason input "what tmux, a file or the network sent may be short or missing"
+
+        @meant input
+        Nothing ->
+            noAnswer
+```
+
+The report groups by reason (`meant, input: 412`), and a reason's text is
+written once, not 400 times. puritty's list read by kind suggests about
+six reasons cover nearly all of it: input, an empty model field while no
+menu, search or dialog is open, a setting's default, a system error, a
+platform's lack, a loop's end. Costs: A's, and names to keep.
+
+### C · No syntax: a function the checker knows
+
+```gren
+        Nothing ->
+            Fallback.meant input noAnswer
+
+width =
+    String.toInt word |> Maybe.withDefault (Fallback.meant input 80)
+
+input : Fallback.Reason
+input =
+    Fallback.reason "what tmux, a file or the network sent may be short or missing"
+```
+
+`Fallback.meant : Reason -> a -> a` is the identity, inlined away; the
+checker classes a fallback whose value is a `meant` call as meant, with
+that reason. The same form covers all four kinds, the default included;
+no parser, formatter or fuzzer changes; reasons are ordinary values a
+module can export and share. Costs: it reads as code and is code (a call
+in the source, gone in the output); a `meant` outside a fallback means
+nothing and should be refused, which is the checker's to say.
+
+### D · Classified by where the value came from, with no mark
+
+The checker already gives each fallback that can run the values that make
+it run (`when Array.length lines = 0`). It could also say whether those
+values come from outside the program: an extern's result, a `Task`'s
+answer from a file, a socket, a process or the window, a decoder's input.
+Such a fallback is reported as **input** without anything written; what
+is left, a fallback the program's own state reaches, is the list worth
+reading, and the guard. Nothing to write for the commonest reason, and
+nothing to fall out of date. Costs: the most compiler work (tracing a
+value's origin through records, arrays and folds, across modules), and it
+says "input", never why a given default is the right answer for it.
+
+### E · D for input, then C (or B) for the rest
+
+D takes the largest class with nothing written; the program's own
+defaults that are meant (an empty field while no menu is open, a
+setting's default) are marked with C's function, or B's decorator if the
+syntax is wanted. The guard is then every can-run fallback that is
+neither input nor marked.
+
+**Suggested to measure first:** how much of puritty's 1,114 D would class
+as input, by tracing each entry's witness values to their origin; if most,
+E; if few, C (or B, for the decorator's look).
