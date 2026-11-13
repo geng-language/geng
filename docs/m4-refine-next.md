@@ -617,3 +617,88 @@ neither input nor marked.
 **Suggested to measure first:** how much of puritty's 1,114 D would class
 as input, by tracing each entry's witness values to their origin; if most,
 E; if few, C (or B, for the decorator's look).
+
+
+## RX11 · A mark is a claim, checked: Dnene55, and the syntax again (2026-11-13)
+
+**Dnene55: a mark that a fallback is meant never turns checking off, and
+a mark the checker finds false always fails.** Gilbert, 2026-11-13: "our
+tooling needs to be strict." A mark claims three things, each checked:
+
+| the mark says | found false when | fails |
+|---|---|---|
+| this is a fallback | it is on a value or branch that is not one | `geng make`, an error: it is wrong in the code as written, whatever else changes |
+| it can run | the checker shows it never runs, now or after a change elsewhere (a callee's new contract) | `geng checks`' guard, always; no way to keep a stale mark |
+| it runs for this reason | with RX10's D, the reason is `input` and the values that reach it come only from the program's own state | the guard |
+
+The second and third are the guard's and not `geng make`'s, since they
+can become false through a change in another package, which should not
+break a build its user cannot fix. Everything else in a marked branch is
+checked as before (sums, a callee's conditions, a type's invariant), and
+a fallback the checker cannot decide stays reported as undecided, marked
+or not; a mark changes one word of one line of the report, `can run` to
+`meant`. Nothing here is a compiler warning (there are none): an error,
+or a line of the report that fails the guard.
+
+### RX11.1 · Strictness argues for syntax over a function
+
+RX10's C, an identity function the checker knows, covers every kind of
+fallback with no parser change, but a function can be named again,
+passed, partly applied or wrapped (`let m = Fallback.meant input`), and
+the checker would have to follow each of those or refuse them one by
+one. A keyword is one form, refused everywhere but where it means
+something.
+
+### RX11.2 · Suggested: a keyword expression, in fallback position only
+
+```gren
+        Nothing ->
+            meant Input noAnswer
+
+width =
+    String.toInt word |> Maybe.withDefault (meant Input 80)
+```
+
+`meant REASON EXPRESSION` is an expression, as `if` is, whose value is the
+expression's. It is accepted only as the whole body of a fallback branch
+(`Nothing`, `Err`, a `_` after `Just` or `Ok`) or as the whole default of
+`Maybe.withDefault`, `withDefaultLazy` or `Result.withDefault`; anywhere
+else `geng make` refuses it. One form covers all four kinds, the 38%
+that are defaults included, and the reason sits on the fallback.
+`meant` becomes a reserved word, which Geng, unreleased, can take.
+
+### RX11.3 · Suggested: reasons are constructors
+
+```gren
+{-| Why a fallback in this program runs. -}
+type Reason
+    = {-| what tmux, a file or the network sent was short or missing -}
+      Input
+    | {-| a field of the model that is empty while no menu, search or dialog is open -}
+      Closed
+    | {-| a setting not in the file, which has its default -}
+      Unset
+```
+
+A reason is a constructor of a type of the program's own, so a misspelled
+one is a name error, the type checker sees every use, and the report
+names it (`meant Input: 412`) with its documentation. A type whose
+constructor is never used in a `meant` is reported, so reasons do not
+outlive their uses. No new declaration form. puritty's list read by kind
+suggests about six.
+
+### RX11.4 · One reason the checker can verify
+
+With RX10's D, `Input` could be the language's own, from `core`, with a
+claim the checker tests: the values that reach the fallback come from
+outside the program. A program's own reasons are documentation the
+checker holds to the first two rows of Dnene55 but cannot verify; this
+one it can, and that is the only reason that grows strictness rather than
+only recording intent. Without D, `Input` is a program's own like the
+rest.
+
+### RX11.5 · Left out on purpose
+
+No mark on a function, a module or a pattern of several branches:
+nothing that marks a fallback it does not sit on, so a new fallback
+beside marked ones is never covered by them. No mark without a reason.
