@@ -1049,7 +1049,15 @@ with `build.sh --windows` ran the same suite. A vector changed by one hex
 digit fails `Vectors.hmac` with `35 pass, 1 fail` and the line, and the
 program ends with status 1.
 
-**Not yet:** puritty's `x11` and `text` packages and `ssh-tests` on the
-runner; `gren-unit-node`'s `examples/cli-tests`, stock Gren on the published
-1.x, is untouched.
+**Then puritty's suites** (puritty `vt-core.md` §VC61): the core's, the
+tmux package's and the application's run natively and as Windows programs
+beside node, 94, 99 and 149 on each, the application's compiled against
+the real X11 and win32 `Window`s; Windows found three tests that had
+Linux's platform defaults written in. `ssh-tests`' known-hosts and config
+checks are suites too.
+
+**Not yet:** puritty's `text` package, whose Geng surface needs an open
+window; a gate for the puritty runs, which are by hand;
+`gren-unit-node`'s `examples/cli-tests`, stock Gren on the published 1.x,
+is untouched.
 
