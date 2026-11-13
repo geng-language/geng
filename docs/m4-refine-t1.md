@@ -2007,3 +2007,30 @@ so `core`'s `Maybe` is among the blind modules only in a build like
 puritty's, which was not reduced further; the boundary's own cases
 (`corpus/refine/package/boundary`) still refuse what crosses from the
 package, `maybeSpan`'s record among them, built inside it.
+
+
+## TO21 · `core`: a filter keeps no more, a sort keeps the length (2026-11-13)
+
+puritty's choose-buffer list keeps a selected row, and drawing it worked
+out the first row shown as `selected - height + 1`, which `geng checks`
+found could wrap: nothing tied `selected` to the rows. The rule that does
+(`0 <= selected && (selected == 0 || selected < Array.length rows)`, a
+type invariant on puritty's `Listing`) needs to hold at each write, and
+most writes clamp to the rows *shown*, a sorted copy of the rows the
+filter kept. Neither `Array.keepIf` nor `Array.sortWith` said anything of
+a length, so the rows shown could not be shown to be no more than the
+rows.
+
+- `keepIf` and `indexedKeepIf` answer at most the array's length. Their
+  helpers carry `T.length acc <= index` and `index <= len`, and answer
+  `T.length r <= len`: each step pushes at most one value.
+- `sortWith`, and `sort` and `sortBy` on it, answer the array's length.
+  `sortPasses` now says what it already did (`T.length r == len`): it
+  answers `src` or a merge pass over `dst`, both that length.
+
+Each is proved; `corpus/refine/core` gains the new goals and moves the
+rest by a line. `core-golden` moves by `core.Array`'s digests only (178
+lines, no other module). `Array.findFirst`'s index is still promised
+nothing: a refined field inside `Maybe` is refused (`MISPLACED
+REFINEMENT`), so it cannot say `0 <= index < Array.length array`; a
+caller clamps at its write (puritty `vt-core.md` §VC63).
