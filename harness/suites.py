@@ -125,8 +125,8 @@ class Suite:
     said: list[str] = field(default_factory=list)
 
 
-# `test-runner-node` ends with "Passed: N" and "Failed: N"; `gren-unit-node`
-# with "OK — N passed" or "FAILED — N passed, N failed, N errored"; toml-test
+# `test-runner-node` ends with "Passed: N" and "Failed: N"; `gren-unit-node`,
+# on node or natively (`unit-node-native`), with "OK — N passed" or "FAILED — N passed, N failed, N errored"; toml-test
 # with a line per kind; `node --test` with "# pass N" and "# fail N".
 SUITES = [
     # 806 since 2026-09-24: `Dict.update` in one descent brought a test that
@@ -304,6 +304,14 @@ SUITES = [
         "vendor/gilramir/gren-unit-node/tests",
         [Run("Main", {"passed": 35, "failed": 0})],
         kind="unit-node",
+    ),
+    # The same suite as a native program on `os`, run by gren-unit-node/os
+    # (gren-unit-node 2.0.0, m1b-test.md §TS11, Dnene54).
+    Suite(
+        "unit-node-native",
+        "vendor/gilramir/gren-unit-node/tests/os",
+        [Run("Native", {"passed": 35, "failed": 0})],
+        kind="unit-node-native",
     ),
     Suite(
         "bignum",
@@ -608,7 +616,7 @@ def counts(kind: str, output: str) -> dict[str, int]:
             m = re.findall(rf"^{key.capitalize()}: (\d+)$", output, re.M)
             if m:
                 found[key] = int(m[-1])
-    elif kind == "unit-node":
+    elif kind in ("unit-node", "unit-node-native"):
         # An errored test is counted as failed: either way it did not pass.
         m = re.findall(r"^OK — (\d+) passed$", output, re.M)
         if m:
@@ -674,7 +682,7 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
         build = subprocess.run(
             [str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", run.module, f"--output={exe}"],
             cwd=project,
-            env=native_env(env(report)) if suite.kind == "native" else env(report),
+            env=native_env(env(report)) if suite.kind in ("native", "unit-node-native") else env(report),
             capture_output=True,
             text=True,
             timeout=900,
@@ -684,7 +692,8 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
             lines.append(f"{run.module}: does not build")
             lines += ["    " + l for l in (build.stdout + build.stderr).splitlines()]
             continue
-        wrong = None if suite.kind in PLATFORMS else unspecialized_against(report, run.unspecialized)
+        # A native build writes no specializer report.
+        wrong = None if suite.kind in PLATFORMS or suite.kind == "unit-node-native" else unspecialized_against(report, run.unspecialized)
         if wrong:
             ok = False
             lines.append(f"{run.module}: {wrong}")
@@ -720,7 +729,7 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
             # A lock directory a killed run left behind makes every test wait on it.
             shutil.rmtree(project / ".lock", ignore_errors=True)
             cmd = [str(DEVBOX_BIN / "node"), "--test", run.script]
-        elif suite.kind in PLATFORMS:
+        elif suite.kind in PLATFORMS or suite.kind == "unit-node-native":
             cmd = [
                 "systemd-run", "--user", "--scope", "-q",
                 "-p", f"MemoryMax={BEAM_MEMORY}", "-p", "MemorySwapMax=0",

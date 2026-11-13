@@ -983,3 +983,73 @@ backup, as for a `gren-lang` fork.
 Gates: 10 of 10 in 1,557 s on 2026-09-18, under a 40 GB cap: `suites` 21 of
 21, `effectful-tests` the new one at 7; `run.py` 914 pass, 33 diverge, 115 skip,
 as with D353 alone. No other gate moved.
+
+
+## TS11 · Native tests: `gren-unit-node` split into a core and two runners (Dnene54, 2026-11-13)
+
+Gilbert asked for native tests in Geng. Native test programs existed, but
+each wrote its own: puritty's `ssh-crypto-tests` and `ssh-tests` counted
+their own passes, listed their own failures and set their own exit status,
+and puritty's packages with C underneath (`x11`, `win32`, `text`) had no
+tests at all, since the node suites cannot load them. puritty's app tests
+reach `TmuxMode` on node only through a stand-in `Window` module (puritty
+`tmux.md` TM68).
+
+**Most of `gren-unit-node` was already platform-free.** The test model, the
+lifecycle runner, the report, JUnit's text and glob selection import nothing
+of node's. Two modules did: the facade's `run`/`runWith`, which take node's
+environment, and `Program`, the command line, color, the console and the
+JUnit write.
+
+**Dnene54: `gren-unit-node` is split as `gren-argparse` 3.0.0 was, and keeps
+its name for now.**
+- `github.com/gilramir/gren-unit-node` 2.0.0, `runtime = "any"`: suites and
+  tests (`Test.Runner.UnitNode`), `.Glob`, `.Testing`, and the new
+  `.Session`, which is the run itself (the argparse command, `--list`, the
+  selection, the global set-up and tear-down, the live report, the exit
+  outcome) with what only a platform can do handed in as a `Platform`:
+  whether to color, and writing the JUnit file.
+- `github.com/gilramir/gren-unit-node/node` 1.0.0 (`node/`) and
+  `.../os` 1.0.0 (`os/`): `Test.Runner.UnitNode.Program` with `run` and
+  `runWith` on that platform's `Argparse.Program`, alike but for the
+  platform's modules.
+
+The name says node and the package is now for any platform. Gilbert kept
+it: these packages are to be folded into Geng's standard library later,
+and a rename can come then. A caller changes its manifest (the core's
+range and the runner package) and `U.run env` to `Program.run env`; the
+suites themselves do not change.
+
+**Measured.** A throwaway program with a passing, a failing and an erroring
+test and a failing `setUpSuite` was built three ways: on the 1.1.0 package,
+on 2.0.0's node runner, and natively on 2.0.0's os runner. With no
+arguments, `-v`, `--list`, a glob, `--junit-xml`, a bad flag and `--help`,
+the three printed the same bytes to stdout and stderr (times masked), ended
+with the same status, and wrote the same JUnit file.
+
+**Callers moved**, every count unchanged: `gren-bignum` 208, `gren-civil-time`
+101 and its probe 3, `gren-toml` 268 and toml-test's 214, 214 and 467, the
+`gren-format` CLI 91, `gren-format-lib` 393 (no gate), `gren-unit-node`'s
+own 35; in puritty the app's 149, the tmux package's 99 and vt's 94. `fmt.py`
+over the package passes.
+
+**In the gate.** `suites.py` gains `unit-node-native`: `gren-unit-node`'s
+`tests/os/` builds `Native`, the same suites on the os runner, compiled as
+the other native suites are (clang under UBSan, `-Werror`,
+`GENG_MONO_STRICT=1`) and run capped at 4 GB, held to 35. The seven suites
+this touches pass.
+
+**The first user is puritty's `ssh-crypto-tests`.** Its vector check is a
+suite now, a test for each kind of vector in `vectors.txt` with its counts
+and first failures shown when it fails, and the runner's arguments are
+taken (`-v` shows each kind's time); `--bench`, `--fuzz` and `--at-once`
+are as they were. 10 tests in 3.3 s on nene, as the old program took, and
+in 7.1 s on beelink1 under Windows 11, where the same `.exe` cross-compiled
+with `build.sh --windows` ran the same suite. A vector changed by one hex
+digit fails `Vectors.hmac` with `35 pass, 1 fail` and the line, and the
+program ends with status 1.
+
+**Not yet:** puritty's `x11` and `text` packages and `ssh-tests` on the
+runner; `gren-unit-node`'s `examples/cli-tests`, stock Gren on the published
+1.x, is untouched.
+

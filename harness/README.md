@@ -465,6 +465,10 @@ The same five are built as native executables and run as `NAME-native`
 the runner `test-runner-os` through `harness/os-runner/`, and the program is
 compiled as `run.py`'s `geng-c` compiles the corpus, clang under UBSan with
 `-Werror` and `GENG_MONO_STRICT=1`, and run capped at 4 GB.
+`gren-unit-node`'s suite is also built as its own native program,
+`unit-node-native` (`docs/m1b-test.md` §TS11, Dnene54): `tests/os/`'s
+`Native` runs the same suites on `gren-unit-node/os`'s runner, compiled the
+same way and held to the same 35.
 `geng test` is held here too (D461, `docs/m2-beam-toptier.md` §TT34): the
 `geng-test` kind runs the command in `harness/geng-test/beam` and
 `harness/geng-test/node`, each held to its count, and the `beam` fixture's tree
