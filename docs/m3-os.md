@@ -1962,3 +1962,58 @@ first is closed. It passes on `geng-c`, `geng-c-gc` and `geng-c-windows`
 the line. The release at a process's end is what both platforms promise;
 puritty's restore measures it by killing windows (TB10), on Linux and on
 beelink1.
+
+## OS36 · Children on a kernel without pidfds, and glibc 2.28 (Dnene53, 2026-11-13)
+
+puritty's RHEL8 build (puritty `docs/rhel8-etx.md`, D889, `geng-plan.md`
+G10) answered the question this register held open: on RHEL 8.10's kernel
+(4.18.0-553) `pidfd_open` answers `ENOSYS`, measured on Gilbert's VM by
+`probes/rhel8/inspect.sh`. Red Hat did not take it back. And building
+against RHEL8's glibc 2.28 found two more things this package and the
+compiler took for granted.
+
+**Dnene53: a child is named by its pid where the kernel has no pidfds.**
+The first spawn whose `pidfd_open` answers `ENOSYS` sets the package to name
+every child from then on by its pid (`by_pid`). That is as safe against pid
+reuse as a pidfd while only this program reaps its children, which `os`
+already requires (§OS20): the kernel gives a pid to no other process until
+it is reaped, and `waitpid` and `kill` on it are made only before the reap.
+The exit is learned from `SIGCHLD`, whose handler (`SA_RESTART`,
+`SA_NOCLDSTOP`) writes a byte to a non-blocking pipe the scheduler's `poll`
+waits on; each read of the pipe asks every such child with
+`waitpid(WNOHANG)`, since `SIGCHLD`s merge while pending. A byte is written
+when the handler is installed, so a child that ended before it is asked
+about too. The pipe's wait is quiet unless a `waitForExit` is parked on one
+of them, as the pidfd's is (D774). Those children are listed from a static,
+so they are allocated with `geng_alloc_old`. Only the program's thread takes
+the signal (D895). `ECHILD` (the program started with `SIGCHLD` ignored) is
+an exit with no code, as `waitid` gives it on the pidfd path.
+
+Also: a `pidfd_open` that fails otherwise no longer leaves the child
+running and unreaped (it is killed and reaped, and the spawn fails); a
+`pidfd_spawn` answering `ENOSYS` (glibc 2.39 on an old kernel) falls back to
+`posix_spawn`; `SYS_pidfd_open` and `SYS_pidfd_send_signal` are given their
+numbers where the C library does not name them.
+
+**`posix_spawn_file_actions_addfchdir_np` is glibc 2.29.** Below it, the
+parent changes its own directory to the child's for the moment of the
+spawn (`O_PATH` of `.` kept, `fchdir`, spawn, `fchdir` back), which the
+child copies. A thread of the program's that opened a relative path in
+that moment would see the other directory; Geng's program has one thread,
+and the runtime's own threads open no relative paths. Failing to change
+back crashes the program, since every relative path after it would be
+wrong.
+
+**The compiler links `-ldl` on Linux** (`Terminal.Native`): Boehm's
+`dlopen` is in libc only from glibc 2.34, and 2.28 keeps it in libdl. On a
+newer glibc libdl is an empty stub.
+
+**How it is held.** `GENG_OS_NO_PIDFD_OPEN` and `GENG_OS_NO_ADDFCHDIR`
+force the two fallbacks on a machine that does not need them, and
+`harness/run.py`'s `geng-c` adds a run's own defines from
+`GENG_RUN_CFLAGS`. The four `os-process` cases (`spawn`, `run`, `reaped`,
+`terminal`) pass with both defines, and failed when the fallback was made
+not to compile, so the defines reach the build. puritty's RHEL8 build,
+run in an AlmaLinux 8 container under Xvfb with and without
+`GENG_OS_NO_PIDFD_OPEN`, ends by itself when its program does
+(puritty `docs/rhel8-etx.md` RE5). The real kernel is Gilbert's VM.

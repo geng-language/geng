@@ -139,6 +139,9 @@ values, under the same three compiles.
 The corpus holds the rest of the backend from `run.py`: `geng-c` prints every
 case it builds as C and type-checks it (§NA21), which is where a node or a
 representation `Low` cannot lower is found.
+`GENG_RUN_CFLAGS`, when set, is added to `geng-c`'s C flags: a run's own
+defines, such as `os`'s two RHEL8 fallbacks forced on
+(`-DGENG_OS_NO_PIDFD_OPEN -DGENG_OS_NO_ADDFCHDIR`, `m3-os.md` §OS36).
 
 `./harness/wire.py` is the Core wire format's gate (`docs/core.md` C10,
 `docs/m1a-wire.md` §B12, D89). C10 wants one thing above everything — that two

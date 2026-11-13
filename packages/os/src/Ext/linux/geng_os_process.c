@@ -9,6 +9,23 @@
  * with `posix_spawn` and its pidfd is `pidfd_open`'s, which is safe because
  * nothing else reaps it.
  *
+ * A kernel older than 5.3 has no `pidfd_open` (RHEL8's 4.18, puritty
+ * docs/rhel8-etx.md RE3; m3-os.md §OS36). There the first spawn's
+ * `pidfd_open` answers `ENOSYS` and every child from then on is named by its
+ * pid, which is as safe while only this program reaps it: the kernel gives
+ * the number to no other process until it is reaped, and `waitpid` and
+ * `kill` on it are made only before that. Its exit is learned from
+ * `SIGCHLD`, whose handler writes to a pipe the scheduler's `poll` waits on;
+ * each time the pipe is read, every such child is asked with `waitpid`
+ * (`WNOHANG`), since signals of one kind merge while pending. Those
+ * children are listed from a static, so they are allocated in the old
+ * generation. Only the program's thread takes the signal (D895).
+ *
+ * A glibc older than 2.29 has no `posix_spawn_file_actions_addfchdir_np`;
+ * there the parent changes its own directory for the moment of the spawn and
+ * changes it back, which the child copies. A thread of the program's that
+ * opened a relative path in that moment would see the other directory.
+ *
  * Every child is reaped when it exits, waited for or not, as node reaps every
  * child (D774): the spawn leaves a quiet wait on its pidfd, which the stall
  * rule does not count, so a child nobody waits for neither keeps its
@@ -61,6 +78,19 @@
 #define HAVE_PIDFD_SPAWN 1
 #endif
 
+#if (!defined(__GLIBC__) || __GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 29)) && !defined(GENG_OS_NO_ADDFCHDIR)
+#define HAVE_ADDFCHDIR 1
+#endif
+
+/* The system call numbers a C library older than the calls may not name
+ * (x86-64 and AArch64 share them). */
+#ifndef SYS_pidfd_open
+#define SYS_pidfd_open 434
+#endif
+#ifndef SYS_pidfd_send_signal
+#define SYS_pidfd_send_signal 424
+#endif
+
 extern char **environ;
 
 /* `Os.Process.Connection`'s constructors, and `run`'s own: standard input
@@ -80,22 +110,39 @@ typedef struct exit_wait {
 
 /* A child: its pidfd and the quiet wait on it until it is reaped, and then
  * its exit code, which is -1 when a signal ended it; and the `waitForExit`s
- * parked on it. Its header names its pointers, and each is written through
- * the write barrier (D565). */
+ * parked on it. Without pidfds (`by_pid`), its pid instead, no wait of its
+ * own, and the next such child not yet reaped. Its header names its
+ * pointers, and each is written through the write barrier (D565). */
 typedef struct geng_os_child {
     int pidfd;
     int exited;
     int32_t code;
-    int32_t pad;
+    int32_t pid;
     geng_io *watch;
     exit_wait *waiters;
+    struct geng_os_child *next;
 } geng_os_child;
 
 #define CHILD_HEADER                                                                                          \
     (GENG_HEADER_WORDS(geng_os_child) | GENG_HEADER_POINTER(geng_os_child, watch) |                          \
-     GENG_HEADER_POINTER(geng_os_child, waiters))
+     GENG_HEADER_POINTER(geng_os_child, waiters) | GENG_HEADER_POINTER(geng_os_child, next))
+
+/* Whether the kernel has no `pidfd_open`, once a spawn has found it so; the
+ * children named by pid and not yet reaped; the pipe `SIGCHLD` writes to,
+ * and the wait on it. */
+#ifdef GENG_OS_NO_PIDFD_OPEN
+static int by_pid = 1; /* as on a kernel before 5.3, for the gates */
+#else
+static int by_pid;
+#endif
+static geng_os_child *pid_children;
+static int sigchld_pipe[2] = {-1, -1};
+static geng_io *sigchld_watch;
 
 static void watch(geng_os_child *child);
+static int sigchld_ready(void);
+static void sigchld_rearm(void);
+static int reap_pid(geng_os_child *child);
 
 /* ARRAYS OF BYTES */
 
@@ -291,7 +338,21 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
 
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
+#ifdef HAVE_ADDFCHDIR
     if (*dir >= 0) posix_spawn_file_actions_addfchdir_np(&actions, *dir);
+#else
+    int here = -1;
+    if (*dir >= 0) {
+        here = open(".", O_PATH | O_DIRECTORY | O_CLOEXEC);
+        if (here < 0 || fchdir(*dir) < 0) {
+            code = errno;
+            if (here >= 0) close(here);
+            posix_spawn_file_actions_destroy(&actions);
+            close_all(fds, 8);
+            return geng_os_fail(wait, code + GENG_OS_SECOND);
+        }
+    }
+#endif
     if (connection == IGNORED || connection == CAPTURED)
         posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
     if (connection == IGNORED) {
@@ -320,14 +381,34 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
                                               (connection == TERMINAL ? POSIX_SPAWN_SETSID : 0));
 
     int pidfd = -1;
+    pid_t pid = 0;
+    code = ENOSYS;
 #ifdef HAVE_PIDFD_SPAWN
-    code = pidfd_spawn(&pidfd, file, &actions, &attributes, argv, env);
-#else
-    pid_t pid;
-    code = posix_spawn(&pid, file, &actions, &attributes, argv, env);
-    if (code == 0) {
-        pidfd = (int) syscall(SYS_pidfd_open, pid, 0);
-        if (pidfd < 0) code = errno;
+    if (!by_pid) code = pidfd_spawn(&pidfd, file, &actions, &attributes, argv, env);
+#endif
+    if (code == ENOSYS) {
+        code = posix_spawn(&pid, file, &actions, &attributes, argv, env);
+        if (code == 0 && !by_pid) {
+            pidfd = (int) syscall(SYS_pidfd_open, pid, 0);
+            if (pidfd < 0 && errno == ENOSYS) by_pid = 1;
+            else if (pidfd < 0) {
+                /* started, and with no way to name it: ended, not left */
+                code = errno;
+                kill(pid, SIGKILL);
+                while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {
+                }
+            }
+        }
+        if (code == 0 && by_pid && (code = sigchld_ready()) != 0) {
+            kill(pid, SIGKILL);
+            while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {
+            }
+        }
+    }
+#ifndef HAVE_ADDFCHDIR
+    if (here >= 0) {
+        if (fchdir(here) < 0) geng_crash("os: the program's working directory could not be restored after a spawn");
+        close(here);
     }
 #endif
     posix_spawn_file_actions_destroy(&actions);
@@ -338,9 +419,18 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
     }
 
     if (*dir >= 0) close(*dir);
-    geng_os_child *child = geng_alloc(sizeof *child, CHILD_HEADER);
-    *child = (geng_os_child) {.pidfd = pidfd};
-    watch(child);
+    geng_os_child *child;
+    if (pidfd >= 0) {
+        child = geng_alloc(sizeof *child, CHILD_HEADER);
+        *child = (geng_os_child) {.pidfd = pidfd, .pid = -1};
+        watch(child);
+    } else {
+        /* listed from a static: in the old generation (geng_alloc_old) */
+        child = geng_alloc_old(sizeof *child, CHILD_HEADER);
+        *child = (geng_os_child) {.pidfd = -1, .pid = (int32_t) pid, .next = pid_children};
+        pid_children = child;
+        sigchld_rearm();
+    }
     geng_array *answer = geng_array_alloc(piped ? 4 : connection == TERMINAL ? 2 : 1, sizeof(void *), 0);
     void **items = geng_array_items(answer);
     items[0] = child;
@@ -450,6 +540,90 @@ geng_cancel geng_os_process_directory(void *handle, geng_wait *wait) {
 
 /* EXIT */
 
+static int reap(geng_os_child *child);
+
+/* `SIGCHLD`'s handler: a byte to the pipe, which is never full for long
+ * since each read takes all of it. */
+static void sigchld(int signal) {
+    (void) signal;
+    int saved = errno;
+    char one = 1;
+    ssize_t n = write(sigchld_pipe[1], &one, 1);
+    (void) n;
+    errno = saved;
+}
+
+/* Every child named by pid asked whether it has exited, and the wait on the
+ * pipe made again while any is left. */
+static void sigchld_readable(void *env, short revents) {
+    (void) env;
+    (void) revents;
+    sigchld_watch = NULL;
+    char drain[64];
+    while (read(sigchld_pipe[0], drain, sizeof drain) > 0) {
+    }
+    for (geng_os_child *c = pid_children, *next; c != NULL; c = next) {
+        next = c->next;
+        reap(c);
+    }
+    sigchld_rearm();
+}
+
+/* The wait on the pipe while a child named by pid is left, quiet unless a
+ * `waitForExit` is parked on one of them. */
+static void sigchld_rearm(void) {
+    if (pid_children == NULL) {
+        if (sigchld_watch != NULL) geng_io_cancel(sigchld_watch);
+        sigchld_watch = NULL;
+        return;
+    }
+    if (sigchld_watch == NULL) sigchld_watch = geng_io_wait(sigchld_pipe[0], POLLIN, sigchld_readable, NULL);
+    int parked = 0;
+    for (geng_os_child *c = pid_children; c != NULL; c = c->next)
+        if (c->waiters != NULL) parked = 1;
+    geng_io_quiet(sigchld_watch, !parked);
+}
+
+/* The pipe and the handler, made once; a byte written at once, so that a
+ * child that ended before the handler was there is asked about too.
+ * Answers 0, or errno. */
+static int sigchld_ready(void) {
+    if (sigchld_pipe[0] < 0) {
+        if (pipe2(sigchld_pipe, O_CLOEXEC | O_NONBLOCK) < 0) return errno;
+        struct sigaction on;
+        memset(&on, 0, sizeof on);
+        on.sa_handler = sigchld;
+        on.sa_flags = SA_RESTART | SA_NOCLDSTOP;
+        sigemptyset(&on.sa_mask);
+        if (sigaction(SIGCHLD, &on, NULL) < 0) return errno;
+    }
+    sigchld(SIGCHLD);
+    return 0;
+}
+
+/* `reap` for a child named by pid: `waitpid` on it, which `ECHILD` answers
+ * when it was reaped by the kernel (`SIGCHLD` ignored), as an exit with no
+ * code of its own; dropped from the list once it has exited. */
+static int reap_pid(geng_os_child *child) {
+    int status = 0;
+    pid_t r;
+    do r = waitpid((pid_t) child->pid, &status, WNOHANG);
+    while (r < 0 && errno == EINTR);
+    if (r == 0) return 0;
+    child->exited = 1;
+    child->code = r > 0 && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    for (geng_os_child **at = &pid_children; *at != NULL; at = &(*at)->next)
+        if (*at == child) {
+            *at = child->next;
+            break;
+        }
+    child->next = NULL;
+    for (exit_wait *w = child->waiters; w != NULL; w = w->next) geng_succeed(w->wait, geng_slot_I4(child->code));
+    child->waiters = NULL;
+    sigchld_rearm();
+    return 1;
+}
+
 /* Reap the child if it has exited: 1 when it has, with its code kept, its
  * wait cancelled, its pidfd closed and every `waitForExit` parked on it
  * answered. A child that `waitid` cannot find, which is how it is when the
@@ -457,6 +631,7 @@ geng_cancel geng_os_process_directory(void *handle, geng_wait *wait) {
  * exited with no code of its own. */
 static int reap(geng_os_child *child) {
     if (child->exited) return 1;
+    if (child->pidfd < 0) return reap_pid(child);
     siginfo_t info;
     memset(&info, 0, sizeof info);
     int r;
@@ -503,6 +678,7 @@ static geng_task *exit_stop(void *env) {
             }
     }
     if (child->waiters == NULL && child->watch != NULL) geng_io_quiet(child->watch, 1);
+    if (child->pidfd < 0 && !child->exited) sigchld_rearm();
     return NULL;
 }
 
@@ -515,7 +691,8 @@ geng_cancel geng_os_process_wait(void *handle, geng_wait *wait) {
     *w = (exit_wait) {.child = child, .wait = wait, .next = child->waiters};
     child->waiters = w;
     geng_write_barrier(child, &child->waiters, w);
-    geng_io_quiet(child->watch, 0);
+    if (child->watch != NULL) geng_io_quiet(child->watch, 0);
+    else sigchld_rearm();
     return (geng_cancel) {exit_stop, w};
 }
 
@@ -523,6 +700,8 @@ geng_cancel geng_os_process_wait(void *handle, geng_wait *wait) {
  * that has exited is left alone, reaped or not. */
 geng_cancel geng_os_process_kill(void *handle, geng_wait *wait) {
     geng_os_child *child = handle;
-    if (!child->exited) syscall(SYS_pidfd_send_signal, child->pidfd, SIGTERM, NULL, 0);
+    if (child->exited) return geng_os_succeed(wait, geng_slot_U(0));
+    if (child->pidfd >= 0) syscall(SYS_pidfd_send_signal, child->pidfd, SIGTERM, NULL, 0);
+    else kill((pid_t) child->pid, SIGTERM);
     return geng_os_succeed(wait, geng_slot_U(0));
 }

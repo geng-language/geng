@@ -9182,13 +9182,19 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       after every object; a module `pkg-config` does not know is an error
       naming the package and the module. Development and the gates take the
       libraries from Nix through devbox; a release is built in an AlmaLinux
-      8 container, its C compiler reached through `GENG_CC`. Not built.
-- [ ] **`os` starts children with pidfds, and RHEL8's kernel is 4.18**
+      8 container, its C compiler reached through `GENG_CC`. Built
+      2026-11-13 for puritty's RHEL8 preview (puritty `app/distro/build.sh`,
+      `docs/rhel8-etx.md` RE4).
+- [x] **`os` starts children with pidfds, and RHEL8's kernel is 4.18**
       (D889, G10). `pidfd_open` came in Linux 5.3 and `waitid(P_PIDFD)` in
       5.4; whether RHEL8 backports either is not checked. If not, `os`
       needs a start and a wait that are still safe against pid reuse there.
       A release build also needs a toolchain whose glibc is 2.28, which
       devbox's (2.42) is not.
+      **Done 2026-11-13 (Dnene53, `m3-os.md` §OS36):** RHEL 8.10 answers
+      `ENOSYS`; `os` names children by pid there, woken by `SIGCHLD`. The
+      glibc 2.28 toolchain is puritty's AlmaLinux 8 container
+      (puritty `docs/rhel8-etx.md`).
 - [x] **A `c` row is not checked against its declaration** (G8). `ffi.md`
       F1's prototype header is not built (`m3-native.md` §NA31); a wrong
       type in a row corrupts memory. puritty will have hundreds of rows, so

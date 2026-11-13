@@ -1439,6 +1439,9 @@ class GengC(GengHaskell):
         e.update(pkg_config_env())
         e["GENG_CFLAGS"] = " ".join(
             [*C_UBSAN, "-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument"]
+            # a run's own defines, such as `os`'s RHEL8 fallbacks
+            # (`-DGENG_OS_NO_PIDFD_OPEN -DGENG_OS_NO_ADDFCHDIR`, m3-os.md §OS36)
+            + os.environ.get("GENG_RUN_CFLAGS", "").split()
         )
         e.update(c_env())
         return e
