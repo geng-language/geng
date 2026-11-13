@@ -161,7 +161,9 @@ SUITES = [
     # 1009 since: D1031's Bytes.Owned, nine held to Bytes and Array: made from
     # a builder pushed onto and from one an array made, read, a range pushed
     # onto a builder, shortened, empty, and copied out (m4-owned-pages.md §OP13).
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 1009, "failed": 0})], beam=True, native=True),
+    # 1021 since 2026-11-13: Array.findIndex, none, the last and the first of
+    # many, at each of the four sizes (m4-refine-t1.md TO22).
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 1021, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",

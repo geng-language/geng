@@ -2034,3 +2034,27 @@ lines, no other module). `Array.findFirst`'s index is still promised
 nothing: a refined field inside `Maybe` is refused (`MISPLACED
 REFINEMENT`), so it cannot say `0 <= index < Array.length array`; a
 caller clamps at its write (puritty `vt-core.md` §VC63).
+
+
+## TO22 · `core`: `Array.findIndex`, and `remove`'s length (2026-11-13)
+
+RX9.1's suggestion B, chosen by Gilbert: `Array.findIndex : (a -> Bool) ->
+(array : Array a) -> (r : Int where -1 <= r && r < Array.length array)`,
+-1 for none, proved from its loop; `max 0 (findIndex p xs)` is an index of
+a nonempty `xs`. And `Array.remove` and `removeMany` say what they leave:
+an index of 0 or more inside the array (and a count that fits) leaves it
+that many shorter. Proving them took `spliceStart` saying it answers the
+index when the index is inside (`index < 0 || len < index || r ==
+index`), and `removeMany` testing "nothing to remove" itself rather than
+`count == 0` of a `clamp`, which the checker does not trace back to how
+`count` was made; the code does the same.
+
+puritty's tab order (`tabs.md` TB15) uses both. `corpus/refine/core`
+gains the goals, every one proved; `core`'s suite gains three
+`findIndex` tests at its four sizes (1,021, on node, natively and on the
+BEAM); `core-golden` moves by `core.Array`'s digests only.
+
+**A trap that is not a refinement's to catch.** `Array.append a b` puts
+`a` after `b` (its documentation says so), where `++` and `prepend` keep
+the order written. puritty's first use of it had the right length, so
+every rule held, and the order was wrong; its tests caught it.
