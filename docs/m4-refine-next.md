@@ -407,3 +407,98 @@ No syntax of its own: T1's refined results, and a T4 measure.
 ```gren
 checkCore : Core.Raw -> Result CoreError (c : Core where Core.wellScoped c)
 ```
+
+
+## RX9 · Two asks from puritty's checks report: what a `Just` holds, and a fallback meant (survey, 2026-11-13)
+
+After puritty's eighth round (`vt-core.md` §VC63, TO21) Gilbert asked for
+two things: `Array.findFirst` promising its index, and a way to say in the
+source that a fallback is meant, so the report shows it as such. Nothing
+here is decided.
+
+### RX9.1 · What a `Just` holds
+
+**Today.** A refinement inside a type's argument is refused (`MISPLACED
+REFINEMENT`, `m4-refine.md` §RF17.1), and a predicate may say which
+constructor a `Maybe` is (`Maybe.isJust`, TO12) but not what a `Just` holds
+(`refinements.md`). So `findFirst` answers `Maybe { index : Int, value : a
+}` and its index is any `Int` to the checker.
+
+**Measured in puritty.** 109 `findFirst` calls; 16 use the index, 11 of
+them as `findFirst … |> Maybe.map .index |> Maybe.withDefault 0` (the
+shown tab's place, a menu's or a list's row, a choice's position), 3 by
+matching `Just found`. In §VC63 two of them had to be clamped where they
+were written for a type invariant to hold.
+
+**A, in the compiler.** A refined field in a result's type argument whose
+predicate reads only the signature's arguments:
+
+```gren
+findFirst : (a -> Bool) -> (array : Array a) -> Maybe { index : Int where 0 <= index && index < Array.length array, value : a }
+```
+
+asked where a `Just` is answered, known where one is matched, as a
+constructor's contract is (Dnene17), the call's arguments put for the
+signature's names. A match (`Just found -> Array.getProven found.index
+array`) would be proved. The 11 that go through `Maybe.map .index` would
+not, unless `Maybe.map`'s callback is given the payload's facts and
+`withDefault`'s result the union of the payload's and the default's;
+`Maybe.map` cannot say that in its own signature, so it would be the
+checker's special knowledge of two `core` functions. Cost: the
+canonicalizer's refusal lifted for a result's argument; the checker's
+fact for a matched `Just` taken from the callee's signature as well as
+from a constructor; the two `Maybe` functions; `refinements.md` and cases.
+
+**B, in `core`, with no compiler change.**
+
+```gren
+findIndex : (a -> Bool) -> (array : Array a) -> (r : Int where -1 <= r && r < Array.length array)
+```
+
+-1 for none, proved from its loop as `keepIf`'s length was (TO21).
+`max 0 (Array.findIndex p xs)` is an index of a nonempty `xs`, which is
+what the 11 sites mean by `withDefault 0`; `findIndex p xs >= 0` reads
+like the test it is. It answers less than A (no value, and -1 is a
+sentinel, which the project otherwise avoids), but all of it is
+expressible today.
+
+**Suggested:** B now for puritty's 11, A when a second `core` function
+needs a payload contract (`Dict.get`'s value, `Array.popFirst`'s rest).
+
+### RX9.2 · A fallback meant
+
+**Measured.** puritty's list (`corpus/checks/baseline.tsv`) holds 1,114
+fallbacks that can run, in 556 functions: 325 functions hold one, 114
+two, 57 three, 22 four, 38 five or more. 625 are `Nothing` branches, 421
+`Maybe.withDefault`'s default, 43 `Err` branches, 21 `_` branches. Read
+by kind (§VC59, §VC63), nearly all are input that may be missing: tmux's
+replies, files, an input method's arrays, keys typed. The list says
+which, but not why, and lives apart from the code it is about.
+
+**1. On the function**, a decorator as `@measure` and `@capability` are:
+
+```gren
+@fallbacks 3 "tmux may not answer, or answer with fewer words"
+replied : ...
+```
+
+The report shows the function's fallbacks that can run as `meant`, with
+the reason, and the count is the guard: more or fewer than 3 that can run
+fail `geng checks`, so an accidental fallback added to a function with
+meant ones is still caught, and one that a refinement later proves away
+asks for the count to come down. The baseline then holds only what no
+function explains, and ought to empty. One parser change each in the
+compiler and the formatter's parser, a field in the report, the check.
+
+**2. At the site**, a `core` function that says it, `Maybe.withDefault`
+beside a `Maybe.orMeant "why" default`: reads where the fallback is, but
+covers only the 422 defaults, not the 689 branches, and changes code to
+change a report.
+
+**3. On the branch**, `Nothing -> @meant "why" …`: the most precise, and
+syntax inside an expression, which Geng has none of (decorators are on
+definitions); both parsers, the formatter and its fuzzers.
+
+**Suggested:** 1, with the count. It needs no change to expressions,
+states the reason once beside the code, and keeps the baseline as the
+list of what nobody has explained.
