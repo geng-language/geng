@@ -1,0 +1,53 @@
+module Main exposing (code, firstWord, lastPiece, main, repeated, separator, spaces)
+
+{-| `core`'s contracts for round 10's leftovers (`m4-refine-t1.md` TO28,
+Dnene58): `String.split` with a separator never answers an empty array, a
+string literal's count is known, `Char.fromCode` says when it answers, and
+`Array.repeat` says its length. -}
+
+import Task exposing (Task)
+
+
+{-| Never used: a split on a literal has a first piece. -}
+firstWord : String -> String
+firstWord line =
+    String.split " " line |> Array.first |> Maybe.withDefault ""
+
+
+{-| Never used: and a last one. -}
+lastPiece : String -> String
+lastPiece path =
+    String.split "/" path |> Array.last |> Maybe.withDefault ""
+
+
+spaces : String
+spaces =
+    "  "
+
+
+{-| Never used: a top-level string's count is known too. -}
+separator : String -> String
+separator line =
+    String.split spaces line |> Array.first |> Maybe.withDefault ""
+
+
+{-| Never runs: a printable ASCII code is a character. -}
+code : (n : Int where 0 <= n && n < 26) -> Char
+code n =
+    when Char.fromCode (0x61 + n) is
+        Just c ->
+            c
+
+        Nothing ->
+            '?'
+
+
+{-| Never used: an array made by `repeat` has that length. -}
+repeated : (i : Int where 0 <= i && i < 8) -> Int
+repeated i =
+    Array.repeat 8 0 |> Array.get i |> Maybe.withDefault -1
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

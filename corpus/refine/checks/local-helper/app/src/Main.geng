@@ -1,0 +1,77 @@
+module Main exposing (badCall, direct, main, passed, signed, twice, viaLocal)
+
+{-| A `let`'s function with no signature (`m4-refine-t1.md` TO27.1,
+Dnene56): walked at each call, with what that call knows, so a helper of a
+line that forwards to a refined function proves what the call written out
+would. One passed as a value is walked once, knowing nothing. -}
+
+import Task exposing (Task)
+
+
+at : (k : Int where 0 <= k && k < 1000) -> (r : Int where r == k + 1)
+at k =
+    k + 1
+
+
+{-| Never used: the call written out. -}
+direct : (a : Array Int where 3 <= Array.length a) -> Int
+direct a =
+    Array.get (at 1) a |> Maybe.withDefault 0
+
+
+{-| Never used: the same through a helper with no signature. -}
+viaLocal : (a : Array Int where 3 <= Array.length a) -> Int
+viaLocal a =
+    let
+        next k =
+            at k
+    in
+    Array.get (next 1) a |> Maybe.withDefault 0
+
+
+{-| Never used: each call knows its own argument. -}
+twice : (a : Array Int where 3 <= Array.length a) -> Int
+twice a =
+    let
+        next k =
+            at k
+    in
+    (Array.get (next 0) a |> Maybe.withDefault 0) + (Array.get (next 1) a |> Maybe.withDefault 0)
+
+
+{-| Never used: the signature written, as before. -}
+signed : (a : Array Int where 3 <= Array.length a) -> Int
+signed a =
+    let
+        next : (k : Int where 0 <= k && k < 1000) -> (r : Int where r == k + 1)
+        next k =
+            at k
+    in
+    Array.get (next 1) a |> Maybe.withDefault 0
+
+
+{-| Open: passed to `Array.map`, the helper is walked once, its `k`
+unknown, so `at`'s `0 <= k` is not proved. -}
+passed : Array Int -> Array Int
+passed xs =
+    let
+        next k =
+            at k
+    in
+    Array.map next xs
+
+
+{-| Open: walked at its call, the helper is held to what that call gives
+it. -}
+badCall : Int -> Int
+badCall n =
+    let
+        next k =
+            at k
+    in
+    next (n - 1)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

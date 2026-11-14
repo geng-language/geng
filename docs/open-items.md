@@ -10797,6 +10797,10 @@ the way to build the first Geng-written compiler from source.
       read a screen's cells, which wait on the nesting limit as well
       (PR11), so it is taken up with that: a cone that follows a sum back
       when its operands are all reached, or a form that compiles as today's.
+      Since 2026-11-14 a cone follows a sum back when a fact tests it
+      (`m4-refine-t1.md` TO29.2, Dnene60), which `actualIndex`'s test of
+      `len + index` is; whether that proves `Builder.get`'s refinement is not
+      yet tried.
 - [ ] **The gates' scheduler: below 54 minutes** (Dnene24,
       `harness/README.md`, "Scheduled by what each job costs"). The
       eighteen went from 5,216 s to 3,231 s by running `run` and `optimize`

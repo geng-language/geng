@@ -2447,3 +2447,114 @@ checker taught a string literal's length if it does not know it;
 `Char.fromCode`'s contract; `Array.repeat`'s length, with the transient's
 contracts it needs; and no `String.toInt` contract, its four sites in
 puritty keeping the number they parsed instead.
+
+## TO29 · TO27 and TO28 built, and what they met (2026-11-14)
+
+Built as Dnene56 to Dnene58 decided, with Dnene60 below, which they made
+necessary. `packages/refine`'s `Check.geng`, `core`'s `String`, `Array` and
+`Char`; three checks cases, `corpus/refine/checks/local-helper`,
+`fold-step` and `core-contracts`, each with a case that must stay unproved.
+
+### TO29.1 · What was built
+
+- **A local function walked at each call** (Dnene56): a `let`'s function
+  with no refined signature, every later use of it a call with all its
+  arguments (`usesOf`; Gren has no shadowing, so a name is one function),
+  and called at least once, is bound as `VInline`, and each call walks its
+  body with the call's arguments among the names around its definition.
+  One used otherwise is walked once, as before. A plain signature on it
+  does not change this, since only refined signatures reach Core: TO27.1's
+  "A" is a *refined* signature.
+- **Its goals once, at the helper**: the body's goals are reported under
+  the definition the helper is written in, and the goals of one place,
+  about one thing, are merged into one whose outcome is the worst of
+  theirs (`mergeRepeats`). Without that, puritty's report counted 219
+  `meant` lines more than once (`TmuxMode.paneLine:2761` 28 times).
+- **A fold is a loop** (Dnene57): `foldAsLoop` writes `core`'s
+  `Array`, `String`, `Set` and `Dict` folds as the loop they are, for the
+  existing loop inference to walk: each turn an element nothing is known
+  of, and for an indexed fold a fresh index tested `0 <= i < length`, so
+  no order of the elements is assumed. The loop's names have spaces in
+  them, so none is the program's; the accumulator keeps the lambda's own
+  name. What the step reports is the function's (`viaFold`, not
+  `viaFold.foldl's step`).
+- **What a loop's body asks is a candidate** for its invariant: before, the
+  candidates were signs, lengths, orders and the body's own comparisons, so
+  a step calling `step : … (n : Int where 0 <= n && n <= 100) …` never had
+  `n <= 100` offered. Each part of each condition the body asks of a loop's
+  values is now offered too (`asked`); pruning tries those first, so an
+  invariant already inferred keeps its wording. One in `core` became
+  stronger: `Bytes.continuations`' `start < count && taken <= count` is now
+  `start + taken <= count`, what its body asks.
+- **A loop's result**: when every way out of a loop's body answers one
+  parameter unchanged (`answersParam`), what the invariant says of that
+  parameter alone holds of the result. Every fold is such a loop; so is a
+  hand-written `Nothing -> n`. TO27's measured "loop" had its invariant on
+  a refined signature; without one, its result was unknown before this.
+- **`core`'s contracts** (Dnene58): `String.split : (sep : String) ->
+  String -> (r : Array String where 1 <= Array.length r || String.count sep
+  == 0)` (TO28's 1a, but not its second clause, `String.count string == 0`:
+  the empty separator's branch is a fold over the characters, and no
+  invariant says its count of pieces is the string's), `splitHelp`'s `1 <=
+  Array.length r`, `Char.fromCode`'s and `Array.repeat`'s as proposed, all
+  proved from their bodies. The checker knows a string literal's count
+  (and a top-level string's, `ConstSized`), and that equal strings, arrays
+  or dictionaries have one size and two empty ones are equal (`str_eq`, and
+  `==` on them), so `primEq sep ""` is `String.count sep == 0`.
+
+### TO29.2 · Dnene60 · A goal's cone follows a tested sum back
+
+**The defect, older than this work**: `if rest > 15 then … Bytes.get (at
++ 15) b` with `rest = Bytes.length b - at` was refused, `at + 15` "can
+wrap" and the `get` "can run", while `if j < rest then … (at + j)` was
+proved. The goal reads `at`; the test reads `rest`'s atom, a sum; a cone
+follows a sum to its operands and never back (D830), so from `at` the test
+was never reached. With `j`, the test also read `j`, which joined it. This
+is TO6.1's first item and `open-items.md`'s `Builder.get` entry, left as "a
+choice about the cone's size, not made here".
+
+Walking a helper at each call makes it common: puritty's `Window.decode`
+reads `byte 15` through `byte i = if i >= 0 && i < rest then … (at + i)`,
+proved with a fresh `i` and refused with `15` (19 entries).
+
+**Dnene60**: a sum or merged value that some fact in scope *tests* is
+followed back from the atoms its definition reads, once one of them is
+reached (`tested` in `gather`). A sum no fact tests is still never reached
+from its operands, so D830's hash `h = i * 31 + 7` owes nothing. Dnene35's
+lean try, without the facts that bring in sums the goal does not reach,
+gathers without following back, since that would bring them in again.
+
+**And the walk after a loop's inference starts clean**: a `let`'s loops
+were walked a second time from the trial walk's state, its facts, sums and
+the records it had assumed kept their invariants still in it. Following
+back reached a trial sum made without the invariant (`loops`' `search`,
+`hi - lo` refuted), and an assumed record whose fact was gone
+(`TmuxMode.replied`, 28 refusals). It now starts from the state before the
+trial, as a top-level loop's walk does, keeping only the counters, names
+and measures. `loops`' `escapes.go` error lost a fact from the trial walk
+that did not hold where it was shown.
+
+### TO29.3 · Measured
+
+The `refine` gate: 40 of 40, three cases new; `core` gains the three
+contracts' goals, all proved, and the two folds' lines; `loops`,
+`nested-aliases` move as said above.
+
+puritty, `scripts/checks.sh` (VC67's figures before):
+
+| | after round 10 (VC67) | now |
+|---|---|---|
+| checks hold | 2,003 | 2,051 |
+| fallbacks never run | 58 | 77 |
+| can run, on the list | 103 | 78 |
+| meant | 990 | 992 |
+| open | 0 | 0 |
+
+Of the 25 gone, the contracts and the walked helpers took most. Getting to
+0 open took changes in puritty (`docs/vt-core.md` VC68): a helper walked
+with a sum asks that sum's range where the helper reads with it, so twelve
+sums were asked their range for the first time (`byteAt (4 * g)`, `moved
+(l.selected + 10)`, `get (k + 1)`), and each was bounded or written as a
+difference. A fallback question that can run still owes the sums it reads
+(`checks/fallbacks`' "the sum can wrap, and it feeds a read"): a wrapped
+index reads the wrong element, so that stays.

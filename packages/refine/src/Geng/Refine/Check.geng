@@ -388,6 +388,63 @@ type Outcome
     | Inferred String
 
 
+{-| One goal for each place, however often it was walked: a `let`'s
+function walked at each of its calls (`m4-refine-t1.md` TO27.1) asks what
+its body asks once a call. The goals of one place, about one thing, are one
+goal whose outcome is the worst of theirs, so a fallback that can run at one
+call can run, and a condition holds only if it held at every call. -}
+mergeRepeats : Array Goal -> Array Goal
+mergeRepeats goals =
+    let
+        keyOf g =
+            g.definition ++ "|" ++ String.fromInt (UInt32.toInt g.span.file) ++ ":" ++ spanText g.span ++ "|" ++ aboutText g.about ++ "|" ++ g.requirement
+
+        rank outcome =
+            when outcome is
+                Proved ->
+                    0
+
+                Inferred _ ->
+                    1
+
+                NotChecked _ ->
+                    2
+
+                Undecided _ ->
+                    3
+
+                Refuted _ ->
+                    4
+
+        merged =
+            Array.foldl
+                (\g acc ->
+                    let
+                        key =
+                            keyOf g
+                    in
+                    when Dict.get key acc.at is
+                        Just i ->
+                            when Array.get i acc.kept is
+                                Just earlier ->
+                                    if rank g.outcome > rank earlier.outcome then
+                                        { acc | kept = Array.set i g acc.kept }
+
+                                    else
+                                        acc
+
+                                Nothing ->
+                                    acc
+
+                        Nothing ->
+                            { at = Dict.set key (Array.length acc.kept) acc.at, kept = Array.pushLast g acc.kept }
+                )
+                { at = Dict.empty, kept = [] }
+                goals
+    in
+    merged.kept
+
+
 {-| One question the checker put to the solver, for the oracle gate
 (geng-lang `m4-refine.md` §RF25, D803): whether `goal` follows from
 `hypotheses`, and the solver's verdict. `kind` is what asked it: a `goal` or
@@ -460,7 +517,8 @@ queryText index query =
                                 "-"
 
                             else
-                                query.definition
+                                -- one word: a fold's loop has spaces in its name
+                                String.replace " " "_" query.definition
                            )
                         ++ " "
                         ++ query.kind
@@ -856,12 +914,13 @@ unusedReasons own modules =
 
 
 {-| What a top-level value is known to be from its definition alone: an `Int`
-literal's value, or an array literal's length. Globals never change, so every
-mention of one is the same value.
+literal's value, or an array literal's length or a string literal's count
+(`m4-refine-t1.md` TO28), with the measure's name. Globals never change, so
+every mention of one is the same value.
 -}
 type Constant
     = ConstInt Int
-    | ConstArray Int
+    | ConstSized { measure : String, size : Int }
 
 
 constantOf : Expr -> Maybe Constant
@@ -871,7 +930,10 @@ constantOf e =
             Just (ConstInt n)
 
         EArray { items } ->
-            Just (ConstArray (Array.length items))
+            Just (ConstSized { measure = "Array.length", size = Array.length items })
+
+        ELit (Core.LString text) ->
+            Just (ConstSized { measure = "String.count", size = String.count text })
 
         ETyLam { body } ->
             constantOf body
@@ -1220,7 +1282,7 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
                 |> Array.map (\x -> newGoal "" x.span (NotAFallback (x.reason.home.module_ ++ "." ++ x.reason.name)) "" (Refuted []))
 
         named state =
-            { goals = Array.map (\g -> { g | module_ = m.name.module_, package = m.name.package }) (state.goals ++ misplaced state ++ wordless)
+            { goals = Array.map (\g -> { g | module_ = m.name.module_, package = m.name.package }) (mergeRepeats state.goals ++ misplaced state ++ wordless)
             , queries = Array.map (\q -> { q | module_ = m.name.module_ }) state.queries
             }
 
@@ -1263,7 +1325,22 @@ type Value
     | VRecord Record
     | VCustom Custom
     | VFunction Callable
+    | VInline Inline
     | VOther
+
+
+{-| A `let`'s function with no signature that is only ever called with all
+its arguments (`m4-refine-t1.md` TO27.1, Dnene56): its body is walked at each
+call with the call's arguments, as a measure is unfolded, so its goals are
+proved with what each call knows and its value is what its body answers. The
+names around its definition are kept, since its body reads them.
+-}
+type alias Inline =
+    { binders : Array Core.Binder
+    , body : Expr
+    , locals : Dict String Value
+    , definition : String
+    }
 
 
 {-| A record (`m4-refine-t1.md` TO2.3): the fields a literal or an update
@@ -1316,6 +1393,7 @@ type alias Loop =
     , reason : String
     , queries : Array Query
     , wrapped : Array { candidate : String, sum : String }
+    , answers : Maybe Int
     }
 
 
@@ -1404,7 +1482,7 @@ type alias State =
     , recorded : Array Recorded
     , paramsOf : Dict String (Array { name : String, value : Value })
     , escaped : Dict String {}
-    , compared : Array { candidate : Candidate, inLoops : Dict String {} }
+    , compared : Array { candidate : Candidate, inLoops : Dict String {}, asked : Bool }
     , measures : Dict String String
     , defined : Dict String Fact
     , globalValues : Dict String Value
@@ -1561,6 +1639,11 @@ definition ctx outer0 bind state0 =
         env =
             if outer.definition == "" then
                 { outer | definition = bind.binder.name }
+
+            else if String.contains " " bind.binder.name then
+                -- a fold's loop (TO27.2), which the program does not name:
+                -- what its step does is reported as the function's
+                outer
 
             else
                 { outer | definition = outer.definition ++ "." ++ bind.binder.name }
@@ -1877,7 +1960,7 @@ eval ctx env tail e state =
         ELet { binds, body } ->
             let
                 bound =
-                    Array.foldl (\bind acc -> letBind ctx bind acc) { env = env, state = state } binds
+                    Array.foldl (\{ at, bind } acc -> letBind ctx { binds = binds, at = at, body = body } bind acc) { env = env, state = state } (Array.indexedMap (\at bind -> { at = at, bind = bind }) binds)
             in
             eval ctx bound.env tail body bound.state
 
@@ -1941,10 +2024,12 @@ eval ctx env tail e state =
 
 
 {-| A `let`'s binding: a refined function is walked as a definition and is a
-callable from here on; anything else is walked and named by its value.
+callable from here on; a function with no signature called only with all its
+arguments is walked at each call (TO27.1); anything else is walked and named
+by its value.
 -}
-letBind : Context -> Core.Bind -> { env : Env, state : State } -> { env : Env, state : State }
-letBind ctx bind acc =
+letBind : Context -> { binds : Array Core.Bind, at : Int, body : Expr } -> Core.Bind -> { env : Env, state : State } -> { env : Env, state : State }
+letBind ctx scope bind acc =
     let
         env =
             acc.env
@@ -1956,13 +2041,197 @@ letBind ctx bind acc =
             }
 
         Nothing ->
-            let
-                walked =
-                    eval ctx { env | definition = env.definition } Nothing bind.value acc.state
-            in
-            { env = { env | locals = Dict.set bind.binder.name walked.value env.locals }
-            , state = nameMade bind.binder.name walked.value acc.state walked.state
-            }
+            when inlinable scope bind is
+                Just lam ->
+                    { env = { env | locals = Dict.set bind.binder.name (VInline { binders = lam.binders, body = lam.body, locals = env.locals, definition = env.definition }) env.locals }
+                    , state = acc.state
+                    }
+
+                Nothing ->
+                    letValue ctx bind acc
+
+
+{-| A `let`'s function with no signature whose every use after it is a call
+with all its arguments, and that is called at least once, so that walking it
+at each call walks it wherever it runs (`m4-refine-t1.md` TO27.1). Gren has no
+shadowing, so every use of the name in its scope is a use of it.
+-}
+inlinable : { binds : Array Core.Bind, at : Int, body : Expr } -> Core.Bind -> Maybe { binders : Array Core.Binder, body : Expr }
+inlinable scope bind =
+    let
+        lam =
+            stripLambda bind.value
+
+        arity =
+            Array.length lam.binders
+
+        later =
+            Array.dropFirst (scope.at + 1) scope.binds
+                |> Array.map .value
+                |> Array.pushLast scope.body
+
+        uses =
+            Array.foldl (usesOf bind.binder.name arity) { calls = 0, other = False } later
+    in
+    if arity == 0 || uses.other || uses.calls == 0 then
+        Nothing
+
+    else
+        Just lam
+
+
+{-| How a name is used in an expression: the calls of it with `arity`
+arguments, and whether it is used any other way (passed, partly applied,
+given too many). A pipeline is read as the call it is. -}
+usesOf : String -> Int -> Expr -> { calls : Int, other : Bool } -> { calls : Int, other : Bool }
+usesOf name arity e acc =
+    let
+        all es a =
+            Array.foldl (usesOf name arity) a es
+
+        binds bs a =
+            Array.foldl (\b inner -> usesOf name arity b.value inner) a bs
+    in
+    if acc.other then
+        acc
+
+    else
+        when e.node is
+            EVar n ->
+                if n == name then
+                    { acc | other = True }
+
+                else
+                    acc
+
+            EGlobal _ ->
+                acc
+
+            ELit _ ->
+                acc
+
+            ELam { body } ->
+                usesOf name arity body acc
+
+            EApp { fn, args } ->
+                let
+                    head =
+                        headOf fn
+                in
+                when piped head.fn args e is
+                    Just direct ->
+                        usesOf name arity direct acc
+
+                    Nothing ->
+                        when head.fn.node is
+                            EVar n ->
+                                if n /= name then
+                                    all args (usesOf name arity fn acc)
+
+                                else if Array.length args == arity && Basics.not (isJust head.witness) then
+                                    all args { acc | calls = acc.calls + 1 }
+
+                                else
+                                    { acc | other = True }
+
+                            _ ->
+                                all args (usesOf name arity fn acc)
+
+            ELet { binds = bs, body } ->
+                usesOf name arity body (binds bs acc)
+
+            ELetRec { binds = bs, body } ->
+                usesOf name arity body (binds bs acc)
+
+            ECase { scrutinee, alts, fallback } ->
+                let
+                    withAlts =
+                        Array.foldl (\alt inner -> usesOf name arity alt.body inner) (usesOf name arity scrutinee acc) alts
+                in
+                when fallback is
+                    Just body ->
+                        usesOf name arity body withAlts
+
+                    Nothing ->
+                        withAlts
+
+            ECtor { args } ->
+                all args acc
+
+            ERecord { fields } ->
+                all (Array.map .value fields) acc
+
+            EUpdate { base, fields } ->
+                all (Array.map .value fields) (usesOf name arity base acc)
+
+            EAccess { base } ->
+                usesOf name arity base acc
+
+            EArray { items } ->
+                all items acc
+
+            EPrim { args } ->
+                all args acc
+
+            EJoin { binds = bs, body } ->
+                usesOf name arity body (binds bs acc)
+
+            EJump { args } ->
+                all args acc
+
+            ETyLam { body } ->
+                usesOf name arity body acc
+
+            ETyApp { fn } ->
+                usesOf name arity fn acc
+
+            EWitLam { body } ->
+                usesOf name arity body acc
+
+            EWitApp { fn, args } ->
+                all args (usesOf name arity fn acc)
+
+            ECrash crash ->
+                when crash is
+                    Core.Todo { message } ->
+                        usesOf name arity message acc
+
+                    _ ->
+                        acc
+
+
+{-| A call of a `let`'s function walked at each call (TO27.1): its arguments
+walked here, and its body walked with its parameters bound to them, among the
+names around its definition. -}
+callInline : Context -> Env -> Inline -> Array Expr -> State -> Walked
+callInline ctx env inl args state =
+    let
+        walked =
+            evalAll ctx env args state
+
+        around =
+            Dict.foldl Dict.set env.locals inl.locals
+
+        bound =
+            Array.map2 (\b v -> { name = b.name, value = v }) inl.binders walked.values
+                |> Array.foldl (\pair acc -> Dict.set pair.name pair.value acc) around
+    in
+    -- what its body asks is reported where the function is written
+    eval ctx { env | locals = bound, definition = inl.definition } Nothing inl.body walked.state
+
+
+letValue : Context -> Core.Bind -> { env : Env, state : State } -> { env : Env, state : State }
+letValue ctx bind acc =
+    let
+        env =
+            acc.env
+
+        walked =
+            eval ctx { env | definition = env.definition } Nothing bind.value acc.state
+    in
+    { env = { env | locals = Dict.set bind.binder.name walked.value env.locals }
+    , state = nameMade bind.binder.name walked.value acc.state walked.state
+    }
 
 
 {-| A value a `let` binds is shown by the binding's name, as an argument is,
@@ -2029,7 +2298,7 @@ letLoops ctx env tail binds loops body state =
                                             , named = Dict.get (binderKey bind.binder) ctx.local |> Maybe.map .named |> Maybe.withDefault []
                                             , scope = acc.names
                                             , key = key
-                                            , loop = Dict.get key known
+                                            , loop = Dict.get key known |> Maybe.map (\l -> { l | answers = answersParam bind })
                                             }
                                         )
                                         acc.locals
@@ -2078,10 +2347,16 @@ letLoops ctx env tail binds loops body state =
         inferred =
             Dict.foldl (\_ key acc -> Dict.set key (infer probed key captured) acc) Dict.empty loopKeys
     in
+    -- the walk that knows the invariants starts from the state before the
+    -- trial walk, as a top-level loop's does: the trial's facts, sums and
+    -- assumed records are learned again, and a cone that follows a tested
+    -- sum back must not reach one made without the invariant (TO29)
     walk (declare inferred)
-        { probed
-            | probing = state.probing
-            , recorded = state.recorded
+        { state
+            | fresh = probed.fresh
+            , display = probed.display
+            , measures = probed.measures
+            , defined = probed.defined
             , queries = Dict.foldl (\_ loop acc -> acc ++ loop.queries) probed.queries inferred
         }
 
@@ -2107,6 +2382,10 @@ leaf ctx env e state =
                 Just (VFunction callable) ->
                     { value = VOther, state = usedAsValue env e.span callable (escape callable.key state) }
 
+                Just (VInline _) ->
+                    -- never met: one is bound only where every use is a call
+                    { value = VOther, state = state }
+
                 Just v ->
                     { value = v, state = state }
 
@@ -2118,6 +2397,26 @@ leaf ctx env e state =
 
         ELit (Core.LInt n) ->
             { value = VInt (Lin.fromInt n), state = state }
+
+        ELit (Core.LString text) ->
+            -- a string literal's count is known, so `split " " s` knows its
+            -- separator is not empty (`m4-refine-t1.md` TO28)
+            let
+                made =
+                    freshFor ("the string at " ++ spanText e.span) e.type_ state
+            in
+            when made.value is
+                VContainer key ->
+                    { made
+                        | state =
+                            know
+                                (F.eq (Lin.variable (measureKey "String.count" key)) (Lin.fromInt (String.count text)))
+                                "a string's own count"
+                                made.state
+                    }
+
+                _ ->
+                    made
 
         ELit _ ->
             { value = VOther, state = state }
@@ -2360,8 +2659,8 @@ globalValueOf ctx env e q state =
 
                         withLength =
                             when { constant = constant, value = made.value } is
-                                { constant = Just (ConstArray n), value = VContainer key } ->
-                                    know (F.eq (Lin.variable (measureKey "Array.length" key)) (Lin.fromInt n)) ("from the definition of `" ++ q.name ++ "`") st
+                                { constant = Just (ConstSized { measure, size }), value = VContainer key } ->
+                                    know (F.eq (Lin.variable (measureKey measure key)) (Lin.fromInt size)) ("from the definition of `" ++ q.name ++ "`") st
 
                                 _ ->
                                     st
@@ -2457,27 +2756,253 @@ call ctx env e fn args state =
                     leaf ctx env built state
 
                 Nothing ->
-                    when head.fn.node is
-                        EGlobal q ->
-                            if Dict.member (qualKey q) state.foreignShaped then
-                                let
-                                    -- what it answers came from a module
-                                    -- that cannot see the invariant, so is
-                                    -- not assumed to keep it, and is asked
-                                    -- (`m4-refine-t1.md` TO18.3)
-                                    walked =
-                                        callDirect ctx env e head args (probeDefault ctx env e head args { state | blindDepth = state.blindDepth + 1 })
+                    when foldAsLoop head args e is
+                        Just loop ->
+                            eval ctx env Nothing loop state
 
-                                    st =
-                                        walked.state
-                                in
-                                boundary env e q True { walked | state = { st | blindDepth = st.blindDepth - 1 } }
+                        Nothing ->
+                            callHead ctx env e head args state
 
-                            else
-                                callDirect ctx env e head args (probeDefault ctx env e head args state)
 
-                        _ ->
-                            callDirect ctx env e head args (probeDefault ctx env e head args state)
+callHead : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
+callHead ctx env e head args state =
+    when head.fn.node is
+        EGlobal q ->
+            if Dict.member (qualKey q) state.foreignShaped then
+                let
+                    -- what it answers came from a module
+                    -- that cannot see the invariant, so is
+                    -- not assumed to keep it, and is asked
+                    -- (`m4-refine-t1.md` TO18.3)
+                    walked =
+                        callDirect ctx env e head args (probeDefault ctx env e head args { state | blindDepth = state.blindDepth + 1 })
+
+                    st =
+                        walked.state
+                in
+                boundary env e q True { walked | state = { st | blindDepth = st.blindDepth - 1 } }
+
+            else
+                callDirect ctx env e head args (probeDefault ctx env e head args state)
+
+        _ ->
+            callDirect ctx env e head args (probeDefault ctx env e head args state)
+
+
+{-| A fold of `core`'s as the loop it is (`m4-refine-t1.md` TO27.2,
+Dnene57), so that its step is walked as a loop's body is and the
+accumulator's invariant is inferred from the start and the step, as a
+self-calling function's is (D805). Each turn takes an element nothing is
+known of, or for an indexed fold an index in the array, and may stop:
+
+    let the folded value = xs in
+    let rec foldl's step the accumulator =
+            if whether it goes on then
+                foldl's step (step an element the accumulator)
+            else
+                the accumulator
+    in
+    foldl's step init
+
+An indexed fold goes on while `0 <= the index < Array.length the folded
+value`, for a fresh index each turn: the order the elements come in is not
+the model's, so what is inferred holds in either. A step that is a lambda
+has its parameters bound to the turn's values; any other is called with
+them. The names have spaces, so none is a name of the program's.
+-}
+foldAsLoop : { fn : Expr, witness : Maybe Expr } -> Array Expr -> Expr -> Maybe Expr
+foldAsLoop head args e =
+    when { fn = head.fn.node, args = args } is
+        { fn = EGlobal q, args = [ step, init, over ] } ->
+            let
+                kind =
+                    if q.home.package /= "core" || Basics.not (q.name == "foldl" || q.name == "foldr" || q.name == "indexedFoldl" || q.name == "indexedFoldr") then
+                        Nothing
+
+                    else
+                        when { module_ = q.home.module_, indexed = String.startsWith "indexed" q.name } is
+                            { module_ = "Array", indexed = True } ->
+                                Just { elements = [ "an element" ], indexed = True }
+
+                            { indexed = True } ->
+                                Nothing
+
+                            { module_ = "Array" } ->
+                                Just { elements = [ "an element" ], indexed = False }
+
+                            { module_ = "String" } ->
+                                Just { elements = [ "a character" ], indexed = False }
+
+                            { module_ = "Set" } ->
+                                Just { elements = [ "an element" ], indexed = False }
+
+                            { module_ = "Dict" } ->
+                                Just { elements = [ "a key", "a value" ], indexed = False }
+
+                            _ ->
+                                Nothing
+
+                params =
+                    functionArgs step.type_
+            in
+            when kind is
+                Just k ->
+                    if
+                        Array.length params
+                            /= Array.length k.elements + 1 + (if k.indexed then
+                                                                1
+
+                                                              else
+                                                                0
+                                                             )
+                    then
+                        Nothing
+
+                    else
+                        Just (foldLoop q.name k params step init over e)
+
+                Nothing ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A function type's parameters, through `forall` and a function answering
+a function. -}
+functionArgs : Core.Type -> Array Core.Type
+functionArgs t =
+    when t is
+        Core.TFun { args, result } ->
+            args ++ functionArgs result
+
+        Core.TForall { body } ->
+            functionArgs body
+
+        _ ->
+            []
+
+
+foldLoop : String -> { elements : Array String, indexed : Bool } -> Array Core.Type -> Expr -> Expr -> Expr -> Expr -> Expr
+foldLoop fold kind params step init over e =
+    let
+        at node t =
+            { node = node, type_ = t, span = e.span }
+
+        binder name t =
+            { name = name, type_ = t, span = e.span }
+
+        basics name =
+            { home = { package = "core", module_ = "Basics" }, name = name }
+
+        int =
+            Core.TCon { name = basics "Int", args = [] }
+
+        bool =
+            Core.TCon { name = basics "Bool", args = [] }
+
+        accType =
+            e.type_
+
+        loopName =
+            fold ++ "'s step"
+
+        loopType =
+            Core.TFun { args = [ accType ], result = accType }
+
+        lam =
+            stripLambda step
+
+        -- a lambda's own name for the accumulator, which no name around it
+        -- can have, since Gren has no shadowing
+        accName =
+            if Array.length lam.binders == Array.length params then
+                Array.last lam.binders |> Maybe.map .name |> Maybe.withDefault "the accumulator"
+
+            else
+                "the accumulator"
+
+        acc =
+            at (EVar accName) accType
+
+        -- the turn's values: the index (if any), the elements, the accumulator
+        indexCount =
+            if kind.indexed then
+                1
+
+            else
+                0
+
+        elementTypes =
+            Array.slice indexCount (indexCount + Array.length kind.elements) params
+
+        turn =
+            (if kind.indexed then
+                [ at (EVar "the index") int ]
+
+             else
+                []
+            )
+                ++ Array.map2 (\name t -> at (EVar name) t) kind.elements elementTypes
+                ++ [ acc ]
+
+        stepped =
+            if Array.length lam.binders == Array.length turn then
+                at (ELet { binds = Array.map2 (\b v -> { binder = b, value = v }) lam.binders turn, body = lam.body }) accType
+
+            else
+                when step.node is
+                    EApp inner ->
+                        at (EApp { fn = inner.fn, args = inner.args ++ turn }) accType
+
+                    _ ->
+                        at (EApp { fn = step, args = turn }) accType
+
+        again =
+            at (EApp { fn = at (EVar loopName) loopType, args = [ stepped ] }) accType
+
+        true =
+            Core.PCtor { name = basics "True", tag = UInt32.fromInt 1, args = [] }
+
+        when_ test yes =
+            at (ECase { scrutinee = test, alts = [ { pattern = true, body = yes } ], fallback = Just acc }) accType
+
+        lt a b =
+            at (EApp { fn = at (EGlobal (basics "ltInt")) (Core.TFun { args = [ int, int ], result = bool }), args = [ a, b ] }) bool
+
+        index =
+            at (EVar "the index") int
+
+        length =
+            at (EApp { fn = at (EGlobal { home = { package = "core", module_ = "Array" }, name = "length" }) (Core.TFun { args = [ over.type_ ], result = int }), args = [ at (EVar "the folded value") over.type_ ] }) int
+
+        body =
+            if kind.indexed then
+                at
+                    (ELet
+                        { binds = [ { binder = binder "the index" int, value = at (EVar "an index") int } ]
+                        , body = when_ (lt index length) (when_ (lt (at (ELit (Core.LInt -1)) int) index) again)
+                        }
+                    )
+                    accType
+
+            else
+                when_ (at (EVar "whether it goes on") bool) again
+    in
+    at
+        (ELet
+            { binds = [ { binder = binder "the folded value" over.type_, value = over } ]
+            , body =
+                at
+                    (ELetRec
+                        { binds = [ { binder = binder loopName loopType, value = at (ELam { binders = [ binder accName accType ], body = body }) loopType } ]
+                        , body = at (EApp { fn = at (EVar loopName) loopType, args = [ init ] }) accType
+                        }
+                    )
+                    accType
+            }
+        )
+        accType
 
 
 {-| A constructor given every argument through the lambda Core wraps it in
@@ -2611,24 +3136,55 @@ callOperation ctx env e head args state =
             applyOperation env e op args walked.values walked.state
 
         Nothing ->
-            when callableOf ctx env head.fn is
-                Just callable ->
-                    callRefined ctx env e callable args state
+            when inlineOf env head args is
+                Just inl ->
+                    callInline ctx env inl args state
 
                 Nothing ->
-                    let
-                        walkedFn =
-                            when head.fn.node is
-                                EGlobal _ ->
-                                    state
+                    callCallable ctx env e head args state
 
-                                _ ->
-                                    (eval ctx env Nothing head.fn state).state
 
-                        walked =
-                            evalAll ctx env args walkedFn
-                    in
-                    freshFor ("the call at " ++ spanText e.span) e.type_ walked.state
+{-| The `let`'s function a call walks at the call (TO27.1), given all its
+arguments. -}
+inlineOf : Env -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> Maybe Inline
+inlineOf env head args =
+    when head.fn.node is
+        EVar name ->
+            when Dict.get name env.locals is
+                Just (VInline inl) ->
+                    if Array.length inl.binders == Array.length args && Basics.not (isJust head.witness) then
+                        Just inl
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+callCallable : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
+callCallable ctx env e head args state =
+    when callableOf ctx env head.fn is
+        Just callable ->
+            callRefined ctx env e callable args state
+
+        Nothing ->
+            let
+                walkedFn =
+                    when head.fn.node is
+                        EGlobal _ ->
+                            state
+
+                        _ ->
+                            (eval ctx env Nothing head.fn state).state
+
+                walked =
+                    evalAll ctx env args walkedFn
+            in
+            freshFor ("the call at " ++ spanText e.span) e.type_ walked.state
 
 
 {-| A comparison with a constructor with no fields given its type's tags
@@ -2856,8 +3412,166 @@ callRefined ctx env e callable args state =
 
         made =
             freshFor (callable.name ++ "'s result at " ++ spanText e.span) e.type_ recordedOrOwed
+
+        answered =
+            when { loop = callable.loop, probing = made.state.probing } is
+                { loop = Just l, probing = False } ->
+                    knowAnswer env callable.name l made.value made.state
+
+                _ ->
+                    made.state
     in
-    { made | state = knowResult env callable.name callable.named names made.value made.state }
+    { made | state = knowResult env callable.name callable.named names made.value answered }
+
+
+{-| A loop whose every way out answers one of its parameters unchanged
+(`m4-refine-t1.md` TO27.2): its result is that parameter's value at its last
+call, so what its invariant says of that parameter alone, with the values
+the loop reads from around it, holds of the result. A fold is such a loop,
+answering its accumulator. -}
+knowAnswer : Env -> String -> Loop -> Value -> State -> State
+knowAnswer env name l result state =
+    when l.answers is
+        Just i ->
+            let
+                others =
+                    l.params
+                        |> Array.indexedMap (\j v -> { j = j, v = v })
+                        |> Array.keepIf (\p -> p.j /= i)
+                        |> Array.mapAndFlatten (\p -> valueAtoms state p.v)
+                        |> Array.foldl (\a acc -> Dict.set a {} acc) Dict.empty
+
+                args =
+                    Array.indexedMap
+                        (\j v ->
+                            if j == i then
+                                result
+
+                            else
+                                v
+                        )
+                        l.params
+            in
+            Array.foldl
+                (\c acc ->
+                    if Array.any (\a -> Dict.member a others) (F.atoms c.formula) then
+                        acc
+
+                    else
+                        when substitute l.params args c.formula is
+                            Just f ->
+                                knowHere env f ("from the invariant of `" ++ name ++ "`, whose result is its parameter") acc
+
+                            Nothing ->
+                                acc
+                )
+                state
+                l.invariant
+
+        Nothing ->
+            state
+
+
+{-| The atoms a value's facts are about: an `Int`'s, or a container's
+measure. -}
+valueAtoms : State -> Value -> Array String
+valueAtoms state v =
+    when v is
+        VInt l ->
+            Lin.variables l
+
+        VContainer k ->
+            when Dict.get k state.measures is
+                Just m ->
+                    [ measureKey m k ]
+
+                Nothing ->
+                    []
+
+        _ ->
+            []
+
+
+{-| The parameter a loop answers unchanged at every way out of its body, by
+its place; `Nothing` when one way out answers anything else. A call of the
+loop itself in a tail answers what that call answers, so it is no way out. -}
+answersParam : Core.Bind -> Maybe Int
+answersParam bind =
+    let
+        lam =
+            stripLambda bind.value
+
+        exits e =
+            when e.node is
+                EVar n ->
+                    Just [ n ]
+
+                EApp { fn } ->
+                    when (headOf fn).fn.node is
+                        EVar n ->
+                            if n == bind.binder.name then
+                                Just []
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+
+                ELet { body } ->
+                    exits body
+
+                ECase { alts, fallback } ->
+                    Array.map .body alts
+                        ++ (when fallback is
+                                Just f ->
+                                    [ f ]
+
+                                Nothing ->
+                                    []
+                           )
+                        |> Array.foldl
+                            (\branch acc ->
+                                when { acc = acc, here = exits branch } is
+                                    { acc = Just names, here = Just more } ->
+                                        Just (names ++ more)
+
+                                    _ ->
+                                        Nothing
+                            )
+                            (Just [])
+
+                ETyLam { body } ->
+                    exits body
+
+                EWitLam { body } ->
+                    exits body
+
+                _ ->
+                    Nothing
+    in
+    when exits lam.body is
+        Just names ->
+            when Array.first names is
+                Just first ->
+                    if Array.all (\n -> n == first) names then
+                        Array.findIndex (\b -> b.name == first) lam.binders
+                            |> (\at ->
+                                    if at < 0 then
+                                        Nothing
+
+                                    else
+                                        Just at
+                               )
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
+        Nothing ->
+            Nothing
 
 
 {-| Every atom shown as `from`, or as one of its fields, shown as `to`. -}
@@ -3411,6 +4125,9 @@ primOperation op =
         "arr_length" ->
             Just (OMeasure "Array.length")
 
+        "str_eq" ->
+            Just (OEqCustom { same = True, range = Nothing })
+
         "bytes_length" ->
             Just (OMeasure "Bytes.length")
 
@@ -3449,6 +4166,7 @@ applyOperation env e op args values state =
                             Array.pushLast
                                 { candidate = { formula = f a b, text = operand state a ++ " " ++ symbol ++ " " ++ operand state b }
                                 , inLoops = env.inLoops
+                                , asked = False
                                 }
                                 noted.compared
                     }
@@ -3498,6 +4216,48 @@ applyOperation env e op args values state =
                     }
 
                 Nothing ->
+                    fresh
+
+        { op = OEqCustom { same }, values = [ VContainer a, VContainer b ] } ->
+            -- Two equal strings, arrays or dictionaries have one size, and
+            -- two empty ones are equal (`m4-refine-t1.md` TO28): so
+            -- `sep == ""` is `String.count sep == 0`.
+            when { ma = Dict.get a state.measures, mb = Dict.get b state.measures } is
+                { ma = Just measure, mb = Just other } ->
+                    if measure /= other then
+                        fresh
+
+                    else
+                        let
+                            made =
+                                freshKey ("the comparison at " ++ spanText e.span) state
+
+                            equal =
+                                F.eq (Lin.variable made.key) (Lin.fromInt 1)
+
+                            sizeA =
+                                Lin.variable (measureKey measure a)
+
+                            sizeB =
+                                Lin.variable (measureKey measure b)
+
+                            known =
+                                made.state
+                                    |> know (F.any [ F.not equal, F.eq sizeA sizeB ]) "equal values have one size"
+                                    |> know (F.any [ equal, F.ne sizeA (Lin.fromInt 0), F.ne sizeB (Lin.fromInt 0) ]) "two empty values are equal"
+                        in
+                        { value =
+                            VBool
+                                (if same then
+                                    equal
+
+                                 else
+                                    F.not equal
+                                )
+                        , state = known
+                        }
+
+                _ ->
                     fresh
 
         { op = ODivide, values = [ VInt a, VInt b ] } ->
@@ -5188,7 +5948,18 @@ decideQuietly env span about source goal state =
 
 decideHow : Bool -> Env -> Core.Span -> About -> String -> Formula -> State -> State
 decideHow always env span about source goal state =
-    if state.probing || Basics.not (Array.isEmpty state.unfolding) then
+    if state.probing && Array.isEmpty state.unfolding && Basics.not (Dict.isEmpty env.inLoops) then
+        -- What a loop's body asks is a candidate for its invariant, each
+        -- part of it on its own (`m4-refine-t1.md` TO27.2): a fold's step
+        -- that calls `step` asks `0 <= n && n <= 100` of the accumulator,
+        -- which nothing the body compares would offer.
+        { state
+            | compared =
+                state.compared
+                    ++ Array.map (\f -> { candidate = { formula = f, text = renderFormula state f }, inLoops = env.inLoops, asked = True }) (conjuncts goal)
+        }
+
+    else if state.probing || Basics.not (Array.isEmpty state.unfolding) then
         state
 
     else
@@ -5225,7 +5996,7 @@ decideHow always env span about source goal state =
                         -- a value defined through such a sum, a `withDefault`
                         -- of the call, is left undefined too
                         smaller =
-                            gather kept { sums = state.sums, defined = Dict.keepIf (\_ f -> Basics.not (bringsExtra f)) state.defined } goal
+                            gatherWith False kept { sums = state.sums, defined = Dict.keepIf (\_ f -> Basics.not (bringsExtra f)) state.defined } goal
                     in
                     if Array.any (\k -> Basics.not (Array.member k ownSums)) smaller.sums then
                         Nothing
@@ -5481,6 +6252,18 @@ shownFacts state facts =
             )
             { seen = Dict.empty, kept = [] }
         |> .kept
+
+
+{-| A formula's parts, each a fact of its own: `a && (b && c)` is `a`, `b`
+and `c`. -}
+conjuncts : Formula -> Array Formula
+conjuncts f =
+    when f is
+        F.And fs ->
+            Array.mapAndFlatten conjuncts fs
+
+        _ ->
+            [ f ]
 
 
 {-| `f` as a program would write it: each comparison with its terms on the
@@ -5814,7 +6597,15 @@ and never back, so a value computed from the goal's atoms, a hash of an index,
 is not in it unless the goal or a fact in it reads that value.
 -}
 gather : Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
-gather facts { sums, defined } goal =
+gather facts known goal =
+    gatherWith True facts known goal
+
+
+{-| The cone, following a tested sum back or not (TO29): a goal tried
+without the facts that bring in sums it does not reach itself (Dnene35) does
+not follow one back either, since that brings one in. -}
+gatherWith : Bool -> Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
+gatherWith followBack facts { sums, defined } goal =
     let
         -- each conjunct of a fact on its own, so that a goal about `t.x`
         -- takes the invariant's comparisons that reach `t.x` and not the
@@ -5851,8 +6642,29 @@ gather facts { sums, defined } goal =
                         |> Maybe.andThen .exact
                         |> Maybe.map (\l -> F.eq (Lin.variable key) l)
 
+        -- A sum or a merged value some fact tests, `rest > 15` beside `rest =
+        -- Bytes.length b - at`: followed back from the atoms its definition
+        -- reads once one of them is reached, so a goal on `at + 15` takes the
+        -- test in (`m4-refine-t1.md` TO29, Dnene60). One no fact tests, a
+        -- hash `h = i * 31 + 7`, is still never reached from `i` (D830).
+        tested =
+            (if followBack then
+                each
+
+             else
+                []
+            )
+                |> Array.foldl (\h acc -> Dict.union h.atoms acc) Dict.empty
+                |> Dict.keys
+                |> Array.keepIf (\a -> isSum a || Dict.member a defined)
+                |> Array.mapAndKeepJust (\a -> definitionOf a |> Maybe.map (\d -> { atom = a, reads = atomSet d }))
+
         grow reached chosen expanded =
             let
+                back =
+                    tested
+                        |> Array.keepIf (\t -> Basics.not (Dict.member t.atom reached) && Dict.any (\name _ -> Dict.member name reached) t.reads)
+
                 joining =
                     Array.keepIf
                         (\h ->
@@ -5865,7 +6677,7 @@ gather facts { sums, defined } goal =
                     Dict.keys reached
                         |> Array.keepIf (\a -> (isSum a || isProduct a || Dict.member a defined) && Basics.not (Dict.member a expanded))
             in
-            if Array.isEmpty joining && Array.isEmpty opened then
+            if Array.isEmpty joining && Array.isEmpty opened && Array.isEmpty back then
                 { reached = reached, chosen = chosen }
 
             else
@@ -5873,7 +6685,7 @@ gather facts { sums, defined } goal =
                     -- the small sets first: `union` sets each of its first
                     -- argument's pairs into the second (D1069)
                     (Array.foldl (\a acc -> Dict.union (definitionOf a |> Maybe.map atomSet |> Maybe.withDefault (factorSet a)) acc)
-                        (Array.foldl (\h acc -> Dict.union h.atoms acc) reached joining)
+                        (Array.foldl (\t acc -> Dict.set t.atom {} acc) (Array.foldl (\h acc -> Dict.union h.atoms acc) reached joining) back)
                         opened
                     )
                     (Array.foldl (\h acc -> Dict.set h.key h acc) chosen joining)
@@ -6484,7 +7296,7 @@ infer probed key captured =
             Array.keepIf (\c -> c.key == key) probed.recorded
 
         none reason =
-            { params = Dict.get key probed.paramsOf |> Maybe.withDefault [] |> Array.map .value, invariant = [], reason = reason, queries = [], wrapped = [] }
+            { params = Dict.get key probed.paramsOf |> Maybe.withDefault [] |> Array.map .value, invariant = [], reason = reason, queries = [], wrapped = [], answers = Nothing }
     in
     when Dict.get key probed.paramsOf is
         Nothing ->
@@ -6594,7 +7406,17 @@ infer probed key captured =
                         kept established.kept established.queries established.wrapped
 
                     pruned =
-                        minimal probed.recording invariant.kept
+                        minimal probed.recording
+                            (let
+                                offered =
+                                    candidates { probed | compared = Array.keepIf (\c -> Basics.not c.asked) probed.compared } key params captured
+                                        |> Array.foldl (\c acc -> Dict.set c.text {} acc) Dict.empty
+                             in
+                             probed.compared
+                                |> Array.keepIf (\c -> c.asked && Dict.member key c.inLoops && Basics.not (Dict.member c.candidate.text offered))
+                                |> Array.foldl (\c acc -> Dict.set c.candidate.text {} acc) Dict.empty
+                            )
+                            invariant.kept
 
                     -- The candidates dropped only because a sum may wrap
                     -- (D848), each once, those the invariant implies left out.
@@ -6621,7 +7443,7 @@ infer probed key captured =
                                 )
                                 []
                 in
-                { params = values, invariant = pruned.invariant, reason = "", queries = invariant.queries ++ pruned.queries, wrapped = wrapped }
+                { params = values, invariant = pruned.invariant, reason = "", queries = invariant.queries ++ pruned.queries, wrapped = wrapped, answers = Nothing }
 
 
 {-| The items `test` holds of, the questions it asks kept. -}
@@ -6656,8 +7478,16 @@ keepWith test items queries =
 {-| `invariant` without each candidate the others still kept imply, tried in
 order, so `0 <= j` goes where `0 < j` stays. It says no less, only shorter.
 -}
-minimal : Bool -> Array Candidate -> { invariant : Array Candidate, queries : Array Query }
-minimal recording invariant =
+minimal : Bool -> Dict String {} -> Array Candidate -> { invariant : Array Candidate, queries : Array Query }
+minimal recording asked invariant =
+    let
+        -- what the body asks is tried first, so that of two candidates
+        -- that say the same, the one the loop's own values offered stays
+        -- (`m4-refine-t1.md` TO27.2)
+        order =
+            Array.keepIf (\c -> Dict.member c.text asked) invariant
+                ++ Array.keepIf (\c -> Basics.not (Dict.member c.text asked)) invariant
+    in
     Array.foldl
         (\c acc ->
             let
@@ -6688,7 +7518,7 @@ minimal recording invariant =
                     { invariant = acc.invariant, queries = queries }
         )
         { invariant = invariant, queries = [] }
-        invariant
+        order
 
 
 {-| §RF10.1's candidates over a loop's parameters and the values it reads

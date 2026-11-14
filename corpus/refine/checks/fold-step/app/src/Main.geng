@@ -1,0 +1,60 @@
+module Main exposing (grows, indexed, main, plain, viaFold, viaLoop)
+
+{-| A fold of `core`'s is a loop to the checker (`m4-refine-t1.md` TO27.2,
+Dnene57): its step is walked as a loop's body, and the accumulator's
+invariant is inferred from the start and the step. -}
+
+import Task exposing (Task)
+
+
+step : Int -> (n : Int where 0 <= n && n <= 100) -> (r : Int where 0 <= r && r <= 100)
+step x n =
+    if 0 <= x && x <= 100 - n then
+        n + x
+
+    else
+        n
+
+
+{-| Never used: the fold, its result read as an index. -}
+viaFold : (table : Array Int where 101 <= Array.length table) -> Array Int -> Int
+viaFold table xs =
+    Array.get (Array.foldl (\x n -> step x n) 0 xs) table |> Maybe.withDefault -1
+
+
+{-| Never used: the same written as a loop, as before. -}
+viaLoop : (table : Array Int where 101 <= Array.length table) -> Array Int -> Int
+viaLoop table xs =
+    let
+        loop i n =
+            when Array.get i xs is
+                Just x ->
+                    loop (i + 1) (step x n)
+
+                Nothing ->
+                    n
+    in
+    Array.get (loop 0 0) table |> Maybe.withDefault -1
+
+
+{-| Never used: the function itself given as the step. -}
+plain : (table : Array Int where 101 <= Array.length table) -> Array Int -> Int
+plain table xs =
+    Array.get (Array.foldl step 0 xs) table |> Maybe.withDefault -1
+
+
+{-| Never used: an indexed fold's step knows its index is in the array. -}
+indexed : Array Int -> Int
+indexed xs =
+    Array.indexedFoldl (\i _ acc -> acc + (Array.get i xs |> Maybe.withDefault 0)) 0 xs
+
+
+{-| Can run: a step that does not keep the bound proves nothing of it. -}
+grows : (table : Array Int where 101 <= Array.length table) -> Array Int -> Int
+grows table xs =
+    Array.get (Array.foldl (\_ n -> min 1000 (n + 1)) 0 xs) table |> Maybe.withDefault -1
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

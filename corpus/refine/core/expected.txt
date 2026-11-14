@@ -189,8 +189,10 @@ Array.sortPasses 1646:13 the result of sortPasses "T.length r == len": proved
 Array.sortPasses 1649:13 the result of sortPasses "T.length r == len": proved
 Array.pushAll 1584:5 transientSetArray's i "0 <= i && i <= T.length t": proved
 Array.initialize 115:26 generate's n "0 <= n": proved
+Array.repeat 130:9 the result of repeat "(n < 1 && Array.length r == 0) || (1 <= n && Array.length r == n)": proved
 Array.repeat 133:26 fill's i "0 <= i && i <= Array.Transient.length t": proved
 Array.repeat 133:26 fill's n "0 <= n": proved
+Array.repeat 133:9 the result of repeat "(n < 1 && Array.length r == 0) || (1 <= n && Array.length r == n)": proved
 Array.findFirstHelp 1517:1 findFirstHelp's invariant "0 <= index && len == Array.length array && index <= len": inferred
 Array.findFirstHelp 1521:17 unsafeGet's i "0 <= i && i < Array.length arr": proved
 Array.findFirstHelp 1527:36 the sum index + 1 stays within Int: proved
@@ -327,8 +329,10 @@ Array.map 210:22 mapHelp's len "len == Array.length array": proved
 Array.map 210:22 mapHelp's acc "T.length acc == index": proved
 Array.map 210:5 the result of map "Array.length r == Array.length array": proved
 Array.maximum 578:13 the result of maximum "Maybe.isJust r == (Array.length array > 0)": proved
+Array.maximum 582:17 foldl's step's invariant "True": inferred
 Array.maximum 581:13 the result of maximum "Maybe.isJust r == (Array.length array > 0)": proved
 Array.minimum 550:13 the result of minimum "Maybe.isJust r == (Array.length array > 0)": proved
+Array.minimum 554:17 foldl's step's invariant "True": inferred
 Array.minimum 553:13 the result of minimum "Maybe.isJust r == (Array.length array > 0)": proved
 Array.removeMany 757:13 spliceStart's len "0 <= len": proved
 Array.removeMany 762:9 the result of removeMany "index < 0 || toRemove < 0 || Array.length array - toRemove < index || Array.length r == Array.length array - toRemove": proved
@@ -540,7 +544,7 @@ Bytes.flattenFrom 990:7 flattenFrom's offset "0 <= offset": proved
 Bytes.flattenFrom 990:7 flattenFrom's size "size == Bytes.Transient.length transient": proved
 Bytes.empty 266:15 new's n "0 <= n": proved
 Bytes.byteAt 900:15 primGetU8's i "0 <= i && i < Bytes.length b": proved
-Bytes.continuations 835:1 continuations's invariant "0 <= start && 0 < taken && count == Bytes.length bytes && start < count && taken <= count": inferred
+Bytes.continuations 835:1 continuations's invariant "0 <= start && 0 < taken && count == Bytes.length bytes && start + taken <= count": inferred
 Bytes.continuations 837:5 the result of continuations "1 <= r && start + r <= count": proved
 Bytes.continuations 836:25 the sum start + taken stays within Int: proved
 Bytes.continuations 842:22 the sum start + taken stays within Int: proved
@@ -721,9 +725,9 @@ Bytes.utf8From 523:7 utf8From's size "size == Bytes.Transient.length transient":
 Bytes.utf8SizeFrom 439:1 utf8SizeFrom's invariant "0 <= index && count == Array.length codePoints && index <= count && index <= sum": inferred
 Bytes.utf8SizeFrom 446:19 primCodePointAt's i "0 <= i && i < Array.length arr": proved
 Bytes.utf8SizeFrom 452:7 utf8SizeFrom's count "count == Array.length codePoints": proved
+Bytes.utf8SizeFrom 451:22 the difference 2147483647 - sum stays within Int: proved
 Bytes.utf8SizeFrom 452:37 the sum index + 1 stays within Int: proved
 Bytes.utf8SizeFrom 452:7 utf8SizeFrom's index "0 <= index": proved
-Bytes.utf8SizeFrom 451:22 the difference 2147483647 - sum stays within Int: proved
 Bytes.utf8SizeFrom 452:49 the sum sum + width stays within Int: proved
 Bytes.utf8SizeFrom 452:7 utf8SizeFrom's sum "0 <= sum": proved
 Bytes.fromCodePoints 406:7 utf8SizeFrom's count "count == Array.length codePoints": proved
@@ -734,5 +738,14 @@ Bytes.fromCodePoints 409:21 utf8From's count "count == Array.length codePoints":
 Bytes.fromCodePoints 409:21 utf8From's index "0 <= index": proved
 Bytes.fromCodePoints 409:21 utf8From's offset "0 <= offset": proved
 Bytes.fromCodePoints 409:21 utf8From's size "size == Bytes.Transient.length transient": proved
+Char.fromCode 333:9 the result of fromCode "Maybe.isJust r == ((0 <= code && code <= 0xD7FF) || (0xE000 <= code && code <= 0x10FFFF))": proved
+Char.fromCode 336:9 the result of fromCode "Maybe.isJust r == ((0 <= code && code <= 0xD7FF) || (0xE000 <= code && code <= 0x10FFFF))": proved
+Char.fromCode 339:9 the result of fromCode "Maybe.isJust r == ((0 <= code && code <= 0xD7FF) || (0xE000 <= code && code <= 0x10FFFF))": proved
 Maybe.map 153:13 the result of map "Maybe.isJust r == Maybe.isJust maybe": proved
 Maybe.map 156:13 the result of map "Maybe.isJust r == Maybe.isJust maybe": proved
+String.splitHelp 365:1 splitHelp's invariant "True": inferred
+String.splitHelp 371:9 the result of splitHelp "1 <= Array.length r": proved
+String.splitHelp 375:9 the result of splitHelp "1 <= Array.length r": proved
+String.split 357:9 foldl's step's invariant "True": inferred
+String.split 357:9 the result of split "1 <= Array.length r || String.count sep == 0": proved
+String.split 361:9 the result of split "1 <= Array.length r || String.count sep == 0": proved

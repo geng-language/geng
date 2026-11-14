@@ -497,6 +497,23 @@ index; those have their refinements written ([`m4-refine.md` §RF27]). For
 the rest, you write a refinement on the loop or test the index before the
 read.
 
+**A `let`'s function with no signature** (Dnene56) is walked at each call,
+with that call's arguments, when every use of it is a call with all its
+arguments: a helper of a line, `next k = at k`, proves at `next 1` what `at 1`
+would. Its goals are reported once, at the helper, holding only if they held
+at every call. A helper passed as a value (`Array.map next xs`) or given part
+of its arguments is walked once, knowing nothing of them, as before; give it
+a refined signature to say what it needs.
+
+**A fold of `core`'s is a loop** (Dnene57): `Array.foldl`, `foldr`,
+`indexedFoldl` and `indexedFoldr`, and the folds of `String`, `Set` and
+`Dict`, walk their function as a loop's body, so the accumulator's invariant
+is inferred from the start value and the step. A step that calls `step :
+Int -> (n : Int where 0 <= n && n <= 100) -> (r : Int where 0 <= r && r <=
+100)` keeps `0 <= acc && acc <= 100`, and the fold's result is known to as
+well. What the step asks of the accumulator is among the facts tried, as a
+loop's own comparisons are.
+
 **`Int` is 32 bits** (D799, D800, D801). Where the program's `+` or `-` feeds
 a refined fact, the checker must also show that it does not wrap. This is
 the check that finds the `Bytes.Decode` crash. Arithmetic that feeds no
@@ -666,7 +683,21 @@ proved from that:
 - `pushFirst` and `pushLast` answer one more;
 - `prepend` and `append` answer the sum of the two lengths;
 - `indexedMap`, `indexedFoldl` and `indexedFoldr` give their function an
-  index inside the array.
+  index inside the array;
+- `repeat n x` answers `n` elements, or none when `n` is below 1.
+
+Elsewhere in `core` (`m4-refine-t1.md` TO28):
+
+- `String.split` with a separator that is not empty answers at least one
+  piece, so the first and last of `String.split " " line` are there. A
+  string literal's length is known, so `" "` is not empty to the checker; an
+  empty separator answers a piece per character, and none for `""`.
+- `Char.fromCode` answers a `Just` exactly for a code in `0` to `0xD7FF` or
+  `0xE000` to `0x10FFFF`, so `Char.fromCode (0x61 + n)` for `n` from 0 to 25
+  is a character.
+- Two strings, arrays or dictionaries that are equal have one size, and two
+  empty ones are equal: `sep == ""` is `String.count sep == 0` to the
+  checker.
 
 ```gren
 -- proved: `reverse` keeps the length, and `indexedMap` gives `i` inside `a`
