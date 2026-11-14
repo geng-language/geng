@@ -2379,3 +2379,57 @@ survey of its own if a package outside `core` wants the same.
 
 **Not measured yet:** how many of puritty's 103 remaining fallbacks either
 would remove. The two PR17 met were rewritten by hand at the time.
+
+## TO28 · `core` contracts for round 10's leftovers (proposal, for review, 2026-11-13)
+
+Gilbert asked to review these before any is built (#2). About two dozen of
+puritty's 103 remaining fallbacks wait on `core` promising more. Each
+below: what the function does today, the contract proposed, what it
+settles in puritty (round 9's readers' notes, `docs/vt-core.md` §VC64),
+and what is open.
+
+**1. `String.split` is never empty** (18 sites: the first or last piece of
+a split, in `Main`, `Platform`, `Chord`, `TmuxMode`, `Tmux.Syntax`,
+`Tmux.Customize`, `Vt.Osc`). Today `split sep s` with a separator is at
+least `[""]`, but `split "" ""` is `[]` (a codepoint each of nothing,
+D209), which is why PR13 gave it no contract. Two ways:
+
+- **1a. Say it as it is:** `split : (sep : String) -> (string : String) ->
+  (r : Array String where 1 <= Array.length r || (String.count sep == 0 &&
+  String.count string == 0))`. No behavior changes. It proves the 18 only
+  where the checker knows the separator is not empty: a literal's count
+  is known if the checker reads string literals' lengths, which needs
+  checking (if not, that is a small checker change).
+- **1b. Change `split "" ""` to `[""]`:** then `1 <= Array.length r`
+  always, the simplest contract and nothing for a caller to prove. It is
+  a behavior change from Gren, in a corner nobody relies on that we know
+  of; `split "" s` would then mean "each codepoint, and one empty piece
+  for an empty string", which reads oddly.
+
+Recommendation: 1a, and the checker knowing a literal's length if it does
+not.
+
+**2. `Char.fromCode` says when it answers** (4 sites: `Tmux.Command`'s
+printable ASCII twice, `TmuxMode.paneNumber`'s `0x61 + 0..24`,
+`Vt.Dump.escapeReply`'s `0x21..0x7E`): `fromCode : (code : Int) -> (r :
+Maybe Char where Maybe.isJust r == ((0 <= code && code <= 0xD7FF) ||
+(0xE000 <= code && code <= 0x10FFFF)))`. Its body is those two tests
+already, so the contract is proved as written. No open question.
+
+**3. `Array.repeat` says its length** (no site in the list itself; it is
+what a length rule on `Term.styleCache` needs, which would prove
+`Sgr.withPen`'s two reads without changing them to `getProven` on a hot
+path): `repeat : (n : Int) -> a -> (r : Array a where (n < 1 &&
+Array.length r == 0) || (1 <= n && Array.length r == n))`. Its body goes
+through the transient (`T.fill (T.new n) …`), whose own contracts may
+need stating first.
+
+**4. `String.toInt` on digits: no contract proposed.** 4 sites
+(`Vt.Osc.digits`'s five digits, and `Ssh.Session.resolveOne`'s three
+numbers `Config.checked` made). What makes it `Just` is the string's
+characters, which a predicate cannot read. Better: each site keeps the
+number it already parsed instead of its text (`Config.checked` can store
+the `Int`; `digits` can parse once), a puritty change, not `core`'s.
+
+Gates when built: `suites` (core's own suite and its counts), `refine`,
+`oracle`, `run`, `core-golden` (a contract is in the Core), `wire`.
