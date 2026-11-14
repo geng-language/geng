@@ -36,6 +36,7 @@ module Geng.Core.V7 exposing
     , Literal_Literal(..)
     , Main(..)
     , MainKind(..)
+    , Meant(..)
     , MethodImpl(..)
     , MethodSig(..)
     , Mode(..)
@@ -100,6 +101,7 @@ module Geng.Core.V7 exposing
     , decodeLiteral
     , decodeMain
     , decodeMainKind
+    , decodeMeant
     , decodeMethodImpl
     , decodeMethodSig
     , decodeMode
@@ -159,6 +161,7 @@ module Geng.Core.V7 exposing
     , defaultInstanceDecl
     , defaultLiteral
     , defaultMain
+    , defaultMeant
     , defaultMethodImpl
     , defaultMethodSig
     , defaultModule
@@ -215,6 +218,7 @@ module Geng.Core.V7 exposing
     , encodeLiteral
     , encodeMain
     , encodeMainKind
+    , encodeMeant
     , encodeMethodImpl
     , encodeMethodSig
     , encodeMode
@@ -1617,6 +1621,7 @@ type Module
         , signatures : Array.Array Signature
         , typed : Array.Array Binder
         , measures : Array.Array Basics.UInt32
+        , marks : Array.Array Meant
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -1642,6 +1647,7 @@ defaultModule =
         , signatures = []
         , typed = []
         , measures = []
+        , marks = []
         , unknown_fields = []
         }
 
@@ -1707,6 +1713,9 @@ decodeModule =
                     20 ->
                         Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.uint32 (\(Module m) -> m.measures) (\v (Module m) -> Module { m | measures = v }))
 
+                    21 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeMeant (\(Module m) -> m.marks) (\v (Module m) -> Module { m | marks = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Module m) -> Module { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -1735,6 +1744,78 @@ encodeModule =
             , Protobuf.Encode.repeated encodeSignature 18 m.signatures
             , Protobuf.Encode.repeated encodeBinder 19 m.typed
             , Protobuf.Encode.repeated Protobuf.Encode.uint32 20 m.measures
+            , Protobuf.Encode.repeated encodeMeant 21 m.marks
+            , Protobuf.Encode.unknown m.unknown_fields
+            ]
+        )
+
+
+type Meant
+    = Meant
+        { reason : Basics.UInt32
+        , spanFile : Basics.UInt32
+        , spanStartRow : Basics.Int
+        , spanStartCol : Basics.Int
+        , spanEndRow : Basics.Int
+        , spanEndCol : Basics.Int
+        , unknown_fields : Array.Array Protobuf.Unknown.Field
+        }
+
+
+defaultMeant : Meant
+defaultMeant =
+    Meant
+        { reason = 0
+        , spanFile = 0
+        , spanStartRow = 0
+        , spanStartCol = 0
+        , spanEndRow = 0
+        , spanEndCol = 0
+        , unknown_fields = []
+        }
+
+
+decodeMeant : Protobuf.Decode.Decoder Meant
+decodeMeant =
+    Protobuf.Decode.message
+        { default = defaultMeant
+        , field =
+            \number ->
+                when number is
+                    1 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (Meant m) -> Meant { m | reason = v }))
+
+                    2 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (Meant m) -> Meant { m | spanFile = v }))
+
+                    3 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.sint32 (\v (Meant m) -> Meant { m | spanStartRow = v }))
+
+                    4 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.sint32 (\v (Meant m) -> Meant { m | spanStartCol = v }))
+
+                    5 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.sint32 (\v (Meant m) -> Meant { m | spanEndRow = v }))
+
+                    6 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.sint32 (\v (Meant m) -> Meant { m | spanEndCol = v }))
+
+                    _ ->
+                        Maybe.Nothing
+        , unknown = \u (Meant m) -> Meant { m | unknown_fields = Array.pushLast u m.unknown_fields }
+        }
+
+
+encodeMeant : Protobuf.Encode.Encoder Meant
+encodeMeant =
+    Protobuf.Encode.message
+        (\(Meant m) ->
+            [ Protobuf.Encode.field Protobuf.Encode.uint32 1 m.reason
+            , Protobuf.Encode.field Protobuf.Encode.uint32 2 m.spanFile
+            , Protobuf.Encode.field Protobuf.Encode.sint32 3 m.spanStartRow
+            , Protobuf.Encode.field Protobuf.Encode.sint32 4 m.spanStartCol
+            , Protobuf.Encode.field Protobuf.Encode.sint32 5 m.spanEndRow
+            , Protobuf.Encode.field Protobuf.Encode.sint32 6 m.spanEndCol
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

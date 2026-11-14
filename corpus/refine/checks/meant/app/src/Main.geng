@@ -1,0 +1,51 @@
+module Main exposing (main)
+
+{-| `meant` (geng-lang `m4-refine-t1.md` TO23, Dnene55): a meant
+fallback that can run, a meant default, a meant fallback that never runs,
+which fails the report, and a reason no `meant` uses, which fails it too.
+-}
+
+import Task exposing (Task)
+
+
+{-| Why a fallback here runs. -}
+type Reason
+    = -- what came from outside was missing
+      Input
+    | -- a setting that is not set
+      Unset
+    | -- nothing uses this one
+      Closed
+
+
+{-| The first word, or none: the words come from outside. -}
+firstWord : Array String -> String
+firstWord words =
+    when Array.first words is
+        Just w ->
+            w
+
+        Nothing ->
+            meant Input ""
+
+
+{-| A width, 80 when it is not set. -}
+width : Maybe Int -> Int
+width set =
+    Maybe.withDefault (meant Unset 80) set
+
+
+{-| The first of three: there always is one, so the `meant` is stale. -}
+firstOfThree : Int
+firstOfThree =
+    when Array.first [ 1, 2, 3 ] is
+        Just n ->
+            n
+
+        Nothing ->
+            meant Input 0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

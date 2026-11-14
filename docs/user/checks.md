@@ -79,6 +79,59 @@ Then run the report again. The fallback is gone, not just marked "never
 runs", and the checks that hold have grown: the build itself now proves
 what the fallback was guarding.
 
+## A fallback you mean: `meant`
+
+When a fallback runs by design, say so where it is, with why:
+
+```gren
+type Reason
+    = -- what tmux, a file or the network sent was short or missing
+      Input
+    | -- a setting not in the file, which has its default
+      Unset
+
+
+firstWord words =
+    when Array.first words is
+        Just w ->
+            w
+
+        Nothing ->
+            meant Input ""
+
+
+width set =
+    Maybe.withDefault (meant Unset 80) set
+```
+
+`meant Reason expression` is the expression's value; the program runs as if
+it were not there. Its reason is a constructor of a type of your own with no
+arguments, whatever you name them. It is allowed only as the whole value of a
+fallback (a `Nothing` or `Err` branch, a `_` after `Just` or `Ok`) or the
+whole default of `Maybe.withDefault`, `Maybe.withDefaultLazy` (the function's
+body) or `Result.withDefault`; anywhere else the build refuses it, `MEANT IS
+NOT A FALLBACK`.
+
+The report shows a marked fallback that can run as `meant`, with its reason,
+and keeps it off the `--baseline` list. A mark is a claim the compiler
+tests, and never turns a check off:
+
+- a marked fallback the compiler shows **never runs** is `STALE`;
+- a constructor of a reason type that **no `meant` uses** is `UNUSED`;
+
+and either one fails `geng checks`, with or without a baseline, every time.
+Nothing records them to pass: take out the stale `meant` (and the fallback,
+if nothing reaches it), or the reason nobody uses.
+
+```
+  meant        firstWord:29     the Nothing branch runs when Array.length words = 0, meant: Main.Input
+  STALE        firstOfThree:46  the Nothing branch never runs, but is marked meant Main.Input
+  UNUSED       Reason:29        the reason Main.Closed is used by no meant
+```
+
+A marked fallback the compiler cannot decide stays `open`, marked or not,
+and everything else in the branch is checked as before.
+
 ## Its other outputs
 
 - `--json FILE` writes the report as data: the totals, and each module's

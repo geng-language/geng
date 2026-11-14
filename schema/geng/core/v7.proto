@@ -442,6 +442,22 @@ message Module {
   // called. No pass reads them. A pure addition at an unused tag, as `typed`
   // was, so the version stays 7.
   repeated uint32 measures = 20;
+  // Each `meant` in the module, sorted by where it starts (m4-refine-t1.md
+  // TO23): the refinement checker holds each to being a fallback's value.
+  // No pass and no backend reads them.
+  repeated Meant marks = 21;
+}
+
+// A fallback marked as meant: its reason, a constructor with no arguments,
+// and the span of the whole `meant Reason expr`, which is the span its
+// expression has; absolute, as nothing here is inside an `Expr`.
+message Meant {
+  uint32 reason = 1;           // index into `names`
+  uint32 span_file = 2;
+  sint32 span_start_row = 3;
+  sint32 span_start_col = 4;
+  sint32 span_end_row = 5;
+  sint32 span_end_col = 6;
 }
 
 // `type alias Point = { x : Int, y : Float }`: its name, its parameters, and

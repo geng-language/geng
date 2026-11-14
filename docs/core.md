@@ -143,6 +143,20 @@ a refinement's predicate may call, which the refinement checker unfolds
 where one is called. No pass reads them. Printed Core shows them as a
 `measures` section only when a module has one.
 
+```
+marks : [Meant]                                                   -- TO23
+Meant = { reason : QualName, span : Span }
+```
+
+And each `meant` the module writes, sorted by where it starts
+(`Module.marks`, wire field 21, `m4-refine-t1.md` TO23, Dnene55): its reason,
+a constructor with no arguments, and the span of the whole `meant Reason
+expr`, which is the span its expression has in `defs`, where the expression
+is as if no `meant` were written. The refinement checker holds each to being
+a fallback's value and classes that fallback as meant. No pass and no
+backend reads them; printed Core shows them as a `meant` section only when a
+module has one.
+
 An `InstanceDecl`'s methods are **references, not bodies** — each `Expr` is an
 `EGlobal` naming a binding in `defs` (`m1b-classes.md` D123). The grammar is
 unchanged and so is the wire format; what changed is that a resolved call has

@@ -215,11 +215,13 @@ SUITES = [
     # 491 since 2026-11-08: `@measure` on an annotated value, refused without
     # an annotation and on a custom type, and a bare name applied to a name
     # in a predicate a call, a name before an operator still a name
-    # (m4-refine-t1.md TO14).
+    # (m4-refine-t1.md TO14). 498 since 2026-11-13: `meant` in a branch's
+    # body and a parenthesized default, a qualified reason, comments around
+    # it, and `meant` no longer a name (TO23).
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 491, "failed": 0})],
+        [Run("Main", {"passed": 498, "failed": 0})],
         beam=True,
         native=True,
     ),

@@ -2058,3 +2058,131 @@ BEAM); `core-golden` moves by `core.Array`'s digests only.
 `a` after `b` (its documentation says so), where `++` and `prepend` keep
 the order written. puritty's first use of it had the right length, so
 every rule held, and the order was wrong; its tests caught it.
+
+
+## TO23 · `meant`: a fallback meant, marked where it is (plan, 2026-11-13)
+
+Gilbert chose RX11's design (`m4-refine-next.md` RX10, RX11, Dnene55):
+`meant REASON EXPRESSION`, a keyword expression whose value is its
+expression's, accepted as the whole body of a fallback branch or the
+whole default of `Maybe.withDefault`, `withDefaultLazy` or
+`Result.withDefault`; `REASON` a constructor with no arguments, of any
+type of the program's. The steps:
+
+1. **The compiler's parser** (`Parse/Expression.hs`): `meant` is reserved
+   (`Parse/Variable.hs`), and read where an expression may begin, as `if`
+   is: the keyword, a capital name, qualified or not, then an expression.
+   `Src.Meant`.
+2. **Canonicalization**: the reason resolves as a constructor (`MEANT
+   REASON NOT A CONSTRUCTOR`; one with arguments, `MEANT REASON TAKES
+   ARGUMENTS`); the expression is canonicalized and answered as it is, so
+   no stage after sees `meant`. The mark, its expression's region and the
+   constructor's canonical name, rides up the canonicalizer's warning
+   channel as a constructor that is not a warning, and `Canonicalize.Module`
+   puts the marks in `Can.Module`.
+3. **Core**: `Module.meant`, field 21, each a span and the reason's name,
+   sorted by span; `v7.proto`, both codecs, the wire gate's unknown field
+   moving to 22. No pass and no backend reads it.
+4. **The checker**: a fallback whose value is a marked expression is
+   classed `meant`, with its reason; a mark on anything else refuses the
+   build (`MEANT IS NOT A FALLBACK`, Dnene55's first row), in every
+   module that has a mark, whether or not it has a refinement.
+5. **`geng checks`**: `meant` lines and a count; a meant fallback the
+   checker shows never runs fails the guard (Dnene55's second row), and a
+   constructor of a type used as a reason that no mark uses is reported
+   and fails it; the baseline holds no meant fallback.
+6. **The formatter**: its parser (`compiler-common`) and printer read and
+   write `meant`; the `fmt` gate, and `fmt-fuzz`, the syntax having
+   changed.
+7. **Cases and documents**: `corpus/refine/meant`, reject cases for each
+   error, an accept case run on every target; `docs/user/checks.md`,
+   `core.md`.
+
+RX11.4's verified `Input` waits on RX10's D (where a value came from),
+not part of this piece.
+
+### TO23.1 · Built
+
+Each step as planned, with these findings on the way:
+
+- **`meant` reserved bit its own codec.** `Core.Module`'s field and the
+  report's record fields were named `meant`, which the keyword makes a
+  reserved word; they are `marks`, `meantReason` and `meantCount`. A
+  search of every Geng source, puritty's included, found `meant` only in
+  comments and strings.
+- **The marks ride up the warning channel.** `Reporting.Result.listen`
+  hands back what a computation warned; `Canonicalize.Module` takes the
+  marks out of the values' and the instances' warnings. `Compile` drops
+  canonicalization's warnings, so nothing else sees them.
+- **A parenthesized `meant` takes the parentheses' region**, since the
+  region a value has in Core is the outermost one, and a default is
+  written `withDefault (meant Unset 80)`.
+- **A module with a mark is walked whole.** The first cut walked only the
+  definitions whose body's span held a mark; a build refused every mark
+  in `accept/meant` that way while `geng checks`, which walks everything,
+  took them: the span test did not hold of a definition's lambda. A
+  module with a mark is rare and small enough to walk whole, which is
+  also the strict choice: no mark goes unchecked for a cut's sake.
+- **The walk's state is reset per definition** (`carry`), goals and
+  queries kept; the taken marks are kept now too, or every mark but the
+  last definition's read as misplaced.
+- **`withDefaultLazy`'s default is a function**: its mark is on the
+  function's body, `\_ -> meant Unset 24`.
+- **Gren has no doc comment on a constructor**, which RX11.3 assumed: a
+  reason's words are an ordinary comment beside it, and the report shows
+  its name.
+- **A reason no mark uses** is reported at the first mark of its type,
+  Core's data declarations having no span; the line names the type.
+
+**The formatter** (`compiler-common` 455b103, `gren-format-lib` 534e63a,
+`gren-format` e463ec9, `gren-coverage-node` 55ab142): the parser and AST,
+`meant` reserved, the printer (`meant Reason` never breaks; the expression
+stays beside it when written so, and drops below, indented, when written
+there or when it is an `if`, `when` or `let`), the unused-imports pass
+counting a qualified reason as a use of its import, and the coverage
+index walking it. `compiler-common`'s suite 498 (7 new), `gren-format-lib`
+394 (1 new).
+
+**Cases.** `corpus/refine/checks/meant`: a meant branch and default that
+can run, a stale mark and an unused reason, the run failing with `A MEANT
+THAT IS NOT SO`. `accept/meant` runs on every target. Four reject cases:
+`meant-not-a-fallback` (the checker's two refusals), `meant-reason-arguments`,
+`meant-reason-unknown`, `meant-no-reason` (`MISSING REASON`). `run.py -f
+meant`: 65 case-runs, 60 pass, 5 skipped on stock.
+
+**Gates**, all nineteen, `fmt-fuzz` among them, the syntax having changed:
+17 of 19 in 3,354 s, then the other two after their recordings: `fmt`
+asked for `Geng.Core` and the checker's module to be formatted, and
+`core-golden` for `accept/meant`'s goldens, `core.Maybe`'s digest gaining
+the case's line. `compiler-common` 498 in `suites`, `wire`'s unknown field
+22, and `proto`'s generated `V7.geng` regenerated from `v7.proto`.
+
+
+## TO24 · A variant's doc comment, and a reason must say why (plan, 2026-11-13)
+
+Gilbert, on TO23's finding that Gren has no doc comment on a constructor:
+"We can change Geng if it helps." It helps `meant`: a reason's words reach
+the report, and a reason with no words is refused. The steps:
+
+1. **The parsers** (the compiler's `Parse/Type.variant`, and
+   `compiler-common`'s): a variant may be preceded by a doc comment,
+   `| {-| what was missing -} Input` or on the line above it; the
+   formatter keeps it there. `Src.UnionVariant` gains it.
+2. **Canonicalization** gives `Can.Module` each constructor's words
+   (`_ctorDocs`, by name), as it gives the constructors' contracts; no
+   other stage sees them.
+3. **Core**: `Ctor.doc`, field 5, an index into `strings` (0 for none);
+   `v7.proto`, both codecs. Printed Core shows it after the constructor.
+4. **The checker**: a `meant` whose reason has no doc comment refuses the
+   build, `REASON WITHOUT WORDS` (what is wrong is in the code as written,
+   Dnene55's first row); the report shows a reason's words beside each
+   `meant`, `STALE` and `UNUSED` line.
+5. **The formatter** prints a variant's doc comment where it was;
+   `fmt`, `fmt-fuzz`.
+6. **Cases and documents**: `corpus/refine/checks/meant` and `accept/meant`
+   with words, a reject case for a reason without; the user guide, the
+   corpus README, `core.md`.
+
+The docs JSON's `cases` are pairs of a name and its arguments, a format
+Gren's other tools read; a variant's words are left out of it here, to
+be added with Geng's own documentation tool.

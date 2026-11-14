@@ -57,6 +57,16 @@ fromGoal source goal =
 
 title : Goal -> String
 title goal =
+    when { about = goal.about, outcome = goal.outcome } is
+        { about = NotAFallback _, outcome = _ } ->
+            "MEANT IS NOT A FALLBACK"
+
+        _ ->
+            titleOf goal
+
+
+titleOf : Goal -> String
+titleOf goal =
     when goal.outcome is
         Refuted _ ->
             when goal.about is
@@ -79,6 +89,21 @@ blocks source goal =
         shown =
             whereItIs source goal
     in
+    when goal.about is
+        NotAFallback reason ->
+            -- TO23, Dnene55's first row: wrong in the code as written
+            Array.flatten
+                [ [ Prose ("This `meant " ++ reason ++ "` is not a fallback's value:") ]
+                , shown
+                , [ Prose "`meant` marks a fallback a program means to run: the whole value of a `Nothing` or `Err` branch, or of a `_` after `Just` or `Ok`, or the whole default of `Maybe.withDefault`, `Maybe.withDefaultLazy` or `Result.withDefault`. Anywhere else it says nothing, so it is refused. Move it to the fallback, or take it out." ]
+                ]
+
+        _ ->
+            outcomeBlocks shown goal
+
+
+outcomeBlocks : Array Block -> Goal -> Array Block
+outcomeBlocks shown goal =
     when goal.outcome is
         NotChecked reason ->
             Array.flatten
@@ -396,6 +421,12 @@ uncheckedPhrase about =
 
         Fallback { kind, text } ->
             "that " ++ kind ++ " " ++ text ++ " is unreachable"
+
+        NotAFallback reason ->
+            "that `meant " ++ reason ++ "` is a fallback's value"
+
+        UnusedReason reason ->
+            "that the reason `" ++ reason ++ "` is used"
 
 
 {-| The excerpt, or where it is when the source is not at hand. -}

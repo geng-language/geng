@@ -1,0 +1,132 @@
+module Case
+
+-- exports
+  Case.results
+
+-- meant
+  Reason.Input at @0:16:13-16:33
+  Reason.Unset at @0:21:23-21:46
+  Reason.Unset at @0:26:34-26:48
+  Reason.Input at @0:36:13-37:19
+
+-- files
+  0 Case
+
+-- typed
+  firstWord
+  width
+  height
+  parsed
+  results
+
+firstWord : (Array.Array String.String -> String.String)
+firstWord =
+  \words ->
+    case
+      app
+        Array.first
+        words
+    of
+      (Maybe.Just#0 w) ->
+        w
+      Maybe.Nothing#1 ->
+        "(none)"
+
+
+height : (Maybe.Maybe Basics.Int -> Basics.Int)
+height =
+  \set ->
+    app
+      Maybe.withDefaultLazy
+      \$0 ->
+        24i32
+      set
+
+parsed : (String.String -> Basics.Int)
+parsed =
+  \text ->
+    case
+      app
+        String.toInt
+        text
+    of
+      (Maybe.Just#0 n) ->
+        n
+      _ ->
+        -1i32
+
+
+width : (Maybe.Maybe Basics.Int -> Basics.Int)
+width =
+  \set ->
+    app
+      Maybe.withDefault
+      80i32
+      set
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "first of none"
+      .value =
+        app
+          Case.firstWord
+          array
+    record
+      .name =
+        "first of two"
+      .value =
+        app
+          Case.firstWord
+          array
+            "a"
+            "b"
+    record
+      .name =
+        "width unset"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.width
+            Maybe.Nothing#1
+    record
+      .name =
+        "width 100"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.width
+            Maybe.Just#0
+              100i32
+    record
+      .name =
+        "height unset"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.height
+            Maybe.Nothing#1
+    record
+      .name =
+        "parsed x"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.parsed
+            "x"
+    record
+      .name =
+        "parsed 7"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.parsed
+            "7"
+

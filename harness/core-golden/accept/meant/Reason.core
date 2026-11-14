@@ -1,0 +1,120 @@
+module Reason
+
+-- files
+  0 Reason
+
+data Reason.Reason
+  | 0 Reason.Input
+  | 1 Reason.Unset
+
+
+derived instance Basics.Eq Reason.Reason
+  eq =
+    Reason.$i$Eq$Reason$eq
+
+derived instance Basics.Ord Reason.Reason
+  compare =
+    Reason.$i$Ord$Reason$compare
+
+derived instance Inspect.Inspect Reason.Reason
+  inspect =
+    Reason.$i$Inspect$Reason$inspect
+  inspectAnnotation =
+    Reason.$i$Inspect$Reason$inspectAnnotation
+
+
+$i$Eq$Reason$eq : (Reason.Reason, Reason.Reason -> Basics.Bool)
+$i$Eq$Reason$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Reason.Input#0 ->
+        case
+          $1
+        of
+          Reason.Input#0 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      Reason.Unset#1 ->
+        case
+          $1
+        of
+          Reason.Unset#1 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Reason : { eq : (Reason.Reason, Reason.Reason -> Basics.Bool) }
+$i$Eq$Reason =
+  record
+    .eq =
+      Reason.$i$Eq$Reason$eq
+
+$i$Inspect$Reason$inspect : (Reason.Reason -> String.String)
+$i$Inspect$Reason$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      Reason.Input#0 ->
+        app
+          Inspect.ctor
+          "Input"
+          array
+      Reason.Unset#1 ->
+        app
+          Inspect.ctor
+          "Unset"
+          array
+
+
+$i$Inspect$Reason$inspectAnnotation : (Inspect.Proxy Reason.Reason -> Maybe.Maybe String.String)
+$i$Inspect$Reason$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Reason : { inspect : (Reason.Reason -> String.String), inspectAnnotation : (Inspect.Proxy Reason.Reason -> Maybe.Maybe String.String) }
+$i$Inspect$Reason =
+  record
+    .inspect =
+      Reason.$i$Inspect$Reason$inspect
+    .inspectAnnotation =
+      Reason.$i$Inspect$Reason$inspectAnnotation
+
+$i$Ord$Reason$compare : (Reason.Reason, Reason.Reason -> Basics.Order)
+$i$Ord$Reason$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Reason.Input#0 ->
+        case
+          $1
+        of
+          Reason.Input#0 ->
+            Basics.EQ#1
+          _ ->
+            Basics.LT#0
+
+      Reason.Unset#1 ->
+        case
+          $1
+        of
+          Reason.Unset#1 ->
+            Basics.EQ#1
+          Reason.Input#0 ->
+            Basics.GT#2
+
+
+
+$i$Ord$Reason : { compare : (Reason.Reason, Reason.Reason -> Basics.Order) }
+$i$Ord$Reason =
+  record
+    .compare =
+      Reason.$i$Ord$Reason$compare
+

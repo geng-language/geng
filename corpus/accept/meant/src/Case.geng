@@ -1,0 +1,49 @@
+module Case exposing (results)
+
+{-| `meant` (TO23): each marked fallback's value is its expression's, on
+every target. A reason from another module, bare and qualified. -}
+
+import Reason exposing (Reason(..))
+
+
+firstWord : Array String -> String
+firstWord words =
+    when Array.first words is
+        Just w ->
+            w
+
+        Nothing ->
+            meant Input "(none)"
+
+
+width : Maybe Int -> Int
+width set =
+    Maybe.withDefault (meant Reason.Unset 80) set
+
+
+height : Maybe Int -> Int
+height set =
+    Maybe.withDefaultLazy (\_ -> meant Unset 24) set
+
+
+parsed : String -> Int
+parsed text =
+    when String.toInt text is
+        Just n ->
+            n
+
+        _ ->
+            meant Input
+                -1
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "first of none", value = firstWord [] }
+    , { name = "first of two", value = firstWord [ "a", "b" ] }
+    , { name = "width unset", value = String.fromInt (width Nothing) }
+    , { name = "width 100", value = String.fromInt (width (Just 100)) }
+    , { name = "height unset", value = String.fromInt (height Nothing) }
+    , { name = "parsed x", value = String.fromInt (parsed "x") }
+    , { name = "parsed 7", value = String.fromInt (parsed "7") }
+    ]

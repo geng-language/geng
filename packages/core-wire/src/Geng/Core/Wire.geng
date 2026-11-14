@@ -748,7 +748,12 @@ moduleBody ctx (V7.Module m) =
                                                                                                                                                                                     (\measures ->
                                                                                                                                                                                         ascending "measures" ctx compare m.measures
                                                                                                                                                                                             |> Result.andThen (\_ -> each "measures" (measureBinding name (Array.map (\b -> b.binder.name) defs)) ctx measures)
-                                                                                                                                                                                            |> Result.map (\_ -> { inline = inline, aliases = aliases, signatures = signatures, typed = typed, measures = measures })
+                                                                                                                                                                                            |> Result.andThen (\_ -> each "marks" meantOf ctx m.marks)
+                                                                                                                                                                                            |> Result.andThen
+                                                                                                                                                                                                (\marks ->
+                                                                                                                                                                                                    ascending "marks" ctx (compareArrays compare) (Array.map (\x -> spanStart x.span) marks)
+                                                                                                                                                                                                        |> Result.map (\_ -> { inline = inline, aliases = aliases, signatures = signatures, typed = typed, measures = measures, marks = marks })
+                                                                                                                                                                                                )
                                                                                                                                                                                     )
                                                                                                                                                                         )
                                                                                                                                                             )
@@ -771,6 +776,7 @@ moduleBody ctx (V7.Module m) =
                                                                                                                                         , signatures = kept.signatures
                                                                                                                                         , typed = kept.typed
                                                                                                                                         , measures = kept.measures
+                                                                                                                                        , marks = kept.marks
                                                                                                                                         }
                                                                                                                                     )
                                                                                                                         )
@@ -1748,6 +1754,18 @@ alt ctx (V7.Alt a) =
             )
 
 
+{-| TO23: a `meant` mark, its reason a name of the table and its span
+absolute. -}
+meantOf : Ctx -> V7.Meant -> Result Failure Core.Meant
+meantOf ctx (V7.Meant x) =
+    nameAt ctx x.reason
+        |> Result.andThen
+            (\reason ->
+                spanOf ctx x.spanFile x
+                    |> Result.map (\s -> { reason = reason, span = s.span })
+            )
+
+
 {-| A binder's name, type and span. A binder encloses nothing, so its span is
 read and never becomes a base.
 -}
@@ -2094,6 +2112,7 @@ seeModule m seen =
         |> (\s -> Array.foldl seeSignature s m.signatures)
         |> (\s -> Array.foldl seeBinder s m.typed)
         |> (\s -> Array.foldl seeName s m.measures)
+        |> (\s -> Array.foldl (\x acc -> seeName x.reason acc) s m.marks)
         |> (\s -> Array.foldl seeExtern s m.externs)
 
 
@@ -2561,6 +2580,7 @@ toWire m =
                                                                                                                                 |> Result.andThen (\partial -> allOk (emitSignature t) m.signatures |> Result.map (\signatures -> { externs = partial.externs, inline = partial.inline, aliases = partial.aliases, signatures = signatures }))
                                                                                                                                 |> Result.andThen (\partial -> allOk (emitBinder t zeroBases) m.typed |> Result.map (\typed -> { externs = partial.externs, inline = partial.inline, aliases = partial.aliases, signatures = partial.signatures, typed = typed }))
                                                                                                                                 |> Result.andThen (\partial -> allOk (nameIx t) m.measures |> Result.map (\measures -> { externs = partial.externs, inline = partial.inline, aliases = partial.aliases, signatures = partial.signatures, typed = partial.typed, measures = measures }))
+                                                                                                                                |> Result.andThen (\partial -> allOk (emitMeant t) m.marks |> Result.map (\marks -> { externs = partial.externs, inline = partial.inline, aliases = partial.aliases, signatures = partial.signatures, typed = partial.typed, measures = partial.measures, marks = marks }))
                                                                                                                                 |> Result.map
                                                                                                                                     (\emitted ->
                                                                                                                                         V7.Module
@@ -2582,6 +2602,7 @@ toWire m =
                                                                                                                                             , signatures = emitted.signatures
                                                                                                                                             , typed = emitted.typed
                                                                                                                                             , measures = emitted.measures
+                                                                                                                                            , marks = emitted.marks
                                                                                                                                             , unknown_fields = []
                                                                                                                                             }
                                                                                                                                     )
@@ -2909,6 +2930,24 @@ emitExpr t bases e =
         )
         (typeIx t e.type_)
         (emitNode t { row = e.span.startRow, col = e.span.startCol, endCol = e.span.endCol } e.node)
+
+
+{-| TO23: a `meant` mark, its span absolute. -}
+emitMeant : Tables -> Core.Meant -> Result String V7.Meant
+emitMeant t x =
+    nameIx t x.reason
+        |> Result.map
+            (\reason ->
+                V7.Meant
+                    { reason = reason
+                    , spanFile = x.span.file
+                    , spanStartRow = delta x.span.startRow zeroBases.row
+                    , spanStartCol = delta x.span.startCol zeroBases.col
+                    , spanEndRow = delta x.span.endRow x.span.startRow
+                    , spanEndCol = delta x.span.endCol zeroBases.endCol
+                    , unknown_fields = []
+                    }
+            )
 
 
 emitBinder : Tables -> EmitBases -> Core.Binder -> Result String V7.Binder

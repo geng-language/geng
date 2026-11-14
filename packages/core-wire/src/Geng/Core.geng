@@ -19,6 +19,7 @@ module Geng.Core exposing
     , InstanceDecl
     , Literal(..)
     , Main(..)
+    , Meant
     , MethodImpl
     , MethodSig
     , Mode(..)
@@ -83,7 +84,7 @@ rewrites a program has no business maintaining them. `write` builds them from
 the content it is given, which is what makes a round trip through this model a
 test of D92–D94 rather than of a memcpy.
 
-@docs Module, ModuleName, QualName, FileEntry, Span
+@docs Module, Meant, ModuleName, QualName, FileEntry, Span
 @docs Type, FieldType, Constraint
 @docs DataDecl, Ctor, Transparency, Alias, ClassDecl, MethodSig, Openness
 @docs InstanceDecl, MethodImpl, Origin, Main
@@ -314,6 +315,16 @@ type alias Module =
     , signatures : Array Signature
     , typed : Array Binder
     , measures : Array QualName
+    , marks : Array Meant
+    }
+
+
+{-| A fallback marked as meant (geng-lang `m4-refine-t1.md` TO23): its
+reason, a constructor with no arguments, and the span of the whole `meant
+Reason expr`, which is the span its expression has in the module. -}
+type alias Meant =
+    { reason : QualName
+    , span : Span
     }
 
 

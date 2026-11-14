@@ -122,7 +122,9 @@ type About
     | Invariant String
     | TypeInvariant String
     | Obligation { kind : String, text : String }
-    | Fallback { kind : String, text : String }
+    | Fallback { kind : String, text : String, meantReason : String }
+    | NotAFallback String
+    | UnusedReason String
 
 
 {-| The report's words for what a goal is about. -}
@@ -158,6 +160,12 @@ aboutText about =
 
         Fallback { kind, text } ->
             kind ++ " " ++ text ++ " is unreachable"
+
+        NotAFallback reason ->
+            "meant " ++ reason ++ " is a fallback's value"
+
+        UnusedReason reason ->
+            "the reason " ++ reason ++ " is used by a meant"
 
 
 {-| The checker's work by definition (`GENG_REFINE_PROFILE`, geng-lang
@@ -771,7 +779,7 @@ checkWith options own modules =
                     seenHere =
                         visibleTo seenOf invariants m.name
                 in
-                own m.name && (options.everyModule || Basics.not (Array.isEmpty m.signatures) || callsRefined globals ctorContracts { invariants = seenHere, foreignShaped = (foreignTo seenOf mentionsOf seenHere).foreignShaped } m)
+                own m.name && (options.everyModule || Basics.not (Array.isEmpty m.signatures) || Basics.not (Array.isEmpty m.marks) || callsRefined globals ctorContracts { invariants = seenHere, foreignShaped = (foreignTo seenOf mentionsOf seenHere).foreignShaped } m)
             )
         |> Array.foldl
             (\m acc ->
@@ -782,6 +790,61 @@ checkWith options own modules =
                 { goals = acc.goals ++ checked.goals, queries = acc.queries ++ checked.queries }
             )
             { goals = sameShape, queries = [] }
+        |> (\checked ->
+                { checked
+                    | goals =
+                        checked.goals
+                            ++ (if options.fallbacks then
+                                    unusedReasons own modules
+
+                                else
+                                    []
+                               )
+                }
+           )
+
+
+{-| Each constructor with no arguments of a type a `meant` takes its reason
+from, that no `meant` names (TO23, `m4-refine-next.md` RX11.3): a reason
+nothing uses. Reported at the first `meant` that uses its type, since a type
+has no span in Core; the report holds it to the guard. -}
+unusedReasons : (Core.ModuleName -> Bool) -> Array Core.Module -> Array Goal
+unusedReasons own modules =
+    let
+        mine =
+            Array.keepIf (\m -> own m.name) modules
+
+        marks =
+            Array.flatten (Array.map .marks mine)
+
+        used =
+            Array.foldl (\x acc -> Dict.set (qualKey x.reason) {} acc) Dict.empty marks
+    in
+    Array.flatten
+        (Array.map
+            (\m ->
+                Array.mapAndFlatten
+                    (\d ->
+                        when Array.findFirst (\x -> Array.any (\c -> c.name == x.reason) d.ctors) marks is
+                            Just first ->
+                                d.ctors
+                                    |> Array.keepIf (\c -> Array.isEmpty c.fields && Basics.not (Dict.member (qualKey c.name) used))
+                                    |> Array.map
+                                        (\c ->
+                                            let
+                                                g =
+                                                    newGoal d.name.name first.value.span (UnusedReason (c.name.home.module_ ++ "." ++ c.name.name)) "" (Refuted [])
+                                            in
+                                            { g | module_ = m.name.module_, package = m.name.package }
+                                        )
+
+                            Nothing ->
+                                []
+                    )
+                    m.dataDecls
+            )
+            mine
+        )
 
 
 {-| What a top-level value is known to be from its definition alone: an `Int`
@@ -884,6 +947,9 @@ owingDefs globals contracts scoped local tops m =
 
         owes entry =
             refinedAt (binderKey entry.bind.binder)
+                -- a module with a `meant` is walked whole, each held to
+                -- being a fallback's value (TO23)
+                || Basics.not (Array.isEmpty m.marks)
                 || Dict.any
                     (\r _ ->
                         (String.startsWith "b:" r && refinedAt (String.dropFirst 2 r))
@@ -968,10 +1034,11 @@ refused : Array Goal -> Array Goal
 refused goals =
     Array.keepIf
         (\g ->
-            if isFallback g.about then
+            if isFallback g.about || isUnusedReason g.about then
                 -- a fallback's reachability is a question the checks report
                 -- asks (geng-lang m4-proof-report.md, Dnene20); it never
-                -- refuses a program
+                -- refuses a program; nor does a reason no `meant` uses
+                -- (TO23), which the report's guard holds
                 False
 
             else
@@ -994,6 +1061,16 @@ isFallback : About -> Bool
 isFallback about =
     when about is
         Fallback _ ->
+            True
+
+        _ ->
+            False
+
+
+isUnusedReason : About -> Bool
+isUnusedReason about =
+    when about is
+        UnusedReason _ ->
             True
 
         _ ->
@@ -1088,7 +1165,10 @@ checkModule { recording, everyModule, explain, fallbacks } { globals, constants,
             }
 
         initial =
-            measureNames m.name.package { blank | measureDefs = measureDefs, invariants = visibleHere, blind = blind, foreignShaped = foreignShaped, parametric = parametric, fallbacks = fallbacks }
+            measureNames m.name.package { blank | measureDefs = measureDefs, invariants = visibleHere, blind = blind, foreignShaped = foreignShaped, parametric = parametric, fallbacks = fallbacks, meantAt = meantAt }
+
+        meantAt =
+            Array.foldl (\x acc -> Dict.set (spanKey x.span) (x.reason.home.module_ ++ "." ++ x.reason.name) acc) Dict.empty m.marks
 
         blank =
             emptyState recording explain
@@ -1101,13 +1181,20 @@ checkModule { recording, everyModule, explain, fallbacks } { globals, constants,
                 (start first)
                 defs
 
+        -- each `meant` no fallback took refuses the program (TO23,
+        -- Dnene55): it is not a fallback's value
+        misplaced state =
+            m.marks
+                |> Array.keepIf (\x -> Basics.not (Dict.member (spanKey x.span) state.meantUsed))
+                |> Array.map (\x -> newGoal "" x.span (NotAFallback (x.reason.home.module_ ++ "." ++ x.reason.name)) "" (Refuted []))
+
         named state =
-            { goals = Array.map (\g -> { g | module_ = m.name.module_, package = m.name.package }) state.goals
+            { goals = Array.map (\g -> { g | module_ = m.name.module_, package = m.name.package }) (state.goals ++ misplaced state)
             , queries = Array.map (\q -> { q | module_ = m.name.module_ }) state.queries
             }
 
         carry prev =
-            { initial | goals = prev.goals, queries = prev.queries }
+            { initial | goals = prev.goals, queries = prev.queries, meantUsed = prev.meantUsed }
     in
     if Dict.isEmpty tops then
         walkAll ctx carry initial
@@ -1314,6 +1401,10 @@ type alias State =
     -- constructors whose every field is a type variable (`checkWith`)
     , parametric : Dict String {}
     , fallbacks : Bool
+    -- the module's `meant` marks by where each is, with its reason, and
+    -- those a fallback has taken (TO23)
+    , meantAt : Dict String String
+    , meantUsed : Dict String {}
     }
 
 
@@ -1400,6 +1491,8 @@ emptyState recording explaining =
     , dropped = []
     , parametric = Dict.empty
     , fallbacks = False
+    , meantAt = Dict.empty
+    , meantUsed = Dict.empty
     }
 
 
@@ -3834,7 +3927,7 @@ evalCase ctx env tail e scrutinee alts fallback state =
                 probed =
                     when fallbackKind scrutinee.type_ (Array.isEmpty acc.branches) alt.pattern is
                         Just kind ->
-                            askFallback innerFacts alt.body.span kind bound.state
+                            askFallback innerFacts alt.body.span kind (markTaken alt.body.span bound.state)
 
                         Nothing ->
                             bound.state
@@ -3877,7 +3970,7 @@ evalCase ctx env tail e scrutinee alts fallback state =
                         probed =
                             when catchAll scrutinee.type_ (Array.isEmpty walkedAlts.branches) "_" is
                                 Just kind ->
-                                    askFallback fallbackFacts body.span kind entered.state
+                                    askFallback fallbackFacts body.span kind (markTaken body.span entered.state)
 
                                 Nothing ->
                                     entered.state
@@ -5079,10 +5172,34 @@ it. Asked only when the report asks (`checkWith`'s `fallbacks`). -}
 askFallback : Env -> Core.Span -> String -> State -> State
 askFallback env span kind state =
     if state.fallbacks then
-        decide env span (Fallback { kind = kind, text = "on line " ++ String.fromInt (UInt32.toInt span.startRow) }) "" (F.Truth False) state
+        decide env span (Fallback { kind = kind, text = "on line " ++ String.fromInt (UInt32.toInt span.startRow), meantReason = meantReason span state }) "" (F.Truth False) state
 
     else
         state
+
+
+{-| A fallback's value taken: a `meant` there, if there is one, is where it
+belongs (TO23). Noted whether or not the report asks, since a `meant`
+nothing takes refuses the program. -}
+markTaken : Core.Span -> State -> State
+markTaken span state =
+    if Dict.member (spanKey span) state.meantAt then
+        { state | meantUsed = Dict.set (spanKey span) {} state.meantUsed }
+
+    else
+        state
+
+
+{-| The reason of the `meant` at a fallback's value, or "" for none. -}
+meantReason : Core.Span -> State -> String
+meantReason span state =
+    Dict.get (spanKey span) state.meantAt |> Maybe.withDefault ""
+
+
+{-| A span as a key: the same span is the same text. -}
+spanKey : Core.Span -> String
+spanKey s =
+    String.join ":" (Array.map (\n -> String.fromInt (UInt32.toInt n)) [ s.file, s.startRow, s.startCol, s.endRow, s.endCol ])
 
 
 {-| An alternative a program writes for a value that is missing: a
@@ -5139,15 +5256,39 @@ catchAll type_ first name =
 question and that walk's own goals are dropped, so the call's own walk
 raises them once. -}
 probeDefault : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> State
-probeDefault ctx env e head args state =
-    if Basics.not state.fallbacks then
-        state
+probeDefault ctx env e head args state0 =
+    when { fn = head.fn.node, arg = Array.get 1 args } is
+        { fn = EGlobal q, arg = Just m } ->
+            if Array.length args == 2 && (isCore "Maybe" "withDefault" q || isCore "Result" "withDefault" q || isCore "Maybe" "withDefaultLazy" q) then
+                let
+                    -- where the default's value is: the argument, or for
+                    -- `withDefaultLazy` the body of the function it is
+                    valueSpan =
+                        Array.get 0 args |> Maybe.map defaultValueSpan
 
-    else
-        when { fn = head.fn.node, arg = Array.get 1 args } is
-            { fn = EGlobal q, arg = Just m } ->
-                if Array.length args == 2 && (isCore "Maybe" "withDefault" q || isCore "Result" "withDefault" q || isCore "Maybe" "withDefaultLazy" q) then
+                    -- its `meant`, if it has one, is where it belongs (TO23),
+                    -- whether or not the report asks
+                    state =
+                        when valueSpan is
+                            Just s ->
+                                markTaken s state0
+
+                            Nothing ->
+                                state0
+                in
+                if Basics.not state.fallbacks then
+                    state
+
+                else
                     let
+                        reason =
+                            when valueSpan is
+                                Just s ->
+                                    meantReason s state
+
+                                Nothing ->
+                                    ""
+
                         walked =
                             eval ctx env Nothing m state
                     in
@@ -5155,18 +5296,30 @@ probeDefault ctx env e head args state =
                         VCustom c ->
                             let
                                 asked =
-                                    decide env e.span (Fallback { kind = "the default of " ++ q.home.module_ ++ "." ++ q.name, text = "on line " ++ String.fromInt (UInt32.toInt e.span.startRow) }) "" (F.eq c.tag (Lin.fromInt 0)) walked.state
+                                    decide env e.span (Fallback { kind = "the default of " ++ q.home.module_ ++ "." ++ q.name, text = "on line " ++ String.fromInt (UInt32.toInt e.span.startRow), meantReason = reason }) "" (F.eq c.tag (Lin.fromInt 0)) walked.state
                             in
                             { state | goals = state.goals ++ Array.dropFirst (Array.length walked.state.goals) asked.goals }
 
                         _ ->
                             state
 
-                else
-                    state
+            else
+                state0
 
-            _ ->
-                state
+        _ ->
+            state0
+
+
+{-| Where a default's value is: the expression, or a function's body when
+it is one (`withDefaultLazy`'s `\_ -> meant Unset 80`). -}
+defaultValueSpan : Expr -> Core.Span
+defaultValueSpan d =
+    when d.node is
+        ELam { body } ->
+            body.span
+
+        _ ->
+            d.span
 
 
 isProved : Outcome -> Bool

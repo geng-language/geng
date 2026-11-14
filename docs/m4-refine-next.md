@@ -672,17 +672,19 @@ that are defaults included, and the reason sits on the fallback.
 ```gren
 {-| Why a fallback in this program runs. -}
 type Reason
-    = {-| what tmux, a file or the network sent was short or missing -}
+    = -- what tmux, a file or the network sent was short or missing
       Input
-    | {-| a field of the model that is empty while no menu, search or dialog is open -}
+    | -- a field of the model that is empty while no menu, search or dialog is open
       Closed
-    | {-| a setting not in the file, which has its default -}
+    | -- a setting not in the file, which has its default
       Unset
 ```
 
 A reason is a constructor of a type of the program's own, so a misspelled
 one is a name error, the type checker sees every use, and the report
-names it (`meant Input: 412`) with its documentation. A type whose
+names it (`meant Input: 412`). (Corrected at TO23: Gren has no doc comment
+on a constructor, so a reason's words are an ordinary comment beside it,
+and the report shows its name.) A type whose
 constructor is never used in a `meant` is reported, so reasons do not
 outlive their uses. No new declaration form. puritty's list read by kind
 suggests about six.
