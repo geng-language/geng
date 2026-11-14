@@ -11072,6 +11072,20 @@ the way to build the first Geng-written compiler from source.
       implementation (written in Geng, or bound through the FFI) and the
       crypto under it. To be registered in puritty when it starts.
 
+- [ ] **A proof about sequences: puritty's 2.x keys** (puritty
+      `docs/tmux-checks.md` TK3.4). `sendBytesPlain`'s result holds
+      `deliver27 out == b` for every byte sequence `b`, where `deliver27`
+      models tmux 2.7's parser; to state as a refinement on the result,
+      the checker needs Z3's sequences and induction over a fold. Until
+      then exhaustive small cases and the real 2.7 hold it (TK3.1, TK3.3).
+- [ ] **A model checker for pure state machines** (puritty
+      `docs/tmux-checks.md` TK4): `TmuxMode` is `event -> State -> {
+      state, commands }`, and an explicit-state explorer of the real code
+      against a tmux model is built in puritty first. Later, a Geng tool
+      turning such a machine, through Core, into a formula for a SAT or SMT
+      solver, every path at once (bounded model checking). Research, after
+      the refinement work it would share a solver with.
+
 ### M7 — before the public release (D439)
 
 **D439 · A milestone after every platform is built and before Geng is released
