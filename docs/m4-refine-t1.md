@@ -2186,3 +2186,38 @@ the report, and a reason with no words is refused. The steps:
 The docs JSON's `cases` are pairs of a name and its arguments, a format
 Gren's other tools read; a variant's words are left out of it here, to
 be added with Geng's own documentation tool.
+
+### TO24.1 · Built
+
+Each step as planned, and one finding that reached back into TO23:
+
+- **The checker was not handed a reason's module.** The build gives the
+  checker the modules it walks and, of the others, only the definitions it
+  needs (`Generate.checkerReads`, D874), dropping a module none of whose
+  definitions is needed. A module that declares only a `Reason` type, as
+  `accept/meant`'s does, was dropped, so its words, and its type's other
+  constructors, never reached the checker: the reason read as wordless,
+  and a reason nothing used there would never have been reported, TO23's
+  hole too. A module declaring a constructor a walked module's `meant`
+  names is kept now.
+- **`REASON WITHOUT WORDS` is said once for a reason** in a module, at its
+  first `meant`, however many name it.
+- **The report's lines** carry the words in brackets after the reason:
+  `meant: Main.Input (what came from outside was missing)`, and the same on
+  `STALE` and `UNUSED` lines; `--json` has them as `meantWords`.
+- **The formatter** (`compiler-common` 22aabaa, `gren-format-lib` 1c339b2,
+  `gren-format` af59bad) puts a variant's doc comment on the separator's
+  row and the variant under it, aligned with the `{-|`, wherever it was
+  written; a doc comment of several rows keeps its shape. `compiler-common`
+  502 (4 new), `gren-format-lib` 395 (1 new), the format CLI 91.
+
+**Cases.** `checks/meant` and `accept/meant` give their reasons words (the
+accept case on the line above and beside the `|`), `meant-not-a-fallback`
+too, so that it stays about one thing; `reject/meant-reason-without-words`
+names a wordless reason twice and is refused once. `run.py -f meant`: 78
+case-runs, 72 pass, 6 skipped on stock. `core-golden`: `accept/meant`'s
+`Reason` module prints its constructors' words.
+
+**Gates**, all nineteen, `fmt-fuzz` among them, split with gmktec7
+(`gates.py --remote gmktec7`): 18 of 19 in 2,414 s, and `fmt` after
+`Geng.Core`'s `Ctor` was formatted.

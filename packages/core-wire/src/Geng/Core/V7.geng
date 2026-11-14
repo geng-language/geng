@@ -1336,6 +1336,7 @@ type Ctor
         , tag : Basics.UInt32
         , fields : Array.Array Basics.UInt32
         , refinement : Maybe.Maybe Named
+        , doc : Basics.UInt32
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -1347,6 +1348,7 @@ defaultCtor =
         , tag = 0
         , fields = []
         , refinement = Maybe.Nothing
+        , doc = 0
         , unknown_fields = []
         }
 
@@ -1370,6 +1372,9 @@ decodeCtor =
                     4 ->
                         Maybe.Just (Protobuf.Decode.merge decodeNamed (\(Ctor m) -> m.refinement) (\v (Ctor m) -> Ctor { m | refinement = Maybe.Just v }))
 
+                    5 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (Ctor m) -> Ctor { m | doc = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Ctor m) -> Ctor { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -1384,6 +1389,7 @@ encodeCtor =
             , Protobuf.Encode.field Protobuf.Encode.uint32 2 m.tag
             , Protobuf.Encode.repeated Protobuf.Encode.uint32 3 m.fields
             , Protobuf.Encode.optional encodeNamed 4 m.refinement
+            , Protobuf.Encode.field Protobuf.Encode.uint32 5 m.doc
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

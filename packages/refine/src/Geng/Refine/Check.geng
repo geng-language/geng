@@ -122,9 +122,10 @@ type About
     | Invariant String
     | TypeInvariant String
     | Obligation { kind : String, text : String }
-    | Fallback { kind : String, text : String, meantReason : String }
+    | Fallback { kind : String, text : String, meantReason : String, meantWords : String }
     | NotAFallback String
-    | UnusedReason String
+    | UnusedReason { reason : String, words : String }
+    | ReasonWithoutWords String
 
 
 {-| The report's words for what a goal is about. -}
@@ -164,8 +165,11 @@ aboutText about =
         NotAFallback reason ->
             "meant " ++ reason ++ " is a fallback's value"
 
-        UnusedReason reason ->
+        UnusedReason { reason } ->
             "the reason " ++ reason ++ " is used by a meant"
+
+        ReasonWithoutWords reason ->
+            "the reason " ++ reason ++ " has a doc comment"
 
 
 {-| The checker's work by definition (`GENG_REFINE_PROFILE`, geng-lang
@@ -532,6 +536,10 @@ checkWith options own modules =
                 Dict.empty
                 modules
 
+        -- each constructor's doc comment, by its name (TO24)
+        ctorDocs =
+            Array.foldl (\m acc -> Array.foldl (\data inner -> Array.foldl (\c most -> Dict.set (qualKey c.name) c.doc most) inner data.ctors) acc m.dataDecls) Dict.empty modules
+
         ctorTags =
             Array.foldl
                 (\m acc ->
@@ -785,7 +793,7 @@ checkWith options own modules =
             (\m acc ->
                 let
                     checked =
-                        checkModule options { globals = globals, constants = constants, prims = prims, ctorTags = ctorTags, ctorContracts = ctorContracts, measureDefs = measureDefs, invariants = invariants, seenOf = seenOf, mentionsOf = mentionsOf, parametric = parametric } m
+                        checkModule options { ctorDocs = ctorDocs, globals = globals, constants = constants, prims = prims, ctorTags = ctorTags, ctorContracts = ctorContracts, measureDefs = measureDefs, invariants = invariants, seenOf = seenOf, mentionsOf = mentionsOf, parametric = parametric } m
                 in
                 { goals = acc.goals ++ checked.goals, queries = acc.queries ++ checked.queries }
             )
@@ -833,7 +841,7 @@ unusedReasons own modules =
                                         (\c ->
                                             let
                                                 g =
-                                                    newGoal d.name.name first.value.span (UnusedReason (c.name.home.module_ ++ "." ++ c.name.name)) "" (Refuted [])
+                                                    newGoal d.name.name first.value.span (UnusedReason { reason = c.name.home.module_ ++ "." ++ c.name.name, words = c.doc }) "" (Refuted [])
                                             in
                                             { g | module_ = m.name.module_, package = m.name.package }
                                         )
@@ -1087,8 +1095,8 @@ walked to infer their invariants, with goals off, and then walked again
 knowing them; the second walk's atoms start where the first's stopped, so the
 loops' parameters keep the atoms their invariants are about.
 -}
-checkModule : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool } -> { globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, seenOf : Dict String (Dict String {}), mentionsOf : Dict String { shapes : Array String, direct : Maybe String }, parametric : Dict String {} } -> Core.Module -> { goals : Array Goal, queries : Array Query }
-checkModule { recording, everyModule, explain, fallbacks } { globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, seenOf, mentionsOf, parametric } m =
+checkModule : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool } -> { ctorDocs : Dict String String, globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, seenOf : Dict String (Dict String {}), mentionsOf : Dict String { shapes : Array String, direct : Maybe String }, parametric : Dict String {} } -> Core.Module -> { goals : Array Goal, queries : Array Query }
+checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, seenOf, mentionsOf, parametric } m =
     let
         -- The invariants this module sees, the modules that cannot see one
         -- of them, and the values of those whose types name its shape
@@ -1165,10 +1173,33 @@ checkModule { recording, everyModule, explain, fallbacks } { globals, constants,
             }
 
         initial =
-            measureNames m.name.package { blank | measureDefs = measureDefs, invariants = visibleHere, blind = blind, foreignShaped = foreignShaped, parametric = parametric, fallbacks = fallbacks, meantAt = meantAt }
+            measureNames m.name.package { blank | measureDefs = measureDefs, invariants = visibleHere, blind = blind, foreignShaped = foreignShaped, parametric = parametric, fallbacks = fallbacks, meantAt = meantAt, reasonWords = reasonWords }
 
         meantAt =
             Array.foldl (\x acc -> Dict.set (spanKey x.span) (x.reason.home.module_ ++ "." ++ x.reason.name) acc) Dict.empty m.marks
+
+        -- each reason's words, by how the report names it (TO24)
+        reasonWords =
+            Array.foldl (\x acc -> Dict.set (x.reason.home.module_ ++ "." ++ x.reason.name) (Dict.get (qualKey x.reason) ctorDocs |> Maybe.withDefault "") acc) Dict.empty m.marks
+
+        -- each reason with no words refuses the program, once, at its first
+        -- `meant` here (TO24, Dnene55's first row)
+        wordless =
+            m.marks
+                |> Array.foldl
+                    (\x acc ->
+                        let
+                            reason =
+                                x.reason.home.module_ ++ "." ++ x.reason.name
+                        in
+                        if Dict.get reason reasonWords /= Just "" || Dict.member reason acc.seen then
+                            acc
+
+                        else
+                            { seen = Dict.set reason {} acc.seen, goals = Array.pushLast (newGoal "" x.span (ReasonWithoutWords reason) "" (Refuted [])) acc.goals }
+                    )
+                    { seen = Dict.empty, goals = [] }
+                |> .goals
 
         blank =
             emptyState recording explain
@@ -1189,7 +1220,7 @@ checkModule { recording, everyModule, explain, fallbacks } { globals, constants,
                 |> Array.map (\x -> newGoal "" x.span (NotAFallback (x.reason.home.module_ ++ "." ++ x.reason.name)) "" (Refuted []))
 
         named state =
-            { goals = Array.map (\g -> { g | module_ = m.name.module_, package = m.name.package }) (state.goals ++ misplaced state)
+            { goals = Array.map (\g -> { g | module_ = m.name.module_, package = m.name.package }) (state.goals ++ misplaced state ++ wordless)
             , queries = Array.map (\q -> { q | module_ = m.name.module_ }) state.queries
             }
 
@@ -1405,6 +1436,7 @@ type alias State =
     -- those a fallback has taken (TO23)
     , meantAt : Dict String String
     , meantUsed : Dict String {}
+    , reasonWords : Dict String String
     }
 
 
@@ -1493,6 +1525,7 @@ emptyState recording explaining =
     , fallbacks = False
     , meantAt = Dict.empty
     , meantUsed = Dict.empty
+    , reasonWords = Dict.empty
     }
 
 
@@ -5172,7 +5205,7 @@ it. Asked only when the report asks (`checkWith`'s `fallbacks`). -}
 askFallback : Env -> Core.Span -> String -> State -> State
 askFallback env span kind state =
     if state.fallbacks then
-        decide env span (Fallback { kind = kind, text = "on line " ++ String.fromInt (UInt32.toInt span.startRow), meantReason = meantReason span state }) "" (F.Truth False) state
+        decide env span (Fallback { kind = kind, text = "on line " ++ String.fromInt (UInt32.toInt span.startRow), meantReason = meantReason span state, meantWords = Dict.get (meantReason span state) state.reasonWords |> Maybe.withDefault "" }) "" (F.Truth False) state
 
     else
         state
@@ -5296,7 +5329,7 @@ probeDefault ctx env e head args state0 =
                         VCustom c ->
                             let
                                 asked =
-                                    decide env e.span (Fallback { kind = "the default of " ++ q.home.module_ ++ "." ++ q.name, text = "on line " ++ String.fromInt (UInt32.toInt e.span.startRow), meantReason = reason }) "" (F.eq c.tag (Lin.fromInt 0)) walked.state
+                                    decide env e.span (Fallback { kind = "the default of " ++ q.home.module_ ++ "." ++ q.name, text = "on line " ++ String.fromInt (UInt32.toInt e.span.startRow), meantReason = reason, meantWords = Dict.get reason state.reasonWords |> Maybe.withDefault "" }) "" (F.eq c.tag (Lin.fromInt 0)) walked.state
                             in
                             { state | goals = state.goals ++ Array.dropFirst (Array.length walked.state.goals) asked.goals }
 

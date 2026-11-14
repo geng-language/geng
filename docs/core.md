@@ -143,6 +143,12 @@ a refinement's predicate may call, which the refinement checker unfolds
 where one is called. No pass reads them. Printed Core shows them as a
 `measures` section only when a module has one.
 
+A `Ctor` also carries its variant's doc comment, trimmed (`Ctor.doc`, wire
+field 5, an index into `strings`, 0 for none; `m4-refine-t1.md` TO24): the
+words a `meant`'s reason shows in the checks report, which the refinement
+checker reads and nothing else does. Printed Core shows it after the
+constructor as `{-| ... -}`.
+
 ```
 marks : [Meant]                                                   -- TO23
 Meant = { reason : QualName, span : Span }

@@ -85,9 +85,9 @@ When a fallback runs by design, say so where it is, with why:
 
 ```gren
 type Reason
-    = -- what tmux, a file or the network sent was short or missing
+    = {-| what tmux, a file or the network sent was short or missing -}
       Input
-    | -- a setting not in the file, which has its default
+    | {-| a setting not in the file, which has its default -}
       Unset
 
 
@@ -106,7 +106,11 @@ width set =
 
 `meant Reason expression` is the expression's value; the program runs as if
 it were not there. Its reason is a constructor of a type of your own with no
-arguments, whatever you name them. It is allowed only as the whole value of a
+arguments, whatever you name them, and it **must say why**: a doc comment on
+its variant (`{-| ... -}` before its name, on the line above or after the
+`=` or `|`), which the report shows beside every `meant` that names it. A
+reason without one is refused by the build, `REASON WITHOUT WORDS`; a
+reason you cannot say in a line is likely two. It is allowed only as the whole value of a
 fallback (a `Nothing` or `Err` branch, a `_` after `Just` or `Ok`) or the
 whole default of `Maybe.withDefault`, `Maybe.withDefaultLazy` (the function's
 body) or `Result.withDefault`; anywhere else the build refuses it, `MEANT IS
@@ -124,9 +128,9 @@ Nothing records them to pass: take out the stale `meant` (and the fallback,
 if nothing reaches it), or the reason nobody uses.
 
 ```
-  meant        firstWord:29     the Nothing branch runs when Array.length words = 0, meant: Main.Input
-  STALE        firstOfThree:46  the Nothing branch never runs, but is marked meant Main.Input
-  UNUSED       Reason:29        the reason Main.Closed is used by no meant
+  meant        firstWord:29     the Nothing branch runs when Array.length words = 0, meant: Main.Input (what came from outside was missing)
+  STALE        firstOfThree:46  the Nothing branch never runs, but is marked meant Main.Input (what came from outside was missing)
+  UNUSED       Reason:29        the reason Main.Closed (nothing uses this one) is used by no meant
 ```
 
 A marked fallback the compiler cannot decide stays `open`, marked or not,

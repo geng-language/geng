@@ -157,6 +157,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `reject/meant-reason-arguments` | TO23 | skipped on stock; a reason that takes an argument: `MEANT REASON TAKES ARGUMENTS` |
 | `reject/meant-reason-unknown` | TO23 | skipped on stock; a reason no constructor in scope names: the naming error |
 | `reject/meant-no-reason` | TO23 | skipped on stock; `meant` with no reason after it: `MISSING REASON`, a syntax error |
+| `reject/meant-reason-without-words` | Dnene55; TO24 | skipped on stock; a reason with no doc comment on its variant, named by two `meant`s: `REASON WITHOUT WORDS`, once |
 | `reject/refinement-type-errors` | D822, D823; §RF17 | skipped on stock (`refinement-syntax`); a predicate that is not a `Bool`, an `Int` under `&&` and a measure of the wrong type, one of them of an enclosing signature's argument, are type errors |
 | `reject/refinement-enclosing` | D821, D823; §RF17.5 | skipped on stock (`refinement-syntax`); a `let`'s predicate reads only an enclosing signature's arguments, not its result or a callback's argument, gives no name one around it gives, and an argument no `let` reads is still unused |
 | `reject/refinement-misplaced` | D816; §RF17 | skipped on stock (`refinement-syntax`); a refinement as a type's argument, a record field and an expression annotation is `MISPLACED REFINEMENT` |

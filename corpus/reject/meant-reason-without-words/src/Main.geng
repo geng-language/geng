@@ -1,0 +1,34 @@
+module Main exposing (main)
+
+import Task exposing (Task)
+
+
+type Reason
+    = {-| what came from outside was missing -}
+      Input
+    | Unset
+
+
+firstOr : Array Int -> Int
+firstOr items =
+    when Array.first items is
+        Just n ->
+            n
+
+        Nothing ->
+            meant Input 0
+
+
+width : Maybe Int -> Int
+width set =
+    Maybe.withDefault (meant Unset 80) set
+
+
+height : Maybe Int -> Int
+height set =
+    Maybe.withDefault (meant Unset 24) set
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

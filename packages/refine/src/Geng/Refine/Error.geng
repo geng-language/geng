@@ -61,6 +61,9 @@ title goal =
         { about = NotAFallback _, outcome = _ } ->
             "MEANT IS NOT A FALLBACK"
 
+        { about = ReasonWithoutWords _, outcome = _ } ->
+            "REASON WITHOUT WORDS"
+
         _ ->
             titleOf goal
 
@@ -96,6 +99,20 @@ blocks source goal =
                 [ [ Prose ("This `meant " ++ reason ++ "` is not a fallback's value:") ]
                 , shown
                 , [ Prose "`meant` marks a fallback a program means to run: the whole value of a `Nothing` or `Err` branch, or of a `_` after `Just` or `Ok`, or the whole default of `Maybe.withDefault`, `Maybe.withDefaultLazy` or `Result.withDefault`. Anywhere else it says nothing, so it is refused. Move it to the fallback, or take it out." ]
+                ]
+
+        ReasonWithoutWords reason ->
+            -- TO24: a reason says why, or it is not one
+            let
+                name =
+                    String.split "." reason |> Array.last |> Maybe.withDefault reason
+            in
+            Array.flatten
+                [ [ Prose ("This `meant` names the reason `" ++ reason ++ "`, which has no doc comment:") ]
+                , shown
+                , [ Prose ("A reason says why a fallback runs, in words the checks report shows beside each `meant`. Give `" ++ name ++ "` a doc comment where its type declares it:")
+                  , Code [ "type Reason", "    = {-| what tmux, a file or the network sent was short or missing -}", "      " ++ name ]
+                  ]
                 ]
 
         _ ->
@@ -425,8 +442,11 @@ uncheckedPhrase about =
         NotAFallback reason ->
             "that `meant " ++ reason ++ "` is a fallback's value"
 
-        UnusedReason reason ->
+        UnusedReason { reason } ->
             "that the reason `" ++ reason ++ "` is used"
+
+        ReasonWithoutWords reason ->
+            "that the reason `" ++ reason ++ "` says why"
 
 
 {-| The excerpt, or where it is when the source is not at hand. -}

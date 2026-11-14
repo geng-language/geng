@@ -217,11 +217,13 @@ SUITES = [
     # in a predicate a call, a name before an operator still a name
     # (m4-refine-t1.md TO14). 498 since 2026-11-13: `meant` in a branch's
     # body and a parenthesized default, a qualified reason, comments around
-    # it, and `meant` no longer a name (TO23).
+    # it, and `meant` no longer a name (TO23). 502 since: a variant's doc
+    # comment, on the first variant and a later one, on its own line and
+    # beside the separator, beside a variant without one (TO24).
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 498, "failed": 0})],
+        [Run("Main", {"passed": 502, "failed": 0})],
         beam=True,
         native=True,
     ),

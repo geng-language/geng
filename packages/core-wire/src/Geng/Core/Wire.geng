@@ -1040,7 +1040,11 @@ dataDecl ctx (V7.DataDecl d) =
                                                                 |> Result.andThen
                                                                     (\fields ->
                                                                         ctorRefinement c (Array.length fields) k.refinement
-                                                                            |> Result.map (\refinement -> { name = ctorName, tag = k.tag, fields = fields, refinement = refinement })
+                                                                            |> Result.andThen
+                                                                                (\refinement ->
+                                                                                    string "doc" c k.doc
+                                                                                        |> Result.map (\doc -> { name = ctorName, tag = k.tag, fields = fields, refinement = refinement, doc = doc })
+                                                                                )
                                                                     )
                                                         )
                                             )
@@ -2132,7 +2136,7 @@ seeDataDecl : Core.DataDecl -> Seen -> Seen
 seeDataDecl d seen =
     seeName d.name seen
         |> (\s -> Array.foldl seeString s d.params)
-        |> (\s -> Array.foldl (\k acc -> seeCtorRefinement k.refinement (Array.foldl seeType (seeName k.name acc) k.fields)) s d.ctors)
+        |> (\s -> Array.foldl (\k acc -> seeString k.doc (seeCtorRefinement k.refinement (Array.foldl seeType (seeName k.name acc) k.fields))) s d.ctors)
         |> (\s -> Array.foldl seeName s d.classes)
 
 
@@ -2779,7 +2783,7 @@ emitDataDecl t d =
         (allOk
             (\k ->
                 Result.map3
-                    (\name fields refinement -> V7.Ctor { name = name, tag = k.tag, fields = fields, refinement = refinement, unknown_fields = [] })
+                    (\name fields refinement -> \doc -> V7.Ctor { name = name, tag = k.tag, fields = fields, refinement = refinement, doc = doc, unknown_fields = [] })
                     (nameIx t k.name)
                     (allOk (typeIx t) k.fields)
                     (when k.refinement is
@@ -2789,6 +2793,7 @@ emitDataDecl t d =
                         Just n ->
                             emitNamed t n |> Result.map Just
                     )
+                    |> Result.andThen (\build -> strIx t k.doc |> Result.map build)
             )
             d.ctors
         )
