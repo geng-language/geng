@@ -2221,3 +2221,48 @@ case-runs, 72 pass, 6 skipped on stock. `core-golden`: `accept/meant`'s
 **Gates**, all nineteen, `fmt-fuzz` among them, split with gmktec7
 (`gates.py --remote gmktec7`): 18 of 19 in 2,414 s, and `fmt` after
 `Geng.Core`'s `Ctor` was formatted.
+
+## TO25 · `meant` on a real program: puritty's 1,114 (2026-11-13)
+
+Gilbert: apply it to puritty and check the reports. puritty's
+`geng checks Main` (`app/linux`) listed 1,114 fallbacks that can run.
+Each was read and given a reason; the program's own record of the work is
+puritty `docs/vt-core.md` §VC64.
+
+| | before | after |
+|---|---:|---:|
+| checks hold | 1,985 | 1,985 |
+| fallbacks never run | 47 | 47 |
+| can run, in the baseline | 1,114 | 133 |
+| meant | — | 981 |
+| open | 0 | 0 |
+
+Nine reasons were enough for the whole program (`FromOutside`, `NotSet`,
+`NotOpen`, `NotKnown`, `OutOfRange`, `NoMore`, `NotYet`, `Gone`,
+`Refused`), one `Reason` type per package, each package holding only the
+ones it uses. No `STALE` and no `UNUSED` after the marks were placed.
+
+**What reading every fallback found.** Of the 1,114, 121 cannot run but
+the checker cannot see why, and 11 are bugs that a fallback was hiding
+(in puritty's ssh client: a malformed `Port` becoming 22, unreadable
+channel data dropped, a failed seal counted as sent). Neither kind is
+marked: `meant` there would be a false claim, so they stay in the
+baseline. The marks are what made the reading worth doing; a bare count
+had not prompted it.
+
+**What the language and tools should take from it:**
+
+- **`String.split` should say its result is not empty.** A dozen of the
+  121 are `Array.first`/`Array.last` of a split. A contract in `core`
+  (`1 <= Array.length r`) would prove them; the same kind as TO21.
+- **A default's place is its call's.** The report's row and column for a
+  `withDefault` default is where the call starts, which in a pipeline is
+  the pipeline's first word, up to twenty rows above the `withDefault`
+  itself, and two defaults in one pipeline share a place. Placing marks
+  by script had to search forward and was wrong twice, which the report
+  caught: one mark went on the inner default where the outer was meant,
+  the checker matched neither, and the report said `open` for both. The
+  `--json` report should carry the default's own span.
+- **A `Maybe` that means yes or no** (`Nothing` is success, or "not this
+  key") has no reason that fits, and reads oddly as a fallback. Not a
+  change to `meant`: those are better as a `Result` or a `Bool`.
