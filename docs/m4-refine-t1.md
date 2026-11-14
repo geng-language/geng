@@ -2380,6 +2380,13 @@ survey of its own if a package outside `core` wants the same.
 **Not measured yet:** how many of puritty's 103 remaining fallbacks either
 would remove. The two PR17 met were rewritten by hand at the time.
 
+**Decided (Gilbert, 2026-11-14): Dnene56.** A local function with no
+signature is walked at each saturated call (TO27.1 B); writing its
+signature (A) is the guide's way to state intent. **Dnene57.** `core`'s
+folds are loops to the checker (TO27.2 B); abstract refinements (C) wait
+for a package outside `core` that needs them. Both are built without first
+counting what they remove from puritty's 103; the count is taken after.
+
 ## TO28 · `core` contracts for round 10's leftovers (proposal, for review, 2026-11-13)
 
 Gilbert asked to review these before any is built (#2). About two dozen of
@@ -2433,3 +2440,10 @@ the `Int`; `digits` can parse once), a puritty change, not `core`'s.
 
 Gates when built: `suites` (core's own suite and its counts), `refine`,
 `oracle`, `run`, `core-golden` (a contract is in the Core), `wire`.
+
+**Decided (Gilbert, 2026-11-14): Dnene58.** All four as recommended:
+`String.split`'s contract as it is (1a), `split "" ""` unchanged, and the
+checker taught a string literal's length if it does not know it;
+`Char.fromCode`'s contract; `Array.repeat`'s length, with the transient's
+contracts it needs; and no `String.toInt` contract, its four sites in
+puritty keeping the number they parsed instead.
