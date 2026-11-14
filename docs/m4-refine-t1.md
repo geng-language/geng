@@ -2266,3 +2266,38 @@ had not prompted it.
 - **A `Maybe` that means yes or no** (`Nothing` is success, or "not this
   key") has no reason that fits, and reads oddly as a fallback. Not a
   change to `meant`: those are better as a `Result` or a `Bool`.
+
+## TO26 · `x /= Nothing` is a test of `x`'s tag (2026-11-13)
+
+Working down puritty's fallbacks that cannot run (`docs/vt-core.md`
+§VC64's 121, its round 10) found that the checker learned nothing from
+`m.menu /= Nothing`: `==` and `/=` were read at `Int` and `Bool` only. A
+`when m.menu is` after the test, in the same function, had its `Nothing`
+branch reported as one that can run.
+
+**Now:** `==` and `/=` at another type are an operation of their own
+(`OEqCustom`), in either form the lowering writes: `Basics.eq` or
+`Basics.notEqual` with an instance, or a `core` instance's own method
+(`Maybe.$i$Eq$Maybe$eq`, which is what `==` at a `Maybe` lowers to; `/=`
+stays `Basics.notEqual`). When one side is a constructor with no fields
+written in place (`Nothing`, a custom type's `Closed`), the two are equal
+exactly when their tags are, whatever the other's fields hold; the formula
+also says both tags are among the type's (the range a match's bounds give,
+`ctorTags`), so that "not `Nothing`" is "`Just`" and the default of a
+`withDefault` after it is never used. Two values that may both have fields
+say nothing, as before. An `Eq` instance outside `core` is not read: one
+written by hand need not compare tags.
+
+A refinement's predicate cannot write a constructor (`BAD REFINEMENT`), so
+the operation is read in bodies only.
+
+**Case:** `refine/checks/tested-ctor`: a `when` after `/= Nothing` (its
+`Nothing` branch never runs), a `withDefault` after `== Nothing`'s `else`
+(never used), and `a == b && a /= Nothing` before a `withDefault` of `b`
+(can run: nothing is said of `b`).
+
+**puritty:** 4 of the list's fallbacks never run with the checker alone
+(`Main.handleOne`'s two menu branches, `SettingsWindow.rowsKey`,
+`TmuxMode.dueAt`), and it made the rest of the round possible: a mode's
+handler takes the mode's value from a caller that matched it under the
+test (puritty §VC67).

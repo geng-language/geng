@@ -2602,7 +2602,7 @@ unfold ctx env e measure state =
 
 callOperation : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
 callOperation ctx env e head args state =
-    when operation ctx.prims head args is
+    when operation ctx.prims head args |> Maybe.map (withTagRange ctx args) is
         Just op ->
             let
                 walked =
@@ -2629,6 +2629,27 @@ callOperation ctx env e head args state =
                             evalAll ctx env args walkedFn
                     in
                     freshFor ("the call at " ++ spanText e.span) e.type_ walked.state
+
+
+{-| A comparison with a constructor with no fields given its type's tags
+(TO26), from the constructor written in place. -}
+withTagRange : Context -> Array Expr -> Operation -> Operation
+withTagRange ctx args op =
+    when op is
+        OEqCustom o ->
+            let
+                bareName a =
+                    when (stripTypes a).node is
+                        ECtor { name, args = [] } ->
+                            Just name
+
+                        _ ->
+                            Nothing
+            in
+            OEqCustom { o | range = Array.mapAndKeepJust bareName args |> Array.first |> Maybe.andThen (\name -> Dict.get (qualKey name) ctx.ctorTags) }
+
+        _ ->
+            op
 
 
 callableOf : Context -> Env -> Expr -> Maybe Callable
@@ -3083,6 +3104,7 @@ type Operation
     | OChoose String
     | OEquiv Bool
     | OIsCtor Int
+    | OEqCustom { same : Bool, range : Maybe { lo : Int, hi : Int } }
 
 
 headOf : Expr -> { fn : Expr, witness : Maybe Expr }
@@ -3176,6 +3198,12 @@ operation prims head args =
                                 Nothing
                         )
 
+            else if arity == 2 && q.home.module_ /= "Basics" && String.startsWith "$i$Eq$" q.name && (String.endsWith "$eq" q.name || String.endsWith "$notEqual" q.name) then
+                -- `==` at a custom type of `core`'s is its instance's own
+                -- method (`Maybe.$i$Eq$Maybe$eq`), structural as `Basics`'
+                -- (TO26); an instance outside `core` may compare otherwise
+                Just (OEqCustom { same = String.endsWith "$eq" q.name, range = Nothing })
+
             else if q.home.module_ == "Basics" then
                 if witnessIs "$i$Ord$Int" && ((arity == 2 && (q.name == "min" || q.name == "max")) || (arity == 3 && q.name == "clamp")) then
                     Just (OChoose q.name)
@@ -3188,6 +3216,12 @@ operation prims head args =
 
                 else if arity == 2 && witnessIs "$i$Eq$Bool" then
                     equivalence q.name
+
+                else if arity == 2 && isJust head.witness && (q.name == "eq" || q.name == "notEqual") then
+                    -- `==` or `/=` at another type: a custom type's value
+                    -- against a constructor with no fields is a test of its
+                    -- tag (`m.menu /= Nothing`; `m4-refine-t1.md` TO26)
+                    Just (OEqCustom { same = q.name == "eq", range = Nothing })
 
                 else if isJust head.witness then
                     Nothing
@@ -3246,6 +3280,36 @@ operation prims head args =
 
         _ ->
             Nothing
+
+
+{-| Two values of a custom type equal, when one of them is a constructor
+with no fields written in place (`Nothing`, `Closed`): then they are equal
+exactly when their tags are, whatever the other's fields hold
+(`m4-refine-t1.md` TO26). Of two values that both may have fields, nothing
+is said. -}
+sameCtor : Maybe { lo : Int, hi : Int } -> Custom -> Custom -> Maybe Formula
+sameCtor range a b =
+    let
+        bare c =
+            c.ctor /= Nothing && Dict.isEmpty c.known
+    in
+    if bare a || bare b then
+        let
+            within =
+                when range is
+                    Just r ->
+                        [ F.le (Lin.fromInt r.lo) a.tag, F.le a.tag (Lin.fromInt r.hi), F.le (Lin.fromInt r.lo) b.tag, F.le b.tag (Lin.fromInt r.hi) ]
+
+                    Nothing ->
+                        []
+        in
+        -- equal when out of the type's tags (which cannot be) or the same
+        -- tag; so its negation, `/=`, is in range and another tag, and
+        -- "not `Nothing`" is "`Just`", as a match's bounds make it
+        Just (F.any [ F.not (F.all within), F.eq a.tag b.tag ])
+
+    else
+        Nothing
 
 
 {-| `==` (`True`) or `/=` (`False`) at `Bool`, as `Basics` names them. -}
@@ -3418,6 +3482,23 @@ applyOperation env e op args values state =
 
         { op = OIsCtor k, values = [ VCustom c ] } ->
             { value = VBool (F.eq c.tag (Lin.fromInt k)), state = state }
+
+        { op = OEqCustom { same, range }, values = [ VCustom a, VCustom b ] } ->
+            when sameCtor range a b is
+                Just f ->
+                    { value =
+                        VBool
+                            (if same then
+                                f
+
+                             else
+                                F.not f
+                            )
+                    , state = state
+                    }
+
+                Nothing ->
+                    fresh
 
         { op = ODivide, values = [ VInt a, VInt b ] } ->
             if Lin.isConstant b && Basics.not (BigInt.isNegative b.const) && Basics.not (BigInt.isZero b.const) then

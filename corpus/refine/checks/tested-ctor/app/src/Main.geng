@@ -1,0 +1,48 @@
+module Main exposing (main, menuItem, notOpen, sameAsOther)
+
+{-| `==` and `/=` against a constructor with no fields (`m4-refine-t1.md`
+TO26): a test of the value's tag, so a `when` after it knows which
+constructor it has. Two values that may both have fields say nothing. -}
+
+import Task exposing (Task)
+
+
+{-| Never runs: the test before it says the menu is open. -}
+menuItem : Maybe Int -> Int
+menuItem menu =
+    if menu /= Nothing then
+        when menu is
+            Just item ->
+                item
+
+            Nothing ->
+                -1
+
+    else
+        0
+
+
+{-| Never used: the other way round, `== Nothing` before `else`. -}
+notOpen : Maybe Int -> Int
+notOpen menu =
+    if menu == Nothing then
+        0
+
+    else
+        Maybe.withDefault -1 menu
+
+
+{-| Can run, as far as the checker knows: `a == b` between two values
+that may both have fields says nothing of `b`'s constructor. -}
+sameAsOther : Maybe Int -> Maybe Int -> Int
+sameAsOther a b =
+    if a == b && a /= Nothing then
+        Maybe.withDefault -1 b
+
+    else
+        0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
