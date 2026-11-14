@@ -2301,3 +2301,81 @@ the operation is read in bodies only.
 `TmuxMode.dueAt`), and it made the rest of the round possible: a mode's
 handler takes the mode's value from a caller that matched it under the
 test (puritty §VC67).
+
+## TO27 · A local function, and a fold's step: two limits, measured (survey, 2026-11-13)
+
+Gilbert's #4 after round 10 (puritty §VC67): the two checker limits PR17
+named. This section measures them and sets out the choices; it builds
+nothing, since each is a decision about how much the checker infers.
+
+**Measured** (`geng checks` on one program, `at : (k : Int where 0 <= k)
+-> (r : Int where r == k + 1)`, every array at least long enough):
+
+| form | report |
+|---|---|
+| `Array.get (at 1) a` | the default never used |
+| `let next k = at k in Array.get (next 1) a` | `open viaLocal:22 at's k "0 <= k" does not hold, when k = -1`, and the default can run |
+| the same `next` with `(k : Int where 0 <= k) -> (r : Int where r == k + 1)` written on it | the default never used |
+| `Array.foldl (\x n -> step x n) 0 xs`, `step`'s `n` and result `0..100`, read at the result | `open viaFold:50 step's n "0 <= n && n <= 100" does not hold, when n = -1`, and the default can run |
+| the same as a self-calling `loop` | the default never used; `loop`'s invariant inferred |
+
+### TO27.1 · A local function with no signature
+
+**What happens.** A `let`'s function is walked once, its parameters fresh,
+like a top-level function's; a call of it is then a call of a function with
+no promises. So a helper that forwards to a refined function is refused
+inside (nothing is known of `k`) and gives nothing to its callers (nothing
+is known of the result). PR17 met it in `Window.decode`'s `next k =
+advance b at k`, and moved the calls to `advance`.
+
+**Choices:**
+
+- **A. Write the signature** (what works today). Clear, and the rule the
+  guide can state: a local function the checker should see through has a
+  signature, as a top-level one does. Costs the annotation, which Gren
+  code seldom writes on a `let`'s functions.
+- **B. Walk it at each call** (unfold it, as a measure is unfolded, TO14):
+  a non-recursive local function with no signature, used only in
+  saturated calls the checker sees, is walked with the call's arguments,
+  so its goals are proved with what each call knows and its result is
+  what its body answers. Sound under that condition; one used any other
+  way (passed to `Array.map`, partly applied) stays as now. Costs a walk
+  per call, and a goal inside it reported once per call (or merged).
+- **C. Infer its contract** from its calls (the weakest precondition its
+  body needs, the strongest result): more general, much more work, and
+  its failures harder to explain.
+
+**Recommendation:** B, with A as the documented way to state intent. It
+matches how a reader reads a helper of three lines, and it is the
+measure-unfolding the checker already does.
+
+### TO27.2 · A fold's step
+
+**What happens.** `Array.foldl f init xs` is a call of `foldl`, whose
+callback is not refined; a lambda passed to it is walked with its
+parameters fresh (D829), so nothing is known of the accumulator, and a
+refined function called on it is refused. A self-calling local function
+is a loop, whose parameters' invariant the checker infers (TO19.1), so
+the same work written as a loop is proved. PR17: `Array.foldl sizePane`
+became a loop for that reason.
+
+**Choices:**
+
+- **A. Write it as a loop** (what works today).
+- **B. A fold is a loop to the checker:** `Array.foldl`, `foldr`,
+  `indexedFoldl` and the like walk their step as a loop over an element
+  nothing is known of, the accumulator's invariant inferred from `init`
+  and the step as a loop's is. Built into the checker for `core`'s folds,
+  by name, as the measures are.
+- **C. Refinements over a type variable in `core`'s signatures** (an
+  abstract refinement, `foldl : (a -> (b where p) -> (b where p)) -> (b
+  where p) -> Array a -> (b where p)`): what Liquid Haskell does, and the
+  general answer, but a new kind of refinement in the language and its
+  syntax.
+
+**Recommendation:** B. It reuses the loop inference already built and
+proved, needs no syntax, and covers the folds `core` has; C is worth a
+survey of its own if a package outside `core` wants the same.
+
+**Not measured yet:** how many of puritty's 103 remaining fallbacks either
+would remove. The two PR17 met were rewritten by hand at the time.
