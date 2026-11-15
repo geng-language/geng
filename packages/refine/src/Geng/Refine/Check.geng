@@ -3814,11 +3814,21 @@ type Operation
     | ONegate
     | ONot
     | ODivide
+    | OIntegral Integral
     | OMeasure String
     | OChoose String
     | OEquiv Bool
     | OIsCtor Int
     | OEqCustom { same : Bool, range : Maybe { lo : Int, hi : Int } }
+
+
+{-| `Integral`'s three methods that take the divisor first, `modBy d n`,
+`divFloor d n` and `remainderBy d n` (`m4-refine-wrap.md` §WR2, piece 1).
+-}
+type Integral
+    = IModBy
+    | IDivFloor
+    | IRemainderBy
 
 
 headOf : Expr -> { fn : Expr, witness : Maybe Expr }
@@ -3953,6 +3963,15 @@ operation prims head args =
 
                         "$i$Integral$Int$idiv" ->
                             Just ODivide
+
+                        "$i$Integral$Int$modBy" ->
+                            Just (OIntegral IModBy)
+
+                        "$i$Integral$Int$divFloor" ->
+                            Just (OIntegral IDivFloor)
+
+                        "$i$Integral$Int$remainderBy" ->
+                            Just (OIntegral IRemainderBy)
 
                         "$i$Eq$Bool$eq" ->
                             Just (OEquiv True)
@@ -4273,6 +4292,9 @@ applyOperation env e op args values state =
 
             else
                 fresh
+
+        { op = OIntegral kind, values = [ VInt d, VInt n ] } ->
+            integral kind d n state
 
         { op = OChoose name, values = ints } ->
             let
@@ -4765,6 +4787,165 @@ divide a k state =
                 ]
     in
     { value = VInt (Lin.variable made.key), state = know fact "" made.state }
+
+
+{-| `modBy d n`, `divFloor d n` and `remainderBy d n` (`m4-refine-wrap.md`
+§WR2, piece 1), as `Basics`' `Integral Int` instance computes them (A3, A11):
+by `0`, `n`, `0` and `n`; otherwise `divFloor` and `modBy` are the floored
+division and its remainder, `n == d*q + r` with `r` between `0` and `d`,
+`d` excluded, on `d`'s side; `remainderBy` is the truncating one, `n - d *
+(n // d)`, whose sign is `n`'s.
+
+By a literal each is exact: a fresh quotient and remainder tied by the
+identity, or `divide`'s truncated quotient. By any other divisor the
+quotient would multiply two values, so only what holds for each sign of `d`
+is known: the remainder's range, and that it is no further from `0` than `n`.
+None owes anything: each stays within `Int` whatever its operands.
+-}
+integral : Integral -> Lin -> Lin -> State -> Walked
+integral kind d n state =
+    let
+        zero =
+            Lin.fromInt 0
+
+        one =
+            Lin.fromInt 1
+
+        name =
+            when kind is
+                IModBy ->
+                    "modBy"
+
+                IDivFloor ->
+                    "divFloor"
+
+                IRemainderBy ->
+                    "remainderBy"
+
+        written =
+            name ++ " " ++ operand state d ++ " " ++ operand state n
+    in
+    if Lin.isConstant d && BigInt.isZero d.const then
+        { value =
+            VInt
+                (when kind is
+                    IDivFloor ->
+                        zero
+
+                    _ ->
+                        n
+                )
+        , state = state
+        }
+
+    else if Lin.isConstant d then
+        when kind is
+            IRemainderBy ->
+                -- the truncating remainder by `-k` is the one by `k`
+                let
+                    k =
+                        BigInt.abs d.const
+
+                    quotient =
+                        divide n k state
+                in
+                when quotient.value is
+                    VInt q ->
+                        { value = VInt (Lin.sub n (Lin.scale k q)), state = quotient.state }
+
+                    _ ->
+                        quotient
+
+            _ ->
+                let
+                    madeQ =
+                        freshKey ("divFloor " ++ BigInt.toString d.const ++ " " ++ operand state n) state
+
+                    madeR =
+                        freshKey ("modBy " ++ BigInt.toString d.const ++ " " ++ operand state n) madeQ.state
+
+                    q =
+                        Lin.variable madeQ.key
+
+                    r =
+                        Lin.variable madeR.key
+
+                    onDivisorsSide =
+                        if BigInt.isNegative d.const then
+                            F.all [ F.lt d r, F.le r zero ]
+
+                        else
+                            F.all [ F.le zero r, F.lt r d ]
+
+                    fact =
+                        F.all [ F.eq n (Lin.add (Lin.scale d.const q) r), onDivisorsSide ]
+                in
+                { value =
+                    VInt
+                        (when kind is
+                            IDivFloor ->
+                                q
+
+                            _ ->
+                                r
+                        )
+                , state = know fact "" madeR.state
+                }
+
+    else
+        when kind is
+            IDivFloor ->
+                let
+                    made =
+                        freshKey written state
+                in
+                { value = VInt (Lin.variable made.key)
+                , state = know (F.any [ F.ne d zero, F.eq (Lin.variable made.key) zero ]) "" made.state
+                }
+
+            _ ->
+                let
+                    made =
+                        freshKey written state
+
+                    r =
+                        Lin.variable made.key
+
+                    byZero =
+                        F.all [ F.eq d zero, F.eq r n ]
+
+                    -- no further from 0 than `n`, on `n`'s side or at 0
+                    nearer =
+                        F.any
+                            [ F.all [ F.ge n zero, F.le r n ]
+                            , F.all [ F.lt n zero, F.ge r n ]
+                            ]
+
+                    fact =
+                        when kind is
+                            IModBy ->
+                                F.any
+                                    [ byZero
+                                    , F.all [ F.ge d one, F.le zero r, F.lt r d, F.any [ F.lt n zero, F.le r n ] ]
+                                    , F.all [ F.le d (Lin.negate one), F.lt d r, F.le r zero, F.any [ F.gt n zero, F.ge r n ] ]
+                                    ]
+
+                            _ ->
+                                F.any
+                                    [ byZero
+                                    , F.all
+                                        [ F.ne d zero
+                                        , nearer
+                                        , F.any
+                                            [ F.all [ F.ge n zero, F.ge r zero, F.lt r d ]
+                                            , F.all [ F.ge n zero, F.ge r zero, F.lt r (Lin.negate d) ]
+                                            , F.all [ F.lt n zero, F.le r zero, F.gt r (Lin.negate d), F.ge d one ]
+                                            , F.all [ F.lt n zero, F.le r zero, F.gt r d, F.le d (Lin.negate one) ]
+                                            ]
+                                        ]
+                                    ]
+                in
+                { value = VInt r, state = know fact "" made.state }
 
 
 -- CASES

@@ -529,6 +529,14 @@ the checker says so:
 | `at + 8 <= Bytes.length b` with only `at <= Bytes.length b` known | `at <= Bytes.length b - 8` |
 | `(lo + hi) // 2` | `lo + (hi - lo) // 2` |
 
+**Remainders** ([`m4-refine-wrap.md`] §WR4). `modBy`, `divFloor` and
+`remainderBy` are read as `Basics` computes them. By a literal each is exact:
+`modBy 8 (p + 1)` is in `0..7` and differs from `p + 1` by a multiple of 8,
+so a cursor that wraps stays a slot, and `modBy 16 c` is `c` when `c` is
+`0..9` already. By any other divisor, only what holds for each sign of it:
+`modBy size hash` with `0 < size` known is in `0..size - 1`. None of the three
+can wrap, so none owes anything; its operands owe what they always did.
+
 **A product of two values** ([`m4-refine-t1.md` TO19]). `rows * cols` may be
 written in a refinement and in code, and the checker reads it as a value of
 its own, with three things it knows of every product: two values at least 0
@@ -1020,3 +1028,4 @@ has used the first design.
 [`m4-refine-t1.md` TO13]: ../m4-refine-t1.md#to13--piece-4-built-refined-payloads
 [`m4-refine-t1.md` TO14]: ../m4-refine-t1.md#to14--piece-5-a-packages-own-measures-measure--the-build
 [`m4-refine-t1.md` TO19]: ../m4-refine-t1.md#to19--route-b-a-product-of-two-values
+[`m4-refine-wrap.md`]: ../m4-refine-wrap.md

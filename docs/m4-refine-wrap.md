@@ -1,7 +1,7 @@
 # M4 · Wrapping arithmetic, bit operations and other integer types in the checker
 
-Status: **planned 2026-11-15 (Dgmk5); the probe is run (§WR1); nothing
-else built yet.**
+Status: **planned 2026-11-15 (Dgmk5); the probe is run (§WR1); remainders
+in code built (§WR4), in predicates next.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -144,6 +144,35 @@ deferred, its representation open; `@candidate` definitions may not be
 called; no source directive; bit operations between values are surveyed
 before any solver is chosen; same-module top-level functions are walked at
 each call.
+
+## WR4 · Remainders in code, built (2026-11-15)
+
+`Check.integral` reads `Integral Int`'s `modBy`, `divFloor` and
+`remainderBy`, each taking its divisor first, as `Basics`' instance computes
+them:
+
+| divisor | `modBy d n` | `divFloor d n` | `remainderBy d n` |
+|---|---|---|---|
+| `0` | `n` | `0` | `n` |
+| a literal `k` | a fresh `r`, with a fresh `q`: `n == k*q + r`, `r` in `0..k-1` (or `k+1..0` for `k < 0`) | that `q` | `n - abs k * (n // abs k)`, by `divide` |
+| anything else | `r` on `d`'s side of 0 and nearer it than `d`; `r == n` at `d == 0`; `r <= n` when `n >= 0` and `d > 0` (mirrored for `d < 0`) | fresh, `0` at `d == 0` | `r` on `n`'s side, nearer 0 than `d` and no further than `n`; `n` at `d == 0` |
+
+Dgmk5 said "only the range" for a divisor that is not a literal. What is
+built is the range for each sign of the divisor, written as one `or` of
+three cases, so nothing is asked of the solver to choose one: a divisor
+known positive takes the first, one of either sign keeps all three, and the
+counterexample says which (`anySign`, `d = 0, n = -1`). None of the three
+owes a "stays within `Int`": none can leave it.
+
+Cases: `corpus/refine/modulo` (18 goals: the cursor, `weekday`, a count
+already in range unchanged and one of 16 wrapped, `modBy 1`, by `0`, by a
+negative literal, `divFloor` of a negative count, `remainderBy`'s sign, a
+slot of a table whose size is only known positive, a divisor of either
+sign), and `corpus/refine/packed-counter`: a counter kept in a byte and in
+four bits of a packed one, stepped together, proved equal while both stay at
+most 12, and refuted with `inByte = 7` when the second is three bits and the
+total may reach 15. The `refine` gate passes 43 of 43, the `oracle` gate 38
+programs, Z3 agreeing on all 18 and 8 new questions.
 
 ## Decisions
 

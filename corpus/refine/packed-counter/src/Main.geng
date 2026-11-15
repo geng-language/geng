@@ -1,0 +1,52 @@
+module Main exposing (main)
+
+{-| A counter a file format stores in a byte, moved into four bits of a
+packed byte, the two stepped together to show the move is safe
+(m4-refine-wrap.md §WR2, piece 1): they agree although one wraps at 256 and
+the other at 16, because the invariant keeps both at most 12. In three bits,
+with a total up to 15, they part at 7. -}
+
+import Task exposing (Task)
+
+
+type alias Pair =
+    { total : Int where 0 <= total && total <= 12
+    , inByte : Int where 0 <= inByte && inByte <= total
+    , inNibble : Int where inNibble == inByte
+    }
+
+
+step : Pair -> Bool -> (newTotal : Int where 1 <= newTotal && newTotal <= 12) -> Bool -> Pair
+step p restart newTotal tick =
+    if restart then
+        { total = newTotal, inByte = 0, inNibble = 0 }
+
+    else if tick && p.inByte /= p.total then
+        { p | inByte = modBy 256 (p.inByte + 1), inNibble = modBy 16 (p.inNibble + 1) }
+
+    else
+        p
+
+
+type alias Narrow =
+    { total : Int where 0 <= total && total <= 15
+    , inByte : Int where 0 <= inByte && inByte <= total
+    , inThree : Int where inThree == inByte
+    }
+
+
+stepNarrow : Narrow -> Bool -> (newTotal : Int where 1 <= newTotal && newTotal <= 15) -> Bool -> Narrow
+stepNarrow p restart newTotal tick =
+    if restart then
+        { total = newTotal, inByte = 0, inThree = 0 }
+
+    else if tick && p.inByte /= p.total then
+        { p | inByte = modBy 256 (p.inByte + 1), inThree = modBy 8 (p.inThree + 1) }
+
+    else
+        p
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

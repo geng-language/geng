@@ -1,0 +1,115 @@
+module Main exposing (main)
+
+{-| `modBy`, `divFloor` and `remainderBy` in code (m4-refine-wrap.md §WR2,
+piece 1): by a literal each is exact, `modBy` and `divFloor` the floored
+pair and `remainderBy` the truncating remainder; by another divisor only
+what holds for each sign of it. -}
+
+import Task exposing (Task)
+
+
+{-| In range whatever `x` is. -}
+wrap : Int -> (r : Int where 0 <= r && r < 8)
+wrap x =
+    modBy 8 x
+
+
+{-| A round-robin cursor stays a slot. -}
+advance : (p : Int where 0 <= p && p < 8) -> (r : Int where 0 <= r && r < 8)
+advance p =
+    modBy 8 (p + 1)
+
+
+{-| Wrapping a value already in range changes nothing. -}
+noWrap : (c : Int where 0 <= c && c <= 9) -> (r : Int where r == c)
+noWrap c =
+    modBy 16 c
+
+
+{-| A count of 16 wraps to 0. -}
+mayWrap : (c : Int where 0 <= c && c <= 16) -> (r : Int where r == c)
+mayWrap c =
+    modBy 16 c
+
+
+{-| A weekday from a count of days, negative counts too: `modBy` is floored. -}
+weekday : Int -> (r : Int where 0 <= r && r < 7)
+weekday days =
+    modBy 7 days
+
+
+{-| Everything is 0 modulo 1. -}
+byOne : Int -> (r : Int where r == 0)
+byOne x =
+    modBy 1 x
+
+
+{-| By a negative literal the remainder is on the divisor's side. -}
+byNegative : Int -> (r : Int where -4 < r && r <= 0)
+byNegative x =
+    modBy -4 x
+
+
+{-| By 0, `modBy` answers what it was given (A3). -}
+byZero : (x : Int) -> (r : Int where r == x)
+byZero x =
+    modBy 0 x
+
+
+{-| The floored quotient of a count of seconds below an hour is a minute. -}
+minute : (s : Int where 0 <= s && s < 3600) -> (r : Int where 0 <= r && r < 60)
+minute s =
+    divFloor 60 s
+
+
+{-| The floored quotient of a negative count is negative. -}
+before : (s : Int where -60 <= s && s < 0) -> (r : Int where r == -1)
+before s =
+    divFloor 60 s
+
+
+{-| `remainderBy` takes the dividend's sign. -}
+truncated : (n : Int where -5 <= n && n <= -1) -> (r : Int where -3 <= r && r <= 0)
+truncated n =
+    remainderBy 4 n
+
+
+{-| So it is not a slot when the dividend is negative. -}
+notASlot : (n : Int where -5 <= n && n <= 5) -> (r : Int where 0 <= r)
+notASlot n =
+    remainderBy 4 n
+
+
+{-| The truncating remainder by `-4` is the one by `4`. -}
+truncatedNegative : (n : Int where 0 <= n) -> (r : Int where 0 <= r && r < 4)
+truncatedNegative n =
+    remainderBy -4 n
+
+
+{-| A slot of a table whose size is only known positive. -}
+slot : (size : Int where 0 < size) -> Int -> (r : Int where 0 <= r && r < size)
+slot size hash =
+    modBy size hash
+
+
+{-| A count below the size is its own slot. -}
+ownSlot : (size : Int where 0 < size) -> (n : Int where 0 <= n) -> (r : Int where r <= n)
+ownSlot size n =
+    modBy size n
+
+
+{-| A divisor of either sign: the remainder may be negative. -}
+anySign : Int -> Int -> (r : Int where 0 <= r)
+anySign d n =
+    modBy d n
+
+
+{-| The truncating remainder by a divisor of either sign is the dividend's side. -}
+remainderAnySign : Int -> (n : Int where 0 <= n) -> (r : Int where 0 <= r && r <= n)
+remainderAnySign d n =
+    remainderBy d n
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
