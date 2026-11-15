@@ -2017,3 +2017,28 @@ not to compile, so the defines reach the build. puritty's RHEL8 build,
 run in an AlmaLinux 8 container under Xvfb with and without
 `GENG_OS_NO_PIDFD_OPEN`, ends by itself when its program does
 (puritty `docs/rhel8-etx.md` RE5). The real kernel is Gilbert's VM.
+
+## OS37 · A child gets descriptors 0, 1 and 2, and no others (2026-11-15)
+
+Gilbert, on puritty: the shell it starts held puritty's font files.
+Measured on gmktec7, a zsh under puritty had descriptors 4 and 5 open on
+`Fira_Code_Light.ttf`, and every program it ran had them too. `os` opens
+every descriptor of its own close-on-exec (§OS20), but a library's need
+not be: FreeType opens a face's file with `fopen`, which is not, and keeps
+it open while the face lives.
+
+**Now** a spawn closes every descriptor from 3 in the child, whoever opened
+it: with glibc 2.34 and later by the spawn's own last file action,
+`posix_spawn_file_actions_addclosefrom_np(3)`, after the ones that set up 0,
+1 and 2; before 2.34 (RHEL8's 2.28) the parent marks every descriptor from
+3 close-on-exec just before the spawn (`closed_on_exec_from`, by
+`/proc/self/fd`, or every number up to the limit without it), which a
+thread of the program's opening one in that moment could still leak. Windows
+needs nothing: a child on a pseudo console inherits no handles, and a piped
+one only those its handle list names.
+
+Measured, puritty built three ways and a shell run under it on a virtual
+display listing `/proc/$$/fd`: without the change, 0, 1, 2, the shell's own
+10 and the four DejaVu Sans Mono faces (4 to 7); with it, by either path
+(the fallback forced), 0, 1, 2 and 10. The `os` cases pass on `geng-c` and
+`geng-c-gc` (46, the rest Windows').

@@ -43,6 +43,13 @@
  *
  * A pipe's own end is non-blocking and, like every descriptor `os` opens,
  * closed on exec, so a second child does not hold the first one's pipes open.
+ * A child gets descriptors 0, 1 and 2 and no others, whoever opened them: a
+ * library's opened without close-on-exec (FreeType's font files, by
+ * `fopen`) was every child's too, and so its children's (puritty's shell
+ * held its font files, m3-os.md §OS37). With glibc 2.34 the spawn closes
+ * the rest itself (`addclosefrom_np`); before it the parent marks every
+ * descriptor from 3 close-on-exec just before the spawn, which a thread of
+ * the program's opening one in that moment could still leak.
  * The child's signal mask is emptied and `SIGPIPE` set back to its default.
  *
  * A child on a terminal (`m3-os.md` §OS25, D1024) starts in a session of its
@@ -80,6 +87,36 @@
 
 #if (!defined(__GLIBC__) || __GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 29)) && !defined(GENG_OS_NO_ADDFCHDIR)
 #define HAVE_ADDFCHDIR 1
+#endif
+
+#if defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 34)) && !defined(GENG_OS_NO_ADDCLOSEFROM)
+#define HAVE_ADDCLOSEFROM 1
+#else
+#include <dirent.h>
+/* Every descriptor from 3 marked close-on-exec, for a glibc whose spawn
+ * cannot close them: those `/proc/self/fd` lists, or, without it, every
+ * number up to the limit. */
+static void closed_on_exec_from(int first) {
+    DIR *d = opendir("/proc/self/fd");
+    if (d != NULL) {
+        int own = dirfd(d);
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            int fd = atoi(e->d_name);
+            if (fd >= first && fd != own) {
+                int flags = fcntl(fd, F_GETFD);
+                if (flags >= 0 && !(flags & FD_CLOEXEC)) fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
+            }
+        }
+        closedir(d);
+        return;
+    }
+    long most = sysconf(_SC_OPEN_MAX);
+    for (int fd = first; fd < (most > 0 && most < 65536 ? most : 65536); fd++) {
+        int flags = fcntl(fd, F_GETFD);
+        if (flags >= 0 && !(flags & FD_CLOEXEC)) fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
+    }
+}
 #endif
 
 /* The system call numbers a C library older than the calls may not name
@@ -369,6 +406,12 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
         posix_spawn_file_actions_adddup2(&actions, 0, 1);
         posix_spawn_file_actions_adddup2(&actions, 0, 2);
     }
+    /* 0, 1 and 2, and no other */
+#ifdef HAVE_ADDCLOSEFROM
+    posix_spawn_file_actions_addclosefrom_np(&actions, 3);
+#else
+    closed_on_exec_from(3);
+#endif
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
     sigset_t none, pipe_only;
