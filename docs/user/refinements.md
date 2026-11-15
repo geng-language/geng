@@ -111,6 +111,11 @@ firstOf : (a : Array x where Array.length a > 0) -> x
 - `//`, and `modBy`, `divFloor` and `remainderBy` applied to two numbers,
   divisor first: `tail == modBy 8 (head + size)` ([`m4-refine-wrap.md`]
   §WR5, below);
+- `Bitwise`'s methods, qualified as code writes them, each with a constant
+  where it needs one: a mask for `and`, `or` and `xor`, a count for a shift,
+  `wire == Bitwise.and 7 key` ([`m4-refine-wrap.md`] §WR12, below). One with
+  no constant, `Bitwise.and a b`, is refused where it is written, `BIT
+  OPERATION BY A VALUE`;
 - `<`, `<=`, `>`, `>=`, `==` and `/=`, each comparing two numbers, and `==`
   and `/=` comparing two conditions, never a condition and a number;
 - `&&`, `||`, `not`, `True`, `False` and parentheses.
@@ -543,6 +548,18 @@ A remainder written in a predicate is read the same way, and the same
 remainder of the same sum is one value wherever it is written, so a ring
 buffer's `tail == modBy 8 (head + size)` is proved of the ring a put builds
 with `modBy 8 (r.tail + 1)`.
+
+**Bit operations by a constant** ([`m4-refine-wrap.md`] §WR12). `Bitwise`'s
+methods at `Int`, with a constant mask or count, are read exactly, as sums of
+remainders: `Bitwise.and 255 x` is `modBy 256 x`, negative `x` too, so it is a
+byte whatever `x` is; `Bitwise.shiftRightBy 3 key * 8 + Bitwise.and 7 key ==
+key`; `Bitwise.or 0x80 (Bitwise.and 0x3F c)` is a UTF-8 continuation byte;
+`Bitwise.and 1023 hash` indexes a table of 1,024. `or` and `xor` are exact
+for any value. `shiftLeftBy` wraps, as it is defined to, and owes nothing,
+so `shiftLeftBy 24 b` is accepted; a refinement that wanted it not to wrap is
+refuted at the byte that does, `b = 128`, with the shift shown as the
+arithmetic it is read as. Two values, `Bitwise.and a b`, are a value the
+checker does not see inside, the same for the same operands.
 
 **`==` on records** ([`m4-refine-wrap.md`] §WR6) compares field by field,
 as the compiler's own `==` does: `{ fg = if selected then a else fg, bold =

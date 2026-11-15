@@ -1,0 +1,196 @@
+module Main exposing (main)
+
+{-| `Bitwise` by a constant (m4-refine-wrap.md §WR2, piece 7; §WR12): masks,
+shifts and flags read as sums of remainders, in code and in predicates, and
+exact for negative values too. -}
+
+import Bitwise
+import Task exposing (Task)
+
+
+-- MASKS
+
+
+{-| A byte, whatever `x` is. -}
+lowByte : Int -> (r : Int where 0 <= r && r <= 255)
+lowByte x =
+    Bitwise.and 0xFF x
+
+
+{-| A mask of low ones is the remainder, negative `x` too: two's
+complement's low bits are the floored remainder. -}
+lowBitsAreModBy : (x : Int) -> (r : Int where r == modBy 8 x)
+lowBitsAreModBy x =
+    Bitwise.and x 7
+
+
+{-| A mask of high ones clears the low bits, below `x` by at most 7. -}
+alignDown : (x : Int) -> (r : Int where modBy 8 r == 0 && x - 7 <= r && r <= x)
+alignDown x =
+    Bitwise.and -8 x
+
+
+{-| A mask in the middle keeps a nibble in place. -}
+highNibble : Int -> (r : Int where 0 <= r && r <= 0xF0 && modBy 16 r == 0)
+highNibble x =
+    Bitwise.and 0xF0 x
+
+
+{-| A value already a byte is unchanged by the byte mask. -}
+byteKept : (b : Int where 0 <= b && b < 256) -> (r : Int where r == b)
+byteKept b =
+    Bitwise.and 255 b
+
+
+{-| A value that may be larger is not. -}
+byteNotKept : (b : Int where 0 <= b && b <= 256) -> (r : Int where r == b)
+byteNotKept b =
+    Bitwise.and 255 b
+
+
+{-| An index into a table of 1,024 slots, from any hash. -}
+slotOf : (table : Array Int where Array.length table == 1024) -> Int -> Int
+slotOf table hash =
+    at table (Bitwise.and 1023 hash)
+
+
+at : (array : Array Int) -> (i : Int where 0 <= i && i < Array.length array) -> Int
+at array i =
+    Array.get i array |> Maybe.withDefault 0
+
+
+-- FLAGS
+
+
+{-| Setting the top bit of a seven-bit value adds 128. -}
+setTop : (b : Int where 0 <= b && b < 128) -> (r : Int where r == b + 128)
+setTop b =
+    Bitwise.or 0x80 b
+
+
+{-| A UTF-8 continuation byte, from any code point's six bits. -}
+continuation : Int -> (r : Int where 0x80 <= r && r <= 0xBF)
+continuation c =
+    Bitwise.or 0x80 (Bitwise.and 0x3F c)
+
+
+{-| Toggling the low bit of a bit. -}
+toggle : (b : Int where 0 <= b && b <= 1) -> (r : Int where r == 1 - b)
+toggle b =
+    Bitwise.xor 1 b
+
+
+{-| `or` with a negative constant: at least -16, whatever `x` is. -}
+orNegative : Int -> (r : Int where -16 <= r && r < 0)
+orNegative x =
+    Bitwise.or -16 x
+
+
+{-| The complement is `-x - 1`. -}
+flip : (x : Int) -> (r : Int where r == -x - 1)
+flip x =
+    Bitwise.complement x
+
+
+-- SHIFTS
+
+
+{-| A protobuf key is its field number and wire type. -}
+splitKey : (key : Int where 0 <= key) -> (r : Int where r == key)
+splitKey key =
+    Bitwise.shiftRightBy 3 key * 8 + Bitwise.and 7 key
+
+
+{-| The high nibble of a byte. -}
+highOfByte : (b : Int where 0 <= b && b < 256) -> (r : Int where 0 <= r && r < 16)
+highOfByte b =
+    Bitwise.shiftRightBy 4 b
+
+
+{-| An arithmetic shift keeps the sign. -}
+signOf : (x : Int where x < 0) -> (r : Int where r == -1)
+signOf x =
+    Bitwise.shiftRightBy 31 x
+
+
+{-| A logical shift does not: the top four bits of any value. -}
+topNibble : Int -> (r : Int where 0 <= r && r < 16)
+topNibble x =
+    Bitwise.shiftRightZfBy 28 x
+
+
+{-| A count past the width saturates to 0. -}
+shiftedOut : Int -> (r : Int where r == 0)
+shiftedOut x =
+    Bitwise.shiftRightZfBy 40 x
+
+
+{-| A byte moved up one place is the product. -}
+upOne : (b : Int where 0 <= b && b < 256) -> (r : Int where r == b * 256)
+upOne b =
+    Bitwise.shiftLeftBy 8 b
+
+
+{-| Into the top byte a large byte wraps negative, as the shift is defined
+to. -}
+intoTop : (b : Int where 0 <= b && b < 256) -> (r : Int where 0 <= r)
+intoTop b =
+    Bitwise.shiftLeftBy 24 b
+
+
+{-| A negative count is no shift (A4). -}
+negativeCount : (x : Int) -> (r : Int where r == x)
+negativeCount x =
+    Bitwise.shiftLeftBy -1 x
+
+
+{-| RGB565's three fields, each in range. -}
+red : Int -> (r : Int where 0 <= r && r < 32)
+red pixel =
+    Bitwise.and 0x1F (Bitwise.shiftRightBy 11 pixel)
+
+
+green : Int -> (r : Int where 0 <= r && r < 64)
+green pixel =
+    Bitwise.and 0x3F (Bitwise.shiftRightBy 5 pixel)
+
+
+-- BETWEEN TWO VALUES
+
+
+{-| Two values: a call like any other, its value unknown. -}
+both : Int -> Int -> (r : Int where 0 <= r)
+both a b =
+    Bitwise.and a b
+
+
+{-| ... but one value, twice. -}
+same : Int -> Int -> (r : Int where r == 0)
+same a b =
+    Bitwise.and a b - Bitwise.and a b
+
+
+-- IN PREDICATES
+
+
+{-| A predicate says what the code does. -}
+lowNibble : (x : Int) -> (r : Int where r == Bitwise.and 15 x)
+lowNibble x =
+    modBy 16 x
+
+
+{-| A byte, said with a mask. -}
+fromByte : (b : Int where Bitwise.and 255 b == b) -> (r : Int where 0 <= r && r < 256)
+fromByte b =
+    b
+
+
+{-| A flag set's bit, from a predicate on a shift. -}
+flagged : (flags : Int where Bitwise.shiftRightBy 3 flags == 1 && 0 <= flags) -> (r : Int where 8 <= r && r < 16)
+flagged flags =
+    flags
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

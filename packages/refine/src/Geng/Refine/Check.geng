@@ -73,6 +73,7 @@ import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Core.Prim as Prim
 import Geng.Refine.Atom exposing (callKey, callLemmas, callOperands, callParts, decodeLin, encodeLin, escapeAtom, isRemainder, remainderKey, remainderLemmas, remainderOperands, remainderParts)
+import Geng.Refine.Bits as Bits
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Lin as Lin exposing (Lin)
 import UInt32
@@ -3251,6 +3252,42 @@ recordEquality env head args =
 callOperationOrCall : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
 callOperationOrCall ctx env e head args state =
     when operation ctx.prims head args |> Maybe.map (withTagRange ctx args) is
+        Just (OBits name) ->
+            -- by a constant, what `Bits.read` makes of it; otherwise a call
+            -- like any other, one atom for equal operands (§WR7, §WR12)
+            let
+                walked =
+                    evalAll ctx env args state
+
+                ints =
+                    Array.mapAndKeepJust
+                        (\v ->
+                            when v is
+                                VInt l ->
+                                    Just l
+
+                                _ ->
+                                    Nothing
+                        )
+                        walked.values
+            in
+            when (if Array.length ints == Array.length args then
+                    Bits.read name ints
+
+                  else
+                    Nothing
+                 ) is
+                Just l ->
+                    { value = VInt l, state = walked.state }
+
+                Nothing ->
+                    when pureCall head walked.values e.type_ walked.state is
+                        Just same ->
+                            same
+
+                        Nothing ->
+                            freshFor ("the call at " ++ spanText e.span) e.type_ walked.state
+
         Just op ->
             let
                 walked =
@@ -3401,11 +3438,18 @@ pureCall head values type_ state =
         shownArgs =
             String.join " " (Array.map (callArgShown state) values)
 
-        -- an instance's method by the method's name, `and` for
-        -- `$i$Bits$Int$and`
+        -- an instance's method by the method's name, qualified as code
+        -- writes it outside `Basics`: `Bitwise.and` for `$i$Bits$Int$and`,
+        -- never a bare `and`, which is `Basics`' on `Bool`s
         shown q =
             (if String.startsWith "$i$" q.name then
-                String.split "$" q.name |> Array.last |> Maybe.withDefault q.name
+                (if q.home.module_ == "Basics" then
+                    ""
+
+                 else
+                    q.home.module_ ++ "."
+                )
+                    ++ (String.split "$" q.name |> Array.last |> Maybe.withDefault q.name)
 
              else
                 q.name
@@ -4123,6 +4167,7 @@ type Operation
     | ONot
     | ODivide
     | OIntegral Integral
+    | OBits String
     | OMeasure String
     | OChoose String
     | OEquiv Bool
@@ -4169,6 +4214,16 @@ headOf fn =
 
         _ ->
             { fn = fn, witness = Nothing }
+
+
+{-| A method of `Bits Int` by its name, given as many operands as it takes. -}
+bitsMethod : String -> Int -> Maybe Operation
+bitsMethod name arity =
+    if (name == "complement" && arity == 1) || (Array.member name [ "and", "or", "xor", "shiftLeftBy", "shiftRightBy", "shiftRightZfBy" ] && arity == 2) then
+        Just (OBits name)
+
+    else
+        Nothing
 
 
 isCore : String -> String -> Core.QualName -> Bool
@@ -4250,6 +4305,11 @@ operation prims head args =
                 -- method (`Maybe.$i$Eq$Maybe$eq`), structural as `Basics`'
                 -- (TO26); an instance outside `core` may compare otherwise
                 Just (OEqCustom { same = String.endsWith "$eq" q.name, range = Nothing })
+
+            else if q.home.module_ == "Bitwise" && Basics.not (isJust head.witness) && String.startsWith "$i$Bits$Int$" q.name then
+                -- `Bitwise`'s methods at `Int` (§WR12): by a constant each is
+                -- a linear form over remainders
+                bitsMethod (String.dropFirst 12 q.name) arity
 
             else if q.home.module_ == "Basics" then
                 if witnessIs "$i$Ord$Int" && ((arity == 2 && (q.name == "min" || q.name == "max")) || (arity == 3 && q.name == "clamp")) then
@@ -8893,6 +8953,19 @@ term names e =
 
                 { op = Just (OIntegral kind), terms = [ Just d, Just n ] } ->
                     Just (remainder kind d n)
+
+                { op = Just (OBits name) } ->
+                    -- by a constant only: a predicate's `Bitwise` reads as
+                    -- the code's does (§WR12)
+                    let
+                        known =
+                            Array.mapAndKeepJust (\t -> t) terms
+                    in
+                    if Array.length known == Array.length terms then
+                        Bits.read name known
+
+                    else
+                        Nothing
 
                 { op = Just ODivide, terms = [ Just n, Just d ] } ->
                     truncatedQuotient n d

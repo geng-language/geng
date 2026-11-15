@@ -240,7 +240,8 @@ SUITES = [
     ),
     Suite("url", "packages/url/tests", [Run("Main", {"passed": 105, "failed": 0})], beam=True, native=True),
     # 42 since m4-refine-wrap.md §WR10: §WR9's atoms, and the report as JSON.
-    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 42, "failed": 0})], beam=True, native=True),
+    # 55 since §WR12: `Bitwise` by a constant against `Bitwise` itself.
+    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 55, "failed": 0})], beam=True, native=True),
     Suite("node", "vendor/gren-lang/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",

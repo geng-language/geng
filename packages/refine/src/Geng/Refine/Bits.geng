@@ -1,0 +1,223 @@
+module Geng.Refine.Bits exposing (read)
+
+{-| `Bitwise`'s methods at `Int` by a constant, read as linear forms over
+remainders (geng-lang `m4-refine-wrap.md` §WR12, Dgmk12), the same in code
+and in a predicate.
+
+An `Int` is 32 bits of two's complement, and its low `h` bits, read as an
+unsigned number, are its Euclidean remainder by `2^h`: `modBy (2^h) x`,
+negative `x` too. So bits `lo` to `hi - 1` of `x`, in place, are
+`modBy (2^hi) x - modBy (2^lo) x`, and `and c x` is the sum of that over the
+runs of ones in `c` when `c` is not negative, and `x` less the sum over its
+runs of zeros when it is. The rest follow from `and`, each exact for every
+`x`, not only for `x` known not negative:
+
+| operation | read as |
+|---|---|
+| `and c x` | the runs, as above |
+| `or c x` | `x + c - and c x` |
+| `xor c x` | `x + c - 2 * and c x` |
+| `complement x` | `-x - 1` |
+| `shiftRightBy k x` | `divFloor (2^k) x`, `k` at most 31 |
+| `shiftRightZfBy k x` | `divFloor (2^k) (modBy (2^32) x)` |
+| `shiftLeftBy k x` | `modBy (2^32) (x * 2^k + 2^31) - 2^31`, the product wrapped |
+
+A count below 1 is the identity and one of 32 or more saturates, as
+`Bitwise`'s A4 table says. `shiftLeftBy` wraps, as it is defined to, rather
+than owing that its product stays within `Int`: packing a byte into the top
+of a word is what it is for. With every operand a constant the answer is
+`Bitwise`'s own; with no constant where one is needed, `Nothing`, and the
+call is read as any other.
+
+@docs read
+
+-}
+
+import BigInt exposing (BigInt)
+import Bitwise
+import Geng.Refine.Atom as Atom
+import Geng.Refine.Lin as Lin exposing (Lin)
+
+
+{-| The method by its name (`and`, `shiftLeftBy`, …) and its operands, as
+`Bitwise` takes them: a count first for a shift. -}
+read : String -> Array Lin -> Maybe Lin
+read name operands =
+    let
+        constants =
+            Array.mapAndKeepJust constantOf operands
+    in
+    if Array.length constants == Array.length operands then
+        computed name constants |> Maybe.map Lin.fromInt
+
+    else
+        symbolic name operands
+
+
+symbolic : String -> Array Lin -> Maybe Lin
+symbolic name operands =
+    when { name = name, operands = Array.map (\l -> { lin = l, constant = constantOf l }) operands } is
+        { name = "complement", operands = [ x ] } ->
+            Just (Lin.sub (Lin.negate x.lin) (Lin.fromInt 1))
+
+        { name = "and", operands = [ a, b ] } ->
+            withConstant a b (\c x -> andBy c x)
+
+        { name = "or", operands = [ a, b ] } ->
+            withConstant a b (\c x -> Lin.sub (Lin.add x (Lin.fromInt c)) (andBy c x))
+
+        { name = "xor", operands = [ a, b ] } ->
+            withConstant a b (\c x -> Lin.sub (Lin.add x (Lin.fromInt c)) (Lin.scale (BigInt.fromInt 2) (andBy c x)))
+
+        { name = "shiftRightBy", operands = [ { constant = Just k }, x ] } ->
+            Just
+                (if k < 1 then
+                    x.lin
+
+                 else
+                    floored (min k 31) x.lin
+                )
+
+        { name = "shiftRightZfBy", operands = [ { constant = Just k }, x ] } ->
+            Just
+                (if k < 1 then
+                    x.lin
+
+                 else if k >= 32 then
+                    Lin.fromInt 0
+
+                 else
+                    floored k (low 32 x.lin)
+                )
+
+        { name = "shiftLeftBy", operands = [ { constant = Just k }, x ] } ->
+            Just
+                (if k < 1 then
+                    x.lin
+
+                 else if k >= 32 then
+                    Lin.fromInt 0
+
+                 else
+                    Lin.sub (low 32 (Lin.add (Lin.scale (twoTo k) x.lin) (Lin.constant (twoTo 31)))) (Lin.constant (twoTo 31))
+                )
+
+        _ ->
+            Nothing
+
+
+withConstant : { lin : Lin, constant : Maybe Int } -> { lin : Lin, constant : Maybe Int } -> (Int -> Lin -> Lin) -> Maybe Lin
+withConstant a b f =
+    when { a = a.constant, b = b.constant } is
+        { a = Just c } ->
+            Just (f c b.lin)
+
+        { b = Just c } ->
+            Just (f c a.lin)
+
+        _ ->
+            Nothing
+
+
+{-| Every operand a constant: `Bitwise`'s answer. -}
+computed : String -> Array Int -> Maybe Int
+computed name values =
+    when { name = name, values = values } is
+        { name = "complement", values = [ x ] } ->
+            Just (Bitwise.complement x)
+
+        { name = "and", values = [ a, b ] } ->
+            Just (Bitwise.and a b)
+
+        { name = "or", values = [ a, b ] } ->
+            Just (Bitwise.or a b)
+
+        { name = "xor", values = [ a, b ] } ->
+            Just (Bitwise.xor a b)
+
+        { name = "shiftLeftBy", values = [ k, x ] } ->
+            Just (Bitwise.shiftLeftBy k x)
+
+        { name = "shiftRightBy", values = [ k, x ] } ->
+            Just (Bitwise.shiftRightBy k x)
+
+        { name = "shiftRightZfBy", values = [ k, x ] } ->
+            Just (Bitwise.shiftRightZfBy k x)
+
+        _ ->
+            Nothing
+
+
+{-| `and c x`: the runs of ones in `c`, or `x` less the runs of zeros. -}
+andBy : Int -> Lin -> Lin
+andBy c x =
+    let
+        sumOf runsOf =
+            Array.foldl (\run acc -> Lin.add acc (Lin.sub (low run.hi x) (low run.lo x))) (Lin.fromInt 0) (runs runsOf)
+    in
+    if c >= 0 then
+        sumOf c
+
+    else
+        Lin.sub x (sumOf (Bitwise.complement c))
+
+
+{-| The runs of ones in a value that is not negative, each as the bits from
+`lo` up to `hi - 1`. -}
+runs : Int -> Array { lo : Int, hi : Int }
+runs c =
+    let
+        step bit acc =
+            let
+                set =
+                    Bitwise.and (Bitwise.shiftRightBy bit c) 1 == 1
+            in
+            when { set = set, open = acc.open } is
+                { set = True, open = Nothing } ->
+                    { acc | open = Just bit }
+
+                { set = False, open = Just lo } ->
+                    { open = Nothing, done = Array.pushLast { lo = lo, hi = bit } acc.done }
+
+                _ ->
+                    acc
+
+        last =
+            Array.foldl step { open = Nothing, done = [] } (Array.range 0 31)
+    in
+    when last.open is
+        Just lo ->
+            Array.pushLast { lo = lo, hi = 31 } last.done
+
+        Nothing ->
+            last.done
+
+
+{-| `modBy (2^h) x`, the low `h` bits; `0` for none. -}
+low : Int -> Lin -> Lin
+low h x =
+    if h == 0 then
+        Lin.fromInt 0
+
+    else
+        Lin.variable (Atom.remainderKey "m" (Lin.constant (twoTo h)) x)
+
+
+{-| `divFloor (2^h) x`. -}
+floored : Int -> Lin -> Lin
+floored h x =
+    Lin.variable (Atom.remainderKey "f" (Lin.constant (twoTo h)) x)
+
+
+twoTo : Int -> BigInt
+twoTo h =
+    BigInt.shiftLeftBy h BigInt.one
+
+
+constantOf : Lin -> Maybe Int
+constantOf l =
+    if Lin.isConstant l then
+        BigInt.toInt l.const
+
+    else
+        Nothing

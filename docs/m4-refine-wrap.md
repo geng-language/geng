@@ -4,8 +4,8 @@ Status: **planned 2026-11-15 (Dgmk5); the probe is run (§WR1); remainders
 built in code (§WR4) and in predicates (§WR5, Dgmk6); `==` on records built
 (§WR6, Dgmk7); equal calls built (§WR7, Dgmk8); small top-level helpers walked
 at each call (§WR8, Dgmk9); what holds each, §WR9; the report as JSON
-built (§WR10, Dgmk10); `@candidate` built (§WR11, Dgmk11); next, `Bitwise` by
-a constant.**
+built (§WR10, Dgmk10); `@candidate` built (§WR11, Dgmk11); `Bitwise` by a
+constant built (§WR12, Dgmk12); next, `Bitwise.popCount`.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -516,6 +516,96 @@ As §WR11 says: the attribute on an annotated value that refines something,
 neither exposed nor named in its module; its goals reported, marked, and
 never refusing; carried in Core at field 22.
 
+## WR12 · `Bitwise` by a constant (2026-11-15)
+
+Piece 7. `Bits Int`'s seven methods reach Core as
+`Bitwise.$i$Bits$Int$and` and the rest, with no witness, and the checker
+reads each with a constant where it needs one as a linear form over the
+remainder atoms of §WR4 (`Geng.Refine.Bits.read`), the same function in
+code and in a predicate:
+
+| operation | read as |
+|---|---|
+| `and c x` | the runs of ones in `c`: `Σ (modBy (2^hi) x - modBy (2^lo) x)`; for `c < 0`, `x` less the same over its runs of zeros |
+| `or c x` | `x + c - and c x` |
+| `xor c x` | `x + c - 2 * and c x` |
+| `complement x` | `-x - 1` |
+| `shiftRightBy k x` | `divFloor (2^k) x`, `k` at most 31 |
+| `shiftRightZfBy k x` | `divFloor (2^k) (modBy (2^32) x)` |
+| `shiftLeftBy k x` | `modBy (2^32) (x * 2^k + 2^31) - 2^31` |
+
+with A4's counts: below 1 the identity, 32 or more saturating. Each is
+exact for every `Int`, negative ones too, since an `Int`'s low `h` bits read
+as an unsigned number are its floored remainder by `2^h`, and `a + b ==
+or a b + and a b` holds of two's complement integers of any width. The
+constant may be on either side of `and`, `or` and `xor`; with every operand
+a constant the answer is `Bitwise`'s own. With no constant where one is
+needed, the call is what it was before: one atom for equal operands
+(§WR7), shown as code writes it, `Bitwise.and a b`, not as `Basics`' `and`.
+
+**Two departures from §WR2's plan, both Dgmk12.** `or` and `xor` are exact
+for any value, not only for one known not negative, by the identity above;
+the plan's "a range otherwise" is not needed. And `shiftLeftBy k` is the
+product **wrapped**, as `Bitwise` defines it, rather than the product with an
+obligation that it stays within `Int`: putting a byte in a word's top byte,
+`shiftLeftBy 24 b`, is what a shift is for, and an obligation would refuse
+that correct code. A wrap a refinement did not expect is still found, as a
+refutation with the value that wraps (`intoTop` below, at `b = 128`).
+
+**In a predicate** `Bitwise`'s methods are written qualified, as code writes
+them (`Bitwise.and 255 x`, `Bitwise.shiftRightBy 3 key`), each operand as a
+remainder's is (§WR9: a literal, a name and its fields, a negation, or a
+chain in parentheses; never a call). Both parsers read them; canonicalization
+resolves the qualified name through `_q_methods` to `Bits`' method, whose
+instance the type at that use chooses, as a remainder's does. Since the
+checker can read one only by a constant, a call with none, `Bitwise.and a b`
+or a shift whose count names a value, is refused where it is written: `BIT
+OPERATION BY A VALUE`. "Constant" is syntactic there, an operand that names
+nothing. The grammar's `BAD REFINEMENT` hint names the new form, which
+re-records four reject cases' text.
+
+**What it reports.** The values of a refutation are the remainders it was
+read as: `intoTop`'s is `modBy 4294967296 (16777216 * b + 2147483648) = 0`
+at `b = 128`, which is the shift's wrap shown as the arithmetic it is.
+`equal-calls`' `swapped` puts `shiftLeftBy 16 x` inside an `or` of two
+values, so its refutation now shows the shift that way too, where it showed
+an opaque `shiftLeftBy 16 x` before, with values a shift could not give.
+
+**Held by:** `corpus/refine/bitwise-constants`, 29 goals, 26 proved: a
+byte mask in range and equal to `modBy 256`, a negative mask aligning
+down, a middle mask, a byte kept and a 256 not kept (refuted at `b =
+256`), a table of 1,024 slots indexed by `and 1023` of any hash, a top bit
+set, a UTF-8 continuation byte, a toggled bit, `or` with a negative
+constant, the complement, a protobuf key split into field and wire type and
+put back, a byte's high nibble, the sign by `shiftRightBy 31`, the top
+nibble of any value by `shiftRightZfBy 28`, a count of 40 saturating, a
+byte moved up one place, a negative count, RGB565's red and green fields;
+`and` of two values refuted and one value twice proved (§WR7); and three
+predicates: a result `== Bitwise.and 15 x` proved of `modBy 16 x`, a byte
+said as `Bitwise.and 255 b == b`, and a flag by `Bitwise.shiftRightBy 3
+flags == 1`. It checks in about a second. `corpus/reject/refinement-bits-by-value`
+and `refinement-bits-count-by-value`. `packages/refine/tests`'
+`Test.Bits`, 13 tests: each reading, its remainders evaluated as `Basics`
+computes them, against `Bitwise` itself for 17 masks (runs of ones
+anywhere, negative ones, the smallest `Int`) and every count from -2 to 34,
+over 97 values that include both ends of `Int`, and a fuzzer over masks and
+values; breaking the wrap or the run sum fails four of them.
+`gren-format-lib`'s `Refinements/BitwisePredicates` fixture, and its random
+generator writing `Bitwise` calls in predicates from a stream of its own
+(18 over 150 seeds replayed, all seven methods among them).
+
+Not done here, and §WR3's survey: two values (`or (shiftLeftBy 11 r)
+(shiftLeftBy 5 g)`, packing RGB565 rather than reading it), shifts by a
+value, and `popCount`, which is piece 8.
+
+## Dgmk12 · `Bitwise` by a constant is exact, `shiftLeftBy` wraps, and a predicate's needs a constant
+
+As §WR12 says: the seven methods at `Int` read as sums of remainders, exact
+for every value; `or` and `xor` by the identity with `and`, with no range
+fallback; `shiftLeftBy` read as the wrapped product, owing nothing; in a
+predicate, qualified as in code, and refused (`BIT OPERATION BY A VALUE`)
+with no constant where one is needed.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
@@ -531,3 +621,5 @@ never refusing; carried in Core at field 22.
   `GENG_REFINE_JSON` names (§WR10).
 - **Dgmk11** — `@candidate`: refinements asked and not required, on a
   value nothing names (§WR11).
+- **Dgmk12** — `Bitwise` by a constant is exact, `shiftLeftBy` wraps, and
+  a predicate's needs a constant (§WR12).

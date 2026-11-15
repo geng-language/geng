@@ -11102,7 +11102,25 @@ the way to build the first Geng-written compiler from source.
       `Bitwise.popCount`, the other integer types, and a scaling bench;
       then surveys of element refinements, bit operations between values
       (shared with the model checker above), a type wider than 64 bits and
-      a step loop updating an array in place. The probe is run (§WR1).
+      a step loop updating an array in place. The probe is run (§WR1);
+      pieces 1 to 7 are built (§WR4 to §WR12, Dgmk6 to Dgmk12); next,
+      `Bitwise.popCount`.
+- [ ] **A case on a value just built, on the BEAM** (found 2026-11-15,
+      by §WR12's unit tests under `suites.py`'s `refine-beam`): `m /= Just
+      (BigInt.fromInt v)`, `Maybe`'s `==` at a type with an `Eq` of its own,
+      becomes a Core `case` on a `let` bound to `Just …`, and the emitter
+      writes its fallback as `_ -> false` after a `{just, _}` clause that
+      `erlc` can see always matches: "this clause cannot match because a
+      previous clause … always matches", which the suite gate refuses
+      (§TT30.5). At `Maybe Int` the comparison is emitted without the case
+      and nothing warns. Eight lines reproduce it (a `beam` application
+      whose `main` calls `differs : Maybe BigInt -> Int -> Bool`). The
+      program is right and only the warning is wrong. Two places could fix
+      it: the BEAM emitter leaving the fallback out when `Range` knows the
+      scrutinee's constructor (a fact of a new kind there), or the Core
+      inliner folding a case of a known constructor, for every backend.
+      *For Gilbert.* Until then, `Test.Bits` compares with a `when` on the
+      reading rather than against `Just …`.
 
 ### M7 — before the public release (D439)
 

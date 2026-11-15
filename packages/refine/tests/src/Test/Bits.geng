@@ -1,0 +1,152 @@
+module Test.Bits exposing (tests)
+
+{-| `Bitwise` by a constant, read as linear forms over remainders
+(geng-lang `m4-refine-wrap.md` §WR12, Dgmk12): each reading, its remainders
+evaluated as `Basics` computes them, is what `Bitwise` itself answers, for
+masks with runs of ones anywhere, negative ones, every shift count from
+below 0 to past 32, and values at `Int`'s two ends. That the reading is
+exact is what lets a predicate say `Bitwise.and 255 x` and mean it.
+-}
+
+import BigInt exposing (BigInt)
+import Bitwise
+import Dict
+import Expect exposing (Expectation)
+import Fuzz
+import Geng.Refine.Atom as Atom
+import Geng.Refine.Bits as Bits
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Test exposing (Test, describe, fuzz, test)
+
+
+tests : Test
+tests =
+    describe "Geng.Refine.Bits"
+        [ describe "by a constant, against Bitwise"
+            [ test "and" <| \_ -> agrees "and" Bitwise.and masks True
+            , test "or" <| \_ -> agrees "or" Bitwise.or masks True
+            , test "xor" <| \_ -> agrees "xor" Bitwise.xor masks True
+            , test "shiftLeftBy" <| \_ -> agrees "shiftLeftBy" Bitwise.shiftLeftBy counts False
+            , test "shiftRightBy" <| \_ -> agrees "shiftRightBy" Bitwise.shiftRightBy counts False
+            , test "shiftRightZfBy" <| \_ -> agrees "shiftRightZfBy" Bitwise.shiftRightZfBy counts False
+            , test "complement" <| \_ ->
+                Array.keepIf (\v -> not (cameTo (Bitwise.complement v) (evaluate v (Bits.read "complement" [ x ] |> Maybe.withDefault x)))) values
+                    |> Expect.equal []
+            ]
+        , fuzz (Fuzz.pair Fuzz.int Fuzz.int) "and, or and xor by any mask, of any value" <| \p ->
+            Array.mapAndKeepJust
+                (\op ->
+                    if cameTo (op.f p.first p.second) (readAt op.name [ Lin.fromInt p.first, x ] p.second) then
+                        Nothing
+
+                    else
+                        Just op.name
+                )
+                [ { name = "and", f = Bitwise.and }, { name = "or", f = Bitwise.or }, { name = "xor", f = Bitwise.xor } ]
+                |> Expect.equal []
+        , test "a mask of low ones is the remainder" <| \_ ->
+            Bits.read "and" [ Lin.fromInt 255, x ]
+                |> Expect.equal (Just (Lin.variable (Atom.remainderKey "m" (Lin.fromInt 256) x)))
+        , test "constants alone: Bitwise's own answer" <| \_ ->
+            Bits.read "shiftRightZfBy" [ Lin.fromInt 1, Lin.fromInt -32 ]
+                |> Expect.equal (Just (Lin.fromInt 2147483632))
+        , test "two values: not read" <| \_ ->
+            Bits.read "and" [ x, Lin.variable "y" ] |> Expect.equal Nothing
+        , test "a shift by a value: not read" <| \_ ->
+            Bits.read "shiftLeftBy" [ Lin.variable "y", x ] |> Expect.equal Nothing
+        , test "a constant past Int: not read" <| \_ ->
+            Bits.read "and" [ Lin.constant (BigInt.shiftLeftBy 40 BigInt.one), x ] |> Expect.equal Nothing
+        ]
+
+
+{-| For each constant `c` and value `v`, `name`'s reading against `f c v`, and
+against `f v c` with the value first when `both`. -}
+agrees : String -> (Int -> Int -> Int) -> Array Int -> Bool -> Expectation
+agrees name f constants both =
+    Array.mapAndFlatten
+        (\c ->
+            Array.mapAndKeepJust
+                (\v ->
+                    if not (cameTo (f c v) (readAt name [ Lin.fromInt c, x ] v)) then
+                        Just (name ++ " " ++ String.fromInt c ++ " " ++ String.fromInt v)
+
+                    else if both && not (cameTo (f v c) (readAt name [ x, Lin.fromInt c ] v)) then
+                        Just (name ++ " " ++ String.fromInt v ++ " " ++ String.fromInt c)
+
+                    else
+                        Nothing
+                )
+                values
+        )
+        constants
+        |> Expect.equal []
+
+
+{-| Whether a reading came to `n`. A case on the reading, not `== Just …`:
+on the BEAM, `==` against a `Just` built in place leaves a clause `erlc` can
+prove never matches (`open-items.md`, "A case on a value just built"). -}
+cameTo : Int -> Maybe BigInt -> Bool
+cameTo n reading =
+    when reading is
+        Just b ->
+            b == BigInt.fromInt n
+
+        Nothing ->
+            False
+
+
+readAt : String -> Array Lin -> Int -> Maybe BigInt
+readAt name operands v =
+    Bits.read name operands |> Maybe.andThen (evaluate v)
+
+
+{-| A form's value with `x` at `v`, each remainder as `Basics` computes it. -}
+evaluate : Int -> Lin -> Maybe BigInt
+evaluate v l =
+    Dict.foldl (\name c acc -> Maybe.map2 (\sum value -> BigInt.add sum (BigInt.mul c value)) acc (atom v name)) (Just l.const) l.coeffs
+
+
+atom : Int -> String -> Maybe BigInt
+atom v name =
+    if name == "x" then
+        Just (BigInt.fromInt v)
+
+    else
+        Atom.remainderParts name
+            |> Maybe.andThen
+                (\parts ->
+                    when { kind = parts.kind, d = evaluate v parts.divisor, n = evaluate v parts.dividend } is
+                        { kind = "m", d = Just d, n = Just n } ->
+                            BigInt.modBy d n
+
+                        { kind = "f", d = Just d, n = Just n } ->
+                            BigInt.divBy d n
+
+                        _ ->
+                            Nothing
+                )
+
+
+x : Lin
+x =
+    Lin.variable "x"
+
+
+smallest : Int
+smallest =
+    negate 2147483647 - 1
+
+
+masks : Array Int
+masks =
+    [ 0, 1, 7, 12, 10, 255, 0xF0, 0x0F0F, 0x3F, 0x80, 0x55555555, 2147483647, -1, -8, -256, -0x0F01, smallest ]
+
+
+counts : Array Int
+counts =
+    Array.range -2 34
+
+
+values : Array Int
+values =
+    Array.range -40 40 ++ [ smallest, smallest + 1, -65536, -257, -256, -255, -129, -128, 127, 128, 255, 256, 65535, 1073741824, 2147483646, 2147483647 ]
