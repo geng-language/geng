@@ -550,6 +550,12 @@ selected } == { fg = if selected then b else fg, bold = selected }` is known
 true when `selected` is not. A field of another type is compared as that
 type is; two strings are equal when they are the same value.
 
+**Equal calls give equal results** ([`m4-refine-wrap.md`] §WR7). A call of
+a function the checker does not see inside, one whose result carries no
+refinement, is still known to give the same answer to the same question:
+`mix k == mix k` is proved, and so is `modBy 64 (mix a) == modBy 64 (mix b)`
+when `b == a` is known. Geng's functions are pure, which is what makes it so.
+
 **A product of two values** ([`m4-refine-t1.md` TO19]). `rows * cols` may be
 written in a refinement and in code, and the checker reads it as a value of
 its own, with three things it knows of every product: two values at least 0

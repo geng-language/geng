@@ -2,7 +2,8 @@
 
 Status: **planned 2026-11-15 (Dgmk5); the probe is run (§WR1); remainders
 built in code (§WR4) and in predicates (§WR5, Dgmk6); `==` on records built
-(§WR6, Dgmk7); next, equal calls.**
+(§WR6, Dgmk7); equal calls built (§WR7, Dgmk8); next, small top-level
+functions walked at each call.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -271,6 +272,42 @@ with the compiler's instance on every field type, the instance itself is
 walked (§WR6); what it compares, the checker reads as it reads that
 comparison anywhere.
 
+## WR7 · Equal calls give equal results (2026-11-15)
+
+A call of a top-level function the checker does not walk (no refined
+result, not inlined) was a fresh value at each call, so `mix k == mix k`
+was refuted. Now, when the function answers an `Int` or a `Bool` and every
+argument is one the checker can name (an `Int`'s linear form, or a value it
+knows by a key: a container, a record nothing was written into), the call
+is an atom named by the function and its arguments, `u[` or `b[` as the
+answer is an `Int` or a `Bool` (`callKey`), as a remainder is (§WR5). Two
+calls with the same arguments are one atom; purity is what makes that
+sound, and Geng's functions are pure. For calls whose arguments are equal
+only by what is known, `callLemmas` adds Ackermann's clause for each pair of
+calls of one function a problem reaches: their results are equal, or some
+`Int` argument differs. So the leaning of Dgmk5, syntactic first, came out
+as both at once: the clause costs nothing until two calls of one function
+meet in a problem, and its number is the square of those.
+
+Not keyed: a call with an argument the checker cannot name (a function, a
+`Bool` condition, a record built in place) or with a type witness, and a
+call one of whose arguments only the compiler named (`$eta0`, a function
+passed as a callback): such a call is shown by where it is, as before,
+since the name would tell a reader nothing.
+
+`corpus/refine/equal-calls`: one key mixed twice; equal keys written
+differently share a bucket (`b == a`); a key computed back to itself (`mix
+(b - 1) == mix a` with `b = a + 1`); different keys refuted (`a = -1, b =
+0, mix a = -1, mix b = 0`); a `Bool` function asked twice; arguments
+swapped refuted. The probe's `congruent` moved to proved, as §WR1 said.
+
+Gates: `refine` 48 of 48, `oracle` 43 programs, Z3 agreeing.
+
+## Dgmk8 · A call of a pure function is one value for its arguments, and equal arguments give equal results
+
+As §WR7 says: the call's atom is named by its function and arguments, and
+Ackermann's clause ties two calls of one function in a problem.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
@@ -278,3 +315,5 @@ comparison anywhere.
   remainder (§WR5).
 - **Dgmk7** — `==` on records is the compiler's instance, walked where it
   is called (§WR6).
+- **Dgmk8** — equal calls give equal results: a call's atom named by its
+  function and arguments, with Ackermann's clause (§WR7).

@@ -1,0 +1,71 @@
+module Main exposing (main)
+
+{-| Two calls of one pure function with equal arguments give equal results
+(m4-refine-wrap.md §WR7): a hash the checker cannot see inside still lands in
+one bucket for one key, whether the keys are written the same or only known
+equal. -}
+
+import Bitwise
+import Task exposing (Task)
+
+
+{-| A hash mixer: not linear, so the checker does not see inside it. -}
+mix : Int -> Int
+mix x =
+    Bitwise.xor (x * 0x45D9F3B) (Bitwise.shiftRightBy 16 x)
+
+
+{-| The same key always mixes to the same value. -}
+stable : Int -> (r : Bool where r)
+stable k =
+    mix k == mix k
+
+
+{-| Equal keys share a bucket, though they are written differently. -}
+sameBucket : (a : Int) -> (b : Int where b == a) -> (r : Bool where r)
+sameBucket a b =
+    modBy 64 (mix a) == modBy 64 (mix b)
+
+
+{-| A key one more than another: equal arguments only by what is known. -}
+shifted : (a : Int where a < 1000) -> (r : Bool where r)
+shifted a =
+    let
+        b =
+            a + 1
+    in
+    mix (b - 1) == mix a
+
+
+{-| Different keys need not mix alike. -}
+different : Int -> Int -> (r : Bool where r)
+different a b =
+    mix a == mix b
+
+
+{-| A test answered twice is answered alike. -}
+isSmall : Int -> Bool
+isSmall x =
+    Bitwise.and x 0xFF == x
+
+
+twice : Int -> (r : Bool where r)
+twice x =
+    isSmall x == isSmall x
+
+
+{-| A function of two arguments, with them in another order, is another
+call. -}
+pair : Int -> Int -> Int
+pair x y =
+    Bitwise.or (Bitwise.shiftLeftBy 16 x) y
+
+
+swapped : Int -> Int -> (r : Bool where r)
+swapped x y =
+    pair x y == pair y x
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -3248,7 +3248,186 @@ callCallable ctx env e head args state =
                 walked =
                     evalAll ctx env args walkedFn
             in
-            freshFor ("the call at " ++ spanText e.span) e.type_ walked.state
+            when pureCall head walked.values e.type_ walked.state is
+                Just same ->
+                    same
+
+                Nothing ->
+                    freshFor ("the call at " ++ spanText e.span) e.type_ walked.state
+
+
+{-| A call of a top-level function the checker does not walk, answering an
+`Int` or a `Bool`, with arguments it can name (`Int`s, and values it knows by
+a key): one atom for the function and its arguments' values (`callKey`), so
+two calls with equal arguments are one value, as purity makes them
+(`m4-refine-wrap.md` §WR7). Calls whose arguments are equal only by what is
+known are tied by `callLemmas`. `Nothing` for any other call, which is a
+fresh value as before.
+-}
+pureCall : { fn : Expr, witness : Maybe Expr } -> Array Value -> Core.Type -> State -> Maybe Walked
+pureCall head values type_ state =
+    let
+        argument v =
+            when v is
+                VInt l ->
+                    Just ("i" ++ encodeLin l)
+
+                VContainer key ->
+                    Just ("k" ++ escapeAtom key)
+
+                VRecord r ->
+                    if Dict.isEmpty r.known then
+                        Just ("r" ++ escapeAtom r.key)
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        encoded =
+            Array.mapAndKeepJust argument values
+
+        shown q =
+            q.name ++ " " ++ String.join " " (Array.map (callArgShown state) values)
+
+        named key q st =
+            { st | display = Dict.set key (shown q) st.display }
+    in
+    when { fn = head.fn.node, witness = head.witness } is
+        { fn = EGlobal q, witness = Nothing } ->
+            if Array.length encoded /= Array.length values || Array.isEmpty values || String.contains "$" (shown q) then
+                -- an argument only the compiler named (`$eta0`, a function
+                -- passed as a callback) would show a reader nothing: such a
+                -- call keeps a fresh value, shown by where it is
+                Nothing
+
+            else
+                when containerOrInt type_ is
+                    IsInt ->
+                        let
+                            key =
+                                callKey "u" q encoded
+                        in
+                        Just { value = VInt (Lin.variable key), state = named key q state }
+
+                    IsBool ->
+                        let
+                            key =
+                                callKey "b" q encoded
+                        in
+                        Just { value = boolAtom key, state = named key q state }
+
+                    _ ->
+                        Nothing
+
+        _ ->
+            Nothing
+
+
+callArgShown : State -> Value -> String
+callArgShown state v =
+    when v is
+        VInt l ->
+            operand state l
+
+        VContainer key ->
+            displayOf state key
+
+        VRecord r ->
+            displayOf state r.key
+
+        _ ->
+            "_"
+
+
+{-| The atom of a call: `u[` (an `Int`) or `b[` (a `Bool`, shown as `True` or
+`False` as every `b` atom is), the function, and each argument, `i` and a
+`Lin` written as `encodeLin` writes it, or `k` or `r` and a key. -}
+callKey : String -> Core.QualName -> Array String -> String
+callKey prefix q encoded =
+    prefix ++ "[" ++ escapeAtom (qualKey q) ++ "/" ++ String.join "/" encoded ++ "]"
+
+
+callParts : String -> Maybe { function : String, args : Array String }
+callParts atom =
+    if String.startsWith "u[" atom || String.startsWith "b[" atom then
+        when String.split "/" (atom |> String.dropFirst 2 |> String.dropLast 1) is
+            [] ->
+                Nothing
+
+            parts ->
+                Array.first parts |> Maybe.map (\f -> { function = f, args = Array.dropFirst 1 parts })
+
+    else
+        Nothing
+
+
+{-| The `Int` arguments' atoms, which the cone follows a call to, as it
+follows a sum to its operands. -}
+callOperands : String -> Dict String {}
+callOperands atom =
+    when callParts atom is
+        Just parts ->
+            Array.mapAndKeepJust intArgument parts.args
+                |> Array.mapAndFlatten Lin.variables
+                |> Array.foldl (\a acc -> Dict.set a {} acc) Dict.empty
+
+        Nothing ->
+            Dict.empty
+
+
+intArgument : String -> Maybe Lin
+intArgument arg =
+    if String.startsWith "i" arg then
+        decodeLin (String.dropFirst 1 arg)
+
+    else
+        Nothing
+
+
+{-| Two calls of one function a problem reaches give equal results when their
+arguments are equal (Ackermann's reduction): for each pair, either the
+results are equal or some `Int` argument differs. An argument known by a key
+must be the same key in both, or the pair is left alone. Each is a fact of
+pure functions; the problem stays linear.
+-}
+callLemmas : Array String -> Array Formula
+callLemmas atoms =
+    let
+        calls =
+            Array.mapAndKeepJust (\a -> callParts a |> Maybe.map (\p -> { key = a, function = p.function, args = p.args })) atoms
+
+        pair x y =
+            if x.key >= y.key || x.function /= y.function || Array.length x.args /= Array.length y.args || String.takeFirst 1 x.key /= String.takeFirst 1 y.key then
+                []
+
+            else
+                let
+                    differences =
+                        Array.map2
+                            (\a b ->
+                                when { a = intArgument a, b = intArgument b } is
+                                    { a = Just la, b = Just lb } ->
+                                        Just [ F.lt la lb, F.lt lb la ]
+
+                                    _ ->
+                                        if a == b then
+                                            Just []
+
+                                        else
+                                            Nothing
+                            )
+                            x.args
+                            y.args
+                in
+                if Array.any isNothing differences then
+                    []
+
+                else
+                    [ F.any ([ F.eq (Lin.variable x.key) (Lin.variable y.key) ] ++ Array.mapAndFlatten (Maybe.withDefault []) differences) ]
+    in
+    Array.mapAndFlatten (\x -> Array.mapAndFlatten (pair x) calls) calls
 
 
 {-| A comparison with a constructor with no fields given its type's tags
@@ -7089,7 +7268,7 @@ gatherWith followBack facts { sums, defined } goal =
 
                 opened =
                     Dict.keys reached
-                        |> Array.keepIf (\a -> (isSum a || isProduct a || isRemainder a || Dict.member a defined) && Basics.not (Dict.member a expanded))
+                        |> Array.keepIf (\a -> (isSum a || isProduct a || isRemainder a || isJust (callParts a) || Dict.member a defined) && Basics.not (Dict.member a expanded))
             in
             if Array.isEmpty joining && Array.isEmpty opened && Array.isEmpty back then
                 { reached = reached, chosen = chosen }
@@ -7123,6 +7302,7 @@ gatherWith followBack facts { sums, defined } goal =
             ++ Array.mapAndKeepJust definitionOf reachedDefined
             ++ productLemmas atoms
             ++ remainderLemmas atoms
+            ++ callLemmas atoms
     , facts =
         -- shown as written: each fact any of whose conjuncts was chosen
         (Dict.values grown.chosen
@@ -7152,7 +7332,7 @@ factorSet atom =
             Dict.empty |> Dict.set f.left {} |> Dict.set f.right {}
 
         Nothing ->
-            remainderOperands atom
+            Dict.union (remainderOperands atom) (callOperands atom)
 
 
 atomSet : Formula -> Dict String {}
