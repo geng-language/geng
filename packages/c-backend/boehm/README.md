@@ -19,6 +19,7 @@ less what neither a build for Linux nor one for Windows compiles.
 | `*.c` | the 29 files `extra/gc.c` includes that compile to something on Linux or Windows, unmodified: `win32_threads.c` joined on 2026-11-05 |
 | `include/gc/*.h`, `include/gc/private/*.h` | the 22 headers those include, unmodified, under `gc/` so that the runtime's `<gc/gc_mark.h>` finds them |
 | `README.QUICK` | the release's, for its copyright and permission notice |
+| `LICENSE` | that notice alone, as `README.QUICK`'s first lines have it, so that it is found under the name tools and people look for (puritty `THIRD-PARTY-NOTICES.md`, 2026-11-15) |
 | `geng_gc.c` | **not the release's**: `extra/gc.c` less the two files that compile to nothing on Linux and Windows, which are not carried; with `GC_THREADS`, the release's configure's defines for the platform and, for both, `LOG_PHT_ENTRIES`; it ends with `geng_gc_tables_low` and `geng_gc_tables_high`, the bounds of Boehm's `GC_arrays`, which the runtime's minor collection leaves out of the statics it scans (`docs/m3-scaling.md` §SG11, D734) |
 
 The two are `darwin_stop_world.c` and `checksums.c`. Without `GC_THREADS`
