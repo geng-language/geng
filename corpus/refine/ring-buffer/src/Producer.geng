@@ -1,0 +1,16 @@
+module Producer exposing (offer, offerChecked)
+
+{-| Callers of `Ring.apply` in another module: one puts without asking for
+room, which `apply`'s contract refuses at the call. -}
+
+import Ring
+
+
+offer : Ring.Ring -> Bool -> Ring.Ring
+offer r ready =
+    (Ring.apply r { put = ready, take = False, value = 0 }).ring
+
+
+offerChecked : Ring.Ring -> Bool -> Ring.Ring
+offerChecked r ready =
+    (Ring.apply r { put = ready && r.size < 8, take = False, value = 0 }).ring

@@ -108,6 +108,9 @@ firstOf : (a : Array x where Array.length a > 0) -> x
   (TO14, below);
 - `+`, `-`, unary `-`, and `*` of two values at most, `2 * n` or `rows *
   cols` but not `a * b * c` (TO19, below);
+- `//`, and `modBy`, `divFloor` and `remainderBy` applied to two numbers,
+  divisor first: `tail == modBy 8 (head + size)` ([`m4-refine-wrap.md`]
+  §WR5, below);
 - `<`, `<=`, `>`, `>=`, `==` and `/=`, each comparing two numbers, and `==`
   and `/=` comparing two conditions, never a condition and a number;
 - `&&`, `||`, `not`, `True`, `False` and parentheses.
@@ -529,13 +532,17 @@ the checker says so:
 | `at + 8 <= Bytes.length b` with only `at <= Bytes.length b` known | `at <= Bytes.length b - 8` |
 | `(lo + hi) // 2` | `lo + (hi - lo) // 2` |
 
-**Remainders** ([`m4-refine-wrap.md`] §WR4). `modBy`, `divFloor` and
+**Remainders** ([`m4-refine-wrap.md`] §WR4, §WR5). `modBy`, `divFloor` and
 `remainderBy` are read as `Basics` computes them. By a literal each is exact:
 `modBy 8 (p + 1)` is in `0..7` and differs from `p + 1` by a multiple of 8,
 so a cursor that wraps stays a slot, and `modBy 16 c` is `c` when `c` is
 `0..9` already. By any other divisor, only what holds for each sign of it:
 `modBy size hash` with `0 < size` known is in `0..size - 1`. None of the three
 can wrap, so none owes anything; its operands owe what they always did.
+A remainder written in a predicate is read the same way, and the same
+remainder of the same sum is one value wherever it is written, so a ring
+buffer's `tail == modBy 8 (head + size)` is proved of the ring a put builds
+with `modBy 8 (r.tail + 1)`.
 
 **A product of two values** ([`m4-refine-t1.md` TO19]). `rows * cols` may be
 written in a refinement and in code, and the checker reads it as a value of

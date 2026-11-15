@@ -1,0 +1,19 @@
+module Main exposing (main)
+
+{-| A ring buffer whose invariant relates its indices modulo its size
+(m4-refine-wrap.md §WR5): every goal of `Ring.apply` proved; a variant with
+no contract on the operation, one that forgets the tail, and a caller that
+puts without room refused. -}
+
+import Producer
+import Ring
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    let
+        r =
+            Producer.offerChecked (Producer.offer Ring.empty True) True
+    in
+    Task.succeed {}

@@ -1,0 +1,133 @@
+-- CANNOT SHOW A REFINEMENT ---------------------------------- src/Producer.geng
+
+`apply` requires this of its argument `op`:
+
+    not (op.put && r.size == 8) && not (op.take && r.size == 0)
+
+and I cannot show it here:
+
+11|     (Ring.apply r { put = ready, take = False, value = 0 }).ring
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    ready /= 1 || r.size /= 8
+
+What I know here:
+
+    0 <= r.size && r.size <= 8 && 0 <= r.head && r.head <= 7 && 0 <= r.tail
+        && r.tail <= 7 && modBy 8 (r.head + r.size) == r.tail
+        && Array.length r.items == 8
+        from the invariant of `Ring`
+
+With `modBy 8 (r.head + r.size) = 0`, `r.head = 0`, `r.size = 8`, `r.tail = 0`
+and `ready = True`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Ring.geng
+
+Every `Ring` keeps this, so a record of its shape built or updated here must:
+
+    0 <= ring.size && ring.size <= 8 && 0 <= ring.head && ring.head < 8 && 0 <= 
+ring.tail && ring.tail < 8 && ring.tail == modBy 8 (ring.head + ring.size) && Ar
+ray.length ring.items == 8
+
+and I cannot show it here:
+
+77|>    { size = r.size + added - removed
+78|>    , head = if op.take then modBy 8 (r.head + 1) else r.head
+79|>    , tail = r.tail
+80|>    , items = if op.put then Array.set r.tail op.value r.items else r.items
+81|>    }
+
+Here, with this call's values for its names, that is:
+
+    0 <= (r.size + added) - removed && (r.size + added) - removed <= 8 && 0 <= t
+he case at 78:14 && the case at 78:14 <= 7 && 0 <= r.tail && r.tail <= 7 && modB
+y 8 (((r.size + added) - removed) + the case at 78:14) == r.tail && Array.length
+ the case at 80:15 == 8
+
+What I know here:
+
+    (op.put /= 1 || r.size /= 8) && (op.take /= 1 || r.size /= 0)
+        from the refinement on `op`
+    0 <= r.size && r.size <= 8 && 0 <= r.head && r.head <= 7 && 0 <= r.tail
+        && r.tail <= 7 && modBy 8 (r.head + r.size) == r.tail
+        && Array.length r.items == 8
+        from the invariant of `Ring`
+    op.put /= 1 || Array.length r.items == Array.length set's result at 80:30
+        from the result refinement of `set`
+    (op.put == 1 && Array.length set's result at 80:30 == Array.length the case 
+at 80:15)
+        || (op.put /= 1 && Array.length r.items == Array.length the case at 80:1
+5)
+        from the case on line 80
+    (op.take == 1 && modBy 8 (r.head + 1) == the case at 78:14)
+        || (op.take /= 1 && r.head == the case at 78:14)
+        from the case on line 78
+    (op.put == 1 && added == 1) || (op.put /= 1 && added == 0)
+        from the case on line 72
+    (op.take == 1 && removed == 1) || (op.take /= 1 && removed == 0)
+        from the case on line 75
+
+With `Array.length r.items = 8`, `Array.length set's result at 80:30 = 8`,
+`Array.length the case at 80:15 = 8`, `added = 1`, `modBy 8 (((r.size + added) -
+removed) + the case at 78:14) = 1`, `modBy 8 (r.head + 1) = 1`, `modBy 8 (r.head
++ r.size) = 0`, `op.put = 1`, `op.take = 0`, `r.head = 0`, `r.size = 0`, `r.tail
+= 0`, `removed = 0` and `the case at 78:14 = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Ring.geng
+
+Every `Ring` keeps this, so a record of its shape built or updated here must:
+
+    0 <= ring.size && ring.size <= 8 && 0 <= ring.head && ring.head < 8 && 0 <= 
+ring.tail && ring.tail < 8 && ring.tail == modBy 8 (ring.head + ring.size) && Ar
+ray.length ring.items == 8
+
+and I cannot show it here:
+
+57|>    { size = r.size + added - removed
+58|>    , head = if op.take then modBy 8 (r.head + 1) else r.head
+59|>    , tail = if op.put then modBy 8 (r.tail + 1) else r.tail
+60|>    , items = if op.put then Array.set r.tail op.value r.items else r.items
+61|>    }
+
+Here, with this call's values for its names, that is:
+
+    0 <= (r.size + added) - removed && (r.size + added) - removed <= 8 && 0 <= t
+he case at 58:14 && the case at 58:14 <= 7 && 0 <= the case at 59:14 && the case
+ at 59:14 <= 7 && modBy 8 (((r.size + added) - removed) + the case at 58:14) == 
+the case at 59:14 && Array.length the case at 60:15 == 8
+
+What I know here:
+
+    0 <= r.size && r.size <= 8 && 0 <= r.head && r.head <= 7 && 0 <= r.tail
+        && r.tail <= 7 && modBy 8 (r.head + r.size) == r.tail
+        && Array.length r.items == 8
+        from the invariant of `Ring`
+    op.put /= 1 || Array.length r.items == Array.length set's result at 60:30
+        from the result refinement of `set`
+    (op.put == 1 && Array.length set's result at 60:30 == Array.length the case 
+at 60:15)
+        || (op.put /= 1 && Array.length r.items == Array.length the case at 60:1
+5)
+        from the case on line 60
+    (op.take == 1 && modBy 8 (r.head + 1) == the case at 58:14)
+        || (op.take /= 1 && r.head == the case at 58:14)
+        from the case on line 58
+    (op.put == 1 && modBy 8 (r.tail + 1) == the case at 59:14)
+        || (op.put /= 1 && r.tail == the case at 59:14)
+        from the case on line 59
+    (op.put == 1 && added == 1) || (op.put /= 1 && added == 0)
+        from the case on line 52
+    (op.take == 1 && removed == 1) || (op.take /= 1 && removed == 0)
+        from the case on line 55
+
+With `Array.length r.items = 8`, `Array.length set's result at 60:30 = 8`,
+`Array.length the case at 60:15 = 8`, `added = 1`, `modBy 8 (((r.size + added) -
+removed) + the case at 58:14) = 1`, `modBy 8 (r.head + 1) = 1`, `modBy 8 (r.head
++ r.size) = 0`, `modBy 8 (r.tail + 1) = 1`, `op.put = 1`, `op.take = 0`, `r.head
+= 0`, `r.size = 8`, `r.tail = 0`, `removed = 0`, `the case at 58:14 = 0` and `the
+case at 59:14 = 1`, it is False.
+

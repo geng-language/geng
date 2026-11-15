@@ -4789,21 +4789,194 @@ divide a k state =
     { value = VInt (Lin.variable made.key), state = know fact "" made.state }
 
 
-{-| `modBy d n`, `divFloor d n` and `remainderBy d n` (`m4-refine-wrap.md`
-§WR2, piece 1), as `Basics`' `Integral Int` instance computes them (A3, A11):
-by `0`, `n`, `0` and `n`; otherwise `divFloor` and `modBy` are the floored
-division and its remainder, `n == d*q + r` with `r` between `0` and `d`,
-`d` excluded, on `d`'s side; `remainderBy` is the truncating one, `n - d *
-(n // d)`, whose sign is `n`'s.
-
-By a literal each is exact: a fresh quotient and remainder tied by the
-identity, or `divide`'s truncated quotient. By any other divisor the
-quotient would multiply two values, so only what holds for each sign of `d`
-is known: the remainder's range, and that it is no further from `0` than `n`.
-None owes anything: each stays within `Int` whatever its operands.
+{-| `modBy d n`, `divFloor d n` and `remainderBy d n` in code: the value
+`remainder` gives, which a predicate's reads as well (`m4-refine-wrap.md`
+§WR4, §WR5). None owes anything: each stays within `Int` whatever its
+operands.
 -}
 integral : Integral -> Lin -> Lin -> State -> Walked
 integral kind d n state =
+    { value = VInt (remainder kind d n), state = state }
+
+
+{-| A remainder or a quotient as `Basics`' `Integral Int` instance computes
+it (A3, A11), divisor first: by `0`, `modBy` and `remainderBy` are `n` and
+`divFloor` is `0`; otherwise an atom of its own, named by what it is of
+(`remainderKey`), so the same remainder of the same sum is one atom wherever
+it is written, in code or in a predicate, and what is known of it needs no
+state: `remainderLemmas` adds it to each problem that reaches it, as
+`productLemmas` does a product's. `remainderBy` by `-k` is the one by `k`.
+-}
+remainder : Integral -> Lin -> Lin -> Lin
+remainder kind d n =
+    if Lin.isConstant d && BigInt.isZero d.const then
+        when kind is
+            IDivFloor ->
+                Lin.fromInt 0
+
+            _ ->
+                n
+
+    else
+        when kind is
+            IModBy ->
+                Lin.variable (remainderKey "m" d n)
+
+            IDivFloor ->
+                Lin.variable (remainderKey "f" d n)
+
+            IRemainderBy ->
+                if Lin.isConstant d then
+                    Lin.variable (remainderKey "t" (Lin.constant (BigInt.abs d.const)) n)
+
+                else
+                    Lin.variable (remainderKey "t" d n)
+
+
+{-| `n // k` in a predicate, for a literal `k` other than 0: the truncating
+quotient's atom, `remainderBy`'s partner (`n // -k` is `-(n // k)`).
+`Nothing` by any other divisor.
+-}
+truncatedQuotient : Lin -> Lin -> Maybe Lin
+truncatedQuotient n d =
+    if Lin.isConstant d && Basics.not (BigInt.isZero d.const) then
+        let
+            q =
+                Lin.variable (remainderKey "q" (Lin.constant (BigInt.abs d.const)) n)
+        in
+        Just
+            (if BigInt.isNegative d.const then
+                Lin.negate q
+
+             else
+                q
+            )
+
+    else
+        Nothing
+
+
+{-| The atom of a remainder or quotient: `r[` its kind (`m` `modBy`, `f`
+`divFloor`, `t` `remainderBy`, `q` `//`), its divisor and its dividend,
+each a `Lin` written as its constant and its terms, `/`, `;` and `:`
+between them. An atom's name inside is escaped, so a remainder of a
+product, a product of a remainder or a remainder of a remainder each reads
+back as it was made; and nothing in it is a space, a dot or a `|`, which a
+measure's, a field's and an SMT-LIB symbol's reading take as theirs.
+-}
+remainderKey : String -> Lin -> Lin -> String
+remainderKey kind d n =
+    "r[" ++ kind ++ "/" ++ encodeLin d ++ "/" ++ encodeLin n ++ "]"
+
+
+encodeLin : Lin -> String
+encodeLin l =
+    Dict.foldl (\name c acc -> acc ++ ";" ++ BigInt.toString c ++ ":" ++ escapeAtom name) (BigInt.toString l.const) l.coeffs
+
+
+decodeLin : String -> Maybe Lin
+decodeLin text =
+    when String.split ";" text is
+        [] ->
+            Nothing
+
+        parts ->
+            let
+                addTerm part acc =
+                    when { acc = acc, pieces = String.split ":" part } is
+                        { acc = Just l, pieces = [ c, name ] } ->
+                            BigInt.fromString c |> Maybe.map (\k -> Lin.add l (Lin.scale k (Lin.variable (unescapeAtom name))))
+
+                        _ ->
+                            Nothing
+            in
+            Array.first parts
+                |> Maybe.andThen BigInt.fromString
+                |> Maybe.map Lin.constant
+                |> (\start -> Array.foldl addTerm start (Array.dropFirst 1 parts))
+
+
+escapeAtom : String -> String
+escapeAtom name =
+    name
+        |> String.replace "%" "%25"
+        |> String.replace " " "%20"
+        |> String.replace "." "%2E"
+        |> String.replace "/" "%2F"
+        |> String.replace ";" "%3B"
+        |> String.replace ":" "%3A"
+        |> String.replace "[" "%5B"
+        |> String.replace "]" "%5D"
+        |> String.replace "*" "%2A"
+        |> String.replace "~" "%7E"
+        |> String.replace "!" "%21"
+
+
+unescapeAtom : String -> String
+unescapeAtom name =
+    name
+        |> String.replace "%21" "!"
+        |> String.replace "%7E" "~"
+        |> String.replace "%2A" "*"
+        |> String.replace "%5D" "]"
+        |> String.replace "%5B" "["
+        |> String.replace "%3A" ":"
+        |> String.replace "%3B" ";"
+        |> String.replace "%2F" "/"
+        |> String.replace "%2E" "."
+        |> String.replace "%20" " "
+        |> String.replace "%25" "%"
+
+
+isRemainder : String -> Bool
+isRemainder atom =
+    String.startsWith "r[" atom
+
+
+remainderParts : String -> Maybe { kind : String, divisor : Lin, dividend : Lin }
+remainderParts atom =
+    if isRemainder atom then
+        when String.split "/" (atom |> String.dropFirst 2 |> String.dropLast 1) is
+            [ kind, d, n ] ->
+                when { d = decodeLin d, n = decodeLin n } is
+                    { d = Just divisor, n = Just dividend } ->
+                        Just { kind = kind, divisor = divisor, dividend = dividend }
+
+                    _ ->
+                        Nothing
+
+            _ ->
+                Nothing
+
+    else
+        Nothing
+
+
+{-| A remainder's divisor and dividend, which the cone follows it to as it
+follows a sum to its operands.
+-}
+remainderOperands : String -> Dict String {}
+remainderOperands atom =
+    when remainderParts atom is
+        Just parts ->
+            Array.foldl (\a acc -> Dict.set a {} acc) Dict.empty (Lin.variables parts.divisor ++ Lin.variables parts.dividend)
+
+        Nothing ->
+            Dict.empty
+
+
+{-| What is known of each remainder and quotient a problem reaches, as
+`Basics` computes it. By a literal `k`, exact: `modBy` and `divFloor` are
+the floored pair, `n == k*q + r` with `r` from `0` to `k - 1`, or from `k +
+1` to `0` when `k` is negative; `remainderBy` and `//` the truncating pair,
+`r` on `n`'s side. By any other divisor the quotient would multiply two
+values, so only what holds for each sign of it, as one `or`, nothing asked
+of the solver to choose: `r` on `d`'s side and nearer 0 than `d`, `n` when
+`d` is 0, and no further from 0 than `n`. Each is a fact of the integers;
+the problem stays linear.
+-}
+remainderLemmas : Array String -> Array Formula
+remainderLemmas atoms =
     let
         zero =
             Lin.fromInt 0
@@ -4811,141 +4984,117 @@ integral kind d n state =
         one =
             Lin.fromInt 1
 
-        name =
-            when kind is
-                IModBy ->
-                    "modBy"
+        lemma atom =
+            when remainderParts atom is
+                Nothing ->
+                    []
 
-                IDivFloor ->
-                    "divFloor"
+                Just { kind, divisor, dividend } ->
+                    let
+                        d =
+                            divisor
 
-                IRemainderBy ->
-                    "remainderBy"
+                        n =
+                            dividend
 
-        written =
-            name ++ " " ++ operand state d ++ " " ++ operand state n
-    in
-    if Lin.isConstant d && BigInt.isZero d.const then
-        { value =
-            VInt
-                (when kind is
-                    IDivFloor ->
-                        zero
+                        v =
+                            Lin.variable atom
 
-                    _ ->
-                        n
-                )
-        , state = state
-        }
+                        partner other =
+                            Lin.variable (remainderKey other d n)
+                    in
+                    if Lin.isConstant d then
+                        let
+                            k =
+                                d.const
 
-    else if Lin.isConstant d then
-        when kind is
-            IRemainderBy ->
-                -- the truncating remainder by `-k` is the one by `k`
-                let
-                    k =
-                        BigInt.abs d.const
+                            floored q r =
+                                [ F.eq n (Lin.add (Lin.scale k q) r)
+                                , if BigInt.isNegative k then
+                                    F.all [ F.lt d r, F.le r zero ]
 
-                    quotient =
-                        divide n k state
-                in
-                when quotient.value is
-                    VInt q ->
-                        { value = VInt (Lin.sub n (Lin.scale k q)), state = quotient.state }
+                                  else
+                                    F.all [ F.le zero r, F.lt r d ]
+                                ]
 
-                    _ ->
-                        quotient
-
-            _ ->
-                let
-                    madeQ =
-                        freshKey ("divFloor " ++ BigInt.toString d.const ++ " " ++ operand state n) state
-
-                    madeR =
-                        freshKey ("modBy " ++ BigInt.toString d.const ++ " " ++ operand state n) madeQ.state
-
-                    q =
-                        Lin.variable madeQ.key
-
-                    r =
-                        Lin.variable madeR.key
-
-                    onDivisorsSide =
-                        if BigInt.isNegative d.const then
-                            F.all [ F.lt d r, F.le r zero ]
-
-                        else
-                            F.all [ F.le zero r, F.lt r d ]
-
-                    fact =
-                        F.all [ F.eq n (Lin.add (Lin.scale d.const q) r), onDivisorsSide ]
-                in
-                { value =
-                    VInt
-                        (when kind is
-                            IDivFloor ->
-                                q
-
-                            _ ->
-                                r
-                        )
-                , state = know fact "" madeR.state
-                }
-
-    else
-        when kind is
-            IDivFloor ->
-                let
-                    made =
-                        freshKey written state
-                in
-                { value = VInt (Lin.variable made.key)
-                , state = know (F.any [ F.ne d zero, F.eq (Lin.variable made.key) zero ]) "" made.state
-                }
-
-            _ ->
-                let
-                    made =
-                        freshKey written state
-
-                    r =
-                        Lin.variable made.key
-
-                    byZero =
-                        F.all [ F.eq d zero, F.eq r n ]
-
-                    -- no further from 0 than `n`, on `n`'s side or at 0
-                    nearer =
-                        F.any
-                            [ F.all [ F.ge n zero, F.le r n ]
-                            , F.all [ F.lt n zero, F.ge r n ]
-                            ]
-
-                    fact =
+                            truncated q r =
+                                [ F.eq n (Lin.add (Lin.scale k q) r)
+                                , F.any
+                                    [ F.all [ F.ge n zero, F.le zero r, F.lt r d ]
+                                    , F.all [ F.lt n zero, F.lt (Lin.negate d) r, F.le r zero ]
+                                    ]
+                                ]
+                        in
                         when kind is
-                            IModBy ->
-                                F.any
-                                    [ byZero
-                                    , F.all [ F.ge d one, F.le zero r, F.lt r d, F.any [ F.lt n zero, F.le r n ] ]
-                                    , F.all [ F.le d (Lin.negate one), F.lt d r, F.le r zero, F.any [ F.gt n zero, F.ge r n ] ]
-                                    ]
+                            "m" ->
+                                floored (partner "f") v
+
+                            "f" ->
+                                floored v (partner "m")
+
+                            "t" ->
+                                truncated (partner "q") v
+
+                            "q" ->
+                                truncated v (partner "t")
 
                             _ ->
-                                F.any
+                                []
+
+                    else
+                        let
+                            byZero =
+                                F.all [ F.eq d zero, F.eq v n ]
+                        in
+                        when kind is
+                            "m" ->
+                                [ F.any
                                     [ byZero
-                                    , F.all
-                                        [ F.ne d zero
-                                        , nearer
-                                        , F.any
-                                            [ F.all [ F.ge n zero, F.ge r zero, F.lt r d ]
-                                            , F.all [ F.ge n zero, F.ge r zero, F.lt r (Lin.negate d) ]
-                                            , F.all [ F.lt n zero, F.le r zero, F.gt r (Lin.negate d), F.ge d one ]
-                                            , F.all [ F.lt n zero, F.le r zero, F.gt r d, F.le d (Lin.negate one) ]
-                                            ]
-                                        ]
+                                    , F.all [ F.ge d one, F.le zero v, F.lt v d, F.any [ F.lt n zero, F.le v n ] ]
+                                    , F.all [ F.le d (Lin.negate one), F.lt d v, F.le v zero, F.any [ F.gt n zero, F.ge v n ] ]
                                     ]
+                                ]
+
+                            "f" ->
+                                [ F.any [ F.ne d zero, F.eq v zero ] ]
+
+                            "t" ->
+                                [ F.any
+                                    [ byZero
+                                    , F.all [ F.ge n zero, F.le zero v, F.le v n, F.any [ F.lt v d, F.lt v (Lin.negate d) ] ]
+                                    , F.all [ F.lt n zero, F.le v zero, F.ge v n, F.any [ F.gt v d, F.gt v (Lin.negate d) ] ]
+                                    ]
+                                ]
+
+                            _ ->
+                                []
+    in
+    Array.mapAndFlatten lemma atoms
+
+
+{-| A remainder as it is written: `modBy 8 (head + size)`, `n // 4`. -}
+remainderDisplay : State -> String -> Maybe String
+remainderDisplay state atom =
+    remainderParts atom
+        |> Maybe.map
+            (\{ kind, divisor, dividend } ->
+                let
+                    shown l =
+                        operand state l
                 in
-                { value = VInt r, state = know fact "" made.state }
+                when kind is
+                    "m" ->
+                        "modBy " ++ shown divisor ++ " " ++ shown dividend
+
+                    "f" ->
+                        "divFloor " ++ shown divisor ++ " " ++ shown dividend
+
+                    "t" ->
+                        "remainderBy " ++ shown divisor ++ " " ++ shown dividend
+
+                    _ ->
+                        shown dividend ++ " // " ++ shown divisor
+            )
 
 
 -- CASES
@@ -6856,7 +7005,7 @@ gatherWith followBack facts { sums, defined } goal =
 
                 opened =
                     Dict.keys reached
-                        |> Array.keepIf (\a -> (isSum a || isProduct a || Dict.member a defined) && Basics.not (Dict.member a expanded))
+                        |> Array.keepIf (\a -> (isSum a || isProduct a || isRemainder a || Dict.member a defined) && Basics.not (Dict.member a expanded))
             in
             if Array.isEmpty joining && Array.isEmpty opened && Array.isEmpty back then
                 { reached = reached, chosen = chosen }
@@ -6889,6 +7038,7 @@ gatherWith followBack facts { sums, defined } goal =
             ++ Array.mapAndKeepJust definitionOf reachedSums
             ++ Array.mapAndKeepJust definitionOf reachedDefined
             ++ productLemmas atoms
+            ++ remainderLemmas atoms
     , facts =
         -- shown as written: each fact any of whose conjuncts was chosen
         (Dict.values grown.chosen
@@ -6908,8 +7058,8 @@ withFactors atoms =
     Dict.foldl (\a _ acc -> Dict.union (factorSet a) acc) atoms atoms
 
 
-{-| A product's two factors, which the cone follows it to as it follows a sum
-to its operands.
+{-| A product's two factors, and a remainder's divisor and dividend, which
+the cone follows it to as it follows a sum to its operands.
 -}
 factorSet : String -> Dict String {}
 factorSet atom =
@@ -6918,7 +7068,7 @@ factorSet atom =
             Dict.empty |> Dict.set f.left {} |> Dict.set f.right {}
 
         Nothing ->
-            Dict.empty
+            remainderOperands atom
 
 
 atomSet : Formula -> Dict String {}
@@ -8628,6 +8778,12 @@ term names e =
                 { op = Just ONegate, terms = [ Just a ] } ->
                     Just (Lin.negate a)
 
+                { op = Just (OIntegral kind), terms = [ Just d, Just n ] } ->
+                    Just (remainder kind d n)
+
+                { op = Just ODivide, terms = [ Just n, Just d ] } ->
+                    truncatedQuotient n d
+
                 { op = Just (OMeasure m) } ->
                     when Array.map (pathValue names) args is
                         [ Just (VContainer key) ] ->
@@ -9584,7 +9740,7 @@ displayOf state atom =
             displayOf state f.left ++ " * " ++ displayOf state f.right
 
         Nothing ->
-            displayOfAtom state atom
+            remainderDisplay state atom |> Maybe.withDefault (displayOfAtom state atom)
 
 
 displayOfAtom : State -> String -> String

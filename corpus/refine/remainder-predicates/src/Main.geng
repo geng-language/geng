@@ -1,0 +1,72 @@
+module Main exposing (main)
+
+{-| Remainders and quotients written in predicates (m4-refine-wrap.md §WR5),
+read as in code: one atom for the same remainder of the same sum. -}
+
+import Task exposing (Task)
+
+
+{-| A result described by its own computation. -}
+same : (x : Int) -> (r : Int where r == modBy 8 x)
+same x =
+    modBy 8 x
+
+
+{-| A write pointer `count` past the read pointer, modulo 8. -}
+type alias Ptrs =
+    { count : Int where 0 <= count && count <= 8
+    , wptr : Int where 0 <= wptr && wptr < 8
+    , rptr : Int where 0 <= rptr && rptr < 8 && wptr == modBy 8 (rptr + count)
+    }
+
+
+push : (p : Ptrs where p.count < 8) -> Ptrs
+push p =
+    { p | count = p.count + 1, wptr = modBy 8 (p.wptr + 1) }
+
+
+{-| Forgets to move the write pointer. -}
+badPush : (p : Ptrs where p.count < 8) -> Ptrs
+badPush p =
+    { p | count = p.count + 1 }
+
+
+{-| `//` truncates: the half of a non-negative count, rounded down. -}
+half : (n : Int where 0 <= n) -> (r : Int where 2 * r <= n && n <= 2 * r + 1)
+half n =
+    n // 2
+
+
+{-| A quotient written with `//` in the predicate, by a negative literal. -}
+negativeHalf : (n : Int) -> (r : Int where r == n // -2)
+negativeHalf n =
+    0 - n // 2
+
+
+{-| `divFloor` and `modBy` put back together. -}
+together : (n : Int) -> (r : Int where r == n)
+together n =
+    8 * divFloor 8 n + modBy 8 n
+
+
+{-| `remainderBy` in a predicate takes the dividend's sign, by `4` or `-4`. -}
+truncated : (n : Int) -> (r : Int where r == remainderBy -4 n)
+truncated n =
+    remainderBy 4 n
+
+
+{-| An even number, said with a remainder. -}
+evenTwice : (n : Int where -1000 <= n && n <= 1000) -> (r : Int where modBy 2 r == 0)
+evenTwice n =
+    2 * n
+
+
+{-| An odd one is not. -}
+oddTwice : (n : Int where -1000 <= n && n <= 1000) -> (r : Int where modBy 2 r == 0)
+oddTwice n =
+    2 * n + 1
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

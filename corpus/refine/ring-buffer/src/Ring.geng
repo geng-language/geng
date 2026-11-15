@@ -1,0 +1,81 @@
+module Ring exposing (Ring, Op, empty, apply, applyUnguarded, applyForgetful)
+
+{-| A ring of 8 slots: its tail is `size` past its head, modulo 8
+(m4-refine-wrap.md §WR5). -}
+
+
+type alias Ring =
+    { size : Int where 0 <= size && size <= 8
+    , head : Int where 0 <= head && head < 8
+    , tail : Int where 0 <= tail && tail < 8 && tail == modBy 8 (head + size)
+    , items : Array Int where Array.length items == 8
+    }
+
+
+{-| One operation a tick: put a value, take the oldest, or both. -}
+type alias Op =
+    { put : Bool, take : Bool, value : Int }
+
+
+empty : Ring
+empty =
+    { size = 0, head = 0, tail = 0, items = Array.repeat 8 0 }
+
+
+apply :
+    (r : Ring)
+    -> (op : Op where not (op.put && r.size == 8) && not (op.take && r.size == 0))
+    -> { ring : Ring, taken : Int }
+apply r op =
+    let
+        added =
+            if op.put then 1 else 0
+
+        removed =
+            if op.take then 1 else 0
+    in
+    { ring =
+        { size = r.size + added - removed
+        , head = if op.take then modBy 8 (r.head + 1) else r.head
+        , tail = if op.put then modBy 8 (r.tail + 1) else r.tail
+        , items = if op.put then Array.set r.tail op.value r.items else r.items
+        }
+    , taken = Array.getProven r.head r.items
+    }
+
+
+{-| With nothing asked of the operation, a full ring takes one more. -}
+applyUnguarded : Ring -> Op -> Ring
+applyUnguarded r op =
+    let
+        added =
+            if op.put then 1 else 0
+
+        removed =
+            if op.take then 1 else 0
+    in
+    { size = r.size + added - removed
+    , head = if op.take then modBy 8 (r.head + 1) else r.head
+    , tail = if op.put then modBy 8 (r.tail + 1) else r.tail
+    , items = if op.put then Array.set r.tail op.value r.items else r.items
+    }
+
+
+{-| A put that forgets to move the tail. -}
+applyForgetful :
+    (r : Ring)
+    -> (op : Op where not (op.put && r.size == 8) && not (op.take && r.size == 0))
+    -> Ring
+applyForgetful r op =
+    let
+        added =
+            if op.put then 1 else 0
+
+        removed =
+            if op.take then 1 else 0
+    in
+    { size = r.size + added - removed
+    , head = if op.take then modBy 8 (r.head + 1) else r.head
+    , tail = r.tail
+    , items = if op.put then Array.set r.tail op.value r.items else r.items
+    }

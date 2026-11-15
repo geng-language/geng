@@ -1,7 +1,8 @@
 # M4 · Wrapping arithmetic, bit operations and other integer types in the checker
 
 Status: **planned 2026-11-15 (Dgmk5); the probe is run (§WR1); remainders
-in code built (§WR4), in predicates next.**
+built in code (§WR4) and in predicates (§WR5, Dgmk6); next, `==` on
+records.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -174,6 +175,67 @@ most 12, and refuted with `inByte = 7` when the second is three bits and the
 total may reach 15. The `refine` gate passes 43 of 43, the `oracle` gate 38
 programs, Z3 agreeing on all 18 and 8 new questions.
 
+## WR5 · Remainders in predicates, and one atom for each (2026-11-15)
+
+A field's invariant can now say `tail == modBy 8 (head + size)`, and a ring
+buffer is proved: `corpus/refine/ring-buffer`'s `Ring.apply`, a put and a
+take in one operation, keeps every field's invariant and reads in range;
+the same with no contract on the operation is refuted with a full ring put
+to, one that forgets to move the tail with an empty ring put to, and a
+caller in another module that puts without asking for room is refused at
+its call (`r.size = 8`). `corpus/refine/ring-size-strengthen` holds the
+lesson that a true invariant may need strengthening: `size <= 8` beside
+indices modulo 16 is refuted with indices that say empty and a size that
+says full, a state no put reaches; tied to the indices,
+`count == modBy 16 (tail - head)`, it is proved.
+`corpus/refine/remainder-predicates` holds the rest: a pointer pair, `//` by
+a negative literal, `divFloor` and `modBy` put back together, `remainderBy`
+by `-4` as by `4`, and an even number said with `modBy 2`.
+
+**One atom for each remainder.** §WR4 gave a remainder in code a fresh
+value with its facts in the walk's state. A predicate is read with no state
+(`term`), as a product is, so a remainder is now an atom named by what it is
+of, `r[` its kind, divisor and dividend `]`, as a product is `p[a*b]`
+(TO19), and `remainderLemmas` adds what is known of each one a problem
+reaches, as `productLemmas` does. Code and predicates make the same atom
+for the same remainder of the same sum, so `modBy 8 (p.wptr + 1)` in a
+push and the invariant's `modBy 8 (rptr + count)` meet in one problem
+without a fact carried between them, and two `modBy 8 x` are one value.
+The cone follows a remainder to its divisor's and dividend's atoms as it
+follows a product to its factors. Its name holds the two `Lin`s written out,
+each atom in them escaped (`%2E` for a dot and the like), so that a
+remainder of a product, a product of a remainder or a remainder of a
+remainder reads back as made, and so that it holds no space, dot or `|`,
+which a measure's name, a field's and an SMT-LIB symbol take as theirs. A
+quotient a lemma names, `divFloor` beside `modBy`, is not shown in a
+counterexample unless the goal reaches it; the counterexamples of §WR4's
+cases lost those lines.
+
+**The grammar.** Both parsers (D86) read `//` as an operator and `modBy`,
+`divFloor` and `remainderBy` followed by two operands, each a literal, a
+name with its fields, a negation or a parenthesized chain. The fork
+resolves them as `Integral`'s methods (`Can.VarMethod`), so the witness is
+chosen at the use's type as in a body, and a refined alias's predicate
+writes the method in its binary form (`putPredicate`, node 8). Two things
+the work found in what was there: a field predicate's check that every name
+is a field counted a call's function among its names, so `modBy` was taken
+for a field; it no longer counts it. And a remainder's divisor in a
+predicate may be any operand, as in code, where Dgmk5 had said a literal:
+the checker reads one that is not a literal by its sign (§WR4), and a
+predicate means what the code means.
+
+Gates: `refine` 46 of 46, `oracle` 41 programs with Z3 agreeing, the
+refinement and measure cases of `run` on `geng-hs` (24), and `fmt`.
+
+## Dgmk6 · A predicate may hold `//` and the three remainders; each remainder is one atom
+
+Built as §WR5 says: `//`, `modBy`, `divFloor` and `remainderBy` in the
+predicate grammar of both parsers, the divisor any operand; a remainder an
+atom named by its definition, with its facts added where a problem reaches
+it, the same for code and predicates.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
+- **Dgmk6** — `//` and the remainders in predicates; one atom for each
+  remainder (§WR5).

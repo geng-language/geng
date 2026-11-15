@@ -1,0 +1,49 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+Every `Ptrs` keeps this, so a record of its shape built or updated here must:
+
+    0 <= ptrs.count && ptrs.count <= 8 && 0 <= ptrs.wptr && ptrs.wptr < 8 && 0 <
+= ptrs.rptr && ptrs.rptr < 8 && ptrs.wptr == modBy 8 (ptrs.rptr + ptrs.count)
+
+and I cannot show it here:
+
+31|     { p | count = p.count + 1 }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= p.count + 1 && p.count + 1 <= 8 && 0 <= p.wptr && p.wptr <= 7 && 0 <= p
+.rptr && p.rptr <= 7 && modBy 8 (p.rptr + (p.count + 1)) == p.wptr
+
+What I know here:
+
+    p.count <= 7    from the refinement on `p`
+    0 <= p.count && p.count <= 8 && 0 <= p.wptr && p.wptr <= 7 && 0 <= p.rptr
+        && p.rptr <= 7 && modBy 8 (p.count + p.rptr) == p.wptr
+        from the invariant of `Ptrs`
+
+With `modBy 8 (p.count + p.rptr) = 0`, `modBy 8 (p.rptr + (p.count + 1)) = 1`,
+`p.count = 0`, `p.rptr = 0` and `p.wptr = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`oddTwice` promises this of its result:
+
+    modBy 2 r == 0
+
+and I cannot show it here:
+
+67|     2 * n + 1
+        ^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    modBy 2 ((2 * n) + 1) == 0
+
+What I know here:
+
+    -1000 <= n && n <= 1000    from the refinement on `n`
+
+With `modBy 2 ((2 * n) + 1) = 1` and `n = 0`, it is False.
+

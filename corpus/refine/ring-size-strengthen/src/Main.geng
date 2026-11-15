@@ -1,0 +1,48 @@
+module Main exposing (main)
+
+{-| A ring of 8 whose indices run modulo 16, the extra bit telling full from
+empty, with a separate count (m4-refine-wrap.md §WR5). `size <= 8` alone is
+true of every ring `put` makes, but is not inductive: a `Loose` ring whose
+indices say empty and whose size says full satisfies it, and `put` breaks
+it. Tying the count to the indices makes it inductive, and proved (`Tied`'s
+field has another name, since two refined records of one shape are refused,
+Dnene22). -}
+
+import Task exposing (Task)
+
+
+type alias Loose =
+    { size : Int where 0 <= size && size <= 8
+    , tail : Int where 0 <= tail && tail < 16
+    , head : Int where 0 <= head && head < 16
+    }
+
+
+putLoose : (c : Loose) -> (more : Bool where not more || modBy 16 (c.tail - c.head) /= 8) -> Loose
+putLoose c more =
+    if more then
+        { c | size = c.size + 1, tail = modBy 16 (c.tail + 1) }
+
+    else
+        c
+
+
+type alias Tied =
+    { tail : Int where 0 <= tail && tail < 16
+    , head : Int where 0 <= head && head < 16
+    , count : Int where 0 <= count && count <= 8 && count == modBy 16 (tail - head)
+    }
+
+
+put : (c : Tied) -> (more : Bool where not more || modBy 16 (c.tail - c.head) /= 8) -> Tied
+put c more =
+    if more then
+        { c | count = c.count + 1, tail = modBy 16 (c.tail + 1) }
+
+    else
+        c
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
