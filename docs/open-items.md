@@ -11085,6 +11085,14 @@ the way to build the first Geng-written compiler from source.
       turning such a machine, through Core, into a formula for a SAT or SMT
       solver, every path at once (bounded model checking). Research, after
       the refinement work it would share a solver with.
+      **The explorer is built** (puritty TK10, 2026-11-15) and found three
+      ways puritty's replies fell out of step. Measured there: puritty's
+      state holds builders written in place, and nothing copies one deep,
+      so a search that branches cannot keep a state for each branch; each
+      node is replayed from the start instead (5 × 532 states, about 50 s
+      on node). A deep copy of an owned value (`Builder.copy` copies one
+      level, D931), or a way to fork a state, would make branching
+      searches cheap; a symbolic checker would not need either.
 
 ### M7 — before the public release (D439)
 
