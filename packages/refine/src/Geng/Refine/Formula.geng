@@ -10,6 +10,7 @@ module Geng.Refine.Formula exposing
     , eq
     , ge
     , gt
+    , holdsAt
     , le
     , lt
     , ne
@@ -34,7 +35,7 @@ one branch at a time, each branch put to the test again. More tests than
 
 @docs Formula, lt, le, gt, ge, eq, ne, all, any, not
 @docs Verdict, valid, validCounted, satisfiable, branchBudget
-@docs atoms, cone, toString, toSmtLib
+@docs atoms, cone, holdsAt, toString, toSmtLib
 
 -}
 
@@ -413,6 +414,14 @@ decide conj ors left =
 
             other ->
                 { answer = other, left = left - 1 }
+
+
+{-| Whether `f` holds for the values `m`, a name `m` leaves out being 0: what
+a test holds a fact to when it knows the values (`m4-refine-wrap.md` §WR9).
+-}
+holdsAt : Model -> Formula -> Bool
+holdsAt m f =
+    holds m (normal True f)
 
 
 {-| Whether `f`, in normal form, holds for the values `m`, a name `m` leaves

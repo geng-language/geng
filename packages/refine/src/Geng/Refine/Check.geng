@@ -72,6 +72,7 @@ import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Core.Prim as Prim
+import Geng.Refine.Atom exposing (callKey, callLemmas, callOperands, callParts, decodeLin, encodeLin, escapeAtom, isRemainder, remainderKey, remainderLemmas, remainderOperands, remainderParts)
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Lin as Lin exposing (Lin)
 import UInt32
@@ -3419,14 +3420,14 @@ pureCall head values type_ state =
                     IsInt ->
                         let
                             key =
-                                callKey "u" q encoded
+                                callKey "u" (qualKey q) encoded
                         in
                         Just { value = VInt (Lin.variable key), state = named key q0 state }
 
                     IsBool ->
                         let
                             key =
-                                callKey "b" q encoded
+                                callKey "b" (qualKey q) encoded
                         in
                         Just { value = boolAtom key, state = named key q0 state }
 
@@ -3460,95 +3461,6 @@ callArgShown state v =
 
         _ ->
             "_"
-
-
-{-| The atom of a call: `u[` (an `Int`) or `b[` (a `Bool`, shown as `True` or
-`False` as every `b` atom is), the function, and each argument, `i` and a
-`Lin` written as `encodeLin` writes it, or `k` or `r` and a key. -}
-callKey : String -> Core.QualName -> Array String -> String
-callKey prefix q encoded =
-    prefix ++ "[" ++ escapeAtom (qualKey q) ++ "/" ++ String.join "/" encoded ++ "]"
-
-
-callParts : String -> Maybe { function : String, args : Array String }
-callParts atom =
-    if String.startsWith "u[" atom || String.startsWith "b[" atom then
-        when String.split "/" (atom |> String.dropFirst 2 |> String.dropLast 1) is
-            [] ->
-                Nothing
-
-            parts ->
-                Array.first parts |> Maybe.map (\f -> { function = f, args = Array.dropFirst 1 parts })
-
-    else
-        Nothing
-
-
-{-| The `Int` arguments' atoms, which the cone follows a call to, as it
-follows a sum to its operands. -}
-callOperands : String -> Dict String {}
-callOperands atom =
-    when callParts atom is
-        Just parts ->
-            Array.mapAndKeepJust intArgument parts.args
-                |> Array.mapAndFlatten Lin.variables
-                |> Array.foldl (\a acc -> Dict.set a {} acc) Dict.empty
-
-        Nothing ->
-            Dict.empty
-
-
-intArgument : String -> Maybe Lin
-intArgument arg =
-    if String.startsWith "i" arg then
-        decodeLin (String.dropFirst 1 arg)
-
-    else
-        Nothing
-
-
-{-| Two calls of one function a problem reaches give equal results when their
-arguments are equal (Ackermann's reduction): for each pair, either the
-results are equal or some `Int` argument differs. An argument known by a key
-must be the same key in both, or the pair is left alone. Each is a fact of
-pure functions; the problem stays linear.
--}
-callLemmas : Array String -> Array Formula
-callLemmas atoms =
-    let
-        calls =
-            Array.mapAndKeepJust (\a -> callParts a |> Maybe.map (\p -> { key = a, function = p.function, args = p.args })) atoms
-
-        pair x y =
-            if x.key >= y.key || x.function /= y.function || Array.length x.args /= Array.length y.args || String.takeFirst 1 x.key /= String.takeFirst 1 y.key then
-                []
-
-            else
-                let
-                    differences =
-                        Array.map2
-                            (\a b ->
-                                when { a = intArgument a, b = intArgument b } is
-                                    { a = Just la, b = Just lb } ->
-                                        Just [ F.lt la lb, F.lt lb la ]
-
-                                    _ ->
-                                        if a == b then
-                                            Just []
-
-                                        else
-                                            Nothing
-                            )
-                            x.args
-                            y.args
-                in
-                if Array.any isNothing differences then
-                    []
-
-                else
-                    [ F.any ([ F.eq (Lin.variable x.key) (Lin.variable y.key) ] ++ Array.mapAndFlatten (Maybe.withDefault []) differences) ]
-    in
-    Array.mapAndFlatten (\x -> Array.mapAndFlatten (pair x) calls) calls
 
 
 {-| A comparison with a constructor with no fields given its type's tags
@@ -5250,222 +5162,6 @@ truncatedQuotient n d =
 
     else
         Nothing
-
-
-{-| The atom of a remainder or quotient: `r[` its kind (`m` `modBy`, `f`
-`divFloor`, `t` `remainderBy`, `q` `//`), its divisor and its dividend,
-each a `Lin` written as its constant and its terms, `/`, `;` and `:`
-between them. An atom's name inside is escaped, so a remainder of a
-product, a product of a remainder or a remainder of a remainder each reads
-back as it was made; and nothing in it is a space, a dot or a `|`, which a
-measure's, a field's and an SMT-LIB symbol's reading take as theirs.
--}
-remainderKey : String -> Lin -> Lin -> String
-remainderKey kind d n =
-    "r[" ++ kind ++ "/" ++ encodeLin d ++ "/" ++ encodeLin n ++ "]"
-
-
-encodeLin : Lin -> String
-encodeLin l =
-    Dict.foldl (\name c acc -> acc ++ ";" ++ BigInt.toString c ++ ":" ++ escapeAtom name) (BigInt.toString l.const) l.coeffs
-
-
-decodeLin : String -> Maybe Lin
-decodeLin text =
-    when String.split ";" text is
-        [] ->
-            Nothing
-
-        parts ->
-            let
-                addTerm part acc =
-                    when { acc = acc, pieces = String.split ":" part } is
-                        { acc = Just l, pieces = [ c, name ] } ->
-                            BigInt.fromString c |> Maybe.map (\k -> Lin.add l (Lin.scale k (Lin.variable (unescapeAtom name))))
-
-                        _ ->
-                            Nothing
-            in
-            Array.first parts
-                |> Maybe.andThen BigInt.fromString
-                |> Maybe.map Lin.constant
-                |> (\start -> Array.foldl addTerm start (Array.dropFirst 1 parts))
-
-
-escapeAtom : String -> String
-escapeAtom name =
-    name
-        |> String.replace "%" "%25"
-        |> String.replace " " "%20"
-        |> String.replace "." "%2E"
-        |> String.replace "/" "%2F"
-        |> String.replace ";" "%3B"
-        |> String.replace ":" "%3A"
-        |> String.replace "[" "%5B"
-        |> String.replace "]" "%5D"
-        |> String.replace "*" "%2A"
-        |> String.replace "~" "%7E"
-        |> String.replace "!" "%21"
-
-
-unescapeAtom : String -> String
-unescapeAtom name =
-    name
-        |> String.replace "%21" "!"
-        |> String.replace "%7E" "~"
-        |> String.replace "%2A" "*"
-        |> String.replace "%5D" "]"
-        |> String.replace "%5B" "["
-        |> String.replace "%3A" ":"
-        |> String.replace "%3B" ";"
-        |> String.replace "%2F" "/"
-        |> String.replace "%2E" "."
-        |> String.replace "%20" " "
-        |> String.replace "%25" "%"
-
-
-isRemainder : String -> Bool
-isRemainder atom =
-    String.startsWith "r[" atom
-
-
-remainderParts : String -> Maybe { kind : String, divisor : Lin, dividend : Lin }
-remainderParts atom =
-    if isRemainder atom then
-        when String.split "/" (atom |> String.dropFirst 2 |> String.dropLast 1) is
-            [ kind, d, n ] ->
-                when { d = decodeLin d, n = decodeLin n } is
-                    { d = Just divisor, n = Just dividend } ->
-                        Just { kind = kind, divisor = divisor, dividend = dividend }
-
-                    _ ->
-                        Nothing
-
-            _ ->
-                Nothing
-
-    else
-        Nothing
-
-
-{-| A remainder's divisor and dividend, which the cone follows it to as it
-follows a sum to its operands.
--}
-remainderOperands : String -> Dict String {}
-remainderOperands atom =
-    when remainderParts atom is
-        Just parts ->
-            Array.foldl (\a acc -> Dict.set a {} acc) Dict.empty (Lin.variables parts.divisor ++ Lin.variables parts.dividend)
-
-        Nothing ->
-            Dict.empty
-
-
-{-| What is known of each remainder and quotient a problem reaches, as
-`Basics` computes it. By a literal `k`, exact: `modBy` and `divFloor` are
-the floored pair, `n == k*q + r` with `r` from `0` to `k - 1`, or from `k +
-1` to `0` when `k` is negative; `remainderBy` and `//` the truncating pair,
-`r` on `n`'s side. By any other divisor the quotient would multiply two
-values, so only what holds for each sign of it, as one `or`, nothing asked
-of the solver to choose: `r` on `d`'s side and nearer 0 than `d`, `n` when
-`d` is 0, and no further from 0 than `n`. Each is a fact of the integers;
-the problem stays linear.
--}
-remainderLemmas : Array String -> Array Formula
-remainderLemmas atoms =
-    let
-        zero =
-            Lin.fromInt 0
-
-        one =
-            Lin.fromInt 1
-
-        lemma atom =
-            when remainderParts atom is
-                Nothing ->
-                    []
-
-                Just { kind, divisor, dividend } ->
-                    let
-                        d =
-                            divisor
-
-                        n =
-                            dividend
-
-                        v =
-                            Lin.variable atom
-
-                        partner other =
-                            Lin.variable (remainderKey other d n)
-                    in
-                    if Lin.isConstant d then
-                        let
-                            k =
-                                d.const
-
-                            floored q r =
-                                [ F.eq n (Lin.add (Lin.scale k q) r)
-                                , if BigInt.isNegative k then
-                                    F.all [ F.lt d r, F.le r zero ]
-
-                                  else
-                                    F.all [ F.le zero r, F.lt r d ]
-                                ]
-
-                            truncated q r =
-                                [ F.eq n (Lin.add (Lin.scale k q) r)
-                                , F.any
-                                    [ F.all [ F.ge n zero, F.le zero r, F.lt r d ]
-                                    , F.all [ F.lt n zero, F.lt (Lin.negate d) r, F.le r zero ]
-                                    ]
-                                ]
-                        in
-                        when kind is
-                            "m" ->
-                                floored (partner "f") v
-
-                            "f" ->
-                                floored v (partner "m")
-
-                            "t" ->
-                                truncated (partner "q") v
-
-                            "q" ->
-                                truncated v (partner "t")
-
-                            _ ->
-                                []
-
-                    else
-                        let
-                            byZero =
-                                F.all [ F.eq d zero, F.eq v n ]
-                        in
-                        when kind is
-                            "m" ->
-                                [ F.any
-                                    [ byZero
-                                    , F.all [ F.ge d one, F.le zero v, F.lt v d, F.any [ F.lt n zero, F.le v n ] ]
-                                    , F.all [ F.le d (Lin.negate one), F.lt d v, F.le v zero, F.any [ F.gt n zero, F.ge v n ] ]
-                                    ]
-                                ]
-
-                            "f" ->
-                                [ F.any [ F.ne d zero, F.eq v zero ] ]
-
-                            "t" ->
-                                [ F.any
-                                    [ byZero
-                                    , F.all [ F.ge n zero, F.le zero v, F.le v n, F.any [ F.lt v d, F.lt v (Lin.negate d) ] ]
-                                    , F.all [ F.lt n zero, F.le v zero, F.ge v n, F.any [ F.gt v d, F.gt v (Lin.negate d) ] ]
-                                    ]
-                                ]
-
-                            _ ->
-                                []
-    in
-    Array.mapAndFlatten lemma atoms
 
 
 {-| A remainder as it is written: `modBy 8 (head + size)`, `n // 4`. -}

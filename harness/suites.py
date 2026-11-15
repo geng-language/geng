@@ -239,7 +239,8 @@ SUITES = [
         kind="node-test",
     ),
     Suite("url", "packages/url/tests", [Run("Main", {"passed": 105, "failed": 0})], beam=True, native=True),
-    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 17, "failed": 0})], beam=True, native=True),
+    # 35 since m4-refine-wrap.md §WR9: the atoms named by what they are of.
+    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 35, "failed": 0})], beam=True, native=True),
     Suite("node", "vendor/gren-lang/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",

@@ -3,7 +3,8 @@
 Status: **planned 2026-11-15 (Dgmk5); the probe is run (§WR1); remainders
 built in code (§WR4) and in predicates (§WR5, Dgmk6); `==` on records built
 (§WR6, Dgmk7); equal calls built (§WR7, Dgmk8); small top-level helpers walked
-at each call (§WR8, Dgmk9); next, the report as data.**
+at each call (§WR8, Dgmk9); what holds each, §WR9; next, the report as
+data.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -354,6 +355,60 @@ Dgmk5's leaning, narrowed by what building it found (§WR8): no
 refinement, no call of its own module's functions, nothing owed, no
 parameter with an invariant, and no `Int` arithmetic. A program accepted
 before stays accepted.
+
+## WR9 · What holds each piece (2026-11-15)
+
+Each piece above is held by the gates, at three levels.
+
+**Whole programs.** `corpus/refine/`'s cases (`idioms-probe`, `modulo`,
+`packed-counter`, `remainder-predicates`, `ring-buffer`,
+`ring-size-strengthen`, `collapsed-view`, `equal-calls`), each with a case
+that must stay refuted; the `refine` gate holds every goal's line and every
+error's text byte for byte, and the `oracle` gate puts every question they
+ask to Z3. `corpus/reject/refinement-remainder-operand` (a remainder with
+one operand, refused by both parsers, held to that by the `fmt` gate too)
+and `refinement-remainder-type` (a remainder of a `Bool`, and a remainder
+as a condition, refused by the type checker); the `BAD REFINEMENT` hint
+now lists `//` and the remainders, and the two cases that record it moved.
+
+**The atoms.** The names a remainder or a call is known by, and the facts
+added of them, moved out of `Check` into `Geng.Refine.Atom`, which the
+package's unit suite (`packages/refine/tests`, the `suites` gate on node,
+the BEAM and native) tests directly, 18 tests beside `Formula`'s 17:
+every linear form and every kind of atom name the checker makes (a field's,
+a measure's, a product's, a remainder's, a call's, one with `%` `/` `;`
+`:` in it) reads back as written; a remainder's name holds no space, dot
+or `|`; a remainder of a remainder of a product reads back; and each
+remainder's facts are held to `Basics`' own `modBy`, `divFloor`,
+`remainderBy` and `//` for every literal divisor from -5 to 5 and every
+dividend from -20 to 20, true of the value `Basics` answers and, by a
+literal, of no other pair in a box around it, and for a divisor that is a
+value, from -6 to 6 with 0, true of what `Basics` answers. Loosening one
+bound (`r < k` to `r <= k`) fails two of them, so they can fail. Equal
+calls' clause is held to refusing equal arguments with different results
+and allowing the rest. `Formula.holdsAt` is exposed for these tests: a
+formula's truth at given values.
+
+**The syntax.** `gren-format-lib`'s fixture pair
+`Refinements/RemainderPredicates` (both remainders and `//`, a negative
+divisor written both ways, a comment between a remainder's operands), in
+its own suite and the `fmt` gate's; and its random-module generator now
+writes remainders and `//` into predicates from a stream of its own, so
+every seed still writes what it wrote before, which the `fmt-fuzz` gate
+runs, as Geng's syntax changed.
+
+**What the generator found at once.** Its first run quarantined one module
+of 300 (seed 900188): `(modBy xs xs /= xs)` did not parse, in either
+parser. A remainder's operands were read as any operand, and a name
+followed by a name is a call (a program's own measure, TO14), so `modBy d n`
+read `d n` as the divisor and found no dividend. Every case so far had a
+literal divisor in a predicate, so none had met it. Both parsers now read a
+remainder's operands by a rule of their own (`remainderOperand`): a name and
+its fields, a negation of one, or any other operand, a name never a call; a
+measure of a name, `Array.length a`, is still one, its head saying so. Held
+by `remainder-predicates`' `slot` (`r == modBy size hash`, proved) and the
+fixture's `modBy size h && divFloor -size h.index /= …`; the 300 seeds are
+clean.
 
 ## Decisions
 

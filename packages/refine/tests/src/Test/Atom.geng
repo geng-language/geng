@@ -1,0 +1,248 @@
+module Test.Atom exposing (tests)
+
+{-| The atoms named by what they are of (geng-lang `m4-refine-wrap.md` §WR5,
+§WR7): that a name reads back as it was made, whatever the atoms inside it
+are called, and that what `remainderLemmas` and `callLemmas` say is what
+`Basics` computes. Each lemma is held to `modBy`, `divFloor`, `remainderBy`
+and `//` themselves over a box of dividends and divisors: true of the value
+they answer (sound), and, by a literal, of no other (exact).
+-}
+
+import BigInt
+import Dict
+import Expect exposing (Expectation)
+import Fuzz exposing (Fuzzer)
+import Geng.Refine.Atom as Atom
+import Geng.Refine.Formula as F exposing (Formula)
+import Geng.Refine.Lin as Lin exposing (Lin, Model)
+import Test exposing (Test, describe, fuzz, test)
+
+
+tests : Test
+tests =
+    describe "Geng.Refine.Atom"
+        [ describe "names read back"
+            [ fuzz lin "a linear form, encoded and decoded" <| \l -> Atom.decodeLin (Atom.encodeLin l) |> Expect.equal (Just l)
+            , fuzz name "an atom's name, escaped and unescaped" <| \a -> Atom.unescapeAtom (Atom.escapeAtom a) |> Expect.equal a
+            , fuzz2 lin lin "a remainder's parts" <| \d n ->
+                Atom.remainderParts (Atom.remainderKey "m" d n)
+                    |> Expect.equal (Just { kind = "m", divisor = d, dividend = n })
+            , fuzz2 lin lin "a remainder's name holds no space, dot or bar" <| \d n ->
+                let
+                    key =
+                        Atom.remainderKey "t" d n
+                in
+                Expect.equal [] (Array.keepIf (\c -> String.contains c key) [ " ", ".", "|" ])
+            , test "a remainder of a remainder of a product" <| \_ ->
+                let
+                    inner =
+                        Atom.remainderKey "m" (Lin.fromInt 8) (Lin.add (Lin.variable "p[v1!index*v2]") (Lin.fromInt 1))
+
+                    outer =
+                        Lin.add (Lin.variable inner) (Lin.scale (BigInt.fromInt -3) (Lin.variable "Array.length v3"))
+                in
+                Atom.remainderParts (Atom.remainderKey "f" (Lin.fromInt 16) outer)
+                    |> Expect.equal (Just { kind = "f", divisor = Lin.fromInt 16, dividend = outer })
+            , test "a remainder is followed to its operands' atoms" <| \_ ->
+                Atom.remainderOperands (Atom.remainderKey "m" (Lin.variable "size") (Lin.add (Lin.variable "head") (Lin.variable "v3.count")))
+                    |> Dict.keys
+                    |> Expect.equal [ "head", "size", "v3.count" ]
+            , test "a call's parts and operands" <| \_ ->
+                let
+                    key =
+                        Atom.callKey "u" "app:Main.mix" [ "i" ++ Atom.encodeLin (Lin.variable "a"), "kv7" ]
+                in
+                Expect.all
+                    [ \k -> Atom.callParts k |> Maybe.map .function |> Expect.equal (Just (Atom.escapeAtom "app:Main.mix")), \k -> Atom.callOperands k |> Dict.keys |> Expect.equal [ "a" ], \k -> Atom.isRemainder k |> Expect.equal False ]
+                    key
+            ]
+        , describe "remainders by a literal, against Basics"
+            [ test "modBy is sound and exact" <| \_ -> literalExact "m" (\k v -> modBy k v) (\k v -> divFloor k v) "f", test "divFloor is sound and exact" <| \_ -> literalExact "f" (\k v -> divFloor k v) (\k v -> modBy k v) "m", test "remainderBy is sound and exact" <| \_ -> literalExact "t" (\k v -> remainderBy k v) (\k v -> v // magnitude k) "q", test "// is sound and exact" <| \_ -> literalExact "q" (\k v -> v // k) (\k v -> remainderBy k v) "t" ]
+        , describe "remainders by a value, against Basics"
+            [ test "modBy's fact holds of what it answers" <| \_ -> valueSound "m" (\d v -> modBy d v), test "divFloor's fact holds of what it answers" <| \_ -> valueSound "f" (\d v -> divFloor d v), test "remainderBy's fact holds of what it answers" <| \_ -> valueSound "t" (\d v -> remainderBy d v) ]
+        , describe "equal calls"
+            [ test "equal arguments, different results: refused" <| \_ -> callsAllowed { a = 3, b = 3, ra = 1, rb = 2 } |> Expect.equal False
+            , test "equal arguments, equal results: allowed" <| \_ -> callsAllowed { a = 3, b = 3, ra = 1, rb = 1 } |> Expect.equal True
+            , test "different arguments, different results: allowed" <| \_ -> callsAllowed { a = 3, b = 4, ra = 1, rb = 2 } |> Expect.equal True
+            , test "two functions are never tied" <| \_ ->
+                Atom.callLemmas [ Atom.callKey "u" "f" [ "i" ++ Atom.encodeLin x ], Atom.callKey "u" "g" [ "i" ++ Atom.encodeLin x ] ]
+                    |> Expect.equal []
+            ]
+        ]
+
+
+-- REMAINDERS
+
+
+dividends : Array Int
+dividends =
+    Array.range -20 20
+
+
+literals : Array Int
+literals =
+    Array.range -5 5 |> Array.keepIf (\k -> k /= 0)
+
+
+{-| For each literal `k` and dividend `v`: the lemmas for `kind`'s atom hold
+when it is `answer k v` and its partner `partner k v`, and for no other pair
+in a box around them. -}
+literalExact : String -> (Int -> Int -> Int) -> (Int -> Int -> Int) -> String -> Expectation
+literalExact kind answer partner partnerKind =
+    let
+        failures =
+            Array.mapAndFlatten
+                (\k ->
+                    -- `remainderBy` and `//` make their atoms by the divisor's size
+                    let
+                        d =
+                            if kind == "t" || kind == "q" then
+                                Lin.fromInt (magnitude k)
+
+                            else
+                                Lin.fromInt k
+
+                        sign =
+                            if (kind == "q") && k < 0 then
+                                -1
+
+                            else
+                                1
+                    in
+                    Array.mapAndKeepJust
+                        (\v ->
+                            let
+                                key =
+                                    Atom.remainderKey kind d x
+
+                                other =
+                                    Atom.remainderKey partnerKind d x
+
+                                lemmas =
+                                    Atom.remainderLemmas [ key ]
+
+                                holds r p =
+                                    Array.all (F.holdsAt (model [ { first = "x", second = v }, { first = key, second = r }, { first = other, second = p } ])) lemmas
+
+                                expected =
+                                    { r = sign * answer k v, p = partner k v }
+
+                                box =
+                                    Array.range -25 25
+                            in
+                            if Basics.not (holds expected.r expected.p) then
+                                Just ("unsound at k = " ++ String.fromInt k ++ ", v = " ++ String.fromInt v)
+
+                            else if Array.any (\r -> Array.any (\p -> (r /= expected.r || p /= expected.p) && holds r p) box) box then
+                                Just ("not exact at k = " ++ String.fromInt k ++ ", v = " ++ String.fromInt v)
+
+                            else
+                                Nothing
+                        )
+                        dividends
+                )
+                literals
+    in
+    Expect.equal [] failures
+
+
+{-| For each divisor `d` (0 too) and dividend `v`, as values: the lemma for
+`kind`'s atom holds when it is what `Basics` answers. -}
+valueSound : String -> (Int -> Int -> Int) -> Expectation
+valueSound kind answer =
+    let
+        key =
+            Atom.remainderKey kind y x
+
+        lemmas =
+            Atom.remainderLemmas [ key ]
+
+        failures =
+            Array.mapAndFlatten
+                (\d ->
+                    Array.mapAndKeepJust
+                        (\v ->
+                            if Array.all (F.holdsAt (model [ { first = "x", second = v }, { first = "y", second = d }, { first = key, second = answer d v } ])) lemmas then
+                                Nothing
+
+                            else
+                                Just ("d = " ++ String.fromInt d ++ ", v = " ++ String.fromInt v)
+                        )
+                        dividends
+                )
+                (Array.range -6 6)
+    in
+    Expect.equal [] failures
+
+
+-- CALLS
+
+
+callsAllowed : { a : Int, b : Int, ra : Int, rb : Int } -> Bool
+callsAllowed { a, b, ra, rb } =
+    let
+        ka =
+            Atom.callKey "u" "f" [ "i" ++ Atom.encodeLin x ]
+
+        kb =
+            Atom.callKey "u" "f" [ "i" ++ Atom.encodeLin y ]
+    in
+    Array.all (F.holdsAt (model [ { first = "x", second = a }, { first = "y", second = b }, { first = ka, second = ra }, { first = kb, second = rb } ])) (Atom.callLemmas [ ka, kb ])
+
+
+-- HELPERS
+
+
+magnitude : Int -> Int
+magnitude k =
+    if k < 0 then
+        negate k
+
+    else
+        k
+
+
+x : Lin
+x =
+    Lin.variable "x"
+
+
+y : Lin
+y =
+    Lin.variable "y"
+
+
+model : Array { first : String, second : Int } -> Model
+model pairs =
+    Array.foldl (\p acc -> Dict.set p.first (BigInt.fromInt p.second) acc) Dict.empty pairs
+
+
+{-| Atom names of every kind the checker makes, the awkward characters among
+them. -}
+name : Fuzzer String
+name =
+    Fuzz.oneOfValues
+        [ "x"
+        , "v3.index"
+        , "Array.length v3"
+        , "p[v1~a*v2!b]"
+        , "s12"
+        , "b7"
+        , "r[m/8/0;1:x]"
+        , "100%/;:[]*~!"
+        , "u[app:Main.f/i0;1:a]"
+        ]
+
+
+lin : Fuzzer Lin
+lin =
+    Fuzz.map2
+        (\c terms -> Array.foldl (\t acc -> Lin.add acc (Lin.scale (BigInt.fromInt t.first) (Lin.variable t.second))) (Lin.fromInt c) terms)
+        (Fuzz.intRange -1000 1000)
+        (Fuzz.array (Fuzz.pair (Fuzz.intRange -50 50) name))
+        |> Fuzz.map (\l -> { l | coeffs = Dict.keepIf (\_ c -> Basics.not (BigInt.isZero c)) l.coeffs })
+
+
+fuzz2 : (Inspect a, Inspect b) => Fuzzer a -> Fuzzer b -> String -> (a -> b -> Expectation) -> Test
+fuzz2 fa fb label f =
+    fuzz (Fuzz.pair fa fb) label (\p -> f p.first p.second)
