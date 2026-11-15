@@ -102,6 +102,7 @@ type alias Goal =
     , rewrite : Maybe String
     , outcome : Outcome
     , notes : Array String
+    , candidate : Bool
     }
 
 
@@ -372,6 +373,7 @@ newGoal definitionName span about requirement outcome =
     , rewrite = Nothing
     , outcome = outcome
     , notes = []
+    , candidate = False
     }
 
 
@@ -1105,7 +1107,13 @@ refused : Array Goal -> Array Goal
 refused goals =
     Array.keepIf
         (\g ->
-            if isFallback g.about || isUnusedReason g.about then
+            if g.candidate then
+                -- a `@candidate`'s refinements are asked, not required
+                -- (geng-lang m4-refine-wrap.md §WR11): nothing names it, so
+                -- nothing it says is relied on, and nothing in it runs
+                False
+
+            else if isFallback g.about || isUnusedReason g.about then
                 -- a fallback's reachability is a question the checks report
                 -- asks (geng-lang m4-proof-report.md, Dnene20); it never
                 -- refuses a program; nor does a reason no `meant` uses
@@ -1124,6 +1132,18 @@ refused goals =
                         True
         )
         goals
+
+
+{-| Whether a goal is raised in a `@candidate` (`m4-refine-wrap.md` §WR11):
+its definition is one of the module's candidates, or a `let` inside one,
+`sizeFacts.go`. -}
+isCandidate : Core.Module -> String -> Bool
+isCandidate m written =
+    let
+        top =
+            String.split "." written |> Array.first |> Maybe.withDefault written
+    in
+    Array.any (\q -> q.home == m.name && q.name == top) m.candidates
 
 
 {-| Whether a goal asks if a fallback can run: a `Nothing` or `Err` branch,
@@ -1341,7 +1361,7 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
                 |> Array.map (\x -> newGoal "" x.span (NotAFallback (x.reason.home.module_ ++ "." ++ x.reason.name)) "" (Refuted []))
 
         named state =
-            { goals = Array.map (\g -> { g | module_ = m.name.module_, package = m.name.package }) (mergeRepeats state.goals ++ misplaced state ++ wordless)
+            { goals = Array.map (\g -> { g | module_ = m.name.module_, package = m.name.package, candidate = isCandidate m g.definition }) (mergeRepeats state.goals ++ misplaced state ++ wordless)
             , queries = Array.map (\q -> { q | module_ = m.name.module_ }) state.queries
             }
 
@@ -9955,6 +9975,12 @@ render goals =
                        )
                     ++ ": "
                     ++ outcomeText g.outcome
+                    ++ (if g.candidate then
+                            " (a candidate)"
+
+                        else
+                            ""
+                       )
             )
         |> Array.map (\line -> line ++ "\n")
         |> String.join ""

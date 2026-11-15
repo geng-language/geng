@@ -1628,6 +1628,7 @@ type Module
         , typed : Array.Array Binder
         , measures : Array.Array Basics.UInt32
         , marks : Array.Array Meant
+        , candidates : Array.Array Basics.UInt32
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -1654,6 +1655,7 @@ defaultModule =
         , typed = []
         , measures = []
         , marks = []
+        , candidates = []
         , unknown_fields = []
         }
 
@@ -1722,6 +1724,9 @@ decodeModule =
                     21 ->
                         Maybe.Just (Protobuf.Decode.repeated decodeMeant (\(Module m) -> m.marks) (\v (Module m) -> Module { m | marks = v }))
 
+                    22 ->
+                        Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.uint32 (\(Module m) -> m.candidates) (\v (Module m) -> Module { m | candidates = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Module m) -> Module { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -1751,6 +1756,7 @@ encodeModule =
             , Protobuf.Encode.repeated encodeBinder 19 m.typed
             , Protobuf.Encode.repeated Protobuf.Encode.uint32 20 m.measures
             , Protobuf.Encode.repeated encodeMeant 21 m.marks
+            , Protobuf.Encode.repeated Protobuf.Encode.uint32 22 m.candidates
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

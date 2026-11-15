@@ -371,6 +371,8 @@ def json_disagrees(text: str, document: str) -> list[str]:
             tail = "inferred" + (", since " + g["reason"] if g["reason"] else "")
         else:
             tail = verdict
+        if g.get("candidate"):
+            tail += " (a candidate)"
         if f"{head}: {tail}" != line:
             out.append(f"report.json's goal reads `{head}: {tail}` where the report has `{line}`")
     return out[:3]

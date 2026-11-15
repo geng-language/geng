@@ -857,6 +857,23 @@ values it is about just before it, or a function of its own with the fact as a
 refinement, makes it one I can decide.
 ```
 
+### Asking without requiring: `@candidate`
+
+`@candidate` before an annotated value turns its refinements into
+questions ([`m4-refine-wrap.md`] §WR11): each is checked and reported, and
+one the checker cannot show refuses nothing. The report's line ends
+`(a candidate)`, and the JSON goal has `"candidate": true`.
+
+```gren
+@candidate
+halfFull : Ring -> (same : Ring where same.size <= 4)
+halfFull r =
+    r
+```
+
+A candidate must refine something, may not be exposed, and nothing may name
+it, so it never runs and no caller relies on what it could not show.
+
 ### The report as JSON, for tools
 
 `GENG_REFINE_JSON=<file>` has `geng make` write every goal it checked,

@@ -4,7 +4,8 @@ Status: **planned 2026-11-15 (Dgmk5); the probe is run (§WR1); remainders
 built in code (§WR4) and in predicates (§WR5, Dgmk6); `==` on records built
 (§WR6, Dgmk7); equal calls built (§WR7, Dgmk8); small top-level helpers walked
 at each call (§WR8, Dgmk9); what holds each, §WR9; the report as JSON
-built (§WR10, Dgmk10); next, `@candidate`.**
+built (§WR10, Dgmk10); `@candidate` built (§WR11, Dgmk11); next, `Bitwise` by
+a constant.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -455,6 +456,66 @@ As §WR10 says: `GENG_REFINE_JSON`, schema version 1, a goal's `Goal`
 fields as data with its source file, the schema documented in the module
 that writes it.
 
+## WR11 · Candidate refinements: asked, not required (2026-11-15)
+
+`@candidate` before an annotated value makes its annotation's refinements
+questions: the checker walks it as any definition, reports each goal, and a
+refuted one refuses nothing. For a tool that proposes refinements (from
+tests, from values seen, from heuristics) and keeps the ones proved, and
+for asking about unfamiliar code: "is `size` ever above 4 here?"
+
+```gren
+@candidate
+halfFull : Ring -> (same : Ring where same.size <= 4)
+halfFull r =
+    r
+```
+
+**The rules** (`Canonicalize/Candidate.hs`), each refused with its own
+error: the annotation refines something (`CANDIDATE ASKS NOTHING`); the
+module does not expose it (`EXPOSED CANDIDATE`); and nothing in the module,
+no definition and no instance method, names it (`CANDIDATE USED`). The last
+two are Dgmk5's "a candidate may not be called": a refuted result refinement
+would otherwise be assumed at a call. Since nothing names a candidate,
+nothing in it ever runs, so a read inside one (`Array.getProven i items`
+with nothing known of `i`) is a question too, and refuses nothing. The
+attribute anywhere but before an annotated value is `MISPLACED ATTRIBUTE`,
+in both parsers.
+
+**Carried as `@measure` is** (TO14): both parsers (`Decl.Candidate`, a
+value's `candidate` flag); `Src.Module` and the canonical module list the
+candidates; Core lists them sorted by name, `Module` field 22 of `v7.proto`,
+a pure addition so the version stays 7, printed only when there is one, so
+no golden moves; `core-wire` reads and writes it, holding each entry to a
+binding of the module (`CandidateNotABinding`), and `Geng.Core.V7` is
+regenerated. The `wire` gate's unknown-field row moved from 22 to 23, as it
+moved for each field before. The formatter lays `@candidate` out as it does
+`@measure`.
+
+**The checker** marks a goal raised in a candidate, or in a `let` inside
+one (`isCandidate`), and `refused` passes it over. The report's line ends
+`(a candidate)`, and the JSON goal gains `"candidate": true`, a field added
+under version 1. The errors file holds only the goals that refuse, so a
+candidate's answer is in the report and the JSON, with its facts and
+values.
+
+**Held by:** `corpus/refine/candidates` (one refuted at `r.size = 5`, one
+proved, one at `n = 75`, a read refuted at `i = -1`, and an ordinary
+function's refutation beside them; its `report.json` pins `"refuses":
+false` for each candidate and `true` for the ordinary one), and a build of
+it with the ordinary function and without it, by hand: refused with only
+the ordinary function's error, and built when only candidates are refuted.
+`corpus/reject/candidate-asks-nothing`, `candidate-exposed`,
+`candidate-used` and `candidate-misplaced`. `gren-format-lib`'s
+`Attributes/CandidateAttribute` fixture, and its random generator writing
+`@candidate` over signed values from a stream of its own.
+
+## Dgmk11 · `@candidate`: refinements asked and not required, on a value nothing names
+
+As §WR11 says: the attribute on an annotated value that refines something,
+neither exposed nor named in its module; its goals reported, marked, and
+never refusing; carried in Core at field 22.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
@@ -468,3 +529,5 @@ that writes it.
   add no goal there (§WR8).
 - **Dgmk10** — the report as JSON, versioned, in the file
   `GENG_REFINE_JSON` names (§WR10).
+- **Dgmk11** — `@candidate`: refinements asked and not required, on a
+  value nothing names (§WR11).

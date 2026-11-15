@@ -1,0 +1,55 @@
+module Main exposing (main)
+
+{-| Candidate refinements (m4-refine-wrap.md §WR11): a `@candidate`'s
+refinements are asked of the checker and not required. One that holds is
+proved; one that does not is refuted, with the values that break it, and
+refuses nothing; a read inside a candidate that may be out of range is a
+question too. A refinement of an ordinary function beside them still
+refuses the program. -}
+
+import Task exposing (Task)
+
+
+type alias Ring =
+    { size : Int where 0 <= size && size <= 8
+    , head : Int where 0 <= head && head < 8
+    }
+
+
+{-| Is every ring at most half full? No: the invariant allows 8. -}
+@candidate
+halfFull : Ring -> (same : Ring where same.size <= 4)
+halfFull r =
+    r
+
+
+{-| Is every ring at most full? Yes. -}
+@candidate
+neverOver : Ring -> (same : Ring where same.size <= 8)
+neverOver r =
+    r
+
+
+{-| Does doubling a count below 100 stay below 150? No, from 75. -}
+@candidate
+doubled : (n : Int where 0 <= n && n < 100) -> (r : Int where r < 150)
+doubled n =
+    2 * n
+
+
+{-| Is any index a slot of an eight-slot table? A read asked, not required. -}
+@candidate
+anySlot : (items : Array Int where Array.length items == 8) -> Int -> Int
+anySlot items i =
+    Array.getProven i items
+
+
+{-| An ordinary function's refinement, refuted: this one refuses. -}
+ordinary : (n : Int where 0 <= n && n < 100) -> (r : Int where r < 150)
+ordinary n =
+    2 * n
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

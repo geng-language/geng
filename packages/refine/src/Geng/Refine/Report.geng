@@ -19,7 +19,7 @@ own. A goal:
       "verdict": "refuted",
       "model": [ { "name": "r.size", "value": "8" } ],
       "reason": null, "exact": null, "rewrite": null, "notes": [],
-      "refuses": true }
+      "refuses": true, "candidate": false }
 
 `file` is the module's source as the build read it, relative to the project,
 or `null` when the build had none (a module of `core`'s). `verdict` is
@@ -28,7 +28,9 @@ refutation's values, in the order its error shows them, and `[]` for any
 other verdict; `reason` says why a goal is undecided, not checked or
 inferred. `exact` is what an arithmetic obligation's sum would be when it
 leaves `Int`, `rewrite` a form that says the same and stays inside it.
-`refuses` is whether the goal, not proved, refuses the build. `about.kind` is
+`refuses` is whether the goal, not proved, refuses the build, and
+`candidate` whether it is a `@candidate`'s, asked and never required
+(§WR11; added at version 1). `about.kind` is
 one of `argument`, `result`, `callback-result`, `callback`, `refinements`,
 `own-refinements`, `loop-invariant`, `type-invariant`, `arithmetic`,
 `fallback`, `not-a-fallback`, `unused-reason` and `reason-without-words`,
@@ -153,6 +155,7 @@ goal fileOf refuses g =
         , { key = "rewrite", value = orNull E.string g.rewrite }
         , { key = "notes", value = E.array E.string g.notes }
         , { key = "refuses", value = E.bool refuses }
+        , { key = "candidate", value = E.bool g.candidate }
         ]
 
 
