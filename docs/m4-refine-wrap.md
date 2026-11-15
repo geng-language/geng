@@ -403,12 +403,19 @@ parser. A remainder's operands were read as any operand, and a name
 followed by a name is a call (a program's own measure, TO14), so `modBy d n`
 read `d n` as the divisor and found no dividend. Every case so far had a
 literal divisor in a predicate, so none had met it. Both parsers now read a
-remainder's operands by a rule of their own (`remainderOperand`): a name and
-its fields, a negation of one, or any other operand, a name never a call; a
-measure of a name, `Array.length a`, is still one, its head saying so. Held
-by `remainder-predicates`' `slot` (`r == modBy size hash`, proved) and the
-fixture's `modBy size h && divFloor -size h.index /= …`; the 300 seeds are
-clean.
+remainder's operands by a rule of their own (`remainderOperand`): a literal,
+a name and its fields, a negation of one of these, or a chain in
+parentheses, and never a call. A first version of the rule still took a
+measure, `modBy Array.length a n`, as `modBy (Array.length a) n`, which is
+not what the same text means in code, where `modBy` would be given three
+arguments: a predicate means what its text means anywhere else (D815), so
+a measure there is written in parentheses, as in code. Held by
+`remainder-predicates`' `slot` (`r == modBy size hash`) and `wrapped` (`r ==
+modBy (Array.length a) i`), both proved; `corpus/reject/refinement-remainder-call`
+(the bare measure, refused by both parsers); and the fixture's
+`modBy size h`, `divFloor -size h.index` and `remainderBy (Array.length h)
+size`. `BAD REFINEMENT`'s hint says what a remainder's operand may be, and
+the three cases that record it moved. The 300 seeds are clean.
 
 ## Decisions
 
