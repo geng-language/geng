@@ -1,8 +1,8 @@
 # M4 · Wrapping arithmetic, bit operations and other integer types in the checker
 
 Status: **planned 2026-11-15 (Dgmk5); the probe is run (§WR1); remainders
-built in code (§WR4) and in predicates (§WR5, Dgmk6); next, `==` on
-records.**
+built in code (§WR4) and in predicates (§WR5, Dgmk6); `==` on records built
+(§WR6, Dgmk7); next, equal calls.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -234,8 +234,47 @@ predicate grammar of both parsers, the divisor any operand; a remainder an
 atom named by its definition, with its facts added where a problem reaches
 it, the same for code and predicates.
 
+## WR6 · `==` on records, by walking the instance (2026-11-15)
+
+The compiler writes `==` at a record type with the instance in place: `a ==
+b` is `(record { eq = \$el $er -> case $el.bold == $er.bold of True ->
+$el.fg == $er.fg; False -> False }).eq a b`, each field compared at its own
+type's instance and joined as `&&` is lowered, and `a /= b` is
+`Basics.notEqual` with that record as its witness. So the checker needs no
+rule for records of its own: it walks that `eq` where it is called, as
+Dnene56 walks a `let`'s function (`inlineOf`), and negates it for `/=`
+(`recordEquality`). Inside, a field's comparison reads its method off an
+instance, `access .eq Basics.$i$Eq$Int`, which `headOf` now reads as the
+method itself, `Basics.$i$Eq$Int$eq`, as written anywhere else. A nested
+record's field is its own instance written in place, walked the same way.
+A field of another type is compared as that type is: two strings are equal
+when they are one value (new: a container compared with itself is `True`),
+and have one length when equal (TO28); anything else is unknown.
+
+`corpus/refine/collapsed-view`: an unselected cell's style ignores the
+selection colour, proved; a selected one's does not, refuted with `sel1 =
+0, sel2 = 1`; `/=` of styles differing in `bold`; equal styles with equal
+`fg`; a nested record; a string field, unknown for two strings and proved
+for one. `detailIgnoredInView`, the same through a top-level `view`, stays
+refuted until §WR2's piece 4 walks `view` at its calls. The probe's
+`sameStyle` moved to proved, as §WR1 said it would.
+
+A predicate cannot compare two records (`REFINEMENT READS A NON-INT`): that
+is the grammar's, and no case here asked for it.
+
+Gates: `refine` 47 of 47, `oracle` 42 programs, Z3 agreeing.
+
+## Dgmk7 · `==` on records is the instance the compiler writes, walked where it is called
+
+Rather than a rule of the checker's for records, which would have to agree
+with the compiler's instance on every field type, the instance itself is
+walked (§WR6); what it compares, the checker reads as it reads that
+comparison anywhere.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
 - **Dgmk6** — `//` and the remainders in predicates; one atom for each
   remainder (§WR5).
+- **Dgmk7** — `==` on records is the compiler's instance, walked where it
+  is called (§WR6).

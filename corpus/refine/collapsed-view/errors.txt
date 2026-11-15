@@ -1,0 +1,79 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`affected` promises this of its result:
+
+    r
+
+and I cannot show it here:
+
+24|     { fg = if selected then sel1 else fg, bold = selected } == { fg = if sel
+ected then sel2 else fg, bold = selected }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    (selected == 1 || selected /= 1) && the case at 24:71 == the case at 24:12
+
+What I know here:
+
+    (selected == 1 && sel2 == the case at 24:71)
+        || (selected /= 1 && fg == the case at 24:71)
+        from the case on line 24
+    (selected == 1 && sel1 == the case at 24:12)
+        || (selected /= 1 && fg == the case at 24:12)
+        from the case on line 24
+
+With `fg = 0`, `sel1 = 0`, `sel2 = 1`, `selected = True`, `the case at 24:12 = 0`
+and `the case at 24:71 = 1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`named` promises this of its result:
+
+    r
+
+and I cannot show it here:
+
+52|     { name = a, size = 1 } == { name = b, size = 1 }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    the comparison at 52:5 == 1
+
+What I know here:
+
+    the comparison at 52:5 /= 1 || String.count b == String.count a
+        equal values have one size
+    the comparison at 52:5 == 1 || String.count a /= 0 || String.count b /= 0
+        two empty values are equal
+
+With `String.count a = 1`, `String.count b = 0` and `the comparison at 52:5 = 0`,
+it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`detailIgnoredInView` promises this of its result:
+
+    expanded || same
+
+and I cannot show it here:
+
+74|     view expanded summary d1 == view expanded summary d2
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    expanded == 1 || (expanded /= 1 && ((the call at 74:5.expanded == 1 && the c
+all at 74:33.expanded == 1) || (the call at 74:5.expanded /= 1 && the call at 74
+:33.expanded /= 1)) && the call at 74:33.text == the call at 74:5.text)
+
+I know nothing here that bears on it.
+
+With `expanded = False`, `the call at 74:33.expanded = 0`, `the call at
+74:33.text = 0`, `the call at 74:5.expanded = 1` and `the call at 74:5.text = 0`,
+it is False.
+

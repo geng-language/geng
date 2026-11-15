@@ -3127,6 +3127,49 @@ unfold ctx env e measure state =
 
 callOperation : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
 callOperation ctx env e head args state =
+    when recordEquality env head args is
+        Just { inline, same } ->
+            let
+                walked =
+                    callInline ctx env inline args state
+            in
+            if same then
+                walked
+
+            else
+                when walked.value is
+                    VBool f ->
+                        { walked | value = VBool (F.not f) }
+
+                    _ ->
+                        walked
+
+        Nothing ->
+            callOperationOrCall ctx env e head args state
+
+
+{-| `Basics.eq` or `Basics.notEqual` at a record type: given, as its witness,
+the instance the compiler writes in place for the record, whose `eq`
+compares field by field (`m4-refine-wrap.md` §WR6). Its `eq` is walked as an
+inline function, and `/=` is what it answers negated.
+-}
+recordEquality : Env -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> Maybe { inline : Inline, same : Bool }
+recordEquality env head args =
+    when { fn = head.fn.node, witness = head.witness } is
+        { fn = EGlobal q, witness = Just w } ->
+            if Array.length args == 2 && (isCore "Basics" "eq" q || isCore "Basics" "notEqual" q) then
+                inlineOf env { fn = { w | node = EAccess { base = w, field = "eq" } }, witness = Nothing } args
+                    |> Maybe.map (\inline -> { inline = inline, same = isCore "Basics" "eq" q })
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+callOperationOrCall : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
+callOperationOrCall ctx env e head args state =
     when operation ctx.prims head args |> Maybe.map (withTagRange ctx args) is
         Just op ->
             let
@@ -3145,7 +3188,11 @@ callOperation ctx env e head args state =
 
 
 {-| The `let`'s function a call walks at the call (TO27.1), given all its
-arguments. -}
+arguments; or a function written in place as a field of a record written in
+place, `(record { eq = \l r -> ... }).eq a b`, which is how `==` on records
+reaches Core: the instance the compiler builds for a record type compares
+field by field, so walking it reads `==` on records as its fields' `&&`
+(`m4-refine-wrap.md` §WR6). -}
 inlineOf : Env -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> Maybe Inline
 inlineOf env head args =
     when head.fn.node is
@@ -3157,6 +3204,23 @@ inlineOf env head args =
 
                     else
                         Nothing
+
+                _ ->
+                    Nothing
+
+        EAccess { base, field } ->
+            when (stripTypes base).node is
+                ERecord { fields } ->
+                    when Array.findFirst (\f -> f.field == field) fields |> Maybe.map (\found -> (stripTypes found.value.value).node) is
+                        Just (ELam lam) ->
+                            if Array.length lam.binders == Array.length args && Basics.not (isJust head.witness) then
+                                Just { binders = lam.binders, body = lam.body, locals = env.locals, definition = env.definition }
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
 
                 _ ->
                     Nothing
@@ -3844,6 +3908,21 @@ headOf fn =
             in
             { found | witness = Array.first inner.args }
 
+        EAccess { base, field } ->
+            -- a method read off an instance, `Basics.$i$Eq$Int`'s `.eq`, as an
+            -- instance written in place for a record compares its fields
+            -- (`m4-refine-wrap.md` §WR6): the instance's method itself
+            when (stripTypes base).node is
+                EGlobal q ->
+                    if String.startsWith "$i$" q.name then
+                        { fn = { fn | node = EGlobal { q | name = q.name ++ "$" ++ field } }, witness = Nothing }
+
+                    else
+                        { fn = fn, witness = Nothing }
+
+                _ ->
+                    { fn = fn, witness = Nothing }
+
         _ ->
             { fn = fn, witness = Nothing }
 
@@ -4240,44 +4319,49 @@ applyOperation env e op args values state =
         { op = OEqCustom { same }, values = [ VContainer a, VContainer b ] } ->
             -- Two equal strings, arrays or dictionaries have one size, and
             -- two empty ones are equal (`m4-refine-t1.md` TO28): so
-            -- `sep == ""` is `String.count sep == 0`.
-            when { ma = Dict.get a state.measures, mb = Dict.get b state.measures } is
-                { ma = Just measure, mb = Just other } ->
-                    if measure /= other then
+            -- `sep == ""` is `String.count sep == 0`. One value is equal to
+            -- itself, a record's string field on both sides (§WR6).
+            if a == b then
+                { value = VBool (F.Truth same), state = state }
+
+            else
+                when { ma = Dict.get a state.measures, mb = Dict.get b state.measures } is
+                    { ma = Just measure, mb = Just other } ->
+                        if measure /= other then
+                            fresh
+
+                        else
+                            let
+                                made =
+                                    freshKey ("the comparison at " ++ spanText e.span) state
+
+                                equal =
+                                    F.eq (Lin.variable made.key) (Lin.fromInt 1)
+
+                                sizeA =
+                                    Lin.variable (measureKey measure a)
+
+                                sizeB =
+                                    Lin.variable (measureKey measure b)
+
+                                known =
+                                    made.state
+                                        |> know (F.any [ F.not equal, F.eq sizeA sizeB ]) "equal values have one size"
+                                        |> know (F.any [ equal, F.ne sizeA (Lin.fromInt 0), F.ne sizeB (Lin.fromInt 0) ]) "two empty values are equal"
+                            in
+                            { value =
+                                VBool
+                                    (if same then
+                                        equal
+
+                                     else
+                                        F.not equal
+                                    )
+                            , state = known
+                            }
+
+                    _ ->
                         fresh
-
-                    else
-                        let
-                            made =
-                                freshKey ("the comparison at " ++ spanText e.span) state
-
-                            equal =
-                                F.eq (Lin.variable made.key) (Lin.fromInt 1)
-
-                            sizeA =
-                                Lin.variable (measureKey measure a)
-
-                            sizeB =
-                                Lin.variable (measureKey measure b)
-
-                            known =
-                                made.state
-                                    |> know (F.any [ F.not equal, F.eq sizeA sizeB ]) "equal values have one size"
-                                    |> know (F.any [ equal, F.ne sizeA (Lin.fromInt 0), F.ne sizeB (Lin.fromInt 0) ]) "two empty values are equal"
-                        in
-                        { value =
-                            VBool
-                                (if same then
-                                    equal
-
-                                 else
-                                    F.not equal
-                                )
-                        , state = known
-                        }
-
-                _ ->
-                    fresh
 
         { op = ODivide, values = [ VInt a, VInt b ] } ->
             if Lin.isConstant b && Basics.not (BigInt.isNegative b.const) && Basics.not (BigInt.isZero b.const) then

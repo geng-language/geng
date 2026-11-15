@@ -1,0 +1,79 @@
+module Main exposing (main)
+
+{-| `==` and `/=` on records, field by field (m4-refine-wrap.md §WR6): a
+collapsed row's view does not depend on its detail; a selected cell's style
+does depend on the selection colour; a nested record compares its own
+fields; a field of another type is unknown unless both sides are one value. -}
+
+import Task exposing (Task)
+
+
+type alias Style =
+    { fg : Int, bold : Bool }
+
+
+{-| An unselected cell's style ignores the selection colour. -}
+unaffected : (selected : Bool) -> Int -> Int -> Int -> (r : Bool where selected || r)
+unaffected selected fg sel1 sel2 =
+    { fg = if selected then sel1 else fg, bold = selected } == { fg = if selected then sel2 else fg, bold = selected }
+
+
+{-| A selected cell does change. -}
+affected : Bool -> Int -> Int -> Int -> (r : Bool where r)
+affected selected fg sel1 sel2 =
+    { fg = if selected then sel1 else fg, bold = selected } == { fg = if selected then sel2 else fg, bold = selected }
+
+
+{-| Two styles that differ in a field differ. -}
+differ : Int -> (r : Bool where r)
+differ x =
+    { fg = x, bold = True } /= { fg = x, bold = False }
+
+
+{-| Equal styles have equal fields. -}
+sameFg : Style -> Style -> (r : Bool where r)
+sameFg a b =
+    if a == b then
+        a.fg == b.fg
+
+    else
+        True
+
+
+{-| A record inside a record. -}
+nested : Int -> (r : Bool where r)
+nested x =
+    { style = { fg = x, bold = False }, width = 3 } == { style = { fg = x, bold = False }, width = 3 }
+
+
+{-| A field that is a string: unknown when its two sides differ. -}
+named : String -> String -> (r : Bool where r)
+named a b =
+    { name = a, size = 1 } == { name = b, size = 1 }
+
+
+{-| ...and known when they are one value. -}
+namedSame : String -> (r : Bool where r)
+namedSame a =
+    { name = a, size = 1 } == { name = a, size = 1 }
+
+
+type alias Row =
+    { text : Int, expanded : Bool }
+
+
+view : Bool -> Int -> Int -> Row
+view expanded summary detail =
+    { text = if expanded then detail else summary, expanded = expanded }
+
+
+{-| A collapsed row's view does not depend on its detail; `view` is
+walked at each call only once top-level functions are (§WR2 piece 4). -}
+detailIgnoredInView : (expanded : Bool) -> Int -> Int -> Int -> (same : Bool where expanded || same)
+detailIgnoredInView expanded summary d1 d2 =
+    view expanded summary d1 == view expanded summary d2
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

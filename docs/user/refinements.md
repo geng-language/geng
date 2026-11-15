@@ -544,6 +544,12 @@ remainder of the same sum is one value wherever it is written, so a ring
 buffer's `tail == modBy 8 (head + size)` is proved of the ring a put builds
 with `modBy 8 (r.tail + 1)`.
 
+**`==` on records** ([`m4-refine-wrap.md`] §WR6) compares field by field,
+as the compiler's own `==` does: `{ fg = if selected then a else fg, bold =
+selected } == { fg = if selected then b else fg, bold = selected }` is known
+true when `selected` is not. A field of another type is compared as that
+type is; two strings are equal when they are the same value.
+
 **A product of two values** ([`m4-refine-t1.md` TO19]). `rows * cols` may be
 written in a refinement and in code, and the checker reads it as a value of
 its own, with three things it knows of every product: two values at least 0
