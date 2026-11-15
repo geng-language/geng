@@ -97,6 +97,7 @@ def env(work: Path, with_core: bool = False, explain: bool = False) -> dict[str,
     e["GENG_UNCHECKED_REFINEMENTS"] = "1"
     e["GENG_REFINE_REPORT"] = str(work / "report.txt")
     e["GENG_REFINE_ERRORS"] = str(work / "errors.txt")
+    e["GENG_REFINE_JSON"] = str(work / "report.json")
     return e
 
 
@@ -340,13 +341,57 @@ def semver_cases() -> list[Path]:
     return sorted(p for p in SEMVER.iterdir() if (p / "old.geng").exists()) if SEMVER.is_dir() else []
 
 
+def json_disagrees(text: str, document: str) -> list[str]:
+    """Where the JSON report (`GENG_REFINE_JSON`, `m4-refine-wrap.md` §WR10)
+    says something the line report does not: it parses, is version 1, and has
+    one goal for each line, in order, whose module, definition, position, about,
+    predicate and outcome render to that line, a refutation's values in order."""
+    try:
+        doc = json.loads(document)
+    except json.JSONDecodeError as e:
+        return [f"report.json does not parse: {e}"]
+    if doc.get("version") != 1:
+        return [f"report.json is version {doc.get('version')!r}, not 1"]
+    lines = text.splitlines()
+    goals = doc.get("goals", [])
+    if len(goals) != len(lines):
+        return [f"report.json has {len(goals)} goals for {len(lines)} lines"]
+    out = []
+    for g, line in zip(goals, lines):
+        start = g["span"]["start"]
+        head = f"{g['module']}.{g['definition']} {start['row']}:{start['col']} {g['about']['text']}"
+        if g["predicate"] is not None:
+            head += f' "{g["predicate"]}"'
+        verdict = g["verdict"]
+        if verdict == "refuted":
+            tail = "refuted" + ("" if not g["model"] else ", with " + ", ".join(f"{v['name']} = {v['value']}" for v in g["model"]))
+        elif verdict == "not-checked":
+            tail = "not checked: " + g["reason"]
+        elif verdict == "inferred":
+            tail = "inferred" + (", since " + g["reason"] if g["reason"] else "")
+        else:
+            tail = verdict
+        if f"{head}: {tail}" != line:
+            out.append(f"report.json's goal reads `{head}: {tail}` where the report has `{line}`")
+    return out[:3]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-f", "--filter", action="append", default=[], help="only cases whose name contains this")
     parser.add_argument("-v", "--verbose", action="store_true", help="print each failing case's diff")
     parser.add_argument("--show", metavar="CASE", help="print CASE's report as the checker writes it now")
     parser.add_argument("--show-errors", metavar="CASE", help="print CASE's errors as the CLI writes them now")
+    parser.add_argument("--show-json", metavar="CASE", help="print CASE's report as JSON as the CLI writes it now")
     args = parser.parse_args()
+
+    if args.show_json:
+        text, errors = report(CORPUS / args.show_json)
+        if text is None:
+            sys.stdout.write(errors)
+            return 1
+        sys.stdout.write((WORK / Path(args.show_json).name / "report.json").read_text())
+        return 0
 
     if args.show or args.show_errors:
         name = args.show or args.show_errors
@@ -404,6 +449,24 @@ def main() -> int:
                     )
         if (case / "checks-core").exists() and errors != "":
             differs.append("core has a goal not proved")
+        document = (WORK / case.name / "report.json").read_text()
+        disagreements = json_disagrees(text, document)
+        if disagreements:
+            differs.append("report.json disagrees with the report")
+            if args.verbose:
+                print("\n".join(disagreements))
+        pinned = case / "report.json"
+        if pinned.exists() and pinned.read_text() != document:
+            differs.append("report.json differs")
+            if args.verbose:
+                sys.stdout.writelines(
+                    difflib.unified_diff(
+                        pinned.read_text().splitlines(keepends=True),
+                        document.splitlines(keepends=True),
+                        fromfile=f"{case.name}/report.json",
+                        tofile="now",
+                    )
+                )
         if differs:
             print(f"[ FAIL ] {case.name}: " + ", ".join(differs))
             failed.append(case.name)

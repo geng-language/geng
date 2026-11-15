@@ -857,6 +857,20 @@ values it is about just before it, or a function of its own with the fact as a
 refinement, makes it one I can decide.
 ```
 
+### The report as JSON, for tools
+
+`GENG_REFINE_JSON=<file>` has `geng make` write every goal it checked,
+proved or not, as one JSON document, `{ "version": 1, "goals": [ … ] }`, for
+an editor's diagnostics, a CI annotation, or a code generator that shows an
+error in its own input's terms ([`m4-refine-wrap.md`] §WR10). Each goal has
+its module, definition, source file and span; what it is about (`about.kind`,
+with that kind's fields); the predicate as written and as this place
+instantiates it; the facts known there, each with where it came from; the
+verdict (`proved`, `refuted`, `undecided`, `not-checked` or `inferred`) with
+a refutation's values in order, or the reason; and whether it refuses the
+build. `Geng.Refine.Report`'s documentation is the schema. A field is added
+with the version unchanged; one removed or changed in meaning raises it.
+
 ### Many errors, or a slow check
 
 When adding refinements to a program brings many errors at once, set

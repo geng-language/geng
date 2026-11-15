@@ -1,0 +1,207 @@
+module Geng.Refine.Report exposing (json, version)
+
+{-| The checker's goals as JSON, for tools: an editor's diagnostics, a CI
+annotation, a code generator that shows an error in its own input's terms
+(geng-lang `m4-refine-wrap.md` §WR10, Dgmk10). `GENG_REFINE_JSON` names the
+file the build writes it to; `GENG_REFINE_REPORT`'s lines are for the gate,
+this is for programs.
+
+One document, `{ "version": 1, "goals": [ … ] }`, each goal on a line of its
+own. A goal:
+
+    { "module": "Ring", "package": "app", "definition": "apply",
+      "file": "src/Ring.geng",
+      "span": { "start": { "row": 38, "col": 9 }, "end": { "row": 42, "col": 10 } },
+      "about": { "kind": "type-invariant", "type": "Ring", "text": "the invariant of Ring" },
+      "predicate": "0 <= ring.size && …",
+      "instantiated": "…",
+      "facts": [ { "text": "0 <= r.size && r.size <= 8", "from": "the invariant of `Ring`" } ],
+      "verdict": "refuted",
+      "model": [ { "name": "r.size", "value": "8" } ],
+      "reason": null, "exact": null, "rewrite": null, "notes": [],
+      "refuses": true }
+
+`file` is the module's source as the build read it, relative to the project,
+or `null` when the build had none (a module of `core`'s). `verdict` is
+`proved`, `refuted`, `undecided`, `not-checked` or `inferred`; `model` is a
+refutation's values, in the order its error shows them, and `[]` for any
+other verdict; `reason` says why a goal is undecided, not checked or
+inferred. `exact` is what an arithmetic obligation's sum would be when it
+leaves `Int`, `rewrite` a form that says the same and stays inside it.
+`refuses` is whether the goal, not proved, refuses the build. `about.kind` is
+one of `argument`, `result`, `callback-result`, `callback`, `refinements`,
+`own-refinements`, `loop-invariant`, `type-invariant`, `arithmetic`,
+`fallback`, `not-a-fallback`, `unused-reason` and `reason-without-words`,
+with the fields each names, and `about.text` the report's words for it.
+
+A field is added with the version unchanged; one removed or changed in
+meaning raises it.
+
+@docs json, version
+
+-}
+
+import Geng.Refine.Check as Check exposing (About(..), Goal, Outcome(..))
+import Json.Encode as E
+import UInt32
+
+
+{-| The schema's version, `1`. -}
+version : Int
+version =
+    1
+
+
+{-| Every goal as one JSON document, given each goal's source file. -}
+json : (Goal -> Maybe String) -> Array Goal -> String
+json fileOf goals =
+    let
+        refuses g =
+            Basics.not (Array.isEmpty (Check.refused [ g ]))
+
+        lines =
+            Array.map (\g -> "  " ++ E.encode 0 (goal fileOf (refuses g) g)) goals
+    in
+    if Array.isEmpty lines then
+        "{ \"version\": " ++ String.fromInt version ++ ", \"goals\": [] }\n"
+
+    else
+        "{ \"version\": " ++ String.fromInt version ++ ", \"goals\": [\n" ++ String.join ",\n" lines ++ "\n] }\n"
+
+
+goal : (Goal -> Maybe String) -> Bool -> Goal -> E.Value
+goal fileOf refuses g =
+    let
+        position row col =
+            E.object
+                [ { key = "row", value = E.int (UInt32.toInt row) }
+                , { key = "col", value = E.int (UInt32.toInt col) }
+                ]
+
+        orNull f m =
+            when m is
+                Just v ->
+                    f v
+
+                Nothing ->
+                    E.null
+
+        nonEmpty s =
+            if s == "" then
+                Nothing
+
+            else
+                Just s
+
+        verdict =
+            when g.outcome is
+                Proved ->
+                    { name = "proved", model = [], reason = Nothing }
+
+                Refuted values ->
+                    { name = "refuted", model = values, reason = Nothing }
+
+                Undecided why ->
+                    { name = "undecided", model = [], reason = Just why }
+
+                NotChecked why ->
+                    { name = "not-checked", model = [], reason = Just why }
+
+                Inferred why ->
+                    { name = "inferred", model = [], reason = Just why }
+    in
+    E.object
+        [ { key = "module", value = E.string g.module_ }
+        , { key = "package", value = E.string g.package }
+        , { key = "definition", value = E.string g.definition }
+        , { key = "file", value = orNull E.string (fileOf g) }
+        , { key = "span"
+          , value =
+                E.object
+                    [ { key = "start", value = position g.span.startRow g.span.startCol }
+                    , { key = "end", value = position g.span.endRow g.span.endCol }
+                    ]
+          }
+        , { key = "about", value = about g.about }
+        , { key = "predicate", value = orNull E.string (nonEmpty g.requirement) }
+        , { key = "instantiated", value = orNull E.string (nonEmpty g.here) }
+        , { key = "facts"
+          , value =
+                E.array
+                    (\f ->
+                        E.object
+                            [ { key = "text", value = E.string f.text }
+                            , { key = "from", value = E.string f.origin }
+                            ]
+                    )
+                    g.facts
+          }
+        , { key = "verdict", value = E.string verdict.name }
+        , { key = "model"
+          , value =
+                E.array
+                    (\v ->
+                        E.object
+                            [ { key = "name", value = E.string v.name }
+                            , { key = "value", value = E.string v.value }
+                            ]
+                    )
+                    verdict.model
+          }
+        , { key = "reason", value = orNull E.string verdict.reason }
+        , { key = "exact", value = orNull E.string g.exact }
+        , { key = "rewrite", value = orNull E.string g.rewrite }
+        , { key = "notes", value = E.array E.string g.notes }
+        , { key = "refuses", value = E.bool refuses }
+        ]
+
+
+about : About -> E.Value
+about a =
+    let
+        kind name fields =
+            E.object
+                ([ { key = "kind", value = E.string name } ]
+                    ++ Array.map (\f -> { key = f.key, value = E.string f.value }) fields
+                    ++ [ { key = "text", value = E.string (Check.aboutText a) } ]
+                )
+    in
+    when a is
+        Argument { callee, name } ->
+            kind "argument" [ { key = "callee", value = callee }, { key = "name", value = name } ]
+
+        Result name ->
+            kind "result" [ { key = "definition", value = name } ]
+
+        CallbackResult name ->
+            kind "callback-result" [ { key = "callback", value = name } ]
+
+        Callback name ->
+            kind "callback" [ { key = "callee", value = name } ]
+
+        Refinements name ->
+            kind "refinements" [ { key = "of", value = name } ]
+
+        OwnRefinements name ->
+            kind "own-refinements" [ { key = "of", value = name } ]
+
+        Invariant name ->
+            kind "loop-invariant" [ { key = "loop", value = name } ]
+
+        TypeInvariant name ->
+            kind "type-invariant" [ { key = "type", value = name } ]
+
+        Obligation o ->
+            kind "arithmetic" [ { key = "operation", value = o.kind }, { key = "written", value = o.text } ]
+
+        Fallback f ->
+            kind "fallback" [ { key = "of", value = f.kind }, { key = "written", value = f.text }, { key = "reason", value = f.meantReason }, { key = "words", value = f.meantWords } ]
+
+        NotAFallback text ->
+            kind "not-a-fallback" [ { key = "written", value = text } ]
+
+        UnusedReason r ->
+            kind "unused-reason" [ { key = "reason", value = r.reason }, { key = "words", value = r.words } ]
+
+        ReasonWithoutWords text ->
+            kind "reason-without-words" [ { key = "reason", value = text } ]

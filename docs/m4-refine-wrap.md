@@ -3,8 +3,8 @@
 Status: **planned 2026-11-15 (Dgmk5); the probe is run (§WR1); remainders
 built in code (§WR4) and in predicates (§WR5, Dgmk6); `==` on records built
 (§WR6, Dgmk7); equal calls built (§WR7, Dgmk8); small top-level helpers walked
-at each call (§WR8, Dgmk9); what holds each, §WR9; next, the report as
-data.**
+at each call (§WR8, Dgmk9); what holds each, §WR9; the report as JSON
+built (§WR10, Dgmk10); next, `@candidate`.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -417,6 +417,44 @@ modBy (Array.length a) i`), both proved; `corpus/reject/refinement-remainder-cal
 size`. `BAD REFINEMENT`'s hint says what a remainder's operand may be, and
 the three cases that record it moved. The 300 seeds are clean.
 
+## WR10 · The report as JSON (2026-11-15)
+
+`GENG_REFINE_JSON=<file>` has `geng make` write every goal as JSON
+(`Geng.Refine.Report`, written by `Terminal.Refine` beside
+`GENG_REFINE_REPORT`'s lines): one document, `{ "version": 1, "goals": [ …
+] }`, a goal a line. A goal carries what the checker's `Goal` holds, as
+data: module, package, definition; the module's source file as the build
+read it (`locate`, the path errors print); the span's start and end;
+`about`, its kind (`argument`, `arithmetic`, `type-invariant` and ten more)
+with that kind's fields and the report's words for it; the predicate as
+written and as instantiated; the facts, each with its origin; the verdict,
+a refutation's values in the order its error shows them, or the reason; an
+overflowing sum's `exact` value and its `rewrite`; the notes; and whether
+the goal refuses the build. The schema is `Geng.Refine.Report`'s module
+documentation and `docs/user/refinements.md`: a field may be added under a
+version, and one removed or changed in meaning raises it.
+
+What the request asked and this leaves: errors in generated code are mapped
+back to the generator's input by the generator, from `file`, `span` and
+`model` (Dgmk5: no `#line` directive). A command-line flag in place of the
+variable waits until a tool other than the gate reads the file.
+
+Held three ways. The `refine` gate writes every case's JSON and holds it to
+the line report it already pins: it parses, is version 1, and has a goal for
+each line, in order, whose fields render to that line, a refutation's values
+too (`json_disagrees`); all 48 cases agree. `corpus/refine/ring-buffer`'s
+`report.json` pins one document byte for byte, two modules, refutations
+with their facts. And the unit suite tests the encoder (7 tests, 42 in
+all): a goal read back with a JSON decoder, the version, a proved goal and
+a fallback that do not refuse, a file the build had none of as `null`, every
+`about` kind's name and every verdict's; renaming one kind fails it.
+
+## Dgmk10 · The report as JSON, versioned, in a file a variable names
+
+As §WR10 says: `GENG_REFINE_JSON`, schema version 1, a goal's `Goal`
+fields as data with its source file, the schema documented in the module
+that writes it.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
@@ -428,3 +466,5 @@ the three cases that record it moved. The 300 seeds are clean.
   function and arguments, with Ackermann's clause (§WR7).
 - **Dgmk9** — a top-level helper is walked at its calls only when that can
   add no goal there (§WR8).
+- **Dgmk10** — the report as JSON, versioned, in the file
+  `GENG_REFINE_JSON` names (§WR10).

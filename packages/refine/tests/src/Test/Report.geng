@@ -1,0 +1,125 @@
+module Test.Report exposing (tests)
+
+{-| The checker's report as JSON (geng-lang `m4-refine-wrap.md` §WR10,
+Dgmk10): its version, a goal's fields read back with a JSON decoder, and
+every `about` kind's name, which tools match on and which the corpus does not
+reach all of. `harness/refine.py` holds each case's JSON to its line report.
+-}
+
+import Expect exposing (Expectation)
+import Geng.Core as Core
+import Geng.Refine.Check exposing (About(..), Goal, Outcome(..))
+import Geng.Refine.Report as Report
+import Json.Decode as D
+import Test exposing (Test, describe, test)
+import UInt32
+
+
+tests : Test
+tests =
+    describe "Geng.Refine.Report"
+        [ test "no goals" <| \_ -> Report.json (\_ -> Nothing) [] |> Expect.equal "{ \"version\": 1, \"goals\": [] }\n"
+        , test "a refuted argument, read back" <| \_ ->
+            Report.json (\_ -> Just "src/Ring.geng") [ refutedArgument ]
+                |> D.decodeString
+                    (D.field "goals"
+                        (D.array
+                            (D.map6 (\file kind verdict names refuses line -> { file = file, kind = kind, verdict = verdict, names = names, refuses = refuses, line = line })
+                                (D.field "file" D.string)
+                                (D.at [ "about", "kind" ] D.string)
+                                (D.field "verdict" D.string)
+                                (D.field "model" (D.array (D.field "name" D.string)))
+                                (D.field "refuses" D.bool)
+                                (D.at [ "span", "start", "row" ] D.int)
+                            )
+                        )
+                    )
+                |> Expect.equal (Ok [ { file = "src/Ring.geng", kind = "argument", verdict = "refuted", names = [ "ready", "r.size" ], refuses = True, line = 11 } ])
+        , test "the version is in the document" <| \_ ->
+            Report.json (\_ -> Nothing) [ refutedArgument ]
+                |> D.decodeString (D.field "version" D.int)
+                |> Expect.equal (Ok Report.version)
+        , test "a proved goal does not refuse; a file the build had none of is null" <| \_ ->
+            Report.json (\_ -> Nothing) [ { refutedArgument | outcome = Proved } ]
+                |> D.decodeString (D.field "goals" (D.array (D.map2 (\r f -> { refuses = r, file = f }) (D.field "refuses" D.bool) (D.field "file" (D.nullable D.string)))))
+                |> Expect.equal (Ok [ { refuses = False, file = Nothing } ])
+        , test "a fallback that can run does not refuse" <| \_ ->
+            Report.json (\_ -> Nothing) [ { refutedArgument | about = Fallback { kind = "case", text = "_", meantReason = "", meantWords = "" } } ]
+                |> D.decodeString (D.field "goals" (D.array (D.field "refuses" D.bool)))
+                |> Expect.equal (Ok [ False ])
+        , test "every about kind's name" <| \_ ->
+            Report.json (\_ -> Nothing) (Array.map (\a -> { refutedArgument | about = a }) everyAbout)
+                |> D.decodeString (D.field "goals" (D.array (D.at [ "about", "kind" ] D.string)))
+                |> Expect.equal
+                    (Ok
+                        [ "argument"
+                        , "result"
+                        , "callback-result"
+                        , "callback"
+                        , "refinements"
+                        , "own-refinements"
+                        , "loop-invariant"
+                        , "type-invariant"
+                        , "arithmetic"
+                        , "fallback"
+                        , "not-a-fallback"
+                        , "unused-reason"
+                        , "reason-without-words"
+                        ]
+                    )
+        , test "each verdict's name and reason" <| \_ ->
+            Report.json (\_ -> Nothing)
+                (Array.map (\o -> { refutedArgument | outcome = o })
+                    [ Proved, Refuted [], Undecided "too many splits", NotChecked "a callback", Inferred "" ]
+                )
+                |> D.decodeString (D.field "goals" (D.array (D.map2 (\v r -> { verdict = v, reason = r }) (D.field "verdict" D.string) (D.field "reason" (D.nullable D.string)))))
+                |> Expect.equal
+                    (Ok
+                        [ { verdict = "proved", reason = Nothing }
+                        , { verdict = "refuted", reason = Nothing }
+                        , { verdict = "undecided", reason = Just "too many splits" }
+                        , { verdict = "not-checked", reason = Just "a callback" }
+                        , { verdict = "inferred", reason = Just "" }
+                        ]
+                    )
+        ]
+
+
+refutedArgument : Goal
+refutedArgument =
+    { module_ = "Producer"
+    , package = "app"
+    , definition = "offer"
+    , span = span 11 5 11 60
+    , about = Argument { callee = "apply", name = "op" }
+    , requirement = "not (op.put && r.size == 8)"
+    , here = "ready /= 1 || r.size /= 8"
+    , facts = [ { text = "0 <= r.size && r.size <= 8", origin = "the invariant of `Ring`" } ]
+    , exact = Nothing
+    , rewrite = Nothing
+    , outcome = Refuted [ { name = "ready", value = "True" }, { name = "r.size", value = "8" } ]
+    , notes = []
+    }
+
+
+everyAbout : Array About
+everyAbout =
+    [ Argument { callee = "apply", name = "op" }
+    , Result "f"
+    , CallbackResult "positive"
+    , Callback "positive"
+    , Refinements "f"
+    , OwnRefinements "f"
+    , Invariant "go"
+    , TypeInvariant "Ring"
+    , Obligation { kind = "the sum", text = "a + 1" }
+    , Fallback { kind = "case", text = "_", meantReason = "", meantWords = "" }
+    , NotAFallback "_"
+    , UnusedReason { reason = "Unreachable", words = "" }
+    , ReasonWithoutWords "Unreachable"
+    ]
+
+
+span : Int -> Int -> Int -> Int -> Core.Span
+span a b c d =
+    { file = UInt32.fromInt 0, startRow = UInt32.fromInt a, startCol = UInt32.fromInt b, endRow = UInt32.fromInt c, endCol = UInt32.fromInt d }

@@ -310,6 +310,13 @@ prints diffs, and `--show CASE` and `--show-errors CASE` print a case's report
 and errors as they are now, which is how each file is checked by hand before
 it is written.
 
+`GENG_REFINE_JSON` has the CLI write the same goals as JSON, for tools
+(`m4-refine-wrap.md` §WR10, Dgmk10). For every case the gate holds it to the
+report: it parses, is version 1, and has one goal for each line, in order,
+whose fields render to that line. A case with a `report.json`
+(`ring-buffer`) is held to it byte for byte as well; `--show-json CASE`
+prints it.
+
 The cases in `corpus/refine/semver/` are two versions of a package's module
 (§RF29, D855). Each old one is committed and tagged `v1.0.0`, and git is told
 to fetch the package's URL from a bare clone of it; `geng package diff 1.0.0`
