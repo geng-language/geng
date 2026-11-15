@@ -1,0 +1,85 @@
+module Main exposing (main, tick, update, nextCopy, sameStyle, detailIgnored, congruent, mul)
+
+{-| Common idioms, asked of the checker as it is (m4-refine-wrap.md): a
+Boolean counted as 0 or 1, a copy that lags its source, `==` on records,
+two calls of one function, and a product read in either order. -}
+
+import Task exposing (Task)
+
+
+{-| A pool of 8 slots and a round-robin cursor. -}
+type alias Slots =
+    { used : Int where 0 <= used && used <= 8
+    , next : Int where 0 <= next && next < 8
+    }
+
+
+{-| `add`'s value is tied to `admit` after the `if`. -}
+tick : (s : Slots) -> (admit : Bool where not admit || s.used < 8) -> (finish : Bool where not finish || s.used > 0) -> Slots
+tick s admit finish =
+    let
+        add =
+            if admit then 1 else 0
+
+        remove =
+            if finish then 1 else 0
+    in
+    { used = s.used + add - remove
+    , next = if admit then (if s.next == 7 then 0 else s.next + 1) else s.next
+    }
+
+
+{-| A copy that lags its source by at most one update, and only while `pending`. -}
+type alias Mirror =
+    { pending : Bool
+    , source : Int
+    , copy : Int where pending || copy == source
+    }
+
+
+update : Mirror -> Bool -> Int -> Mirror
+update m changed value =
+    { pending = changed
+    , source = if changed then value else m.source
+    , copy = m.source
+    }
+
+
+{-| The copy's next value is its current one unless `pending`. -}
+nextCopy : (m : Mirror) -> (c : Int where m.pending || c == m.copy)
+nextCopy m =
+    m.source
+
+
+{-| `==` on two records. -}
+sameStyle : Int -> (r : Bool where r)
+sameStyle x =
+    { fg = x, bold = True } == { fg = x, bold = True }
+
+
+{-| A collapsed row shows its summary, whatever its detail. -}
+detailIgnored : (expanded : Bool) -> Int -> Int -> Int -> (same : Bool where expanded || same)
+detailIgnored expanded summary d1 d2 =
+    (if expanded then d1 else summary) == (if expanded then d2 else summary)
+
+
+opaque : Int -> Int
+opaque x =
+    x + 1
+
+
+{-| A pure function called twice with one argument. -}
+congruent : Int -> (r : Bool where r)
+congruent x =
+    opaque x == opaque x
+
+
+{-| A product is one atom whichever factor is written first. -}
+mul : Int -> Int -> (r : Bool where r)
+mul a b =
+    a * b == b * a
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

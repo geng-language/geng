@@ -11094,6 +11094,16 @@ the way to build the first Geng-written compiler from source.
       level, D931), or a way to fork a state, would make branching
       searches cheap; a symbolic checker would not need either.
 
+- [ ] **Wrapping arithmetic, bit operations and other integer types in
+      the checker** (`m4-refine-wrap.md`, Dgmk5, 2026-11-15): remainders by
+      a literal in code and predicates, `==` on records, equal calls known
+      equal, small top-level functions walked at each call, the report as
+      JSON, `@candidate` refinements, `Bitwise` by a constant,
+      `Bitwise.popCount`, the other integer types, and a scaling bench;
+      then surveys of element refinements, bit operations between values
+      (shared with the model checker above), a type wider than 64 bits and
+      a step loop updating an array in place. The probe is run (§WR1).
+
 ### M7 — before the public release (D439)
 
 **D439 · A milestone after every platform is built and before Geng is released
