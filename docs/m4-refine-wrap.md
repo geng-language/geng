@@ -2,8 +2,8 @@
 
 Status: **planned 2026-11-15 (Dgmk5); the probe is run (§WR1); remainders
 built in code (§WR4) and in predicates (§WR5, Dgmk6); `==` on records built
-(§WR6, Dgmk7); equal calls built (§WR7, Dgmk8); next, small top-level
-functions walked at each call.**
+(§WR6, Dgmk7); equal calls built (§WR7, Dgmk8); small top-level helpers walked
+at each call (§WR8, Dgmk9); next, the report as data.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -308,6 +308,53 @@ Gates: `refine` 48 of 48, `oracle` 43 programs, Z3 agreeing.
 As §WR7 says: the call's atom is named by its function and arguments, and
 Ackermann's clause ties two calls of one function in a problem.
 
+## WR8 · A small top-level helper walked at each call (2026-11-15)
+
+Dgmk5 took the leaning that a non-recursive top-level function of the same
+module with no refined result is walked at each call, as Dnene56 walks a
+`let`'s. Built that way first, it moved four cases, and two of the moves
+were wrong in a way the leaning had not seen:
+
+- `record-branches`' `apply : Move -> Int`, whose argument's type is a
+  refined alias: walked at a call, `move` inside was the caller's record,
+  without the invariant `Move` promises inside `apply`, and a read proved
+  before was refuted.
+- `records`' `makeMove n = { items = …, index = n - 1 }`: walked at its
+  call, its `n - 1` fed the caller's test and owed its range, refuted at
+  `n = minInt`. Sound, since `n - 1` does wrap there, but a program
+  accepted before was refused, by a goal in a function its author had
+  not refined.
+
+So a helper is walked at its calls only when walking it can add no goal
+there (`helpers` in `checkModule`): it has no refinement in its
+signature; it calls no other function of its module, so it is never
+recursive and each walk is its body once; it owes nothing of its own (no
+call that asks something, no constructor with a contract, no record
+built of a shape with an invariant); no parameter's type has an
+invariant; and it does no `Int` arithmetic (`Basics.$i$Num$`), whose sums
+would owe their range at each call. A function that does arithmetic is an
+equal-calls atom instead (§WR7). With that, every case's report is as it
+was but for `collapsed-view`'s `detailIgnoredInView`, now proved through
+`view`, and `equal-calls`' `twice` and `swapped`, whose helpers are
+walked and whose `Bitwise` calls are equal calls in turn.
+
+Two things equal calls (§WR7) needed for that: a class method's call,
+`Bitwise.and` at `Int`, is named with its witness; and a call of a global
+with a refined result (`callRefined`) is an atom of its own as an
+unrefined one is, its result refinement known of it, so `core`'s report
+shows `bound to (Array.Transient.length builder)` where it showed
+`bound's result at 467:18`. A call with an argument only the compiler
+named keeps its fresh value, as before.
+
+Gates: `refine` 48 of 48, `oracle` 43 programs, Z3 agreeing.
+
+## Dgmk9 · A top-level helper is walked at its calls only when that can add no goal there
+
+Dgmk5's leaning, narrowed by what building it found (§WR8): no
+refinement, no call of its own module's functions, nothing owed, no
+parameter with an invariant, and no `Int` arithmetic. A program accepted
+before stays accepted.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
@@ -317,3 +364,5 @@ Ackermann's clause ties two calls of one function in a problem.
   is called (§WR6).
 - **Dgmk8** — equal calls give equal results: a call's atom named by its
   function and arguments, with Ackermann's clause (§WR7).
+- **Dgmk9** — a top-level helper is walked at its calls only when that can
+  add no goal there (§WR8).

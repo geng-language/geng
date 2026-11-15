@@ -550,6 +550,14 @@ selected } == { fg = if selected then b else fg, bold = selected }` is known
 true when `selected` is not. A field of another type is compared as that
 type is; two strings are equal when they are the same value.
 
+**A small helper of the same module** ([`m4-refine-wrap.md`] §WR8) is walked
+at each call, as a `let`'s function is, when walking it can add no goal at
+the call: no refinement in its signature, no call of another function of
+its module, nothing it owes, no parameter whose type carries an invariant,
+and no `Int` arithmetic. `view expanded summary d1 == view expanded summary
+d2` is then known true when `expanded` is not. Any other function is a
+value the checker does not see inside.
+
 **Equal calls give equal results** ([`m4-refine-wrap.md`] §WR7). A call of
 a function the checker does not see inside, one whose result carries no
 refinement, is still known to give the same answer to the same question:

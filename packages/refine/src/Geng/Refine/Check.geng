@@ -1221,6 +1221,63 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
                 Dict.empty
                 defs
 
+        -- A top-level function of this module with no refinement in its
+        -- signature and no call of another of this module's functions is
+        -- walked at each call, as a `let`'s is (`m4-refine-wrap.md` §WR8,
+        -- Dgmk9): never recursive, so each walk is its own body once. Only
+        -- one that owes nothing of its own, has no parameter of a type with
+        -- an invariant and does no `Int` arithmetic: walking it then adds no
+        -- goal at a call, so a program accepted before is accepted still, and
+        -- no parameter knows more inside than a caller's value does. One with
+        -- arithmetic, whose sums would owe their range at each call, is a
+        -- pure call (§WR7).
+        helpers =
+            Array.foldl
+                (\bind acc ->
+                    let
+                        lam =
+                            stripLambda bind.value
+
+                        hasRefinement =
+                            Dict.get (binderKey bind.binder) local
+                                |> Maybe.map (\sig -> Array.any hasPredicate sig.named)
+                                |> Maybe.withDefault False
+
+                        ownPrefix =
+                            "g:" ++ qualKey { home = m.name, name = "" }
+
+                        reads =
+                            refs bind.value Dict.empty
+
+                        callsOwn =
+                            Dict.any (\r _ -> String.startsWith ownPrefix r) reads
+
+                        owes =
+                            Dict.any
+                                (\r _ ->
+                                    (String.startsWith "g:" r && (asksOf globals (String.dropFirst 2 r) || Dict.member (String.dropFirst 2 r) foreignShaped))
+                                        || buildsRefined ctorContracts r
+                                        || buildsInvariant visibleHere r
+                                )
+                                reads
+
+                        invariantParam =
+                            Array.any (\b -> Array.any (\k -> Dict.member k visibleHere) (shapesIn b.type_ [])) lam.binders
+
+                        doesArithmetic =
+                            Dict.any (\r _ -> String.startsWith "g:core:Basics.$i$Num$" r) reads
+                    in
+                    if Array.isEmpty lam.binders || hasRefinement || callsOwn || owes || invariantParam || doesArithmetic then
+                        acc
+
+                    else
+                        Dict.set (qualKey { home = m.name, name = bind.binder.name })
+                            { binders = lam.binders, body = lam.body, locals = Dict.empty, definition = bind.binder.name }
+                            acc
+                )
+                Dict.empty
+                m.defs
+
         ctx =
             { globals = globals
             , constants = constants
@@ -1232,6 +1289,7 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
             , module_ = m.name.module_
             , home = m.name
             , tops = tops
+            , helpers = helpers
             }
 
         initial =
@@ -1423,6 +1481,7 @@ type alias Context =
     , module_ : String
     , home : Core.ModuleName
     , tops : Dict String TopLoop
+    , helpers : Dict String Inline
     }
 
 
@@ -3236,24 +3295,54 @@ callCallable ctx env e head args state =
             callRefined ctx env e callable args state
 
         Nothing ->
-            let
-                walkedFn =
-                    when head.fn.node is
-                        EGlobal _ ->
-                            state
-
-                        _ ->
-                            (eval ctx env Nothing head.fn state).state
-
-                walked =
-                    evalAll ctx env args walkedFn
-            in
-            when pureCall head walked.values e.type_ walked.state is
-                Just same ->
-                    same
+            when helperOf ctx head args is
+                Just inl ->
+                    callInline ctx env inl args state
 
                 Nothing ->
-                    freshFor ("the call at " ++ spanText e.span) e.type_ walked.state
+                    callUnknown ctx env e head args state
+
+
+{-| A top-level helper of this module a call walks at the call (§WR8), given
+all its arguments. -}
+helperOf : Context -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> Maybe Inline
+helperOf ctx head args =
+    when { fn = head.fn.node, witness = head.witness } is
+        { fn = EGlobal q, witness = Nothing } ->
+            Dict.get (qualKey q) ctx.helpers
+                |> Maybe.andThen
+                    (\inl ->
+                        if Array.length inl.binders == Array.length args then
+                            Just inl
+
+                        else
+                            Nothing
+                    )
+
+        _ ->
+            Nothing
+
+
+callUnknown : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
+callUnknown ctx env e head args state =
+    let
+        walkedFn =
+            when head.fn.node is
+                EGlobal _ ->
+                    state
+
+                _ ->
+                    (eval ctx env Nothing head.fn state).state
+
+        walked =
+            evalAll ctx env args walkedFn
+    in
+    when pureCall head walked.values e.type_ walked.state is
+        Just same ->
+            same
+
+        Nothing ->
+            freshFor ("the call at " ++ spanText e.span) e.type_ walked.state
 
 
 {-| A call of a top-level function the checker does not walk, answering an
@@ -3288,15 +3377,38 @@ pureCall head values type_ state =
         encoded =
             Array.mapAndKeepJust argument values
 
+        shownArgs =
+            String.join " " (Array.map (callArgShown state) values)
+
+        -- an instance's method by the method's name, `and` for
+        -- `$i$Bits$Int$and`
         shown q =
-            q.name ++ " " ++ String.join " " (Array.map (callArgShown state) values)
+            (if String.startsWith "$i$" q.name then
+                String.split "$" q.name |> Array.last |> Maybe.withDefault q.name
+
+             else
+                q.name
+            )
+                ++ " "
+                ++ shownArgs
 
         named key q st =
             { st | display = Dict.set key (shown q) st.display }
     in
-    when { fn = head.fn.node, witness = head.witness } is
-        { fn = EGlobal q, witness = Nothing } ->
-            if Array.length encoded /= Array.length values || Array.isEmpty values || String.contains "$" (shown q) then
+    when { fn = head.fn.node, witness = Maybe.map (\w -> (stripTypes w).node) head.witness } is
+        { fn = EGlobal q0, witness = witness } ->
+            let
+                -- a class method is one function per instance: `Bitwise.and`
+                -- at `Int` is named with its witness
+                q =
+                    when witness is
+                        Just (EGlobal wq) ->
+                            { q0 | name = q0.name ++ "@" ++ qualKey wq }
+
+                        _ ->
+                            q0
+            in
+            if (isJust witness && q == q0) || Array.length encoded /= Array.length values || Array.isEmpty values || String.contains "$" shownArgs then
                 -- an argument only the compiler named (`$eta0`, a function
                 -- passed as a callback) would show a reader nothing: such a
                 -- call keeps a fresh value, shown by where it is
@@ -3309,14 +3421,14 @@ pureCall head values type_ state =
                             key =
                                 callKey "u" q encoded
                         in
-                        Just { value = VInt (Lin.variable key), state = named key q state }
+                        Just { value = VInt (Lin.variable key), state = named key q0 state }
 
                     IsBool ->
                         let
                             key =
                                 callKey "b" q encoded
                         in
-                        Just { value = boolAtom key, state = named key q state }
+                        Just { value = boolAtom key, state = named key q0 state }
 
                     _ ->
                         Nothing
@@ -3329,7 +3441,16 @@ callArgShown : State -> Value -> String
 callArgShown state v =
     when v is
         VInt l ->
-            operand state l
+            let
+                written =
+                    operand state l
+            in
+            -- a call or a remainder as an argument, in parentheses
+            if isAtom l && String.contains " " written then
+                "(" ++ written ++ ")"
+
+            else
+                written
 
         VContainer key ->
             displayOf state key
@@ -3653,8 +3774,20 @@ callRefined ctx env e callable args state =
                     Nothing ->
                         goals
 
+        -- a global's call with no inferred loop is one value for its
+        -- arguments (§WR7), its result refinement known of that value
         made =
-            freshFor (callable.name ++ "'s result at " ++ spanText e.span) e.type_ recordedOrOwed
+            when { node = e.node, loop = callable.loop } is
+                { node = EApp app, loop = Nothing } ->
+                    when pureCall (headOf app.fn) plain.values e.type_ recordedOrOwed is
+                        Just same ->
+                            same
+
+                        Nothing ->
+                            freshFor (callable.name ++ "'s result at " ++ spanText e.span) e.type_ recordedOrOwed
+
+                _ ->
+                    freshFor (callable.name ++ "'s result at " ++ spanText e.span) e.type_ recordedOrOwed
 
         answered =
             when { loop = callable.loop, probing = made.state.probing } is
