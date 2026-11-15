@@ -12,12 +12,14 @@ module Os.Process exposing
     , Terminal
     , TerminalOptions
     , TerminalSize
+    , currentId
     , defaultRunOptions
     , defaultSpawnOptions
     , directory
     , foreground
     , foregroundAsBytes
     , initialize
+    , isRunning
     , kill
     , pipes
     , resize
@@ -767,7 +769,37 @@ toChild onTerm handles =
             Task.fail -2
 
 
+-- THIS PROCESS AND OTHERS
+
+
+{-| This process's id, as the system numbers processes. -}
+currentId : Task x Int
+currentId =
+    currentIdExtern
+
+
+{-| Whether a process with this id is running now. An id is reused once
+its process has ended, so `True` says some process has it, not that it is
+the one that had it before; a program that keeps ids keeps something that
+tells its own apart too, or accepts that.
+
+Linux asks `kill(id, 0)`, a process another user owns counting as running;
+Windows opens the process and asks whether it has an exit code yet. -}
+isRunning : Int -> Task x Bool
+isRunning id =
+    runningExtern id |> Task.map (\n -> n /= 0)
+
+
 -- EXTERNS
+
+
+@extern(c, "geng_os_process_current_id")
+currentIdExtern : Task x Int
+
+
+@extern(c, "geng_os_process_running")
+runningExtern : Int -> Task x Int
+
 
 
 @extern(c, "geng_os_process_spawn")

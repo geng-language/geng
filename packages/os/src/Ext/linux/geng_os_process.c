@@ -705,3 +705,16 @@ geng_cancel geng_os_process_kill(void *handle, geng_wait *wait) {
     else kill((pid_t) child->pid, SIGTERM);
     return geng_os_succeed(wait, geng_slot_U(0));
 }
+
+
+/* This process's id (Os.Process.currentId). */
+geng_cancel geng_os_process_current_id(geng_wait *wait) {
+    return geng_os_succeed(wait, geng_slot_I4((int32_t) getpid()));
+}
+
+/* Whether a process with this id runs (Os.Process.isRunning): kill with no
+ * signal, and EPERM a process of another user's, which runs. */
+geng_cancel geng_os_process_running(int32_t pid, geng_wait *wait) {
+    int running = pid > 0 && (kill((pid_t) pid, 0) == 0 || errno == EPERM);
+    return geng_os_succeed(wait, geng_slot_I4(running ? 1 : 0));
+}

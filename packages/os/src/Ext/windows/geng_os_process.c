@@ -788,3 +788,24 @@ geng_cancel geng_os_process_kill(void *handle, geng_wait *wait) {
     }
     return geng_os_succeed(wait, geng_slot_U(0));
 }
+
+
+/* This process's id (Os.Process.currentId). */
+geng_cancel geng_os_process_current_id(geng_wait *wait) {
+    return geng_os_succeed(wait, geng_slot_I4((int32_t) GetCurrentProcessId()));
+}
+
+/* Whether a process with this id runs (Os.Process.isRunning): opened, and
+ * no exit code yet. */
+geng_cancel geng_os_process_running(int32_t pid, geng_wait *wait) {
+    int running = 0;
+    if (pid > 0) {
+        HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD) pid);
+        if (h != NULL) {
+            DWORD code = 0;
+            running = GetExitCodeProcess(h, &code) && code == STILL_ACTIVE;
+            CloseHandle(h);
+        }
+    }
+    return geng_os_succeed(wait, geng_slot_I4(running ? 1 : 0));
+}
