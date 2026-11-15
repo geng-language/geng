@@ -222,6 +222,16 @@ class Formatter:
         return proc.returncode == 0
 
 
+def git_ignored(tree: str) -> set[Path]:
+    """The files and directories under `tree` that git ignores, each as an
+    absolute path; an ignored directory is listed once, for itself."""
+    listed = subprocess.run(
+        ["git", "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", tree],
+        cwd=REPO, capture_output=True, text=True, check=True,
+    ).stdout.split("\n")
+    return {(REPO / line.rstrip("/")).resolve() for line in listed if line}
+
+
 def mirror(dest: Path) -> dict[str, Path]:
     """A scratch copy of every tree, so nothing formats the repository."""
     if dest.exists():
@@ -236,14 +246,22 @@ def mirror(dest: Path) -> dict[str, Path]:
     # `_build`, `_checkouts` and `deps` hold symlinks that dangle once a build
     # moves on (`bench/otp-app`, `m2-otp-app.md`), a deployed release is a
     # copy of OTP, and a build's own `.otp`/`.ebin` holds Erlang, not Geng.
-    shutil.copytree(
-        REPO / "bench",
-        dest / "bench",
-        ignore=shutil.ignore_patterns(
-            "gren_packages", ".gren", "app", "out*",
-            "_build", "_checkouts", "deps", "deploy", "*.otp", "*.ebin",
-        ),
+    #
+    # Nor is what git ignores: a bench's working leftovers, such as a copy of
+    # an older `core` kept beside it for comparison (`bench/beam-json`'s
+    # `ref-core`), are in no commit and in no later syntax's keeping.
+    by_pattern = shutil.ignore_patterns(
+        "gren_packages", ".gren", "app", "out*",
+        "_build", "_checkouts", "deps", "deploy", "*.otp", "*.ebin",
     )
+    ignored = git_ignored("bench")
+
+    def skip(directory: str, names: list[str]) -> set[str]:
+        return set(by_pattern(directory, names)) | {
+            n for n in names if (Path(directory) / n).resolve() in ignored
+        }
+
+    shutil.copytree(REPO / "bench", dest / "bench", ignore=skip)
     roots["bench"] = dest / "bench"
     shutil.copytree(CORE_SRC, dest / "core", ignore=shutil.ignore_patterns("*.js"))
     roots["core"] = dest / "core"
