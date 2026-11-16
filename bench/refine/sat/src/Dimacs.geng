@@ -1,0 +1,123 @@
+module Dimacs exposing (Cnf, answer, parse, solveTimes)
+
+{-| DIMACS CNF read, solved by `Sat` and answered as text, for the native and
+the node front ends alike (geng-lang `m4-refine-wrap.md` §WR22).
+-}
+
+import Sat
+
+
+type alias Cnf =
+    { vars : Int
+    , clauses : Array (Array Int)
+    }
+
+
+{-| Comment lines start `c`, the header is `p cnf VARS CLAUSES`, and each
+clause is its literals ended by 0, over any number of lines. -}
+parse : String -> Cnf
+parse text =
+    let
+        lines =
+            String.split "\n" text
+
+        header =
+            Array.findFirst (\l -> String.startsWith "p " (String.trim l)) lines
+                |> Maybe.map (\found -> String.words found.value)
+                |> Maybe.andThen (\words -> Array.get 2 words)
+                |> Maybe.andThen String.toInt
+                |> Maybe.withDefault 0
+
+        numbers =
+            lines
+                |> Array.keepIf (\l -> Basics.not (String.startsWith "c" (String.trim l) || String.startsWith "p" (String.trim l)))
+                |> Array.mapAndFlatten String.words
+                |> Array.mapAndKeepJust String.toInt
+
+        split =
+            Array.foldl
+                (\x acc ->
+                    if x == 0 then
+                        { clauses = Array.pushLast acc.current acc.clauses, current = [] }
+
+                    else
+                        { acc | current = Array.pushLast x acc.current }
+                )
+                { clauses = [], current = [] }
+                numbers
+    in
+    { vars = header, clauses = split.clauses }
+
+
+{-| Solved `repeat` times, the last answer kept, so that a solve's time can be
+told from the program's start. -}
+solveTimes : Int -> Int -> Cnf -> Sat.Result
+solveTimes budget repeat cnf =
+    Array.foldl
+        (\_ _ -> Sat.solve budget cnf.vars cnf.clauses)
+        (Sat.solve budget cnf.vars cnf.clauses)
+        (Array.range 2 repeat)
+
+
+{-| `s SATISFIABLE`, `s UNSATISFIABLE` or `s UNKNOWN`, a `v` line with the model
+when asked, and `c conflicts N decisions N`; not `ok` when a model leaves a
+clause false.
+-}
+answer : Bool -> Cnf -> Sat.Result -> { text : String, ok : Bool }
+answer withModel cnf result =
+    let
+        stats =
+            "c conflicts " ++ String.fromInt result.conflicts ++ " decisions " ++ String.fromInt result.decisions ++ "\n"
+    in
+    when result.answer is
+        Sat.Unsatisfiable ->
+            { text = "s UNSATISFIABLE\n" ++ stats, ok = True }
+
+        Sat.Unknown ->
+            { text = "s UNKNOWN\n" ++ stats, ok = True }
+
+        Sat.Satisfiable model ->
+            let
+                holds l =
+                    let
+                        v =
+                            if l < 0 then
+                                negate l
+
+                            else
+                                l
+
+                        x =
+                            Array.get v model |> Maybe.withDefault False
+                    in
+                    if l > 0 then
+                        x
+
+                    else
+                        Basics.not x
+
+                wrong =
+                    Array.keepIf (\clause -> Basics.not (Array.any holds clause)) cnf.clauses
+
+                shown v =
+                    if holds v then
+                        v
+
+                    else
+                        negate v
+            in
+            if Array.isEmpty wrong then
+                { text =
+                    "s SATISFIABLE\n"
+                        ++ (if withModel then
+                                "v " ++ String.join " " (Array.map (\v -> String.fromInt (shown v)) (Array.range 1 cnf.vars)) ++ " 0\n"
+
+                            else
+                                ""
+                           )
+                        ++ stats
+                , ok = True
+                }
+
+            else
+                { text = "c MODEL WRONG: " ++ String.fromInt (Array.length wrong) ++ " clauses false\n", ok = False }

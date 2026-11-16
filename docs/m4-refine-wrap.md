@@ -17,8 +17,9 @@ in 600 s (§WR18, Dgmk18); a step of 300 fields and 3,000 names checked
 natively in 6.1 s, and the report linear in the step's size (§WR19,
 Dgmk19); `Bitwise` by a constant read at every integer type, and its
 readings' remainders typed wide enough to be sound (§WR20, Dgmk20); bit
-operations between two values surveyed (§WR21), the choice of solver
-Gilbert's; next, the other surveys (§WR3).**
+operations between two values surveyed (§WR21); a SAT solver in Geng
+chosen for them (Dgmk21) and its prototype measured fast enough (§WR22);
+next, the solver as a package.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -1463,6 +1464,134 @@ the oracle gate as it holds the Omega test's; and the SAT solver fuzzed
 against Z3 on random CNF as `bench/refine/lia/fuzz.py` fuzzed the Omega
 test.
 
+## WR22 · A SAT solver in Geng, the prototype (2026-11-16)
+
+Gilbert, 2026-11-16, of §WR21's options: a SAT solver written in Geng,
+started as a prototype that measures whether one is fast enough, as
+RF9.2's Omega test was. The plan after it: the solver as its own package,
+a bit-blaster, the checker routing a question to it when the question's
+cone holds a bit operation between values, and only then predicates opened
+to those operations and to `popCount` (Dgmk21).
+
+**It is fast enough, and right on every problem it was given. The bit
+questions' hardest, `clearLowest`, takes 105 ms natively and 333 ms on
+node (Z3's SAT core, 59 ms as a process); every other takes a few
+milliseconds. Its search is Z3's equal (its conflicts within 11% of Z3's
+on eight of ten hard random problems); each conflict costs
+3 to 6 times Z3's, more as learnt clauses pile up, since the prototype
+never deletes one.**
+
+### WR22.1 · What it is
+
+`bench/refine/sat/src/Sat.geng`, 713 lines as `geng fmt` lays them out:
+conflict-driven clause learning as MiniSat does it. Two watched literals a
+clause; the clause of the first unique implication point learnt from each
+conflict, and a jump back to its second-highest level; a decision on the
+unassigned variable of most activity, bumped by each conflict's clause and
+decayed by 0.95 a conflict, with its last value (phase saving); restarts
+on the Luby sequence, 100 conflicts a unit. Past a budget of conflicts it
+answers `Unknown`. Every array the search writes, the assignment, the
+trail, the clause arena, the watch lists (a builder of builders), is an
+owned `Array.Builder` written in place (§OW35); the state is one record of
+them, taken by every function that writes it. Two things a solver for real
+use would do better are left out: a learnt clause is never deleted, and a
+decision scans every variable for the most active rather than keeping a
+heap. Neither changes an answer.
+
+`src/Dimacs.geng` reads DIMACS and checks a model against every clause
+before it is printed, so a wrong model is a failure, not an answer.
+`src/Main.geng` is the native front end, `node/Main.geng` the same on
+node.
+
+Writing it found nothing in Geng to change: the ownership checker asked
+for `taken` on each function that writes the state, refused
+`Builder.repeat` of a builder (it would keep one value twice), and refused
+reading a field of the state after the state was stored, each rightly.
+
+### WR22.2 · Right
+
+- **The 34 bit questions** of §WR21 (`../bit-ops/queries.py`'s CNFs, with
+  and without Z3's `simplify`): every answer Z3's, natively and on node.
+- **Random CNF against Z3** (`fuzz.py`), 4,200 problems, every answer
+  equal and every model checked:
+
+| family | problems | sat / unsat | conflicts |
+|---|---|---|---|
+| 3-SAT at 4.26 clauses a variable, 5 to 120 variables, a clause in 50 of one literal and one in 20 of two | 1,000 | 122 / 878 | 3,985 |
+| the same, 1 to 12 variables | 1,000 | 586 / 414 | 979 |
+| the same, 100 to 200 variables | 300 | 2 / 298 | 1,825 |
+| 2-SAT, 1 clause a variable, 5 to 200 variables | 300 | 250 / 50 | 95 |
+| 5-SAT at 21 clauses a variable, 10 to 40 variables | 300 | 0 / 300 | 134 |
+| 3-SAT at 4.26, 5 to 120 variables, short clauses in 1 problem in 5 | 1,000 | 505 / 495 | 100,695 |
+| plain 3-SAT at 4.26, 100 to 200 variables | 300 | 147 / 153 | 856,864 |
+
+The first five ran before the fuzzer was rebalanced: with short clauses in
+every problem, most were settled in a few conflicts. Since then one
+problem in five has them; the last two are the ones that search.
+
+### WR22.3 · Fast enough
+
+`run.py` builds both front ends and times each solve as the difference of
+11 solves and 1 in a process, over 10:
+
+| question | conflicts | natively | on node | Z3's SAT core |
+|---|---|---|---|---|
+| `clearLowest`, plain CNF | 4,522 | 105 ms | 333 ms | 6,307 conflicts, 59 ms a process |
+| `clearLowest`, simplified | 5,595 | 161 ms | 511 ms | 4,199 conflicts, 37 ms a process |
+| the other 32 | 0 to 128 | at most 2.3 ms | at most 8.7 ms | at most 220 conflicts |
+
+At the other 32's size the difference of two runs is within the noise of a
+process's start; what they show is that none is near a millisecond's order
+of the hard one.
+
+On harder problems than the checker asks, ten plain random 3-SAT of 204 to
+260 variables at 4.26, one process each, against Z3 on the same files:
+
+| problem | answer | conflicts | prototype | Z3 conflicts | Z3 |
+|---|---|---|---|---|---|
+| h0, 216 variables | sat | 1,044 | 0.03 s | 1,098 | 0.01 s |
+| h1, 260 | unsat | 85,061 | 12.25 s | 77,926 | 2.10 s |
+| h2, 236 | unsat | 101,520 | 18.31 s | 92,343 | 2.90 s |
+| h3, 217 | unsat | 13,552 | 0.47 s | 12,331 | 0.14 s |
+| h4, 204 | sat | 499 | 0.01 s | 1,062 | 0.00 s |
+| h5, 260 | unsat | 94,696 | 14.51 s | 96,715 | 2.83 s |
+| h6, 231 | unsat | 48,562 | 3.87 s | 54,416 | 1.43 s |
+| h7, 232 | sat | 67,289 | 7.73 s | 9,697 | 0.11 s |
+| h8, 253 | sat | 2,446 | 0.06 s | 2,485 | 0.02 s |
+| h9, 223 | unsat | 23,099 | 1.09 s | 22,038 | 0.35 s |
+
+The conflicts are Z3's within 11% on eight of the ten; the other two are
+satisfiable, where luck decides how soon a model is met: h4 took half as
+many as Z3, h7 seven times as many. The time a conflict costs is the gap:
+3 times Z3's at 13,000 conflicts, 6 times at 100,000, and growing with
+them, since every learnt clause is kept and watched (h2's process reached
+55 MB). A run of 250 to 300 variables was stopped after one problem passed
+two minutes. Learnt-clause deletion (by the clause's count of distinct
+levels, as Glucose does) is the first thing the real solver takes, a heap
+for decisions the second.
+
+### WR22.4 · What comes next
+
+As the plan says (Dgmk21): `packages/sat`, with learnt-clause deletion,
+the decision heap and clause minimisation, its own suite (small problems
+against brute force, every model checked, pigeonhole formulas, and
+mutations that must fail it: learning off, a watch list not restored) and
+`fuzz.py` against Z3 in the bench; then the bit-blaster
+(`Geng.Refine.Blast`), each part held exhaustively at 4 to 6 bits and held
+against the Omega test on questions both can answer; then the checker's
+routing, with the oracle gate writing these questions for Z3 over the
+integers; then the predicates.
+
+## Dgmk21 · Bit operations between values are answered by a SAT solver written in Geng
+
+Gilbert, 2026-11-16, of §WR21's options and the plan §WR22 opens with: a
+question whose cone holds a bit operation between values, a shift by a
+value or `popCount` of a value is bit-blasted, at widths no value
+overflows, and answered by a CDCL solver written in Geng, in a package of
+its own; every other question goes to the Omega test as before, and Z3
+stays the oracle. Predicates take those operations and `popCount` only
+once the solver answers them. The prototype (§WR22) is fast enough.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
@@ -1496,3 +1625,5 @@ test.
   split once where it is made (§WR19).
 - **Dgmk20** — `Bitwise` is read at its own type, and each remainder a
   reading makes is typed by the range it takes (§WR20).
+- **Dgmk21** — bit operations between values are answered by a SAT solver
+  written in Geng (§WR21, §WR22).

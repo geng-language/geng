@@ -1,0 +1,70 @@
+module Main exposing (main)
+
+{-| `sat FILE [REPEAT] [--model] [--budget N]`, natively: a DIMACS CNF file
+answered by `Sat` (geng-lang `m4-refine-wrap.md` §WR22), as `Dimacs` says.
+A wrong model exits 1. `../node/Main.geng` is the same on node.
+-}
+
+import Bytes
+import Console
+import Dimacs
+import Os.Env as Env
+import Os.File as File
+import Os.Path as Path
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Env.getEnvironment
+        |> Task.andThen
+            (\env ->
+                let
+                    budgetAt =
+                        Array.findFirst (\x -> x == "--budget") env.args |> Maybe.map .index |> Maybe.withDefault -2
+
+                    positional =
+                        env.args
+                            |> Array.indexedMap (\i a -> { i = i, a = a })
+                            |> Array.keepIf (\x -> Basics.not (String.startsWith "--" x.a) && x.i /= budgetAt + 1)
+                            |> Array.map .a
+
+                    repeat =
+                        Array.get 1 positional |> Maybe.andThen String.toInt |> Maybe.withDefault 1
+
+                    budget =
+                        if budgetAt >= 0 then
+                            Array.get (budgetAt + 1) env.args |> Maybe.andThen String.toInt |> Maybe.withDefault 1000000
+
+                        else
+                            1000000
+
+                    withModel =
+                        Array.member "--model" env.args
+                in
+                when Array.get 0 positional is
+                    Nothing ->
+                        Console.writeErr "usage: sat FILE [REPEAT] [--model] [--budget N]\n"
+                            |> Task.andThen (\_ -> Env.exitWithCode 2)
+
+                    Just file ->
+                        File.initialize
+                            |> Task.andThen (\permission -> File.readFile permission (Path.fromString file))
+                            |> Task.map (\bytes -> Bytes.toString bytes |> Maybe.withDefault "")
+                            |> Task.andThen
+                                (\text ->
+                                    let
+                                        cnf =
+                                            Dimacs.parse text
+
+                                        said =
+                                            Dimacs.answer withModel cnf (Dimacs.solveTimes budget repeat cnf)
+                                    in
+                                    if said.ok then
+                                        Console.write said.text
+
+                                    else
+                                        Console.writeErr said.text |> Task.andThen (\_ -> Env.exitWithCode 1)
+                                )
+                            |> Task.onError (\_ -> Console.writeErr "sat: cannot read the file\n" |> Task.andThen (\_ -> Env.exitWithCode 1))
+            )
