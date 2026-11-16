@@ -208,6 +208,14 @@ per release and of commits that span them.
 - **The forks:** a release builds from tagged commits of the compiler and
   `core` forks; they move to the `geng-language` organization when it is set
   up.
+- **The toolchain is native applications** (Gilbert, 2026-11-16): what a
+  user installs runs natively, not on node, the refinement checker among
+  it. Today the CLI is the fork's `app` on node, and the checker runs on its
+  worker (`m4-refine-wrap.md` §WR17), about four times slower than the same
+  checker built natively: a step of 300 fields and 3,000 names is 6.1 s
+  natively and 25 s through the CLI (§WR19). `bench/refine/wide-records/driver`
+  is that native checker, reading a build's staged Core, but only the bench
+  runs it.
 
 ## RL5 · Development and release flow — **proposed**
 
@@ -246,13 +254,15 @@ For `hangil-collab`:
 1. Decide §RL9. *Done but for §RL3.1's list (§RL10).*
 2. Make the toolchain find `core` and the standard library relative to
    itself, and build the tarball locally (`scripts/dist.py`), on Linux.
-3. Rename the standard library packages (if RL3 is agreed); move the goldens.
-4. A gate that installs the tarball into an empty directory and builds a
+3. Build the toolchain as native applications (§RL4), the refinement
+   checker included, so that a release carries no node.
+4. Rename the standard library packages (if RL3 is agreed); move the goldens.
+5. A gate that installs the tarball into an empty directory and builds a
    corpus program with nothing from this tree on the path.
-5. CI: the fast gates on push; the release workflow on a tag, Linux and
+6. CI: the fast gates on push; the release workflow on a tag, Linux and
    Windows.
-6. The `https://` resolver gate.
-7. Tag `v0.1.0` in `geng-language/geng`; hangil-collab's CI uses it.
+7. The `https://` resolver gate.
+8. Tag `v0.1.0` in `geng-language/geng`; hangil-collab's CI uses it.
 
 ## RL9 · Questions for Gilbert — **answered (§RL10)**
 
@@ -277,10 +287,10 @@ For `hangil-collab`:
    again rather than continuing Gren's. Every manifest in this tree and
    puritty says `geng = "0.6.0 <= v < 0.7.0"` (151 of them, counted
    2026-11-06), and the front end's `package.json` says 0.6.6; the release
-   moves them all, beside §RL8 step 3's renaming.
+   moves them all, beside §RL8 step 4's renaming.
 3. **Dnene10 · The tree moves to the `geng-language` organization**, most
    likely as `github.com/geng-language/geng`, with the two forks. Releases
-   come from there, so §RL8 step 7 waits on the organization.
+   come from there, so §RL8 step 8 waits on the organization.
 4. **Dnene11 · The first platforms are Linux x64 and Windows x64**; macOS
    comes later. §RL4 and §RL6 drop macOS from the first release and its CI.
 

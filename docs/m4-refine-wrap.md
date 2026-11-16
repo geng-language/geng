@@ -13,7 +13,9 @@ conjunct at a time, and 300 fields checked natively in 1.1 s (§WR16,
 Dgmk16); the checker on the CLI's worker, and a `let` of 1,000 names
 checked through the CLI (§WR17, Dgmk17); a chain of 1,000 names, each an
 `if` of the one before, checked in 1.7 s natively where 400 did not build
-in 600 s (§WR18, Dgmk18); next, the surveys (§WR3).**
+in 600 s (§WR18, Dgmk18); a step of 300 fields and 3,000 names checked
+natively in 6.1 s, and the report linear in the step's size (§WR19,
+Dgmk19); next, the surveys (§WR3).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -1100,6 +1102,106 @@ normalising only the forms a step makes or changes; `Omega.eliminate`
 choosing from one census pass, with every solo variable taken in one step.
 Answers and models are unchanged.
 
+## WR19 · A step of a few hundred fields and thousands of names (2026-11-16)
+
+§WR16 measured records of many fields, but its steps bound one to four
+names a field. A step of hundreds of fields can bind thousands of names,
+and the check is meant to run on every build, through the CLI.
+`bench/refine/wide-records` has that shape now as `layers`: N bytes, each
+through ten bindings of its own (`t<i>_<j> = if op.f<i> then modBy 256
+(t<i>_<j-1> + j) else t<i>_<j-1>`).
+
+**Measured** (gmktec7, the checker as §WR18 left it):
+
+| shape | fields | names | CLI build | native check |
+|---|---|---|---|---|
+| queues | 300 | 600 | 5.80 s | 0.94 s |
+| queues | 1,000 | 2,000 | 62.45 s | 11.80 s |
+| stages | 1,000 | 1,000 | 53.05 s | 9.04 s |
+| layers | 100 | 1,000 | 8.67 s | 1.97 s |
+| layers | 300 | 3,000 | 37.43 s | **15.12 s** |
+
+`layers` at 300 fields was over the 10 s budget. Its questions are the
+same size at every N (47 hypotheses, 18 atoms, about 200 characters of atom
+names), so the growth was outside the solver. Three things grew:
+
+- **Every goal's facts were rendered, proved or not, and a fact was shown
+  whole.** A goal reaching one field of the input record's invariant
+  showed the whole invariant, N conjuncts. The JSON report was 3.1 MB at
+  300 `queues` fields and 33 MB at 1,000 for 4,001 facts. On the CLI,
+  though, the JSON itself is cheap: `node --cpu-prof` of `layers` at 300
+  put 0.25 s of the worker's 35.5 s in encoding it and 0.06 s on the main
+  thread in decoding it. What cost was rendering the facts (6.5 s), which
+  `perf` put at 16% natively.
+- **Every question split every fact in scope into its conjuncts again**,
+  and took each conjunct's atoms again, to choose its cone (`gatherWith`,
+  35% natively at 1,000 `queues` fields, 27% of it `F.conjuncts`).
+- **A goal of N conjuncts merged its conjuncts' facts by searching what it
+  had** (`Array.member` on whole facts): N^2 deep comparisons for a
+  record's invariant.
+
+The minor collection's cost per collection is part of it too, though not
+what grows: a nursery of 64 MiB in place of 4 MiB takes `layers` at 300
+from 7.2 s to 5.7 s, and it is N^2 at any nursery size.
+
+**Built** (Dgmk19):
+
+- **A fact is shown as the conjuncts its goal's cone chose.** A record's
+  invariant over N fields shows the one field's comparisons a goal reached;
+  a fact all of whose conjuncts were chosen is shown as written. The text
+  changes only where a fact had conjuncts the cone did not reach:
+  `wide-record`, `ring-size-strengthen`, `ring-buffer` and `candidates`
+  are re-recorded, each losing only conjuncts no goal there read, as
+  `Array.length r.items == 8` beside a ring's indexes.
+- **A fact carries its conjuncts and their atoms** (`Fact.parts`,
+  `Known.parts`), split once by `factOf` where the fact is made, and
+  `gatherWith` reads them.
+- **A goal's conjuncts' facts are appended**, not searched: `shownFacts`
+  already keeps the first of each text.
+
+**Measured after** (`run.py`, the same machine):
+
+| shape | fields | names | CLI build | native check | JSON report |
+|---|---|---|---|---|---|
+| queues | 300 | 600 | 4.49 s | 0.59 s | 0.3 MB |
+| queues | 1,000 | 2,000 | 24.44 s | 3.91 s | 1.1 MB |
+| stages | 1,000 | 1,000 | 15.38 s | 2.67 s | 0.8 MB |
+| layers | 100 | 1,000 | 7.41 s | 1.70 s | |
+| layers | 300 | 3,000 | 24.95 s | **6.14 s** | 3.3 MB |
+| layers | 1,000 | 10,000 | 134.04 s | 34.09 s | |
+| chains | (1,000 names) | 1,000 | 5.75 s | 1.53 s | |
+
+Step by step, `layers` at 300: 15.12 s, 7.73 s with facts shown as chosen,
+7.04 s with the parts kept, 6.47 s with the facts appended. `queues` at
+1,000: 11.80 s, 11.66 s, 4.27 s. The counts (goals, questions, tests) are
+unchanged in every row.
+
+**What is left** is still N^2, now only past the budget's sizes: 1.70 s,
+6.14 s and 34.09 s for `layers` at 100, 300 and 1,000. The solver grows
+linearly (3.4 times for 3.3 times the fields), and `perf` at 1,000 puts
+the rest in two places:
+
+- `gatherWith` (about 9 s): each question still visits every part in
+  scope, on each round of growing its cone. Indexing the parts by atom as
+  they come into scope would make a question its own size.
+- `leaveBranch` (about 4 s): each `if` left looks through every definition
+  in `state.defined` for those about its value. An index by the key's
+  prefixes, kept by `define`, would make it a lookup.
+
+On the CLI the check runs on node about four times slower than natively,
+so `layers` at 300 is 25 s there.
+
+**What holds it.** The four re-recorded reports; `refine` (55 cases) and
+`oracle` pass with every other report and counterexample unchanged, and
+the `reject/refinement-*` cases unchanged; the bench rows above.
+
+## Dgmk19 · A fact is shown as the conjuncts its goal reached, and split once where it is made
+
+As §WR19 says: a goal shows of each fact in its cone the conjuncts its cone
+chose, and the fact as written when it chose them all; a fact carries its
+conjuncts and their atoms from where it is made; a goal's conjuncts' facts
+are appended and deduplicated by their text when shown.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
@@ -1129,3 +1231,5 @@ Answers and models are unchanged.
   answers its goals as the report's JSON (§WR17).
 - **Dgmk18** — what a split settles is settled in every `or` before the
   next test, and the Omega test does each step's work once (§WR18).
+- **Dgmk19** — a fact is shown as the conjuncts its goal reached, and
+  split once where it is made (§WR19).

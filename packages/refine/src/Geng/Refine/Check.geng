@@ -1528,11 +1528,29 @@ type alias TypeInvariant =
     }
 
 
-{-| A fact, with where it came from as an error says it (§RF26). -}
+{-| A fact, with where it came from as an error says it (§RF26), and its
+conjuncts each with the atoms it reads, split once where the fact is made
+rather than at every question that gathers it (§WR19). -}
 type alias Fact =
     { formula : Formula
     , origin : String
+    , parts : Array Part
     }
+
+
+{-| A conjunct of a fact and its atoms, a product's factors among them. -}
+type alias Part =
+    { formula : Formula, atoms : Dict String {} }
+
+
+factOf : Formula -> String -> Fact
+factOf f origin =
+    { formula = f, origin = origin, parts = partsOf f }
+
+
+partsOf : Formula -> Array Part
+partsOf f =
+    F.conjuncts f |> Array.map (\c -> { formula = c, atoms = withFactors (atomSet c) })
 
 
 type alias Env =
@@ -1552,7 +1570,7 @@ alternative, lambda or definition that made it (`enter`); one with no scope
 holds everywhere, as a definition of a value of its own does.
 -}
 type alias Known =
-    { formula : Formula, origin : String, scope : Array Int }
+    { formula : Formula, origin : String, parts : Array Part, scope : Array Int }
 
 
 type alias State =
@@ -1927,7 +1945,7 @@ refined ctx env written loopInfo bind state =
                             in
                             when predicate unfolded.names unfolded.expr is
                                 Just f ->
-                                    Array.pushLast { formula = f, origin = "from the refinement on `" ++ n.binder.name ++ "`" } acc
+                                    Array.pushLast (factOf f ("from the refinement on `" ++ n.binder.name ++ "`")) acc
 
                                 Nothing ->
                                     acc
@@ -1942,7 +1960,7 @@ refined ctx env written loopInfo bind state =
                             ++ (inferred
                                     |> Maybe.map .invariant
                                     |> Maybe.withDefault []
-                                    |> Array.map (\c -> { formula = c.formula, origin = "inferred for the loop `" ++ bind.binder.name ++ "`" })
+                                    |> Array.map (\c -> factOf c.formula ("inferred for the loop `" ++ bind.binder.name ++ "`"))
                                )
                    )
 
@@ -4054,7 +4072,7 @@ callbackLambda ctx env callee names callbacks lambda state =
                                 { path = [ StepArg _ ], predicate = Just p } ->
                                     when predicate cbNames p is
                                         Just f ->
-                                            Array.pushLast { formula = f, origin = "from the refinement on `" ++ callee ++ "`'s callback's `" ++ named.binder.name ++ "`" } acc
+                                            Array.pushLast (factOf f ("from the refinement on `" ++ callee ++ "`'s callback's `" ++ named.binder.name ++ "`")) acc
 
                                         Nothing ->
                                             acc
@@ -5424,7 +5442,7 @@ evalCase ctx env tail e scrutinee alts fallback state =
                     bound.env
 
                 innerFacts =
-                    { inner | facts = env.facts ++ Array.map (\f -> { formula = f, origin = caseOrigin subject e }) facts.here }
+                    { inner | facts = env.facts ++ Array.map (\f -> factOf f (caseOrigin subject e)) facts.here }
 
                 -- the checks report's question (geng-lang
                 -- m4-proof-report.md): can a fallback alternative run?
@@ -5469,7 +5487,7 @@ evalCase ctx env tail e scrutinee alts fallback state =
                             entered.env
 
                         fallbackFacts =
-                            { inner | facts = env.facts ++ Array.map (\f -> { formula = f, origin = caseOrigin subject e }) walkedAlts.prior }
+                            { inner | facts = env.facts ++ Array.map (\f -> factOf f (caseOrigin subject e)) walkedAlts.prior }
 
                         probed =
                             when catchAll scrutinee.type_ (Array.isEmpty walkedAlts.branches) "_" is
@@ -5654,7 +5672,7 @@ leaveBranch scope exact condition before value state =
             reached =
                 reach { atoms = Dict.empty, kept = first, rest = Array.keepIf (\l -> Basics.not (Array.any about l.atoms)) learned } (atomsOf first ++ aboutDefined)
         in
-        { leaving = Array.map (\l -> { formula = F.any [ F.not condition, l.fact.formula ], origin = l.fact.origin }) reached.kept
+        { leaving = Array.map (\l -> factOf (F.any [ F.not condition, l.fact.formula ]) l.fact.origin) reached.kept
         , dropped = Array.map .fact reached.rest
         }
 
@@ -6504,11 +6522,12 @@ bindPattern contracts subject pattern env state =
                                     { e
                                         | facts =
                                             Array.pushLast
-                                                { formula =
-                                                    F.eq (Lin.variable (measureKey "Array.length" t))
+                                                (factOf
+                                                    (F.eq (Lin.variable (measureKey "Array.length" t))
                                                         (Lin.sub (Lin.variable (measureKey "Array.length" k)) (Lin.fromInt (Array.length items)))
-                                                , origin = "an array pattern's rest"
-                                                }
+                                                    )
+                                                    "an array pattern's rest"
+                                                )
                                                 e.facts
                                     }
                             }
@@ -6625,7 +6644,12 @@ decideHow always env span about source goal state =
                                     in
                                     when next.asked.outcome is
                                         Proved ->
-                                            { next | problem = { problem_ | facts = acc.problem.facts ++ Array.keepIf (\f -> Basics.not (Array.member f acc.problem.facts)) problem_.facts } }
+                                            -- appended whole: `shownFacts`
+                                            -- keeps the first of each text,
+                                            -- where a search of what came
+                                            -- before was N^2 over a record's
+                                            -- N conjuncts (§WR19)
+                                            { next | problem = { problem_ | facts = acc.problem.facts ++ problem_.facts } }
 
                                         Refuted _ ->
                                             widened goal facts part next
@@ -7340,15 +7364,15 @@ gatherWith followBack facts { sums, defined } goal =
             facts
                 |> Array.indexedMap
                     (\i fact ->
-                        F.conjuncts fact.formula
+                        fact.parts
                             |> Array.indexedMap
                                 (\j c ->
                                     { index = i
                                     , order = i * 100000 + j
                                     , key = String.fromInt i ++ "." ++ String.fromInt j
-                                    , formula = c
+                                    , formula = c.formula
                                     , origin = fact.origin
-                                    , atoms = withFactors (atomSet c)
+                                    , atoms = c.atoms
                                     }
                                 )
                     )
@@ -7435,12 +7459,27 @@ gatherWith followBack facts { sums, defined } goal =
             ++ remainderLemmas atoms
             ++ callLemmas atoms
     , facts =
-        -- shown as written: each fact any of whose conjuncts was chosen
+        -- each fact any of whose conjuncts was chosen, as its chosen
+        -- conjuncts: a record's invariant over N fields shows the one a
+        -- goal reached, not all N (§WR19); a fact all of whose conjuncts
+        -- were chosen is shown as written
         (Dict.values grown.chosen
-            |> Array.map .index
-            |> Array.foldl (\i acc -> Dict.set i {} acc) Dict.empty
-            |> Dict.keys
-            |> Array.mapAndKeepJust (\i -> Array.get i facts)
+            |> Array.sortBy .order
+            |> Array.foldl (\h acc -> Dict.update h.index (\had -> Just (Array.pushLast h.formula (Maybe.withDefault [] had))) acc) Dict.empty
+            |> Dict.foldl
+                (\i parts acc ->
+                    when Array.get i facts is
+                        Just fact ->
+                            if Array.length parts == Array.length fact.parts then
+                                Array.pushLast fact acc
+
+                            else
+                                Array.pushLast (factOf (F.all parts) fact.origin) acc
+
+                        Nothing ->
+                            acc
+                )
+                []
         )
             ++ Array.mapAndKeepJust (\a -> Dict.get a defined) reachedDefined
     , atoms = atoms
@@ -8053,7 +8092,7 @@ infer probed key captured =
                     holds scope facts goal queries =
                         let
                             known =
-                                Array.map (\f -> { formula = f, origin = "" }) facts ++ visible scope probed.known
+                                Array.map (\f -> factOf f "") facts ++ visible scope probed.known
 
                             problem =
                                 gather known probed goal
@@ -10254,7 +10293,7 @@ keyDisplay state key =
 
 know : Formula -> String -> State -> State
 know f origin state =
-    { state | known = Array.pushLast { formula = f, origin = origin, scope = [] } state.known }
+    { state | known = Array.pushLast { formula = f, origin = origin, parts = partsOf f, scope = [] } state.known }
 
 
 {-| A fact that holds only where it was learned: a result refinement's,
@@ -10264,7 +10303,7 @@ which says something of the call's arguments only if the call was made.
 -}
 knowHere : Env -> Formula -> String -> State -> State
 knowHere env f origin state =
-    { state | known = Array.pushLast { formula = f, origin = origin, scope = env.scope } state.known }
+    { state | known = Array.pushLast { formula = f, origin = origin, parts = partsOf f, scope = env.scope } state.known }
 
 
 {-| The known facts that hold in `scope`: those learned in it or in a scope
@@ -10274,7 +10313,7 @@ visible scope known =
     Array.mapAndKeepJust
         (\k ->
             if Array.length k.scope <= Array.length scope && Array.takeFirst (Array.length k.scope) scope == k.scope then
-                Just { formula = k.formula, origin = k.origin }
+                Just { formula = k.formula, origin = k.origin, parts = k.parts }
 
             else
                 Nothing
@@ -10292,7 +10331,7 @@ enter env state =
 {-| What an atom is, followed only from it (D850). -}
 define : String -> Formula -> String -> State -> State
 define key f origin state =
-    { state | defined = Dict.set key { formula = f, origin = origin } state.defined }
+    { state | defined = Dict.set key (factOf f origin) state.defined }
 
 
 qualKey : Core.QualName -> String

@@ -20,6 +20,10 @@ writes `DIR/geng.toml` and `DIR/src/{Main,Wide}.geng`. The shapes:
   (`n<i> = if held then n<i-1> else x`), and whose refined result is the
   last (§WR18). Every name is read by the next, so the one goal's question
   holds them all.
+- `layers`: N bytes `v<i>`, each through ten bindings of its own
+  (`t<i>_<j> = if op.f<i> then modBy 256 (t<i>_<j-1> + j) else
+  t<i>_<j-1>`), so a step of a few hundred fields binds thousands of names
+  (§WR19).
 
 Every field of the record the step builds owes its refinement, so a step
 owes N goals, and every sum its own.
@@ -176,7 +180,64 @@ main =
     return wide, main
 
 
-SHAPES = {"queues": queues, "stages": stages, "chains": chains}
+LAYERS = 10
+
+
+def layers(n: int) -> tuple[str, str]:
+    fields = [f"v{i} : Int where 0 <= v{i} && v{i} < 256" for i in range(n)]
+    lets = []
+    for i in range(n):
+        lets.append(f"t{i}_0 =\n            s.v{i}")
+        for j in range(1, LAYERS):
+            lets.append(f"t{i}_{j} =\n            if op.f{i} then modBy 256 (t{i}_{j - 1} + {j}) else t{i}_{j - 1}")
+    ops = ", ".join(f"f{i} : Bool" for i in range(n))
+    built = ", ".join(f"v{i} = t{i}_{LAYERS - 1}" for i in range(n))
+    empty = ", ".join(f"v{i} = 0" for i in range(n))
+    op = ", ".join(f"f{i} = True" for i in range(n))
+    wide = f"""module Wide exposing (State, Op, empty, step)
+
+{{-| {n} refined fields, each through {LAYERS} bindings (bench/refine/wide-records, `layers`). -}}
+
+
+type alias State =
+    {{ {chr(10).join(['    , ' + f for f in fields])[6:]}
+    }}
+
+
+type alias Op =
+    {{ {ops} }}
+
+
+empty : State
+empty =
+    {{ {empty} }}
+
+
+step : State -> Op -> State
+step s op =
+    let
+        {(chr(10) + chr(10) + '        ').join(lets)}
+    in
+    {{ {built} }}
+"""
+    main = f"""module Main exposing (main)
+
+import Task exposing (Task)
+import Wide
+
+
+main : Task Never {{}}
+main =
+    let
+        s =
+            Wide.step Wide.empty {{ {op} }}
+    in
+    Task.succeed {{}}
+"""
+    return wide, main
+
+
+SHAPES = {"queues": queues, "stages": stages, "chains": chains, "layers": layers}
 
 
 def write(shape: str, n: int, out: Path) -> None:

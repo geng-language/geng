@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """How the refinement checker's time grows with a record's refined fields
-(geng-lang `m4-refine-wrap.md` §WR16):
+(geng-lang `m4-refine-wrap.md` §WR16, §WR19):
 
-    run.py [--sizes 10,100,300,1000] [--shapes queues,stages,chains] [--timeout S]
+    run.py [--sizes 10,100,300,1000] [--shapes queues,stages,chains,layers] [--timeout S]
 
 For each shape and size, `gen.py` writes the program, the CLI builds it on
 node with the stage kept (`bench/refine-build/wrap.sh`), and `driver/check`,
@@ -15,7 +15,8 @@ the checker built natively, runs on that stage. A row a program:
 - the counts `check` prints: goals by verdict, questions, Omega tests, and
   the questions' size in hypotheses and atoms (mean, largest).
 
-`driver/check` is built first if it is missing: `geng make Main` in
+`driver/check` is built first if it is missing (delete it after a change
+to the checker): `geng make Main` in
 `driver/`, which needs the fork built (`devbox run build`). Every build and
 run is held under `systemd-run`'s `MemoryMax`.
 """

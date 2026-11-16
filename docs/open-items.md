@@ -11105,12 +11105,16 @@ the way to build the first Geng-written compiler from source.
       a step loop updating an array in place. The probe is run (§WR1);
       pieces 1 to 10 are built (§WR4 to §WR16, Dgmk6 to Dgmk16), and the
       checker runs on the CLI's worker (§WR17, Dgmk17), and a chain of
-      conditional names is no longer cubic (§WR18, Dgmk18); next, the
-      surveys. Left by §WR15: `Bitwise` read exactly at the types
-      other than `Int` (its readings are 32 bits'), in code and in
-      predicates. Left by §WR16: each question gathers its cone from
-      every fact in scope, N^2 over a step of N bindings (12 s natively at
-      1,000 fields); indexing the facts by atom would make it linear.
+      conditional names is no longer cubic (§WR18, Dgmk18), and a step
+      of 300 fields and 3,000 names checks natively in 6.1 s (§WR19,
+      Dgmk19); next, the surveys. Left by §WR15: `Bitwise` read exactly
+      at the types other than `Int` (its readings are 32 bits'), in code
+      and in predicates. Left by §WR19: still N^2 past the budget's
+      sizes (34 s natively for 1,000 fields of ten names each): each
+      question visits every fact in scope to choose its cone, and each
+      `if` left looks through every definition; an index of the facts by
+      atom, and of the definitions by key prefix, would make both
+      linear.
 - [x] **The refinement checker runs on node's own stack** (found
       2026-11-16, `m4-refine-wrap.md` §WR16): `Terminal.Refine` read the
       staged Core and checked it on the CLI's main thread, so a step of
