@@ -11104,7 +11104,9 @@ the way to build the first Geng-written compiler from source.
       (shared with the model checker above), a type wider than 64 bits and
       a step loop updating an array in place. The probe is run (§WR1);
       pieces 1 to 10 are built (§WR4 to §WR16, Dgmk6 to Dgmk16), and the
-      checker runs on the CLI's worker (§WR17, Dgmk17); next, the surveys. Left by §WR15: `Bitwise` read exactly at the types
+      checker runs on the CLI's worker (§WR17, Dgmk17), and a chain of
+      conditional names is no longer cubic (§WR18, Dgmk18); next, the
+      surveys. Left by §WR15: `Bitwise` read exactly at the types
       other than `Int` (its readings are 32 bits'), in code and in
       predicates. Left by §WR16: each question gathers its cone from
       every fact in scope, N^2 over a step of N bindings (12 s natively at
@@ -11118,7 +11120,7 @@ the way to build the first Geng-written compiler from source.
       Dgmk17): the check runs on `Terminal.BackendWorker`'s 1 GiB stack
       and answers its goals as the report's JSON; `corpus/refine/deep-let`
       (1,000 names, refused from 600 before) holds it.
-- [ ] **A chain of names, each an `if` of the one before, costs the
+- [x] **A chain of names, each an `if` of the one before, costs the
       solver N^3** (found 2026-11-16, `m4-refine-wrap.md` §WR17):
       `n<i> = if held then n<i-1> else x` over 160 names is 65 s through
       the CLI, 17 s natively, and 400 names did not build in 600 s. The
@@ -11126,6 +11128,10 @@ the way to build the first Geng-written compiler from source.
       eliminates over the whole chain. Substituting a name defined by an
       equality before the Omega test, or splitting on a condition once
       rather than once for each name that reads it, would each answer it.
+      **Done** (§WR18, Dgmk18): what a split settles is settled in every
+      `or` before the next test (three tests a question), and the Omega
+      test normalises and chooses in one pass a step; 1,000 names check in
+      1.7 s natively, 6.5 s through the CLI; `corpus/refine/chain-let`.
 - [x] **A case on a value just built, on the BEAM** (found 2026-11-15,
       by §WR12's unit tests under `suites.py`'s `refine-beam`): `m /= Just
       (BigInt.fromInt v)` left a fallback `erlc` proves never matches.

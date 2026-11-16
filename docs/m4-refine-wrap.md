@@ -11,7 +11,9 @@ integer type built (§WR14, Dgmk14); the other integer types built (§WR15,
 Dgmk15); how the checker's time grows measured, a conjunction asked one
 conjunct at a time, and 300 fields checked natively in 1.1 s (§WR16,
 Dgmk16); the checker on the CLI's worker, and a `let` of 1,000 names
-checked through the CLI (§WR17, Dgmk17); next, the surveys (§WR3).**
+checked through the CLI (§WR17, Dgmk17); a chain of 1,000 names, each an
+`if` of the one before, checked in 1.7 s natively where 400 did not build
+in 600 s (§WR18, Dgmk18); next, the surveys (§WR3).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -997,6 +999,107 @@ As §WR17 says: the stage read, checked and answered on
 `Terminal.BackendWorker`'s stack, the goals read back with `Report.decode`,
 and everything the CLI makes of them made on its own thread as before.
 
+## WR18 · A chain of names, each an `if` of the one before (2026-11-16)
+
+§WR17 found this shape cubic:
+`n<i> = if held then n<i-1> else x`, the result the last name. Measured
+first, then fixed. `bench/refine/wide-records` has it now as `chains`.
+
+**Measured** (the native checker on the stage, gmktec7, before any change):
+
+| names | native | tests a question | hypotheses, atoms (largest) |
+|---|---|---|---|
+| 40 | 0.24 s | 79 | 123, 41 |
+| 80 | 1.96 s | 159 | 243, 81 |
+| 160 | 18.2 s | 319 | 483, 161 |
+
+The CLI took 65 s at 160 names, and 400 did not build in 600 s. Each
+doubling cost about 9 times as much, so N^3. The checker's own walk and
+gathering were under 1% of it: `perf` put 99% in `Omega.solve`. The cost
+was two factors:
+
+- **2N tests a question.** Each name is an `or` on `held`. The solver splits
+  an `or` only where the test's values break it, and splits one at a time.
+  Deciding `held` in one `or` told the other N - 1 nothing, so the search
+  went N deep, one Omega test a level, each over the chain so far.
+- **N^2 a test** (6 ms at 80 atoms, 28 ms at 160). This was
+  `normIneq` 41%, `boundsOf` 31% and `normEq` 9%.
+  - `solve` normalised every form of the problem after every equality it
+    solved.
+  - `eliminate` computed the bounds of every variable, a pass over every
+    inequality each, to choose one. It did this at every step, which is
+    V^2 passes for V variables. Most of a chain's variables are named only
+    by their own `Int` range.
+
+**Built** (Dgmk18), three changes, none of which changes an answer or a
+model:
+
+- **`Formula.propagate`, before each test.** It reads what the conjunction
+  already says: each form it holds equal to 0 or not 0, either way round,
+  and each variable an equality of that variable alone fixes. Then for each
+  `or`:
+  - an alternative this makes false is dropped;
+  - an `or` with an alternative made true is met, and dropped;
+  - an `or` with one alternative left is that alternative, taken into the
+    conjunction (which may settle more, so it runs again);
+  - one with none left is no solution, with no test spent.
+
+  The chain is then three tests a question at every size: one with nothing
+  split, and one for each side of `held`.
+- **`Omega.solve` normalises only what a step makes or changes.**
+  `satisfiable` normalises every form once. After that, a substitution
+  normalises the forms that name its variable, a shadow its combinations,
+  and a splinter its equality.
+- **`Omega.eliminate` chooses in one pass.** `census` counts each variable's
+  lower and upper bounds, whether either side is all of coefficient 1, and
+  whether every inequality naming it names nothing else, all in one pass;
+  `boundsOf` runs only for the variable chosen. A variable of that last
+  kind, *solo*, is named only by its own bounds, which `tighten` has
+  already held to meeting. So every solo variable goes in one step, and
+  each takes the value nearest 0 between its bounds, as `pick` gave it
+  when it went one at a time.
+
+**Measured after** (native, the same stages; the CLI's whole build through
+`run.py` beside it):
+
+| names | native: propagation only | + normalising once | + census | CLI build |
+|---|---|---|---|---|
+| 40 | 0.03 s | 0.02 s | 0.02 s | |
+| 160 | 0.45 s | 0.27 s | **0.06 s** | |
+| 300 | | | 0.08 s | 1.49 s |
+| 400 | 4.53 s | 3.24 s | 0.47 s | |
+| 1,000 | 50.6 s | 37.0 s | **1.71 s** | 6.47 s |
+
+Before the census, the CLI at 1,000 names ran its worker out of heap.
+
+`queues` and `stages` are unchanged in time: their cost is §WR16's N^2
+gathering, and their questions were small already. `queues` takes 19,000
+tests at 1,000 fields, where it took 21,994.
+
+**What holds it.**
+
+- `corpus/refine/chain-let`: 400 names, 2.8 s through the gate.
+- `refine` and `oracle` pass with every report and counterexample
+  unchanged, so the models are the same.
+- `packages/refine/tests`' `Test.Formula`, three new tests:
+  - a chain of 60 names proved in at most 4 tests;
+  - solo variables taking the value nearest 0;
+  - a second fuzzer, of two to five `or`s each of two `and`s, over small
+    coefficients and mostly `==` and `/=`, so that a comparison repeats and
+    an equality fixes a value. It is held to the brute-force search of the
+    box, as the first fuzzer is.
+
+  Each fails on a mutation: `settle` reading a known `/=` as making `/=`
+  false fails the new fuzzer; propagation left out fails the chain test;
+  every variable taken as solo fails five tests. The suite is 78.
+
+## Dgmk18 · What a split settles is settled in every `or` before the next test, and the Omega test does each step's work once
+
+As §WR18 says: `Formula.propagate` before each Omega test; `Omega.solve`
+normalising only the forms a step makes or changes; `Omega.eliminate`
+choosing from one census pass, with every solo variable taken in one step.
+Answers and models are unchanged.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
@@ -1024,3 +1127,5 @@ and everything the CLI makes of them made on its own thread as before.
   time, each with its own cone (§WR16).
 - **Dgmk17** — the refinement checker runs on the CLI's worker, and
   answers its goals as the report's JSON (§WR17).
+- **Dgmk18** — what a split settles is settled in every `or` before the
+  next test, and the Omega test does each step's work once (§WR18).

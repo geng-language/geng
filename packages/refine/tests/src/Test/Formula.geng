@@ -83,10 +83,54 @@ tests =
                         (F.le x zero)
                     )
             ]
+        , describe "what a split settles, settled once (m4-refine-wrap.md §WR18)"
+            [ test "a chain of 60 names, each an if of the one before, is proved in a few tests" <| \_ ->
+                let
+                    held =
+                        v "held"
+
+                    name i =
+                        v ("n" ++ String.fromInt i)
+
+                    link i =
+                        F.any
+                            [ F.all [ F.eq held (n 1), F.eq (name i) (name (i - 1)) ]
+                            , F.all [ F.ne held (n 1), F.eq (name i) x ]
+                            ]
+
+                    hypotheses =
+                        [ F.ge x zero, F.eq (name 0) x ] ++ Array.map link (Array.range 1 59)
+
+                    asked =
+                        F.validCounted hypotheses (F.ge (name 59) zero)
+                in
+                Expect.equal { verdict = "proved", few = True } { verdict = verdictText asked.verdict, few = asked.tests <= 4 }
+            , test "a name its own bounds alone hold takes the value nearest 0" <| \_ ->
+                when
+                    F.satisfiable
+                        [ F.ge (v "a") (n 3)
+                        , F.le (v "a") (n 9)
+                        , F.le (v "b") (n -2)
+                        , F.ge (v "b") (n -9)
+                        , F.ge (v "c") (n -5)
+                        , F.le x y
+                        , F.ge x (n 4)
+                        ]
+                is
+                    Sat model ->
+                        Expect.equal "a = 3, b = -2, c = 0, x = 4, y = 4" (render model [ "a", "b", "c", "x", "y" ])
+
+                    _ ->
+                        Expect.fail "expected a solution"
+            ]
         , fuzzWith { runs = 2000, distribution = Test.noDistribution }
             problem
             "random problems answer as a search of the box does, and every solution solves"
             agreesWithSearch
+        , fuzzWith { runs = 2000, distribution = Test.noDistribution }
+            orsProblem
+            "random problems of several ors of ands answer as the search does (§WR18)"
+            (\fs -> agreesWithSearchOf (bounds ++ fs))
         ]
 
 
@@ -339,20 +383,52 @@ formulas p =
 
                 _ ->
                     each
-
-        bounds =
-            [ "x", "y", "z" ]
-                |> Array.mapAndFlatten (\name -> [ F.ge (v name) (n -box), F.le (v name) (n box) ])
     in
     bounds ++ joined
 
 
+{-| Each of the three variables held to the box. -}
+bounds : Array Formula
+bounds =
+    [ "x", "y", "z" ]
+        |> Array.mapAndFlatten (\name -> [ F.ge (v name) (n -box), F.le (v name) (n box) ])
+
+
+{-| Two to five `or`s, each of two `and`s of two comparisons, and up to
+three comparisons beside them. Coefficients and constants are small, and
+`==` and `/=` likely, so that the same comparison, and a variable an
+equality fixes, come up in several of them: what `propagate` reads.
+-}
+orsProblem : Fuzzer (Array Formula)
+orsProblem =
+    let
+        comparison =
+            Fuzz.map5 (\kind a b c k -> toFormula { kind = kind, a = a, b = b, c = c, k = k })
+                (Fuzz.oneOfValues [ 1, 3, 4, 4, 5, 5 ])
+                (Fuzz.intRange -1 1)
+                (Fuzz.intRange -1 1)
+                (Fuzz.intRange 0 1)
+                (Fuzz.intRange -2 2)
+
+        both =
+            Fuzz.map2 (\a b -> F.all [ a, b ]) comparison comparison
+
+        either =
+            Fuzz.map2 (\a b -> F.any [ a, b ]) both both
+    in
+    Fuzz.map2 (++)
+        (Fuzz.arrayOfLengthBetween 2 5 either)
+        (Fuzz.arrayOfLengthBetween 0 3 comparison)
+
+
 agreesWithSearch : Problem -> Expectation
 agreesWithSearch p =
-    let
-        fs =
-            formulas p
+    agreesWithSearchOf (formulas p)
 
+
+agreesWithSearchOf : Array Formula -> Expectation
+agreesWithSearchOf fs =
+    let
         range =
             Array.range -box box
 

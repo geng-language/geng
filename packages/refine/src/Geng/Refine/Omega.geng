@@ -58,7 +58,12 @@ solution.
 -}
 satisfiable : Array Lin -> Array Lin -> Answer
 satisfiable eqs ineqs =
-    solve { eqs = eqs, ineqs = ineqs, fresh = 0 }
+    when { e = normAll normEq eqs, i = normAll normIneq ineqs } is
+        { e = Just normalEqs, i = Just normalIneqs } ->
+            solve { eqs = normalEqs, ineqs = normalIneqs, fresh = 0 }
+
+        _ ->
+            Unsat
 
 
 {-| `answer` with the model of a `Sat` changed by `f`: how each step that
@@ -236,6 +241,14 @@ normAll norm items =
 -- SOLVING
 
 
+{-| Every form of a problem is normalized (`normEq`, `normIneq`) when it
+enters, at `satisfiable`, and each step normalizes only the forms it makes
+or changes: a substitution the forms that name its variable, a shadow its
+combinations, a splinter its equality. `solve` normalized every form at
+every step, and a problem of N equalities and some 3N inequalities was N^2
+normalizations, each a `gcd` and a dictionary rebuilt (geng-lang
+`m4-refine-wrap.md` §WR18, Dgmk18).
+-}
 type alias Problem =
     { eqs : Array Lin
     , ineqs : Array Lin
@@ -245,25 +258,22 @@ type alias Problem =
 
 solve : Problem -> Answer
 solve p =
-    when { e = normAll normEq p.eqs, i = normAll normIneq p.ineqs } is
-        { e = Just eqs, i = Just ineqs } ->
-            when Array.popFirst eqs is
-                Just { first, rest } ->
-                    solveEq first { p | eqs = rest, ineqs = ineqs }
+    when Array.popFirst p.eqs is
+        Just { first, rest } ->
+            solveEq first { p | eqs = rest }
 
-                Nothing ->
-                    when tighten ineqs is
-                        Contradiction ->
-                            Unsat
+        Nothing ->
+            when tighten p.ineqs is
+                Contradiction ->
+                    Unsat
 
-                        Equality { equal, kept } ->
-                            solve { p | eqs = [ equal ], ineqs = kept }
+                Equality { equal, kept } ->
+                    -- `equal` is a normalized inequality, so its gcd is 1
+                    -- and it is a normalized equality as well
+                    solve { p | eqs = [ equal ], ineqs = kept }
 
-                        Tight kept ->
-                            eliminate { p | eqs = [], ineqs = kept }
-
-        _ ->
-            Unsat
+                Tight kept ->
+                    eliminate { p | eqs = [], ineqs = kept }
 
 
 type Tightened
@@ -359,12 +369,53 @@ unitVar e =
         |> Maybe.map (\found -> { name = found.key, coeff = found.value })
 
 
-substituteAll : String -> Lin -> Problem -> Problem
+{-| `name` replaced by `def` in every form, and each form that named it
+normalized again; `Nothing` when one of them is then false. -}
+substituteAll : String -> Lin -> Problem -> Maybe Problem
 substituteAll name def p =
-    { p
-        | eqs = Array.map (Lin.substitute name def) p.eqs
-        , ineqs = Array.map (Lin.substitute name def) p.ineqs
-    }
+    let
+        each norm items =
+            Array.foldl
+                (\item acc ->
+                    when acc is
+                        Nothing ->
+                            Nothing
+
+                        Just kept ->
+                            if BigInt.isZero (Lin.coefficient name item) then
+                                Just (Array.pushLast item kept)
+
+                            else
+                                when norm (Lin.substitute name def item) is
+                                    Trivial True ->
+                                        Just kept
+
+                                    Trivial False ->
+                                        Nothing
+
+                                    Keep n ->
+                                        Just (Array.pushLast n kept)
+                )
+                (Just [])
+                items
+    in
+    when { e = each normEq p.eqs, i = each normIneq p.ineqs } is
+        { e = Just eqs, i = Just ineqs } ->
+            Just { p | eqs = eqs, ineqs = ineqs }
+
+        _ ->
+            Nothing
+
+
+{-| `solve` after `substituteAll`, `Unsat` when it found a form false. -}
+solveSubstituted : Maybe Problem -> Answer
+solveSubstituted substituted =
+    when substituted is
+        Just p ->
+            solve p
+
+        Nothing ->
+            Unsat
 
 
 solveEq : Lin -> Problem -> Answer
@@ -376,7 +427,7 @@ solveEq e p =
                 def =
                     Lin.scale (BigInt.negate coeff) (Lin.without name e)
             in
-            solve (substituteAll name def p)
+            solveSubstituted (substituteAll name def p)
                 |> mapModel (\m -> Dict.set name (Lin.valueIn m def) m)
 
         Nothing ->
@@ -424,7 +475,7 @@ solveEq e p =
                         def =
                             Lin.scale (BigInt.negate ck) (Lin.without k.name hat)
                     in
-                    solve
+                    solveSubstituted
                         (substituteAll k.name
                             def
                             { eqs = Array.pushFirst e p.eqs, ineqs = p.ineqs, fresh = p.fresh + 1 }
@@ -470,36 +521,117 @@ boundsOf ineqs name =
 eliminate : Problem -> Answer
 eliminate p =
     let
-        all =
-            Array.map (boundsOf p.ineqs) (variablesOf p.ineqs)
+        counted =
+            census p.ineqs
 
-        cost b =
-            Array.length b.lowers * Array.length b.uppers
+        solos =
+            Dict.keepIf (\_ c -> c.solo) counted
     in
-    when Array.findFirst (\b -> Array.isEmpty b.lowers || Array.isEmpty b.uppers) all is
-        Just { value } ->
-            -- Bounded on one side only: it can always be chosen far enough out.
-            solve { p | ineqs = value.rest }
-                |> mapModel (pick value)
+    if Basics.not (Dict.isEmpty solos) then
+        -- Each of these is named only by inequalities that name nothing
+        -- else, which `tighten` has held to meeting: each has a value
+        -- between its own bounds whatever the rest are, and all go at once.
+        let
+            parts =
+                Array.foldl
+                    (\a acc ->
+                        when Dict.keys a.coeffs is
+                            [ name ] ->
+                                if Dict.member name solos then
+                                    { acc | own = Dict.update name (\had -> Just (Array.pushLast a (Maybe.withDefault [] had))) acc.own }
 
-        Nothing ->
-            let
-                exacts =
-                    Array.keepIf .exact all
+                                else
+                                    { acc | kept = Array.pushLast a acc.kept }
 
-                pool =
-                    if Array.isEmpty exacts then
-                        all
+                            _ ->
+                                { acc | kept = Array.pushLast a acc.kept }
+                    )
+                    { kept = [], own = Dict.empty }
+                    p.ineqs
 
-                    else
-                        exacts
-            in
-            when Array.sortBy cost pool |> Array.first is
-                Nothing ->
-                    Sat Dict.empty
+            picks m =
+                Dict.foldl (\name own acc -> pick (boundsOf own name) acc) m parts.own
+        in
+        solve { p | ineqs = parts.kept }
+            |> mapModel picks
 
-                Just b ->
-                    eliminateVar p b
+    else
+        when Dict.findFirst (\_ c -> c.lowers == 0 || c.uppers == 0) counted is
+            Just { key } ->
+                -- Bounded on one side only: it can always be chosen far enough out.
+                let
+                    b =
+                        boundsOf p.ineqs key
+                in
+                solve { p | ineqs = b.rest }
+                    |> mapModel (pick b)
+
+            Nothing ->
+                let
+                    all =
+                        Dict.foldl (\name c acc -> Array.pushLast { name = name, cost = c.lowers * c.uppers, exact = c.exact } acc) [] counted
+
+                    exacts =
+                        Array.keepIf .exact all
+
+                    pool =
+                        if Array.isEmpty exacts then
+                            all
+
+                        else
+                            exacts
+                in
+                when Array.sortBy .cost pool |> Array.first is
+                    Nothing ->
+                        Sat Dict.empty
+
+                    Just chosen ->
+                        eliminateVar p (boundsOf p.ineqs chosen.name)
+
+
+{-| What `eliminate` chooses by, for every variable in one pass over the
+inequalities: how many bound it from below and from above, whether one side
+is all of coefficient 1 (Fourier–Motzkin's exact case), and whether every
+inequality naming it names nothing else. `eliminate` computed `boundsOf`
+for every variable at every step, each a pass over every inequality: V^2
+passes for V variables, most of a 1,000-name chain's time (geng-lang
+`m4-refine-wrap.md` §WR18, Dgmk18). Its choices are the same.
+-}
+census : Array Lin -> Dict String { lowers : Int, uppers : Int, exact : Bool, solo : Bool }
+census ineqs =
+    let
+        counts =
+            Array.foldl
+                (\a acc ->
+                    let
+                        alone =
+                            Dict.count a.coeffs == 1
+                    in
+                    Dict.foldl
+                        (\name c inner ->
+                            let
+                                unit =
+                                    BigInt.compare (BigInt.abs c) BigInt.one == EQ
+
+                                had =
+                                    Dict.get name inner |> Maybe.withDefault { lowers = 0, uppers = 0, lowerUnit = True, upperUnit = True, solo = True }
+                            in
+                            Dict.set name
+                                (if isPositive c then
+                                    { had | lowers = had.lowers + 1, lowerUnit = had.lowerUnit && unit, solo = had.solo && alone }
+
+                                 else
+                                    { had | uppers = had.uppers + 1, upperUnit = had.upperUnit && unit, solo = had.solo && alone }
+                                )
+                                inner
+                        )
+                        acc
+                        a.coeffs
+                )
+                Dict.empty
+                ineqs
+    in
+    Dict.map (\_ c -> { lowers = c.lowers, uppers = c.uppers, exact = c.lowerUnit || c.upperUnit, solo = c.solo }) counts
 
 
 combine : String -> BigInt -> Lin -> Lin -> Lin
@@ -521,45 +653,74 @@ combine name less lower upper =
         { sum | const = BigInt.subBy (BigInt.mul (BigInt.subBy BigInt.one a) (BigInt.subBy BigInt.one b)) sum.const }
 
 
-shadow : Bool -> Bounds -> Array Lin
+{-| The inequalities without `b`'s variable: those that never named it, and
+each lower bound combined with each upper, normalized; `Nothing` when one
+of those is false. -}
+shadow : Bool -> Bounds -> Maybe (Array Lin)
 shadow dark b =
     Array.foldl
         (\lower acc ->
             Array.foldl
                 (\upper inner ->
-                    Array.pushLast
-                        (combine b.name
-                            (if dark then
-                                BigInt.one
+                    when inner is
+                        Nothing ->
+                            Nothing
 
-                             else
-                                BigInt.zero
-                            )
-                            lower
-                            upper
-                        )
-                        inner
+                        Just kept ->
+                            when
+                                normIneq
+                                    (combine b.name
+                                        (if dark then
+                                            BigInt.one
+
+                                         else
+                                            BigInt.zero
+                                        )
+                                        lower
+                                        upper
+                                    )
+                            is
+                                Trivial True ->
+                                    inner
+
+                                Trivial False ->
+                                    Nothing
+
+                                Keep n ->
+                                    Just (Array.pushLast n kept)
                 )
                 acc
                 b.uppers
         )
-        b.rest
+        (Just b.rest)
         b.lowers
+
+
+{-| `solve` on `p` with the inequalities a shadow gave, `Unsat` when it
+found one false. -}
+solveShadow : Problem -> Maybe (Array Lin) -> Answer
+solveShadow p shadowed =
+    when shadowed is
+        Just ineqs ->
+            solve { p | ineqs = ineqs }
+
+        Nothing ->
+            Unsat
 
 
 eliminateVar : Problem -> Bounds -> Answer
 eliminateVar p b =
     if b.exact then
-        solve { p | ineqs = shadow False b }
+        solveShadow p (shadow False b)
             |> mapModel (pick b)
 
     else
-        when solve { p | ineqs = shadow False b } is
+        when solveShadow p (shadow False b) is
             Unsat ->
                 Unsat
 
             real ->
-                when solve { p | ineqs = shadow True b } is
+                when solveShadow p (shadow True b) is
                     Sat m ->
                         Sat (pick b m)
 
@@ -598,7 +759,18 @@ grey p b shadowsUnknown =
                 Unsat
 
             else
-                when solve { p | eqs = Array.pushLast { lower | const = BigInt.subBy (BigInt.fromInt i) lower.const } p.eqs } is
+                when
+                    (when normEq { lower | const = BigInt.subBy (BigInt.fromInt i) lower.const } is
+                        Trivial True ->
+                            solve p
+
+                        Trivial False ->
+                            Unsat
+
+                        Keep splinter ->
+                            solve { p | eqs = Array.pushLast splinter p.eqs }
+                    )
+                is
                     Sat m ->
                         Sat m
 

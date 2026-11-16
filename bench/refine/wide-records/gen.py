@@ -15,6 +15,11 @@ writes `DIR/geng.toml` and `DIR/src/{Main,Wide}.geng`. The shapes:
 - `stages`: N bytes `v<i>` (0 to 255) passed down a line, each stage taking
   the one before it plus its index modulo 256 unless the line is held; the
   first takes the step's refined input. One binding a field.
+- `chains`: no record, one function whose `let` binds N names, each the one
+  before it unless the line is held, when it is the refined input
+  (`n<i> = if held then n<i-1> else x`), and whose refined result is the
+  last (§WR18). Every name is read by the next, so the one goal's question
+  holds them all.
 
 Every field of the record the step builds owes its refinement, so a step
 owes N goals, and every sum its own.
@@ -138,7 +143,40 @@ main =
     return wide, main
 
 
-SHAPES = {"queues": queues, "stages": stages}
+def chains(n: int) -> tuple[str, str]:
+    lets = ["n0 =\n            x"]
+    for i in range(1, n):
+        lets.append(f"n{i} =\n            if held then n{i - 1} else x")
+    wide = f"""module Wide exposing (pass)
+
+{{-| {n} names, each read by the next (bench/refine/wide-records, `chains`). -}}
+
+
+pass : (x : Int where 0 <= x && x < 256) -> Bool -> (r : Int where 0 <= r && r < 256)
+pass x held =
+    let
+        {(chr(10) + chr(10) + '        ').join(lets)}
+    in
+    n{n - 1}
+"""
+    main = """module Main exposing (main)
+
+import Task exposing (Task)
+import Wide
+
+
+main : Task Never {}
+main =
+    let
+        r =
+            Wide.pass 3 False
+    in
+    Task.succeed {}
+"""
+    return wide, main
+
+
+SHAPES = {"queues": queues, "stages": stages, "chains": chains}
 
 
 def write(shape: str, n: int, out: Path) -> None:

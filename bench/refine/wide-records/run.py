@@ -2,7 +2,7 @@
 """How the refinement checker's time grows with a record's refined fields
 (geng-lang `m4-refine-wrap.md` §WR16):
 
-    run.py [--sizes 10,100,300,1000] [--shapes queues,stages] [--timeout S]
+    run.py [--sizes 10,100,300,1000] [--shapes queues,stages,chains] [--timeout S]
 
 For each shape and size, `gen.py` writes the program, the CLI builds it on
 node with the stage kept (`bench/refine-build/wrap.sh`), and `driver/check`,

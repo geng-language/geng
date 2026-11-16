@@ -234,7 +234,7 @@ satisfiable fs =
 
 satisfiableCounted : Array Formula -> { answer : Answer, tests : Int }
 satisfiableCounted fs =
-    when gather (Array.map (normal True) fs) { conj = { eqs = [], ineqs = [] }, ors = [] } is
+    when gather (Array.map (normal True) fs) { conj = { eqs = [], ineqs = [], nonzero = [] }, ors = [] } is
         Just { conj, ors } ->
             let
                 decided =
@@ -301,9 +301,14 @@ normal positive f =
             normal (Basics.not positive) inner
 
 
+{-| The comparisons that must all hold: `eqs` and `ineqs` go to the Omega
+test; `nonzero` is each `/=`, which goes to it as an `or` and is kept here
+too, for `propagate` to read.
+-}
 type alias Conjunction =
     { eqs : Array Lin
     , ineqs : Array Lin
+    , nonzero : Array Lin
     }
 
 
@@ -335,7 +340,7 @@ gather fs start =
 
                         NonZero l ->
                             Just
-                                { conj = conj
+                                { conj = { conj | nonzero = Array.pushLast l conj.nonzero }
                                 , ors =
                                     Array.pushLast
                                         [ AtLeastZero (Lin.sub (Lin.negate l) (Lin.fromInt 1))
@@ -370,50 +375,62 @@ brought: splitting the goal first is what a proof needs, where the first
 `or` broken was a hypothesis the goal may not depend on.
 -}
 decide : Conjunction -> Array (Array Formula) -> Int -> { answer : Answer, left : Int }
-decide conj ors left =
+decide conj0 ors0 left =
     if left <= 0 then
         { answer = Unknown, left = 0 }
 
     else
-        when Omega.satisfiable conj.eqs conj.ineqs is
-            Sat m ->
-                when Array.findLast (\alternatives -> Basics.not (Array.any (holds m) alternatives)) ors is
-                    Nothing ->
-                        { answer = Sat m, left = left - 1 }
+        when propagate conj0 ors0 is
+            Nothing ->
+                { answer = Unsat, left = left }
 
-                    Just { index, value } ->
-                        let
-                            rest =
-                                Array.takeFirst index ors ++ Array.dropFirst (index + 1) ors
-                        in
-                        Array.foldl
-                            (\alternative acc ->
-                                when acc.answer is
-                                    Sat _ ->
-                                        acc
+            Just settled ->
+                test settled.conj settled.ors left
 
-                                    _ ->
-                                        when gather [ alternative ] { conj = conj, ors = rest } is
-                                            Nothing ->
-                                                acc
 
-                                            Just next ->
-                                                let
-                                                    tried =
-                                                        decide next.conj next.ors acc.left
-                                                in
-                                                when tried.answer is
-                                                    Unsat ->
-                                                        { answer = acc.answer, left = tried.left }
+{-| `decide`'s one Omega test, and the split that follows when its values
+break an `or`. -}
+test : Conjunction -> Array (Array Formula) -> Int -> { answer : Answer, left : Int }
+test conj ors left =
+    when Omega.satisfiable conj.eqs conj.ineqs is
+        Sat m ->
+            when Array.findLast (\alternatives -> Basics.not (Array.any (holds m) alternatives)) ors is
+                Nothing ->
+                    { answer = Sat m, left = left - 1 }
 
-                                                    _ ->
-                                                        tried
-                            )
-                            { answer = Unsat, left = left - 1 }
-                            value
+                Just { index, value } ->
+                    let
+                        rest =
+                            Array.takeFirst index ors ++ Array.dropFirst (index + 1) ors
+                    in
+                    Array.foldl
+                        (\alternative acc ->
+                            when acc.answer is
+                                Sat _ ->
+                                    acc
 
-            other ->
-                { answer = other, left = left - 1 }
+                                _ ->
+                                    when gather [ alternative ] { conj = conj, ors = rest } is
+                                        Nothing ->
+                                            acc
+
+                                        Just next ->
+                                            let
+                                                tried =
+                                                    decide next.conj next.ors acc.left
+                                            in
+                                            when tried.answer is
+                                                Unsat ->
+                                                    { answer = acc.answer, left = tried.left }
+
+                                                _ ->
+                                                    tried
+                        )
+                        { answer = Unsat, left = left - 1 }
+                        value
+
+        other ->
+            { answer = other, left = left - 1 }
 
 
 {-| Whether `f` holds for the values `m`, a name `m` leaves out being 0: what
@@ -422,6 +439,217 @@ a test holds a fact to when it knows the values (`m4-refine-wrap.md` §WR9).
 holdsAt : Model -> Formula -> Bool
 holdsAt m f =
     holds m (normal True f)
+
+
+{-| The `or`s that what `conj` says already settles, settled before a test
+is spent on them (geng-lang `m4-refine-wrap.md` §WR18, Dgmk18). An
+alternative false outright, by an equality or a `/=` of `conj` or by the
+values its equalities of one name give, is dropped; an `or` with one
+alternative left is that alternative, taken into `conj`, which may settle
+more; one with an alternative true outright is met, and dropped; and one
+with none left is no solution. A condition every `or` of a chain is split
+on is so decided once, where it was decided once an `or`, each one a test
+over the whole chain.
+
+Nothing is dropped that a solution of `conj` could need, so the answer is
+the one the splits alone would give; only the tests are fewer.
+-}
+propagate : Conjunction -> Array (Array Formula) -> Maybe { conj : Conjunction, ors : Array (Array Formula) }
+propagate conj ors =
+    let
+        known =
+            knownOf conj
+
+        step alternatives acc =
+            when acc is
+                Nothing ->
+                    Nothing
+
+                Just state ->
+                    let
+                        left =
+                            alternatives
+                                |> Array.map (settle known)
+                                |> Array.keepIf (\f -> f /= Truth False)
+                    in
+                    -- only an `or` taken into `conj` adds to what is
+                    -- known, and so is worth another pass
+                    if Array.any (\f -> f == Truth True) left then
+                        Just state
+
+                    else
+                        when left is
+                            [] ->
+                                Nothing
+
+                            [ only ] ->
+                                gather [ only ] { conj = state.conj, ors = state.ors }
+                                    |> Maybe.map (\g -> { conj = g.conj, ors = g.ors, changed = True })
+
+                            _ ->
+                                Just { state | ors = Array.pushLast left state.ors }
+    in
+    when Array.foldl step (Just { conj = conj, ors = [], changed = False }) ors is
+        Nothing ->
+            Nothing
+
+        Just done ->
+            if done.changed then
+                propagate done.conj done.ors
+
+            else
+                Just { conj = done.conj, ors = done.ors }
+
+
+type alias Known =
+    { values : Dict String BigInt.BigInt
+    , zero : Dict String {}
+    , nonzero : Dict String {}
+    }
+
+
+{-| What `conj` says outright: each form it has equal to 0 or not 0, either
+way round, and each name an equality of that name alone fixes. -}
+knownOf : Conjunction -> Known
+knownOf conj =
+    let
+        both l acc =
+            acc
+                |> Dict.set (Lin.toString l) {}
+                |> Dict.set (Lin.toString (Lin.negate l)) {}
+
+        fixed l acc =
+            -- c * x + k == 0, with c dividing k
+            when Lin.variables l is
+                [ x ] ->
+                    let
+                        c =
+                            Lin.coefficient x l
+
+                        k =
+                            Lin.valueIn Dict.empty l
+                    in
+                    when BigInt.quotRemBy c (BigInt.negate k) is
+                        Just { quotient, remainder } ->
+                            if BigInt.isZero remainder then
+                                Dict.set x quotient acc
+
+                            else
+                                acc
+
+                        Nothing ->
+                            acc
+
+                _ ->
+                    acc
+    in
+    { values = Array.foldl fixed Dict.empty conj.eqs
+    , zero = Array.foldl both Dict.empty conj.eqs
+    , nonzero = Array.foldl both Dict.empty conj.nonzero
+    }
+
+
+{-| `f`, in normal form, with what `known` decides of it decided: `Truth`
+where it is, and `f` where it is not. -}
+settle : Known -> Formula -> Formula
+settle known f =
+    let
+        valueOf l =
+            if Array.all (\x -> Dict.member x known.values) (Lin.variables l) then
+                Just (Lin.valueIn known.values l)
+
+            else
+                Nothing
+
+        isZero l =
+            Dict.member (Lin.toString l) known.zero
+
+        isNonZero l =
+            Dict.member (Lin.toString l) known.nonzero
+    in
+    when f is
+        AtLeastZero l ->
+            when valueOf l is
+                Just v ->
+                    Truth (Basics.not (BigInt.isNegative v))
+
+                Nothing ->
+                    if isZero l then
+                        Truth True
+
+                    else
+                        f
+
+        Zero l ->
+            when valueOf l is
+                Just v ->
+                    Truth (BigInt.isZero v)
+
+                Nothing ->
+                    if isZero l then
+                        Truth True
+
+                    else if isNonZero l then
+                        Truth False
+
+                    else
+                        f
+
+        NonZero l ->
+            when valueOf l is
+                Just v ->
+                    Truth (Basics.not (BigInt.isZero v))
+
+                Nothing ->
+                    if isZero l then
+                        Truth False
+
+                    else if isNonZero l then
+                        Truth True
+
+                    else
+                        f
+
+        And fs ->
+            let
+                parts =
+                    Array.map (settle known) fs |> Array.keepIf (\p -> p /= Truth True)
+            in
+            if Array.member (Truth False) parts then
+                Truth False
+
+            else
+                when parts is
+                    [] ->
+                        Truth True
+
+                    [ only ] ->
+                        only
+
+                    _ ->
+                        And parts
+
+        Or fs ->
+            let
+                parts =
+                    Array.map (settle known) fs |> Array.keepIf (\p -> p /= Truth False)
+            in
+            if Array.member (Truth True) parts then
+                Truth True
+
+            else
+                when parts is
+                    [] ->
+                        Truth False
+
+                    [ only ] ->
+                        only
+
+                    _ ->
+                        Or parts
+
+        _ ->
+            f
 
 
 {-| Whether `f`, in normal form, holds for the values `m`, a name `m` leaves
