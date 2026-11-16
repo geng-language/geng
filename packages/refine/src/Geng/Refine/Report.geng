@@ -195,7 +195,17 @@ about a =
             kind "type-invariant" [ { key = "type", value = name } ]
 
         Obligation o ->
-            kind "arithmetic" [ { key = "operation", value = o.kind }, { key = "written", value = o.text } ]
+            -- the type only when it is not `Int`, so a report of `Int`
+            -- arithmetic is as it was (§WR15)
+            kind "arithmetic"
+                ([ { key = "operation", value = o.kind }, { key = "written", value = o.text } ]
+                    ++ (if o.width == "Int" then
+                            []
+
+                        else
+                            [ { key = "type", value = o.width } ]
+                       )
+                )
 
         Fallback f ->
             kind "fallback" [ { key = "of", value = f.kind }, { key = "written", value = f.text }, { key = "reason", value = f.meantReason }, { key = "words", value = f.meantWords } ]

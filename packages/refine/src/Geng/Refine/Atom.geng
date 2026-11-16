@@ -32,6 +32,7 @@ import BigInt
 import Dict exposing (Dict)
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Width as Width
 
 
 {-| The atom of a remainder or quotient: `r[` its kind (`m` `modBy`, `f`
@@ -114,7 +115,7 @@ isRemainder atom =
 remainderParts : String -> Maybe { kind : String, divisor : Lin, dividend : Lin }
 remainderParts atom =
     if isRemainder atom then
-        when String.split "/" (atom |> String.dropFirst 2 |> String.dropLast 1) is
+        when String.split "/" (Width.strip atom |> String.dropFirst 2 |> String.dropLast 1) is
             [ kind, d, n ] ->
                 when { d = decodeLin d, n = decodeLin n } is
                     { d = Just divisor, n = Just dividend } ->
@@ -178,8 +179,9 @@ remainderLemmas atoms =
                         v =
                             Lin.variable atom
 
+                        -- of the atom's own type (§WR15)
                         partner other =
-                            Lin.variable (remainderKey other d n)
+                            Lin.variable (Width.typed (Width.ofAtom atom) (remainderKey other d n))
                     in
                     if Lin.isConstant d then
                         let
@@ -261,7 +263,7 @@ callKey prefix function encoded =
 callParts : String -> Maybe { function : String, args : Array String }
 callParts atom =
     if String.startsWith "u[" atom || String.startsWith "b[" atom then
-        when String.split "/" (atom |> String.dropFirst 2 |> String.dropLast 1) is
+        when String.split "/" (Width.strip atom |> String.dropFirst 2 |> String.dropLast 1) is
             [] ->
                 Nothing
 
@@ -302,7 +304,8 @@ must be the same key in both, or the pair is left alone. Each is a fact of
 pure functions; the problem stays linear.
 
 And a call whose result `core` bounds is within its bounds: `Bitwise.popCount`
-at `Int` of a value is from 0 to 32 (`m4-refine-wrap.md` §WR14, Dgmk14).
+of a value is from 0 to its type's width, 32 at `Int` (`m4-refine-wrap.md`
+§WR14, Dgmk14; §WR15).
 -}
 callLemmas : Array String -> Array Formula
 callLemmas atoms =
@@ -354,8 +357,6 @@ callLemmas atoms =
 by the function as `callKey` names it. -}
 callBounds : String -> Maybe { lo : Int, hi : Int }
 callBounds function =
-    if String.endsWith ":Bitwise.$i$Bits$Int$popCount" (unescapeAtom function) then
-        Just { lo = 0, hi = 32 }
-
-    else
-        Nothing
+    -- `popCount` at each integer type is from 0 to its width (§WR15)
+    Array.findFirst (\w -> String.endsWith (":Bitwise.$i$Bits$" ++ w.name ++ "$popCount") (unescapeAtom function)) Width.all
+        |> Maybe.map (\found -> { lo = 0, hi = Width.bits found.value })

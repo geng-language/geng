@@ -1,0 +1,156 @@
+module Main exposing (main)
+
+{-| The other integer types (m4-refine-wrap.md §WR15, Dgmk15): each read as
+`Int` is, its arithmetic owing its own type's range, a literal taking the
+type of what it is compared with. -}
+
+import Bitwise
+import Int64
+import Task exposing (Task)
+import UInt16
+import UInt32
+import UInt64
+import UInt8
+
+
+-- EACH TYPE'S RANGE
+
+
+{-| A byte's successor, below the top. -}
+next : (b : UInt8 where b < 255) -> (r : UInt8 where r == b + 1)
+next b =
+    b + 1
+
+
+{-| At the top it wraps, which arithmetic owes not to. -}
+pastTop : UInt8 -> (r : UInt8 where r >= 0)
+pastTop b =
+    b + 1
+
+
+{-| Unsigned subtraction below zero wraps too. -}
+below : (n : UInt32 where n <= 10) -> (r : UInt32 where r <= 10)
+below n =
+    n - 1
+
+
+{-| ... and not when the value is known positive. -}
+countDown : (n : UInt32 where 0 < n) -> (r : UInt32 where r < n)
+countDown n =
+    n - 1
+
+
+{-| A signed byte's range is its own: -128 to 127. -}
+signedByte : Int8 -> (r : Int8 where -128 <= r && r <= 127)
+signedByte b =
+    b
+
+
+{-| `Int16`'s too, which is not `Int`'s. -}
+wider : Int16 -> (r : Int16 where r <= 32767)
+wider h =
+    h
+
+
+{-| A 64-bit sum past `Int`'s range is fine at `Int64`. -}
+doubled : (n : Int64 where 0 <= n && n < 4000000000) -> (r : Int64 where r == n * 2)
+doubled n =
+    n * 2
+
+
+{-| And `UInt64`'s top is 2^64 - 1. -}
+nearTop : (n : UInt64 where n < 18446744073709551615) -> (r : UInt64 where r > n)
+nearTop n =
+    n + 1
+
+
+-- CONVERSIONS
+
+
+{-| A byte widened to `Int` is the same value, so from 0 to 255. A
+predicate cannot say `r == b` across two types, as code cannot. -}
+widen : UInt8 -> (r : Int where 0 <= r && r <= 255)
+widen b =
+    UInt8.toInt b
+
+
+{-| ... and a byte below 10 is an `Int` below 10. -}
+widenSmall : (b : UInt8 where b < 10) -> (r : Int where r < 10)
+widenSmall b =
+    UInt8.toInt b
+
+
+{-| ... so it indexes a table of 256. -}
+lookup : (table : Array Int where Array.length table == 256) -> UInt8 -> Int
+lookup table b =
+    at table (UInt8.toInt b)
+
+
+at : (array : Array Int) -> (i : Int where 0 <= i && i < Array.length array) -> Int
+at array i =
+    Array.get i array |> Maybe.withDefault 0
+
+
+{-| A `UInt16` widened, below 65,536. -}
+port_ : UInt16 -> (r : Int where 0 <= r && r < 65536)
+port_ p =
+    UInt16.toInt p
+
+
+{-| A wrap to a narrower type is a value of that type, and only that. -}
+low : Int -> (r : UInt8 where r <= 255)
+low n =
+    UInt8.fromIntWrap n
+
+
+-- REMAINDERS, BITS AND CHOICES
+
+
+{-| A remainder at `UInt8`. -}
+slot : UInt8 -> (r : UInt8 where r < 16)
+slot b =
+    modBy 16 b
+
+
+{-| `popCount` of a byte is at most 8. -}
+ones : UInt8 -> (r : Int where 0 <= r && r <= 8)
+ones b =
+    Bitwise.popCount b
+
+
+{-| ... and not 9. -}
+nine : UInt8 -> (r : Int where r < 8)
+nine b =
+    Bitwise.popCount b
+
+
+{-| `min` at `Int8`. -}
+smaller : (a : Int8) -> (b : Int8) -> (r : Int8 where r <= a && r <= b)
+smaller a b =
+    min a b
+
+
+-- FIELDS AND LITERALS
+
+
+type alias Header =
+    { length : UInt16
+    , flags : UInt8
+    }
+
+
+{-| A field's type is its own. -}
+total : (h : Header where h.length >= 8) -> (r : UInt16 where r >= 0)
+total h =
+    h.length - 8
+
+
+{-| A literal is the type it is compared with: 255 is a `UInt8` here. -}
+full : (b : UInt8 where b == 255) -> (r : UInt8 where r == 255)
+full b =
+    b
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -20,9 +20,11 @@ the line and column instead of showing them.
 
 -}
 
+import BigInt
 import Geng.Core as Core
 import Geng.Refine.Check exposing (About(..), Goal, Outcome(..))
 import Geng.Refine.Formula as F
+import Geng.Refine.Width as Width
 import UInt32
 
 
@@ -203,13 +205,13 @@ opening goal undecided =
         TypeInvariant name ->
             stated ("Every `" ++ name ++ "` keeps this, so a record of its shape built or updated here must:")
 
-        Obligation { text } ->
+        Obligation { text, width = intType } ->
             [ Prose
                 (if undecided then
-                    "I could not decide whether `" ++ text ++ "` stays inside `Int` here:"
+                    "I could not decide whether `" ++ text ++ "` stays inside `" ++ intType ++ "` here:"
 
                  else
-                    "I cannot show that `" ++ text ++ "` stays inside `Int` here:"
+                    "I cannot show that `" ++ text ++ "` stays inside `" ++ intType ++ "` here:"
                 )
             ]
 
@@ -366,20 +368,24 @@ breaking goal values =
                 "With " ++ listed (Array.map (\v -> "`" ++ v.name ++ " = " ++ v.value ++ "`") values)
     in
     when { about = goal.about, exact = goal.exact } is
-        { about = Obligation { text }, exact = Just value } ->
-            given ++ ", `" ++ text ++ "` is " ++ value ++ ", " ++ outside value ++ "."
+        { about = Obligation { text, width = intType }, exact = Just value } ->
+            given ++ ", `" ++ text ++ "` is " ++ value ++ ", " ++ outside intType value ++ "."
 
         _ ->
             given ++ ", it is False."
 
 
-outside : String -> String
-outside value =
+outside : String -> String -> String
+outside intType value =
+    let
+        range =
+            Width.named intType |> Maybe.withDefault Width.int
+    in
     if String.startsWith "-" value then
-        "below the smallest `Int`, -2147483648"
+        "below the smallest `" ++ intType ++ "`, " ++ BigInt.toString range.lo
 
     else
-        "past the largest `Int`, 2147483647"
+        "past the largest `" ++ intType ++ "`, " ++ BigInt.toString range.hi
 
 
 rewritten : Goal -> Array Block
@@ -433,8 +439,8 @@ uncheckedPhrase about =
         TypeInvariant name ->
             "the invariant of `" ++ name ++ "`"
 
-        Obligation { text } ->
-            "that `" ++ text ++ "` stays inside `Int`"
+        Obligation { text, width = intType } ->
+            "that `" ++ text ++ "` stays inside `" ++ intType ++ "`"
 
         Fallback { kind, text } ->
             "that " ++ kind ++ " " ++ text ++ " is unreachable"

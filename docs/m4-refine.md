@@ -1455,7 +1455,11 @@ their node types, which step 3 needs to lower them.
   The checker reasons about 32-bit `Int`s (D799) and nothing else, so a
   `Float`, an `Int64` or a `Bool` read in a predicate would be a fact it
   cannot use. A consequence: an argument of type `UInt8` or `Bool` cannot be
-  refined in the first design.
+  refined in the first design. *Superseded for the integer types by Dgmk15
+  (`m4-refine-wrap.md` §WR15, 2026-11-15): a name may be any of the eight,
+  each read with its own range, and the operators keep their classes'
+  signatures, so a predicate is typed at whichever type its names are. A
+  `Bool` is a condition since Dnene29; a comparison still compares two sums.*
 
 The refusal moves with this step: D819's errors come after the type checker
 rather than at canonicalization (`Compile.refuseRefinements`), one per named

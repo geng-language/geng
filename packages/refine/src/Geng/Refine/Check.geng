@@ -76,6 +76,7 @@ import Geng.Refine.Atom exposing (callKey, callLemmas, callOperands, callParts, 
 import Geng.Refine.Bits as Bits
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Width as Width exposing (Width)
 import UInt32
 
 
@@ -124,7 +125,7 @@ type About
     | OwnRefinements String
     | Invariant String
     | TypeInvariant String
-    | Obligation { kind : String, text : String }
+    | Obligation { kind : String, text : String, width : String }
     | Fallback { kind : String, text : String, meantReason : String, meantWords : String }
     | NotAFallback String
     | UnusedReason { reason : String, words : String }
@@ -159,8 +160,8 @@ aboutText about =
         TypeInvariant name ->
             "the invariant of " ++ name
 
-        Obligation { kind, text } ->
-            kind ++ " " ++ text ++ " stays within Int"
+        Obligation { kind, text, width } ->
+            kind ++ " " ++ text ++ " stays within " ++ width
 
         Fallback { kind, text } ->
             kind ++ " " ++ text ++ " is unreachable"
@@ -1621,6 +1622,7 @@ reaches it, decided under `facts`, the facts where it was done, and the first
 -}
 type alias Sum =
     { index : Int
+    , width : Width
     , exact : Maybe Lin
     , kind : String
     , text : String
@@ -2478,6 +2480,26 @@ leaf ctx env e state =
 
         ELit (Core.LInt n) ->
             { value = VInt (Lin.fromInt n), state = state }
+
+        ELit (Core.LInt64 n) ->
+            -- a 64-bit or `UInt32` literal, its exact value (§WR15)
+            { value = VInt (Lin.constant (BigInt.fromInt64 n)), state = state }
+
+        ELit (Core.LUInt32 n) ->
+            when wideLiteral (Core.LUInt32 n) is
+                Just value ->
+                    { value = VInt (Lin.constant value), state = state }
+
+                Nothing ->
+                    freshFor ("the literal at " ++ spanText e.span) e.type_ state
+
+        ELit (Core.LUInt64 n) ->
+            when wideLiteral (Core.LUInt64 n) is
+                Just value ->
+                    { value = VInt (Lin.constant value), state = state }
+
+                Nothing ->
+                    freshFor ("the literal at " ++ spanText e.span) e.type_ state
 
         ELit (Core.LString text) ->
             -- a string literal's count is known, so `split " " s` knows its
@@ -3484,7 +3506,7 @@ pureCall head values type_ state =
                     IsInt ->
                         let
                             key =
-                                callKey "u" (qualKey q) encoded
+                                intKeyFor type_ (callKey "u" (qualKey q) encoded)
                         in
                         Just { value = VInt (Lin.variable key), state = named key q0 state }
 
@@ -4164,6 +4186,7 @@ type Operation
     | OSub
     | OMul
     | ONegate
+    | OSame
     | ONot
     | ODivide
     | OIntegral Integral
@@ -4216,6 +4239,18 @@ headOf fn =
             { fn = fn, witness = Nothing }
 
 
+{-| An instance's method at one of the integer types, by its name in Core:
+`$i$Num$UInt8$add` is `Num`'s `add` at `UInt8` (§WR15, Dgmk15). -}
+intMethod : String -> Maybe { class : String, width : Width, method : String }
+intMethod name =
+    when String.split "$" name is
+        [ "", "i", class, type_, method ] ->
+            Width.named type_ |> Maybe.map (\width -> { class = class, width = width, method = method })
+
+        _ ->
+            Nothing
+
+
 {-| A method of `Bits Int` by its name, given as many operands as it takes. -}
 bitsMethod : String -> Int -> Maybe Operation
 bitsMethod name arity =
@@ -4254,6 +4289,21 @@ operation prims head args =
                 Nothing ->
                     False
 
+        -- the witness is a class's instance at one of the integer types
+        -- (`$i$Ord$UInt8`; §WR15)
+        witnessInt class =
+            when head.witness is
+                Just w ->
+                    when w.node is
+                        EGlobal q ->
+                            q.home.package == "core" && q.home.module_ == "Basics" && Array.any (\width -> q.name == "$i$" ++ class ++ "$" ++ width.name) Width.all
+
+                        _ ->
+                            False
+
+                Nothing ->
+                    False
+
         compares =
             [ { name = "lt", symbol = "<", f = F.lt }
             , { name = "le", symbol = "<=", f = F.le }
@@ -4268,9 +4318,6 @@ operation prims head args =
 
         pick table q =
             Array.findFirst (\entry -> q.name == entry.name) table |> Maybe.map (\found -> OCompare { symbol = found.value.symbol, f = found.value.f })
-
-        methodOf prefix table q =
-            Array.findFirst (\entry -> q.name == prefix ++ entry.name) table |> Maybe.map (\found -> OCompare { symbol = found.value.symbol, f = found.value.f })
 
         measures =
             [ { module_ = "Array", name = "length" }
@@ -4312,13 +4359,13 @@ operation prims head args =
                 bitsMethod (String.dropFirst 12 q.name) arity
 
             else if q.home.module_ == "Basics" then
-                if witnessIs "$i$Ord$Int" && ((arity == 2 && (q.name == "min" || q.name == "max")) || (arity == 3 && q.name == "clamp")) then
+                if witnessInt "Ord" && ((arity == 2 && (q.name == "min" || q.name == "max")) || (arity == 3 && q.name == "clamp")) then
                     Just (OChoose q.name)
 
-                else if arity == 2 && witnessIs "$i$Ord$Int" then
+                else if arity == 2 && witnessInt "Ord" then
                     pick compares q
 
-                else if arity == 2 && witnessIs "$i$Eq$Int" then
+                else if arity == 2 && witnessInt "Eq" then
                     pick equates q
 
                 else if arity == 2 && witnessIs "$i$Eq$Bool" then
@@ -4335,27 +4382,6 @@ operation prims head args =
 
                 else if arity == 2 then
                     when q.name is
-                        "$i$Num$Int$add" ->
-                            Just OAdd
-
-                        "$i$Num$Int$sub" ->
-                            Just OSub
-
-                        "$i$Num$Int$mul" ->
-                            Just OMul
-
-                        "$i$Integral$Int$idiv" ->
-                            Just ODivide
-
-                        "$i$Integral$Int$modBy" ->
-                            Just (OIntegral IModBy)
-
-                        "$i$Integral$Int$divFloor" ->
-                            Just (OIntegral IDivFloor)
-
-                        "$i$Integral$Int$remainderBy" ->
-                            Just (OIntegral IRemainderBy)
-
                         "$i$Eq$Bool$eq" ->
                             Just (OEquiv True)
 
@@ -4363,14 +4389,41 @@ operation prims head args =
                             Just (OEquiv False)
 
                         _ ->
-                            when methodOf "$i$Ord$Int$" compares q is
-                                Just op ->
-                                    Just op
+                            -- an instance's method at any of the integer
+                            -- types (§WR15): the arithmetic owes its own
+                            -- type's range, which the sum it makes is typed by
+                            when intMethod q.name |> Maybe.map (\m -> { class = m.class, method = m.method }) is
+                                Just { class = "Num", method = "add" } ->
+                                    Just OAdd
 
-                                Nothing ->
-                                    methodOf "$i$Eq$Int$" equates q
+                                Just { class = "Num", method = "sub" } ->
+                                    Just OSub
 
-                else if arity == 1 && q.name == "$i$Num$Int$negate" then
+                                Just { class = "Num", method = "mul" } ->
+                                    Just OMul
+
+                                Just { class = "Integral", method = "idiv" } ->
+                                    Just ODivide
+
+                                Just { class = "Integral", method = "modBy" } ->
+                                    Just (OIntegral IModBy)
+
+                                Just { class = "Integral", method = "divFloor" } ->
+                                    Just (OIntegral IDivFloor)
+
+                                Just { class = "Integral", method = "remainderBy" } ->
+                                    Just (OIntegral IRemainderBy)
+
+                                Just { class = "Ord" } ->
+                                    pick compares { q | name = intMethod q.name |> Maybe.map .method |> Maybe.withDefault q.name }
+
+                                Just { class = "Eq" } ->
+                                    pick equates { q | name = intMethod q.name |> Maybe.map .method |> Maybe.withDefault q.name }
+
+                                _ ->
+                                    Nothing
+
+                else if arity == 1 && (intMethod q.name |> Maybe.map (\m -> m.class == "Num" && m.method == "negate") |> Maybe.withDefault False) then
                     Just ONegate
 
                 else if arity == 1 && q.name == "not" then
@@ -4524,6 +4577,30 @@ primOperation op =
         "i32_neg" ->
             Just ONegate
 
+        -- a conversion to a wider type is the same value (§WR15); one that
+        -- may wrap is a value of its type the checker knows only the range
+        -- of, as any other primitive's is
+        "i8_to_i32" ->
+            Just OSame
+
+        "u8_to_i32" ->
+            Just OSame
+
+        "i16_to_i32" ->
+            Just OSame
+
+        "u16_to_i32" ->
+            Just OSame
+
+        "i32_to_i64" ->
+            Just OSame
+
+        "u32_to_i64" ->
+            Just OSame
+
+        "u32_to_u64" ->
+            Just OSame
+
         "arr_length" ->
             Just (OMeasure "Array.length")
 
@@ -4593,6 +4670,9 @@ applyOperation env e op args values state =
 
         { op = ONegate, values = [ VInt a ] } ->
             arithmetic env e "the negation" ("-" ++ operand state a) (Just (Lin.negate a)) state
+
+        { op = OSame, values = [ VInt a ] } ->
+            { value = VInt a, state = state }
 
         { op = ONot, values = [ VBool f ] } ->
             { value = VBool (F.not f), state = state }
@@ -4669,7 +4749,8 @@ applyOperation env e op args values state =
 
         { op = ODivide, values = [ VInt a, VInt b ] } ->
             if Lin.isConstant b && Basics.not (BigInt.isNegative b.const) && Basics.not (BigInt.isZero b.const) then
-                divide a
+                divide e.type_
+                    a
                     b.const
                     (if BigInt.compare b.const (BigInt.fromInt 2) == EQ then
                         noteUse args 0 a Halved state
@@ -4682,12 +4763,12 @@ applyOperation env e op args values state =
                 fresh
 
         { op = OIntegral kind, values = [ VInt d, VInt n ] } ->
-            integral kind d n state
+            integral (widthOf e.type_ |> Maybe.withDefault Width.int) kind d n state
 
         { op = OChoose name, values = ints } ->
             let
                 made =
-                    freshKey ("the " ++ name ++ " at " ++ spanText e.span) state
+                    freshIntKey e.type_ ("the " ++ name ++ " at " ++ spanText e.span) state
 
                 r =
                     Lin.variable made.key
@@ -5024,11 +5105,17 @@ productLemmas atoms =
 newSum : Env -> Expr -> String -> String -> Maybe Lin -> State -> Walked
 newSum env e kind text exact state =
     let
+        -- a sum of another integer type owes its own type's range, and is
+        -- an atom of that type (§WR15, Dgmk15)
+        width =
+            widthOf e.type_ |> Maybe.withDefault Width.int
+
         key =
-            "s" ++ String.fromInt state.fresh
+            Width.typed width ("s" ++ String.fromInt state.fresh)
 
         sum =
             { index = state.fresh
+            , width = width
             , exact = exact
             , kind = kind
             , text = text
@@ -5133,7 +5220,7 @@ atomIndex atom =
                     atom
     in
     -- a field's atom, `v3.index`, is in its record's order
-    String.split "." key |> Array.first |> Maybe.withDefault key |> String.dropFirst 1 |> String.toInt |> Maybe.withDefault 0
+    String.split "." (Width.strip key) |> Array.first |> Maybe.withDefault key |> String.dropFirst 1 |> String.toInt |> Maybe.withDefault 0
 
 
 isSum : String -> Bool
@@ -5153,11 +5240,11 @@ isWrittenSum state atom =
 truncation says of it, `k*q <= a <= k*q + k - 1` when `a >= 0` and `k*q - k
 + 1 <= a <= k*q` when it is not.
 -}
-divide : Lin -> BigInt.BigInt -> State -> Walked
-divide a k state =
+divide : Core.Type -> Lin -> BigInt.BigInt -> State -> Walked
+divide type_ a k state =
     let
         made =
-            freshKey (operand state a ++ " // " ++ BigInt.toString k) state
+            freshIntKey type_ (operand state a ++ " // " ++ BigInt.toString k) state
 
         kq =
             Lin.scale k (Lin.variable made.key)
@@ -5182,9 +5269,9 @@ divide a k state =
 §WR4, §WR5). None owes anything: each stays within `Int` whatever its
 operands.
 -}
-integral : Integral -> Lin -> Lin -> State -> Walked
-integral kind d n state =
-    { value = VInt (remainder kind d n), state = state }
+integral : Width -> Integral -> Lin -> Lin -> State -> Walked
+integral width kind d n state =
+    { value = VInt (remainder width kind d n), state = state }
 
 
 {-| A remainder or a quotient as `Basics`' `Integral Int` instance computes
@@ -5195,8 +5282,47 @@ it is written, in code or in a predicate, and what is known of it needs no
 state: `remainderLemmas` adds it to each problem that reaches it, as
 `productLemmas` does a product's. `remainderBy` by `-k` is the one by `k`.
 -}
-remainder : Integral -> Lin -> Lin -> Lin
-remainder kind d n =
+remainder : Width -> Integral -> Lin -> Lin -> Lin
+remainder width kind d n =
+    -- an atom of the operands' type (§WR15): a quotient of a `UInt64` may
+    -- be past `Int`, and its name says so
+    remainderAt kind d n |> retypeLin width
+
+
+{-| A literal of `Int64`, `UInt32` or `UInt64`, exactly; the narrow types'
+literals are `LInt`s. -}
+wideLiteral : Core.Literal -> Maybe BigInt.BigInt
+wideLiteral lit =
+    when lit is
+        Core.LInt64 n ->
+            Just (BigInt.fromInt64 n)
+
+        Core.LUInt32 n ->
+            BigInt.fromString (String.fromUInt32 n)
+
+        Core.LUInt64 n ->
+            BigInt.fromString (String.fromUInt64 n)
+
+        _ ->
+            Nothing
+
+
+retypeLin : Width -> Lin -> Lin
+retypeLin width l =
+    if isAtom l then
+        when Lin.variables l is
+            [ only ] ->
+                Lin.variable (Width.typed width only)
+
+            _ ->
+                l
+
+    else
+        l
+
+
+remainderAt : Integral -> Lin -> Lin -> Lin
+remainderAt kind d n =
     if Lin.isConstant d && BigInt.isZero d.const then
         when kind is
             IDivFloor ->
@@ -5414,7 +5540,7 @@ evalCase ctx env tail e scrutinee alts fallback state =
             else
                 let
                     made =
-                        freshKey ("the case at " ++ spanText e.span) settled.state
+                        freshIntKey e.type_ ("the case at " ++ spanText e.span) settled.state
 
                     r =
                         Lin.variable made.key
@@ -5655,7 +5781,7 @@ mergeValue display line at type_ branches state =
                         if two then
                             let
                                 made =
-                                    keyed state
+                                    keyed state |> retypeKey type_
 
                                 r =
                                     Lin.variable made.key
@@ -7551,7 +7677,7 @@ oweSum : Sum -> State -> State
 oweSum sum state =
     let
         raised outcome =
-            newGoal sum.definition sum.span (Obligation { kind = sum.kind, text = sum.text }) "" outcome
+            newGoal sum.definition sum.span (Obligation { kind = sum.kind, text = sum.text, width = sum.width.name }) "" outcome
     in
     when sum.exact is
         Nothing ->
@@ -7563,13 +7689,13 @@ oweSum sum state =
                     sum.facts ++ visible sum.scope (Array.takeFirst sum.known state.known)
 
                 problem =
-                    gather facts state (withinInt l)
+                    gather facts state (Width.within sum.width l)
 
                 owing =
                     oweSums problem.sums state
 
                 solved =
-                    solve "obligation" sum.definition problem (withinInt l) owing
+                    solve "obligation" sum.definition problem (Width.within sum.width l) owing
 
                 -- a product that cannot be bounded may still be shown to
                 -- wrap: its factors both past the square root of `Int`'s range
@@ -7686,12 +7812,6 @@ overflowOf state problem l =
             Nothing
 
 
-{-| `l` within `Int`'s 32 bits. -}
-withinInt : Lin -> Formula
-withinInt l =
-    F.all [ F.ge l (Lin.fromInt intMin), F.le l (Lin.fromInt intMax) ]
-
-
 {-| D813's rewrites (§RF26), each offered only when the solver proves, under
 the facts where the sum was done, what makes it the same and safe:
 
@@ -7744,7 +7864,7 @@ rewriteFor sum facts state =
                         written =
                             operand state other ++ " - " ++ operand state moved
                     in
-                    { goal = withinInt difference
+                    { goal = Width.within sum.width difference
                     , text =
                         if sumOnLeft then
                             "`" ++ operand state kept ++ " " ++ symbol ++ " " ++ written ++ "` tests the same thing and cannot wrap."
@@ -7762,7 +7882,7 @@ rewriteFor sum facts state =
                         F.all
                             [ F.le low high
                             , F.ge (Lin.add low high) (Lin.fromInt 0)
-                            , withinInt (Lin.sub high low)
+                            , Width.within sum.width (Lin.sub high low)
                             ]
                     , text = "`" ++ operand state low ++ " + (" ++ operand state high ++ " - " ++ operand state low ++ ") // 2` is the same value and cannot wrap."
                     }
@@ -7847,13 +7967,13 @@ infer probed key captured =
 
                             within qs0 =
                                 problem.sums
-                                    |> Array.mapAndKeepJust (\k -> Dict.get k probed.sums |> Maybe.andThen (\sum -> sum.exact |> Maybe.map (\l -> { l = l, text = sum.text })))
+                                    |> Array.mapAndKeepJust (\k -> Dict.get k probed.sums |> Maybe.andThen (\sum -> sum.exact |> Maybe.map (\l -> { l = l, text = sum.text, width = sum.width })))
                                     |> Array.foldl
                                         (\sum acc ->
                                             if acc.ok then
                                                 let
                                                     range =
-                                                        withinInt sum.l
+                                                        Width.within sum.width sum.l
 
                                                     bounded =
                                                         solve "invariant" key (gather known probed range) range { probed | queries = acc.queries }
@@ -8917,6 +9037,15 @@ term names e =
         ELit (Core.LInt n) ->
             Just (Lin.fromInt n)
 
+        ELit (Core.LInt64 n) ->
+            Just (Lin.constant (BigInt.fromInt64 n))
+
+        ELit (Core.LUInt32 n) ->
+            wideLiteral (Core.LUInt32 n) |> Maybe.map Lin.constant
+
+        ELit (Core.LUInt64 n) ->
+            wideLiteral (Core.LUInt64 n) |> Maybe.map Lin.constant
+
         EVar name ->
             when Dict.get name names is
                 Just (VInt l) ->
@@ -8952,7 +9081,7 @@ term names e =
                     Just (Lin.negate a)
 
                 { op = Just (OIntegral kind), terms = [ Just d, Just n ] } ->
-                    Just (remainder kind d n)
+                    Just (remainder (widthOf e.type_ |> Maybe.withDefault Width.int) kind d n)
 
                 { op = Just (OBits name) } ->
                     -- by a constant only: a predicate's `Bitwise` reads as
@@ -8968,7 +9097,7 @@ term names e =
                         Nothing
 
                 { op = Just ODivide, terms = [ Just n, Just d ] } ->
-                    truncatedQuotient n d
+                    truncatedQuotient n d |> Maybe.map (retypeLin (widthOf e.type_ |> Maybe.withDefault Width.int))
 
                 { op = Just (OMeasure m) } ->
                     when Array.map (pathValue names) args is
@@ -9038,8 +9167,9 @@ predicateOver keys e =
     predicate (Dict.map (\_ entry -> valueOf entry) keys) e
 
 
-{-| What every problem knows of its atoms: each within `Int`'s 32 bits, and a
-measure at least 0.
+{-| What every problem knows of its atoms: each within its type's range,
+which its name says (`Width.ofAtom`, §WR15), `Int`'s 32 bits when it says
+none, and a measure at least 0.
 -}
 atomBounds : Array String -> Array Formula
 atomBounds atoms =
@@ -9058,7 +9188,7 @@ atomBounds atoms =
                 [ F.ge atom (Lin.fromInt 0), F.le atom (Lin.fromInt intMax) ]
 
             else
-                [ F.ge atom (Lin.fromInt intMin), F.le atom (Lin.fromInt intMax) ]
+                F.conjuncts (Width.within (Width.ofAtom a) atom)
         )
         atoms
 
@@ -9571,8 +9701,14 @@ freshFor display type_ state =
             let
                 made =
                     freshKey display state
+
+                key =
+                    intKeyFor type_ made.key
+
+                st =
+                    made.state
             in
-            { value = VInt (Lin.variable made.key), state = made.state }
+            { value = VInt (Lin.variable key), state = { st | display = Dict.set key display st.display } }
 
         IsContainer ->
             let
@@ -9667,7 +9803,7 @@ lazyValue : String -> Core.Type -> Value
 lazyValue key type_ =
     when containerOrInt type_ is
         IsInt ->
-            VInt (Lin.variable key)
+            VInt (Lin.variable (intKeyFor type_ key))
 
         IsContainer ->
             VContainer key
@@ -9783,6 +9919,29 @@ noteMeasure key type_ state =
             state
 
 
+{-| The integer type `type_` is, if it is one of `Width.all`
+(`m4-refine-wrap.md` §WR15, Dgmk15). -}
+widthOf : Core.Type -> Maybe Width
+widthOf type_ =
+    when type_ is
+        Core.TCon { name, args = [] } ->
+            if name.home.package == "core" && name.home.module_ == "Basics" then
+                Width.named name.name
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| An atom's name for a value of `type_`: with its type after `^` when it
+is an integer type other than `Int` (`Width.typed`). -}
+intKeyFor : Core.Type -> String -> String
+intKeyFor type_ key =
+    Width.typed (widthOf type_ |> Maybe.withDefault Width.int) key
+
+
 type Kind
     = IsInt
     | IsContainer
@@ -9807,7 +9966,7 @@ containerOrInt : Core.Type -> Kind
 containerOrInt type_ =
     when type_ is
         Core.TCon { name } ->
-            if isCore "Basics" "Int" name then
+            if isJust (widthOf type_) then
                 IsInt
 
             else if isCore "Basics" "Bool" name then
@@ -9867,6 +10026,39 @@ measureOf type_ =
 freshKey : String -> State -> { key : String, state : State }
 freshKey display state =
     freshKeyAs "v" display state
+
+
+{-| A fresh key for a value of `type_`, an integer: typed as `intKeyFor`
+types it, and shown as `display` (§WR15). -}
+freshIntKey : Core.Type -> String -> State -> { key : String, state : State }
+freshIntKey type_ display state =
+    freshKey display state |> retypeKey type_
+
+
+{-| A key made for an integer value, with its type after `^` when it is not
+`Int`, and shown as the key it was made as. -}
+retypeKey : Core.Type -> { key : String, state : State } -> { key : String, state : State }
+retypeKey type_ made =
+    let
+        key =
+            intKeyFor type_ made.key
+
+        st =
+            made.state
+    in
+    if key == made.key then
+        made
+
+    else
+        { key = key
+        , state =
+            when Dict.get made.key st.display is
+                Just shown ->
+                    { st | display = Dict.set key shown st.display }
+
+                Nothing ->
+                    st
+        }
 
 
 {-| A fresh key with its kind as its first letter: `v` a value's, `b` a
@@ -9949,7 +10141,7 @@ keyDisplay state key =
             shown
 
         Nothing ->
-            when String.split "." key is
+            when String.split "." (Width.strip key) is
                 [ only ] ->
                     only
 

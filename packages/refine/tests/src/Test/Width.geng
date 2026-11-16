@@ -1,0 +1,91 @@
+module Test.Width exposing (tests)
+
+{-| The eight integer types (geng-lang `m4-refine-wrap.md` §WR15, Dgmk15):
+each one's range is its width's, an atom's name carries its type and gives
+it back, an `Int`'s name is unchanged, and the bounds `atomBounds` takes
+from a name hold at the type's ends and nowhere past them.
+-}
+
+import BigInt exposing (BigInt)
+import Dict
+import Expect
+import Geng.Refine.Atom as Atom
+import Geng.Refine.Formula as F
+import Geng.Refine.Lin as Lin
+import Geng.Refine.Width as Width exposing (Width)
+import Test exposing (Test, describe, test)
+
+
+tests : Test
+tests =
+    describe "Geng.Refine.Width"
+        [ test "each range is its width's" <| \_ ->
+            Width.all
+                |> Array.map (\w -> { name = w.name, lo = BigInt.toString w.lo, hi = BigInt.toString w.hi })
+                |> Expect.equal
+                    [ { name = "Int", lo = "-2147483648", hi = "2147483647" }
+                    , { name = "Int8", lo = "-128", hi = "127" }
+                    , { name = "UInt8", lo = "0", hi = "255" }
+                    , { name = "Int16", lo = "-32768", hi = "32767" }
+                    , { name = "UInt16", lo = "0", hi = "65535" }
+                    , { name = "UInt32", lo = "0", hi = "4294967295" }
+                    , { name = "Int64", lo = "-9223372036854775808", hi = "9223372036854775807" }
+                    , { name = "UInt64", lo = "0", hi = "18446744073709551615" }
+                    ]
+        , test "a name carries its type and gives it back" <| \_ ->
+            Width.all
+                |> Array.keepIf (\w -> (Width.ofAtom (Width.typed w "v3")).name /= w.name || Width.strip (Width.typed w "v3") /= "v3")
+                |> Array.map .name
+                |> Expect.equal []
+        , test "an Int's name is unchanged, and a name with no type is an Int" <| \_ ->
+            [ Width.typed Width.int "v3", (Width.ofAtom "v3").name, Width.strip "v3" ]
+                |> Expect.equal [ "v3", "Int", "v3" ]
+        , test "Int8 is not UInt8, nor typed twice" <| \_ ->
+            [ (Width.ofAtom "v3^UInt8").name, (Width.ofAtom "v3^Int8").name, Width.typed (byName "UInt8") "v3^UInt8" ]
+                |> Expect.equal [ "UInt8", "Int8", "v3^UInt8" ]
+        , test "a call or a remainder of a typed value is the type its own name says" <| \_ ->
+            [ (Width.ofAtom "r[m/16/0;1:v3^UInt8]").name, (Width.ofAtom "r[m/16/0;1:v3^UInt8]^UInt8").name ]
+                |> Expect.equal [ "Int", "UInt8" ]
+        , test "a type's bounds hold at its ends and not past them" <| \_ ->
+            Width.all
+                |> Array.keepIf
+                    (\w ->
+                        let
+                            holds n =
+                                F.holdsAt (Dict.set "a" n Dict.empty) (Width.within w (Lin.variable "a"))
+                        in
+                        Basics.not (holds w.lo && holds w.hi) || holds (BigInt.subBy BigInt.one w.lo) || holds (BigInt.add w.hi BigInt.one)
+                    )
+                |> Array.map .name
+                |> Expect.equal []
+        , test "popCount is bounded by its type's width" <| \_ ->
+            Width.all
+                |> Array.keepIf (\w -> Basics.not (popCountBound w (Width.bits w) && Basics.not (popCountBound w (Width.bits w + 1))))
+                |> Array.map .name
+                |> Expect.equal []
+        , test "a remainder's partner is of the remainder's type" <| \_ ->
+            let
+                atom =
+                    Width.typed (byName "UInt64") (Atom.remainderKey "m" (Lin.fromInt 16) (Lin.variable "v3^UInt64"))
+            in
+            Atom.remainderLemmas [ atom ]
+                |> Array.mapAndFlatten F.atoms
+                |> Array.keepIf (\a -> String.startsWith "r[f/" a)
+                |> Array.map (\a -> (Width.ofAtom a).name)
+                |> Expect.equal [ "UInt64" ]
+        ]
+
+
+byName : String -> Width
+byName name =
+    Width.named name |> Maybe.withDefault Width.int
+
+
+{-| Whether `popCount` at `w` may answer `r`. -}
+popCountBound : Width -> Int -> Bool
+popCountBound w r =
+    let
+        key =
+            Atom.callKey "u" ("core:Bitwise.$i$Bits$" ++ w.name ++ "$popCount") [ "i" ++ Atom.encodeLin (Lin.variable "x") ]
+    in
+    Array.all (F.holdsAt (Dict.set "x" BigInt.zero (Dict.set key (BigInt.fromInt r) Dict.empty))) (Atom.callLemmas [ key ])

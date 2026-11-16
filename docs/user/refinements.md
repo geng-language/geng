@@ -92,8 +92,9 @@ firstOf : (a : Array x where Array.length a > 0) -> x
   the callback's own predicates; never a value in scope;
 - a record's fields, `m.index` and `o.move.index`, of a name that is a
   record (Dnene13, below);
-- a name or field read directly is an `Int` (D822) or a `Bool`, which is a
-  condition (Dnene29): `(room : Int where not keep || 0 < room)` asks for
+- a name or field read directly is an integer, `Int` or any of `Int8`,
+  `UInt8`, `Int16`, `UInt16`, `UInt32`, `Int64` and `UInt64` (Dgmk15,
+  below), or a `Bool`, which is a condition (Dnene29): `(room : Int where not keep || 0 < room)` asks for
   room only when `keep` is `True`, and a caller passing `False` owes
   nothing; one of any other type is read through a measure: `core`'s sizes, `Array.length`, `Bytes.length`,
   `Bytes.Owned.length`, `String.count`, `Dict.count`, `Set.count` and
@@ -548,6 +549,21 @@ A remainder written in a predicate is read the same way, and the same
 remainder of the same sum is one value wherever it is written, so a ring
 buffer's `tail == modBy 8 (head + size)` is proved of the ring a put builds
 with `modBy 8 (r.tail + 1)`.
+
+**The other integer types** ([`m4-refine-wrap.md`] §WR15). `Int8`, `UInt8`,
+`Int16`, `UInt16`, `UInt32`, `Int64` and `UInt64` are read as `Int` is, each
+with its own range: `b + 1` at `UInt8` owes that it stays within 0 to 255,
+and is refuted at `b = 255`; `n - 1` at `UInt32` owes `n >= 1`; a sum of
+`Int64`s past `Int`'s range is fine. A predicate is typed as code is: a bare
+literal is the type of what it is compared with (`b == 255` at `UInt8`, a
+literal past `Int`'s range at `Int64`), a literal outside that type is
+refused, and comparing two types, `r == b` with `r` an `Int` and `b` a
+`UInt8`, is a type mismatch, as in code. A conversion to a wider type is the
+same value, so `UInt8.toInt b` indexes a table of 256; one that may wrap,
+`UInt8.fromIntWrap n`, is a value of its type that the checker knows only
+the range of. `Bitwise` at a type other than `Int` is a call, in code a
+value in its type's range, and a predicate that reads it is not checked;
+`Bitwise.popCount` is from 0 to its type's width.
 
 **Bit operations by a constant** ([`m4-refine-wrap.md`] §WR12). `Bitwise`'s
 methods at `Int`, with a constant mask or count, are read exactly, as sums of
@@ -1084,8 +1100,7 @@ for the check: a warm build of a small program calling `Array.getProven` took
 0.30 to 0.33 seconds, against 0.26 to 0.29 for one calling `Array.map`.
 
 **Not in the first design:** refinements on record fields and expression
-annotations (D816); an alias with a value as a parameter (D868); a refinement on an argument that is not an
-`Int` or a `Bool` and has no measure, such as a `UInt8` (D822); facts about sets, such as an element being in
+annotations (D816); an alias with a value as a parameter (D868); facts about sets, such as an element being in
 a `Dict` (D804); and a cap on lengths, which would let two of them be added
 without a check (D801). Each is to be looked at again once a real program
 has used the first design.

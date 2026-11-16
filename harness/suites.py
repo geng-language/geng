@@ -247,7 +247,10 @@ SUITES = [
     # 55 since §WR12: `Bitwise` by a constant against `Bitwise` itself.
     # 60 since §WR14: `popCount` of a constant, of a value left to a call
     # atom, and that atom's bounds sound and refusing what it cannot answer.
-    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 60, "failed": 0})], beam=True, native=True),
+    # 69 since §WR15: the eight integer types' ranges, an atom's type in its
+    # name, `popCount` and a remainder's partner at each type, and the JSON
+    # report naming the type of arithmetic that is not `Int`'s.
+    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 69, "failed": 0})], beam=True, native=True),
     Suite("node", "vendor/gren-lang/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",

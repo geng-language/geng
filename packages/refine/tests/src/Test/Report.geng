@@ -47,6 +47,13 @@ tests =
             Report.json (\_ -> Nothing) [ { refutedArgument | about = Fallback { kind = "case", text = "_", meantReason = "", meantWords = "" } } ]
                 |> D.decodeString (D.field "goals" (D.array (D.field "refuses" D.bool)))
                 |> Expect.equal (Ok [ False ])
+        , test "arithmetic names its type when it is not Int (m4-refine-wrap.md §WR15)" <| \_ ->
+            Report.json (\_ -> Nothing)
+                [ { refutedArgument | about = Obligation { kind = "the sum", text = "b + 1", width = "UInt8" } }
+                , { refutedArgument | about = Obligation { kind = "the sum", text = "a + 1", width = "Int" } }
+                ]
+                |> D.decodeString (D.field "goals" (D.array (D.maybe (D.at [ "about", "type" ] D.string))))
+                |> Expect.equal (Ok [ Just "UInt8", Nothing ])
         , test "every about kind's name" <| \_ ->
             Report.json (\_ -> Nothing) (Array.map (\a -> { refutedArgument | about = a }) everyAbout)
                 |> D.decodeString (D.field "goals" (D.array (D.at [ "about", "kind" ] D.string)))
@@ -113,7 +120,7 @@ everyAbout =
     , OwnRefinements "f"
     , Invariant "go"
     , TypeInvariant "Ring"
-    , Obligation { kind = "the sum", text = "a + 1" }
+    , Obligation { kind = "the sum", text = "a + 1", width = "Int" }
     , Fallback { kind = "case", text = "_", meantReason = "", meantWords = "" }
     , NotAFallback "_"
     , UnusedReason { reason = "Unreachable", words = "" }

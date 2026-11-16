@@ -1,0 +1,130 @@
+module Geng.Refine.Width exposing
+    ( Width
+    , all
+    , bits
+    , int
+    , named
+    , ofAtom
+    , strip
+    , typed
+    , within
+    )
+
+{-| The eight integer types the checker reads (`m4-refine-wrap.md` §WR15,
+Dgmk15): `Int`, and D2's three and D342's four others, each with its exact
+range.
+
+A value of a type other than `Int` is an atom whose name ends in `^` and the
+type's name (`n@…^UInt8`), so what any problem knows of it, its range, is in
+its name, as a remainder's and a call's meaning is in theirs: a solver, a
+semver comparison and the oracle all read it from there. An atom with no
+`^` is an `Int`, so every name made before this reads as it did.
+
+@docs Width, all, int, named, ofAtom, strip, typed, within, bits
+
+-}
+
+import BigInt exposing (BigInt)
+import Geng.Refine.Formula as F exposing (Formula)
+import Geng.Refine.Lin as Lin exposing (Lin)
+
+
+{-| A type's name in `Basics`, its range and its width in bits. -}
+type alias Width =
+    { name : String
+    , lo : BigInt
+    , hi : BigInt
+    , bits : Int
+    }
+
+
+{-| `Int`, 32 bits of two's complement. -}
+int : Width
+int =
+    signed "Int" 32
+
+
+{-| The eight, `Int` first. -}
+all : Array Width
+all =
+    [ int
+    , signed "Int8" 8
+    , unsigned "UInt8" 8
+    , signed "Int16" 16
+    , unsigned "UInt16" 16
+    , unsigned "UInt32" 32
+    , signed "Int64" 64
+    , unsigned "UInt64" 64
+    ]
+
+
+signed : String -> Int -> Width
+signed name n =
+    let
+        half =
+            BigInt.shiftLeftBy (n - 1) BigInt.one
+    in
+    { name = name, lo = BigInt.negate half, hi = BigInt.subBy BigInt.one half, bits = n }
+
+
+unsigned : String -> Int -> Width
+unsigned name n =
+    { name = name, lo = BigInt.zero, hi = BigInt.subBy BigInt.one (BigInt.shiftLeftBy n BigInt.one), bits = n }
+
+
+{-| The type `Basics` calls `name`, if it is one of the eight. -}
+named : String -> Maybe Width
+named name =
+    Array.findFirst (\w -> w.name == name) all |> Maybe.map .value
+
+
+{-| An atom's name for a value of `width`: unchanged at `Int`, and with the
+type's name after `^` at any other. -}
+typed : Width -> String -> String
+typed width key =
+    if width.name == "Int" || String.endsWith ("^" ++ width.name) key then
+        key
+
+    else
+        key ++ "^" ++ width.name
+
+
+{-| The type an atom's name says, `Int` when it says none. -}
+ofAtom : String -> Width
+ofAtom atom =
+    when String.split "^" atom |> Array.last is
+        Just last ->
+            if String.contains "^" atom then
+                named last |> Maybe.withDefault int
+
+            else
+                int
+
+        Nothing ->
+            int
+
+
+{-| An atom's name without its type, as a program names the value. -}
+strip : String -> String
+strip atom =
+    let
+        width =
+            ofAtom atom
+    in
+    if width.name /= "Int" && String.endsWith ("^" ++ width.name) atom then
+        String.dropLast (String.count width.name + 1) atom
+
+    else
+        atom
+
+
+{-| `l` within `width`'s range. -}
+within : Width -> Lin -> Formula
+within width l =
+    F.all [ F.ge l (Lin.constant width.lo), F.le l (Lin.constant width.hi) ]
+
+
+{-| The width in bits. -}
+bits : Width -> Int
+bits width =
+    width.bits

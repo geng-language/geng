@@ -7,7 +7,8 @@ at each call (§WR8, Dgmk9); what holds each, §WR9; the report as JSON
 built (§WR10, Dgmk10); `@candidate` built (§WR11, Dgmk11); `Bitwise` by a
 constant built (§WR12, Dgmk12); a case of a constructor bound in place
 keeps no dead fallback (§WR13, Dgmk13); `Bitwise.popCount` at every
-integer type built (§WR14, Dgmk14); next, the other integer types.**
+integer type built (§WR14, Dgmk14); the other integer types built (§WR15,
+Dgmk15); next, how the checker's time grows (`bench/refine/wide-records`).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -741,6 +742,70 @@ examples.
 
 As §WR14 says.
 
+## WR15 · The other integer types (2026-11-15)
+
+Piece 9. **The probe**: until now the compiler refused a predicate that read
+a `UInt8`, an `Int64` or any integer but `Int` (`REFINEMENT READS A
+NON-INT`), D822's rule, since the checker reasoned about 32-bit `Int`s and
+nothing else. Every place the checker took `Int`'s range for granted had to
+change with it, and one of them was a soundness question: `atomBounds`
+bounded every atom within `Int`'s 32 bits by its name alone, so an `Int64`
+atom would have been "known" below 2^31 and a true claim about
+3,000,000,000 refuted, or a false one about a `UInt64` proved.
+
+**An atom's type is in its name** (`Geng.Refine.Width`). A value of an
+integer type other than `Int` is an atom whose name ends in `^` and the
+type, `v3^UInt8`, as a remainder's meaning is in `r[…]` and a call's in
+`u[…]`; one with no `^` is an `Int`, so every name made before reads as it
+did. `atomBounds` bounds each atom by the type its name says, which the
+solver, the semver comparison and the oracle all read the same way. Typed
+are fresh values and parameters (`freshFor`), fields (`lazyValue`), sums
+(`newSum`, from the expression's type), call atoms (`pureCall`), remainders
+and quotients and a quotient's partner (`remainder`, `Atom.remainderLemmas`),
+`min`, `max` and `clamp`, a merged `case`, and `//` by a literal. Reading a
+name back for display or for its parts strips the type first.
+
+**Each type is read as `Int` is, with its own range.** The arithmetic,
+comparisons, remainders and `min`/`max` of every integer type are
+recognized by their instance (`$i$Num$UInt8$add`, a witness `$i$Ord$Int64`),
+and a sum owes that it stays within its own type: "the sum `b + 1` stays
+within `UInt8`", refuted at `b = 255` with "past the largest `UInt8`, 255".
+`Int64`, `UInt32` and `UInt64` literals are read exactly. A conversion to a
+wider type (`i8_to_i32`, `u8_to_i32`, `i16_to_i32`, `u16_to_i32`,
+`i32_to_i64`, `u32_to_i64`, `u32_to_u64`) is the same value; any other is a
+value of its type known only by its range. `Bitwise` is read exactly at
+`Int` alone, its formulas being 32 bits' (§WR12): at another type it is a
+call, in code a value in its type's range and in a predicate not checked,
+which the report says. `popCount` is bounded by its type's width.
+
+**A predicate is typed as code is.** The fork lets a predicate read a name
+of any of the eight types (`isInteger`), and its arithmetic and comparisons
+keep their classes' signatures for the type checker in place of D822's
+`Int` ones (`Type.Constrain.Expression`), so a bare literal is the type of
+what it is compared with, a literal outside that type is refused (`NUMBER
+OUT OF RANGE`, as in code), and two types compared do not unify (`TYPE
+MISMATCH`). The error for any other type is `REFINEMENT READS A
+NON-INTEGER` and lists the eight. The JSON report's arithmetic goal gains a
+`type` when it is not `Int`, so an `Int` report is unchanged.
+
+**What holds it**: `corpus/refine/widths`, 26 goals, 23 proved and 3
+refuted: a byte's successor and its wrap at 255, unsigned subtraction at 0
+and not past a positive value, `Int8`'s and `Int16`'s ranges, an `Int64`
+product past 2^31, `UInt64`'s top, a byte widened to index a table of 256, a
+`UInt16` widened, a wrap to `UInt8`, `modBy` at `UInt8`, `popCount` of a byte
+at most 8 and not less, `min` at `Int8`, a `UInt16` field, and a literal
+typed by its comparison; `corpus/reject/refinement-mixed-widths`, an `Int`
+compared with a `UInt8`; `refinement-content` and `refinement-fields`
+re-recorded for the new error; `Test.Width`, eight tests (each range, a
+name's type round trip, an `Int`'s name unchanged, `Int8` beside `UInt8`, a
+remainder's own type, each type's bounds at its ends and past them,
+`popCount` at each width, a partner's type) and one in `Test.Report`
+(60 → 69), marking every type `Int8` failing two.
+
+## Dgmk15 · Every integer type is read as `Int` is, with its own range, its atoms typed by name, and a predicate typed as code is
+
+As §WR15 says. Supersedes D822's `Int`-only rule for the integer types.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
@@ -762,3 +827,5 @@ As §WR14 says.
   branch that always matches (§WR13).
 - **Dgmk14** — `popCount` is a `Bits` method, `popcnt` a primitive at every
   width, and the checker bounds it (§WR14).
+- **Dgmk15** — every integer type is read as `Int` is, with its own range,
+  its atoms typed by name, and a predicate typed as code is (§WR15).
