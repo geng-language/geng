@@ -219,11 +219,15 @@ SUITES = [
     # body and a parenthesized default, a qualified reason, comments around
     # it, and `meant` no longer a name (TO23). 502 since: a variant's doc
     # comment, on the first variant and a later one, on its own line and
-    # beside the separator, beside a variant without one (TO24).
+    # beside the separator, beside a variant without one (TO24). 508 since
+    # 2026-11-15: `@candidate` on an annotated value, refused without an
+    # annotation and on a custom type (m4-refine-wrap.md §WR11), a remainder
+    # of two operands in a predicate (§WR5), `Bitwise`'s methods in one, and
+    # a field's predicate ending at the comma after a shift (§WR12).
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 502, "failed": 0})],
+        [Run("Main", {"passed": 508, "failed": 0})],
         beam=True,
         native=True,
     ),

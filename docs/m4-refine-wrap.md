@@ -5,7 +5,8 @@ built in code (§WR4) and in predicates (§WR5, Dgmk6); `==` on records built
 (§WR6, Dgmk7); equal calls built (§WR7, Dgmk8); small top-level helpers walked
 at each call (§WR8, Dgmk9); what holds each, §WR9; the report as JSON
 built (§WR10, Dgmk10); `@candidate` built (§WR11, Dgmk11); `Bitwise` by a
-constant built (§WR12, Dgmk12); next, `Bitwise.popCount`.**
+constant built (§WR12, Dgmk12); a case of a constructor bound in place
+keeps no dead fallback (§WR13, Dgmk13); next, `Bitwise.popCount`.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -606,6 +607,78 @@ fallback; `shiftLeftBy` read as the wrapped product, owing nothing; in a
 predicate, qualified as in code, and refused (`BIT OPERATION BY A VALUE`)
 with no constant where one is needed.
 
+## WR13 · A case of a constructor bound in place (2026-11-15)
+
+*Found by §WR12's unit tests on the BEAM, and fixed in the Core inliner
+(Gilbert, 2026-11-15).*
+
+`Test.Bits` compared each reading with `readAt … /= Just (BigInt.fromInt
+…)`, and under `suites.py`'s `refine-beam` the build failed: `erlc` warned
+four times that "this clause cannot match because a previous clause …
+always matches", which the suite gate refuses (`m2-beam-toptier.md`
+§TT30.5). Eight lines reproduce it, a `beam` application with `differs :
+Maybe BigInt -> Int -> Bool` as `m /= Just (BigInt.fromInt v)`.
+
+Inlining `Maybe`'s `==` binds its second argument by a `let`, since it is
+not atomic, and matches it:
+
+```
+let $n0 = Just (BigInt.fromInt64 (i32_to_i64 v))
+in case $n0 of
+     Just $r0 -> BigInt.$i$Eq$BigInt$eq $l0 $r0
+     _ -> False
+```
+
+The inliner (`Core/Pass/Inline.hs`, D442) knows `$n0`'s constructor
+(`_known`), but cannot take the branch whole, since binding `$r0` would copy
+the call. Its `pruned` rule dropped only the branches of other constructors
+and kept the fallback. The program was right; only the fallback was dead.
+At `Maybe Int`, `==` is a primitive and there is no case.
+
+**The rule now**: of a variable a `let` bound to a constructor, a branch of
+that constructor whose fields are all names or wildcards always matches, so
+the branches after it and the fallback are dropped. A case of one branch
+and no fallback is what `Core.Pass.Case` writes itself, so every backend
+already reads it. It is Core → Core, so JavaScript and native lose the
+same dead test, which only `erlc` reported.
+
+**What moved**: core-golden's `passed/` and `mono/` pins for eight accept
+cases, every hunk a removed fallback after a branch of the known
+constructor: `bytes-builder`, `bytes-from-code-points`, `deep-type-eq`,
+`derive-record-argument` (an `LT`), `eq-at-a-dict` (three), `eq-at-a-record`,
+`flat-constructor-uses` (four, `rect` bound to `Rect { w = 3, h = 4 }`,
+whose record field is not atomic) and `json-instances` (two). No dependency
+module's digest moved. `corpus/accept/case-of-known-constructor-field`
+holds the shape, `Maybe`'s `==` at a type with an equality of its own,
+seven rows on every target, and its pinned Core is the case without the
+fallback. `Test.Bits` compares with `== Just …` again, and `refine-beam`
+builds it with no warning.
+
+**Found by the same full gate run**: `compiler-common`'s own suites had not
+built since §WR11, whose `candidate` field its parser tests' expected
+declarations lacked; §WR11 and §WR12 had run only the refine suites. The
+field is added, and the suite gains six tests (502 → 508): `@candidate` on
+an annotated value, refused without an annotation and on a custom type; a
+remainder of two operands in a predicate (§WR5); `Bitwise`'s methods in one;
+and a field's predicate ending at the comma after a shift, which fails when
+the parser does not know `shiftRightBy`. A piece that changes
+`compiler-common` runs its three suites from now on.
+
+**And by the scaling gate**: five `front` series grew as a square
+(`source/operators`' `plus`, `pipe` and `mixed`, `source/long-lines`' `sum`,
+`source/nesting`' `array`), each 4× step allocating 11 to 16 times more,
+against a bound of 6. §WR11's candidate check walked every module's
+expressions, candidates or none, with a walker that appended each side's
+list, so a chain of operators nested to the left cost its length squared.
+The walker now builds onto an accumulator, and a module with no candidate is
+not walked at all; the three probes are back under their bounds and the
+gate passes. §WR11 had not run the scaling gate.
+
+## Dgmk13 · A case of a constructor bound in place drops what follows a branch that always matches
+
+As §WR13 says: in the Core inliner, not the BEAM emitter, since the dead
+test is in the Core every backend reads.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
@@ -623,3 +696,5 @@ with no constant where one is needed.
   value nothing names (§WR11).
 - **Dgmk12** — `Bitwise` by a constant is exact, `shiftLeftBy` wraps, and
   a predicate's needs a constant (§WR12).
+- **Dgmk13** — a case of a constructor bound in place drops what follows a
+  branch that always matches (§WR13).

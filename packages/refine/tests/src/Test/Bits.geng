@@ -30,13 +30,13 @@ tests =
             , test "shiftRightBy" <| \_ -> agrees "shiftRightBy" Bitwise.shiftRightBy counts False
             , test "shiftRightZfBy" <| \_ -> agrees "shiftRightZfBy" Bitwise.shiftRightZfBy counts False
             , test "complement" <| \_ ->
-                Array.keepIf (\v -> not (cameTo (Bitwise.complement v) (evaluate v (Bits.read "complement" [ x ] |> Maybe.withDefault x)))) values
+                Array.keepIf (\v -> evaluate v (Bits.read "complement" [ x ] |> Maybe.withDefault x) /= Just (BigInt.fromInt (Bitwise.complement v))) values
                     |> Expect.equal []
             ]
         , fuzz (Fuzz.pair Fuzz.int Fuzz.int) "and, or and xor by any mask, of any value" <| \p ->
             Array.mapAndKeepJust
                 (\op ->
-                    if cameTo (op.f p.first p.second) (readAt op.name [ Lin.fromInt p.first, x ] p.second) then
+                    if readAt op.name [ Lin.fromInt p.first, x ] p.second == Just (BigInt.fromInt (op.f p.first p.second)) then
                         Nothing
 
                     else
@@ -67,10 +67,10 @@ agrees name f constants both =
         (\c ->
             Array.mapAndKeepJust
                 (\v ->
-                    if not (cameTo (f c v) (readAt name [ Lin.fromInt c, x ] v)) then
+                    if readAt name [ Lin.fromInt c, x ] v /= Just (BigInt.fromInt (f c v)) then
                         Just (name ++ " " ++ String.fromInt c ++ " " ++ String.fromInt v)
 
-                    else if both && not (cameTo (f v c) (readAt name [ x, Lin.fromInt c ] v)) then
+                    else if both && readAt name [ x, Lin.fromInt c ] v /= Just (BigInt.fromInt (f v c)) then
                         Just (name ++ " " ++ String.fromInt v ++ " " ++ String.fromInt c)
 
                     else
@@ -80,19 +80,6 @@ agrees name f constants both =
         )
         constants
         |> Expect.equal []
-
-
-{-| Whether a reading came to `n`. A case on the reading, not `== Just …`:
-on the BEAM, `==` against a `Just` built in place leaves a clause `erlc` can
-prove never matches (`open-items.md`, "A case on a value just built"). -}
-cameTo : Int -> Maybe BigInt -> Bool
-cameTo n reading =
-    when reading is
-        Just b ->
-            b == BigInt.fromInt n
-
-        Nothing ->
-            False
 
 
 readAt : String -> Array Lin -> Int -> Maybe BigInt

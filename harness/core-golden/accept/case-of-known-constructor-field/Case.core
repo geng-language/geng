@@ -1,0 +1,279 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  differs
+  same
+  results
+  show
+
+data Case.Piece
+  | 0 Case.Item String.String
+  | 1 Case.Lead String.String
+
+
+derived instance Basics.Eq Case.Piece
+  eq =
+    Case.$i$Eq$Piece$eq
+
+derived instance Basics.Ord Case.Piece
+  compare =
+    Case.$i$Ord$Piece$compare
+
+derived instance Inspect.Inspect Case.Piece
+  inspect =
+    Case.$i$Inspect$Piece$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Piece$inspectAnnotation
+
+
+$i$Eq$Piece$eq : (Case.Piece, Case.Piece -> Basics.Bool)
+$i$Eq$Piece$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Item#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Item#0 $r0) ->
+            app
+              String.$i$Eq$String$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+      (Case.Lead#1 $l0) ->
+        case
+          $1
+        of
+          (Case.Lead#1 $r0) ->
+            app
+              String.$i$Eq$String$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Piece : { eq : (Case.Piece, Case.Piece -> Basics.Bool) }
+$i$Eq$Piece =
+  record
+    .eq =
+      Case.$i$Eq$Piece$eq
+
+$i$Inspect$Piece$inspect : (Case.Piece -> String.String)
+$i$Inspect$Piece$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Item#0 $c0) ->
+        app
+          Inspect.ctor
+          "Item"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$String$inspect
+                $c0
+      (Case.Lead#1 $c0) ->
+        app
+          Inspect.ctor
+          "Lead"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$String$inspect
+                $c0
+
+
+$i$Inspect$Piece$inspectAnnotation : (Inspect.Proxy Case.Piece -> Maybe.Maybe String.String)
+$i$Inspect$Piece$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Piece : { inspect : (Case.Piece -> String.String), inspectAnnotation : (Inspect.Proxy Case.Piece -> Maybe.Maybe String.String) }
+$i$Inspect$Piece =
+  record
+    .inspect =
+      Case.$i$Inspect$Piece$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Piece$inspectAnnotation
+
+$i$Ord$Piece$compare : (Case.Piece, Case.Piece -> Basics.Order)
+$i$Ord$Piece$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Item#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Item#0 $r0) ->
+            app
+              String.$i$Ord$String$compare
+              $l0
+              $r0
+          _ ->
+            Basics.LT#0
+
+      (Case.Lead#1 $l0) ->
+        case
+          $1
+        of
+          (Case.Lead#1 $r0) ->
+            app
+              String.$i$Ord$String$compare
+              $l0
+              $r0
+          (Case.Item#0 $_0) ->
+            Basics.GT#2
+
+
+
+$i$Ord$Piece : { compare : (Case.Piece, Case.Piece -> Basics.Order) }
+$i$Ord$Piece =
+  record
+    .compare =
+      Case.$i$Ord$Piece$compare
+
+differs : (Maybe.Maybe Case.Piece, String.String -> Basics.Bool)
+differs =
+  \m, s ->
+    app
+      witapp
+        Basics.notEqual
+        witapp
+          Maybe.$i$Eq$Maybe
+          Case.$i$Eq$Piece
+      m
+      Maybe.Just#0
+        Case.Item#0
+          app
+            String.$i$Appendable$String$append
+            "x"
+            s
+
+same : (Maybe.Maybe Case.Piece, String.String -> Basics.Bool)
+same =
+  \m, s ->
+    app
+      witapp
+        Maybe.$i$Eq$Maybe$eq
+        Case.$i$Eq$Piece
+      m
+      Maybe.Just#0
+        Case.Lead#1
+          app
+            String.$i$Appendable$String$append
+            s
+            "y"
+
+show : (Basics.Bool -> String.String)
+show =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "differs Nothing a"
+      .value =
+        app
+          Case.show
+          app
+            Case.differs
+            Maybe.Nothing#1
+            "a"
+    record
+      .name =
+        "differs (Just (Item xa)) a"
+      .value =
+        app
+          Case.show
+          app
+            Case.differs
+            Maybe.Just#0
+              Case.Item#0
+                "xa"
+            "a"
+    record
+      .name =
+        "differs (Just (Item xb)) a"
+      .value =
+        app
+          Case.show
+          app
+            Case.differs
+            Maybe.Just#0
+              Case.Item#0
+                "xb"
+            "a"
+    record
+      .name =
+        "differs (Just (Lead xa)) a"
+      .value =
+        app
+          Case.show
+          app
+            Case.differs
+            Maybe.Just#0
+              Case.Lead#1
+                "xa"
+            "a"
+    record
+      .name =
+        "same Nothing a"
+      .value =
+        app
+          Case.show
+          app
+            Case.same
+            Maybe.Nothing#1
+            "a"
+    record
+      .name =
+        "same (Just (Lead ay)) a"
+      .value =
+        app
+          Case.show
+          app
+            Case.same
+            Maybe.Just#0
+              Case.Lead#1
+                "ay"
+            "a"
+    record
+      .name =
+        "same (Just (Item ay)) a"
+      .value =
+        app
+          Case.show
+          app
+            Case.same
+            Maybe.Just#0
+              Case.Item#0
+                "ay"
+            "a"
+

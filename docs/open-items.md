@@ -11105,22 +11105,12 @@ the way to build the first Geng-written compiler from source.
       a step loop updating an array in place. The probe is run (§WR1);
       pieces 1 to 7 are built (§WR4 to §WR12, Dgmk6 to Dgmk12); next,
       `Bitwise.popCount`.
-- [ ] **A case on a value just built, on the BEAM** (found 2026-11-15,
+- [x] **A case on a value just built, on the BEAM** (found 2026-11-15,
       by §WR12's unit tests under `suites.py`'s `refine-beam`): `m /= Just
-      (BigInt.fromInt v)`, `Maybe`'s `==` at a type with an `Eq` of its own,
-      becomes a Core `case` on a `let` bound to `Just …`, and the emitter
-      writes its fallback as `_ -> false` after a `{just, _}` clause that
-      `erlc` can see always matches: "this clause cannot match because a
-      previous clause … always matches", which the suite gate refuses
-      (§TT30.5). At `Maybe Int` the comparison is emitted without the case
-      and nothing warns. Eight lines reproduce it (a `beam` application
-      whose `main` calls `differs : Maybe BigInt -> Int -> Bool`). The
-      program is right and only the warning is wrong. Two places could fix
-      it: the BEAM emitter leaving the fallback out when `Range` knows the
-      scrutinee's constructor (a fact of a new kind there), or the Core
-      inliner folding a case of a known constructor, for every backend.
-      *For Gilbert.* Until then, `Test.Bits` compares with a `when` on the
-      reading rather than against `Just …`.
+      (BigInt.fromInt v)` left a fallback `erlc` proves never matches.
+      *Fixed 2026-11-15 in the Core inliner, for every backend
+      (`m4-refine-wrap.md` §WR13, Dgmk13,
+      `accept/case-of-known-constructor-field`).*
 
 ### M7 — before the public release (D439)
 

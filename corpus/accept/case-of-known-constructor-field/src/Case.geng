@@ -1,0 +1,50 @@
+module Case exposing (results)
+
+{-| A case of a constructor bound in place (`m4-refine-wrap.md` §WR13,
+Dgmk13).
+
+`m /= Just (Item s)` opens `Maybe`'s `==`, which binds the `Just` by a `let`,
+since its field is a call, and matches it: a branch for `Just` and a fallback
+for the rest. The inliner knew the `let`'s constructor but could not take the
+branch whole without copying the call, so it kept the fallback, which on the
+BEAM is a clause `erlc` proves never matches and warns about. A branch of the
+known constructor whose fields are names or wildcards always matches, so the
+fallback goes. `Piece` has an equality of its own; at `Maybe Int` the
+comparison was never a case.
+-}
+
+
+type Piece
+    = Item String
+    | Lead String
+
+
+differs : Maybe Piece -> String -> Bool
+differs m s =
+    m /= Just (Item ("x" ++ s))
+
+
+same : Maybe Piece -> String -> Bool
+same m s =
+    m == Just (Lead (s ++ "y"))
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "differs Nothing a", value = show (differs Nothing "a") }
+    , { name = "differs (Just (Item xa)) a", value = show (differs (Just (Item "xa")) "a") }
+    , { name = "differs (Just (Item xb)) a", value = show (differs (Just (Item "xb")) "a") }
+    , { name = "differs (Just (Lead xa)) a", value = show (differs (Just (Lead "xa")) "a") }
+    , { name = "same Nothing a", value = show (same Nothing "a") }
+    , { name = "same (Just (Lead ay)) a", value = show (same (Just (Lead "ay")) "a") }
+    , { name = "same (Just (Item ay)) a", value = show (same (Just (Item "ay")) "a") }
+    ]
+
+
+show : Bool -> String
+show b =
+    if b then
+        "True"
+
+    else
+        "False"
