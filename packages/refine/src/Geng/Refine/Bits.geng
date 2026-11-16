@@ -1,36 +1,46 @@
 module Geng.Refine.Bits exposing (read)
 
-{-| `Bitwise`'s methods at `Int` by a constant, read as linear forms over
-remainders (geng-lang `m4-refine-wrap.md` §WR12, Dgmk12), the same in code
-and in a predicate.
+{-| `Bitwise`'s methods by a constant, at each of the eight integer types,
+read as linear forms over remainders (geng-lang `m4-refine-wrap.md` §WR12,
+Dgmk12; every type, §WR20), the same in code and in a predicate.
 
-An `Int` is 32 bits of two's complement, and its low `h` bits, read as an
-unsigned number, are its Euclidean remainder by `2^h`: `modBy (2^h) x`,
-negative `x` too. So bits `lo` to `hi - 1` of `x`, in place, are
-`modBy (2^hi) x - modBy (2^lo) x`, and `and c x` is the sum of that over the
-runs of ones in `c` when `c` is not negative, and `x` less the sum over its
-runs of zeros when it is. The rest follow from `and`, each exact for every
-`x`, not only for `x` known not negative:
+A type of `n` bits holds its values in two's complement when it is signed,
+and its low `h` bits, read as an unsigned number, are its Euclidean
+remainder by `2^h`: `modBy (2^h) x`, negative `x` too. So bits `lo` to
+`hi - 1` of `x`, in place, are `modBy (2^hi) x - modBy (2^lo) x`, and
+`and c x` is the sum of that over the runs of ones in `c` when `c` is not
+negative, and `x` less the sum over its runs of zeros when it is (a signed
+type's alone). The rest follow from `and`, each exact for every `x`:
 
-| operation | read as |
-|---|---|
-| `and c x` | the runs, as above |
-| `or c x` | `x + c - and c x` |
-| `xor c x` | `x + c - 2 * and c x` |
-| `complement x` | `-x - 1` |
-| `shiftRightBy k x` | `divFloor (2^k) x`, `k` at most 31 |
-| `shiftRightZfBy k x` | `divFloor (2^k) (modBy (2^32) x)` |
-| `shiftLeftBy k x` | `modBy (2^32) (x * 2^k + 2^31) - 2^31`, the product wrapped |
+| operation | signed, `n` bits | unsigned, `n` bits |
+|---|---|---|
+| `and c x` | the runs, as above | the runs |
+| `or c x` | `x + c - and c x` | the same |
+| `xor c x` | `x + c - 2 * and c x` | the same |
+| `complement x` | `-x - 1` | `2^n - 1 - x` |
+| `shiftRightBy k x` | `divFloor (2^k) x`, `k` at most `n - 1` | `divFloor (2^k) x` |
+| `shiftRightZfBy k x` | `divFloor (2^k) (modBy (2^n) x)` | `divFloor (2^k) x` |
+| `shiftLeftBy k x` | `modBy (2^n) (x * 2^k + 2^(n-1)) - 2^(n-1)` | `modBy (2^n) (x * 2^k)` |
 
-`popCount` of a constant is `Bitwise`'s answer, and of a value `Nothing`
-here: the call is one atom, which `Atom.callLemmas` bounds from 0 to 32
-(§WR14, Dgmk14).
+A count below 1 is the identity and one of `n` or more saturates, as
+`Bitwise`'s instances do: `0`, or `-1` for a negative value shifted right
+with its sign. `shiftLeftBy` wraps, as it is defined to, rather than owing
+that its product stays within the type: packing a byte into the top of a
+word is what it is for.
 
-A count below 1 is the identity and one of 32 or more saturates, as
-`Bitwise`'s A4 table says. `shiftLeftBy` wraps, as it is defined to, rather
-than owing that its product stays within `Int`: packing a byte into the top
-of a word is what it is for. With every operand a constant the answer is
-`Bitwise`'s own; with no constant where one is needed, `Nothing`, and the
+**Each remainder is an atom of a type wide enough for every value it can
+take** (`Width.typed`): `modBy (2^h)` is `Int` up to `h = 31`, `Int64` up to
+63 and `UInt64` at 64, and a quotient by `2^k` is `Int` of a type of at most
+32 bits and `Int64` of a wider one. Every atom is held to its type's range,
+so one held to a narrower range than its values would make a problem with
+such a value have no solution, and a goal there proved: `shiftRightZfBy 1 x`
+of a negative `Int` was, when `modBy (2^32) x` was an `Int` (§WR20).
+
+With every operand a constant, the remainders are computed and the answer
+is the type's own; a constant outside the type is not read. `popCount` of a
+constant is its count of ones in `n` bits, and of a value `Nothing` here:
+the call is one atom, which `Atom.callLemmas` bounds by the type's width
+(§WR14, Dgmk14). With no constant where one is needed, `Nothing`, and the
 call is read as any other.
 
 @docs read
@@ -38,79 +48,141 @@ call is read as any other.
 -}
 
 import BigInt exposing (BigInt)
-import Bitwise
+import Dict
 import Geng.Refine.Atom as Atom
 import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Width as Width exposing (Width)
 
 
-{-| The method by its name (`and`, `shiftLeftBy`, …) and its operands, as
-`Bitwise` takes them: a count first for a shift. -}
-read : String -> Array Lin -> Maybe Lin
-read name operands =
+{-| The method by its name (`and`, `shiftLeftBy`, …) at a type, and its
+operands, as `Bitwise` takes them: a count first for a shift. -}
+read : Width -> String -> Array Lin -> Maybe Lin
+read width name operands =
     let
-        constants =
-            Array.mapAndKeepJust constantOf operands
+        outside l =
+            when constantOf l is
+                Just c ->
+                    BigInt.compare c width.lo == LT || BigInt.compare c width.hi == GT
+
+                Nothing ->
+                    False
+
+        -- a shift's count is any Int, whatever the type
+        values =
+            if isShift name then
+                Array.dropFirst 1 operands
+
+            else
+                operands
     in
-    if Array.length constants == Array.length operands then
-        computed name constants |> Maybe.map Lin.fromInt
+    if Array.any outside values then
+        -- a constant the type cannot hold: no value of the type
+        Nothing
+
+    else if name == "popCount" then
+        when Array.map constantOf operands is
+            [ Just c ] ->
+                Just (Lin.fromInt (onesIn width c))
+
+            _ ->
+                Nothing
 
     else
-        symbolic name operands
+        symbolic width name operands
 
 
-symbolic : String -> Array Lin -> Maybe Lin
-symbolic name operands =
+isShift : String -> Bool
+isShift name =
+    name == "shiftLeftBy" || name == "shiftRightBy" || name == "shiftRightZfBy"
+
+
+signed : Width -> Bool
+signed width =
+    BigInt.isNegative width.lo
+
+
+symbolic : Width -> String -> Array Lin -> Maybe Lin
+symbolic width name operands =
+    let
+        n =
+            width.bits
+    in
     when { name = name, operands = Array.map (\l -> { lin = l, constant = constantOf l }) operands } is
         { name = "complement", operands = [ x ] } ->
-            Just (Lin.sub (Lin.negate x.lin) (Lin.fromInt 1))
+            if signed width then
+                Just (Lin.sub (Lin.negate x.lin) (Lin.fromInt 1))
+
+            else
+                Just (Lin.sub (Lin.constant (BigInt.subBy BigInt.one (twoTo n))) x.lin)
 
         { name = "and", operands = [ a, b ] } ->
-            withConstant a b (\c x -> andBy c x)
+            withConstant a b (\c x -> andBy width c x)
 
         { name = "or", operands = [ a, b ] } ->
-            withConstant a b (\c x -> Lin.sub (Lin.add x (Lin.fromInt c)) (andBy c x))
+            withConstant a b (\c x -> Lin.sub (Lin.add x (Lin.constant c)) (andBy width c x))
 
         { name = "xor", operands = [ a, b ] } ->
-            withConstant a b (\c x -> Lin.sub (Lin.add x (Lin.fromInt c)) (Lin.scale (BigInt.fromInt 2) (andBy c x)))
+            withConstant a b (\c x -> Lin.sub (Lin.add x (Lin.constant c)) (Lin.scale (BigInt.fromInt 2) (andBy width c x)))
 
         { name = "shiftRightBy", operands = [ { constant = Just k }, x ] } ->
-            Just
-                (if k < 1 then
-                    x.lin
+            count k
+                |> Maybe.map
+                    (\by ->
+                        if by < 1 then
+                            x.lin
 
-                 else
-                    floored (min k 31) x.lin
-                )
+                        else if signed width then
+                            floored width (min by (n - 1)) x.lin
+
+                        else if by >= n then
+                            Lin.fromInt 0
+
+                        else
+                            floored width by x.lin
+                    )
 
         { name = "shiftRightZfBy", operands = [ { constant = Just k }, x ] } ->
-            Just
-                (if k < 1 then
-                    x.lin
+            count k
+                |> Maybe.map
+                    (\by ->
+                        if by < 1 then
+                            x.lin
 
-                 else if k >= 32 then
-                    Lin.fromInt 0
+                        else if by >= n then
+                            Lin.fromInt 0
 
-                 else
-                    floored k (low 32 x.lin)
-                )
+                        else
+                            floored width by (low width n x.lin)
+                    )
 
         { name = "shiftLeftBy", operands = [ { constant = Just k }, x ] } ->
-            Just
-                (if k < 1 then
-                    x.lin
+            count k
+                |> Maybe.map
+                    (\by ->
+                        if by < 1 then
+                            x.lin
 
-                 else if k >= 32 then
-                    Lin.fromInt 0
+                        else if by >= n then
+                            Lin.fromInt 0
 
-                 else
-                    Lin.sub (low 32 (Lin.add (Lin.scale (twoTo k) x.lin) (Lin.constant (twoTo 31)))) (Lin.constant (twoTo 31))
-                )
+                        else if signed width then
+                            Lin.sub (low width n (Lin.add (Lin.scale (twoTo by) x.lin) (Lin.constant (twoTo (n - 1))))) (Lin.constant (twoTo (n - 1)))
+
+                        else
+                            low width n (Lin.scale (twoTo by) x.lin)
+                    )
 
         _ ->
             Nothing
 
 
-withConstant : { lin : Lin, constant : Maybe Int } -> { lin : Lin, constant : Maybe Int } -> (Int -> Lin -> Lin) -> Maybe Lin
+{-| A shift's count, an `Int` whatever the type shifted. -}
+count : BigInt -> Maybe Int
+count k =
+    BigInt.toInt k
+
+
+withConstant : { lin : Lin, constant : Maybe BigInt } -> { lin : Lin, constant : Maybe BigInt } -> (BigInt -> Lin -> Lin) -> Maybe Lin
 withConstant a b f =
     when { a = a.constant, b = b.constant } is
         { a = Just c } ->
@@ -123,61 +195,30 @@ withConstant a b f =
             Nothing
 
 
-{-| Every operand a constant: `Bitwise`'s answer. -}
-computed : String -> Array Int -> Maybe Int
-computed name values =
-    when { name = name, values = values } is
-        { name = "complement", values = [ x ] } ->
-            Just (Bitwise.complement x)
-
-        { name = "and", values = [ a, b ] } ->
-            Just (Bitwise.and a b)
-
-        { name = "or", values = [ a, b ] } ->
-            Just (Bitwise.or a b)
-
-        { name = "xor", values = [ a, b ] } ->
-            Just (Bitwise.xor a b)
-
-        { name = "shiftLeftBy", values = [ k, x ] } ->
-            Just (Bitwise.shiftLeftBy k x)
-
-        { name = "shiftRightBy", values = [ k, x ] } ->
-            Just (Bitwise.shiftRightBy k x)
-
-        { name = "shiftRightZfBy", values = [ k, x ] } ->
-            Just (Bitwise.shiftRightZfBy k x)
-
-        { name = "popCount", values = [ x ] } ->
-            Just (Bitwise.popCount x)
-
-        _ ->
-            Nothing
-
-
 {-| `and c x`: the runs of ones in `c`, or `x` less the runs of zeros. -}
-andBy : Int -> Lin -> Lin
-andBy c x =
+andBy : Width -> BigInt -> Lin -> Lin
+andBy width c x =
     let
         sumOf runsOf =
-            Array.foldl (\run acc -> Lin.add acc (Lin.sub (low run.hi x) (low run.lo x))) (Lin.fromInt 0) (runs runsOf)
+            Array.foldl (\run acc -> Lin.add acc (Lin.sub (low width run.hi x) (low width run.lo x))) (Lin.fromInt 0) (runs width.bits runsOf)
     in
-    if c >= 0 then
-        sumOf c
+    if BigInt.isNegative c then
+        -- the zeros of `c` are the ones of its complement, `-c - 1`
+        Lin.sub x (sumOf (BigInt.subBy BigInt.one (BigInt.negate c)))
 
     else
-        Lin.sub x (sumOf (Bitwise.complement c))
+        sumOf c
 
 
-{-| The runs of ones in a value that is not negative, each as the bits from
-`lo` up to `hi - 1`. -}
-runs : Int -> Array { lo : Int, hi : Int }
-runs c =
+{-| The runs of ones in the low `n` bits of a value that is not negative,
+each as the bits from `lo` up to `hi - 1`. -}
+runs : Int -> BigInt -> Array { lo : Int, hi : Int }
+runs n c =
     let
         step bit acc =
             let
                 set =
-                    Bitwise.and (Bitwise.shiftRightBy bit c) 1 == 1
+                    BigInt.isOdd (BigInt.shiftRightBy bit c)
             in
             when { set = set, open = acc.open } is
                 { set = True, open = Nothing } ->
@@ -190,30 +231,101 @@ runs c =
                     acc
 
         last =
-            Array.foldl step { open = Nothing, done = [] } (Array.range 0 31)
+            Array.foldl step { open = Nothing, done = [] } (Array.range 0 (n - 1))
     in
     when last.open is
         Just lo ->
-            Array.pushLast { lo = lo, hi = 31 } last.done
+            Array.pushLast { lo = lo, hi = n } last.done
 
         Nothing ->
             last.done
 
 
-{-| `modBy (2^h) x`, the low `h` bits; `0` for none. -}
-low : Int -> Lin -> Lin
-low h x =
+{-| The ones in `c`'s low `n` bits, its two's complement when negative. -}
+onesIn : Width -> BigInt -> Int
+onesIn width c =
+    let
+        bits =
+            BigInt.modBy (twoTo width.bits) c |> Maybe.withDefault c
+    in
+    Array.foldl
+        (\bit acc ->
+            if BigInt.isOdd (BigInt.shiftRightBy bit bits) then
+                acc + 1
+
+            else
+                acc
+        )
+        0
+        (Array.range 0 (width.bits - 1))
+
+
+{-| `modBy (2^h) x`, the low `h` bits; `0` for none, `x` itself for all of
+an unsigned type's, and the remainder itself of a constant. Otherwise an
+atom of a type that holds every value it takes, `0` to `2^h - 1`. -}
+low : Width -> Int -> Lin -> Lin
+low width h x =
     if h == 0 then
         Lin.fromInt 0
 
+    else if h >= width.bits && Basics.not (signed width) && Basics.not (Lin.isConstant x) && within width x then
+        x
+
     else
-        Lin.variable (Atom.remainderKey "m" (Lin.constant (twoTo h)) x)
+        when constantOf x is
+            Just c ->
+                BigInt.modBy (twoTo h) c |> Maybe.map Lin.constant |> Maybe.withDefault x
+
+            Nothing ->
+                Lin.variable (Width.typed (holding h) (Atom.remainderKey "m" (Lin.constant (twoTo h)) x))
 
 
-{-| `divFloor (2^h) x`. -}
-floored : Int -> Lin -> Lin
-floored h x =
-    Lin.variable (Atom.remainderKey "f" (Lin.constant (twoTo h)) x)
+{-| The narrowest of `Int`, `Int64` and `UInt64` that holds `0` to
+`2^h - 1`. -}
+holding : Int -> Width
+holding h =
+    if h <= 31 then
+        Width.int
+
+    else if h <= 63 then
+        Width.named "Int64" |> Maybe.withDefault Width.int
+
+    else
+        Width.named "UInt64" |> Maybe.withDefault Width.int
+
+
+{-| `divFloor (2^h) x` of a value of `width`, or of its low bits: within
+`Int` for a type of at most 32 bits, `h` being at least 1, and within
+`Int64` for a wider one. -}
+floored : Width -> Int -> Lin -> Lin
+floored width h x =
+    when constantOf x is
+        Just c ->
+            BigInt.divBy (twoTo h) c |> Maybe.map Lin.constant |> Maybe.withDefault x
+
+        Nothing ->
+            Lin.variable
+                (Width.typed
+                    (if width.bits <= 32 then
+                        Width.int
+
+                     else
+                        Width.named "Int64" |> Maybe.withDefault Width.int
+                    )
+                    (Atom.remainderKey "f" (Lin.constant (twoTo h)) x)
+                )
+
+
+{-| Whether `x` is a single atom of `width`: the low bits of an unsigned
+value of the type are all of it. -}
+within : Width -> Lin -> Bool
+within width x =
+    when Lin.variables x is
+        [ only ] ->
+            BigInt.isZero x.const && Dict.get only x.coeffs == Just BigInt.one && Width.ofAtom only == width
+
+        _ ->
+            False
 
 
 twoTo : Int -> BigInt
@@ -221,10 +333,10 @@ twoTo h =
     BigInt.shiftLeftBy h BigInt.one
 
 
-constantOf : Lin -> Maybe Int
+constantOf : Lin -> Maybe BigInt
 constantOf l =
     if Lin.isConstant l then
-        BigInt.toInt l.const
+        Just l.const
 
     else
         Nothing

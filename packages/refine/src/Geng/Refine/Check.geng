@@ -3294,7 +3294,7 @@ recordEquality env head args =
 callOperationOrCall : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
 callOperationOrCall ctx env e head args state =
     when operation ctx.prims head args |> Maybe.map (withTagRange ctx args) is
-        Just (OBits name) ->
+        Just (OBits { name, width }) ->
             -- by a constant, what `Bits.read` makes of it; otherwise a call
             -- like any other, one atom for equal operands (§WR7, §WR12)
             let
@@ -3314,7 +3314,7 @@ callOperationOrCall ctx env e head args state =
                         walked.values
             in
             when (if Array.length ints == Array.length args then
-                    Bits.read name ints
+                    Bits.read width name ints
 
                   else
                     Nothing
@@ -4210,7 +4210,7 @@ type Operation
     | ONot
     | ODivide
     | OIntegral Integral
-    | OBits String
+    | OBits { name : String, width : Width }
     | OMeasure String
     | OChoose String
     | OEquiv Bool
@@ -4271,11 +4271,12 @@ intMethod name =
             Nothing
 
 
-{-| A method of `Bits Int` by its name, given as many operands as it takes. -}
-bitsMethod : String -> Int -> Maybe Operation
-bitsMethod name arity =
+{-| A method of `Bits` at one of the integer types by its name, given as
+many operands as it takes. -}
+bitsMethod : Width -> String -> Int -> Maybe Operation
+bitsMethod width name arity =
     if (Array.member name [ "complement", "popCount" ] && arity == 1) || (Array.member name [ "and", "or", "xor", "shiftLeftBy", "shiftRightBy", "shiftRightZfBy" ] && arity == 2) then
-        Just (OBits name)
+        Just (OBits { name = name, width = width })
 
     else
         Nothing
@@ -4373,10 +4374,15 @@ operation prims head args =
                 -- (TO26); an instance outside `core` may compare otherwise
                 Just (OEqCustom { same = String.endsWith "$eq" q.name, range = Nothing })
 
-            else if q.home.module_ == "Bitwise" && Basics.not (isJust head.witness) && String.startsWith "$i$Bits$Int$" q.name then
-                -- `Bitwise`'s methods at `Int` (§WR12): by a constant each is
-                -- a linear form over remainders
-                bitsMethod (String.dropFirst 12 q.name) arity
+            else if q.home.module_ == "Bitwise" && Basics.not (isJust head.witness) && String.startsWith "$i$Bits$" q.name then
+                -- `Bitwise`'s methods at each integer type (§WR12, §WR20):
+                -- by a constant each is a linear form over remainders
+                when intMethod q.name is
+                    Just m ->
+                        bitsMethod m.width m.method arity
+
+                    Nothing ->
+                        Nothing
 
             else if q.home.module_ == "Basics" then
                 if witnessInt "Ord" && ((arity == 2 && (q.name == "min" || q.name == "max")) || (arity == 3 && q.name == "clamp")) then
@@ -5390,7 +5396,9 @@ truncatedQuotient n d =
         Nothing
 
 
-{-| A remainder as it is written: `modBy 8 (head + size)`, `n // 4`. -}
+{-| A remainder as it is written: `modBy 8 (head + size)`, `n // 4`; one
+inside another in parentheses, `divFloor 2 (modBy 4294967296 x)` (§WR20).
+-}
 remainderDisplay : State -> String -> Maybe String
 remainderDisplay state atom =
     remainderParts atom
@@ -5398,7 +5406,16 @@ remainderDisplay state atom =
             (\{ kind, divisor, dividend } ->
                 let
                     shown l =
-                        operand state l
+                        when Lin.variables l is
+                            [ inner ] ->
+                                if isAtom l && isRemainder inner then
+                                    "(" ++ renderLin state l ++ ")"
+
+                                else
+                                    operand state l
+
+                            _ ->
+                                operand state l
                 in
                 when kind is
                     "m" ->
@@ -9218,15 +9235,15 @@ term names e =
                 { op = Just (OIntegral kind), terms = [ Just d, Just n ] } ->
                     Just (remainder (widthOf e.type_ |> Maybe.withDefault Width.int) kind d n)
 
-                { op = Just (OBits name) } ->
+                { op = Just (OBits { name, width }) } ->
                     -- by a constant only: a predicate's `Bitwise` reads as
-                    -- the code's does (§WR12)
+                    -- the code's does, at its type (§WR12, §WR20)
                     let
                         known =
                             Array.mapAndKeepJust (\t -> t) terms
                     in
                     if Array.length known == Array.length terms then
-                        Bits.read name known
+                        Bits.read width name known
 
                     else
                         Nothing

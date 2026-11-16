@@ -1,11 +1,15 @@
 module Test.Bits exposing (tests)
 
 {-| `Bitwise` by a constant, read as linear forms over remainders
-(geng-lang `m4-refine-wrap.md` §WR12, Dgmk12): each reading, its remainders
-evaluated as `Basics` computes them, is what `Bitwise` itself answers, for
-masks with runs of ones anywhere, negative ones, every shift count from
-below 0 to past 32, and values at `Int`'s two ends. That the reading is
-exact is what lets a predicate say `Bitwise.and 255 x` and mean it.
+(geng-lang `m4-refine-wrap.md` §WR12, Dgmk12, and at every integer type,
+§WR20): each reading, its remainders evaluated as `Basics` computes them, is
+what `Bitwise` itself answers at the type, for masks with runs of ones
+anywhere, negative ones, every shift count from below 0 to past the type's
+width, and values at the type's two ends. That the reading is exact is what
+lets a predicate say `Bitwise.and 255 x` and mean it. And every atom a
+reading makes holds every value it takes within its own type's range, which
+every problem assumes of it: one that did not would leave a problem with
+such a value no solution, and its goal proved.
 -}
 
 import BigInt exposing (BigInt)
@@ -16,7 +20,15 @@ import Fuzz
 import Geng.Refine.Atom as Atom
 import Geng.Refine.Bits as Bits
 import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Width as Width exposing (Width)
+import Int16
+import Int64
+import Int8
 import Test exposing (Test, describe, fuzz, test)
+import UInt16
+import UInt32
+import UInt64
+import UInt8
 
 
 tests : Test
@@ -30,7 +42,7 @@ tests =
             , test "shiftRightBy" <| \_ -> agrees "shiftRightBy" Bitwise.shiftRightBy counts False
             , test "shiftRightZfBy" <| \_ -> agrees "shiftRightZfBy" Bitwise.shiftRightZfBy counts False
             , test "complement" <| \_ ->
-                Array.keepIf (\v -> evaluate v (Bits.read "complement" [ x ] |> Maybe.withDefault x) /= Just (BigInt.fromInt (Bitwise.complement v))) values
+                Array.keepIf (\v -> evaluate v (Bits.read Width.int "complement" [ x ] |> Maybe.withDefault x) /= Just (BigInt.fromInt (Bitwise.complement v))) values
                     |> Expect.equal []
             ]
         , fuzz (Fuzz.pair Fuzz.int Fuzz.int) "and, or and xor by any mask, of any value" <| \p ->
@@ -45,23 +57,364 @@ tests =
                 [ { name = "and", f = Bitwise.and }, { name = "or", f = Bitwise.or }, { name = "xor", f = Bitwise.xor } ]
                 |> Expect.equal []
         , test "a mask of low ones is the remainder" <| \_ ->
-            Bits.read "and" [ Lin.fromInt 255, x ]
+            Bits.read Width.int "and" [ Lin.fromInt 255, x ]
                 |> Expect.equal (Just (Lin.variable (Atom.remainderKey "m" (Lin.fromInt 256) x)))
         , test "constants alone: Bitwise's own answer" <| \_ ->
-            Bits.read "shiftRightZfBy" [ Lin.fromInt 1, Lin.fromInt -32 ]
+            Bits.read Width.int "shiftRightZfBy" [ Lin.fromInt 1, Lin.fromInt -32 ]
                 |> Expect.equal (Just (Lin.fromInt 2147483632))
         , test "popCount of a constant: Bitwise's own answer" <| \_ ->
-            Array.map (\v -> Bits.read "popCount" [ Lin.fromInt v ]) [ 0, -1, 255, -2147483648 ]
+            Array.map (\v -> Bits.read Width.int "popCount" [ Lin.fromInt v ]) [ 0, -1, 255, -2147483648 ]
                 |> Expect.equal (Array.map (\v -> Just (Lin.fromInt v)) [ 0, 32, 8, 1 ])
         , test "popCount of a value: not read here, a call bounded by Atom" <| \_ ->
-            Bits.read "popCount" [ x ] |> Expect.equal Nothing
+            Bits.read Width.int "popCount" [ x ] |> Expect.equal Nothing
         , test "two values: not read" <| \_ ->
-            Bits.read "and" [ x, Lin.variable "y" ] |> Expect.equal Nothing
+            Bits.read Width.int "and" [ x, Lin.variable "y" ] |> Expect.equal Nothing
         , test "a shift by a value: not read" <| \_ ->
-            Bits.read "shiftLeftBy" [ Lin.variable "y", x ] |> Expect.equal Nothing
+            Bits.read Width.int "shiftLeftBy" [ Lin.variable "y", x ] |> Expect.equal Nothing
         , test "a constant past Int: not read" <| \_ ->
-            Bits.read "and" [ Lin.constant (BigInt.shiftLeftBy 40 BigInt.one), x ] |> Expect.equal Nothing
+            Bits.read Width.int "and" [ Lin.constant (BigInt.shiftLeftBy 40 BigInt.one), x ] |> Expect.equal Nothing
+        , describe "at every type, against Bitwise at that type" (Array.map typeTests types)
+        , test "a mask of a byte's high bits at UInt8 reads the value itself, not its remainder by 256" <| \_ ->
+            Bits.read (at "UInt8") "and" [ Lin.fromInt 0xF0, xAt (at "UInt8") ]
+                |> Expect.equal (Just (Lin.sub (xAt (at "UInt8")) (Lin.variable (Atom.remainderKey "m" (Lin.fromInt 16) (xAt (at "UInt8"))))))
+        , test "the low 40 bits of an Int64 are an Int64 atom" <| \_ ->
+            Bits.read (at "Int64") "and" [ Lin.constant (BigInt.subBy BigInt.one (BigInt.shiftLeftBy 40 BigInt.one)), xAt (at "Int64") ]
+                |> Maybe.map Lin.variables
+                |> Expect.equal (Just [ Width.typed (at "Int64") (Atom.remainderKey "m" (Lin.constant (BigInt.shiftLeftBy 40 BigInt.one)) (xAt (at "Int64"))) ])
+        , test "a UInt8 constant past 255: not read" <| \_ ->
+            Bits.read (at "UInt8") "and" [ Lin.fromInt 256, xAt (at "UInt8") ] |> Expect.equal Nothing
         ]
+
+
+{-| One integer type, its own `Bitwise` methods on values as `BigInt`s. -}
+type alias Type =
+    { width : Width
+    , and : BigInt -> BigInt -> BigInt
+    , or : BigInt -> BigInt -> BigInt
+    , xor : BigInt -> BigInt -> BigInt
+    , complement : BigInt -> BigInt
+    , shiftLeftBy : Int -> BigInt -> BigInt
+    , shiftRightBy : Int -> BigInt -> BigInt
+    , shiftRightZfBy : Int -> BigInt -> BigInt
+    , popCount : BigInt -> Int
+    }
+
+
+at : String -> Width
+at name =
+    Width.named name |> Maybe.withDefault Width.int
+
+
+xAt : Width -> Lin
+xAt width =
+    Lin.variable (Width.typed width "x")
+
+
+{-| A type's methods through conversions from and back to `BigInt`. -}
+through : Bitwise.Bits a => String -> (BigInt -> a) -> (a -> BigInt) -> Type
+through name to back =
+    { width = at name
+    , and = \a b -> back (Bitwise.and (to a) (to b))
+    , or = \a b -> back (Bitwise.or (to a) (to b))
+    , xor = \a b -> back (Bitwise.xor (to a) (to b))
+    , complement = \a -> back (Bitwise.complement (to a))
+    , shiftLeftBy = \k a -> back (Bitwise.shiftLeftBy k (to a))
+    , shiftRightBy = \k a -> back (Bitwise.shiftRightBy k (to a))
+    , shiftRightZfBy = \k a -> back (Bitwise.shiftRightZfBy k (to a))
+    , popCount = \a -> Bitwise.popCount (to a)
+    }
+
+
+small : BigInt -> Int
+small b =
+    BigInt.toInt b |> Maybe.withDefault 0
+
+
+wide : BigInt -> Int64
+wide b =
+    BigInt.toInt64 b |> Maybe.withDefault (Int64.fromInt 0)
+
+
+{-| A `UInt64` as the `Int64` of the same bits, and back. -}
+twoTo64 : BigInt
+twoTo64 =
+    BigInt.shiftLeftBy 64 BigInt.one
+
+
+types : Array Type
+types =
+    [ through "Int" small BigInt.fromInt
+    , through "Int8" (\b -> Int8.fromIntWrap (small b)) (\v -> BigInt.fromInt (Int8.toInt v))
+    , through "UInt8" (\b -> UInt8.fromIntWrap (small b)) (\v -> BigInt.fromInt (UInt8.toInt v))
+    , through "Int16" (\b -> Int16.fromIntWrap (small b)) (\v -> BigInt.fromInt (Int16.toInt v))
+    , through "UInt16" (\b -> UInt16.fromIntWrap (small b)) (\v -> BigInt.fromInt (UInt16.toInt v))
+    , through "UInt32" (\b -> UInt32.fromInt64Wrap (wide b)) (\v -> BigInt.fromInt64 (Int64.fromUInt32 v))
+    , through "Int64" wide BigInt.fromInt64
+    , through "UInt64"
+        (\b ->
+            UInt64.fromInt64Wrap
+                (wide
+                    (if BigInt.compare b (BigInt.shiftLeftBy 63 BigInt.one) /= LT then
+                        BigInt.subBy twoTo64 b
+
+                     else
+                        b
+                    )
+                )
+        )
+        (\v ->
+            let
+                signed =
+                    BigInt.fromInt64 (Int64.fromUInt64Wrap v)
+            in
+            if BigInt.isNegative signed then
+                BigInt.add signed twoTo64
+
+            else
+                signed
+        )
+    ]
+
+
+{-| Values of a type: its two ends and their neighbours, around 0, and
+around the powers of two at each width's edges. -}
+valuesOf : Width -> Array BigInt
+valuesOf width =
+    let
+        inRange b =
+            BigInt.compare b width.lo /= LT && BigInt.compare b width.hi /= GT
+
+        powers =
+            (Array.range 0 9 ++ [ 15, 16, 17, 30, 31, 32, 33, 62, 63, 64 ])
+                |> Array.keepIf (\h -> h <= width.bits)
+                |> Array.mapAndFlatten
+                    (\h ->
+                        let
+                            p =
+                                BigInt.shiftLeftBy h BigInt.one
+                        in
+                        [ BigInt.subBy BigInt.one p, p, BigInt.add p BigInt.one, BigInt.negate p, BigInt.subBy BigInt.one (BigInt.negate p) ]
+                    )
+    in
+    ([ width.lo, BigInt.add width.lo BigInt.one, BigInt.subBy BigInt.one width.hi, width.hi ]
+        ++ Array.map BigInt.fromInt (Array.range -9 9)
+        ++ powers
+    )
+        |> Array.keepIf inRange
+
+
+{-| Masks of a type: runs of ones anywhere, the patterns of alternating
+bits and nibbles, its two ends, low runs of ones, and a few small ones and
+negative ones, each wrapped into the type. -}
+masksOf : Width -> Array BigInt
+masksOf width =
+    let
+        wrap b =
+            -- into the type: the low `bits` bits, as the type reads them
+            let
+                m =
+                    BigInt.modBy (BigInt.shiftLeftBy width.bits BigInt.one) b |> Maybe.withDefault b
+            in
+            if BigInt.compare m width.hi == GT then
+                BigInt.subBy (BigInt.shiftLeftBy width.bits BigInt.one) m
+
+            else
+                m
+
+        patterns =
+            [ 0x55555555, 0x0F0F0F0F, 0x3C, 0xF0, 0x0FF0 ]
+                |> Array.map (\p -> BigInt.add (BigInt.shiftLeftBy 32 (BigInt.fromInt p)) (BigInt.fromInt p))
+    in
+    Array.map wrap patterns
+        ++ ([ width.lo, width.hi, BigInt.zero, BigInt.one, BigInt.fromInt -1, BigInt.fromInt -8, BigInt.fromInt 0x80, BigInt.fromInt 0xFF00 ]
+                ++ Array.map (\h -> BigInt.subBy BigInt.one (BigInt.shiftLeftBy h BigInt.one)) [ 7, 15, 31, 40, 63 ]
+                |> Array.map wrap
+           )
+
+
+{-| Each of the type's methods by a constant, read and evaluated at each
+value, against the type's own answer; and every atom of each reading within
+its type. -}
+typeTests : Type -> Test
+typeTests t =
+    let
+        width =
+            t.width
+
+        xw =
+            xAt width
+
+        ofType =
+            valuesOf width
+
+        masksAt =
+            masksOf width
+
+        countsAt =
+            Array.range -2 (width.bits + 2)
+
+        check label reading expected acc =
+            when reading is
+                Nothing ->
+                    Array.pushLast (label ++ ": not read") acc
+
+                Just l ->
+                    let
+                        compiled =
+                            compile width l
+                    in
+                    Array.foldl
+                        (\v inner ->
+                            when compiled.value v is
+                                Just got ->
+                                    if got == expected v then
+                                        when compiled.outside v is
+                                            Just atom_ ->
+                                                Array.pushLast (label ++ " at " ++ BigInt.toString v ++ ": " ++ atom_ ++ " outside its type") inner
+
+                                            Nothing ->
+                                                inner
+
+                                    else
+                                        Array.pushLast (label ++ " at " ++ BigInt.toString v ++ ": " ++ BigInt.toString got ++ " for " ++ BigInt.toString (expected v)) inner
+
+                                Nothing ->
+                                    Array.pushLast (label ++ " at " ++ BigInt.toString v ++ ": not evaluated") inner
+                        )
+                        acc
+                        ofType
+
+        logical name f =
+            Array.foldl
+                (\c acc ->
+                    acc
+                        |> check (name ++ " " ++ BigInt.toString c ++ " x") (Bits.read width name [ Lin.constant c, xw ]) (\v -> f c v)
+                        |> check (name ++ " x " ++ BigInt.toString c) (Bits.read width name [ xw, Lin.constant c ]) (\v -> f v c)
+                )
+                []
+                masksAt
+
+        shift name f =
+            Array.foldl
+                (\k acc -> check (name ++ " " ++ String.fromInt k) (Bits.read width name [ Lin.fromInt k, xw ]) (\v -> f k v) acc)
+                []
+                countsAt
+    in
+    describe width.name
+        [ test "and" <| \_ -> logical "and" t.and |> Expect.equal []
+        , test "or" <| \_ -> logical "or" t.or |> Expect.equal []
+        , test "xor" <| \_ -> logical "xor" t.xor |> Expect.equal []
+        , test "complement" <| \_ -> check "complement" (Bits.read width "complement" [ xw ]) t.complement [] |> Expect.equal []
+        , test "shiftLeftBy" <| \_ -> shift "shiftLeftBy" t.shiftLeftBy |> Expect.equal []
+        , test "shiftRightBy" <| \_ -> shift "shiftRightBy" t.shiftRightBy |> Expect.equal []
+        , test "shiftRightZfBy" <| \_ -> shift "shiftRightZfBy" t.shiftRightZfBy |> Expect.equal []
+        , test "constants alone, and popCount of one" <| \_ ->
+            Array.mapAndKeepJust
+                (\v ->
+                    let
+                        c =
+                            Array.first masksAt |> Maybe.withDefault BigInt.one
+                    in
+                    if Bits.read width "and" [ Lin.constant c, Lin.constant v ] /= Just (Lin.constant (t.and c v)) then
+                        Just ("and " ++ BigInt.toString v)
+
+                    else if Bits.read width "shiftRightZfBy" [ Lin.fromInt 1, Lin.constant v ] /= Just (Lin.constant (t.shiftRightZfBy 1 v)) then
+                        Just ("shiftRightZfBy 1 " ++ BigInt.toString v)
+
+                    else if Bits.read width "shiftLeftBy" [ Lin.fromInt 3, Lin.constant v ] /= Just (Lin.constant (t.shiftLeftBy 3 v)) then
+                        Just ("shiftLeftBy 3 " ++ BigInt.toString v)
+
+                    else if Bits.read width "popCount" [ Lin.constant v ] /= Just (Lin.fromInt (t.popCount v)) then
+                        Just ("popCount " ++ BigInt.toString v)
+
+                    else
+                        Nothing
+                )
+                ofType
+                |> Expect.equal []
+        ]
+
+
+{-| A reading parsed once: its value with the type's `x` at `v`, each
+remainder as `Basics` computes it, and the first of its atoms, a
+remainder's dividend's among them, whose value at `v` is outside the range
+its name gives it. -}
+compile : Width -> Lin -> { value : BigInt -> Maybe BigInt, outside : BigInt -> Maybe String }
+compile width l =
+    let
+        terms =
+            Dict.foldl (\name c acc -> Array.pushLast { c = c, name = name, atom = compileAtom width name } acc) [] l.coeffs
+    in
+    { value =
+        \v ->
+            Array.foldl (\t acc -> Maybe.map2 (\sum value -> BigInt.add sum (BigInt.mul t.c value)) acc (t.atom.value v)) (Just l.const) terms
+    , outside =
+        \v ->
+            Array.mapAndKeepJust (\t -> t.atom.outside v) terms |> Array.first
+    }
+
+
+compileAtom : Width -> String -> { value : BigInt -> Maybe BigInt, outside : BigInt -> Maybe String }
+compileAtom width name =
+    let
+        range =
+            Width.ofAtom name
+
+        value =
+            if name == Width.typed width "x" then
+                \v -> Just v
+
+            else
+                when Atom.remainderParts name is
+                    Just parts ->
+                        let
+                            d =
+                                compile width parts.divisor
+
+                            n =
+                                compile width parts.dividend
+                        in
+                        \v ->
+                            when { kind = parts.kind, d = d.value v, n = n.value v } is
+                                { kind = "m", d = Just dv, n = Just nv } ->
+                                    BigInt.modBy dv nv
+
+                                { kind = "f", d = Just dv, n = Just nv } ->
+                                    BigInt.divBy dv nv
+
+                                _ ->
+                                    Nothing
+
+                    Nothing ->
+                        \_ -> Nothing
+
+        inner =
+            when Atom.remainderParts name is
+                Just parts ->
+                    (compile width parts.dividend).outside
+
+                Nothing ->
+                    \_ -> Nothing
+    in
+    { value = value
+    , outside =
+        \v ->
+            when inner v is
+                Just deeper ->
+                    Just deeper
+
+                Nothing ->
+                    when value v is
+                        Just got ->
+                            if BigInt.compare got range.lo == LT || BigInt.compare got range.hi == GT then
+                                Just name
+
+                            else
+                                Nothing
+
+                        Nothing ->
+                            Nothing
+    }
 
 
 {-| For each constant `c` and value `v`, `name`'s reading against `f c v`, and
@@ -89,7 +442,7 @@ agrees name f constants both =
 
 readAt : String -> Array Lin -> Int -> Maybe BigInt
 readAt name operands v =
-    Bits.read name operands |> Maybe.andThen (evaluate v)
+    Bits.read Width.int name operands |> Maybe.andThen (evaluate v)
 
 
 {-| A form's value with `x` at `v`, each remainder as `Basics` computes it. -}

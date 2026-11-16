@@ -250,7 +250,7 @@ SUITES = [
     # 69 since §WR15: the eight integer types' ranges, an atom's type in its
     # name, `popCount` and a remainder's partner at each type, and the JSON
     # report naming the type of arithmetic that is not `Int`'s.
-    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 78, "failed": 0})], beam=True, native=True),
+    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 145, "failed": 0})], beam=True, native=True),
     Suite("node", "vendor/gren-lang/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",

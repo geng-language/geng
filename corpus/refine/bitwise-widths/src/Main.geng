@@ -1,0 +1,132 @@
+module Main exposing (main)
+
+{-| `Bitwise` by a constant at every integer type (m4-refine-wrap.md §WR20,
+Dgmk20): each method read exactly at its type's width, in code and in a
+predicate, with a constant the type holds; and the atoms a reading makes
+each typed wide enough for every value they take, so that a negative `Int`
+shifted with zeros is not a problem with no solution. -}
+
+import Bitwise
+import Int64
+import Int8
+import Task exposing (Task)
+import UInt16
+import UInt32
+import UInt64
+import UInt8
+
+
+-- A BYTE
+
+
+{-| A byte's low nibble. -}
+lowNibble : UInt8 -> (r : UInt8 where r < 16)
+lowNibble b =
+    Bitwise.and 15 b
+
+
+{-| Its high nibble, moved down. -}
+highNibble : UInt8 -> (r : UInt8 where r < 16)
+highNibble b =
+    Bitwise.shiftRightBy 4 b
+
+
+{-| An unsigned byte's complement is what is left below 256. -}
+flipped : (b : UInt8) -> (r : UInt8 where r == 255 - b)
+flipped b =
+    Bitwise.complement b
+
+
+{-| Moved up, a byte's top bits are lost: not every byte doubles. -}
+doubled : (b : UInt8) -> (r : UInt8 where r >= b)
+doubled b =
+    Bitwise.shiftLeftBy 1 b
+
+
+{-| A predicate's `Bitwise` at the type: the low nibble as a remainder. -}
+nibbleOf : (b : UInt8) -> (r : UInt8 where r == Bitwise.and 15 b)
+nibbleOf b =
+    modBy 16 b
+
+
+{-| A mask keeps no more than the byte had, the top bit among it. -}
+masked : (b : UInt8) -> (r : UInt8 where r <= b)
+masked b =
+    Bitwise.and 0xF0 b
+
+
+-- SIGNED BYTES AND WORDS
+
+
+{-| An `Int8` shifted right by 7 keeps only its sign. -}
+sign : Int8 -> (r : Int8 where r == -1 || r == 0)
+sign x =
+    Bitwise.shiftRightBy 7 x
+
+
+{-| ... and shifted with zeros it is its top bit, 0 or 1. -}
+topBit : Int8 -> (r : Int8 where 0 <= r && r <= 1)
+topBit x =
+    Bitwise.shiftRightZfBy 7 x
+
+
+{-| A `UInt16`'s high byte, by a mask and a shift. -}
+highByte : UInt16 -> (r : UInt16 where r < 256)
+highByte w =
+    Bitwise.shiftRightBy 8 (Bitwise.and 0xFF00 w)
+
+
+-- WIDER THAN INT
+
+
+{-| A `UInt32` doubled wraps past 2^32. -}
+wrapped : (n : UInt32) -> (r : UInt32 where r >= n)
+wrapped n =
+    Bitwise.shiftLeftBy 1 n
+
+
+{-| A `UInt32` above 2^31, moved down, is below 2^31. -}
+halved : (n : UInt32 where n >= 2147483648) -> (r : UInt32 where r < 2147483648)
+halved n =
+    Bitwise.shiftRightBy 1 n
+
+
+{-| The low 40 bits of an `Int64`, past `Int`. -}
+low40 : Int64 -> (r : Int64 where 0 <= r && r < 1099511627776)
+low40 x =
+    Bitwise.and 1099511627775 x
+
+
+{-| A `UInt64`'s high word. -}
+highWord : UInt64 -> (r : UInt64 where r < 4294967296)
+highWord x =
+    Bitwise.shiftRightZfBy 32 x
+
+
+-- INT: A NEGATIVE VALUE SHIFTED WITH ZEROS
+
+
+{-| What it is: at least 2^30. Before §WR20 the remainder this reads was
+held to `Int`'s range, which no negative `x` meets, so the goal below it
+was proved of every negative `x`. -}
+zeroFilled : (x : Int where x < 0) -> (r : Int where r >= 1073741824)
+zeroFilled x =
+    Bitwise.shiftRightZfBy 1 x
+
+
+{-| ... and what it is not: refuted. -}
+notFive : (x : Int where x < 0) -> (r : Int where r == 5)
+notFive x =
+    Bitwise.shiftRightZfBy 1 x
+
+
+{-| A value at least 0 moved up: the wrapped product is a remainder by
+2^32, past `Int` too. -}
+notFiveUp : (x : Int where x >= 0) -> (r : Int where r == 5)
+notFiveUp x =
+    Bitwise.shiftLeftBy 1 x
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -15,7 +15,9 @@ checked through the CLI (§WR17, Dgmk17); a chain of 1,000 names, each an
 `if` of the one before, checked in 1.7 s natively where 400 did not build
 in 600 s (§WR18, Dgmk18); a step of 300 fields and 3,000 names checked
 natively in 6.1 s, and the report linear in the step's size (§WR19,
-Dgmk19); next, the surveys (§WR3).**
+Dgmk19); `Bitwise` by a constant read at every integer type, and its
+readings' remainders typed wide enough to be sound (§WR20, Dgmk20); next,
+the surveys (§WR3).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -783,7 +785,8 @@ wider type (`i8_to_i32`, `u8_to_i32`, `i16_to_i32`, `u16_to_i32`,
 value of its type known only by its range. `Bitwise` is read exactly at
 `Int` alone, its formulas being 32 bits' (§WR12): at another type it is a
 call, in code a value in its type's range and in a predicate not checked,
-which the report says. `popCount` is bounded by its type's width.
+which the report says (read at every type since §WR20). `popCount` is
+bounded by its type's width.
 
 **A predicate is typed as code is.** The fork lets a predicate read a name
 of any of the eight types (`isInteger`), and its arithmetic and comparisons
@@ -1202,6 +1205,89 @@ chose, and the fact as written when it chose them all; a fact carries its
 conjuncts and their atoms from where it is made; a goal's conjuncts' facts
 are appended and deduplicated by their text when shown.
 
+## WR20 · `Bitwise` at every integer type, and a remainder held to too narrow a type (2026-11-16)
+
+§WR15 left `Bitwise` read exactly at `Int` alone: at another type a call
+was a value known only by its range, and in a predicate it was not checked.
+`Bits.read` now takes the type. Each of `Bitwise`'s instances is the same
+two's-complement arithmetic at its own width (`core`'s `Bitwise.geng`), so
+§WR12's table holds at `n` bits with three differences:
+
+- the counts clamp at `n`, not 32;
+- an unsigned type's `complement x` is `2^n - 1 - x`;
+- an unsigned type's two right shifts are both `divFloor (2^k) x`, and its
+  `shiftLeftBy` wraps without the sign's offset, `modBy (2^n) (x * 2^k)`.
+
+A run of ones up to an unsigned type's top bit reads the value itself
+rather than its remainder by `2^n`, which is the same number: a `UInt8`'s
+`and 0xF0 b` is `b - modBy 16 b`. A constant is a `BigInt`, so a 64-bit
+mask is read; one outside the type is not read. With every operand a
+constant, the remainders are computed: `Bitwise`'s answer at the type.
+`operation` takes `$i$Bits$<type>$<method>` at each of the eight types.
+
+**It found a soundness bug in §WR12.** Every atom is held to its type's
+range (§WR15), and a remainder's atom with no type is an `Int`. §WR12's
+`shiftRightZfBy k x` reads `divFloor (2^k) (modBy (2^32) x)`, whose
+`modBy (2^32) x` is `x + 2^32` for a negative `x`: past `Int`. Held to
+`Int`, it left a problem with a negative `x` no solution, and so this was
+proved:
+
+```
+notFive : (x : Int where x < 0) -> (r : Int where r == 5)
+notFive x =
+    Bitwise.shiftRightZfBy 1 x
+```
+
+`shiftLeftBy`'s `modBy (2^32) (x * 2^k + 2^31)` had the same hole, for
+the values that wrap past `2^31`. Each atom a reading makes is now typed
+by the range it takes: `modBy (2^h)` is `Int` up to `h = 31`, `Int64` up
+to 63 and `UInt64` at 64, and a quotient by `2^k` is `Int` of a type of at
+most 32 bits and `Int64` of a wider one. The unit tests evaluate every
+atom of every reading at every value they try and hold it to its type's
+range, which is how this would have been found; §WR12's tests evaluated
+the readings but never the bounds every problem puts on their atoms.
+
+**A remainder inside another is shown in parentheses**: `divFloor 2
+(modBy 4294967296 x)`, where it was `divFloor 2 modBy 4294967296 x`.
+`remainderDisplay` writes an operand that is itself a remainder in
+parentheses; every other operand is written as before.
+
+`equal-calls`' `swapped` is refuted with other values: `x = -1`, `y = 0`,
+whose `modBy 4294967296 (65536 * y + 2147483648)` is `2147483648`, past
+`Int`, which the remainder's `Int` type had ruled out. Both models are
+right; the solver could not reach this one before.
+
+**What holds it.**
+
+- `corpus/refine/bitwise-widths`, the 56th case, 16 goals, 12 proved and 4
+  refuted: a `UInt8`'s low and high nibbles, its complement, a mask no
+  larger than the byte, and a predicate's `Bitwise.and 15 b` proved of
+  `modBy 16 b`; an `Int8`'s sign and top bit; a `UInt16`'s high byte; a
+  `UInt32` over `2^31` halved; an `Int64`'s low 40 bits; a `UInt64`'s high
+  word. Refuted: a byte doubled (`b = 128`), a `UInt32` doubled (`n =
+  2^31`), and the two `Int` shifts above, `notFive` among them. The
+  checker before this refuted 13 of the 16 with values outside their types
+  and proved `notFive`.
+- `packages/refine/tests`' `Test.Bits`, 67 new tests: at each of the eight
+  types, each method by a constant, read and evaluated at the type's two
+  ends, around 0 and around the powers of two at each width's edges,
+  against `Bitwise` at that type through `core`'s conversions; masks of
+  runs, alternating bits and the type's ends; every count from -2 to two
+  past the width; constants alone and `popCount` of one; and every atom of
+  every reading within its type. Typing every remainder `Int` again fails
+  13 of them, `Int`'s own `shiftLeftBy` and `shiftRightZfBy` among them;
+  reading an unsigned `complement` as a signed one fails 4. The suite is
+  145.
+- `refine` (56 cases) and `oracle` (51 programs, 11,484 questions, Z3
+  agreeing on each).
+
+## Dgmk20 · `Bitwise` is read at its own type, and each remainder a reading makes is typed by the range it takes
+
+As §WR20 says: `Bits.read` takes the type, and the formulas are §WR12's at
+the type's width, signed or not; each `modBy (2^h)` atom is `Int`, `Int64`
+or `UInt64` by `h`, and each quotient `Int` or `Int64` by the type's width,
+so that no atom is held to a range narrower than its values.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
@@ -1233,3 +1319,5 @@ are appended and deduplicated by their text when shown.
   next test, and the Omega test does each step's work once (§WR18).
 - **Dgmk19** — a fact is shown as the conjuncts its goal reached, and
   split once where it is made (§WR19).
+- **Dgmk20** — `Bitwise` is read at its own type, and each remainder a
+  reading makes is typed by the range it takes (§WR20).
