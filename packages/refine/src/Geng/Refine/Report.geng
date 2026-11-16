@@ -1,4 +1,4 @@
-module Geng.Refine.Report exposing (json, version)
+module Geng.Refine.Report exposing (decode, json, version)
 
 {-| The checker's goals as JSON, for tools: an editor's diagnostics, a CI
 annotation, a code generator that shows an error in its own input's terms
@@ -39,11 +39,18 @@ with the fields each names, and `about.text` the report's words for it.
 A field is added with the version unchanged; one removed or changed in
 meaning raises it.
 
-@docs json, version
+[decode](#decode) reads the document back into the goals it was written
+from, which is how the CLI is given the goals of a check run on a thread of
+its own (geng-lang `m4-refine-wrap.md` §WR17, Dgmk17). `file`, `refuses` and
+`about.text` are read by nobody, since they follow from the goal; a span's
+file, an index of the checker's own, is not written, and reads back as 0.
+
+@docs json, version, decode
 
 -}
 
 import Geng.Refine.Check as Check exposing (About(..), Goal, Outcome(..))
+import Json.Decode as D
 import Json.Encode as E
 import UInt32
 
@@ -218,3 +225,166 @@ about a =
 
         ReasonWithoutWords text ->
             kind "reason-without-words" [ { key = "reason", value = text } ]
+
+
+{-| The goals of a document `json` wrote, or why it is not one: of another
+version, or not of this schema. -}
+decode : String -> Result String (Array Goal)
+decode text =
+    D.decodeString
+        (D.field "version" D.int
+            |> D.andThen
+                (\v ->
+                    if v == version then
+                        D.field "goals" (D.array goalDecoder)
+
+                    else
+                        D.fail ("version " ++ String.fromInt v ++ ", where I read " ++ String.fromInt version)
+                )
+        )
+        text
+        |> Result.mapError D.errorToString
+
+
+goalDecoder : D.Decoder Goal
+goalDecoder =
+    let
+        with field decoder f =
+            D.map2 (\g a -> g a) f (D.field field decoder)
+
+        position =
+            D.map2 (\row col -> { row = UInt32.fromInt row, col = UInt32.fromInt col })
+                (D.field "row" D.int)
+                (D.field "col" D.int)
+
+        spanDecoder =
+            D.map2
+                (\start end -> { file = UInt32.fromInt 0, startRow = start.row, startCol = start.col, endRow = end.row, endCol = end.col })
+                (D.field "start" position)
+                (D.field "end" position)
+
+        orEmpty =
+            D.nullable D.string |> D.map (Maybe.withDefault "")
+
+        nameValue =
+            D.map2 (\name value -> { name = name, value = value }) (D.field "name" D.string) (D.field "value" D.string)
+
+        outcome =
+            D.field "verdict" D.string
+                |> D.andThen
+                    (\verdict ->
+                        let
+                            reason f =
+                                D.field "reason" D.string |> D.map f
+                        in
+                        when verdict is
+                            "proved" ->
+                                D.succeed Proved
+
+                            "refuted" ->
+                                D.field "model" (D.array nameValue) |> D.map Refuted
+
+                            "undecided" ->
+                                reason Undecided
+
+                            "not-checked" ->
+                                reason NotChecked
+
+                            "inferred" ->
+                                reason Inferred
+
+                            _ ->
+                                D.fail ("no verdict " ++ verdict)
+                    )
+    in
+    D.succeed
+        (\module_ package definition span_ about_ requirement here facts outcome_ exact rewrite notes candidate ->
+            { module_ = module_
+            , package = package
+            , definition = definition
+            , span = span_
+            , about = about_
+            , requirement = requirement
+            , here = here
+            , facts = facts
+            , exact = exact
+            , rewrite = rewrite
+            , outcome = outcome_
+            , notes = notes
+            , candidate = candidate
+            }
+        )
+        |> with "module" D.string
+        |> with "package" D.string
+        |> with "definition" D.string
+        |> with "span" spanDecoder
+        |> with "about" aboutDecoder
+        |> with "predicate" orEmpty
+        |> with "instantiated" orEmpty
+        |> with "facts" (D.array (D.map2 (\text origin -> { text = text, origin = origin }) (D.field "text" D.string) (D.field "from" D.string)))
+        |> D.map2 (\o g -> g o) outcome
+        |> with "exact" (D.nullable D.string)
+        |> with "rewrite" (D.nullable D.string)
+        |> with "notes" (D.array D.string)
+        |> with "candidate" D.bool
+
+
+aboutDecoder : D.Decoder About
+aboutDecoder =
+    let
+        s field =
+            D.field field D.string
+    in
+    D.field "kind" D.string
+        |> D.andThen
+            (\kind ->
+                when kind is
+                    "argument" ->
+                        D.map2 (\callee name -> Argument { callee = callee, name = name }) (s "callee") (s "name")
+
+                    "result" ->
+                        D.map Result (s "definition")
+
+                    "callback-result" ->
+                        D.map CallbackResult (s "callback")
+
+                    "callback" ->
+                        D.map Callback (s "callee")
+
+                    "refinements" ->
+                        D.map Refinements (s "of")
+
+                    "own-refinements" ->
+                        D.map OwnRefinements (s "of")
+
+                    "loop-invariant" ->
+                        D.map Invariant (s "loop")
+
+                    "type-invariant" ->
+                        D.map TypeInvariant (s "type")
+
+                    "arithmetic" ->
+                        D.map3 (\k text width -> Obligation { kind = k, text = text, width = width })
+                            (s "operation")
+                            (s "written")
+                            (D.maybe (s "type") |> D.map (Maybe.withDefault "Int"))
+
+                    "fallback" ->
+                        D.map4 (\k text reason words -> Fallback { kind = k, text = text, meantReason = reason, meantWords = words })
+                            (s "of")
+                            (s "written")
+                            (s "reason")
+                            (s "words")
+
+                    "not-a-fallback" ->
+                        D.map NotAFallback (s "written")
+
+                    "unused-reason" ->
+                        D.map2 (\reason words -> UnusedReason { reason = reason, words = words }) (s "reason") (s "words")
+
+                    "reason-without-words" ->
+                        D.map ReasonWithoutWords (s "reason")
+
+                    _ ->
+                        D.fail ("no about of kind " ++ kind)
+            )

@@ -90,9 +90,10 @@ def measure(shape: str, n: int, timeout: float) -> dict[str, str]:
     if proc.returncode != 0:
         text = (proc.stdout + proc.stderr).decode("utf-8", "replace")
         sys.stderr.write(f"{shape} {n}: the node build failed\n{text}\n")
-        # the CLI reads the stage on node's own stack, which a step of some
-        # hundreds of bindings exhausts; the stage is still kept, and the
-        # native checker can read it
+        # a CLI from before the checker ran on its worker (§WR17) read the
+        # stage on node's own stack, which a step of some hundreds of
+        # bindings exhausts; the stage is still kept, and the native checker
+        # can read it
         row["node_s"] = "stack" if "StackExhausted" in text else "failed"
         if not files:
             return row

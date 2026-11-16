@@ -17,5 +17,7 @@ refined fields and whose step binds names for each, checked at several N.
   It builds `driver/check` first if it is missing, and works in
   `.harness-work/wide-records/`.
 
-A `stack` in `node_s` is the CLI unable to read the staged Core on node's
-own stack (§WR16, `open-items.md`); the native checker still reads it.
+A `stack` in `node_s` is the CLI unable to read the staged Core on its
+stack. Before the checker ran on the CLI's worker (§WR17, Dgmk17) that was
+every size from 300; a CLI from before still gives it, and the native
+checker still reads the stage.

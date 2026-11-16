@@ -10,8 +10,8 @@ keeps no dead fallback (§WR13, Dgmk13); `Bitwise.popCount` at every
 integer type built (§WR14, Dgmk14); the other integer types built (§WR15,
 Dgmk15); how the checker's time grows measured, a conjunction asked one
 conjunct at a time, and 300 fields checked natively in 1.1 s (§WR16,
-Dgmk16); next, the checker on the CLI's worker, whose stack a step of some
-hundreds of bindings needs (§WR16).**
+Dgmk16); the checker on the CLI's worker, and a `let` of 1,000 names
+checked through the CLI (§WR17, Dgmk17); next, the surveys (§WR3).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -903,6 +903,100 @@ goal's outcome, every one asked for the sums it reaches, and a refuted one
 with no atoms of its own asked again under the whole goal's cone for its
 counterexample.
 
+## WR17 · The checker on the CLI's worker (2026-11-16)
+
+§WR16 found the CLI could not read the Core of a wide step on node. The
+cause is that `Terminal.Refine` read the staged Core and ran the checker on
+the CLI's main thread, whose stack node does not let a program raise, and
+both recurse once for each level of a term. A `let` of N names is a term N
+deep.
+
+**Built.** The check runs where the backends, the formatter and the
+ownership checker run (D645, D786, D963): on a worker thread with
+`Terminal.BackendWorker`'s 1 GiB stack.
+
+- `Terminal.Refine.serve` takes a request, `{ "target": "refine", "stage":
+  dir, … }`. It names what to check: every module or only those owing a
+  goal, fallbacks or not, `core` or not, the packages to leave out, and
+  whether to answer the questions and the profile.
+- The worker reads the stage, checks it, and answers the goals as
+  `Geng.Refine.Report`'s JSON, with the questions and the profile already
+  rendered when asked for, since those hold formulas.
+- `Report.decode` (new, beside `json`) reads the goals back on the main
+  thread. There the report, the JSON file, the summary, the errors and
+  the refusal are made from them as before.
+- `geng checks` and `geng package validate`'s own goals take the same
+  request, and the version comparison (`decideVersions`) has a request of
+  its own (`"versions": dir`) answering the verdicts' text.
+- `checks` is now given the packages to leave out rather than a predicate,
+  so that the request can carry it.
+
+Nothing about a goal changes. `refine` is 54/54 with `deep-let` new, and
+every other case's text is as it was. The one place the move could have
+changed behaviour is `validate`'s check of the version's own Core, which
+was asked when the binary staged an `own` directory with Core in it. It is
+still asked only then: a package with no goals of its own stages the
+directory empty (`package/boundary`).
+
+**What holds it.**
+
+- `corpus/refine/deep-let`: a function whose `let` binds 1,000 names. The
+  CLI before this refused it ("I cannot read app.Main.corepb: byte 10:
+  StackExhausted"), and refused the same shape from 600 names (400
+  built). Now it checks in about a second.
+- `packages/refine/tests`' `Test.Report`: six tests of `decode`.
+  - every `about` kind with every verdict, read back equal;
+  - the optional fields set and not;
+  - no goals;
+  - a span's file index, which the JSON does not carry, reading back as 0;
+  - another version refused;
+  - an unknown kind refused.
+
+  The suite is 75; a decoder that reads a missing `type` as `Int64` fails
+  one of them.
+
+**Measured** (`bench/refine/wide-records/run.py`, gmktec7; "node build" is
+the whole `geng make` through the CLI, compile and check):
+
+| shape | fields | node build | native check |
+|---|---|---|---|
+| queues | 10 | 2.64 s | 0.01 s |
+| queues | 100 | 2.13 s | 0.22 s |
+| queues | 300 | **6.44 s** | 1.11 s |
+| queues | 1,000 | 64.4 s | 12.5 s |
+| stages | 10 | 1.08 s | 0.01 s |
+| stages | 100 | 1.57 s | 0.09 s |
+| stages | 300 | 4.50 s | 0.69 s |
+| stages | 1,000 | 53.9 s | 9.24 s |
+
+Every size builds through the CLI, where 300 and up did not. Node's check
+is some five times the native one.
+
+**What it found: a chain of names, each an `if` of the one before, is
+cubic.** The first shape tried for `deep-let` bound `n<i> = if held then
+n<i-1> else x`.
+
+- At 400 names it did not build in 600 s.
+- Through the CLI: 1.36 s at 40, 7.3 s at 80, 65 s at 160.
+- The native checker on the 160 stage: 17 s for 4 questions, two Omega
+  case splits of 319 tests each, over 483 hypotheses and 161 atoms.
+
+The tests grow linearly and so do the questions, but each test eliminates
+over the whole chain, so the time is N^3. `perf` on the native check
+puts it in the collector (`forward`, `minor_scan`: 24%), lookups by an
+atom's name (`Dict.get` and `memcmp`: 20%), `BigInt` arithmetic (12%) and
+the Omega test's bounds: none of it in reading or walking. It is not
+the stack, and `deep-let` reads `x` in each name instead. Substituting a
+name defined by an equality before the Omega test, or splitting on `held`
+once rather than once for each name, would each answer it. Both are
+`open-items.md`'s, and neither is done here.
+
+## Dgmk17 · The refinement checker runs on the CLI's worker, and answers its goals as the report's JSON
+
+As §WR17 says: the stage read, checked and answered on
+`Terminal.BackendWorker`'s stack, the goals read back with `Report.decode`,
+and everything the CLI makes of them made on its own thread as before.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
@@ -928,3 +1022,5 @@ counterexample.
   its atoms typed by name, and a predicate typed as code is (§WR15).
 - **Dgmk16** — a goal that is a conjunction is asked one conjunct at a
   time, each with its own cone (§WR16).
+- **Dgmk17** — the refinement checker runs on the CLI's worker, and
+  answers its goals as the report's JSON (§WR17).
