@@ -16,8 +16,9 @@ checked through the CLI (§WR17, Dgmk17); a chain of 1,000 names, each an
 in 600 s (§WR18, Dgmk18); a step of 300 fields and 3,000 names checked
 natively in 6.1 s, and the report linear in the step's size (§WR19,
 Dgmk19); `Bitwise` by a constant read at every integer type, and its
-readings' remainders typed wide enough to be sound (§WR20, Dgmk20); next,
-the surveys (§WR3).**
+readings' remainders typed wide enough to be sound (§WR20, Dgmk20); bit
+operations between two values surveyed (§WR21), the choice of solver
+Gilbert's; next, the other surveys (§WR3).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -1287,6 +1288,180 @@ As §WR20 says: `Bits.read` takes the type, and the formulas are §WR12's at
 the type's width, signed or not; each `modBy (2^h)` atom is `Int`, `Int64`
 or `UInt64` by `h`, and each quotient `Int` or `Int64` by the type's width,
 so that no atom is held to a range narrower than its values.
+
+## WR21 · Survey: bit operations between two values (2026-11-16)
+
+§WR3's second survey, Dgmk5's "surveyed before any solver is chosen": how
+often code asks the checker about `and`, `or`, `xor`, `complement`, a shift
+by a value and `popCount` between two values, how large those questions
+are, and what would answer them.
+
+**Leaning: bit-blast a question whose cone holds such an operation, at
+widths no value overflows, to a CDCL SAT solver written in Geng, as Dgmk5
+leaned; Z3 stays the oracle. Existing code asks almost no such questions
+today: puritty's `vt`, with 191 bit operations between values, makes 4
+goals out of 2,142 that reach one. The questions refinements would ask
+are small, at most 588 variables and 2,814 clauses at 32 bits, and 16 of
+the probe's 17 take a CDCL solver at most 220 conflicts; the one that
+relates two `popCount`s takes 6,307. Predicates have to be opened to these
+operations first, and `popCount` made a measure. (Gilbert)**
+
+### WR21.1 · What code asks today
+
+The checker reads a bit operation between two values as a call: a value
+of its type's range, equal for equal arguments (§WR7, §WR14), nothing more.
+In a predicate it is refused (`BIT OPERATION BY A VALUE`), and so is
+`popCount` (`NOT A MEASURE`).
+
+`Bitwise` calls in the trees the checker can read, counted by their
+first operand (a literal or not, so a named constant counts as a value;
+`complement`, `popCount` and `countLeadingZeros` take one):
+
+| tree | calls | by a literal | between values | one operand |
+|---|---|---|---|---|
+| puritty (58 of its 167 modules) | 788 | 423 | 346 | 19 |
+| `core` | 181 | 75 | 104 | 2 |
+| `packages/` (Geng's own) | 95 | 35 | 55 | 5 |
+| `compiler-common` | 1 | 1 | 0 | 0 |
+
+puritty's `vt` package, where 382 of those calls are, 191 between
+values (packing a cell's
+style into a word, a bitset of parameters tested by `shiftLeftBy k 1`,
+three colour bytes packed into one value, a hash mixed with `xor`), built
+with the checker's JSON report: **2,142 goals, and 4 of them reach a
+`Bitwise` call at all, all 4 proved.** Its 22 goals not proved are all
+`Int` overflow obligations on screen arithmetic (`top * cols`). No
+refinement in `vt` says anything about a flag word, so nothing asks. The
+demand is from refinements that cannot be written yet, so the survey's
+cases are those refinements.
+
+### WR21.2 · The probe
+
+`bench/refine/bit-ops/probe` is 17 goals in the families `open-items.md`
+names, each one's truth worked out by hand: flag sets (only allowed flags
+passed on; a flag added below 256 stays below 256; flags removed never
+added; the lowest set bit is one bit of the set; clearing it leaves one
+fewer; `and g (g - 1) == 0` is a single flag; an open mode is read, write
+or both), a bitset tested by a variable shift, three bytes packed and one
+unpacked, and `xor` (two bytes give a byte; twice by one key undoes it; a
+Gray code's successive values differ in one bit). 14 are true and 3 false.
+
+**What the checker does with it today.** 8 of the 17 are refused before
+any question is asked: 5 call `popCount` in a predicate, 5 an operation
+between values there (2 do both). The other nine are `asked/`:
+
+| goal | true? | today |
+|---|---|---|
+| `openMode`: `Bitwise.and r 3 /= 0` of `1 <= m <= 3` | T | proved (by a constant, §WR12) |
+| `addFlag`: `or` of two flag bytes is a byte | T | refuted, `Bitwise.or flags more = -1` |
+| `removeFlags`: `and f (complement g) <= f` | T | refuted, `... = -1` |
+| `pack`: three bytes in 24 bits | T | refuted, `Bitwise.or ... = -1` |
+| `unpackGreen`: the green byte comes back | T | refuted |
+| `mixByte`: `xor` of two bytes is a byte | T | refuted, `Bitwise.xor a b = -1` |
+| `undo`: `xor (xor x key) key == x` | T | refuted |
+| `shiftedTop`: `shiftLeftBy k 1 >= 1` for `k < 32` | F | refuted, but with `k = 0` and the call `0`: a false model |
+| `unpackLeaky`: blue not masked | F | refuted |
+
+Six true goals are refuted, each with a model in which a call has a value
+it cannot take (`Bitwise.or 0 0 = -1`). Two smaller things showed: a call
+inside a remainder is written without parentheses (`divFloor 256 pack
+(modBy 256 red) g (modBy 256 blue)`; §WR20 parenthesises only a remainder
+inside another); and a refutation whose model gives a call a value is not
+known to be one, which the report should say ("cannot show", with the
+model as a guess) rather than "refuted".
+
+### WR21.3 · The same questions as bit vectors
+
+`bench/refine/bit-ops/queries.py` writes the 17 as SMT-LIB `QF_BV` at 32
+bits by hand (the hypotheses, and the goal negated; `popCount` as the
+usual adder tree, `gray` unfolded) and has Z3 5.1.0 answer each. Then Z3's
+tactics bit-blast each to CNF (`tseitin-cnf`), once after its word-level
+`simplify` and once without, and Z3's SAT core alone answers each CNF
+from DIMACS: its conflicts are how hard the CNF is for a CDCL solver,
+which is what one written in Geng would be. Without `simplify` is the
+fairer row, since a first encoder in Geng would not have it.
+
+| goal | Z3 | vars | clauses | conflicts | ms | vars, plain | clauses, plain | conflicts, plain | ms, plain |
+|---|---|---|---|---|---|---|---|---|---|
+| restrict | proved | 0 | 1 | 0 | 2.3 | 125 | 229 | 37 | 1.6 |
+| addFlag | proved | 49 | 96 | 0 | 2.1 | 49 | 96 | 0 | 1.5 |
+| removeFlags | proved | 3 | 6 | 0 | 1.9 | 3 | 6 | 0 | 2.1 |
+| lowest | proved | 319 | 1,204 | 118 | 3.3 | 264 | 1,597 | 220 | 3.2 |
+| lowestWrong | refuted, `set = 0` | 186 | 570 | 13 | 2.5 | 185 | 567 | 36 | 1.9 |
+| clearLowest | proved | 588 | 2,436 | 4,199 | 37.3 | 445 | 2,008 | 6,307 | 58.7 |
+| oneFlag | proved | 342 | 1,346 | 16 | 2.5 | 266 | 1,039 | 7 | 2.3 |
+| openMode | proved | 88 | 174 | 0 | 2.2 | 88 | 173 | 0 | 1.5 |
+| bitAbove | proved | 327 | 964 | 33 | 2.2 | 359 | 2,020 | 47 | 2.7 |
+| shifted | proved | 219 | 2,814 | 32 | 2.8 | 177 | 2,619 | 32 | 2.5 |
+| shiftedTop | refuted, `k = 31` | 180 | 481 | 0 | 1.6 | 180 | 481 | 0 | 1.8 |
+| pack | proved | 73 | 95 | 0 | 1.5 | 73 | 95 | 0 | 2.0 |
+| unpackGreen | proved | 47 | 95 | 0 | 2.0 | 47 | 95 | 0 | 1.5 |
+| unpackLeaky | refuted, `g = 0`, `blue = 65280` | 80 | 160 | 16 | 1.6 | 80 | 160 | 16 | 2.2 |
+| mixByte | proved | 74 | 173 | 0 | 2.1 | 74 | 173 | 0 | 2.2 |
+| undo | proved | 0 | 1 | 0 | 2.3 | 129 | 418 | 128 | 1.8 |
+| grayStep | proved | 374 | 1,569 | 27 | 2.6 | 298 | 1,251 | 31 | 2.5 |
+
+The times are the SAT core as a process, best of five, an empty run
+being about 1.5 ms of each. All 17 answers are right, the 3 false goals
+refuted with real values, and each CNF's answer is the same with and
+without `simplify`. Z3 answering the `QF_BV` itself takes 10 ms or less a
+goal as it reports its own time (`-st`, to 10 ms), 50 ms for
+`clearLowest`.
+
+Sixteen are easy for any CDCL solver: 220 conflicts at most, most of them
+none past unit propagation. `clearLowest`, `popCount (and s (s - 1)) ==
+popCount s - 1`, is not: 6,307 conflicts, because two adder trees over
+related bits must be shown equal, which a SAT solver does by search. A
+solver in Geng a few times slower than Z3's core would take a few hundred
+milliseconds there, on node more. Relations between two counts are the
+family to watch, and a cap on conflicts that answers "could not decide"
+(as RF9's grey-shadow cap does) is how a slow one stays bounded.
+
+### WR21.4 · The options
+
+1. **Range lemmas, no new solver.** `and x y` from 0 to `x` when `x` is at
+   least 0, whatever `y`; for `x` and `y` at least 0, `or x y` at least
+   each and at most `x + y`, `xor x y` from 0 to `x + y`, and each of the
+   three below `2^k` when both operands are. By hand, these
+   prove `addFlag`, `removeFlags`, `pack` and `mixByte` of the probe's 14
+   true goals, and none of the `popCount`, lowest-bit, `undo` or unpacking
+   ones. Cheap, but a ceiling, and a step the next option makes unneeded.
+2. **Bit-blasting to a SAT solver written in Geng (Dgmk5's lean).** A
+   question whose cone holds a bit operation between values, or `popCount`
+   of a value, is encoded whole as bits: each atom at its type's width,
+   each sum and product at a width no value of it overflows (the Omega
+   test works over unbounded integers, so the encoding must not wrap where
+   the integers would not: a sum of two 32-bit values at 33 bits, a
+   product at 64), `and`/`or`/`xor` bit by bit, a shift by a value as a
+   barrel shifter, `popCount` as an adder tree; then Tseitin's encoding
+   and a CDCL solver (watched literals, clause learning, restarts:
+   MiniSat's design, not measured here for size; RF9's Omega test was
+   1,078 lines). Every atom has a type, so every question is finite and
+   the procedure complete over what the cone knows: a model's bit
+   operations have the values they would have. A question
+   with no such operation goes to the Omega test as today. Keeps RF9.1's
+   reasons (no 40 MB dependency, one answer on every machine). The oracle
+   gate already runs Z3; it gains `QF_BV` queries. `open-items.md`'s model
+   checker for pure state machines wants the same SAT solver.
+3. **Z3 as a process, opt-in.** Right on all 17 now, at 10 to 50 ms a
+   question with startup. Against it, RF9.1 in full, and every machine's
+   answer depending on the Z3 it has.
+4. **Bits as `Bool`s in today's solver**: `x` as `x0 … x7`, split by
+   `Formula.decide`'s `or`s. No new solver, but that splitting is not a SAT
+   procedure: 2^n branches for an `n`-bit value. A stopgap for 4-bit sets at
+   most.
+
+What any option needs first, in the front end and predicate syntax:
+predicates that read `and`, `or`, `xor`, `complement` and shifts between
+values, and `popCount` as a measure of an integer (a new kind: `core`'s
+measures so far are of containers). `grayStep` needs a small top-level
+function unfolded in a predicate's code, which §WR8 does at calls.
+
+**What would hold it**: the probe as a corpus case, its 17 answers as
+Z3's; every bit question the refine gate makes, Z3 holding each through
+the oracle gate as it holds the Omega test's; and the SAT solver fuzzed
+against Z3 on random CNF as `bench/refine/lia/fuzz.py` fuzzed the Omega
+test.
 
 ## Decisions
 

@@ -11108,7 +11108,12 @@ the way to build the first Geng-written compiler from source.
       conditional names is no longer cubic (§WR18, Dgmk18), and a step
       of 300 fields and 3,000 names checks natively in 6.1 s (§WR19,
       Dgmk19), and `Bitwise` is read at every integer type (§WR20,
-      Dgmk20); next, the surveys. Left by §WR19: still N^2 past the
+      Dgmk20), and bit operations between values are surveyed (§WR21:
+      a SAT solver in Geng leaned, Gilbert's choice); next, the other
+      surveys. Left by §WR21: a call inside a remainder is written
+      without parentheses, and a refutation whose model gives a call a
+      value is reported as refuted though the value may be impossible.
+      Left by §WR19: still N^2 past the
       budget's sizes (34 s natively for 1,000 fields of ten names each): each
       question visits every fact in scope to choose its cone, and each
       `if` left looks through every definition; an index of the facts by

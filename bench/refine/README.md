@@ -39,3 +39,11 @@
 - `wide-records/` is `m4-refine-wrap.md` §WR16: generated records of N
   refined fields and the checker built natively, measured at 10 to 1,000
   fields (its own `README.md`).
+- `bit-ops/` is `m4-refine-wrap.md` §WR21: bit operations between two
+  values. `probe/src/Main.geng` is 17 goals over flag sets, a bitset tested
+  by a shift, packed bytes and `xor`; `asked/src/Main.geng` is the nine of
+  them whose predicates the checker reads today, for its answers.
+  `queries.py Z3` writes the 17 as QF_BV at 32 bits, has Z3 answer each and
+  bit-blast it to CNF, and has Z3's SAT core answer the CNF; it prints the
+  answers, the CNF's size and the SAT core's conflicts and time (`*.smt2`
+  and `*.cnf` are written beside it and not kept).

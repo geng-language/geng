@@ -1,0 +1,139 @@
+module Main exposing (main)
+
+{-| `m4-refine-wrap.md` §WR21: bit operations between two values, as flag
+sets, a bitset tested by a shift, packed bytes and `xor`. Each goal's truth
+is in its comment, T or F. Eight of these predicates are refused today;
+`../asked` is the nine the checker can be asked. -}
+
+import Bitwise
+import Task exposing (Task)
+
+
+-- FLAG SETS
+
+
+{-| T: only allowed flags are passed on. -}
+restrict : (allowed : Int) -> Int -> (r : Int where Bitwise.and r (Bitwise.complement allowed) == 0)
+restrict allowed requested =
+    Bitwise.and requested allowed
+
+
+{-| T: a flag set below 256 stays below 256 after another of its flags is
+added. -}
+addFlag : (flags : Int where 0 <= flags && flags < 256) -> (more : Int where 0 <= more && more < 256) -> (r : Int where 0 <= r && r < 256)
+addFlag flags more =
+    Bitwise.or flags more
+
+
+{-| T: removing flags never adds any. -}
+removeFlags : (flags : Int where 0 <= flags) -> Int -> (r : Int where 0 <= r && r <= flags)
+removeFlags flags gone =
+    Bitwise.and flags (Bitwise.complement gone)
+
+
+{-| T: the lowest set bit is one bit of the set. -}
+lowest : (set : Int where 0 <= set) -> (r : Int where Bitwise.popCount r <= 1 && Bitwise.and r (Bitwise.complement set) == 0)
+lowest set =
+    Bitwise.and set (negate set)
+
+
+{-| F (set = 0): answers a flag the set does not have. -}
+lowestWrong : (set : Int where 0 <= set) -> (r : Int where Bitwise.and r (Bitwise.complement set) == 0)
+lowestWrong set =
+    if set == 0 then
+        1
+
+    else
+        Bitwise.and set (negate set)
+
+
+{-| T: clearing the lowest set bit leaves one bit fewer. -}
+clearLowest : (set : Int where 0 < set) -> (r : Int where Bitwise.popCount r == Bitwise.popCount set - 1)
+clearLowest set =
+    Bitwise.and set (set - 1)
+
+
+{-| T: a single flag below 16, tested by `and x (x - 1) == 0`. -}
+oneFlag : (g : Int where 0 < g && g < 16 && Bitwise.and g (g - 1) == 0) -> (r : Int where Bitwise.popCount r == 1)
+oneFlag g =
+    g
+
+
+{-| T: an open mode is read (1), write (2) or both, never neither. -}
+openMode : (m : Int where 1 <= m && m <= 3) -> (r : Int where Bitwise.and r 3 /= 0)
+openMode m =
+    m
+
+
+-- A BITSET TESTED BY A VARIABLE SHIFT
+
+
+{-| T: bit `k` of a set below 2^k is clear. -}
+bitAbove : (k : Int where 0 <= k && k < 31) -> (set : Int where 0 <= set && Bitwise.shiftLeftBy k 1 > set) -> (r : Int where r == 0)
+bitAbove k set =
+    Bitwise.and set (Bitwise.shiftLeftBy k 1)
+
+
+{-| T: one bit, moved by a variable count below 31, is a single bit, at
+least 1. -}
+shifted : (k : Int where 0 <= k && k < 31) -> (r : Int where 1 <= r && Bitwise.popCount r == 1)
+shifted k =
+    Bitwise.shiftLeftBy k 1
+
+
+{-| F (k = 31): the sign bit. -}
+shiftedTop : (k : Int where 0 <= k && k < 32) -> (r : Int where 1 <= r)
+shiftedTop k =
+    Bitwise.shiftLeftBy k 1
+
+
+-- PACKING
+
+
+{-| T: three bytes packed into 24 bits. -}
+pack : (r : Int where 0 <= r && r < 256) -> (g : Int where 0 <= g && g < 256) -> (b : Int where 0 <= b && b < 256) -> (c : Int where 0 <= c && c < 16777216)
+pack r g b =
+    Bitwise.or (Bitwise.shiftLeftBy 16 r) (Bitwise.or (Bitwise.shiftLeftBy 8 g) b)
+
+
+{-| T: and unpacked, the green byte comes back. -}
+unpackGreen : (g : Int where 0 <= g && g < 256) -> Int -> Int -> (r : Int where r == g)
+unpackGreen g red blue =
+    Bitwise.and 255 (Bitwise.shiftRightBy 8 (pack (Bitwise.and 255 red) g (Bitwise.and 255 blue)))
+
+
+{-| F (blue = 256): blue is not masked, and its ninth bit lands in green. -}
+unpackLeaky : (g : Int where 0 <= g && g < 256) -> (blue : Int where 0 <= blue) -> (r : Int where r == g)
+unpackLeaky g blue =
+    Bitwise.and 255 (Bitwise.shiftRightBy 8 (Bitwise.or (Bitwise.shiftLeftBy 8 g) blue))
+
+
+-- XOR
+
+
+{-| T: xor of two bytes is a byte. -}
+mixByte : (a : Int where 0 <= a && a < 256) -> (b : Int where 0 <= b && b < 256) -> (r : Int where 0 <= r && r < 256)
+mixByte a b =
+    Bitwise.xor a b
+
+
+{-| T: xor twice by the same key gives the value back. -}
+undo : (x : Int) -> Int -> (r : Int where r == x)
+undo x key =
+    Bitwise.xor (Bitwise.xor x key) key
+
+
+{-| T: Gray codes of successive values differ in one bit. -}
+grayStep : (b : Int where 0 <= b && b < 15) -> (r : Int where Bitwise.popCount r == 1)
+grayStep b =
+    Bitwise.xor (gray b) (gray (b + 1))
+
+
+gray : Int -> Int
+gray b =
+    Bitwise.xor b (Bitwise.shiftRightBy 1 b)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
