@@ -1,0 +1,188 @@
+module Wide exposing (State, Op, empty, step, stepUnguarded)
+
+{-| A record of 12 refined fields, six bounded queues side by side
+(m4-refine-wrap.md §WR16): its invariant is asked one field at a time, each
+with only the facts it reads. `step` proves every field; `stepUnguarded`
+puts into the fifth queue without asking for room, and only `c4`'s bound is
+refuted, with the values that break it. -}
+
+
+type alias State =
+    { c0 : Int where 0 <= c0 && c0 <= 8
+    , u0 : Int where 0 <= u0 && u0 <= c0
+    , c1 : Int where 0 <= c1 && c1 <= 8
+    , u1 : Int where 0 <= u1 && u1 <= c1
+    , c2 : Int where 0 <= c2 && c2 <= 8
+    , u2 : Int where 0 <= u2 && u2 <= c2
+    , c3 : Int where 0 <= c3 && c3 <= 8
+    , u3 : Int where 0 <= u3 && u3 <= c3
+    , c4 : Int where 0 <= c4 && c4 <= 8
+    , u4 : Int where 0 <= u4 && u4 <= c4
+    , c5 : Int where 0 <= c5 && c5 <= 8
+    , u5 : Int where 0 <= u5 && u5 <= c5
+    }
+
+
+type alias Op =
+    { p0 : Bool, q0 : Bool, p1 : Bool, q1 : Bool, p2 : Bool, q2 : Bool, p3 : Bool, q3 : Bool, p4 : Bool, q4 : Bool, p5 : Bool, q5 : Bool }
+
+
+empty : State
+empty =
+    { c0 = 0, u0 = 0, c1 = 0, u1 = 0, c2 = 0, u2 = 0, c3 = 0, u3 = 0, c4 = 0, u4 = 0, c5 = 0, u5 = 0 }
+
+
+step : State -> Op -> State
+step s op =
+    let
+        a0 =
+            if op.p0 && s.c0 < 8 then 1 else 0
+
+        r0 =
+            if op.q0 && s.c0 > 0 then 1 else 0
+
+        n0 =
+            s.c0 + a0 - r0
+
+        m0 =
+            if s.u0 > n0 then n0 else s.u0
+
+        a1 =
+            if op.p1 && s.c1 < 8 then 1 else 0
+
+        r1 =
+            if op.q1 && s.c1 > 0 then 1 else 0
+
+        n1 =
+            s.c1 + a1 - r1
+
+        m1 =
+            if s.u1 > n1 then n1 else s.u1
+
+        a2 =
+            if op.p2 && s.c2 < 8 then 1 else 0
+
+        r2 =
+            if op.q2 && s.c2 > 0 then 1 else 0
+
+        n2 =
+            s.c2 + a2 - r2
+
+        m2 =
+            if s.u2 > n2 then n2 else s.u2
+
+        a3 =
+            if op.p3 && s.c3 < 8 then 1 else 0
+
+        r3 =
+            if op.q3 && s.c3 > 0 then 1 else 0
+
+        n3 =
+            s.c3 + a3 - r3
+
+        m3 =
+            if s.u3 > n3 then n3 else s.u3
+
+        a4 =
+            if op.p4 && s.c4 < 8 then 1 else 0
+
+        r4 =
+            if op.q4 && s.c4 > 0 then 1 else 0
+
+        n4 =
+            s.c4 + a4 - r4
+
+        m4 =
+            if s.u4 > n4 then n4 else s.u4
+
+        a5 =
+            if op.p5 && s.c5 < 8 then 1 else 0
+
+        r5 =
+            if op.q5 && s.c5 > 0 then 1 else 0
+
+        n5 =
+            s.c5 + a5 - r5
+
+        m5 =
+            if s.u5 > n5 then n5 else s.u5
+    in
+    { c0 = n0, u0 = m0, c1 = n1, u1 = m1, c2 = n2, u2 = m2, c3 = n3, u3 = m3, c4 = n4, u4 = m4, c5 = n5, u5 = m5 }
+
+
+stepUnguarded : State -> Op -> State
+stepUnguarded s op =
+    let
+        a0 =
+            if op.p0 && s.c0 < 8 then 1 else 0
+
+        r0 =
+            if op.q0 && s.c0 > 0 then 1 else 0
+
+        n0 =
+            s.c0 + a0 - r0
+
+        m0 =
+            if s.u0 > n0 then n0 else s.u0
+
+        a1 =
+            if op.p1 && s.c1 < 8 then 1 else 0
+
+        r1 =
+            if op.q1 && s.c1 > 0 then 1 else 0
+
+        n1 =
+            s.c1 + a1 - r1
+
+        m1 =
+            if s.u1 > n1 then n1 else s.u1
+
+        a2 =
+            if op.p2 && s.c2 < 8 then 1 else 0
+
+        r2 =
+            if op.q2 && s.c2 > 0 then 1 else 0
+
+        n2 =
+            s.c2 + a2 - r2
+
+        m2 =
+            if s.u2 > n2 then n2 else s.u2
+
+        a3 =
+            if op.p3 && s.c3 < 8 then 1 else 0
+
+        r3 =
+            if op.q3 && s.c3 > 0 then 1 else 0
+
+        n3 =
+            s.c3 + a3 - r3
+
+        m3 =
+            if s.u3 > n3 then n3 else s.u3
+
+        a4 =
+            if op.p4 then 1 else 0
+
+        r4 =
+            if op.q4 && s.c4 > 0 then 1 else 0
+
+        n4 =
+            s.c4 + a4 - r4
+
+        m4 =
+            if s.u4 > n4 then n4 else s.u4
+
+        a5 =
+            if op.p5 && s.c5 < 8 then 1 else 0
+
+        r5 =
+            if op.q5 && s.c5 > 0 then 1 else 0
+
+        n5 =
+            s.c5 + a5 - r5
+
+        m5 =
+            if s.u5 > n5 then n5 else s.u5
+    in
+    { c0 = n0, u0 = m0, c1 = n1, u1 = m1, c2 = n2, u2 = m2, c3 = n3, u3 = m3, c4 = n4, u4 = m4, c5 = n5, u5 = m5 }

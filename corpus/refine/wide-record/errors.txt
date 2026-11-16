@@ -1,0 +1,42 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Wide.geng
+
+Every `State` keeps this, so a record of its shape built or updated here must:
+
+    0 <= state.c0 && state.c0 <= 8 && 0 <= state.u0 && state.u0 <= state.c0 && 0
+ <= state.c1 && state.c1 <= 8 && 0 <= state.u1 && state.u1 <= state.c1 && 0 <= s
+tate.c2 && state.c2 <= 8 && 0 <= state.u2 && state.u2 <= state.c2 && 0 <= state.
+c3 && state.c3 <= 8 && 0 <= state.u3 && state.u3 <= state.c3 && 0 <= state.c4 &&
+ state.c4 <= 8 && 0 <= state.u4 && state.u4 <= state.c4 && 0 <= state.c5 && stat
+e.c5 <= 8 && 0 <= state.u5 && state.u5 <= state.c5
+
+and I cannot show it here:
+
+188|     { c0 = n0, u0 = m0, c1 = n1, u1 = m1, c2 = n2, u2 = m2, c3 = n3, u3 = m
+3, c4 = n4, u4 = m4, c5 = n5, u5 = m5 }
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= n0 && n0 <= 8 && 0 <= m0 && m0 <= n0 && 0 <= n1 && n1 <= 8 && 0 <= m1 &
+& m1 <= n1 && 0 <= n2 && n2 <= 8 && 0 <= m2 && m2 <= n2 && 0 <= n3 && n3 <= 8 &&
+ 0 <= m3 && m3 <= n3 && 0 <= n4 && n4 <= 8 && 0 <= m4 && m4 <= n4 && 0 <= n5 && 
+n5 <= 8 && 0 <= m5 && m5 <= n5
+
+What I know here:
+
+    0 <= s.c0 && s.c0 <= 8 && 0 <= s.u0 && s.u0 <= s.c0 && 0 <= s.c1
+        && s.c1 <= 8 && 0 <= s.u1 && s.u1 <= s.c1 && 0 <= s.c2 && s.c2 <= 8
+        && 0 <= s.u2 && s.u2 <= s.c2 && 0 <= s.c3 && s.c3 <= 8 && 0 <= s.u3
+        && s.u3 <= s.c3 && 0 <= s.c4 && s.c4 <= 8 && 0 <= s.u4 && s.u4 <= s.c4
+        && 0 <= s.c5 && s.c5 <= 8 && 0 <= s.u5 && s.u5 <= s.c5
+        from the invariant of `State`
+    (op.p4 == 1 && a4 == 1) || (op.p4 /= 1 && a4 == 0)
+        from the case on line 165
+    (op.q4 == 1 && 0 < s.c4 && r4 == 1)
+        || ((op.q4 /= 1 || s.c4 <= 0) && r4 == 0)
+        from the case on line 168
+
+With `a4 = 1`, `op.p4 = 1`, `op.q4 = 0`, `r4 = 0`, `s.c4 = 8` and `s.u4 = 0`, it
+is False.
+

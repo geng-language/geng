@@ -11103,10 +11103,22 @@ the way to build the first Geng-written compiler from source.
       then surveys of element refinements, bit operations between values
       (shared with the model checker above), a type wider than 64 bits and
       a step loop updating an array in place. The probe is run (§WR1);
-      pieces 1 to 9 are built (§WR4 to §WR15, Dgmk6 to Dgmk15); next,
-      how the checker's time grows (`bench/refine/wide-records`). Left
-      by §WR15: `Bitwise` read exactly at the types other than `Int`
-      (its readings are 32 bits'), in code and in predicates.
+      pieces 1 to 10 are built (§WR4 to §WR16, Dgmk6 to Dgmk16); next,
+      the surveys. Left by §WR15: `Bitwise` read exactly at the types
+      other than `Int` (its readings are 32 bits'), in code and in
+      predicates. Left by §WR16: each question gathers its cone from
+      every fact in scope, N^2 over a step of N bindings (12 s natively at
+      1,000 fields); indexing the facts by atom would make it linear.
+- [ ] **The refinement checker runs on node's own stack** (found
+      2026-11-16, `m4-refine-wrap.md` §WR16): `Terminal.Refine` reads the
+      staged Core and checks it on the CLI's main thread, so a step of
+      some hundreds of bindings, a `let` that deep, is refused with
+      `CANNOT CHECK REFINEMENTS` (`StackExhausted`) or ends the CLI on a
+      JavaScript `RangeError` in `Geng.Core.Wire`, past `Protobuf.Decode`'s
+      guard: from 300 bindings in `bench/refine/wide-records`. The
+      backends and the formatter run on `Terminal.BackendWorker`'s 1 GiB
+      stack (D645, D786); the checker should too, its goals answered to
+      the main thread as data.
 - [x] **A case on a value just built, on the BEAM** (found 2026-11-15,
       by §WR12's unit tests under `suites.py`'s `refine-beam`): `m /= Just
       (BigInt.fromInt v)` left a fallback `erlc` proves never matches.

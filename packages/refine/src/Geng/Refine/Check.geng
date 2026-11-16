@@ -48,7 +48,9 @@ a formula.
 **Arithmetic** (D799, D827, D830). An addition, subtraction, product or
 negation at `Int` is an atom of its own, a *sum*, defined as the exact value
 of its operands. A goal's problem holds only the facts in its cone of
-influence, which follows a sum to its operands and never back. Each sum the
+influence, which follows a sum to its operands and never back; a goal that is
+a conjunction, a record's invariant over its fields, is asked one conjunct at
+a time, each with its own cone (geng-lang `m4-refine-wrap.md` §WR16). Each sum the
 cone reaches owes, once, that its exact value stays within `Int`, decided under
 the facts where it was done; every other problem assumes it. A product of two
 values is not linear, and one that reaches a goal is not checked. A
@@ -6595,58 +6597,79 @@ decideHow always env span about source goal state =
             facts =
                 env.facts ++ visible env.scope state.known
 
-            full =
-                gather facts state goal
+            -- A goal that is a conjunction is asked one conjunct at a
+            -- time, each with its own cone (geng-lang `m4-refine-wrap.md`
+            -- §WR16, Dgmk16): `H => A && B` holds exactly when `H => A`
+            -- and `H => B` do, and a record's invariant over N fields is N
+            -- small questions rather than one that holds every field's
+            -- facts. The first conjunct not proved is the goal's outcome.
+            -- Every conjunct is asked, so that each sum one reaches owes.
+            chosen =
+                when conjuncts goal is
+                    [] ->
+                        askConjunct env facts state goal
 
-            -- A fact that brings in a sum the goal does not reach is tried
-            -- without first (Dnene35): when the goal holds without it, that
-            -- sum owes nothing, since nothing here relied on its value. A
-            -- call's promise about an index that is a sum, `Array.get (o +
-            -- cols) cells`, is such a fact for a goal about `cells`.
-            ownSums =
-                (gather [] state goal).sums
+                    [ only ] ->
+                        askConjunct env facts state only
 
-            extra =
-                Array.keepIf (\k -> Basics.not (Array.member k ownSums)) full.sums
+                    parts ->
+                        Array.foldl
+                            (\part acc ->
+                                if isProved acc.asked.outcome then
+                                    let
+                                        next =
+                                            askConjunct env facts acc.asked.state part
 
-            lean =
-                if Array.isEmpty extra then
-                    Nothing
+                                        problem_ =
+                                            next.problem
+                                    in
+                                    when next.asked.outcome is
+                                        Proved ->
+                                            { next | problem = { problem_ | facts = acc.problem.facts ++ Array.keepIf (\f -> Basics.not (Array.member f acc.problem.facts)) problem_.facts } }
+
+                                        Refuted _ ->
+                                            widened goal facts part next
+
+                                        _ ->
+                                            next
+
+                                else
+                                    -- the rest are still asked, for the
+                                    -- sums they reach, which owe as any
+                                    -- goal's do; the first failure stays
+                                    -- the goal's outcome
+                                    let
+                                        asked_ =
+                                            acc.asked
+                                    in
+                                    { acc | asked = { asked_ | state = (askConjunct env facts asked_.state part).asked.state } }
+                            )
+                            { problem = { hypotheses = [], facts = [], atoms = [], sums = [] }, asked = { outcome = Proved, model = Nothing, state = state } }
+                            parts
+
+            -- a refuted conjunct's values name its own cone's atoms, which
+            -- for a record's invariant is the one field that fails; one
+            -- with none, `n < n` from `f n` for `0 <= i && i < n`, is asked
+            -- again under the whole goal's cone, so that its counterexample
+            -- says `n = 0`
+            widened whole partFacts part found =
+                if Basics.not (Array.isEmpty found.problem.atoms) || Array.isEmpty (F.atoms whole) then
+                    found
 
                 else
                     let
-                        bringsExtra f =
-                            Array.any (\k -> Dict.member k (withFactors (atomSet f.formula))) extra
+                        wide =
+                            gather partFacts found.asked.state whole
 
-                        kept =
-                            Array.keepIf (\f -> Basics.not (bringsExtra f)) facts
-
-                        -- a value defined through such a sum, a `withDefault`
-                        -- of the call, is left undefined too
-                        smaller =
-                            gatherWith False kept { sums = state.sums, defined = Dict.keepIf (\_ f -> Basics.not (bringsExtra f)) state.defined } goal
+                        again =
+                            solve "goal" env.definition wide part (oweSums wide.sums found.asked.state)
                     in
-                    if Array.any (\k -> Basics.not (Array.member k ownSums)) smaller.sums then
-                        Nothing
+                    when again.outcome is
+                        Refuted _ ->
+                            { problem = wide, asked = again }
 
-                    else
-                        let
-                            tried =
-                                solve "goal" env.definition smaller goal (oweSums smaller.sums state)
-                        in
-                        if isProved tried.outcome then
-                            Just { problem = smaller, asked = tried }
-
-                        else
-                            Nothing
-
-            chosen =
-                when lean is
-                    Just found ->
-                        found
-
-                    Nothing ->
-                        { problem = full, asked = solve "goal" env.definition full goal (oweSums full.sums state) }
+                        _ ->
+                            found
 
             problem =
                 chosen.problem
@@ -6676,6 +6699,64 @@ decideHow always env span about source goal state =
 
         else
             after
+
+
+{-| One conjunct of a goal decided (§WR16): its cone, tried first without
+the facts that bring in sums it does not reach (Dnene35). -}
+askConjunct : Env -> Array Fact -> State -> Formula -> { problem : { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }, asked : { outcome : Outcome, model : Maybe Lin.Model, state : State } }
+askConjunct env facts state goal =
+    let
+        full =
+            gather facts state goal
+
+        -- A fact that brings in a sum the goal does not reach is tried
+        -- without first (Dnene35): when the goal holds without it, that
+        -- sum owes nothing, since nothing here relied on its value. A
+        -- call's promise about an index that is a sum, `Array.get (o +
+        -- cols) cells`, is such a fact for a goal about `cells`.
+        ownSums =
+            (gather [] state goal).sums
+
+        extra =
+            Array.keepIf (\k -> Basics.not (Array.member k ownSums)) full.sums
+
+        lean =
+            if Array.isEmpty extra then
+                Nothing
+
+            else
+                let
+                    bringsExtra f =
+                        Array.any (\k -> Dict.member k (withFactors (atomSet f.formula))) extra
+
+                    kept =
+                        Array.keepIf (\f -> Basics.not (bringsExtra f)) facts
+
+                    -- a value defined through such a sum, a `withDefault`
+                    -- of the call, is left undefined too
+                    smaller =
+                        gatherWith False kept { sums = state.sums, defined = Dict.keepIf (\_ f -> Basics.not (bringsExtra f)) state.defined } goal
+                in
+                if Array.any (\k -> Basics.not (Array.member k ownSums)) smaller.sums then
+                    Nothing
+
+                else
+                    let
+                        tried =
+                            solve "goal" env.definition smaller goal (oweSums smaller.sums state)
+                    in
+                    if isProved tried.outcome then
+                        Just { problem = smaller, asked = tried }
+
+                    else
+                        Nothing
+    in
+    when lean is
+        Just found ->
+            found
+
+        Nothing ->
+            { problem = full, asked = solve "goal" env.definition full goal (oweSums full.sums state) }
 
 
 {-| The checks report's question at a fallback (geng-lang
@@ -7024,10 +7105,25 @@ formula says.
 tidy : Formula -> Formula
 tidy f =
     let
+        -- a chain of its own kind spread to its leaves first, and each leaf
+        -- tidied once: `a && (b && (c && …))`, as a predicate of N
+        -- conjuncts parses, tidied level by level was N levels each
+        -- comparing every part below it (§WR16)
+        spread isAnd g =
+            when { g = pushNot g, isAnd = isAnd } is
+                { g = F.And inner, isAnd = True } ->
+                    Array.mapAndFlatten (spread isAnd) inner
+
+                { g = F.Or inner, isAnd = False } ->
+                    Array.mapAndFlatten (spread isAnd) inner
+
+                { g = other } ->
+                    [ other ]
+
         flat isAnd fs =
             Array.mapAndFlatten
                 (\g ->
-                    when { g = tidy (pushNot g), isAnd = isAnd } is
+                    when { g = tidy g, isAnd = isAnd } is
                         { g = F.And inner, isAnd = True } ->
                             inner
 
@@ -7037,7 +7133,7 @@ tidy f =
                         { g = other } ->
                             [ other ]
                 )
-                fs
+                (Array.mapAndFlatten (spread isAnd) fs)
 
         once fs =
             Array.foldl

@@ -1,0 +1,165 @@
+module Main exposing (main)
+
+{-| `check [--decode] FILE.corepb...`: the refinement checker run natively on
+a build's staged Core (geng-lang `m4-refine-wrap.md` §WR16), as the CLI runs
+it on node: every module outside `core` checked, with its questions recorded.
+
+It prints one line of counts: the goals by verdict, the questions, the Omega
+tests they took, and how large they were (hypotheses and atoms, the mean and
+the largest). With `--decode` it reads the files and stops, so that the time
+the checker takes can be told from the time reading them takes.
+-}
+
+import Bytes
+import Console
+import Geng.Core as Core
+import Geng.Core.Wire as Wire
+import Geng.Refine.Check as Check exposing (Outcome(..))
+import Geng.Refine.Formula as F
+import Os.Env as Env
+import Os.File as File
+import Os.Path as Path
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Env.getEnvironment
+        |> Task.andThen
+            (\env ->
+                let
+                    decodeOnly =
+                        Array.member "--decode" env.args
+
+                    files =
+                        Array.keepIf (\a -> a /= "--decode") env.args
+                in
+                File.initialize
+                    |> Task.andThen
+                        (\permission ->
+                            files
+                                |> Array.map (\f -> File.readFile permission (Path.fromString f) |> Task.map (\bytes -> { name = f, bytes = bytes }))
+                                |> Task.sequence
+                        )
+                    |> Task.mapError (\_ -> "cannot read a file")
+                    |> Task.andThen
+                        (\read ->
+                            read
+                                |> Array.foldl
+                                    (\f acc ->
+                                        when acc is
+                                            Err e ->
+                                                Err e
+
+                                            Ok ms ->
+                                                when Wire.read f.bytes is
+                                                    Ok m ->
+                                                        Ok (Array.pushLast m ms)
+
+                                                    Err e ->
+                                                        Err (f.name ++ ": " ++ Wire.errorToString e)
+                                    )
+                                    (Ok [])
+                                |> (\r ->
+                                        when r is
+                                            Ok ms ->
+                                                Task.succeed ms
+
+                                            Err e ->
+                                                Task.fail e
+                                   )
+                        )
+                    |> Task.andThen
+                        (\modules ->
+                            if decodeOnly then
+                                Console.write ("modules " ++ String.fromInt (Array.length modules) ++ "\n")
+
+                            else
+                                Console.write (summary (check modules) ++ "\n")
+                        )
+                    |> Task.onError (\e -> Console.writeErr ("check: " ++ e ++ "\n") |> Task.andThen (\_ -> Env.exitWithCode 1))
+            )
+
+
+check : Array Core.Module -> { goals : Array Check.Goal, queries : Array Check.Query }
+check modules =
+    Check.checkWith
+        { recording = True, everyModule = False, explain = False, fallbacks = False }
+        (\name -> name.package /= "core")
+        modules
+
+
+summary : { goals : Array Check.Goal, queries : Array Check.Query } -> String
+summary run =
+    let
+        count p =
+            Array.foldl
+                (\g n ->
+                    if p g.outcome then
+                        n + 1
+
+                    else
+                        n
+                )
+                0
+                run.goals
+
+        sizes =
+            Array.map
+                (\q ->
+                    { hypotheses = Array.length q.hypotheses
+                    , atoms = Array.length (F.atoms (F.all (Array.pushLast (F.not q.goal) q.hypotheses)))
+                    , tests = q.tests
+                    }
+                )
+                run.queries
+
+        total f =
+            Array.foldl (\s n -> n + f s) 0 sizes
+
+        largest f =
+            Array.foldl (\s n -> max n (f s)) 0 sizes
+
+        mean f =
+            if Array.isEmpty sizes then
+                0
+
+            else
+                total f // Array.length sizes
+
+        field name value =
+            name ++ "=" ++ String.fromInt value
+    in
+    String.join " "
+        [ field "goals" (Array.length run.goals)
+        , field "proved" (count (\o -> o == Proved))
+        , field "refuted"
+            (count
+                (\o ->
+                    when o is
+                        Refuted _ ->
+                            True
+
+                        _ ->
+                            False
+                )
+            )
+        , field "undecided"
+            (count
+                (\o ->
+                    when o is
+                        Undecided _ ->
+                            True
+
+                        _ ->
+                            False
+                )
+            )
+        , field "queries" (Array.length sizes)
+        , field "tests" (total .tests)
+        , field "hyp_mean" (mean .hypotheses)
+        , field "hyp_max" (largest .hypotheses)
+        , field "atoms_mean" (mean .atoms)
+        , field "atoms_max" (largest .atoms)
+        , field "tests_max" (largest .tests)
+        ]

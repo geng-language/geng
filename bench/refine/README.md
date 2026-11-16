@@ -36,3 +36,6 @@
   left open, `--only NAME` prints one function's facts.
 - `semver/cases.py --z3 Z3` is §RF11: refinements before and after a
   release, and the magnitude entailment gives each.
+- `wide-records/` is `m4-refine-wrap.md` §WR16: generated records of N
+  refined fields and the checker built natively, measured at 10 to 1,000
+  fields (its own `README.md`).

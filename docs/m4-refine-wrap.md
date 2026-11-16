@@ -8,7 +8,10 @@ built (§WR10, Dgmk10); `@candidate` built (§WR11, Dgmk11); `Bitwise` by a
 constant built (§WR12, Dgmk12); a case of a constructor bound in place
 keeps no dead fallback (§WR13, Dgmk13); `Bitwise.popCount` at every
 integer type built (§WR14, Dgmk14); the other integer types built (§WR15,
-Dgmk15); next, how the checker's time grows (`bench/refine/wide-records`).**
+Dgmk15); how the checker's time grows measured, a conjunction asked one
+conjunct at a time, and 300 fields checked natively in 1.1 s (§WR16,
+Dgmk16); next, the checker on the CLI's worker, whose stack a step of some
+hundreds of bindings needs (§WR16).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -112,7 +115,7 @@ and `suites`.
     functions of many bindings: `bench/refine/wide-records`, generated
     modules at 10, 100 and 1,000 fields, measured as `m3-scaling.md` does
     (time, queries, query size, splinters). Target: 300 fields in under
-    10 s natively.
+    10 s natively. Built, §WR16: 1.12 s.
 
 ## WR3 · Surveys, after the pieces
 
@@ -806,6 +809,100 @@ remainder's own type, each type's bounds at its ends and past them,
 
 As §WR15 says. Supersedes D822's `Int`-only rule for the integer types.
 
+## WR16 · How the checker's time grows with a record's fields (2026-11-16)
+
+Piece 10. `bench/refine/wide-records/` writes a program whose state is a
+record of N refined fields and whose step binds names for each (`gen.py`),
+in two shapes: `queues`, N/2 bounded queues side by side, each a count
+`c<i>` (0 to 8) and a mark `u<i> <= c<i>`, so a field's refinement reads at
+most one other, a step of four bindings a queue with a flag added as 0 or 1
+and a clamp; and `stages`, N bytes passed down a line, each the one before
+plus its index modulo 256 unless the line is held. `run.py` builds each on
+node through the CLI, keeps the staged Core (`bench/refine-build/wrap.sh`),
+and runs `driver/check`, the checker built natively, on it: its time less
+the time reading the Core takes, and the questions it asked, their Omega
+tests and their size.
+
+**What it found first.** The record built at the end of a step owes its
+type's invariant, one goal, the conjunction of every field's refinement.
+Its question held every field's facts, since the cone of a goal that names
+every field is everything: at 40 fields 540 hypotheses over 180 atoms, and
+the time a test takes grows with that faster than the number of tests
+does (169, 337, 677 tests at 10, 20, 40 fields). Natively 0.54 s at 10
+fields, 5.17 s at 20, 59.5 s at 40, and 100 not done in 900 s; the node
+build 4.1 s, 18.7 s, 207 s.
+
+**A conjunction is asked one conjunct at a time** (Dgmk16). `H => A && B`
+holds exactly when `H => A` and `H => B` do, so `decideHow` asks each
+conjunct of a goal on its own (`askConjunct`, the cone and Dnene35's lean
+try as before), and the goal is proved when every one is. Each question is
+then one field's: 27 hypotheses over 9 atoms at most, at every width. The
+first conjunct not proved is the goal's outcome, and every conjunct is
+still asked, so that each sum one reaches owes its obligation as before
+(without that, `ring-size-strengthen`'s `c.tail + 1` was never asked once
+the size was refuted). A refuted conjunct's counterexample names its own
+cone's atoms, which for a record is the one field that fails
+(`refine/wide-record`: `stepUnguarded`'s fifth queue, with `s.c4 = 8` and a
+put, where the whole goal named all twelve fields' values); one whose cone
+has no atoms, `n < n` from `f n` for `0 <= i && i < n`, is asked again under
+the whole goal's cone, so that it still says `n = 0`. Verdicts are
+unchanged in every refine case; five cases' counterexamples are now the
+failing conjunct's alone (`candidates`, `constructors`, `ring-buffer`,
+`ring-size-strengthen`, `package/boundary`) and `loops`' another of the
+same goal's, and `ring-size-strengthen`'s goals come in another order.
+The reject case `refinement-not-proved` re-records one line: `i = -1`,
+which breaks `0 <= i`, where it said `Array.length a = 0` and `i = 0`.
+
+**What it found second.** With questions of a fixed size the time still
+grew as N^3: 6.5 s natively at 300 fields, 289 s at 1,000. `perf` put it in
+`tidy`, which the report runs on each fact it shows: a predicate of N
+conjuncts parses as `a && (b && (c && …))`, and `tidy` flattened it a level
+at a time, each level rendering every part below it to compare them, N^2
+for each of the N goals that show the invariant as a fact. It now spreads a
+chain of its own kind to its leaves first and tidies each once. The text is
+the same in every case.
+
+**Measured** (`run.py`, gmktec7, the native time less reading the Core):
+
+| shape | fields | node build | native check | questions | tests | hypotheses (mean, largest) | atoms (mean, largest) |
+|---|---|---|---|---|---|---|---|
+| queues | 10 | 2.50 s | 0.02 s | 50 | 218 | 13, 27 | 4, 9 |
+| queues | 100 | 2.34 s | 0.23 s | 500 | 2,196 | 13, 27 | 4, 9 |
+| queues | 250 | stack | 0.83 s | 1,250 | 5,494 | 13, 27 | 4, 9 |
+| queues | 300 | stack | **1.12 s** | 1,500 | 6,594 | 13, 27 | 4, 9 |
+| queues | 1,000 | stack | 12.45 s | 5,000 | 21,994 | 13, 27 | 4, 9 |
+| stages | 10 | 1.13 s | 0.00 s | 51 | 87 | 8, 20 | 2, 7 |
+| stages | 100 | 1.67 s | 0.10 s | 501 | 897 | 8, 20 | 2, 7 |
+| stages | 200 | 2.91 s | 0.31 s | 1,001 | 1,797 | 8, 20 | 2, 7 |
+| stages | 250 | 3.85 s | 0.48 s | 1,251 | 2,247 | 8, 20 | 2, 7 |
+| stages | 1,000 | stack | 9.25 s | 5,001 | 8,997 | 8, 20 | 2, 7 |
+
+The target, 300 fields checked in under 10 s natively, is met with room:
+1.12 s. What is left grows as N^2 (0.23 s, 1.12 s, 12.45 s at 100, 300,
+1,000 queues fields): every question gathers its cone from all the facts in
+scope, which a step of N bindings holds N of. Indexing the facts by atom
+once a definition would make each question's cone its own size; not done,
+since 1,000 fields in 12 s is not yet what anyone waits on.
+
+**What it found third: the CLI cannot read the Core of such a step on
+node.** A step of some hundreds of bindings is a Core `let` some hundreds
+deep, and `Terminal.Refine` reads the staged Core and runs the checker on
+node's own stack, where the backends and the formatter run on a worker
+with a stack of 1 GiB (D645, D786). From 300 bindings (`stages` at 300
+fields, `queues` at 200; 250 bindings build) the build either refuses with `CANNOT CHECK REFINEMENTS`
+(`StackExhausted`, from `Protobuf.Decode`'s guard) or ends on a JavaScript
+`RangeError` in `Geng.Core.Wire`'s second stage, past the guard: a crash.
+The native checker reads the same files on its 8 MiB stack, and a native
+build of the same program without refinements builds. The fix is the
+checker on the worker as well; `open-items.md` has it as the next piece.
+
+## Dgmk16 · A goal that is a conjunction is asked one conjunct at a time
+
+As §WR16 says: each conjunct with its own cone, the first not proved the
+goal's outcome, every one asked for the sums it reaches, and a refuted one
+with no atoms of its own asked again under the whole goal's cone for its
+counterexample.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
@@ -829,3 +926,5 @@ As §WR15 says. Supersedes D822's `Int`-only rule for the integer types.
   width, and the checker bounds it (§WR14).
 - **Dgmk15** — every integer type is read as `Int` is, with its own range,
   its atoms typed by name, and a predicate typed as code is (§WR15).
+- **Dgmk16** — a goal that is a conjunction is asked one conjunct at a
+  time, each with its own cone (§WR16).
