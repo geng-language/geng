@@ -154,6 +154,18 @@ i32_rows() ->
         fun() -> geng_prim:i32_clz(-1) end),
     row("i32_clz: the minimum", 0, fun() -> geng_prim:i32_clz(-2147483648) end),
     row("i32_clz: the maximum", 1, fun() -> geng_prim:i32_clz(2147483647) end),
+
+    %% geng-lang Dgmk14: the one bits of the two's complement pattern, so a
+    %% negative counts its sign's ones, at each width.
+    row("i32_popcnt: zero", 0, fun() -> geng_prim:i32_popcnt(0) end),
+    row("i32_popcnt: minus one is the whole width", 32, fun() -> geng_prim:i32_popcnt(-1) end),
+    row("i32_popcnt: the minimum", 1, fun() -> geng_prim:i32_popcnt(-2147483648) end),
+    row("i32_popcnt: the maximum", 31, fun() -> geng_prim:i32_popcnt(2147483647) end),
+    row("i32_popcnt: alternate bits", 16, fun() -> geng_prim:i32_popcnt(16#55555555) end),
+    row("i64_popcnt: minus one is the whole width", 64, fun() -> geng_prim:i64_popcnt(-1) end),
+    row("i64_popcnt: the minimum", 1, fun() -> geng_prim:i64_popcnt(-9223372036854775808) end),
+    row("u32_popcnt: the maximum", 32, fun() -> geng_prim:u32_popcnt(4294967295) end),
+    row("u64_popcnt: the maximum", 64, fun() -> geng_prim:u64_popcnt(18446744073709551615) end),
     ok.
 
 %% D2 keeps 64-bit integers off `Int` because JavaScript pays a BigInt for

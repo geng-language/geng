@@ -9,23 +9,24 @@ module Case
   2 Array.Builder
   3 Array.Transient
   4 Basics
-  5 Bytes
-  6 Bytes.Encode
-  7 Bytes.Owned
-  8 Char
-  9 Dict
-  10 Float32
-  11 Inspect
-  12 Int64
-  13 Json.Encode
-  14 Math
-  15 Maybe
-  16 Result
-  17 Source
-  18 String
-  19 Task.Context
-  20 UInt32
-  21 UInt64
+  5 Bitwise
+  6 Bytes
+  7 Bytes.Encode
+  8 Bytes.Owned
+  9 Char
+  10 Dict
+  11 Float32
+  12 Inspect
+  13 Int64
+  14 Json.Encode
+  15 Math
+  16 Maybe
+  17 Result
+  18 Source
+  19 String
+  20 Task.Context
+  21 UInt32
+  22 UInt64
 
 -- typed
   row
@@ -3318,7 +3319,52 @@ int =
               "Int countLeadingZeros"
               $n24
         let
-          $n25 =
+          $n29 =
+            app
+              Inspect.$i$Inspect$Array$inspect$s481937b7
+              let
+                $n25 =
+                  Bitwise.$i$Bits$Int$popCount
+              in
+                let
+                  $n26 =
+                    array
+                      a
+                      b
+                      0i32
+                      -1i32
+                      -2147483648i32
+                in
+                  let
+                    $n27 =
+                      prim arr_length
+                        $n26
+                  in
+                    let
+                      $n28 =
+                        app
+                          Array.mapHelp$kI4I4
+                          $n25
+                          $n26
+                          0i32
+                          $n27
+                          prim tr_new
+                            $n27
+                    in
+                      prim tr_to_array
+                        $n28
+        in
+          let
+            $n30 =
+              prim str_append
+                " = "
+                $n29
+          in
+            prim str_append
+              "Int popCount"
+              $n30
+        let
+          $n31 =
             app
               Inspect.$i$Inspect$Float$inspect
               app
@@ -3326,14 +3372,14 @@ int =
                 a
         in
           let
-            $n26 =
+            $n32 =
               prim str_append
                 " = "
-                $n25
+                $n31
           in
             prim str_append
               "Int toFloat"
-              $n26
+              $n32
 
 opaque$kI8 : (Basics.Int, Basics.$I8 -> Basics.$I8)
 opaque$kI8 =
@@ -3611,7 +3657,36 @@ int64 =
               "Int64 shifts"
               $n14
         let
-          $n19 =
+          $n17 =
+            app
+              Inspect.$i$Inspect$Array$inspect$s481937b7
+              array
+                let
+                  $n15 =
+                    prim i64_popcnt
+                      a
+                in
+                  prim i64_to_i32
+                    $n15
+                let
+                  $n16 =
+                    prim i64_popcnt
+                      b
+                in
+                  prim i64_to_i32
+                    $n16
+        in
+          let
+            $n18 =
+              prim str_append
+                " = "
+                $n17
+          in
+            prim str_append
+              "Int64 popCount"
+              $n18
+        let
+          $n23 =
             app
               Inspect.$i$Inspect$Array$inspect$s481937b7
               array
@@ -3658,44 +3733,44 @@ int64 =
 
                 prim i64_to_i32
                   a
-          $n16 =
+          $n20 =
             app
               Inspect.$i$Inspect$Int64$inspect
               prim i32_to_i64
                 -5i32
-          $n15 =
+          $n19 =
             app
               Inspect.$i$Inspect$Float$inspect
               prim i64_to_f64
                 a
-          $n17 =
-            prim str_append
-              " "
-              $n15
-          $n18 =
-            prim str_append
-              $n16
-              $n17
-          $n20 =
-            prim str_append
-              " "
-              $n18
           $n21 =
             prim str_append
+              " "
               $n19
+          $n22 =
+            prim str_append
               $n20
+              $n21
+          $n24 =
+            prim str_append
+              " "
+              $n22
+          $n25 =
+            prim str_append
+              $n23
+              $n24
         in
           let
-            $n22 =
+            $n26 =
               prim str_append
                 " = "
-                $n21
+                $n25
           in
             prim str_append
               "Int64 conversions"
-              $n22
+              $n26
         let
-          $n25 =
+          $n29 =
             app
               Inspect.$i$Inspect$Array$inspect$s4caf42f8
               array
@@ -3705,69 +3780,69 @@ int64 =
                     Int64.roundFloat
                     2.5f64
                 let
-                  $n23 =
+                  $n27 =
                     prim f64_neg
                       2.5f64
                 in
                   app
                     Int64.fromIntegralFloat
                     prim f64_floor
-                      $n23
+                      $n27
                 app
                   Int64.fromIntegralFloat
                   prim f64_ceil
                     2.1f64
                 let
-                  $n24 =
+                  $n28 =
                     prim f64_neg
                       2.9f64
                 in
                   app
                     Int64.fromIntegralFloat
                     prim f64_trunc
-                      $n24
+                      $n28
         in
           let
-            $n26 =
+            $n30 =
               prim str_append
                 " = "
-                $n25
+                $n29
           in
             prim str_append
               "Int64 from floats"
-              $n26
+              $n30
         let
-          $n30 =
+          $n34 =
             app
               Inspect.$i$Inspect$Array$inspect$s4caf42f8
               array
                 let
-                  $n27 =
+                  $n31 =
                     prim i32_as_u32
                       -1i32
                 in
                   prim u32_to_i64
-                    $n27
+                    $n31
                 let
-                  $n28 =
+                  $n32 =
                     prim i32_to_i64
                       -1i32
-                  $n29 =
+                  $n33 =
                     prim i64_as_u64
-                      $n28
+                      $n32
                 in
                   prim u64_as_i64
-                    $n29
+                    $n33
         in
           let
-            $n31 =
+            $n35 =
               prim str_append
                 " = "
-                $n30
+                $n34
           in
             prim str_append
               "Int64 from unsigned"
-              $n31
+              $n35
 
 owned : String.String
 owned =
@@ -5719,79 +5794,108 @@ uint32 =
               "UInt32 shifts"
               $n13
         let
-          $n26 =
+          $n16 =
+            app
+              Inspect.$i$Inspect$Array$inspect$s481937b7
+              array
+                let
+                  $n14 =
+                    prim u32_popcnt
+                      a
+                in
+                  prim u32_as_i32
+                    $n14
+                let
+                  $n15 =
+                    prim u32_popcnt
+                      b
+                in
+                  prim u32_as_i32
+                    $n15
+        in
+          let
+            $n17 =
+              prim str_append
+                " = "
+                $n16
+          in
+            prim str_append
+              "UInt32 popCount"
+              $n17
+        let
+          $n30 =
             app
               Inspect.$i$Inspect$Array$inspect$s481937b7
               array
                 prim u32_as_i32
                   a
-          $n23 =
+          $n27 =
             app
               Inspect.$i$Inspect$Float$inspect
               let
-                $n14 =
+                $n18 =
                   prim u32_to_i64
                     a
               in
                 prim i64_to_f64
-                  $n14
-          $n15 =
+                  $n18
+          $n19 =
             prim i32_to_i64
               -1i32
-          $n16 =
+          $n20 =
             prim i64_to_i32
-              $n15
-          $n17 =
+              $n19
+          $n21 =
             prim i32_as_u32
-              $n16
-          $n18 =
+              $n20
+          $n22 =
             app
               String.fromUInt32
-              $n17
-          $n19 =
+              $n21
+          $n23 =
             prim str_append_uu
               "UInt32"
               ")"
-          $n20 =
-            prim str_append_uu
-              " : "
-              $n19
-          $n21 =
-            prim str_append_uu
-              $n18
-              $n20
-          $n22 =
-            prim str_append_uu
-              "("
-              $n21
           $n24 =
             prim str_append_uu
-              " "
-              $n22
-          $n25 =
-            prim str_append
+              " : "
               $n23
+          $n25 =
+            prim str_append_uu
+              $n22
               $n24
-          $n27 =
-            prim str_append
-              " "
+          $n26 =
+            prim str_append_uu
+              "("
               $n25
           $n28 =
-            prim str_append
+            prim str_append_uu
+              " "
               $n26
+          $n29 =
+            prim str_append
               $n27
+              $n28
+          $n31 =
+            prim str_append
+              " "
+              $n29
+          $n32 =
+            prim str_append
+              $n30
+              $n31
         in
           let
-            $n29 =
+            $n33 =
               prim str_append
                 " = "
-                $n28
+                $n32
           in
             prim str_append
               "UInt32 conversions"
-              $n29
+              $n33
         let
-          $n30 =
+          $n34 =
             app
               Inspect.$i$Inspect$Array$inspect$s273de89a
               array
@@ -5809,14 +5913,14 @@ uint32 =
                   2.9f64
         in
           let
-            $n31 =
+            $n35 =
               prim str_append
                 " = "
-                $n30
+                $n34
           in
             prim str_append
               "UInt32 from floats"
-              $n31
+              $n35
 
 uint64 : Array.Array String.String
 uint64 =
@@ -6032,51 +6136,60 @@ uint64 =
               "UInt64 shifts"
               $n13
         let
-          $n33 =
+          $n18 =
             app
               Inspect.$i$Inspect$Array$inspect$s481937b7
               array
                 let
                   $n14 =
+                    prim u64_popcnt
+                      a
+                  $n15 =
+                    prim u64_to_u32
+                      $n14
+                in
+                  prim u32_as_i32
+                    $n15
+                let
+                  $n16 =
+                    prim u64_popcnt
+                      b
+                  $n17 =
+                    prim u64_to_u32
+                      $n16
+                in
+                  prim u32_as_i32
+                    $n17
+        in
+          let
+            $n19 =
+              prim str_append
+                " = "
+                $n18
+          in
+            prim str_append
+              "UInt64 popCount"
+              $n19
+        let
+          $n39 =
+            app
+              Inspect.$i$Inspect$Array$inspect$s481937b7
+              array
+                let
+                  $n20 =
                     prim u64_to_u32
                       a
                 in
                   prim u32_as_i32
-                    $n14
-          $n30 =
+                    $n20
+          $n36 =
             app
               Inspect.$i$Inspect$Float$inspect
               prim u64_to_f64
                 a
-          $n15 =
+          $n21 =
             prim u32_to_u64
               5u32
-          $n16 =
-            app
-              String.fromUInt64
-              $n15
-          $n17 =
-            prim str_append_uu
-              "UInt64"
-              ")"
-          $n18 =
-            prim str_append_uu
-              " : "
-              $n17
-          $n19 =
-            prim str_append_uu
-              $n16
-              $n18
-          $n27 =
-            prim str_append_uu
-              "("
-              $n19
-          $n20 =
-            prim i32_to_i64
-              -1i32
-          $n21 =
-            prim i64_as_u64
-              $n20
           $n22 =
             app
               String.fromUInt64
@@ -6093,46 +6206,72 @@ uint64 =
             prim str_append_uu
               $n22
               $n24
-          $n26 =
+          $n33 =
             prim str_append_uu
               "("
               $n25
-          $n28 =
-            prim str_append_uu
-              " "
+          $n26 =
+            prim i32_to_i64
+              -1i32
+          $n27 =
+            prim i64_as_u64
               $n26
+          $n28 =
+            app
+              String.fromUInt64
+              $n27
           $n29 =
             prim str_append_uu
-              $n27
-              $n28
+              "UInt64"
+              ")"
+          $n30 =
+            prim str_append_uu
+              " : "
+              $n29
           $n31 =
             prim str_append_uu
-              " "
-              $n29
-          $n32 =
-            prim str_append
+              $n28
               $n30
+          $n32 =
+            prim str_append_uu
+              "("
               $n31
           $n34 =
-            prim str_append
+            prim str_append_uu
               " "
               $n32
           $n35 =
-            prim str_append
+            prim str_append_uu
               $n33
               $n34
+          $n37 =
+            prim str_append_uu
+              " "
+              $n35
+          $n38 =
+            prim str_append
+              $n36
+              $n37
+          $n40 =
+            prim str_append
+              " "
+              $n38
+          $n41 =
+            prim str_append
+              $n39
+              $n40
         in
           let
-            $n36 =
+            $n42 =
               prim str_append
                 " = "
-                $n35
+                $n41
           in
             prim str_append
               "UInt64 conversions"
-              $n36
+              $n42
         let
-          $n37 =
+          $n43 =
             app
               Inspect.$i$Inspect$Array$inspect$sdfe1f977
               array
@@ -6154,14 +6293,14 @@ uint64 =
                   2.9f64
         in
           let
-            $n38 =
+            $n44 =
               prim str_append
                 " = "
-                $n37
+                $n43
           in
             prim str_append
               "UInt64 from floats"
-              $n38
+              $n44
 
 utf8s : Array.Array Basics.Int
 utf8s =

@@ -33,12 +33,14 @@
 -module(geng_prim).
 -compile([no_auto_import]).
 
-%% IntOp, all 59 of it: the four widths, and `i32_clz` which D345 appended.
+%% IntOp, all 63 of it: the four widths, `i32_clz` which D345 appended, and
+%% `popcnt` at each width, which geng-lang Dgmk14 appended.
 %% `u32` and `u64` have no `shr`, because A11 binds both right shifts on an
 %% unsigned type to `ushr` and `Core.Prim.allPrims` has no code for one.
 -export([i32_add/2, i32_sub/2, i32_mul/2, i32_neg/1, i32_div/2, i32_rem/2,
          i32_eq/2, i32_lt/2, i32_and/2, i32_or/2, i32_xor/2, i32_not/1,
          i32_shl/2, i32_shr/2, i32_ushr/2, i32_clz/1]).
+-export([i32_popcnt/1, i64_popcnt/1, u32_popcnt/1, u64_popcnt/1]).
 -export([i64_add/2, i64_sub/2, i64_mul/2, i64_neg/1, i64_div/2, i64_rem/2,
          i64_eq/2, i64_lt/2, i64_and/2, i64_or/2, i64_xor/2, i64_not/1,
          i64_shl/2, i64_shr/2, i64_ushr/2]).
@@ -239,6 +241,19 @@ i32_clz(A) -> clz(A band 16#FFFFFFFF, 32).
 
 clz(0, N) -> N;
 clz(U, N) -> clz(U bsr 1, N - 1).
+
+%% geng-lang Dgmk14: the one bits of the value's pattern at its width. The
+%% runtime has no population count, so each clears the lowest one bit
+%% until none is left, at most the width's count of steps,
+%% over the unsigned reading, so a negative counts its two's complement bits.
+%% The answer is at most 64, so it is the same integer at every width.
+i32_popcnt(A) -> popcnt(A band 16#FFFFFFFF, 0).
+i64_popcnt(A) -> popcnt(A band 16#FFFFFFFFFFFFFFFF, 0).
+u32_popcnt(A) -> popcnt(A, 0).
+u64_popcnt(A) -> popcnt(A, 0).
+
+popcnt(0, N) -> N;
+popcnt(U, N) -> popcnt(U band (U - 1), N + 1).
 
 %% -- IntOp I64 --
 %%

@@ -6,7 +6,8 @@ built in code (§WR4) and in predicates (§WR5, Dgmk6); `==` on records built
 at each call (§WR8, Dgmk9); what holds each, §WR9; the report as JSON
 built (§WR10, Dgmk10); `@candidate` built (§WR11, Dgmk11); `Bitwise` by a
 constant built (§WR12, Dgmk12); a case of a constructor bound in place
-keeps no dead fallback (§WR13, Dgmk13); next, `Bitwise.popCount`.**
+keeps no dead fallback (§WR13, Dgmk13); `Bitwise.popCount` at every
+integer type built (§WR14, Dgmk14); next, the other integer types.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -679,6 +680,67 @@ gate passes. §WR11 had not run the scaling gate.
 As §WR13 says: in the Core inliner, not the BEAM emitter, since the dead
 test is in the Core every backend reads.
 
+## WR14 · `Bitwise.popCount` at every integer type (2026-11-15)
+
+Piece 8. **`popCount : a -> Int` is a method of `Bits`**, so it is one name
+at the eight integer types, as the class's own doc already promised ("a
+popcount … should be writable once"). It counts the one bits of the
+value's pattern at its width: a negative value counts its two's complement
+ones, so `-1` is the width at a signed type and the minimum is one bit.
+
+**`popcnt` is appended at all four widths**, codes 220 to 223 (`i32`,
+`i64`, `u32`, `u64`), after Dnene32's 219 and outside the int group's
+comprehension, which still stops at `ushr`, so no earlier code moves
+(`core.md` C13; `Core.Prim`, `Canonicalize.Prim`, `Geng.Core.Prim`). Each
+answers a value of its own width, `unary` like `clz`, and `core` converts
+it to an `Int` (`i64_to_i32`, `u32_as_i32`, `u64_to_u32`), which cannot
+change a count of at most 64. The narrow types use `i32_popcnt` on the
+widened value, masked to 8 or 16 bits first where the type is signed.
+
+| target | `popcnt` |
+|---|---|
+| JavaScript | `_Bits_popcount32`: pairs, nibbles and bytes summed in place, then one `Math.imul`; `_Bits_popcount64`: the unsigned pattern's two 32-bit halves, as a `BigInt`. Both in `bitsHelpers`, emitted when a program reaches one of the eleven (`isBits`, which was `isFloatBits`) |
+| C | `__builtin_popcount` and `__builtin_popcountll` on the unsigned pattern |
+| BEAM | a loop clearing the lowest one bit, over the pattern masked to the width; `Range` bounds `i32_popcnt` from 0 to 32 |
+
+**The checker**: `Bits.read` answers `Bitwise.popCount` of a constant
+itself. Of a value, the call is one atom (§WR7), shown as `Bitwise.popCount
+x`, and `Atom.callLemmas` bounds it from 0 to 32 at `Int`. That is all it
+knows: a refuted goal's counterexample gives the count a value in range
+that need not be the count of the value it shows (`fewer` is refuted with
+`Bitwise.popCount x = 32, x = 0`), as two equal calls' counterexamples
+already could. Other integer types are piece 9, and `popCount` in a
+predicate §WR3's survey.
+
+**Bootstrapping a primitive `core` declares.** The front end is built by
+the previous `app`, whose ownership checker reads Core through the old
+`Geng.Core.Prim`, so the first build refused `core.Bitwise` ("NoSuchPrim
+(220 : UInt32)"). It takes two builds: one with `core` not yet calling the
+new primitives, which makes an `app` that knows their codes, then one with
+it.
+
+**What holds it**: `corpus/accept/bitwise-popcount`, nine rows over the
+eight types' edges and a generic `ones : Bits a => Array a -> String`, on
+every target, its answers counted by Python; `accept/prim-coverage` reaches
+all four (`Int popCount = [3, 31, 0, 32, 1]` and one row per wide type);
+both primitive differentials (`beam-prim-diff`'s `gen.js` transcribes the
+two helpers, and `c-prim-diff` checks the four C functions against it);
+`geng_prim_rules.erl`, nine rows; `tests/Core/PrimSpec.hs` pins 224 codes
+and the four new ones; `wire.py`'s `no-such-prim` is 224;
+`corpus/refine/popcount`, nine goals, six proved and three refuted (a
+count of 32 is possible, a table of 32 is one short, two values are not
+tied); `Test.Bits` and `Test.Atom`, five tests (55 → 60), the bound's
+upper end set to 31 failing one.
+
+The fork's Haskell test suite had not compiled since TO23 and TO24 added
+`_moduleMeant` and a constructor's doc to Core, and §WR11 `_moduleCandidates`:
+no gate runs it. The 14 places are brought up to date and it passes, 452
+examples.
+
+## Dgmk14 · `popCount` is a `Bits` method, `popcnt` a primitive at every width, and the checker bounds it
+
+As §WR14 says.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
@@ -698,3 +760,5 @@ test is in the Core every backend reads.
   a predicate's needs a constant (§WR12).
 - **Dgmk13** — a case of a constructor bound in place drops what follows a
   branch that always matches (§WR13).
+- **Dgmk14** — `popCount` is a `Bits` method, `popcnt` a primitive at every
+  width, and the checker bounds it (§WR14).

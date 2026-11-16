@@ -71,10 +71,23 @@ const SH64 = [0, 1, 7, 31, 32, 33, 62, 63];
 const asIntN = (x) => BigInt.asIntN(64, x);
 const asUintN = (x) => BigInt.asUintN(64, x);
 
+// `popcnt`'s two helpers, from `bitsHelpers` (geng-lang Dgmk14).
+function _Bits_popcount32(x) {
+  x = x - ((x >>> 1) & 0x55555555);
+  x = (x & 0x33333333) + ((x >>> 2) & 0x33333333);
+  x = (x + (x >>> 4)) & 0x0F0F0F0F;
+  return Math.imul(x, 0x01010101) >>> 24;
+}
+function _Bits_popcount64(x) {
+  var u = BigInt.asUintN(64, x);
+  return BigInt(_Bits_popcount32(Number(u & 0xFFFFFFFFn)) + _Bits_popcount32(Number(u >> 32n)));
+}
+
 for (const a of I32) {
   row("i32_neg", [i(a)], i((-a) | 0));
   row("i32_not", [i(a)], i(~a));
   row("i32_clz", [i(a)], i(Math.clz32(a)));
+  row("i32_popcnt", [i(a)], i(_Bits_popcount32(a)));
   for (const s of SH32) {
     row("i32_shl", [i(a), i(s)], i(a << s));
     row("i32_shr", [i(a), i(s)], i(a >> s));
@@ -101,6 +114,7 @@ for (const a of I32) {
 for (const a of U32) {
   row("u32_neg", [i(a)], i((-a) >>> 0));
   row("u32_not", [i(a)], i(~a >>> 0));
+  row("u32_popcnt", [i(a)], i(_Bits_popcount32(a)));
   for (const s of SH32) {
     row("u32_shl", [i(a), i(s)], i((a << s) >>> 0));
     row("u32_ushr", [i(a), i(s)], i(a >>> s));
@@ -124,6 +138,7 @@ for (const a of U32) {
 for (const a of I64) {
   row("i64_neg", [i(a)], i(asIntN(-a)));
   row("i64_not", [i(a)], i(~a));
+  row("i64_popcnt", [i(a)], i(_Bits_popcount64(a)));
   for (const s of SH64) {
     row("i64_shl", [i(a), i(s)], i(asIntN(a << BigInt(s))));
     row("i64_shr", [i(a), i(s)], i(a >> BigInt(s)));
@@ -148,6 +163,7 @@ for (const a of I64) {
 for (const a of U64) {
   row("u64_neg", [i(a)], i(asUintN(-a)));
   row("u64_not", [i(a)], i(asUintN(~a)));
+  row("u64_popcnt", [i(a)], i(_Bits_popcount64(a)));
   for (const s of SH64) {
     row("u64_shl", [i(a), i(s)], i(asUintN(a << BigInt(s))));
     row("u64_ushr", [i(a), i(s)], i(a >> BigInt(s)));

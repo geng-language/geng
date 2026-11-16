@@ -57,19 +57,19 @@ typedef union {
     X2(i32_add, I32, I32, I32) X2(i32_sub, I32, I32, I32) X2(i32_mul, I32, I32, I32) X1(i32_neg, I32, I32) \
     X2(i32_div, I32, I32, I32) X2(i32_rem, I32, I32, I32) X2(i32_eq, I32, I32, B) X2(i32_lt, I32, I32, B) \
     X2(i32_and, I32, I32, I32) X2(i32_or, I32, I32, I32) X2(i32_xor, I32, I32, I32) X1(i32_not, I32, I32) \
-    X2(i32_shl, I32, I32, I32) X2(i32_shr, I32, I32, I32) X2(i32_ushr, I32, I32, I32) X1(i32_clz, I32, I32) \
+    X2(i32_shl, I32, I32, I32) X2(i32_shr, I32, I32, I32) X2(i32_ushr, I32, I32, I32) X1(i32_clz, I32, I32) X1(i32_popcnt, I32, I32) \
     X2(i64_add, I64, I64, I64) X2(i64_sub, I64, I64, I64) X2(i64_mul, I64, I64, I64) X1(i64_neg, I64, I64) \
     X2(i64_div, I64, I64, I64) X2(i64_rem, I64, I64, I64) X2(i64_eq, I64, I64, B) X2(i64_lt, I64, I64, B) \
     X2(i64_and, I64, I64, I64) X2(i64_or, I64, I64, I64) X2(i64_xor, I64, I64, I64) X1(i64_not, I64, I64) \
-    X2(i64_shl, I64, I32, I64) X2(i64_shr, I64, I32, I64) X2(i64_ushr, I64, I32, I64) \
+    X2(i64_shl, I64, I32, I64) X2(i64_shr, I64, I32, I64) X2(i64_ushr, I64, I32, I64) X1(i64_popcnt, I64, I64) \
     X2(u32_add, U32, U32, U32) X2(u32_sub, U32, U32, U32) X2(u32_mul, U32, U32, U32) X1(u32_neg, U32, U32) \
     X2(u32_div, U32, U32, U32) X2(u32_rem, U32, U32, U32) X2(u32_eq, U32, U32, B) X2(u32_lt, U32, U32, B) \
     X2(u32_and, U32, U32, U32) X2(u32_or, U32, U32, U32) X2(u32_xor, U32, U32, U32) X1(u32_not, U32, U32) \
-    X2(u32_shl, U32, I32, U32) X2(u32_ushr, U32, I32, U32) \
+    X2(u32_shl, U32, I32, U32) X2(u32_ushr, U32, I32, U32) X1(u32_popcnt, U32, U32) \
     X2(u64_add, U64, U64, U64) X2(u64_sub, U64, U64, U64) X2(u64_mul, U64, U64, U64) X1(u64_neg, U64, U64) \
     X2(u64_div, U64, U64, U64) X2(u64_rem, U64, U64, U64) X2(u64_eq, U64, U64, B) X2(u64_lt, U64, U64, B) \
     X2(u64_and, U64, U64, U64) X2(u64_or, U64, U64, U64) X2(u64_xor, U64, U64, U64) X1(u64_not, U64, U64) \
-    X2(u64_shl, U64, I32, U64) X2(u64_ushr, U64, I32, U64) \
+    X2(u64_shl, U64, I32, U64) X2(u64_ushr, U64, I32, U64) X1(u64_popcnt, U64, U64) \
     X2(f64_add, F64, F64, F64) X2(f64_sub, F64, F64, F64) X2(f64_mul, F64, F64, F64) X2(f64_div, F64, F64, F64) \
     X1(f64_neg, F64, F64) X1(f64_abs, F64, F64) X1(f64_sqrt, F64, F64) X1(f64_floor, F64, F64) \
     X1(f64_ceil, F64, F64) X1(f64_trunc, F64, F64) X2(f64_eq, F64, F64, B) X2(f64_lt, F64, F64, B) \

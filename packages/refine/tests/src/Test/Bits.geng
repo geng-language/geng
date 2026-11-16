@@ -50,6 +50,11 @@ tests =
         , test "constants alone: Bitwise's own answer" <| \_ ->
             Bits.read "shiftRightZfBy" [ Lin.fromInt 1, Lin.fromInt -32 ]
                 |> Expect.equal (Just (Lin.fromInt 2147483632))
+        , test "popCount of a constant: Bitwise's own answer" <| \_ ->
+            Array.map (\v -> Bits.read "popCount" [ Lin.fromInt v ]) [ 0, -1, 255, -2147483648 ]
+                |> Expect.equal (Array.map (\v -> Just (Lin.fromInt v)) [ 0, 32, 8, 1 ])
+        , test "popCount of a value: not read here, a call bounded by Atom" <| \_ ->
+            Bits.read "popCount" [ x ] |> Expect.equal Nothing
         , test "two values: not read" <| \_ ->
             Bits.read "and" [ x, Lin.variable "y" ] |> Expect.equal Nothing
         , test "a shift by a value: not read" <| \_ ->

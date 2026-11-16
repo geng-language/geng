@@ -1,0 +1,171 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  ones
+  results
+
+ones : forall a. (Bitwise.Bits a) => (Array.Array a -> String.String)
+ones =
+  \wit $w0 ->
+    \values ->
+      app
+        witapp
+          Inspect.$i$Inspect$Array$inspect
+          Inspect.$i$Inspect$Int
+        app
+          Array.map
+          access .popCount
+            $w0
+          values
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int"
+      .value =
+        app
+          witapp
+            Case.ones
+            Bitwise.$i$Bits$Int
+          array
+            0i32
+            1i32
+            -1i32
+            7i32
+            255i32
+            2147483647i32
+            -2147483648i32
+            1431655765i32
+            -256i32
+            123456789i32
+    record
+      .name =
+        "Int64"
+      .value =
+        app
+          witapp
+            Case.ones
+            Bitwise.$i$Bits$Int64
+          array
+            0i64
+            1i64
+            -1i64
+            Int64.maxValue
+            Int64.minValue
+            4294967296i64
+            6148914691236517205i64
+            1234567890123456789i64
+    record
+      .name =
+        "UInt32"
+      .value =
+        app
+          witapp
+            Case.ones
+            Bitwise.$i$Bits$UInt32
+          array
+            0u32
+            1u32
+            UInt32.maxValue
+            2147483648u32
+            4042322160u32
+    record
+      .name =
+        "UInt64"
+      .value =
+        app
+          witapp
+            Case.ones
+            Bitwise.$i$Bits$UInt64
+          array
+            0u64
+            1u64
+            UInt64.maxValue
+            9223372036854775808u64
+            18446744069414584320u64
+    record
+      .name =
+        "Int8"
+      .value =
+        app
+          witapp
+            Case.ones
+            Bitwise.$i$Bits$Int8
+          array
+            0i32
+            1i32
+            -1i32
+            127i32
+            -128i32
+            -86i32
+    record
+      .name =
+        "UInt8"
+      .value =
+        app
+          witapp
+            Case.ones
+            Bitwise.$i$Bits$UInt8
+          array
+            0i32
+            1i32
+            255i32
+            128i32
+            170i32
+    record
+      .name =
+        "Int16"
+      .value =
+        app
+          witapp
+            Case.ones
+            Bitwise.$i$Bits$Int16
+          array
+            0i32
+            1i32
+            -1i32
+            32767i32
+            -32768i32
+            -21846i32
+    record
+      .name =
+        "UInt16"
+      .value =
+        app
+          witapp
+            Case.ones
+            Bitwise.$i$Bits$UInt16
+          array
+            0i32
+            1i32
+            65535i32
+            32768i32
+            43690i32
+    record
+      .name =
+        "Int of a sum"
+      .value =
+        app
+          String.fromInt
+          app
+            Basics.$i$Num$Int$add
+            app
+              Bitwise.$i$Bits$Int$popCount
+              app
+                Bitwise.$i$Bits$Int$shiftLeftBy
+                31i32
+                1i32
+            app
+              Bitwise.$i$Bits$Int$popCount
+              app
+                Bitwise.$i$Bits$Int$complement
+                0i32
+

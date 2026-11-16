@@ -9,6 +9,7 @@ they answer (sound), and, by a literal, of no other (exact).
 -}
 
 import BigInt
+import Bitwise
 import Dict
 import Expect exposing (Expectation)
 import Fuzz exposing (Fuzzer)
@@ -66,6 +67,18 @@ tests =
             , test "different arguments, different results: allowed" <| \_ -> callsAllowed { a = 3, b = 4, ra = 1, rb = 2 } |> Expect.equal True
             , test "two functions are never tied" <| \_ ->
                 Atom.callLemmas [ Atom.callKey "u" "f" [ "i" ++ Atom.encodeLin x ], Atom.callKey "u" "g" [ "i" ++ Atom.encodeLin x ] ]
+                    |> Expect.equal []
+            ]
+        , describe "a call core bounds (m4-refine-wrap.md §WR14)"
+            [ test "Bitwise.popCount's bounds hold of what it answers" <| \_ ->
+                Array.keepIf (\v -> Basics.not (popCountAllows v (Bitwise.popCount v))) popCountValues
+                    |> Expect.equal []
+            , test "and refuse what it cannot answer" <| \_ ->
+                [ -1, 33 ]
+                    |> Array.keepIf (popCountAllows 5)
+                    |> Expect.equal []
+            , test "another function is not bounded" <| \_ ->
+                Atom.callLemmas [ Atom.callKey "u" "app:Main.popCount" [ "i" ++ Atom.encodeLin x ] ]
                     |> Expect.equal []
             ]
         ]
@@ -188,6 +201,20 @@ callsAllowed { a, b, ra, rb } =
             Atom.callKey "u" "f" [ "i" ++ Atom.encodeLin y ]
     in
     Array.all (F.holdsAt (model [ { first = "x", second = a }, { first = "y", second = b }, { first = ka, second = ra }, { first = kb, second = rb } ])) (Atom.callLemmas [ ka, kb ])
+
+
+popCountAllows : Int -> Int -> Bool
+popCountAllows v r =
+    let
+        key =
+            Atom.callKey "u" "core:Bitwise.$i$Bits$Int$popCount" [ "i" ++ Atom.encodeLin x ]
+    in
+    Array.all (F.holdsAt (model [ { first = "x", second = v }, { first = key, second = r } ])) (Atom.callLemmas [ key ])
+
+
+popCountValues : Array Int
+popCountValues =
+    Array.range -40 40 ++ [ 2147483647, negate 2147483647 - 1, 0x55555555, 255, -256 ]
 
 
 -- HELPERS

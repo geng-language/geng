@@ -245,7 +245,9 @@ SUITES = [
     Suite("url", "packages/url/tests", [Run("Main", {"passed": 105, "failed": 0})], beam=True, native=True),
     # 42 since m4-refine-wrap.md §WR10: §WR9's atoms, and the report as JSON.
     # 55 since §WR12: `Bitwise` by a constant against `Bitwise` itself.
-    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 55, "failed": 0})], beam=True, native=True),
+    # 60 since §WR14: `popCount` of a constant, of a value left to a call
+    # atom, and that atom's bounds sound and refusing what it cannot answer.
+    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 60, "failed": 0})], beam=True, native=True),
     Suite("node", "vendor/gren-lang/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",

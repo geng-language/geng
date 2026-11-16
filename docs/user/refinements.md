@@ -561,6 +561,13 @@ refuted at the byte that does, `b = 128`, with the shift shown as the
 arithmetic it is read as. Two values, `Bitwise.and a b`, are a value the
 checker does not see inside, the same for the same operands.
 
+**`Bitwise.popCount`** ([`m4-refine-wrap.md`] §WR14) of a constant is its
+answer, and of a value at `Int` a value from 0 to 32, the same for the same
+operand: `Bitwise.popCount x` indexes a table of 33 slots, and not one of
+32. A refuted goal's counterexample gives the count a value in that range,
+which need not be the count of the `x` it shows. A predicate cannot name
+`popCount` yet.
+
 **`==` on records** ([`m4-refine-wrap.md`] §WR6) compares field by field,
 as the compiler's own `==` does: `{ fg = if selected then a else fg, bold =
 selected } == { fg = if selected then b else fg, bold = selected }` is known

@@ -1,0 +1,40 @@
+module Case exposing (results)
+
+{-| `Bitwise.popCount` at the eight integer types (`m4-refine-wrap.md` §WR14,
+Dgmk14), each at its edges.
+
+The count is of the value's pattern at its width, so a negative value counts
+its two's complement ones: `-1` is the width at every signed type, and the
+minimum is one bit. Each width is its own primitive (`i32_popcnt` and its
+three siblings) or, for the four narrow types, `Int`'s on the widened value,
+masked to the width first where the type is signed. `ones` is written once
+for every type, which is what `Bits` is for.
+-}
+
+import Bitwise exposing (Bits)
+import Int16
+import Int64
+import Int8
+import UInt16
+import UInt32
+import UInt64
+import UInt8
+
+
+ones : Bits a => Array a -> String
+ones values =
+    inspect (Array.map Bitwise.popCount values)
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Int", value = ones [ 0, 1, -1, 7, 255, 2147483647, -2147483648, 0x55555555, -256, 123456789 ] }
+    , { name = "Int64", value = ones [ (0 : Int64), 1, -1, Int64.maxValue, Int64.minValue, 4294967296, 0x5555555555555555, 1234567890123456789 ] }
+    , { name = "UInt32", value = ones [ (0 : UInt32), 1, UInt32.maxValue, 0x80000000, 0xF0F0F0F0 ] }
+    , { name = "UInt64", value = ones [ (0 : UInt64), 1, UInt64.maxValue, 0x8000000000000000, 0xFFFFFFFF00000000 ] }
+    , { name = "Int8", value = ones [ (0 : Int8), 1, -1, 127, -128, -86 ] }
+    , { name = "UInt8", value = ones [ (0 : UInt8), 1, 255, 128, 0xAA ] }
+    , { name = "Int16", value = ones [ (0 : Int16), 1, -1, 32767, -32768, -21846 ] }
+    , { name = "UInt16", value = ones [ (0 : UInt16), 1, 65535, 32768, 0xAAAA ] }
+    , { name = "Int of a sum", value = String.fromInt (Bitwise.popCount (Bitwise.shiftLeftBy 31 1) + Bitwise.popCount (Bitwise.complement 0)) }
+    ]

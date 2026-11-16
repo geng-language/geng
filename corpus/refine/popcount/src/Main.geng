@@ -1,0 +1,66 @@
+module Main exposing (main)
+
+{-| `Bitwise.popCount` (m4-refine-wrap.md §WR14): of a constant, `Bitwise`'s
+own answer; of a value, a call whose result is from 0 to 32, one value for
+equal arguments, and nothing more. -}
+
+import Bitwise
+import Task exposing (Task)
+
+
+{-| A count of the bits set is never more than the width. -}
+bitsSet : Int -> (r : Int where 0 <= r && r <= 32)
+bitsSet x =
+    Bitwise.popCount x
+
+
+{-| ... and can be the whole width: `-1` has all 32. -}
+fewer : Int -> (r : Int where r < 32)
+fewer x =
+    Bitwise.popCount x
+
+
+{-| An index into a table of 33 slots, one for each count. -}
+histogram : (table : Array Int where Array.length table == 33) -> Int -> Int
+histogram table x =
+    at table (Bitwise.popCount x)
+
+
+at : (array : Array Int) -> (i : Int where 0 <= i && i < Array.length array) -> Int
+at array i =
+    Array.get i array |> Maybe.withDefault 0
+
+
+{-| A table of 32 is one short. -}
+shortTable : (table : Array Int where Array.length table == 32) -> Int -> Int
+shortTable table x =
+    at table (Bitwise.popCount x)
+
+
+{-| Of a constant, the count itself. -}
+byte : Int -> (r : Int where r == 8)
+byte _ =
+    Bitwise.popCount 255
+
+
+{-| One value, twice. -}
+same : Int -> (r : Int where r == 0)
+same x =
+    Bitwise.popCount x - Bitwise.popCount x
+
+
+{-| Of two values, nothing ties the two counts. -}
+apart : Int -> Int -> (r : Int where r == 0)
+apart x y =
+    Bitwise.popCount x - Bitwise.popCount y
+
+
+{-| A parity, from the count's remainder. -}
+parity : Int -> (r : Int where 0 <= r && r <= 1)
+parity x =
+    modBy 2 (Bitwise.popCount x)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

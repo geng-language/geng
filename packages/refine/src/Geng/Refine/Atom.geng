@@ -300,6 +300,9 @@ arguments are equal (Ackermann's reduction): for each pair, either the
 results are equal or some `Int` argument differs. An argument known by a key
 must be the same key in both, or the pair is left alone. Each is a fact of
 pure functions; the problem stays linear.
+
+And a call whose result `core` bounds is within its bounds: `Bitwise.popCount`
+at `Int` of a value is from 0 to 32 (`m4-refine-wrap.md` §WR14, Dgmk14).
 -}
 callLemmas : Array String -> Array Formula
 callLemmas atoms =
@@ -335,5 +338,24 @@ callLemmas atoms =
 
                 else
                     [ F.any ([ F.eq (Lin.variable x.key) (Lin.variable y.key) ] ++ Array.mapAndFlatten (Maybe.withDefault []) differences) ]
+
+        bounded x =
+            when callBounds x.function is
+                Just b ->
+                    [ F.le (Lin.fromInt b.lo) (Lin.variable x.key), F.le (Lin.variable x.key) (Lin.fromInt b.hi) ]
+
+                Nothing ->
+                    []
     in
-    Array.mapAndFlatten (\x -> Array.mapAndFlatten (pair x) calls) calls
+    Array.mapAndFlatten bounded calls ++ Array.mapAndFlatten (\x -> Array.mapAndFlatten (pair x) calls) calls
+
+
+{-| The bounds `core` gives a function's `Int` result whatever its arguments,
+by the function as `callKey` names it. -}
+callBounds : String -> Maybe { lo : Int, hi : Int }
+callBounds function =
+    if String.endsWith ":Bitwise.$i$Bits$Int$popCount" (unescapeAtom function) then
+        Just { lo = 0, hi = 32 }
+
+    else
+        Nothing

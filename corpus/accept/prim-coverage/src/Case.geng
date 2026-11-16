@@ -10,7 +10,7 @@ program to the compiler's own table: it asks the backend, through
 live one must be reached except those `case.json` lists as unreachable from
 outside `core`, which `core` declares nowhere. `tr_length` was one until
 `Array.Builder.append` wrote its array at the builder's length in one call
-(geng-lang `m4-puritty.md` D904); `tr_slice` is `Builder.slice` (D983); `tr_rotate` is `Builder.rotate` (D991); `tr_append_slice` is `Builder.appendSlice` (D996); `bytes_from_array` is `Bytes.fromUInt8s` (D1018); the `bo_` group is `Bytes.Owned` (D1031); `bytes_span_within` is `Bytes.spanWithin` (Dnene27); `tr_push_utf8`, `tr_span_masked` and `tr_append_narrowed` are `Builder.pushUtf8`, `spanMasked` and `appendNarrowed` (Dnene32). `str_join` (D1052) is `String.join`'s body, which this build never reaches: on JavaScript the function is its `Array.join` extern, and the row "String split join" calls it on the other targets. The four `_u` and `_uu` appends (D1056) and the two copies `str_fresh` and `arr_fresh` (D1059) are made only by the native appends pass, which a JavaScript build does not run. A primitive
+(geng-lang `m4-puritty.md` D904); `tr_slice` is `Builder.slice` (D983); `tr_rotate` is `Builder.rotate` (D991); `tr_append_slice` is `Builder.appendSlice` (D996); `bytes_from_array` is `Bytes.fromUInt8s` (D1018); the `bo_` group is `Bytes.Owned` (D1031); `bytes_span_within` is `Bytes.spanWithin` (Dnene27); `tr_push_utf8`, `tr_span_masked` and `tr_append_narrowed` are `Builder.pushUtf8`, `spanMasked` and `appendNarrowed` (Dnene32); `i32_popcnt` and its three siblings are `Bitwise.popCount` (Dgmk14). `str_join` (D1052) is `String.join`'s body, which this build never reaches: on JavaScript the function is its `Array.join` extern, and the row "String split join" calls it on the other targets. The four `_u` and `_uu` appends (D1056) and the two copies `str_fresh` and `arr_fresh` (D1059) are made only by the native appends pass, which a JavaScript build does not run. A primitive
 appended to `Core.Prim` therefore fails this case until a row here calls it.
 
 The rows are grouped by width and by primitive group. Each prints `inspect` of
@@ -73,6 +73,7 @@ int =
     , row "Int bitwise" (inspect [ Bitwise.and a b, Bitwise.or a b, Bitwise.xor a b, Bitwise.complement a ])
     , row "Int shifts" (inspect [ Bitwise.shiftLeftBy 3 a, Bitwise.shiftRightBy 1 b, Bitwise.shiftRightZfBy 28 b ])
     , row "Int countLeadingZeros" (inspect (Array.map Bitwise.countLeadingZeros [ a, 0, 1, -1, 2147483647, -2147483648 ]))
+    , row "Int popCount" (inspect (Array.map Bitwise.popCount [ a, b, 0, -1, -2147483648 ]))
     , row "Int toFloat" (inspect (toFloat a))
     ]
 
@@ -93,6 +94,7 @@ int64 =
     , row "Int64 == < compare" (inspect [ a == b, a < b ] ++ " " ++ inspect (compare a b))
     , row "Int64 bitwise" (inspect [ Bitwise.and a b, Bitwise.or a b, Bitwise.xor a b, Bitwise.complement a ])
     , row "Int64 shifts" (inspect [ Bitwise.shiftLeftBy 3 a, Bitwise.shiftRightBy 1 b, Bitwise.shiftRightZfBy 60 b ])
+    , row "Int64 popCount" (inspect [ Bitwise.popCount a, Bitwise.popCount b ])
     , row "Int64 conversions" (inspect [ Int64.toInt a, Int64.toIntWrap a ] ++ " " ++ inspect (Int64.fromInt -5) ++ " " ++ inspect (Int64.toFloat a))
     , row "Int64 from floats" (inspect [ Int64.round 2.5, Int64.floor -2.5, Int64.ceiling 2.1, Int64.truncate -2.9 ])
     , row "Int64 from unsigned" (inspect [ Int64.fromUInt32 (UInt32.fromIntWrap -1), Int64.fromUInt64Wrap (UInt64.fromIntWrap -1) ])
@@ -115,6 +117,7 @@ uint32 =
     , row "UInt32 == < compare" (inspect [ a == b, a < b ] ++ " " ++ inspect (compare a b))
     , row "UInt32 bitwise" (inspect [ Bitwise.and a b, Bitwise.or a b, Bitwise.xor a b, Bitwise.complement a ])
     , row "UInt32 shifts" (inspect [ Bitwise.shiftLeftBy 3 a, Bitwise.shiftRightBy 1 a, Bitwise.shiftRightZfBy 28 a ])
+    , row "UInt32 popCount" (inspect [ Bitwise.popCount a, Bitwise.popCount b ])
     , row "UInt32 conversions" (inspect [ UInt32.toIntWrap a ] ++ " " ++ inspect (UInt32.toFloat a) ++ " " ++ inspect (UInt32.fromInt64Wrap (Int64.fromInt -1)))
     , row "UInt32 from floats" (inspect [ UInt32.round 2.5, UInt32.floor 2.5, UInt32.ceiling 2.1, UInt32.truncate 2.9 ])
     ]
@@ -136,6 +139,7 @@ uint64 =
     , row "UInt64 == < compare" (inspect [ a == b, a < b ] ++ " " ++ inspect (compare a b))
     , row "UInt64 bitwise" (inspect [ Bitwise.and a b, Bitwise.or a b, Bitwise.xor a b, Bitwise.complement a ])
     , row "UInt64 shifts" (inspect [ Bitwise.shiftLeftBy 3 a, Bitwise.shiftRightBy 1 a, Bitwise.shiftRightZfBy 60 a ])
+    , row "UInt64 popCount" (inspect [ Bitwise.popCount a, Bitwise.popCount b ])
     , row "UInt64 conversions" (inspect [ UInt64.toIntWrap a ] ++ " " ++ inspect (UInt64.toFloat a) ++ " " ++ inspect (UInt64.fromUInt32 b32) ++ " " ++ inspect (UInt64.fromInt64Wrap (Int64.fromInt -1)))
     , row "UInt64 from floats" (inspect [ UInt64.round 2.5, UInt64.floor 2.5, UInt64.ceiling 2.1, UInt64.truncate 2.9 ])
     ]

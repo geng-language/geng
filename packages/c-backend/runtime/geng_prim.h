@@ -74,6 +74,10 @@ static inline int32_t geng_prim_i32_shr(int32_t a, int32_t s) {
 
 static inline int32_t geng_prim_i32_ushr(int32_t a, int32_t s) { return (int32_t) ((uint32_t) a >> ((uint32_t) s & 31)); }
 static inline int32_t geng_prim_i32_clz(int32_t a) { return a == 0 ? 32 : __builtin_clz((uint32_t) a); }
+/* geng-lang Dgmk14: the one bits of the pattern at each width, which clang
+ * and gcc lower to `popcnt` where the target has it and to a short sequence
+ * where it does not. */
+static inline int32_t geng_prim_i32_popcnt(int32_t a) { return __builtin_popcount((uint32_t) a); }
 
 /* ---- IntOp: Int64 ---------------------------------------------------------- */
 
@@ -100,6 +104,7 @@ static inline int64_t geng_prim_i64_and(int64_t a, int64_t b) { return a & b; }
 static inline int64_t geng_prim_i64_or(int64_t a, int64_t b) { return a | b; }
 static inline int64_t geng_prim_i64_xor(int64_t a, int64_t b) { return a ^ b; }
 static inline int64_t geng_prim_i64_not(int64_t a) { return ~a; }
+static inline int64_t geng_prim_i64_popcnt(int64_t a) { return __builtin_popcountll((uint64_t) a); }
 static inline int64_t geng_prim_i64_shl(int64_t a, int32_t s) { return (int64_t) ((uint64_t) a << ((uint32_t) s & 63)); }
 
 static inline int64_t geng_prim_i64_shr(int64_t a, int32_t s) {
@@ -123,6 +128,7 @@ static inline int32_t geng_prim_u32_and(int32_t a, int32_t b) { return a & b; }
 static inline int32_t geng_prim_u32_or(int32_t a, int32_t b) { return a | b; }
 static inline int32_t geng_prim_u32_xor(int32_t a, int32_t b) { return a ^ b; }
 static inline int32_t geng_prim_u32_not(int32_t a) { return ~a; }
+static inline int32_t geng_prim_u32_popcnt(int32_t a) { return __builtin_popcount((uint32_t) a); }
 static inline int32_t geng_prim_u32_shl(int32_t a, int32_t s) { return (int32_t) ((uint32_t) a << ((uint32_t) s & 31)); }
 static inline int32_t geng_prim_u32_ushr(int32_t a, int32_t s) { return (int32_t) ((uint32_t) a >> ((uint32_t) s & 31)); }
 
@@ -140,6 +146,7 @@ static inline int64_t geng_prim_u64_and(int64_t a, int64_t b) { return a & b; }
 static inline int64_t geng_prim_u64_or(int64_t a, int64_t b) { return a | b; }
 static inline int64_t geng_prim_u64_xor(int64_t a, int64_t b) { return a ^ b; }
 static inline int64_t geng_prim_u64_not(int64_t a) { return ~a; }
+static inline int64_t geng_prim_u64_popcnt(int64_t a) { return __builtin_popcountll((uint64_t) a); }
 static inline int64_t geng_prim_u64_shl(int64_t a, int32_t s) { return (int64_t) ((uint64_t) a << ((uint32_t) s & 63)); }
 static inline int64_t geng_prim_u64_ushr(int64_t a, int32_t s) { return (int64_t) ((uint64_t) a >> ((uint32_t) s & 63)); }
 

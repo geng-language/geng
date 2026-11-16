@@ -11103,8 +11103,8 @@ the way to build the first Geng-written compiler from source.
       then surveys of element refinements, bit operations between values
       (shared with the model checker above), a type wider than 64 bits and
       a step loop updating an array in place. The probe is run (§WR1);
-      pieces 1 to 7 are built (§WR4 to §WR12, Dgmk6 to Dgmk12); next,
-      `Bitwise.popCount`.
+      pieces 1 to 8 are built (§WR4 to §WR14, Dgmk6 to Dgmk14); next,
+      the other integer types.
 - [x] **A case on a value just built, on the BEAM** (found 2026-11-15,
       by §WR12's unit tests under `suites.py`'s `refine-beam`): `m /= Just
       (BigInt.fromInt v)` left a fallback `erlc` proves never matches.

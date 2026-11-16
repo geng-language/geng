@@ -22,6 +22,10 @@ runs of zeros when it is. The rest follow from `and`, each exact for every
 | `shiftRightZfBy k x` | `divFloor (2^k) (modBy (2^32) x)` |
 | `shiftLeftBy k x` | `modBy (2^32) (x * 2^k + 2^31) - 2^31`, the product wrapped |
 
+`popCount` of a constant is `Bitwise`'s answer, and of a value `Nothing`
+here: the call is one atom, which `Atom.callLemmas` bounds from 0 to 32
+(§WR14, Dgmk14).
+
 A count below 1 is the identity and one of 32 or more saturates, as
 `Bitwise`'s A4 table says. `shiftLeftBy` wraps, as it is defined to, rather
 than owing that its product stays within `Int`: packing a byte into the top
@@ -143,6 +147,9 @@ computed name values =
 
         { name = "shiftRightZfBy", values = [ k, x ] } ->
             Just (Bitwise.shiftRightZfBy k x)
+
+        { name = "popCount", values = [ x ] } ->
+            Just (Bitwise.popCount x)
 
         _ ->
             Nothing
