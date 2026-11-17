@@ -198,9 +198,9 @@ rows cp =
     , row "Ctrl-C typed" (typed cp "interrupt" "\u{0003}")
     , row "closing the handle closes the console" (hungUp cp)
     , row "a second child does not hold the console" (notInherited cp)
-    , row "0 columns" (spawnOn cp { columns = 0, rows = 24, utf8 = True } "size" |> Task.map (\_ -> "started"))
-    , row "32,768 rows" (spawnOn cp { columns = 80, rows = 32768, utf8 = True } "size" |> Task.map (\_ -> "started"))
-    , row "40,000 columns" (spawnOn cp { columns = 40000, rows = 24, utf8 = True } "size" |> Task.map (\_ -> "started"))
+    , row "0 columns" (spawnOn cp { columns = 0, rows = 24, widthInPixels = 0, heightInPixels = 0, utf8 = True } "size" |> Task.map (\_ -> "started"))
+    , row "32,768 rows" (spawnOn cp { columns = 80, rows = 32768, widthInPixels = 0, heightInPixels = 0, utf8 = True } "size" |> Task.map (\_ -> "started"))
+    , row "40,000 columns" (spawnOn cp { columns = 40000, rows = 24, widthInPixels = 0, heightInPixels = 0, utf8 = True } "size" |> Task.map (\_ -> "started"))
     , row "a resize to 0 rows" (badResize cp)
     , row "a program that is not there" (Process.spawn cp "geng-no-such-program" [] (Process.defaultSpawnOptions (Terminal consoleSize)) |> Task.map (\_ -> "started"))
     , row "pipes and console apart" (apart cp)
@@ -235,7 +235,7 @@ describeError e =
 
 consoleSize : Process.TerminalOptions
 consoleSize =
-    { columns = 160, rows = 50, utf8 = True }
+    { columns = 160, rows = 50, widthInPixels = 0, heightInPixels = 0, utf8 = True }
 
 
 spawnOn : Process.Permission -> Process.TerminalOptions -> String -> Task Error { child : Process.Child, terminal : Process.Terminal }
@@ -385,7 +385,7 @@ resized cp =
                 readUntil "ready" handle ""
                     |> Task.andThen
                         (\first ->
-                            Process.resize started.terminal { columns = 99, rows = 33 }
+                            Process.resize started.terminal { columns = 99, rows = 33, widthInPixels = 0, heightInPixels = 0 }
                                 |> Task.andThen (\_ -> File.write (Bytes.fromString "\u{000D}") handle)
                                 |> Task.andThen (\_ -> readAll handle first)
                                 |> Task.andThen
@@ -633,7 +633,7 @@ badResize cp =
     spawnOn cp consoleSize "echo"
         |> Task.andThen
             (\started ->
-                Process.resize started.terminal { columns = 80, rows = 0 }
+                Process.resize started.terminal { columns = 80, rows = 0, widthInPixels = 0, heightInPixels = 0 }
                     |> Task.map (\_ -> "resized")
                     |> Task.onError (\e -> Task.succeed ("failed: " ++ describeError e))
                     |> Task.andThen

@@ -296,13 +296,18 @@ static void close_all(int *fds, int count) {
         if (fds[k] >= 0) close(fds[k]);
 }
 
-/* A new pty's master, `columns` by `rows`, `IUTF8` set or cleared, and its
- * slave's name in `slave`; -1 with `errno` set when it cannot be made. */
-static int open_master(int32_t columns, int32_t rows, int32_t utf8, char *slave, size_t size) {
+/* A new pty's master, `columns` by `rows` (`width` by `height` pixels, 0
+ * unknown), `IUTF8` set or cleared, and its slave's name in `slave`; -1 with
+ * `errno` set when it cannot be made. */
+static int open_master(int32_t columns, int32_t rows, int32_t width, int32_t height, int32_t utf8, char *slave,
+                       size_t size) {
     int master = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
     if (master < 0) return -1;
     struct termios modes;
-    struct winsize window = {.ws_row = (unsigned short) rows, .ws_col = (unsigned short) columns};
+    struct winsize window = {.ws_row = (unsigned short) rows,
+                             .ws_col = (unsigned short) columns,
+                             .ws_xpixel = (unsigned short) width,
+                             .ws_ypixel = (unsigned short) height};
     int code = 0;
     if (grantpt(master) < 0 || unlockpt(master) < 0 || tcgetattr(master, &modes) < 0) code = errno;
     if (code == 0) code = ptsname_r(master, slave, size);
@@ -323,11 +328,12 @@ static int open_master(int32_t columns, int32_t rows, int32_t utf8, char *slave,
  * `EXTERNAL` and `CAPTURED` the handles of its standard input (none for
  * `CAPTURED`), output and error, and for `TERMINAL` the master's. `cwd` is
  * the working directory's bytes when `has_cwd` is 1. `mode`, `names` and
- * `values` are `environment`'s. `columns`, `rows` and `utf8` are a terminal's,
- * its size already held to 1 to 32,767 by `Os.Process`. */
+ * `values` are `environment`'s. `columns`, `rows`, `width`, `height` and
+ * `utf8` are a terminal's, its size already held to 1 to 32,767 and its
+ * pixels to 0 to 65,535 by `Os.Process`. */
 geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, void *cwd, int32_t mode, void *names,
-                                  void *values, int32_t connection, int32_t columns, int32_t rows, int32_t utf8,
-                                  geng_wait *wait) {
+                                  void *values, int32_t connection, int32_t columns, int32_t rows, int32_t width,
+                                  int32_t height, int32_t utf8, geng_wait *wait) {
     GENG_OS_CPATH(name, program, wait);
     int32_t argc = geng_array_length(args);
     geng_bytes **arg = geng_array_items(args);
@@ -369,7 +375,7 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
         err[0] = p[1], err[1] = p[0];
     }
     if (connection == TERMINAL) {
-        *master = open_master(columns, rows, utf8, slave, sizeof slave);
+        *master = open_master(columns, rows, width, height, utf8, slave, sizeof slave);
         if (*master < 0) goto failed;
     }
 
@@ -502,10 +508,14 @@ failed:
 
 /* The terminal whose master `handle` is made `columns` by `rows`, which tells
  * the program on it (`SIGWINCH`). A closed handle fails with `EBADF`. */
-geng_cancel geng_os_process_resize(void *handle, int32_t columns, int32_t rows, geng_wait *wait) {
+geng_cancel geng_os_process_resize(void *handle, int32_t columns, int32_t rows, int32_t width, int32_t height,
+                                   geng_wait *wait) {
     geng_os_handle *h = handle;
     if (h->fd < 0) return geng_os_fail(wait, EBADF);
-    struct winsize window = {.ws_row = (unsigned short) rows, .ws_col = (unsigned short) columns};
+    struct winsize window = {.ws_row = (unsigned short) rows,
+                             .ws_col = (unsigned short) columns,
+                             .ws_xpixel = (unsigned short) width,
+                             .ws_ypixel = (unsigned short) height};
     if (ioctl(h->fd, TIOCSWINSZ, &window) < 0) return geng_os_fail(wait, errno);
     return geng_os_succeed(wait, geng_slot_U(0));
 }

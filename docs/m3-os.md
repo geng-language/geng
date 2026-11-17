@@ -2042,3 +2042,28 @@ display listing `/proc/$$/fd`: without the change, 0, 1, 2, the shell's own
 10 and the four DejaVu Sans Mono faces (4 to 7); with it, by either path
 (the fallback forced), 0, 1, 2 and 10. The `os` cases pass on `geng-c` and
 `geng-c-gc` (46, the rest Windows').
+
+## OS38 · A terminal's size in pixels (Dnene61, 2026-11-17)
+
+puritty draws images (Sixel, Kitty's, iTerm2's), and a program that draws
+one sizes it by the terminal's pixels: timg reads them from `TIOCGWINSZ`
+when they are set, other programs read only that. `Os.Process` gave the
+size in cells alone, so every pty puritty started said 0 by 0 pixels.
+
+**Dnene61**: `TerminalOptions` and `TerminalSize` carry the terminal's
+size in pixels beside its cells, `widthInPixels` and `heightInPixels`, 0
+when not known, 0 to 65,535 each (Linux's `unsigned short`); a value
+outside is refused before anything starts, as a size in cells out of
+range is (§OS25). On Linux they are the pty's `ws_xpixel` and
+`ws_ypixel`, at the start and at each `resize`. On Windows a pseudo
+console has no size in pixels: they are checked and not passed on. A
+record field each, not a second function: Geng has no users to keep
+(the callers were puritty's three and five corpus cases).
+
+Measured: `os-process-terminal` gains three rows, the pixels a program
+reads at the start (800 by 480) and after a resize (990 by 660), by
+Python's `ioctl` since no shell command prints them, and 65,536 refused;
+it and the other changed cases pass on `geng-c` and `geng-c-gc`, their
+Windows forms unchanged (`os-process-terminal-windows` keeps its known
+Wine divergence). puritty's pty under the gate's font says 720 by 408
+for 80 by 24 cells of 9 by 17 (puritty `docs/images.md` IM21).

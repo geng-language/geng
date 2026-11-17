@@ -463,9 +463,12 @@ static void watch_done(void *env, uint8_t *buffer, uint32_t bytes, uint32_t erro
  * `CAPTURED`), output and error. `cwd` is the working directory's bytes when
  * `has_cwd` is 1. `mode`, `names` and `values` are `environment`'s. */
 geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, void *cwd, int32_t mode, void *names,
-                                  void *values, int32_t connection, int32_t columns, int32_t rows, int32_t utf8,
-                                  geng_wait *wait) {
+                                  void *values, int32_t connection, int32_t columns, int32_t rows, int32_t width,
+                                  int32_t height, int32_t utf8, geng_wait *wait) {
     (void) utf8;
+    /* a pseudo console has no size in pixels */
+    (void) width;
+    (void) height;
     /* A console's size is a `COORD`'s, two `SHORT`s. */
     if (connection == TERMINAL && (columns > 32767 || rows > 32767)) return geng_os_fail(wait, ERROR_INVALID_PARAMETER);
     GENG_OS_WPATH(name, program, wait);
@@ -633,8 +636,12 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
 
 /* The pseudo console made `columns` by `rows`. One that was closed, because
  * its program ended or its handle was, is left as it is. */
-geng_cancel geng_os_process_resize(void *handle, int32_t columns, int32_t rows, geng_wait *wait) {
+geng_cancel geng_os_process_resize(void *handle, int32_t columns, int32_t rows, int32_t width, int32_t height,
+                                   geng_wait *wait) {
     geng_os_handle *h = handle;
+    /* a pseudo console has no size in pixels */
+    (void) width;
+    (void) height;
     if (columns > 32767 || rows > 32767) return geng_os_fail(wait, ERROR_INVALID_PARAMETER);
     if (h->console == NULL) return geng_os_succeed(wait, geng_slot_U(0));
     HRESULT done = ResizePseudoConsole((HPCON) h->console, (COORD) {(SHORT) columns, (SHORT) rows});

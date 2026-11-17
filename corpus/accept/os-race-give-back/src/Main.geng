@@ -138,7 +138,7 @@ fromFile fs path others =
 `\r\n`, so that is what arrives. -}
 fromTerminal : Process.Permission -> Path -> Task Error String
 fromTerminal cp path =
-    Process.spawn cp "cat" [ Path.toString path ] (Process.defaultSpawnOptions (Terminal { columns = 80, rows = 24, utf8 = True }))
+    Process.spawn cp "cat" [ Path.toString path ] (Process.defaultSpawnOptions (Terminal { columns = 80, rows = 24, widthInPixels = 0, heightInPixels = 0, utf8 = True }))
         |> Task.andThen
             (\child ->
                 when Process.terminal child is
