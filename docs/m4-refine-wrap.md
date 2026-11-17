@@ -26,7 +26,8 @@ bit-blaster built, its goals answered in at most 11 ms natively but one,
 Omega test does not prove answered by it, with values the program can
 have, and held by Z3 as bit vectors (§WR26, Dgmk23); `Bitwise` between
 values, shifts by a value and `popCount` in a predicate, each the atom code's
-call is (§WR27, Dgmk24); next, the other surveys.**
+call is (§WR27, Dgmk24); refinements on an array's elements surveyed
+(§WR28).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -2096,6 +2097,175 @@ measure unparenthesized refused. `gren-format-lib`'s
 `Refinements/BitwisePredicates` fixture gains an operation between values,
 a shift by a value and `popCount` of a chain, and its random generator
 writes them from a stream of its own.
+
+## WR28 · Survey: refinements on an array's elements (2026-11-17)
+
+§WR3's next survey: "an array's elements can carry a refinement, including
+one that names another field, so a table of indexes into another table is
+checked once, where it is built, rather than at every read." A screen of
+cells whose colour indexes are valid in a 256-entry palette, a graph's
+adjacency entries below its node count, a histogram's bins.
+
+**Code reads 11 tables of indexes today, each through a default no run
+takes; the probe's 15 goals are all refused, at the first refinement in a
+type argument. Every question an element refinement asks is linear, one
+fresh atom for "an element", so the Omega test answers them as they are;
+the work is in the front end, Core's paths and a table of `core`'s array
+functions. Ten of those functions say nothing of their result's length,
+which the probe needs first.**
+
+### WR28.1 · What code asks today
+
+`bench/refine/elements/census.py` finds each name bound to an array's
+element (a `Just` of a read, a `getProven`, a lambda's parameter given to a
+fold or a map) and counts the ones used as another array's index, or tested
+against a bound, within the lines under the binding:
+
+| tree | element reads | used as an index | tested against a bound |
+|---|---:|---:|---:|
+| puritty `vt` | 137 | 3 | 6 |
+| puritty `app` | 360 | 3 | 31 |
+| puritty `packages` | 278 | 6 | 23 |
+| `core` | 44 | 0 | 2 |
+| `packages/` (Geng's own) | 1,088 | 6 | 41 |
+| `compiler-common` | 7 | 0 | 2 |
+| `compiler-node` | 12 | 0 | 0 |
+| `gren-format-lib` | 137 | 0 | 5 |
+
+Read by hand, the 18 index rows are 11 tables of indexes, each read
+through a default or a test that never fails: puritty's styles table by a
+style id (`Maybe.withDefault plainAttrs`), its pages by a span's page, its
+word table by a cell's word, three filters' orders into the rows they
+filter (`== Just True`); the SAT solver's clause numbers into its dead marks
+and into its sizes and levels (`Maybe.withDefault 0`), the AIG's literals
+into a model and a mark table, the ownership checker's lent arguments into
+its binders. The other seven are six reads of an index plus one in a test,
+genuinely absent at the end, and a range's offsets. The bound rows are
+nearly all data read and classified (a character's class, a digit), not an
+invariant held. As §WR21 found for bit operations, the demand is in the
+refinements that cannot be written: no code states a table's invariant,
+since nothing could check it.
+
+### WR28.2 · The probe
+
+`bench/refine/elements/probe` is 15 goals, 11 true and 4 false:
+
+| goal | true? | what it needs |
+|---|---|---|
+| `colourAt`: a cell's index read with `getProven` into the palette | T | an element read gives the element's fact |
+| `paint`: `Array.set` of an index proved in range | T | a write owes the element's fact |
+| `paintPast`: `Array.set` of 256 | F | the same, refuted |
+| `blank`: `[0, 7, 255]` as cells | T | a literal owes each element's |
+| `blankPast`: `[0, 256]` | F | the same, refuted |
+| `quantize`: `Array.map (\x -> modBy 256 x)` as cells | T | a map's callback owes it at its result |
+| `extend`: `Array.pushLast` of an index in range | T | a write, and the rest kept |
+| `degreeOfEnd`: an edge's end indexes the degree table | T | an element's fact naming another field, `e < nodes` |
+| `addNode`: one more node | T | a named field changed: every element's fact still holds, `e < nodes` ⇒ `e < nodes + 1` |
+| `dropNode`: one fewer node | F | the same, refuted at `e = nodes - 1` |
+| `histogram`: each sample a bin of `Array.update` | T | a fold's element gives its fact; `update` keeps the length |
+| `everyBin`: `Array.range 0 (n - 1)` as bins | T | `range`'s elements and length |
+| `sizeOfLive`: a live entry indexes the sizes | T | a fact naming another field's length |
+| `grow`: the sizes grown | T | a named length changed, `c < len` ⇒ `c < len + 1` |
+| `shrink`: the sizes shrunk | F | refuted at `c = len - 1` |
+
+**Today** every goal is refused before a question is asked:
+`MISPLACED REFINEMENT` at `cells : Array (c : Int where 0 <= c && c < 256)`,
+"an argument of a type is no such value". Without the element
+refinements, the same code asks what `core` should already answer and does
+not: `histogram`'s `Array.length r == n` is refuted (`Array.update`'s
+result has no length, so the fold's inferred invariant is `True`), and so
+is `everyBin`'s (`Array.range` has none either), and `getProven k` over
+`Array.range 0 (n - 1)` is refuted at `k = -1`.
+
+### WR28.3 · What it takes
+
+**One atom for "an element".** An element refinement is a predicate over
+a bound name, `c` in `Array (c : Int where 0 <= c && c < 256)`. The checker
+can keep, for each array value it knows, a fact over a fresh atom that
+stands for any of its elements, and every use is one question with no
+quantifier in it:
+
+- a read (`get`'s `Just`, `getProven`, `first`, a fold's or a map's
+  parameter) is a fresh atom with the fact assumed;
+- showing an array meets a refinement `P` is `fact(e) ⇒ P(e)` for a fresh
+  `e`: a literal's fact is `e == 0 || e == 7 || e == 255`, a `set`'s is the
+  old fact or `e == v`, a map's is its callback's result for a fresh
+  parameter with the source's fact;
+- a named value changed, `nodes` to `nodes + 1`, with the array kept, is
+  the same implication with the new value.
+
+All of it is linear arithmetic the Omega test decides; the oracle holds it
+as it holds every other question. The fold that walks an array is already
+a loop over a fresh element each turn (`foldAsLoop`), where the fact goes
+in.
+
+**`core`'s array functions.** `Array` exposes 57 functions. As to elements
+they are of four kinds: 10 give one out (`get`, `getProven`, `first`,
+`last`, `findFirst`, `findLast`, `minimum`, `maximum`, `popFirst`,
+`popLast`), about 21 pass one to a callback (the maps, folds, filters,
+finds, `any`, `all`, `partition`, `sortBy`, `sortWith`, `update`), about
+20 keep their input's (`reverse`, `slice`, the `take`s and `drop`s,
+`sort`, `remove`, `append`, `flatten`, `keepIf`), and about 18 write new
+ones (`singleton`, `repeat`, `range`, `initialize`, `set`, `setMany`,
+`insert`, the pushes, `splice`, the maps' results, a literal). Their
+signatures cannot say it: "the result is an element of `array`" needs a
+refinement that is a parameter of the signature (RX8.3's braces, Liquid
+Haskell's abstract refinements), which is a design of its own. A table in
+the checker, as `core`'s measures are a table (§RF2), says it for these.
+`Array.Builder` has the same four kinds.
+
+**Lengths first.** Ten of `Array`'s functions give no length today:
+`singleton`, `initialize`, `range`, `rangeChecked`, `setMany`, `update`,
+`insert`, `dropFirst`, `dropLast`, `takeLast`. `histogram` and `everyBin`
+need two of them whatever is built for elements; each is a result
+refinement in `core`'s own signature, as `set`'s and `pushLast`'s are.
+
+**The front end.** A refinement in a type argument is refused by
+canonicalization (TO15.3, "type arguments stay refused" in Dnene21).
+Allowing it at `Array` and `Array.Builder`, in a signature's argument or
+result and in a record field, needs a new step in a name's path in Core
+(`[StepArg 0, StepElement]`, a wire change), the predicate's names resolved
+as a field's are (other fields, other arguments), and the published
+interface carrying it (§RF11): an array is immutable, so an element
+refinement is covariant, weakened where it is read and strengthened where
+it is given, as an argument's and a result's are. A plain `Array Int`
+given where an element refinement is asked is shown only by how it was
+built; one from a function whose signature says nothing cannot be, and is
+"cannot show" as any unknown value is.
+
+### WR28.4 · The options
+
+1. **Lengths, no syntax.** The ten length refinements in `core`'s
+   signatures. Small, needed by any option, and answers `histogram`'s and
+   `everyBin`'s length today.
+2. **Element refinements on `Array` and `Array.Builder`, by a table.** The
+   syntax in a type argument of those two; `StepElement` in Core; the
+   checker's element fact, read and owed by a table of `core`'s functions,
+   the rest of `core` and every other function by its signature. Element
+   predicates may name what a field's may. Settles the probe's 15.
+3. **Abstract refinements** (RX8.3's braces) in place of the table:
+   `core`'s signatures say what each function does with elements, and a
+   program's own generic functions can too. General, and the right end
+   point, but a syntax and a design of their own, and the table is what it
+   would replace one function at a time.
+4. **Other type arguments by the same table**: `Maybe`'s payload
+   (`findIndex`'s index in range), `Dict`'s values. After 2, on the same
+   machinery.
+
+**Leaning: 1, then 2; 4 as each is asked for; 3 when a program's own
+generic functions need it.** Each is built as the pieces before were: a
+corpus case from the probe, the reject cases for what stays refused (a
+refinement in another type's argument), `refine` and `oracle` held, and
+the census's 11 tables written with element refinements and counted again.
+
+### WR28.5 · Questions for Gilbert
+
+1. Lengths, then element refinements on `Array` and `Array.Builder` by a
+   table of `core`'s functions?
+2. May an element's predicate name other fields and arguments, as the
+   probe's `Graph` and `Clauses` do? (Leaning yes: a table of indexes
+   into another table is that, and the census's tables all are.)
+3. `Maybe`'s payload in the same piece, or after?
 
 ## Dgmk21 · Bit operations between values are answered by a SAT solver written in Geng
 

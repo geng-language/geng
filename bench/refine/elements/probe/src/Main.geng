@@ -1,0 +1,137 @@
+module Main exposing (main)
+
+{-| Refinements on an array's elements (m4-refine-wrap.md §WR28): tables of
+indexes into other tables, checked where they are built rather than at every
+read. Each goal's truth is worked out by hand in its comment: T holds, F does
+not.
+-}
+
+import Array
+import Task exposing (Task)
+
+
+-- A SCREEN OF COLOUR INDEXES INTO A 256-ENTRY PALETTE
+
+
+type alias Screen =
+    { palette : Array Int where Array.length palette == 256
+    , cells : Array (c : Int where 0 <= c && c < 256)
+    }
+
+
+{-| T: a cell's index is in the palette, with no test at either read. -}
+colourAt : (s : Screen) -> (i : Int where 0 <= i && i < Array.length s.cells) -> Int
+colourAt s i =
+    Array.getProven (Array.getProven i s.cells) s.palette
+
+
+{-| T: a cell painted with an index in range keeps the screen's. -}
+paint : (i : Int) -> (c : Int where 0 <= c && c < 256) -> (s : Screen) -> Screen
+paint i c s =
+    { s | cells = Array.set i c s.cells }
+
+
+{-| F: 256 is past the palette. -}
+paintPast : (i : Int) -> (s : Screen) -> Screen
+paintPast i s =
+    { s | cells = Array.set i 256 s.cells }
+
+
+{-| T: a literal's elements are each in range. -}
+blank : (palette : Array Int where Array.length palette == 256) -> Screen
+blank palette =
+    { palette = palette, cells = [ 0, 7, 255 ] }
+
+
+{-| F: one literal element is not. -}
+blankPast : (palette : Array Int where Array.length palette == 256) -> Screen
+blankPast palette =
+    { palette = palette, cells = [ 0, 256 ] }
+
+
+{-| T: each element mapped below 256 is in range. -}
+quantize : (palette : Array Int where Array.length palette == 256) -> Array Int -> Screen
+quantize palette raw =
+    { palette = palette, cells = Array.map (\x -> modBy 256 x) raw }
+
+
+{-| T: a pushed index in range keeps the rest. -}
+extend : (c : Int where 0 <= c && c < 256) -> (s : Screen) -> Screen
+extend c s =
+    { s | cells = Array.pushLast c s.cells }
+
+
+-- A GRAPH'S ADJACENCY ENTRIES BELOW ITS NODE COUNT
+
+
+type alias Graph =
+    { nodes : Int where 0 <= nodes
+    , degree : Array Int where Array.length degree == nodes
+    , edges : Array (e : Int where 0 <= e && e < nodes)
+    }
+
+
+{-| T: an edge's end is a node, so its degree is read with no test. -}
+degreeOfEnd : (g : Graph) -> (k : Int where 0 <= k && k < Array.length g.edges) -> Int
+degreeOfEnd g k =
+    Array.getProven (Array.getProven k g.edges) g.degree
+
+
+{-| T: one more node keeps every edge's end below the count. -}
+addNode : Graph -> Graph
+addNode g =
+    { g | nodes = g.nodes + 1, degree = Array.pushLast 0 g.degree }
+
+
+{-| F: one fewer node may leave an edge's end past the count. -}
+dropNode : (g : Graph where 1 <= g.nodes) -> Graph
+dropNode g =
+    { g | nodes = g.nodes - 1, degree = Array.dropLast 1 g.degree }
+
+
+-- A HISTOGRAM'S BINS
+
+
+{-| T: every sample is a bin, so each count is in place, and the bins keep
+their length through each update. -}
+histogram : (n : Int where 1 <= n) -> Array (k : Int where 0 <= k && k < n) -> (r : Array Int where Array.length r == n)
+histogram n samples =
+    Array.foldl (\k bins -> Array.update k (\b -> b + 1) bins) (Array.repeat n 0) samples
+
+
+{-| T: `Array.range`'s elements are within its ends. -}
+everyBin : (n : Int where 1 <= n) -> Array (k : Int where 0 <= k && k < n)
+everyBin n =
+    Array.range 0 (n - 1)
+
+
+-- A TABLE OF LIVE ENTRIES INTO ANOTHER TABLE
+
+
+type alias Clauses =
+    { sizes : Array Int
+    , live : Array (c : Int where 0 <= c && c < Array.length sizes)
+    }
+
+
+{-| T: a live entry's size is read with no test. -}
+sizeOfLive : (t : Clauses) -> (j : Int where 0 <= j && j < Array.length t.live) -> Int
+sizeOfLive t j =
+    Array.getProven (Array.getProven j t.live) t.sizes
+
+
+{-| T: a table grown keeps every live entry within it. -}
+grow : Clauses -> Clauses
+grow t =
+    { t | sizes = Array.pushLast 0 t.sizes }
+
+
+{-| F: a table shrunk may not. -}
+shrink : Clauses -> Clauses
+shrink t =
+    { t | sizes = Array.dropLast 1 t.sizes }
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

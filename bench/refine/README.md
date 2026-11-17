@@ -39,6 +39,12 @@
 - `wide-records/` is `m4-refine-wrap.md` §WR16: generated records of N
   refined fields and the checker built natively, measured at 10 to 1,000
   fields (its own `README.md`).
+- `elements/` is `m4-refine-wrap.md` §WR28: refinements on an array's
+  elements. `census.py TREE...` counts each name bound to an array's element
+  and the ones used as another array's index or tested against a bound
+  (`--show index` lists them); `probe/src/Main.geng` is 15 goals over a
+  screen's colour indexes, a graph's edges, a histogram's bins and a table
+  of live entries, each one's truth in its comment.
 - `bit-ops/` is `m4-refine-wrap.md` §WR21: bit operations between two
   values. `probe/src/Main.geng` is 17 goals over flag sets, a bitset tested
   by a shift, packed bytes and `xor`; `asked/src/Main.geng` is the nine of
