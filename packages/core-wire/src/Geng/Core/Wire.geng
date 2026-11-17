@@ -195,6 +195,9 @@ type Table
     (`m4-refine-t1.md` TO13).
   - `AliasInvariantNotItsRecord`: an `Alias`'s `invariant` whose path is not
     `[StepArg 0]`, or on an alias with parameters (`m4-refine-t1.md` TO17).
+  - `AliasElementNotItsField`: an `Alias`'s element whose path is not
+    `[StepArg 0, StepElement]`, or on an alias with parameters
+    (`m4-refine-wrap.md` §WR32).
 
 -}
 type Rule
@@ -224,6 +227,7 @@ type Rule
     | PredicateWithoutSource
     | CtorRefinementNotItsArgument
     | AliasInvariantNotItsRecord
+    | AliasElementNotItsField
 
 
 {-| A module, or the first thing wrong with the file. -}
@@ -1256,8 +1260,10 @@ alias home ctx (V7.Alias a) =
                                 type_ "type" ctx a.type_
                                     |> Result.andThen
                                         (\body ->
-                                            aliasInvariant ctx (Array.length params) a.invariant
-                                                |> Result.map (\invariant -> { name = name, params = params, type_ = body, invariant = invariant })
+                                            Result.map2
+                                                (\invariant elements -> { name = name, params = params, type_ = body, invariant = invariant, elements = elements })
+                                                (aliasInvariant ctx (Array.length params) a.invariant)
+                                                (each "elements" (fieldElement (Array.length params)) ctx a.elements)
                                         )
                             )
             )
@@ -1322,6 +1328,25 @@ aliasInvariant ctx params given =
                         else
                             fail (at "invariant" ctx) AliasInvariantNotItsRecord
                     )
+
+
+{-| An element a record alias's field names (`m4-refine-wrap.md` §WR32): a
+`Named` at `[StepArg 0, StepElement]`, on an alias with no parameters. -}
+fieldElement : Int -> Ctx -> V7.FieldElement -> Result Failure Core.FieldElement
+fieldElement params ctx (V7.FieldElement fe) =
+    Result.map3
+        (\field record named -> { field = field, record = record, named = named })
+        (stringAt (at "field" ctx) fe.field)
+        (stringAt (at "record" ctx) fe.record)
+        (required "named" namedEntry ctx fe.named)
+        |> Result.andThen
+            (\element ->
+                if params == 0 && element.named.path == [ Core.StepArg 0, Core.StepElement ] then
+                    Ok element
+
+                else
+                    fail ctx AliasElementNotItsField
+            )
 
 
 {-| A name's path, a step a level: the result is 0 and argument `i` is `i + 1`,
@@ -2136,7 +2161,7 @@ seeModule m seen =
         |> (\s -> Array.foldl (\group acc -> Array.foldl seeName acc group) s m.defsRec)
         |> (\s -> Array.foldl seeName s m.exports)
         |> (\s -> Array.foldl seeName s m.inline)
-        |> (\s -> Array.foldl (\a acc -> seeCtorRefinement a.invariant (seeType a.type_ (Array.foldl seeString (seeName a.name acc) a.params))) s m.aliases)
+        |> (\s -> Array.foldl (\a acc -> Array.foldl seeFieldElement (seeCtorRefinement a.invariant (seeType a.type_ (Array.foldl seeString (seeName a.name acc) a.params))) a.elements) s m.aliases)
         |> (\s -> Array.foldl seeSignature s m.signatures)
         |> (\s -> Array.foldl seeBinder s m.typed)
         |> (\s -> Array.foldl seeName s m.measures)
@@ -2176,6 +2201,13 @@ seeCtorRefinement refinement seen =
             seeBinder n.binder seen
                 |> (\s -> Maybe.withDefault s (Maybe.map (\p -> seeExpr p s) n.predicate))
                 |> seeString n.source
+
+
+seeFieldElement : Core.FieldElement -> Seen -> Seen
+seeFieldElement fe seen =
+    seeString fe.field seen
+        |> seeString fe.record
+        |> seeCtorRefinement (Just fe.named)
 
 
 seeClassDecl : Core.ClassDecl -> Seen -> Seen
@@ -2734,14 +2766,25 @@ emitAlias t a =
         (typeIx t a.type_)
         |> Result.andThen
             (\written ->
-                (when a.invariant is
-                    Nothing ->
-                        Ok Nothing
+                Result.map2
+                    (\invariant elements -> V7.Alias { name = written.name, params = written.params, type_ = written.body, invariant = invariant, elements = elements, unknown_fields = [] })
+                    (when a.invariant is
+                        Nothing ->
+                            Ok Nothing
 
-                    Just n ->
-                        emitNamed t n |> Result.map Just
-                )
-                    |> Result.map (\invariant -> V7.Alias { name = written.name, params = written.params, type_ = written.body, invariant = invariant, unknown_fields = [] })
+                        Just n ->
+                            emitNamed t n |> Result.map Just
+                    )
+                    (allOk
+                        (\fe ->
+                            Result.map3
+                                (\field record named -> V7.FieldElement { field = field, record = record, named = Just named, unknown_fields = [] })
+                                (strIx t fe.field)
+                                (strIx t fe.record)
+                                (emitNamed t fe.named)
+                        )
+                        a.elements
+                    )
             )
 
 

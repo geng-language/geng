@@ -87,14 +87,15 @@ wire field 6: a value of it is used at most once. No pass reads it; the
 ownership checker does.
 
 ```
-Alias ::= { name : QualName, params : [Name], type : Type, invariant : Maybe Named }   -- D630, TO17
+Alias ::= { name : QualName, params : [Name], type : Type, invariant : Maybe Named, elements : [FieldElement] }   -- D630, TO17, Dgmk28
+FieldElement ::= { field : Name, record : Name, named : Named }   -- §WR32
 ```
 
 A module also carries the type aliases it declares whose body is a closed
 record with a field, sorted by name (`Module.aliases`, wire field 17). Every
 type in Core has its aliases expanded and no pass reads these: they are there
 so that a native library's header can name a record that crosses into C by the
-name its author gave it (`m3-embed.md` D630). A refined record alias's `invariant` (`Alias.invariant`, wire field 4, `m4-refine-t1.md` TO17, Dnene22) is its predicate, a `Named` of its record at `[StepArg 0]`, only on an alias with no parameters: the refinement checker asks it of every record of the alias's shape built or updated, and knows it of every one it meets. `openness` distinguishes `Eq`/`Ord`/`Inspect` from the
+name its author gave it (`m3-embed.md` D630). A refined record alias's `invariant` (`Alias.invariant`, wire field 4, `m4-refine-t1.md` TO17, Dnene22) is its predicate, a `Named` of its record at `[StepArg 0]`, only on an alias with no parameters: the refinement checker asks it of every record of the alias's shape built or updated, and knows it of every one it meets. Its `elements` (`Alias.elements`, wire field 5, `m4-refine-wrap.md` §WR32, Dgmk28) are the elements its record's fields name, `cells : Array (c : Int where 0 <= c && c < 256)`: each a `FieldElement` of the field, the name its predicate reads the record by, and the element, a `Named` at `[StepArg 0, StepElement]`, also only on an alias with no parameters; the checker owes each of the field's array where it asks the invariant and knows it where it knows the invariant. `openness` distinguishes `Eq`/`Ord`/`Inspect` from the
 closed `Num`/`Integral`/`Fractional`/`Bits`, whose membership is a table lookup.
 
 ```

@@ -480,6 +480,19 @@ message Alias {
   // refinement names it, at path [0], as a constructor's contract is. Only on
   // an alias with no params.
   optional Named invariant = 4;
+  // The elements its record's fields name (m4-refine-wrap.md §WR32, Dgmk28),
+  // in the order of the fields. Only on an alias with no params.
+  repeated FieldElement elements = 5;
+}
+
+// An element of the array a record alias's field holds, named and refined
+// there (m4-refine-wrap.md §WR32, Dgmk28): `cells : Array (c : Int where 0 <=
+// c && c < 256)`. Its predicate reads the element and the record, named
+// `record`, through its fields.
+message FieldElement {
+  uint32 field = 1;   // index into `strings`
+  uint32 record = 2;  // index into `strings`
+  Named named = 3;    // the element, at path [0] with `element` set
 }
 
 message RecGroup {

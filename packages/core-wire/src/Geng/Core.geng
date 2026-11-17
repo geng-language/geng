@@ -12,6 +12,7 @@ module Geng.Core exposing
     , Extern
     , ExternImpl
     , ExternLanguage(..)
+    , FieldElement
     , FieldExpr
     , FieldPattern
     , FieldType
@@ -223,6 +224,19 @@ type alias Alias =
     -- A refined record alias's predicate, which holds of every record of its
     -- shape (`m4-refine-t1.md` TO17, Dnene22): its record at `[StepArg 0]`.
     , invariant : Maybe Named
+    -- The elements its record's fields name (`m4-refine-wrap.md` §WR32,
+    -- Dgmk28), in the order of the fields.
+    , elements : Array FieldElement
+    }
+
+
+{-| An element of the array a record alias's field holds, named and refined
+there (`m4-refine-wrap.md` §WR32, Dgmk28): the field, the name its predicate
+reads the record by, and the element, at `[StepArg 0, StepElement]`. -}
+type alias FieldElement =
+    { field : String
+    , record : String
+    , named : Named
     }
 
 

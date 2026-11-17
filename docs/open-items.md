@@ -11124,8 +11124,11 @@ the way to build the first Geng-written compiler from source.
       arguments and result, read and owed by a table of `core`'s functions
       (§WR30, Dgmk26), and the elements `map`, `indexedMap` and
       `initialize`'s callback makes, the callback walked again for each
-      element read or owed (§WR31, Dgmk27); next, a record's field's
-      elements (§WR30.5), then the other surveys. Left by §WR31:
+      element read or owed (§WR31, Dgmk27), and a record alias's fields'
+      elements, owed where a record is built or updated and known wherever
+      one is met (§WR32, Dgmk28); next, `Maybe`'s payload, then the other
+      surveys. Left by §WR32: a signature's record's and a variant's
+      fields' elements, and an element written as a refined alias. Left by §WR31:
       `update`, `mapAndKeepJust` and `mapAndFlatten`'s elements, and a
       join's callbacks. Left by §WR21: a call inside
       a remainder is written without parentheses; a refutation whose model

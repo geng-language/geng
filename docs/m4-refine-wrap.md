@@ -32,7 +32,9 @@ array `core` builds says how long it is (§WR29); an array's elements refined
 at a signature's arguments and result, read and owed by a table of `core`'s
 functions (§WR30, Dgmk26); the elements `map`, `indexedMap` and
 `initialize`'s callback makes, the callback walked again for each element
-read or owed (§WR31, Dgmk27); next, a record's field's elements.**
+read or owed (§WR31, Dgmk27); a record alias's fields' elements, owed where
+a record is built or updated and known wherever one is met (§WR32,
+Dgmk28); next, `Maybe`'s payload.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -2443,6 +2445,7 @@ refine case moves.
 - **A record's field.** The probe's `Screen`, `Graph` and `Clauses` refine
   a field's elements, read through the record; Core's alias invariant is one
   predicate over the record, and an element's fact is not a predicate.
+  (§WR32.)
 - **A loop's accumulator.** A fold that builds an array infers no fact of
   its elements.
 - **`Maybe`'s payload** (Dgmk25's third answer).
@@ -2505,6 +2508,87 @@ one of them, a disjunction `made` does not hold; `mapAndKeepJust`'s are a
 but not their callbacks. `Array.Builder` has no `map`. A record's field's
 elements and a loop's accumulator stay as §WR30.5 says.
 
+## WR32 · The elements a record alias's fields name (2026-11-17)
+
+§WR30.5's second item. **A record alias with no parameters may name the
+elements of an array in one of its fields, `cells : Array (c : Int where 0
+<= c && c < 256)`, its predicate reading the element and the record's
+fields; the checker asks it where a record of the shape is built or updated
+and knows it wherever one is met, as it does the invariant (Dgmk28).
+`corpus/refine/record-elements`, the probe's `Screen`, `Graph` and
+`Clauses`: 26 goals, the 21 true ones proved and the 5 false ones refuted,
+each of the probe's thirteen as its comment says it is.**
+
+### WR32.1 · The syntax and what it may read
+
+Before an alias's body is canonicalized, each field whose type is `core`'s
+`Array` or `Array.Builder` with its element named
+(`Canonicalize.Type.aliasFieldElements`) is the field with the name taken
+off, and an element: its name, type and predicate, the predicate's bare
+field names read through the record as a field's predicate's are
+(Dnene15), the element's own name hiding a field's. The record is named as
+the alias's invariant names it, the name written around the record or the
+alias's, lowercased. Only an alias with no parameters whose body is a closed
+record has them, as only such an alias has an invariant (TO17); anywhere
+else the name is refused where it was (`MISPLACED REFINEMENT`, its hint
+naming the record alias's field). A predicate that reads a name that is no
+field is refused as a field's is (`UNKNOWN NAME IN REFINEMENT`), an element
+with no predicate as an unused name, and `taken` as in any alias. The
+element's predicate is typed with the record and the element bound, and
+its operators get their instances, as an invariant's do.
+
+### WR32.2 · Core, the wire and the interface
+
+`Can.Alias` and `Core.Alias` gain `elements`, each a `FieldElement`: the
+field, the record's name and the element, a `Named` at `[StepArg 0,
+StepElement]`. On the wire it is `Alias`'s field 5, `repeated FieldElement`,
+a message of its own (`field`, `record`, `named`), a pure addition that
+keeps the version (Dgmk26's rule); `Geng.Core.V7` is regenerated, and
+`Geng.Core.Wire` refuses an element whose path is not that or that is on an
+alias with parameters (`AliasElementNotItsField`). The published interface
+gives the alias `elements`, each with its field; a changed element is a
+MAJOR change, as a changed refined alias is (`semver/major`), and `geng
+package diff` shows each after the record, `-- cells element c where 0 <= c
+&& c < 256`.
+
+### WR32.3 · The checker
+
+An alias's elements join its invariant: one refined only on its elements
+has an invariant with no predicate, its record named as the elements name
+it, and the fields an element reads, and its own field, are fields the
+invariant reads. Where a record of the shape is met with nothing known of
+it (`assumeInvariant`), each element's fact is known of its field's array,
+the key `record.field` that every read of the field gives; where one is
+built or updated (`askInvariant`), each is owed of the field's array as an
+argument's element refinement is (§WR30.3), read with the record's name
+for the record. An update that leaves the field as it was owes it of the
+same key, whose fact is known from the record updated (`grow`: a table
+grown keeps its live entries, read through the new record's `sizes`).
+
+### WR32.4 · What holds it
+
+`corpus/refine/record-elements` is the probe's three records: reads through
+`getProven` with no test (`colourAt`, `degreeOfEnd`, `sizeOfLive`); a
+record built from a literal, a `map` (`quantize`, §WR31) and a parameter;
+updates by `set`, `pushLast`, a count grown and a table grown; the four
+false: a literal's 256, `set`'s 256, a node count shrunk under its edges,
+a table shrunk under its live entries. `addNode`'s `g.nodes + 1` is refuted
+for a count of 2147483647, as any sum of a count is. Knowing nothing where
+the invariant is assumed refutes seven of the 21 proved; owing nothing
+loses the four refuted elements. `semver/major` gains a field's element
+asking more; the reject cases are `refinement-field-element-params`,
+`-unknown`, `-unused` and `-taken`. The fork's wire test round-trips a
+field's element and refuses one off its path or on an alias with
+parameters; `gren-format-lib`'s `ElementRefinements` fixture gains a
+record alias.
+
+### WR32.5 · What it does not do yet
+
+A record at a signature's position, not an alias, names no element of its
+fields, nor does a variant's argument; a field's element written as a
+refined alias (`cells : Array Byte`) is refused as before. `Maybe`'s
+payload (Dgmk25's third answer) is next.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
@@ -2530,6 +2614,15 @@ element read or owed walks it again, with fresh binders, an element of its
 array or an index within its ends, and the facts where it was called;
 the result is the element (§WR31). A formula with existential atoms was the
 other way, and fails at atoms named by their operands.
+
+## Dgmk28 · A record alias's field's element is a field element beside its invariant
+
+The elements a record alias's fields name are `Alias.elements` in Core,
+each its field, the record's name and a `Named` at `[StepArg 0,
+StepElement]`, beside `invariant` rather than in it, since an element's
+predicate holds of each element and the invariant of the record; on the
+wire `Alias`'s field 5. The checker asks them where it asks the invariant
+and knows them where it knows it (§WR32).
 
 ## Dgmk21 · Bit operations between values are answered by a SAT solver written in Geng
 
@@ -2613,3 +2706,5 @@ reads.
   known only of an element read (§WR30).
 - **Dgmk27** — an element a callback made is learned by walking the
   callback again for it (§WR31).
+- **Dgmk28** — a record alias's field's element is a field element beside
+  its invariant, `Alias.elements` (§WR32).

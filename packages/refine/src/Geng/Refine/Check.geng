@@ -741,9 +741,48 @@ checkWith options own modules =
                 (\m acc ->
                     Array.foldl
                         (\a inner ->
-                            when { invariant = a.invariant, key = shapeKey a.type_ } is
+                            let
+                                -- the elements its fields name (§WR32)
+                                elements =
+                                    Array.mapAndKeepJust
+                                        (\fe ->
+                                            fieldTypeOf fe.field a.type_
+                                                |> Maybe.map (\t -> { field = fe.field, fieldType = t, record = fe.record, named = fe.named })
+                                        )
+                                        a.elements
+
+                                elementReads =
+                                    Array.foldl
+                                        (\fe read ->
+                                            let
+                                                named =
+                                                    fe.named
+
+                                                binder =
+                                                    named.binder
+                                            in
+                                            Dict.set fe.field {} (Dict.union (fieldsRead { named | binder = { binder | name = fe.record } }) read)
+                                        )
+                                        Dict.empty
+                                        elements
+
+                                -- an alias refined only on its elements: a
+                                -- record named as they name it, with no
+                                -- predicate of its own
+                                whole =
+                                    when { invariant = a.invariant, first = Array.first elements } is
+                                        { invariant = Just named } ->
+                                            Just named
+
+                                        { first = Just fe } ->
+                                            Just { path = [ StepArg 0 ], binder = { name = fe.record, type_ = a.type_, span = fe.named.binder.span }, predicate = Nothing, source = "", taken = False }
+
+                                        _ ->
+                                            Nothing
+                            in
+                            when { invariant = whole, key = shapeKey a.type_ } is
                                 { invariant = Just named, key = Just key } ->
-                                    Array.pushLast { key = key, invariant = { alias = a.name, named = named, reads = fieldsRead named } } inner
+                                    Array.pushLast { key = key, invariant = { alias = a.name, named = named, reads = Dict.union elementReads (fieldsRead named), elements = elements } } inner
 
                                 _ ->
                                     inner
@@ -1553,6 +1592,18 @@ type alias TypeInvariant =
     { alias : Core.QualName
     , named : Core.Named
     , reads : Dict String {}
+    , elements : Array FieldElement
+    }
+
+
+{-| An element a record alias's field names (`m4-refine-wrap.md` §WR32,
+Dgmk28): the field, its type, the name the predicate reads the record by, and
+the element. -}
+type alias FieldElement =
+    { field : String
+    , fieldType : Core.Type
+    , record : String
+    , named : Core.Named
     }
 
 
@@ -10251,24 +10302,35 @@ assumeInvariant type_ value state =
             else
                 when Dict.get key state.invariants is
                     Just inv ->
-                        when inv.named.predicate is
-                            Just p ->
-                                let
-                                    unfolded =
-                                        unfoldMeasures state (Dict.singleton inv.named.binder.name value) p
+                        let
+                            own =
+                                when inv.named.predicate is
+                                    Just p ->
+                                        let
+                                            unfolded =
+                                                unfoldMeasures state (Dict.singleton inv.named.binder.name value) p
 
-                                    marked =
-                                        unfolded.state
-                                in
-                                when predicate unfolded.names unfolded.expr is
-                                    Just f ->
-                                        know f ("from the invariant of `" ++ inv.alias.name ++ "`") { marked | assumed = Dict.set r.key {} marked.assumed }
+                                            marked =
+                                                unfolded.state
+                                        in
+                                        when predicate unfolded.names unfolded.expr is
+                                            Just f ->
+                                                know f ("from the invariant of `" ++ inv.alias.name ++ "`") { marked | assumed = Dict.set r.key {} marked.assumed }
+
+                                            Nothing ->
+                                                { marked | assumed = Dict.set r.key {} marked.assumed }
 
                                     Nothing ->
-                                        { marked | assumed = Dict.set r.key {} marked.assumed }
-
-                            Nothing ->
-                                state
+                                        { state | assumed = Dict.set r.key {} state.assumed }
+                        in
+                        -- what each element a field names is, known of the
+                        -- field's array (§WR32)
+                        Array.foldl
+                            (\fe acc ->
+                                elementsFromNamed ("from the invariant of `" ++ inv.alias.name ++ "`") (Dict.singleton fe.record value) fe.named (fieldValue r fe.field fe.fieldType) acc
+                            )
+                            own
+                            inv.elements
 
                     Nothing ->
                         state
@@ -10417,12 +10479,27 @@ askInvariant : Env -> Expr -> Value -> State -> State
 askInvariant env e value state =
     when shapeKey e.type_ |> Maybe.andThen (\key -> Dict.get key state.invariants) is
         Just inv ->
-            when inv.named.predicate is
-                Just p ->
-                    require env e.span (TypeInvariant inv.alias.name) inv.named.source (Dict.singleton inv.named.binder.name value) p state
+            let
+                own =
+                    when inv.named.predicate is
+                        Just p ->
+                            require env e.span (TypeInvariant inv.alias.name) inv.named.source (Dict.singleton inv.named.binder.name value) p state
 
-                Nothing ->
-                    state
+                        Nothing ->
+                            state
+            in
+            -- each element a field names, owed of the field's array (§WR32)
+            when value is
+                VRecord r ->
+                    Array.foldl
+                        (\fe acc ->
+                            owesElements env e.span (TypeInvariant inv.alias.name) (Dict.singleton fe.record value) fe.named (fieldValue r fe.field fe.fieldType) acc
+                        )
+                        own
+                        inv.elements
+
+                _ ->
+                    own
 
         Nothing ->
             state
@@ -10585,6 +10662,17 @@ resultOf t =
 
         _ ->
             t
+
+
+{-| The type of a record type's field. -}
+fieldTypeOf : String -> Core.Type -> Maybe Core.Type
+fieldTypeOf field t =
+    when t is
+        Core.TRecord { fields } ->
+            Array.findFirst (\f -> f.field == field) fields |> Maybe.map (\found -> found.value.type_)
+
+        _ ->
+            Nothing
 
 
 {-| A record type's shape, the key its invariant is found by: its fields and

@@ -27,6 +27,7 @@ module Geng.Core.V7 exposing
     , Extern(..)
     , ExternImpl(..)
     , ExternLanguage(..)
+    , FieldElement(..)
     , FieldExpr(..)
     , FieldPattern(..)
     , FieldType(..)
@@ -93,6 +94,7 @@ module Geng.Core.V7 exposing
     , decodeExtern
     , decodeExternImpl
     , decodeExternLanguage
+    , decodeFieldElement
     , decodeFieldExpr
     , decodeFieldPattern
     , decodeFieldType
@@ -154,6 +156,7 @@ module Geng.Core.V7 exposing
     , defaultExpr
     , defaultExtern
     , defaultExternImpl
+    , defaultFieldElement
     , defaultFieldExpr
     , defaultFieldPattern
     , defaultFieldType
@@ -210,6 +213,7 @@ module Geng.Core.V7 exposing
     , encodeExtern
     , encodeExternImpl
     , encodeExternLanguage
+    , encodeFieldElement
     , encodeFieldExpr
     , encodeFieldPattern
     , encodeFieldType
@@ -1839,6 +1843,7 @@ type Alias
         , params : Array.Array Basics.UInt32
         , type_ : Basics.UInt32
         , invariant : Maybe.Maybe Named
+        , elements : Array.Array FieldElement
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -1850,6 +1855,7 @@ defaultAlias =
         , params = []
         , type_ = 0
         , invariant = Maybe.Nothing
+        , elements = []
         , unknown_fields = []
         }
 
@@ -1873,6 +1879,9 @@ decodeAlias =
                     4 ->
                         Maybe.Just (Protobuf.Decode.merge decodeNamed (\(Alias m) -> m.invariant) (\v (Alias m) -> Alias { m | invariant = Maybe.Just v }))
 
+                    5 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeFieldElement (\(Alias m) -> m.elements) (\v (Alias m) -> Alias { m | elements = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Alias m) -> Alias { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -1887,6 +1896,60 @@ encodeAlias =
             , Protobuf.Encode.repeated Protobuf.Encode.uint32 2 m.params
             , Protobuf.Encode.field Protobuf.Encode.uint32 3 m.type_
             , Protobuf.Encode.optional encodeNamed 4 m.invariant
+            , Protobuf.Encode.repeated encodeFieldElement 5 m.elements
+            , Protobuf.Encode.unknown m.unknown_fields
+            ]
+        )
+
+
+type FieldElement
+    = FieldElement
+        { field : Basics.UInt32
+        , record : Basics.UInt32
+        , named : Maybe.Maybe Named
+        , unknown_fields : Array.Array Protobuf.Unknown.Field
+        }
+
+
+defaultFieldElement : FieldElement
+defaultFieldElement =
+    FieldElement
+        { field = 0
+        , record = 0
+        , named = Maybe.Nothing
+        , unknown_fields = []
+        }
+
+
+decodeFieldElement : Protobuf.Decode.Decoder FieldElement
+decodeFieldElement =
+    Protobuf.Decode.message
+        { default = defaultFieldElement
+        , field =
+            \number ->
+                when number is
+                    1 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (FieldElement m) -> FieldElement { m | field = v }))
+
+                    2 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (FieldElement m) -> FieldElement { m | record = v }))
+
+                    3 ->
+                        Maybe.Just (Protobuf.Decode.merge decodeNamed (\(FieldElement m) -> m.named) (\v (FieldElement m) -> FieldElement { m | named = Maybe.Just v }))
+
+                    _ ->
+                        Maybe.Nothing
+        , unknown = \u (FieldElement m) -> FieldElement { m | unknown_fields = Array.pushLast u m.unknown_fields }
+        }
+
+
+encodeFieldElement : Protobuf.Encode.Encoder FieldElement
+encodeFieldElement =
+    Protobuf.Encode.message
+        (\(FieldElement m) ->
+            [ Protobuf.Encode.field Protobuf.Encode.uint32 1 m.field
+            , Protobuf.Encode.field Protobuf.Encode.uint32 2 m.record
+            , Protobuf.Encode.optional encodeNamed 3 m.named
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

@@ -1,0 +1,116 @@
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `g.nodes + 1` stays inside `Int` here:
+
+84|     { g | nodes = g.nodes + 1, degree = Array.pushLast 0 g.degree }
+                      ^^^^^^^^^^^
+
+What I know here:
+
+    0 <= g.nodes && g.nodes == Array.length g.degree
+        from the invariant of `Graph`
+
+With `Array.length g.degree = 2147483647` and `g.nodes = 2147483647`, `g.nodes +
+1` is 2147483648, past the largest `Int`, 2147483647.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+Every `Screen` keeps this, so a record of its shape built or updated here must:
+
+    0 <= c && c < 256
+
+and I cannot show it here:
+
+50|     { palette = palette, cells = [ 0, 256 ] }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= c && c <= 255
+
+What I know here:
+
+    c == 0 || c == 256    an array's own elements
+
+With `c = 256`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+Every `Graph` keeps this, so a record of its shape built or updated here must:
+
+    0 <= e && e < graph.nodes
+
+and I cannot show it here:
+
+90|     { g | nodes = g.nodes - 1, degree = Array.dropLast 1 g.degree }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= e && e < g.nodes - 1
+
+What I know here:
+
+    0 < g.nodes              from the refinement on `g`
+    0 <= e && e < g.nodes    from the invariant of `Graph`
+    0 <= g.nodes && g.nodes == Array.length g.degree
+        from the invariant of `Graph`
+    Array.length dropLast's result at 90:41 <= Array.length g.degree
+        && (Array.length g.degree <= 0 || (0 < Array.length g.degree && Array.le
+ngth g.degree == Array.length dropLast's result at 90:41 + 1))
+        from the result refinement of `dropLast`
+
+With `Array.length dropLast's result at 90:41 = 0`, `Array.length g.degree = 1`,
+`e = 0` and `g.nodes = 1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+Every `Screen` keeps this, so a record of its shape built or updated here must:
+
+    0 <= c && c < 256
+
+and I cannot show it here:
+
+38|     { s | cells = Array.set i 256 s.cells }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= c && c <= 255
+
+What I know here:
+
+    c == 256 || (0 <= c && c <= 255)    from what `set` is given
+
+With `c = 256`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+Every `Clauses` keeps this, so a record of its shape built or updated here must:
+
+    0 <= c && c < Array.length clauses.sizes
+
+and I cannot show it here:
+
+117|     { t | sizes = Array.dropLast 1 t.sizes }
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= c && c < Array.length dropLast's result at 117:19
+
+What I know here:
+
+    0 <= c && c < Array.length t.sizes    from the invariant of `Clauses`
+    Array.length dropLast's result at 117:19 <= Array.length t.sizes
+        && (Array.length t.sizes <= 0 || (0 < Array.length t.sizes && Array.leng
+th t.sizes == Array.length dropLast's result at 117:19 + 1))
+        from the result refinement of `dropLast`
+
+With `Array.length dropLast's result at 117:19 = 0`, `Array.length t.sizes = 1`
+and `c = 0`, it is False.
+
