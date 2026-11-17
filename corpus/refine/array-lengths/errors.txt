@@ -1,0 +1,77 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`oneShort` promises this of its result:
+
+    Array.length r == n
+
+and I cannot show it here:
+
+46|     Array.range 1 (n - 1)
+        ^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    n == Array.length range's result at 46:5
+
+What I know here:
+
+    0 < n    from the refinement on `n`
+    (n - 1 <= 0 && Array.length range's result at 46:5 == 0)
+        || ((0 < n - 1 && n - 1 <= 2147483647 && n - 1 == Array.length range's r
+esult at 46:5) || 2147483648 <= n - 1)
+        from the result refinement of `range`
+
+With `Array.length range's result at 46:5 = 0` and `n = 1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`patchedExactly` promises this of its result:
+
+    Array.length r == Array.length a
+
+and I cannot show it here:
+
+97|     Array.setMany 1 values a
+        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    Array.length a == Array.length setMany's result at 97:5
+
+What I know here:
+
+    Array.length a <= Array.length setMany's result at 97:5
+        && Array.length setMany's result at 97:5 <= Array.length values + Array.
+length a
+        from the result refinement of `setMany`
+
+With `Array.length a = 0`, `Array.length setMany's result at 97:5 = 1` and
+`Array.length values = 1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`withoutTwoAny` promises this of its result:
+
+    Array.length r == Array.length a - 2
+
+and I cannot show it here:
+
+79|     Array.dropFirst 2 a
+        ^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    Array.length a == Array.length dropFirst's result at 79:5 + 2
+
+What I know here:
+
+    Array.length dropFirst's result at 79:5 <= Array.length a
+        && (Array.length a <= 1 || (2 <= Array.length a && Array.length a == Arr
+ay.length dropFirst's result at 79:5 + 2))
+        from the result refinement of `dropFirst`
+
+With `Array.length a = 0` and `Array.length dropFirst's result at 79:5 = 0`, it
+is False.
+

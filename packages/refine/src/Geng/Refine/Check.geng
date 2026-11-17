@@ -2451,8 +2451,28 @@ letLoops ctx env tail binds loops body state =
         probed =
             (walk (declare Dict.empty) { state | probing = True, recorded = [] }).state
 
+        -- what the loops read, and what the one call that enters them
+        -- passes when that is the whole body, as a fold's is: its start,
+        -- `Array.repeat n 0`, relates the accumulator to `n` (§WR29)
+        entry =
+            when body.node is
+                EApp { fn, args } ->
+                    when fn.node is
+                        EVar name ->
+                            if Dict.member name loopKeys then
+                                Array.foldl refs Dict.empty args
+
+                            else
+                                Dict.empty
+
+                        _ ->
+                            Dict.empty
+
+                _ ->
+                    Dict.empty
+
         captured =
-            Array.foldl (\bind acc -> refs bind.value acc) Dict.empty loops
+            Array.foldl (\bind acc -> refs bind.value acc) entry loops
                 |> Dict.keys
                 |> Array.mapAndKeepJust
                     (\r ->

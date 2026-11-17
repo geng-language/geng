@@ -1,0 +1,102 @@
+module Main exposing (main)
+
+{-| What `core`'s array functions say of their result's length
+(m4-refine-wrap.md §WR29, Dgmk25): every function that builds an array from
+a count or another array says how long it is, so a fold that updates a
+table keeps its length and a range is as long as its ends say.
+-}
+
+import Array
+import Task exposing (Task)
+
+
+-- KEPT
+
+
+{-| A fold of updates keeps the bins' length. -}
+histogram : (n : Int where 1 <= n) -> Array Int -> (r : Array Int where Array.length r == n)
+histogram n samples =
+    Array.foldl (\k bins -> Array.update k (\b -> b + 1) bins) (Array.repeat n 0) samples
+
+
+{-| One value is one long. -}
+one : Int -> (r : Array Int where Array.length r == 1)
+one x =
+    Array.singleton x
+
+
+-- MADE FROM A COUNT
+
+
+{-| A range is as long as its ends say. -}
+everyBin : (n : Int where 1 <= n) -> (r : Array Int where Array.length r == n)
+everyBin n =
+    Array.range 0 (n - 1)
+
+
+{-| A range with its ends crossed is empty. -}
+crossed : (n : Int where 1 <= n) -> (r : Array Int where Array.length r == 0)
+crossed n =
+    Array.range n 0
+
+
+{-| So is a range one short of its ends: refuted. -}
+oneShort : (n : Int where 1 <= n) -> (r : Array Int where Array.length r == n)
+oneShort n =
+    Array.range 1 (n - 1)
+
+
+{-| An array made by a function is as long as its count. -}
+squares : (n : Int where 0 <= n) -> (r : Array Int where Array.length r == n)
+squares n =
+    Array.initialize n 0 (\i -> i * i)
+
+
+-- GROWN AND SHRUNK
+
+
+{-| An insert anywhere is one longer. -}
+inserted : Int -> (a : Array Int) -> (r : Array Int where Array.length r == Array.length a + 1)
+inserted i a =
+    Array.insert i 0 a
+
+
+{-| Dropping the last of a nonempty array leaves one fewer. -}
+withoutLast : (a : Array Int where 1 <= Array.length a) -> (r : Array Int where Array.length r == Array.length a - 1)
+withoutLast a =
+    Array.dropLast 1 a
+
+
+{-| Dropping the first two of an array of at least two leaves two fewer. -}
+withoutTwo : (a : Array Int where 2 <= Array.length a) -> (r : Array Int where Array.length r == Array.length a - 2)
+withoutTwo a =
+    Array.dropFirst 2 a
+
+
+{-| Dropping two from any array leaves two fewer: refuted, an array of one. -}
+withoutTwoAny : (a : Array Int) -> (r : Array Int where Array.length r == Array.length a - 2)
+withoutTwoAny a =
+    Array.dropFirst 2 a
+
+
+{-| The last three of an array of at least three are three. -}
+lastThree : (a : Array Int where 3 <= Array.length a) -> (r : Array Int where Array.length r == 3)
+lastThree a =
+    Array.takeLast 3 a
+
+
+{-| Setting many keeps at least the array, and adds at most the values. -}
+patched : (values : Array Int) -> (a : Array Int) -> (r : Array Int where Array.length a <= Array.length r && Array.length r <= Array.length a + Array.length values)
+patched values a =
+    Array.setMany 1 values a
+
+
+{-| Setting many keeps the array's length exactly: refuted, values past its end. -}
+patchedExactly : Array Int -> (a : Array Int) -> (r : Array Int where Array.length r == Array.length a)
+patchedExactly values a =
+    Array.setMany 1 values a
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

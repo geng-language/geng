@@ -27,7 +27,8 @@ Omega test does not prove answered by it, with values the program can
 have, and held by Z3 as bit vectors (§WR26, Dgmk23); `Bitwise` between
 values, shifts by a value and `popCount` in a predicate, each the atom code's
 call is (§WR27, Dgmk24); refinements on an array's elements surveyed
-(§WR28).**
+(§WR28), and lengths first and elements by a table chosen (Dgmk25); every
+array `core` builds says how long it is (§WR29); next, the elements.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -2267,6 +2268,63 @@ the census's 11 tables written with element refinements and counted again.
    into another table is that, and the census's tables all are.)
 3. `Maybe`'s payload in the same piece, or after?
 
+## WR29 · Every array `core` builds says how long it is (2026-11-17)
+
+Dgmk25's first piece: the lengths §WR28.3 found missing.
+
+**Nine of `Array`'s functions gain a length in their own signatures, each
+proved of its body; a fold that updates a table keeps the table's length,
+and a range is as long as its ends say. `corpus/refine/array-lengths`: 13
+results, the 10 true ones proved and the 3 false ones refuted (`range 1
+(n - 1)` at `n = 1`, two dropped from an empty array, `setMany` past the
+end).**
+
+| function | its result's length |
+|---|---|
+| `singleton` | 1 |
+| `initialize n` | `n`, or 0 for `n < 1`, as `repeat`'s |
+| `range from to` | `to - from + 1` for `from <= to` below the limit; 0 for `to < from`; nothing past the limit, where it ends the program |
+| `update` | the array's |
+| `insert` | one more |
+| `setMany i values` | at least the array's and at most it with `values` |
+| `dropFirst n`, `dropLast n` | `n` fewer, for `0 <= n <= length` |
+| `takeLast n` | `n`, for `0 <= n <= length` |
+
+They rest on `slice` and `sliceBound`, which now also say the exact length
+for an index within the array (`slice from to` is `to - from` long when
+`0 <= from <= to <= length`), and `splice`, which `setMany` calls and which
+had no refinement. `rangeChecked` answers a `Maybe`, whose payload a
+refinement cannot yet name (Dgmk25's third answer), so it waits.
+
+**Three bodies change, none in what they answer.** Naming the arguments
+makes the checker hold three bodies it had not, and each had a subtraction
+that wraps: `range` found a span past the limit by `to - from` wrapping
+below 0, now asked as `from <= 0 && 2147483646 + from < to`, which is the
+same test without the wrap (from 1 up no span reaches the limit); and
+`dropLast n` and `takeLast n` computed `length - n`, which wraps for a
+negative `n` on an array of 2^31 − 1, and now answer a negative `n` first
+with what `slice` gave (the whole array; none).
+
+**A fold's start.** `histogram`'s length was still refuted: a fold is a
+loop (`foldAsLoop`), whose invariant is inferred from candidates over its
+parameters and the values its body reads, and the fold's step never reads
+`n`; only its start, `Array.repeat n 0`, does. The values passed by the one
+call that enters a group of loops, when that call is the group's whole
+body as a fold's is, are now among the values read, so `n == Array.length
+bins` is a candidate, and it holds. No other refine case moves.
+
+**What holds it**: `array-lengths`; `core`'s own report, with every new
+goal proved (`corpus/refine/core`); taking the start out of the candidates
+refutes `histogram` again.
+
+## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
+
+Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
+functions do not give, first; then element refinements on `Array` and
+`Array.Builder`, read and owed by a table of `core`'s functions, an
+element's predicate naming what a field's may (other fields and
+arguments); `Maybe`'s payload after, on the same machinery.
+
 ## Dgmk21 · Bit operations between values are answered by a SAT solver written in Geng
 
 Gilbert, 2026-11-16, of §WR21's options and the plan §WR22 opens with: a
@@ -2341,3 +2399,6 @@ reads.
   vectors (§WR26).
 - **Dgmk24** — a predicate may hold `Bitwise` between values and
   `popCount`, each the atom code's call is (§WR27).
+- **Dgmk25** — lengths first, then refinements on `Array`'s and
+  `Array.Builder`'s elements by a table of `core`'s functions, naming
+  other fields and arguments; `Maybe`'s payload after (§WR28, §WR29).
