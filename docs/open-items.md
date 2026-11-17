@@ -11121,15 +11121,24 @@ the way to build the first Geng-written compiler from source.
       `if` left looks through every definition; an index of the facts by
       atom, and of the definitions by key prefix, would make both
       linear.
-- [ ] **A record of 17 fields or more is copied into a slow object on
+- [x] **A record of 20 fields or more is copied into a slow object on
       JavaScript** (found 2026-11-16, `m4-refine-wrap.md` §WR23.3):
-      `_Record_update` copies with `for … in` into `{}`, and V8 keeps
-      the copy as a dictionary past 16 fields, 1.21 µs a copy at 20
-      fields and 1.69 µs at 33 against 0.21 µs at 16. Every update
-      `Core.Pass.InPlace` cannot write in place pays it. `Geng.Sat`
-      worked round it (records of at most 13 fields, every update in
-      place); a copy built by a constructor of the record's shape, or by
-      `{ ...old }`, would keep the object fast, measured first.
+      `_Record_update` copied with `for … in` into `{}`, by a computed
+      key, and V8 keeps such an object as a dictionary from its 20th field
+      (4 in the object and 15 in its store, past the 12 a computed key may
+      fill), 1.21 µs a copy at 20 fields and 1.69 µs at 33 against 0.21 µs
+      at 16; first written here as "17 or more". **Done** (§WR24,
+      Dgmk22): an update is `{ ...r, f: v }` where it is written, 20 ns
+      against 313 over eight shapes, and §WR23.3's first solver, 33 fields
+      copied at every step, 8,113 ms to 457 on `clearLowest`.
+- [ ] **An update made in place is a call that loops over an object**
+      (found 2026-11-16, `m4-refine-wrap.md` §WR24): `_Record_assign(r,
+      { f: v })` builds the object of fields and writes them by a computed
+      key, 17.7 ns an update against 4.6 for `(r.f = v, r)` written where
+      it is. Written there, every value must still be read before the
+      first field is written, and the base evaluated once. `Geng.Sat`,
+      all in place, did not move with §WR24, so it is not its cost; left
+      until something measures it.
 - [x] **The refinement checker runs on node's own stack** (found
       2026-11-16, `m4-refine-wrap.md` §WR16): `Terminal.Refine` read the
       staged Core and checked it on the CLI's main thread, so a step of

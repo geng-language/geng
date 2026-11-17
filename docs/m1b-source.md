@@ -2346,7 +2346,9 @@ that used no such instance itself had no other way to it.
 `m1b-extern.md` §H18.3 had registered that record update needed a home.
 
 - **D288** — **Record update is `_Record_update`, a helper the backend emits in
-  every program**, and `Utils.js` loses `_Utils_update`. It is 12 lines. An edge
+  every program**, and `Utils.js` loses `_Utils_update`. It is 12 lines.
+  (Since Dgmk22, `m4-refine-wrap.md` §WR24, an update is `{ ...r, f: v }`
+  where it is written, and the helper is gone.) An edge
   from every binding that updates a record would have needed a walk of Core
   for a function that has nothing to do with the kernel.
 

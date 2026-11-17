@@ -19,7 +19,9 @@ Dgmk19); `Bitwise` by a constant read at every integer type, and its
 readings' remainders typed wide enough to be sound (§WR20, Dgmk20); bit
 operations between two values surveyed (§WR21); a SAT solver in Geng
 chosen for them (Dgmk21) and its prototype measured fast enough (§WR22);
-the solver built as `packages/sat` (§WR23); next, the bit-blaster.**
+the solver built as `packages/sat` (§WR23); a record update on JavaScript
+written as a spread, 5 to 30 times as fast (§WR24, Dgmk22); next, the
+bit-blaster.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -1670,9 +1672,10 @@ natively and 8,934 ms on node on `clearLowest` (the prototype's 105 and
   when it is `_Record_assign`, written in place. A builder inside is
   written in place either way; the record around it is what is copied.
 - **A copy of a big record is slow on V8.** `_Record_update` builds the copy
-  with `for … in` into `{}`, and past 16 fields V8 keeps the object as a
-  dictionary (`%HasFastProperties`): measured, a copy is 0.21 µs at 16
-  fields, 1.21 µs at 20 and 1.69 µs at 33.
+  with `for … in` into `{}`, and from 20 fields V8 keeps the object as a
+  dictionary (`%HasFastProperties`; §WR24 has why, and first said "past
+  16"): measured, a copy is 0.21 µs at 16 fields, 1.21 µs at 20 and 1.69 µs
+  at 33. §WR24 writes an update as a spread instead.
 
 The solver updates its state at every step of propagation, of the heap and
 of analysis, so every step copied 33 fields into a dictionary. What fixed
@@ -1736,6 +1739,64 @@ prototype's grew to 6 times as its learnt clauses piled up: the reduction
 keeps the clause set from growing with the conflicts. The next step is the
 bit-blaster (Dgmk21's second).
 
+## WR24 · A record update on JavaScript is a spread (2026-11-16)
+
+§WR23.3 found an update of a record of 33 fields 1.69 µs on node, and
+registered it. Why, and the fix:
+
+**Why from 20 fields.** `_Record_update` began with `{}` and wrote each field
+with `newRecord[key] = …`, the key a variable. `{}` has room for 4 fields in
+the object (`%DebugPrint`: "inobject properties: 4"); the rest go to a
+backing store that grows 3 at a time. V8 (`Map::TooManyFastProperties`, as
+we read it) lets a store by a computed key fill at most 12 fields of that
+store, checked when it is full, where a store by a name written in the code
+may fill 128; past the limit the object becomes a dictionary. 4 and 15 is
+19, so the 20th field turns it: node 22 keeps a copy of 19 fields fast and
+not one of 20. The same fields written by name stay fast at 33, and
+`Object.assign({}, r)` turns at 20 too.
+
+**And slow before that.** The helper was one site that every record of a
+program passed through, its loop a keyed load and store for each field. Per
+update, node 22, a record of 4, 16 and 33 fields:
+
+| update | 4 | 16 | 33 | 8 shapes at their own sites |
+|---|---|---|---|---|
+| `_Record_update`, `for … in` | 55 ns | 193 ns | 978 ns | 313 ns |
+| the helper as `{ ...o, ...u }` | 57 ns | 177 ns | 385 ns | 166 ns |
+| `{ ...o, f: v }` where it is written | 11 ns | 22 ns | 34 ns | 20 ns |
+
+A spread where the update is written copies the base's shape, which the site
+has seen, in one step, and the field it names is a store to a field the copy
+has; through one helper the site sees every shape. So
+`Generate.CoreJS.Expression` writes `{ r | f = v }` as `{ ...r, f: v }`
+(`JS.TrackedUpdate`), and `_Record_update` is gone. A record has only its own
+enumerable fields, which is what both copied, and the spread evaluates the
+base and then the values in order, as the call did. An update
+`Core.Pass.InPlace` marked is `_Record_assign` as before: 17.7 ns against
+4.6 for a store written as `(r.f = v, r)`, registered (`open-items.md`).
+
+**Measured on the solver**, on node: `bench/refine/sat`'s node front end
+built against each solver and each compiler, the best of three runs, a
+solve of `clearLowest` the difference of 6 solves and 1 in a process:
+
+| solver | question | `_Record_update` | spread |
+|---|---|---|---|
+| `Geng.Sat` as built, every update in place | `clearLowest`, a solve | 515 ms | 531 ms |
+| | h1, a process | 11.9 s | 12.1 s |
+| | h9, a process | 2.15 s | 2.13 s |
+| §WR23.3's first, one record of 33 fields | `clearLowest`, a solve | 8,113 ms | 457 ms |
+| | h1, a process | 199.6 s | 12.6 s |
+| | h9, a process | 44.5 s | 2.7 s |
+
+The solver as first written, with 33 fields copied at nearly every step, is
+now as fast as the one split into records of 13 and made to update in place:
+what §WR23.3 had to do by hand, the spread does. Built, it stays as it is.
+
+`corpus/accept/wide-record-update` holds it on every target: a record of 24
+fields updated in one field and in three, the base read after, two fields
+swapped from the base, and a thousand updates in a row each kept. With the
+spread written after the fields (`{ f: v, ...r }`), four rows fail.
+
 ## Dgmk21 · Bit operations between values are answered by a SAT solver written in Geng
 
 Gilbert, 2026-11-16, of §WR21's options and the plan §WR22 opens with: a
@@ -1745,6 +1806,13 @@ overflows, and answered by a CDCL solver written in Geng, in a package of
 its own; every other question goes to the Omega test as before, and Z3
 stays the oracle. Predicates take those operations and `popCount` only
 once the solver answers them. The prototype (§WR22) is fast enough.
+
+## Dgmk22 · A record update on JavaScript is a spread where it is written
+
+`{ r | f = v }` is `{ ...r, f: v }` in the JavaScript, in place of a call of
+`_Record_update` (D288), which copied key by key and kept a copy of 20
+fields or more as a dictionary (§WR24). An update made in place is
+`_Record_assign` as before.
 
 ## Decisions
 
@@ -1781,3 +1849,5 @@ once the solver answers them. The prototype (§WR22) is fast enough.
   reading makes is typed by the range it takes (§WR20).
 - **Dgmk21** — bit operations between values are answered by a SAT solver
   written in Geng (§WR21, §WR22).
+- **Dgmk22** — a record update on JavaScript is a spread where it is
+  written (§WR24).

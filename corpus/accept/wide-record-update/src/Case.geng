@@ -1,0 +1,163 @@
+module Case exposing (results)
+
+{-| An update of a record of 24 fields.
+
+On JavaScript an update was a helper that built the copy key by key, and V8
+kept a copy of 20 fields or more as a dictionary, 5 to 30 times as slow; it is
+now `{ ...base, f: v }` where it is written. Each row is one thing the copy
+must keep: the fields it does not name, the base as it was, every field it
+names read from the base before any is written, and a thousand updates in a
+row, each kept, so none of them is made in place.
+
+-}
+
+
+type alias Wide =
+    { f00 : Int
+    , f01 : Int
+    , f02 : Int
+    , f03 : Int
+    , f04 : Int
+    , f05 : Int
+    , f06 : Int
+    , f07 : Int
+    , f08 : Int
+    , f09 : Int
+    , f10 : Int
+    , f11 : Int
+    , f12 : Int
+    , f13 : Int
+    , f14 : Int
+    , f15 : Int
+    , f16 : Int
+    , f17 : Int
+    , f18 : Int
+    , f19 : Int
+    , f20 : Int
+    , f21 : Int
+    , f22 : Int
+    , f23 : Int
+    }
+
+
+start : Wide
+start =
+    { f00 = 0
+    , f01 = 1
+    , f02 = 2
+    , f03 = 3
+    , f04 = 4
+    , f05 = 5
+    , f06 = 6
+    , f07 = 7
+    , f08 = 8
+    , f09 = 9
+    , f10 = 10
+    , f11 = 11
+    , f12 = 12
+    , f13 = 13
+    , f14 = 14
+    , f15 = 15
+    , f16 = 16
+    , f17 = 17
+    , f18 = 18
+    , f19 = 19
+    , f20 = 20
+    , f21 = 21
+    , f22 = 22
+    , f23 = 23
+    }
+
+
+total : Wide -> Int
+total w =
+    w.f00
+        + w.f01
+        + w.f02
+        + w.f03
+        + w.f04
+        + w.f05
+        + w.f06
+        + w.f07
+        + w.f08
+        + w.f09
+        + w.f10
+        + w.f11
+        + w.f12
+        + w.f13
+        + w.f14
+        + w.f15
+        + w.f16
+        + w.f17
+        + w.f18
+        + w.f19
+        + w.f20
+        + w.f21
+        + w.f22
+        + w.f23
+
+
+swapEnds : Wide -> Wide
+swapEnds w =
+    { w | f00 = w.f23, f23 = w.f00 }
+
+
+bumpAll : Int -> Array Wide -> Wide -> Array Wide
+bumpAll n kept w =
+    if n == 0 then
+        kept
+
+    else
+        let
+            next =
+                { w | f00 = w.f00 + 1, f12 = w.f12 + 2, f23 = w.f23 + 3 }
+        in
+        bumpAll (n - 1) (Array.pushLast w kept) next
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        one =
+            { start | f17 = 100 }
+
+        swapped =
+            swapEnds start
+
+        history =
+            bumpAll 1000 [] start
+
+        last =
+            { start | f00 = 1000, f12 = 2012, f23 = 3023 }
+    in
+    [ { name = "the field named", value = String.fromInt one.f17 }
+    , { name = "the fields not named", value = String.fromInt (total one - one.f17) }
+    , { name = "the base as it was", value = String.fromInt start.f17 }
+    , { name = "the base's total", value = String.fromInt (total start) }
+    , { name = "both ends read before either is written", value = String.fromInt swapped.f00 ++ " " ++ String.fromInt swapped.f23 }
+    , { name = "swapped twice is the base", value = yes (swapEnds swapped == start) }
+    , { name = "a thousand kept", value = String.fromInt (Array.length history) }
+    , { name = "the first kept is the base", value = yes (Array.get 0 history == Just start) }
+    , { name = "the 501st", value = Maybe.withDefault "none" (Maybe.map (\w -> String.fromInt w.f00 ++ " " ++ String.fromInt w.f12 ++ " " ++ String.fromInt w.f23) (Array.get 500 history)) }
+    , { name = "the one after the last", value = yes (bumpAll 1 [] last == [ last ]) }
+    , { name = "the totals of all thousand", value = String.fromInt (sumTotals history 0) }
+    ]
+
+
+sumTotals : Array Wide -> Int -> Int
+sumTotals ws acc =
+    when Array.popFirst ws is
+        Just { first, rest } ->
+            sumTotals rest (acc + total first)
+
+        Nothing ->
+            acc
+
+
+yes : Bool -> String
+yes answer =
+    if answer then
+        "True"
+
+    else
+        "False"
