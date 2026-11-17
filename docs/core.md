@@ -99,8 +99,8 @@ closed `Num`/`Integral`/`Fractional`/`Bits`, whose membership is a table lookup.
 
 ```
 Signature ::= { binder : Binder, named : [Named] }                -- D824
-Named     ::= { path : [Arg Int | Result], binder : Binder
-              , predicate : Expr?, source : Text, moved : Bool }    -- moved: D920
+Named     ::= { path : [Arg Int | Result | Element], binder : Binder
+              , predicate : Expr?, source : Text, moved : Bool }    -- moved: D920; Element: Dgmk26
 ```
 
 And every signature that names an argument or its result (D814), top-level
@@ -115,9 +115,12 @@ as written (D812). `taken` is whether `taken` is written before the name
 (`m4-own.md` D920, §OW21), wire field 5: the function takes the argument's
 value. Only an argument of the signature's own arrows is moved (D943), and a
 moved name may have no predicate, so a signature can be here for its marks
-alone; the refinement checker is asked nothing of one (§OW21). No pass reads
-them, and a backend drops them with the module, which is the erasure D797
-asks for.
+alone; the refinement checker is asked nothing of one (§OW21). A path's last
+step may be `Element` (`m4-refine-wrap.md` §WR30, Dgmk26): the name is each
+element of the `Array` or `Array.Builder` at the rest of the path, its binder
+typed as the element, and on the wire the path is the position's and
+`Named.element`, field 6, is true. No pass reads them, and a backend drops
+them with the module, which is the erasure D797 asks for.
 
 ```
 typed : [Binder]                                                  -- D964

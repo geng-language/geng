@@ -11119,8 +11119,12 @@ the way to build the first Geng-written compiler from source.
       refinements on an array's elements surveyed (§WR28: 11 tables of
       indexes read through defaults, the probe's 15 goals refused, ten of
       `Array`'s functions with no length), lengths first and elements by a
-      table chosen (Dgmk25), and every array `core` builds saying how long
-      it is (§WR29); next, the elements, then the other surveys. Left by §WR21: a call inside
+      table chosen (Dgmk25), every array `core` builds saying how long
+      it is (§WR29), and an array's elements refined at a signature's
+      arguments and result, read and owed by a table of `core`'s functions
+      (§WR30, Dgmk26); next, the elements a callback makes (`map` and the
+      like) and a record's field's elements (§WR30.5), then the other
+      surveys. Left by §WR21: a call inside
       a remainder is written without parentheses; a refutation whose model
       gives a call other than `Bitwise`'s a value is reported as refuted
       though the value may be impossible (§WR26 settles `Bitwise`'s).

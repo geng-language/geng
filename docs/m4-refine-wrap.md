@@ -28,7 +28,10 @@ have, and held by Z3 as bit vectors (§WR26, Dgmk23); `Bitwise` between
 values, shifts by a value and `popCount` in a predicate, each the atom code's
 call is (§WR27, Dgmk24); refinements on an array's elements surveyed
 (§WR28), and lengths first and elements by a table chosen (Dgmk25); every
-array `core` builds says how long it is (§WR29); next, the elements.**
+array `core` builds says how long it is (§WR29); an array's elements refined
+at a signature's arguments and result, read and owed by a table of `core`'s
+functions (§WR30, Dgmk26); next, the elements a callback makes and a
+record's field's elements.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -2317,6 +2320,132 @@ bins` is a candidate, and it holds. No other refine case moves.
 goal proved (`corpus/refine/core`); taking the start out of the candidates
 refutes `histogram` again.
 
+## WR30 · Refinements on an array's elements at a signature's arguments and result (2026-11-17)
+
+Dgmk25's second piece, at a signature's arguments and result; what a
+callback makes and a record's fields come after (§WR30.5).
+
+**An `Array`'s or an `Array.Builder`'s element may be named and refined
+where a signature names a value, `Array (c : Int where 0 <= c && c < 256)`,
+its predicate reading what that position's may. The checker knows it of an
+element where one is read and asks it of an array where one is given, and a
+table says what `core`'s array functions do with elements.
+`corpus/refine/array-elements`: 26 results, the 20 true ones proved and the
+6 false ones refuted, each with the value that breaks it.**
+
+### WR30.1 · The syntax and what it may read
+
+The parser always took a name inside a type's argument; canonicalization
+refused it (`MISPLACED REFINEMENT`, "an argument of a type"). At a
+signature's position (`Canonicalize.Type.positionType`), a type that is
+`core`'s `Array` or `Array.Builder` with its element named, or written as a
+refined alias (`Array Nat`), now gives a name of the signature at the
+position's path and a last step `Element`; the position's type is the
+container of the element's type with the name taken off. Anywhere else, a
+`Maybe`'s argument, a record's field, a variant, an alias's body, it is
+refused as before, the hint now saying where it is allowed.
+
+An element's name stands for each element in turn, not for one value, so
+only its own predicate reads it (`NAME OUT OF REACH`, a new text). Its
+predicate reads what its container's position may (the signature's
+arguments; a result's, the result), so `(nodes : Int where 0 <= nodes) ->
+Array (e : Int where 0 <= e && e < nodes)` is a table of indexes into
+another of `nodes` entries. `taken` on an element is refused (`MISPLACED
+TAKEN`): an element is taken with its array. An element whose type is itself
+an array is not named: the element's type is canonicalized as any type's
+argument is, so `Array (Array (c : Int))` is refused as before. A callback's
+arguments and result have elements as a signature's own do.
+
+### WR30.2 · Core, the wire and the interface
+
+`Core.Step` gains `StepElement`, only ever a name's last step:
+`[StepArg 1, StepElement]` is each element of the second argument. On the
+wire it is not a step: `Named` gains field 6, `bool element`, the path
+holding the position as before (Dgmk26). A field at an unused tag is a pure
+addition (the schema's own rule), so the version stays 7, an old reader
+refuses the field by name, and `Geng.Core.V7` is regenerated from
+`v7.proto`. The published interface (`docs.json`'s `named`) writes the step
+as `"element"`, and `geng package diff` shows the name inside its container,
+`Array.Array (c : Basics.Int where 0 <= c && c < 256)`. Semver compares an
+element's predicate place by place as any other: an argument's element's
+requirement asking more is MAJOR (`semver/major`), a result's element's
+promising more MINOR (`semver/minor`).
+
+### WR30.3 · The checker
+
+**A fact for each array, over one element.** An array value is a key
+(`VContainer`), and an array is never changed, so what holds of its elements
+where the key is made holds wherever it is read. `State.elements` keeps, by
+key, a formula over a placeholder atom that stands for any one element. A
+fact is known of an element only where one is read, never of the array
+alone: an empty array's elements may be said to be anything, and an array
+of `Array (c : Int where c /= c)` is empty, so knowing its fact of nothing
+in particular would prove anything (`none` in the case, whose `Just` branch
+is proved only because it cannot run).
+
+**Read.** An element read is a fresh value that the array's fact is known
+of, where it is read: `getProven`'s result; a fold's element, the `an
+element` of `foldAsLoop`'s turn, whose array is `the folded value`; and the
+`Just` that a match finds in what `get`, `first` and `last` answer, known in
+that branch alone, so the `Nothing` branch's model names no payload.
+
+**Owed.** An array given where an element refinement is asked, an argument
+at a call or the result at each tail, owes it of one element nothing else is
+known of: that the array has an element and what its elements are known to
+be imply the predicate, read with the call's or the definition's names.
+`Array.length` at least 1 makes an array known to be empty meet any
+refinement, as it does.
+
+**`core`'s table** (`elementTable`), for what no signature can say:
+
+| kind | functions | the result's elements |
+|---|---|---|
+| give one out | `Array.getProven`, `Array.Builder.getProven`; `get`, `first`, `last` (their `Just`) | one of the array's |
+| write | `singleton x`, `repeat n x`, `Builder.empty` | `x`; none |
+| write and keep | `pushFirst`, `pushLast`, `insert`, `set`, `intersperse`, `Builder.pushLast`, `Builder.set`, `Builder.fill` | the value written or one of the array's |
+| join | `append`, `prepend`, `setMany`, `insertMany`, `splice`, `Builder.append`, `Builder.setMany` | one of either array's |
+| keep | `slice`, `takeFirst`, `takeLast`, `dropFirst`, `dropLast`, `reverse`, `sort`, `sortBy`, `sortWith`, `keepIf`, `indexedKeepIf`, `remove`, `removeMany`; `Builder.fromArray`, `toArray`, `copy`, `slice`, `copyWithin`, `rotate` | one of the array's |
+| between ends | `range from to` | `from <= e && e <= to` |
+
+A literal's elements are its items. A value that is not an `Int` the
+checker follows, or an array whose elements are not known, leaves the
+result's elements unknown, as any function outside the table does, unless
+its own signature refines them.
+
+### WR30.4 · What holds it
+
+`corpus/refine/array-elements`: reads through `getProven`, a fold and
+`get`; a literal, `set`, `pushLast`, `range`, a builder, `append` of kept
+arrays, an array given unchanged where a larger count is asked; a caller
+asked its argument's elements. The six refuted: a literal's 256, `set`'s
+256, `range` one past its end, one node fewer, an array nothing is known of
+appended, a caller's 300. Making a read know nothing refutes four of the
+proved goals. `semver/major` and `semver/minor` gain an element each way.
+The reject cases: `refinement-element-out-of-reach` (another argument's, the
+result's and a `let`'s predicate reading an element) and
+`refinement-element-taken`; `refinement-misplaced` and
+`refinement-alias-misplaced` move their type argument from `Array` to
+`Maybe`. `gren-format-lib` gains the fixture `ElementRefinements` and a
+stream of its own in `gen-random.py`, which names a type's argument; the
+fork's wire test round-trips an argument's and a result's element. No other
+refine case moves.
+
+### WR30.5 · What it does not do yet
+
+- **What a callback makes.** `map`, `indexedMap`, `initialize`, `update`,
+  `mapAndKeepJust` and `mapAndFlatten` give elements their callback makes;
+  the fact is the callback's result for an element of the array, an
+  existential the placeholder alone does not carry, and the callback's own
+  facts (a remainder's range, for `modBy 256`) are learned inside its walk.
+  Their results' elements are unknown, so the probe's `quantize` is
+  refuted.
+- **A record's field.** The probe's `Screen`, `Graph` and `Clauses` refine
+  a field's elements, read through the record; Core's alias invariant is one
+  predicate over the record, and an element's fact is not a predicate.
+- **A loop's accumulator.** A fold that builds an array infers no fact of
+  its elements.
+- **`Maybe`'s payload** (Dgmk25's third answer).
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
@@ -2324,6 +2453,16 @@ functions do not give, first; then element refinements on `Array` and
 `Array.Builder`, read and owed by a table of `core`'s functions, an
 element's predicate naming what a field's may (other fields and
 arguments); `Maybe`'s payload after, on the same machinery.
+
+## Dgmk26 · An array's element is a name of its signature, carried as `Named.element` on the wire
+
+The element of an `Array` or `Array.Builder` at a signature's position is a
+name of that signature, its path the position's and a last step `Element`
+(`Core.StepElement`), read only by its own predicate. On the wire it is
+`Named`'s field 6, not a step code, since every code is already an argument
+or the result and a pure addition keeps the version (§WR30.2). The checker
+keeps a fact over one element for each array, known only of an element
+read, and a table of `core`'s functions for what they do with elements.
 
 ## Dgmk21 · Bit operations between values are answered by a SAT solver written in Geng
 
@@ -2402,3 +2541,6 @@ reads.
 - **Dgmk25** — lengths first, then refinements on `Array`'s and
   `Array.Builder`'s elements by a table of `core`'s functions, naming
   other fields and arguments; `Maybe`'s payload after (§WR28, §WR29).
+- **Dgmk26** — an array's element is a name of its signature, carried as
+  `Named.element` on the wire; a fact over one element for each array,
+  known only of an element read (§WR30).

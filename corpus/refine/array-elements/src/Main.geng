@@ -1,0 +1,151 @@
+module Main exposing (main)
+
+{-| Refinements on an array's elements at a signature's arguments and result
+(`m4-refine-wrap.md` §WR30, Dgmk25): a table of indexes into another table,
+checked where it is built rather than at every read. What each of `core`'s
+array functions does with elements is the checker's table; an element's fact
+is known only where an element is read, so an empty array meets any.
+-}
+
+import Array
+import Array.Builder
+import Task exposing (Task)
+
+
+-- READ WITH NO TEST
+
+
+{-| A cell's colour index is in the palette. -}
+colourAt : (palette : Array Int where Array.length palette == 256) -> (cells : Array (c : Int where 0 <= c && c < 256)) -> (i : Int where 0 <= i && i < Array.length cells) -> Int
+colourAt palette cells i =
+    Array.getProven (Array.getProven i cells) palette
+
+
+{-| An edge's end is a node, read with no test in a fold. -}
+lastDegree : (nodes : Int where 0 <= nodes) -> (degree : Array Int where Array.length degree == nodes) -> Array (e : Int where 0 <= e && e < nodes) -> Int
+lastDegree nodes degree edges =
+    Array.foldl (\e acc -> Array.getProven e degree) 0 edges
+
+
+{-| The first cell, by `get`, is in range where there is one. -}
+firstCell : Array (c : Int where 0 <= c && c < 256) -> (r : Int where 0 <= r && r < 256)
+firstCell cells =
+    when Array.get 0 cells is
+        Just c ->
+            c
+
+        Nothing ->
+            0
+
+
+{-| An array whose elements are none: what its elements are known to be is
+known only of one read, so the `Just` is never taken and asks nothing. -}
+none : Array (c : Int where c /= c) -> (r : Int where r == 1)
+none xs =
+    when Array.first xs is
+        Just c ->
+            c
+
+        Nothing ->
+            1
+
+
+-- BUILT
+
+
+{-| A literal's elements are each in range. -}
+blank : Array (c : Int where 0 <= c && c < 256)
+blank =
+    [ 0, 7, 255 ]
+
+
+{-| One is not: refuted. -}
+blankPast : Array (c : Int where 0 <= c && c < 256)
+blankPast =
+    [ 0, 256 ]
+
+
+{-| A cell painted with an index in range keeps the cells'. -}
+paint : Int -> (c : Int where 0 <= c && c < 256) -> Array (x : Int where 0 <= x && x < 256) -> Array (d : Int where 0 <= d && d < 256)
+paint i c cells =
+    Array.set i c cells
+
+
+{-| 256 is past the palette: refuted. -}
+paintPast : Int -> Array (x : Int where 0 <= x && x < 256) -> Array (d : Int where 0 <= d && d < 256)
+paintPast i cells =
+    Array.set i 256 cells
+
+
+{-| A pushed index in range keeps the rest. -}
+extend : (c : Int where 0 <= c && c < 256) -> Array (x : Int where 0 <= x && x < 256) -> Array (d : Int where 0 <= d && d < 256)
+extend c cells =
+    Array.pushLast c cells
+
+
+{-| `range`'s elements are within its ends. -}
+everyBin : (n : Int where 1 <= n) -> Array (k : Int where 0 <= k && k < n)
+everyBin n =
+    Array.range 0 (n - 1)
+
+
+{-| One past its last bin: refuted. -}
+everyBinPast : (n : Int where 1 <= n) -> Array (k : Int where 0 <= k && k < n)
+everyBinPast n =
+    Array.range 0 n
+
+
+{-| Built one by one into a builder. -}
+built : (c : Int where 0 <= c && c < 256) -> Array (d : Int where 0 <= d && d < 256)
+built c =
+    Array.Builder.empty 2
+        |> Array.Builder.pushLast c
+        |> Array.Builder.pushLast 0
+        |> Array.Builder.toArray
+
+
+-- KEPT, AND OTHER NAMES CHANGED
+
+
+{-| One more node keeps every edge's end below the count. -}
+addNode : (nodes : Int where 0 <= nodes) -> Array (e : Int where 0 <= e && e < nodes) -> Array (f : Int where 0 <= f && f < nodes + 1)
+addNode nodes edges =
+    edges
+
+
+{-| One fewer may leave an edge's end past the count: refuted. -}
+dropNode : (nodes : Int where 1 <= nodes) -> Array (e : Int where 0 <= e && e < nodes) -> Array (f : Int where 0 <= f && f < nodes - 1)
+dropNode nodes edges =
+    edges
+
+
+{-| Some of the cells, and two arrays of cells joined, are cells. -}
+joined : Array (x : Int where 0 <= x && x < 256) -> Array (y : Int where 0 <= y && y < 256) -> Array (d : Int where 0 <= d && d < 256)
+joined xs ys =
+    Array.append (Array.dropLast 1 xs) (Array.reverse ys)
+
+
+{-| With an array nothing is known of: refuted. -}
+joinedAny : Array (x : Int where 0 <= x && x < 256) -> Array Int -> Array (d : Int where 0 <= d && d < 256)
+joinedAny xs ys =
+    Array.append xs ys
+
+
+-- ASKED OF A CALLER
+
+
+{-| Cells in range. -}
+asked : (palette : Array Int where Array.length palette == 256) -> Int
+asked palette =
+    colourAt palette [ 3, 4 ] 1
+
+
+{-| A cell past the palette: refuted. -}
+askedPast : (palette : Array Int where Array.length palette == 256) -> Int
+askedPast palette =
+    colourAt palette [ 3, 300 ] 1
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

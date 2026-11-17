@@ -6,6 +6,13 @@ This is a MAJOR change.
       - type alias Count = (c : Basics.Int where 0 <= c)
       + type alias Count = (c : Basics.Int where 0 <= c && c < 1000)
 
+      - cells :
+            Array.Array (c : Basics.Int where 0 <= c && c < 256) -> Basics.Int
+      + cells :
+            Array.Array (c : Basics.Int where 0 <= c && c < 16) -> Basics.Int
+        `c`'s requirement asks more of a caller than it did: `c = 16` met the
+        old one and does not meet the new one.
+
       - count :
             (n : Basics.Int where 1 <= n)
             -> (r : Basics.Int where 1 <= r && r <= n)
@@ -55,6 +62,12 @@ This is a MAJOR change.
       + keep : (Basics.Int -> (r : Basics.Int where 0 <= r)) -> Basics.Int
         `r`'s requirement `0 <= r` is new, and a caller may not meet it: `r =
         -1` met the old version's requirements and does not meet it.
+
+      - paints :
+            Basics.Int -> Array.Array (c : Basics.Int where 0 <= c && c < 256)
+      + paints : Basics.Int -> Array.Array (c : Basics.Int where 0 <= c)
+        `c`'s refinement promises a caller less than it did: `c = 256` meets the
+        new one and not the old one.
 
       - size : Array.Array Basics.Int -> (n : Basics.Int where 0 <= n)
       + size : Array.Array Basics.Int -> Basics.Int

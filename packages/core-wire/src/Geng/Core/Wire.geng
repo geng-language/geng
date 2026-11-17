@@ -1324,8 +1324,9 @@ aliasInvariant ctx params given =
                     )
 
 
-{-| A name's path, a step a level: the result is 0 and argument `i` is `i + 1`.
-Its source is present exactly when its predicate is (D812).
+{-| A name's path, a step a level: the result is 0 and argument `i` is `i + 1`,
+and `element` a last `StepElement` (`m4-refine-wrap.md` §WR30, Dgmk26). Its
+source is present exactly when its predicate is (D812).
 -}
 namedEntry : Ctx -> V7.Named -> Result Failure Core.Named
 namedEntry ctx (V7.Named n) =
@@ -1350,7 +1351,12 @@ namedEntry ctx (V7.Named n) =
 
                                             else
                                                 Ok
-                                                    { path = Array.map stepOf n.path
+                                                    { path =
+                                                        if n.element then
+                                                            Array.pushLast Core.StepElement (Array.map stepOf n.path)
+
+                                                        else
+                                                            Array.map stepOf n.path
                                                     , binder = bndr
                                                     , predicate = predicate
                                                     , source = source
@@ -2755,11 +2761,12 @@ emitNamed t n =
     Result.map3
         (\binder_ predicate source ->
             V7.Named
-                { path = Array.map stepCode n.path
+                { path = Array.map stepCode (Array.keepIf (\step -> step /= Core.StepElement) n.path)
                 , binder = Just binder_
                 , predicate = predicate
                 , source = source
                 , taken = n.taken
+                , element = Array.last n.path == Just Core.StepElement
                 , unknown_fields = []
                 }
         )
@@ -2776,6 +2783,10 @@ stepCode s =
 
         Core.StepArg i ->
             UInt32.fromInt (i + 1)
+
+        -- `emitNamed` writes it as `element`, and it is only ever last.
+        Core.StepElement ->
+            UInt32.fromInt 0
 
 
 emitDataDecl : Tables -> Core.DataDecl -> Result String V7.DataDecl
