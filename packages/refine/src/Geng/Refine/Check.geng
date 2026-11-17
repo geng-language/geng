@@ -3527,7 +3527,7 @@ callUnknown ctx env e head args state =
                 Nothing ->
                     freshFor ("the call at " ++ spanText e.span) e.type_ walked.state
     in
-    { made | state = elementTable ctx env e walked.values made.value made.state }
+    { made | state = elementTable ctx env e args walked.values made.value made.state }
 
 
 {-| A call of a top-level function the checker does not walk, answering an
@@ -3949,7 +3949,7 @@ callRefined ctx env e callable args state =
                 known
                 callable.named
     in
-    { made | state = elementTable ctx env e plain.values made.value withElements }
+    { made | state = elementTable ctx env e args plain.values made.value withElements }
 
 
 {-| A loop whose every way out answers one of its parameters unchanged
@@ -4176,11 +4176,30 @@ Dgmk25): a formula over `atom`, which stands for any one of them, and where
 it came from. An array is never changed, so what holds of its elements where
 its key is made holds wherever the key is read. A fact is known of an
 element only where one is read, never of the array alone: an empty array's
-elements may be said to be anything, `False` among it.
+elements may be said to be anything, `False` among it. `made` are the
+callbacks that made the elements, each of which an element is the result of
+(§WR31).
 -}
 type alias ElementFact =
     { atom : String
     , formula : Formula
+    , origin : String
+    , made : Array Made
+    }
+
+
+{-| A callback that made an array's elements, `map`'s, `indexedMap`'s or
+`initialize`'s (§WR31): each element is its result for an element of the
+array `element.from` at its argument `element.binder`, or for an index at
+`index.binder` from `index.low` up to and not including `index.high`. `env`
+is where the call was, and `ctx` its module's.
+-}
+type alias Made =
+    { ctx : Context
+    , env : Env
+    , callback : Expr
+    , element : Maybe { binder : Int, from : String }
+    , index : Maybe { binder : Int, low : Lin, high : Lin }
     , origin : String
     }
 
@@ -4229,10 +4248,10 @@ elementAtom state =
 
 
 {-| What the elements of the array `key` names are known to be, said of `e`. -}
-elementsAs : State -> String -> Lin -> Maybe { formula : Formula, origin : String }
+elementsAs : State -> String -> Lin -> Maybe { formula : Formula, origin : String, made : Array Made }
 elementsAs state key e =
     Dict.get key state.elements
-        |> Maybe.map (\fact -> { formula = mapLin (Lin.substitute fact.atom e) fact.formula, origin = fact.origin })
+        |> Maybe.map (\fact -> { formula = mapLin (Lin.substitute fact.atom e) fact.formula, origin = fact.origin, made = fact.made })
 
 
 {-| `fact` known of every element of the array `key` names, besides what was
@@ -4243,7 +4262,7 @@ knowElements key fact state =
         joined =
             when elementsAs state key (Lin.variable fact.atom) is
                 Just old ->
-                    { fact | formula = F.all [ old.formula, fact.formula ], origin = old.origin }
+                    { fact | formula = F.all [ old.formula, fact.formula ], origin = old.origin, made = old.made ++ fact.made }
 
                 Nothing ->
                     fact
@@ -4259,10 +4278,73 @@ readElement env key value state =
         VInt l ->
             when elementsAs state key l is
                 Just known ->
-                    knowHere env known.formula known.origin state
+                    Array.foldl (madeElement env l) (knowHere env known.formula known.origin state) known.made
 
                 Nothing ->
                     state
+
+        _ ->
+            state
+
+
+{-| `e`, an element of an array a callback made, read where `env` is: the
+callback walked once more for one element of its array or one index, nothing
+else known of it, and `e` its result (§WR31). Its goals were asked where the
+array was made, and are not asked again.
+-}
+madeElement : Env -> Lin -> Made -> State -> State
+madeElement env e made state =
+    when made.callback.node is
+        ELam { binders, body } ->
+            let
+                closure =
+                    made.env
+
+                inner =
+                    { closure | scope = env.scope, facts = closure.facts ++ visible closure.scope state.known }
+
+                bound =
+                    bindFresh binders inner state
+
+                valueAt j =
+                    Array.get j binders |> Maybe.andThen (\b -> Dict.get b.name bound.env.locals)
+
+                withElement =
+                    when made.element is
+                        Just el ->
+                            when valueAt el.binder is
+                                Just v ->
+                                    readElement bound.env el.from v bound.state
+
+                                Nothing ->
+                                    bound.state
+
+                        Nothing ->
+                            bound.state
+
+                withIndex =
+                    when { index = made.index, value = made.index |> Maybe.andThen (\ix -> valueAt ix.binder) } is
+                        { index = Just ix, value = Just (VInt i) } ->
+                            knowHere bound.env (F.all [ F.le ix.low i, F.lt i ix.high ]) made.origin withElement
+
+                        _ ->
+                            withElement
+
+                walked =
+                    eval made.ctx bound.env Nothing body withIndex
+
+                st =
+                    walked.state
+
+                after =
+                    { st | goals = state.goals, queries = state.queries }
+            in
+            when walked.value is
+                VInt r ->
+                    knowHere env (F.eq e r) made.origin after
+
+                _ ->
+                    after
 
         _ ->
             state
@@ -4283,7 +4365,7 @@ elementsFromNamed origin names named container state =
             in
             when predicate unfolded.names unfolded.expr is
                 Just f ->
-                    knowElements key { atom = placeholder.atom, formula = f, origin = origin } unfolded.state
+                    knowElements key { atom = placeholder.atom, formula = f, origin = origin, made = [] } unfolded.state
 
                 Nothing ->
                     state
@@ -4306,8 +4388,21 @@ owesElements env span about names named container state =
             when container is
                 VContainer key ->
                     let
-                        made =
+                        fresh =
                             freshFor named.binder.name named.binder.type_ state
+
+                        -- what the callbacks that made the elements say of
+                        -- this one, known only for this goal (§WR31)
+                        entered =
+                            enter env fresh.state
+
+                        made =
+                            when fresh.value is
+                                VInt l ->
+                                    { fresh | state = Array.foldl (madeElement entered.env l) entered.state (Dict.get key entered.state.elements |> Maybe.map .made |> Maybe.withDefault []) }
+
+                                _ ->
+                                    { fresh | state = entered.state }
 
                         known =
                             when made.value is
@@ -4326,8 +4421,11 @@ owesElements env span about names named container state =
 
                                 Nothing ->
                                     []
+
+                        inner =
+                            entered.env
                     in
-                    require { env | facts = env.facts ++ one ++ known } span about named.source (Dict.set named.binder.name made.value names) p made.state
+                    require { inner | facts = env.facts ++ one ++ known } span about named.source (Dict.set named.binder.name made.value names) p made.state
 
                 _ ->
                     notChecked env span about named.source "the array is not a value the checker follows here" state
@@ -4370,11 +4468,23 @@ madeOf key origin values from state =
                 )
                 from
     in
-    if Array.length ones == Array.length values && Array.length others == Array.length from then
-        knowElements key { atom = placeholder.atom, formula = F.any (ones ++ others), origin = origin } placeholder.state
+    when { values = values, from = from } is
+        { values = [], from = [ VContainer k ] } ->
+            -- each is one of a single array's: all it is known to be, the
+            -- callbacks that made it among it
+            when Dict.get k state.elements is
+                Just fact ->
+                    knowElements key fact state
 
-    else
-        state
+                Nothing ->
+                    state
+
+        _ ->
+            if Array.length ones == Array.length values && Array.length others == Array.length from then
+                knowElements key { atom = placeholder.atom, formula = F.any (ones ++ others), origin = origin, made = [] } placeholder.state
+
+            else
+                state
 
 
 {-| What `core`'s array functions do with elements, which no signature can
@@ -4384,8 +4494,8 @@ values and arrays it was given, or within `range`'s ends. A function not in
 the table says nothing of elements, and its result's elements are known only
 by its own element refinement.
 -}
-elementTable : Context -> Env -> Expr -> Array Value -> Value -> State -> State
-elementTable ctx env e args result state =
+elementTable : Context -> Env -> Expr -> Array Expr -> Array Value -> Value -> State -> State
+elementTable ctx env e exprs args result state =
     let
         arg i =
             Array.get i args |> Maybe.withDefault VOther
@@ -4422,6 +4532,35 @@ elementTable ctx env e args result state =
             when arg i is
                 VContainer key ->
                     readElement env key result state
+
+                _ ->
+                    state
+
+        -- the result's elements made by the callback at `at` (§WR31): for
+        -- each element of the array at `element`'s `from`, or each index
+        -- between `index`'s ends
+        byCallback at element index =
+            when { result = result, callback = Array.get at exprs |> Maybe.andThen asLambda } is
+                { result = VContainer key, callback = Just callback } ->
+                    let
+                        placeholder =
+                            elementAtom state
+                    in
+                    knowElements key
+                        { atom = placeholder.atom
+                        , formula = F.all []
+                        , origin = "from what `" ++ (callee |> Maybe.map .name |> Maybe.withDefault "") ++ "`'s callback makes"
+                        , made =
+                            [ { ctx = ctx
+                              , env = env
+                              , callback = callback
+                              , element = element
+                              , index = index
+                              , origin = "from what `" ++ (callee |> Maybe.map .name |> Maybe.withDefault "") ++ "`'s callback makes"
+                              }
+                            ]
+                        }
+                        placeholder.state
 
                 _ ->
                     state
@@ -4467,6 +4606,32 @@ elementTable ctx env e args result state =
                 { module_ = "Array", name = "singleton", arity = 1 } ->
                     made [ 0 ] []
 
+                { module_ = "Array", name = "map", arity = 2 } ->
+                    when arg 1 is
+                        VContainer from ->
+                            byCallback 0 (Just { binder = 0, from = from }) Nothing
+
+                        _ ->
+                            state
+
+                { module_ = "Array", name = "indexedMap", arity = 2 } ->
+                    when arg 1 is
+                        VContainer from ->
+                            byCallback 0
+                                (Just { binder = 1, from = from })
+                                (Dict.get from state.measures |> Maybe.map (\m -> { binder = 0, low = Lin.fromInt 0, high = Lin.variable (measureKey m from) }))
+
+                        _ ->
+                            state
+
+                { module_ = "Array", name = "initialize", arity = 3 } ->
+                    when { n = arg 0, offset = arg 1 } is
+                        { n = VInt n, offset = VInt offset } ->
+                            byCallback 2 Nothing (Just { binder = 0, low = offset, high = Lin.add offset n })
+
+                        _ ->
+                            state
+
                 { module_ = "Array", name = "repeat", arity = 2 } ->
                     made [ 1 ] []
 
@@ -4510,7 +4675,7 @@ elementTable ctx env e args result state =
                                 el =
                                     Lin.variable placeholder.atom
                             in
-                            knowElements key { atom = placeholder.atom, formula = F.all [ F.le from el, F.le el to ], origin = "from `range`'s ends" } placeholder.state
+                            knowElements key { atom = placeholder.atom, formula = F.all [ F.le from el, F.le el to ], origin = "from `range`'s ends", made = [] } placeholder.state
 
                         _ ->
                             state
@@ -4553,6 +4718,18 @@ elementTable ctx env e args result state =
 
                 _ ->
                     state
+
+
+{-| A callback as a lambda: itself, or a name applied to as many arguments
+as its type takes (`etaExpand`). -}
+asLambda : Expr -> Maybe Expr
+asLambda arg =
+    when (stripTypes arg).node is
+        ELam _ ->
+            Just (stripTypes arg)
+
+        _ ->
+            etaExpand [] arg
 
 
 {-| A lambda passed for a refined callback: its arguments known to meet the

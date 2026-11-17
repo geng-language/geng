@@ -1,0 +1,97 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`indexesShort` promises this of its result:
+
+    0 <= e && e < Array.length a - 1
+
+and I cannot show it here:
+
+133|     Array.indexedMap (\i x -> i) a
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= e && e + 2 <= Array.length a
+
+What I know here:
+
+    0 < Array.length indexedMap's result at 133:5    an array with an element
+    Array.length a == Array.length indexedMap's result at 133:5
+        from the result refinement of `indexedMap`
+    0 <= i && i < Array.length a    from what `indexedMap`'s callback makes
+    i == e    from what `indexedMap`'s callback makes
+
+With `Array.length a = 1`, `Array.length indexedMap's result at 133:5 = 1`, `e =
+0` and `i = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`quantizeShort` promises this of its result:
+
+    0 <= c && c < 255
+
+and I cannot show it here:
+
+25|     Array.map (\x -> modBy 256 x) raw
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= c && c <= 254
+
+What I know here:
+
+    modBy 256 x == c    from what `map`'s callback makes
+
+With `c = 255`, `modBy 256 x = 255` and `x = 255`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`same` promises this of its result:
+
+    r == 0
+
+and I cannot show it here:
+
+80|     Array.getProven 0 bytes - Array.getProven 1 bytes
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    getProven 0 bytes - getProven 1 bytes == 0
+
+What I know here:
+
+    modBy 256 x == getProven 0 bytes    from what `map`'s callback makes
+    modBy 256 x == getProven 1 bytes    from what `map`'s callback makes
+
+With `getProven 0 bytes = 0`, `getProven 1 bytes = 1`, `modBy 256 x = 0`, `modBy
+256 x = 1`, `x = 0` and `x = 1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`upToFromOne` promises this of its result:
+
+    0 <= e && e < n
+
+and I cannot show it here:
+
+151|     Array.initialize n 1 (\i -> i)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+What I know here:
+
+    0 <= n                                           from the refinement on `n`
+    0 < Array.length initialize's result at 151:5    an array with an element
+    (n <= 0 && Array.length initialize's result at 151:5 == 0)
+        || (0 < n && n == Array.length initialize's result at 151:5)
+        from the result refinement of `initialize`
+    0 < i && i <= n    from what `initialize`'s callback makes
+    i == e    from what `initialize`'s callback makes
+
+With `Array.length initialize's result at 151:5 = 1`, `e = 1`, `i = 1` and `n =
+1`, it is False.
+

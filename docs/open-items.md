@@ -11122,9 +11122,12 @@ the way to build the first Geng-written compiler from source.
       table chosen (Dgmk25), every array `core` builds saying how long
       it is (§WR29), and an array's elements refined at a signature's
       arguments and result, read and owed by a table of `core`'s functions
-      (§WR30, Dgmk26); next, the elements a callback makes (`map` and the
-      like) and a record's field's elements (§WR30.5), then the other
-      surveys. Left by §WR21: a call inside
+      (§WR30, Dgmk26), and the elements `map`, `indexedMap` and
+      `initialize`'s callback makes, the callback walked again for each
+      element read or owed (§WR31, Dgmk27); next, a record's field's
+      elements (§WR30.5), then the other surveys. Left by §WR31:
+      `update`, `mapAndKeepJust` and `mapAndFlatten`'s elements, and a
+      join's callbacks. Left by §WR21: a call inside
       a remainder is written without parentheses; a refutation whose model
       gives a call other than `Bitwise`'s a value is reported as refuted
       though the value may be impossible (§WR26 settles `Bitwise`'s).

@@ -1,0 +1,156 @@
+module Main exposing (main)
+
+{-| The elements a callback makes (`m4-refine-wrap.md` §WR31): `map`'s,
+`indexedMap`'s and `initialize`'s result's elements are each the callback's
+result for one element of the array, or one index, so what the callback
+does is known of an element read and asked of an array given.
+-}
+
+import Array
+import Task exposing (Task)
+
+
+-- MAPPED
+
+
+{-| Each element mapped below 256 is in range. -}
+quantize : Array Int -> Array (c : Int where 0 <= c && c < 256)
+quantize raw =
+    Array.map (\x -> modBy 256 x) raw
+
+
+{-| Not below 255: refuted, an element 255. -}
+quantizeShort : Array Int -> Array (c : Int where 0 <= c && c < 255)
+quantizeShort raw =
+    Array.map (\x -> modBy 256 x) raw
+
+
+{-| A doubled digit is below 20, and the doubling is within `Int`. -}
+doubled : Array (d : Int where 0 <= d && d < 10) -> Array (e : Int where 0 <= e && e < 20)
+doubled digits =
+    Array.map (\x -> x * 2) digits
+
+
+{-| A digit, then one more, is from 1 to 10. -}
+twice : Array Int -> Array (e : Int where 1 <= e && e <= 10)
+twice raw =
+    Array.map (\y -> y + 1) (Array.map (\x -> modBy 10 x) raw)
+
+
+{-| A function passed by name, its result refinement known of each. -}
+clamped : Array Int -> Array (e : Int where 0 <= e && e <= 255)
+clamped raw =
+    Array.map clamp raw
+
+
+clamp : Int -> (r : Int where 0 <= r && r <= 255)
+clamp x =
+    if x < 0 then
+        0
+
+    else if x > 255 then
+        255
+
+    else
+        x
+
+
+{-| Reversed, each is still one the callback made. -}
+reversed : Array Int -> Array (c : Int where 0 <= c && c < 256)
+reversed raw =
+    Array.reverse (Array.map (\x -> modBy 256 x) raw)
+
+
+-- READ
+
+
+{-| An element read with `getProven` is one the callback made. -}
+firstByte : (raw : Array Int where 1 <= Array.length raw) -> (r : Int where 0 <= r && r < 256)
+firstByte raw =
+    Array.getProven 0 (Array.map (\x -> modBy 256 x) raw)
+
+
+{-| Two elements read are two, not one: refuted, two different elements. -}
+same : (raw : Array Int where 2 <= Array.length raw) -> (r : Int where r == 0)
+same raw =
+    let
+        bytes =
+            Array.map (\x -> modBy 256 x) raw
+    in
+    Array.getProven 0 bytes - Array.getProven 1 bytes
+
+
+{-| The last, by `last`, where there is one. -}
+lastByte : Array Int -> (r : Int where 0 <= r && r < 256)
+lastByte raw =
+    when Array.last (Array.map (\x -> modBy 256 x) raw) is
+        Just b ->
+            b
+
+        Nothing ->
+            0
+
+
+{-| Two doubled digits read and added, each doubling within `Int`. -}
+pair : (digits : Array (d : Int where 0 <= d && d < 10) where 2 <= Array.length digits) -> (r : Int where r < 40)
+pair digits =
+    let
+        doubledDigits =
+            Array.map (\x -> x * 2) digits
+    in
+    Array.getProven 0 doubledDigits + Array.getProven 1 doubledDigits
+
+
+{-| A mapped array given where its elements are asked to be in range. -}
+lookUp : (palette : Array Int where Array.length palette == 256) -> Array Int -> Int
+lookUp palette raw =
+    colours palette (Array.map (\x -> modBy 256 x) raw)
+
+
+colours : (palette : Array Int where Array.length palette == 256) -> Array (c : Int where 0 <= c && c < 256) -> Int
+colours palette cells =
+    Array.foldl (\c acc -> Array.getProven c palette) 0 cells
+
+
+{-| A fold reads each mapped element as the palette's index. -}
+lastColour : (palette : Array Int where Array.length palette == 256) -> Array Int -> Int
+lastColour palette raw =
+    Array.foldl (\c acc -> Array.getProven c palette) 0 (Array.map (\x -> modBy 256 x) raw)
+
+
+-- BY INDEX
+
+
+{-| An index is below the array's length. -}
+indexes : (a : Array Int) -> Array (e : Int where 0 <= e && e < Array.length a)
+indexes a =
+    Array.indexedMap (\i x -> i) a
+
+
+{-| Below one fewer: refuted, the last index. -}
+indexesShort : (a : Array Int) -> Array (e : Int where 0 <= e && e < Array.length a - 1)
+indexesShort a =
+    Array.indexedMap (\i x -> i) a
+
+
+{-| An element and its index, each in range, summed. -}
+offsets : (a : Array (d : Int where 0 <= d && d < 10) where Array.length a <= 1000) -> Array (e : Int where 0 <= e && e < Array.length a + 10)
+offsets a =
+    Array.indexedMap (\i x -> i + x) a
+
+
+{-| A count's indexes, from 0. -}
+upTo : (n : Int where 0 <= n) -> Array (e : Int where 0 <= e && e < n)
+upTo n =
+    Array.initialize n 0 (\i -> i)
+
+
+{-| From 1, the last is `n`: refuted. -}
+upToFromOne : (n : Int where 0 <= n) -> Array (e : Int where 0 <= e && e < n)
+upToFromOne n =
+    Array.initialize n 1 (\i -> i)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

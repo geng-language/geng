@@ -30,8 +30,9 @@ call is (§WR27, Dgmk24); refinements on an array's elements surveyed
 (§WR28), and lengths first and elements by a table chosen (Dgmk25); every
 array `core` builds says how long it is (§WR29); an array's elements refined
 at a signature's arguments and result, read and owed by a table of `core`'s
-functions (§WR30, Dgmk26); next, the elements a callback makes and a
-record's field's elements.**
+functions (§WR30, Dgmk26); the elements `map`, `indexedMap` and
+`initialize`'s callback makes, the callback walked again for each element
+read or owed (§WR31, Dgmk27); next, a record's field's elements.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -2438,13 +2439,71 @@ refine case moves.
   existential the placeholder alone does not carry, and the callback's own
   facts (a remainder's range, for `modBy 256`) are learned inside its walk.
   Their results' elements are unknown, so the probe's `quantize` is
-  refuted.
+  refuted. (`map`, `indexedMap` and `initialize`: §WR31.)
 - **A record's field.** The probe's `Screen`, `Graph` and `Clauses` refine
   a field's elements, read through the record; Core's alias invariant is one
   predicate over the record, and an element's fact is not a predicate.
 - **A loop's accumulator.** A fold that builds an array infers no fact of
   its elements.
 - **`Maybe`'s payload** (Dgmk25's third answer).
+
+## WR31 · The elements a callback makes (2026-11-17)
+
+§WR30.5's first item. **`Array.map`'s, `indexedMap`'s and `initialize`'s
+result's elements are each the callback's result for one element of the
+array, or one index, and the checker walks the callback again for each
+element read or owed to learn it (Dgmk27).
+`corpus/refine/array-made`: 34 goals, the 30 true ones proved and the 4
+false ones refuted; making the second walk learn nothing refutes 15 of the
+30.**
+
+### WR31.1 · Why the callback, not a formula
+
+§WR30's fact is a formula over one placeholder atom, renamed to the element
+read. What `map (\x -> modBy 256 x) raw` makes is `f x` for some element
+`x` of `raw`: a formula over the placeholder and `x` both, and `x` must be
+a fresh atom at each read, or two elements read would be one (`same` in the
+case, refuted with two). Renaming `x` alone is not enough: the remainder's
+atom is named by its operands (`remainderKey`), `modBy 256 x`, as a sum's
+and a call's are, so `x` sits inside other atoms' names, and those the walk
+made inside the callback, not the formula. Walking the callback again
+makes all of them fresh as the first walk did, and learns what it learns
+the same way: a remainder's range, a refined callee's result, a sum.
+
+### WR31.2 · What is kept and when it is walked
+
+`ElementFact` gains `made`, the callbacks that made the elements: each
+with the call's module and environment, the callback (a name passed is
+`\x -> f x`, `etaExpand`'s), the binder that is an element of which array,
+and the binder that is an index from what up to what:
+
+| function | element binder | index binder |
+|---|---|---|
+| `map f a` | `f`'s first, of `a` | none |
+| `indexedMap f a` | `f`'s second, of `a` | `f`'s first, `0` up to `Array.length a` |
+| `initialize n offset f` | none | `f`'s first, `offset` up to `offset + n` |
+
+Where an element `e` is read (§WR30.3's reads), each callback is walked
+again: its binders fresh, the element's binder an element read of its
+array, which may itself be a callback's (`twice`, a map of a map), the
+index within its ends, the facts where the call was known, and `e` its
+result. What it learns holds where `e` is read. Where an array is owed an
+element refinement, the walk is in a scope of the goal's own, since the
+element it is about may not exist. The walk's goals were asked by the
+call's own walk and are not asked again; its sums owe what the first
+walk's do, and a goal that reaches one asks it (`doubled`'s `x * 2`, proved
+with the digits' range, which the call's own walk did not know). A
+function that keeps one array's elements (`reverse`, the rest of the
+table's keep row) keeps its callbacks with its other facts.
+
+### WR31.3 · What it does not do yet
+
+`update`'s elements are either the array's or the callback's result for
+one of them, a disjunction `made` does not hold; `mapAndKeepJust`'s are a
+`Just`'s payload and `mapAndFlatten`'s an array's elements; a join's
+(`append`) facts are a disjunction of its arrays', and keep their formulas
+but not their callbacks. `Array.Builder` has no `map`. A record's field's
+elements and a loop's accumulator stay as §WR30.5 says.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
@@ -2463,6 +2522,14 @@ name of that signature, its path the position's and a last step `Element`
 or the result and a pure addition keeps the version (§WR30.2). The checker
 keeps a fact over one element for each array, known only of an element
 read, and a table of `core`'s functions for what they do with elements.
+
+## Dgmk27 · An element a callback made is learned by walking the callback again
+
+An array a callback made keeps the callback with its element fact, and an
+element read or owed walks it again, with fresh binders, an element of its
+array or an index within its ends, and the facts where it was called;
+the result is the element (§WR31). A formula with existential atoms was the
+other way, and fails at atoms named by their operands.
 
 ## Dgmk21 · Bit operations between values are answered by a SAT solver written in Geng
 
@@ -2544,3 +2611,5 @@ reads.
 - **Dgmk26** — an array's element is a name of its signature, carried as
   `Named.element` on the wire; a fact over one element for each array,
   known only of an element read (§WR30).
+- **Dgmk27** — an element a callback made is learned by walking the
+  callback again for it (§WR31).
