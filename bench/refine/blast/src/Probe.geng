@@ -1,0 +1,186 @@
+module Probe exposing (Goal, answer, goals)
+
+{-| §WR21.2's 17 goals as the bit-blaster is asked them (geng-lang
+`m4-refine-wrap.md` §WR25): each one's hypotheses and its goal negated, at
+`Int`, as `../bit-ops/queries.py` writes them as `QF_BV` for Z3, so that a
+goal proved is a problem with no values and one refuted has values, checked
+here against every hypothesis and the goal. A `Bitwise` call is the atom the
+checker names it by; `queries.py`'s `ite` is the `or` of its two branches,
+as the checker splits an `if`.
+-}
+
+import BigInt
+import Dict
+import Geng.Refine.Atom as Atom
+import Geng.Refine.Blast as Blast
+import Geng.Refine.Formula as F exposing (Formula)
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Omega exposing (Answer(..))
+
+
+type alias Goal =
+    { name : String
+    , hypotheses : Array Formula
+    , goal : Formula
+    , proved : Bool
+    }
+
+
+v : String -> Lin
+v name =
+    Lin.variable name
+
+
+n : Int -> Lin
+n i =
+    Lin.fromInt i
+
+
+bits : String -> Array Lin -> Lin
+bits name operands =
+    Lin.variable (Atom.callKey "u" ("core:Bitwise.$i$Bits$Int$" ++ name) (Array.map (\l -> "i" ++ Atom.encodeLin l) operands))
+
+
+and : Lin -> Lin -> Lin
+and a b =
+    bits "and" [ a, b ]
+
+
+or : Lin -> Lin -> Lin
+or a b =
+    bits "or" [ a, b ]
+
+
+xor : Lin -> Lin -> Lin
+xor a b =
+    bits "xor" [ a, b ]
+
+
+complement : Lin -> Lin
+complement a =
+    bits "complement" [ a ]
+
+
+shiftLeftBy : Lin -> Lin -> Lin
+shiftLeftBy k a =
+    bits "shiftLeftBy" [ k, a ]
+
+
+shiftRightBy : Lin -> Lin -> Lin
+shiftRightBy k a =
+    bits "shiftRightBy" [ k, a ]
+
+
+pop : Lin -> Lin
+pop a =
+    bits "popCount" [ a ]
+
+
+gray : Lin -> Lin
+gray b =
+    xor b (shiftRightBy (n 1) b)
+
+
+byte : Lin -> Array Formula
+byte l =
+    [ F.ge l (n 0), F.lt l (n 256) ]
+
+
+goals : Array Goal
+goals =
+    let
+        s =
+            v "s"
+
+        r =
+            and s (Lin.negate s)
+    in
+    [ { name = "restrict", hypotheses = [], goal = F.eq (and (and (v "req") (v "allowed")) (complement (v "allowed"))) (n 0), proved = True }
+    , { name = "addFlag", hypotheses = byte (v "f") ++ byte (v "m"), goal = F.all (byte (or (v "f") (v "m"))), proved = True }
+    , { name = "removeFlags", hypotheses = [ F.ge (v "f") (n 0) ], goal = F.all [ F.ge (and (v "f") (complement (v "g"))) (n 0), F.le (and (v "f") (complement (v "g"))) (v "f") ], proved = True }
+    , { name = "lowest", hypotheses = [ F.ge s (n 0) ], goal = F.all [ F.le (pop r) (n 1), F.eq (and r (complement s)) (n 0) ], proved = True }
+    , { name = "lowestWrong"
+      , hypotheses = [ F.ge s (n 0) ]
+      , goal =
+            F.any
+                [ F.all [ F.eq s (n 0), F.eq (and (n 1) (complement s)) (n 0) ]
+                , F.all [ F.ne s (n 0), F.eq (and r (complement s)) (n 0) ]
+                ]
+      , proved = False
+      }
+    , { name = "clearLowest", hypotheses = [ F.gt s (n 0) ], goal = F.eq (pop (and s (Lin.sub s (n 1)))) (Lin.sub (pop s) (n 1)), proved = True }
+    , { name = "oneFlag", hypotheses = [ F.gt (v "g") (n 0), F.lt (v "g") (n 16), F.eq (and (v "g") (Lin.sub (v "g") (n 1))) (n 0) ], goal = F.eq (pop (v "g")) (n 1), proved = True }
+    , { name = "openMode", hypotheses = [ F.ge (v "m") (n 1), F.le (v "m") (n 3) ], goal = F.ne (and (v "m") (n 3)) (n 0), proved = True }
+    , { name = "bitAbove"
+      , hypotheses = [ F.ge (v "k") (n 0), F.lt (v "k") (n 31), F.ge s (n 0), F.gt (shiftLeftBy (v "k") (n 1)) s ]
+      , goal = F.eq (and s (shiftLeftBy (v "k") (n 1))) (n 0)
+      , proved = True
+      }
+    , { name = "shifted", hypotheses = [ F.ge (v "k") (n 0), F.lt (v "k") (n 31) ], goal = F.all [ F.ge (shiftLeftBy (v "k") (n 1)) (n 1), F.eq (pop (shiftLeftBy (v "k") (n 1))) (n 1) ], proved = True }
+    , { name = "shiftedTop", hypotheses = [ F.ge (v "k") (n 0), F.lt (v "k") (n 32) ], goal = F.ge (shiftLeftBy (v "k") (n 1)) (n 1), proved = False }
+    , { name = "pack"
+      , hypotheses = byte (v "r") ++ byte (v "g") ++ byte (v "b")
+      , goal =
+            let
+                c =
+                    or (shiftLeftBy (n 16) (v "r")) (or (shiftLeftBy (n 8) (v "g")) (v "b"))
+            in
+            F.all [ F.ge c (n 0), F.lt c (n 16777216) ]
+      , proved = True
+      }
+    , { name = "unpackGreen"
+      , hypotheses = byte (v "g")
+      , goal = F.eq (and (n 255) (shiftRightBy (n 8) (or (shiftLeftBy (n 16) (and (n 255) (v "red"))) (or (shiftLeftBy (n 8) (v "g")) (and (n 255) (v "blue")))))) (v "g")
+      , proved = True
+      }
+    , { name = "unpackLeaky"
+      , hypotheses = byte (v "g") ++ [ F.ge (v "blue") (n 0) ]
+      , goal = F.eq (and (n 255) (shiftRightBy (n 8) (or (shiftLeftBy (n 8) (v "g")) (v "blue")))) (v "g")
+      , proved = False
+      }
+    , { name = "mixByte", hypotheses = byte (v "a") ++ byte (v "b"), goal = F.all (byte (xor (v "a") (v "b"))), proved = True }
+    , { name = "undo", hypotheses = [], goal = F.eq (xor (xor (v "x") (v "key")) (v "key")) (v "x"), proved = True }
+    , { name = "grayStep", hypotheses = [ F.ge (v "b") (n 0), F.lt (v "b") (n 15) ], goal = F.eq (pop (xor (gray (v "b")) (gray (Lin.add (v "b") (n 1))))) (n 1), proved = True }
+    ]
+
+
+{-| The goal asked `repeat` times: its line, `name answer nodes clauses
+conflicts`, and whether the answer is the one expected, a refutation's
+values satisfying the hypotheses and not the goal. -}
+answer : Int -> Int -> Goal -> { text : String, ok : Bool }
+answer budget repeat g =
+    let
+        problem =
+            Array.pushLast (F.not g.goal) g.hypotheses
+
+        outcome =
+            Array.foldl (\_ _ -> Blast.satisfiable budget problem) (Blast.satisfiable budget problem) (Array.range 2 repeat)
+
+        verdict =
+            when outcome.answer is
+                Unsat ->
+                    { said = "proved", ok = g.proved }
+
+                Sat m ->
+                    { said =
+                        "refuted " ++ String.join " "
+                                        (Dict.foldl
+                                            (\name value acc ->
+                                                if String.contains "[" name then
+                                                    acc
+
+                                                else
+                                                    Array.pushLast (name ++ "=" ++ BigInt.toString value) acc
+                                            )
+                                            []
+                                            m
+                                        )
+                    , ok = Basics.not g.proved && Array.all (F.holdsAt m) g.hypotheses && Basics.not (F.holdsAt m g.goal)
+                    }
+
+                Unknown ->
+                    { said = "unknown", ok = False }
+    in
+    { text = g.name ++ " " ++ verdict.said ++ " nodes=" ++ String.fromInt outcome.nodes ++ " clauses=" ++ String.fromInt outcome.clauses ++ " conflicts=" ++ String.fromInt outcome.conflicts ++ "\n"
+    , ok = verdict.ok
+    }

@@ -1,0 +1,834 @@
+module Geng.Refine.Aig exposing
+    ( Aig
+    , Shift(..)
+    , add
+    , and2
+    , andAll
+    , constant
+    , empty
+    , evaluate
+    , evaluateInputs
+    , false
+    , input
+    , inputs
+    , isZero
+    , litValue
+    , mul
+    , mulConstant
+    , mux
+    , negate
+    , negateWord
+    , or2
+    , orAll
+    , popCount
+    , resize
+    , shiftBy
+    , sign
+    , size
+    , sub
+    , toCnf
+    , true
+    , wordValue
+    , xor2
+    , zeroExtend
+    )
+
+{-| An and-inverter graph with `xor` nodes, the form the bit-blaster (geng-lang
+`m4-refine-wrap.md` §WR25, Dgmk21's second step) writes a question as before
+it is clauses.
+
+A node is an input, the `and` of two literals or their `xor`; a literal is
+a node and whether it is negated, `2 * node` or `2 * node + 1`. Node 0 is
+the constant false, so `false` is 0 and `true` is 1. A gate asked for twice
+is the same node, and one with a constant or two alike folds, so a graph
+has no duplicate gates to search through. An `xor` is a node of its own,
+its inputs' negations taken out to its result, because as `and`s it is
+three nodes and nine clauses where Tseitin's encoding gives it one variable
+and four, and adders are mostly `xor`.
+
+A word is an array of literals, the lowest bit first, read as two's
+complement: its last bit is its sign. Each operation on words keeps the
+width it is given and wraps there, as the machine does; one that must not
+wrap is given words wide enough first (`resize`). Each is exact at every
+width, which is what lets the tests try every value at 4 to 6 bits.
+
+`evaluate` gives every node's value for values of the inputs, and `toCnf`
+the graph as clauses for `Geng.Sat`, by Tseitin's encoding: node `n` is
+variable `n + 1`.
+
+@docs Aig, empty, size, input, inputs, false, true, negate
+@docs and2, or2, xor2, mux, andAll, orAll
+@docs constant, resize, zeroExtend, add, sub, negateWord, mulConstant, mul
+@docs Shift, shiftBy, popCount, isZero, sign
+@docs evaluate, evaluateInputs, litValue, wordValue, toCnf
+
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import BigInt exposing (BigInt)
+import Bitwise
+import Dict exposing (Dict)
+
+
+{-| `left` and `right` hold each node's two literals, `-1` for an input: the
+lower first for an `and`, the higher first for an `xor`. -}
+type alias Aig =
+    { left : Builder Int
+    , right : Builder Int
+    , hash : Dict String Int
+    , size : Int
+    }
+
+
+{-| A new graph, of the constant alone. -}
+empty : {} -> Aig
+empty _ =
+    { left = Builder.fromArray [ -2 ], right = Builder.fromArray [ -2 ], hash = Dict.empty, size = 1 }
+
+
+{-| How many nodes, the constant among them. -}
+size : Aig -> Int
+size g =
+    g.size
+
+
+false : Int
+false =
+    0
+
+
+true : Int
+true =
+    1
+
+
+negate : Int -> Int
+negate l =
+    Bitwise.xor l 1
+
+
+{-| A new input. -}
+input : (taken g : Aig) -> { g : Aig, lit : Int }
+input g =
+    { g = { g | left = Builder.pushLast -1 g.left, right = Builder.pushLast -1 g.right, size = g.size + 1 }, lit = 2 * g.size }
+
+
+{-| `n` new inputs, as a word. -}
+inputs : Int -> (taken g : Aig) -> { g : Aig, word : Array Int }
+inputs n g =
+    inputsFrom n [] g
+
+
+inputsFrom : Int -> Array Int -> (taken g : Aig) -> { g : Aig, word : Array Int }
+inputsFrom n acc g =
+    if Array.length acc >= n then
+        { g = g, word = acc }
+
+    else
+        let
+            made =
+                input g
+        in
+        inputsFrom n (Array.pushLast made.lit acc) made.g
+
+
+-- GATES
+
+
+and2 : Int -> Int -> (taken g : Aig) -> { g : Aig, lit : Int }
+and2 a b g =
+    if a == false || b == false || a == negate b then
+        { g = g, lit = false }
+
+    else if a == true then
+        { g = g, lit = b }
+
+    else if b == true || a == b then
+        { g = g, lit = a }
+
+    else
+        let
+            lo =
+                min a b
+
+            hi =
+                max a b
+
+            key =
+                String.fromInt lo ++ "," ++ String.fromInt hi
+        in
+        when Dict.get key g.hash is
+            Just node ->
+                { g = g, lit = 2 * node }
+
+            Nothing ->
+                { g =
+                    { g
+                        | left = Builder.pushLast lo g.left
+                        , right = Builder.pushLast hi g.right
+                        , hash = Dict.set key g.size g.hash
+                        , size = g.size + 1
+                    }
+                , lit = 2 * g.size
+                }
+
+
+or2 : Int -> Int -> (taken g : Aig) -> { g : Aig, lit : Int }
+or2 a b g =
+    let
+        made =
+            and2 (negate a) (negate b) g
+    in
+    { g = made.g, lit = negate made.lit }
+
+
+xor2 : Int -> Int -> (taken g : Aig) -> { g : Aig, lit : Int }
+xor2 a b g =
+    if a == false then
+        { g = g, lit = b }
+
+    else if b == false then
+        { g = g, lit = a }
+
+    else if a == true then
+        { g = g, lit = negate b }
+
+    else if b == true then
+        { g = g, lit = negate a }
+
+    else if a == b then
+        { g = g, lit = false }
+
+    else if a == negate b then
+        { g = g, lit = true }
+
+    else
+        let
+            flip =
+                Bitwise.xor (Bitwise.and a 1) (Bitwise.and b 1)
+
+            lo =
+                min a b |> Bitwise.and -2
+
+            hi =
+                max a b |> Bitwise.and -2
+
+            key =
+                "x" ++ String.fromInt lo ++ "," ++ String.fromInt hi
+        in
+        when Dict.get key g.hash is
+            Just node ->
+                { g = g, lit = 2 * node + flip }
+
+            Nothing ->
+                { g =
+                    { g
+                        | left = Builder.pushLast hi g.left
+                        , right = Builder.pushLast lo g.right
+                        , hash = Dict.set key g.size g.hash
+                        , size = g.size + 1
+                    }
+                , lit = 2 * g.size + flip
+                }
+
+
+{-| `t` where `s` holds, else `e`. -}
+mux : Int -> Int -> Int -> (taken g : Aig) -> { g : Aig, lit : Int }
+mux s t e g =
+    if s == true || t == e then
+        { g = g, lit = t }
+
+    else if s == false then
+        { g = g, lit = e }
+
+    else
+        let
+            one =
+                and2 s t g
+
+            other =
+                and2 (negate s) e one.g
+        in
+        or2 one.lit other.lit other.g
+
+
+andAll : Array Int -> (taken g : Aig) -> { g : Aig, lit : Int }
+andAll lits g =
+    andFrom 0 lits true g
+
+
+andFrom : Int -> Array Int -> Int -> (taken g : Aig) -> { g : Aig, lit : Int }
+andFrom i lits acc g =
+    when Array.get i lits is
+        Just l ->
+            let
+                made =
+                    and2 acc l g
+            in
+            andFrom (i + 1) lits made.lit made.g
+
+        Nothing ->
+            { g = g, lit = acc }
+
+
+orAll : Array Int -> (taken g : Aig) -> { g : Aig, lit : Int }
+orAll lits g =
+    let
+        made =
+            andAll (Array.map negate lits) g
+    in
+    { g = made.g, lit = negate made.lit }
+
+
+-- WORDS
+
+
+bit : Int -> Array Int -> Int
+bit i word =
+    Array.get i word |> Maybe.withDefault false
+
+
+{-| The last bit, the sign; `false` for a word of no bits. -}
+sign : Array Int -> Int
+sign word =
+    Array.last word |> Maybe.withDefault false
+
+
+{-| `k` in `width` bits, wrapped there. -}
+constant : Int -> BigInt -> Array Int
+constant width k =
+    let
+        bits =
+            BigInt.maskTo width k
+    in
+    Array.initialize width
+        0
+        (\i ->
+            if BigInt.isOdd (BigInt.shiftRightBy i bits) then
+                true
+
+            else
+                false
+        )
+
+
+{-| The word at `width` bits: its sign repeated above it, or its low bits,
+which wraps it. -}
+resize : Int -> Array Int -> Array Int
+resize width word =
+    let
+        n =
+            Array.length word
+    in
+    if n >= width then
+        Array.takeFirst width word
+
+    else
+        word ++ Array.repeat (width - n) (sign word)
+
+
+{-| The word at `width` bits read as unsigned: zeros above it. -}
+zeroExtend : Int -> Array Int -> Array Int
+zeroExtend width word =
+    let
+        n =
+            Array.length word
+    in
+    if n >= width then
+        Array.takeFirst width word
+
+    else
+        word ++ Array.repeat (width - n) false
+
+
+{-| `a + b + carry`, at `a`'s width; `b` resized to it. -}
+add : Int -> Array Int -> Array Int -> (taken g : Aig) -> { g : Aig, word : Array Int }
+add carry a b g =
+    addFrom 0 carry a (resize (Array.length a) b) [] g
+
+
+addFrom : Int -> Int -> Array Int -> Array Int -> Array Int -> (taken g : Aig) -> { g : Aig, word : Array Int }
+addFrom i carry a b acc g =
+    if i >= Array.length a then
+        { g = g, word = acc }
+
+    else
+        let
+            x =
+                bit i a
+
+            y =
+                bit i b
+
+            half =
+                xor2 x y g
+        in
+        addStep i carry a b acc x y half.lit half.g
+
+
+addStep : Int -> Int -> Array Int -> Array Int -> Array Int -> Int -> Int -> Int -> (taken g : Aig) -> { g : Aig, word : Array Int }
+addStep i carry a b acc x y half g =
+    let
+        s =
+            xor2 half carry g
+
+        both =
+            and2 x y s.g
+
+        through =
+            and2 half carry both.g
+
+        out =
+            or2 both.lit through.lit through.g
+    in
+    addFrom (i + 1) out.lit a b (Array.pushLast s.lit acc) out.g
+
+
+{-| `a - b`, at `a`'s width. -}
+sub : Array Int -> Array Int -> (taken g : Aig) -> { g : Aig, word : Array Int }
+sub a b g =
+    add true a (Array.map negate (resize (Array.length a) b)) g
+
+
+negateWord : Array Int -> (taken g : Aig) -> { g : Aig, word : Array Int }
+negateWord a g =
+    add true (Array.map negate a) (constant (Array.length a) BigInt.zero) g
+
+
+shiftUp : Int -> Array Int -> Array Int
+shiftUp k word =
+    Array.takeFirst (Array.length word) (Array.repeat k false ++ word)
+
+
+{-| `k * a`, at `a`'s width: `a` shifted to each one bit of `k` and summed,
+negated for a negative `k`. -}
+mulConstant : BigInt -> Array Int -> (taken g : Aig) -> { g : Aig, word : Array Int }
+mulConstant k a g =
+    let
+        n =
+            Array.length a
+
+        magnitude =
+            BigInt.maskTo n (BigInt.abs k)
+
+        summed =
+            mulConstantFrom 0 magnitude a (constant n BigInt.zero) g
+    in
+    if BigInt.isNegative k then
+        negateWord summed.word summed.g
+
+    else
+        summed
+
+
+mulConstantFrom : Int -> BigInt -> Array Int -> Array Int -> (taken g : Aig) -> { g : Aig, word : Array Int }
+mulConstantFrom i k a acc g =
+    if i >= Array.length a then
+        { g = g, word = acc }
+
+    else if BigInt.isOdd (BigInt.shiftRightBy i k) then
+        let
+            made =
+                add false acc (shiftUp i a) g
+        in
+        mulConstantFrom (i + 1) k a made.word made.g
+
+    else
+        mulConstantFrom (i + 1) k a acc g
+
+
+{-| `a * b`, at `a`'s width: the low bits of the product are the same for
+signed and unsigned words, so a product wide enough is exact. -}
+mul : Array Int -> Array Int -> (taken g : Aig) -> { g : Aig, word : Array Int }
+mul a b g =
+    mulFrom 0 a (resize (Array.length a) b) (constant (Array.length a) BigInt.zero) g
+
+
+mulFrom : Int -> Array Int -> Array Int -> Array Int -> (taken g : Aig) -> { g : Aig, word : Array Int }
+mulFrom i a b acc g =
+    if i >= Array.length a then
+        { g = g, word = acc }
+
+    else
+        let
+            partial =
+                masked (bit i b) (shiftUp i a) 0 [] g
+        in
+        mulAdd i a b acc partial.word partial.g
+
+
+mulAdd : Int -> Array Int -> Array Int -> Array Int -> Array Int -> (taken g : Aig) -> { g : Aig, word : Array Int }
+mulAdd i a b acc partial g =
+    let
+        made =
+            add false acc partial g
+    in
+    mulFrom (i + 1) a b made.word made.g
+
+
+{-| Each bit of `word` and `l`. -}
+masked : Int -> Array Int -> Int -> Array Int -> (taken g : Aig) -> { g : Aig, word : Array Int }
+masked l word i acc g =
+    when Array.get i word is
+        Just w ->
+            let
+                made =
+                    and2 l w g
+            in
+            masked l word (i + 1) (Array.pushLast made.lit acc) made.g
+
+        Nothing ->
+            { g = g, word = acc }
+
+
+{-| Which way a shift goes, and what comes in: zeros from below, the sign
+from above, or zeros from above. -}
+type Shift
+    = Left
+    | Right
+    | RightZeros
+
+
+{-| `Bitwise`'s shifts of `value` by `count` (`core`'s `Bitwise`): a count
+below 1 leaves the value, one of the value's width or more gives every bit
+what a shift brings in (0, or the sign shifted right with it), and any other
+is a shifter of one stage for each bit of a count below the width. The width
+is 2^k for some k, as every integer type's is.
+-}
+shiftBy : Shift -> Array Int -> Array Int -> (taken g : Aig) -> { g : Aig, word : Array Int }
+shiftBy kind count value g =
+    let
+        n =
+            Array.length value
+
+        stages =
+            stagesFor n 0
+
+        fill =
+            when kind is
+                Right ->
+                    sign value
+
+                _ ->
+                    false
+
+        -- the count's bits from `stages` up, but its sign
+        above =
+            Array.slice stages (Array.length count - 1) count
+    in
+    let
+        shifted =
+            stage kind fill count 0 stages value g
+
+        big =
+            orAll above shifted.g
+
+        saturated =
+            muxWord big.lit (Array.repeat n fill) shifted.word 0 [] big.g
+    in
+    muxWord (sign count) value saturated.word 0 [] saturated.g
+
+
+stagesFor : Int -> Int -> Int
+stagesFor n k =
+    if Bitwise.shiftLeftBy k 1 >= n then
+        k
+
+    else
+        stagesFor n (k + 1)
+
+
+stage : Shift -> Int -> Array Int -> Int -> Int -> Array Int -> (taken g : Aig) -> { g : Aig, word : Array Int }
+stage kind fill count j stages value g =
+    if j >= stages then
+        { g = g, word = value }
+
+    else
+        let
+            by =
+                Bitwise.shiftLeftBy j 1
+
+            n =
+                Array.length value
+
+            moved =
+                when kind is
+                    Left ->
+                        Array.takeFirst n (Array.repeat by false ++ value)
+
+                    _ ->
+                        Array.takeFirst n (Array.dropFirst by value ++ Array.repeat by fill)
+
+            made =
+                muxWord (bit j count) moved value 0 [] g
+        in
+        stage kind fill count (j + 1) stages made.word made.g
+
+
+{-| `t` where `s` holds, else `e`, bit by bit. -}
+muxWord : Int -> Array Int -> Array Int -> Int -> Array Int -> (taken g : Aig) -> { g : Aig, word : Array Int }
+muxWord s t e i acc g =
+    if i >= Array.length t then
+        { g = g, word = acc }
+
+    else
+        let
+            made =
+                mux s (bit i t) (bit i e) g
+        in
+        muxWord s t e (i + 1) (Array.pushLast made.lit acc) made.g
+
+
+{-| How many bits of `word` are set, as a word that is never negative: the
+bits summed in pairs, each sum a bit wider than its parts. -}
+popCount : Array Int -> (taken g : Aig) -> { g : Aig, word : Array Int }
+popCount word g =
+    let
+        counted =
+            sumUnsigned (Array.map (\l -> [ l ]) word) g
+    in
+    { g = counted.g, word = Array.pushLast false counted.word }
+
+
+sumUnsigned : Array (Array Int) -> (taken g : Aig) -> { g : Aig, word : Array Int }
+sumUnsigned words g =
+    when words is
+        [] ->
+            { g = g, word = [ false ] }
+
+        [ one ] ->
+            { g = g, word = one }
+
+        _ ->
+            let
+                paired =
+                    pairUp words 0 [] g
+            in
+            sumUnsigned paired.words paired.g
+
+
+pairUp : Array (Array Int) -> Int -> Array (Array Int) -> (taken g : Aig) -> { g : Aig, words : Array (Array Int) }
+pairUp words i acc g =
+    when { a = Array.get i words, b = Array.get (i + 1) words } is
+        { a = Just a, b = Just b } ->
+            let
+                width =
+                    max (Array.length a) (Array.length b) + 1
+
+                made =
+                    add false (zeroExtend width a) (zeroExtend width b) g
+            in
+            pairUp words (i + 2) (Array.pushLast made.word acc) made.g
+
+        { a = Just a, b = Nothing } ->
+            { g = g, words = Array.pushLast a acc }
+
+        _ ->
+            { g = g, words = acc }
+
+
+{-| Whether every bit is 0. -}
+isZero : Array Int -> (taken g : Aig) -> { g : Aig, lit : Int }
+isZero word g =
+    andAll (Array.map negate word) g
+
+
+-- READING
+
+
+{-| Every node's value, the inputs taking `values` in the order they were
+made. -}
+evaluate : Aig -> Array Bool -> Array Bool
+evaluate g values =
+    evaluateFrom g (\_ next -> Array.get next values |> Maybe.withDefault False) 1 0 (Builder.pushLast False (Builder.empty g.size))
+
+
+{-| Every node's value, each input's being `inputValue` of its node: a
+solver's model read back, since a node the clauses do not reach is a
+variable the model holds nothing true of. -}
+evaluateInputs : Aig -> (Int -> Bool) -> Array Bool
+evaluateInputs g inputValue =
+    evaluateFrom g (\node _ -> inputValue node) 1 0 (Builder.pushLast False (Builder.empty g.size))
+
+
+evaluateFrom : Aig -> (Int -> Int -> Bool) -> Int -> Int -> (taken acc : Builder Bool) -> Array Bool
+evaluateFrom g inputAt node next acc =
+    if node >= g.size then
+        Builder.toArray acc
+
+    else
+        let
+            l =
+                Builder.get node g.left |> Maybe.withDefault -1
+        in
+        if l < 0 then
+            evaluateFrom g inputAt (node + 1) (next + 1) (Builder.pushLast (inputAt node next) acc)
+
+        else
+            let
+                r =
+                    Builder.get node g.right |> Maybe.withDefault 0
+
+                v =
+                    if l > r then
+                        litIn acc l /= litIn acc r
+
+                    else
+                        litIn acc l && litIn acc r
+            in
+            evaluateFrom g inputAt (node + 1) next (Builder.pushLast v acc)
+
+
+litIn : Builder Bool -> Int -> Bool
+litIn acc l =
+    let
+        v =
+            Builder.get (l // 2) acc |> Maybe.withDefault False
+    in
+    if Bitwise.and l 1 == 1 then
+        Basics.not v
+
+    else
+        v
+
+
+{-| A literal's value, of the node values `evaluate` gives or a solver's
+model by variable. -}
+litValue : (Int -> Bool) -> Int -> Bool
+litValue nodeValue l =
+    if Bitwise.and l 1 == 1 then
+        Basics.not (nodeValue (l // 2))
+
+    else
+        nodeValue (l // 2)
+
+
+{-| A word's value as two's complement. -}
+wordValue : (Int -> Bool) -> Array Int -> BigInt
+wordValue nodeValue word =
+    let
+        n =
+            Array.length word
+
+        unsigned =
+            Array.foldr
+                (\l acc ->
+                    BigInt.add (BigInt.mul acc (BigInt.fromInt 2))
+                        (if litValue nodeValue l then
+                            BigInt.one
+
+                         else
+                            BigInt.zero
+                        )
+                )
+                BigInt.zero
+                word
+    in
+    if n > 0 && litValue nodeValue (sign word) then
+        BigInt.subBy (BigInt.shiftLeftBy n BigInt.one) unsigned
+
+    else
+        unsigned
+
+
+{-| The graph as clauses, each root literal asserted: node `n` is variable
+`n + 1`, the constant's variable false, and each gate the roots reach its
+clauses, three for an `and` and four for an `xor`. A node they do not reach
+is a variable no clause names. -}
+toCnf : Aig -> Array Int -> { vars : Int, clauses : Array (Array Int) }
+toCnf g roots =
+    let
+        marked =
+            Array.foldl (\r acc -> Builder.set (r // 2) True acc) (Builder.repeat g.size False) roots
+
+        cone =
+            coneFrom g (g.size - 1) marked
+
+        start =
+            Builder.pushLast [ -1 ] (Builder.empty (4 * g.size + Array.length roots))
+
+        gates =
+            cnfFrom g cone 1 start
+    in
+    { vars = g.size, clauses = Builder.toArray (Array.foldl (\r acc -> Builder.pushLast [ cnfLit r ] acc) gates roots) }
+
+
+cnfLit : Int -> Int
+cnfLit l =
+    if Bitwise.and l 1 == 1 then
+        Basics.negate (l // 2 + 1)
+
+    else
+        l // 2 + 1
+
+
+{-| Marks each node an `and` marked above it reads, from the top node down:
+a node is numbered after the two it reads, so one pass marks the cone. -}
+coneFrom : Aig -> Int -> (taken marks : Builder Bool) -> Builder Bool
+coneFrom g node marks =
+    if node < 1 then
+        marks
+
+    else
+        let
+            l =
+                Builder.get node g.left |> Maybe.withDefault -1
+        in
+        if l >= 0 && Builder.get node marks == Just True then
+            let
+                r =
+                    Builder.get node g.right |> Maybe.withDefault 0
+            in
+            coneFrom g (node - 1) (marks |> Builder.set (l // 2) True |> Builder.set (r // 2) True)
+
+        else
+            coneFrom g (node - 1) marks
+
+
+cnfFrom : Aig -> Builder Bool -> Int -> (taken acc : Builder (Array Int)) -> Builder (Array Int)
+cnfFrom g cone node acc =
+    if node >= g.size then
+        acc
+
+    else
+        let
+            l =
+                Builder.get node g.left |> Maybe.withDefault -1
+        in
+        if l < 0 || Builder.get node cone /= Just True then
+            cnfFrom g cone (node + 1) acc
+
+        else
+            let
+                r =
+                    Builder.get node g.right |> Maybe.withDefault 0
+
+                v =
+                    node + 1
+
+                a =
+                    cnfLit l
+
+                b =
+                    cnfLit r
+            in
+            if l > r then
+                cnfFrom g
+                    cone
+                    (node + 1)
+                    (acc
+                        |> Builder.pushLast [ Basics.negate v, a, b ]
+                        |> Builder.pushLast [ Basics.negate v, Basics.negate a, Basics.negate b ]
+                        |> Builder.pushLast [ v, Basics.negate a, b ]
+                        |> Builder.pushLast [ v, a, Basics.negate b ]
+                    )
+
+            else
+                cnfFrom g
+                    cone
+                    (node + 1)
+                    (acc
+                        |> Builder.pushLast [ Basics.negate v, a ]
+                        |> Builder.pushLast [ Basics.negate v, b ]
+                        |> Builder.pushLast [ v, Basics.negate a, Basics.negate b ]
+                    )

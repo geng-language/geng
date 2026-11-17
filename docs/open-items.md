@@ -11110,9 +11110,9 @@ the way to build the first Geng-written compiler from source.
       Dgmk19), and `Bitwise` is read at every integer type (§WR20,
       Dgmk20), and bit operations between values are surveyed (§WR21)
       and go to a SAT solver in Geng (Dgmk21), whose prototype is fast
-      enough (§WR22), built as `packages/sat` (§WR23); next, the
-      bit-blaster, the routing and the predicates, then the other
-      surveys. Left by §WR21: a call inside a remainder is written
+      enough (§WR22), built as `packages/sat` (§WR23), and the
+      bit-blaster built, every goal answered right (§WR25); next, the
+      routing and the predicates, then the other surveys. Left by §WR21: a call inside a remainder is written
       without parentheses, and a refutation whose model gives a call a
       value is reported as refuted though the value may be impossible.
       Left by §WR19: still N^2 past the

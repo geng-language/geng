@@ -1,0 +1,41 @@
+module Main exposing (main)
+
+{-| `blast [GOAL] [REPEAT]`, natively: §WR21.2's goals asked of the
+bit-blaster (geng-lang `m4-refine-wrap.md` §WR25), every one or the one
+named, each `REPEAT` times (1). A wrong answer exits 1.
+`../node/Main.geng` is the same on node.
+-}
+
+import Console
+import Os.Env as Env
+import Probe
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Env.getEnvironment
+        |> Task.andThen
+            (\env ->
+                let
+                    named =
+                        Array.get 0 env.args |> Maybe.withDefault "all"
+
+                    repeat =
+                        Array.get 1 env.args |> Maybe.andThen String.toInt |> Maybe.withDefault 1
+
+                    said =
+                        Probe.goals
+                            |> Array.keepIf (\g -> named == "all" || g.name == named)
+                            |> Array.map (Probe.answer 1000000 repeat)
+                in
+                Console.write (String.join "" (Array.map .text said))
+                    |> Task.andThen
+                        (\_ ->
+                            if Array.all .ok said && Basics.not (Array.isEmpty said) then
+                                Task.succeed {}
+
+                            else
+                                Env.exitWithCode 1
+                        )
+            )

@@ -1,0 +1,515 @@
+module Geng.Refine.Blast exposing
+    ( Outcome
+    , bitCall
+    , isBitCall
+    , satisfiable
+    )
+
+{-| A problem as bits, answered by `Geng.Sat` (geng-lang `m4-refine-wrap.md`
+§WR25, Dgmk21's second step).
+
+Each atom is a word of its type's width (`Geng.Refine.Width`): a signed type
+of `n` bits is `n` bits of two's complement and an unsigned one `n` bits and
+a sign that is 0, so every value the word can take is one of the type's, and
+every one of the type's a value of the word. A call of one of `Bitwise`'s
+methods (`Bits`) between values is not an atom of its own but what the
+method computes of its operands' bits, each operand a linear form taken to
+the method's type by its low bits, as the machine takes it: `and`, `or` and
+`xor` bit by bit, `complement` negated, a shift by a value a shifter whose
+count below 1 leaves the value and of the width or more saturates, as
+`core`'s instances do, and `popCount` a sum of the bits. A product of two
+atoms (`p[`) is their product, at the width of both together, where no value
+of it wraps.
+
+A linear form is computed at a width none of its values overflows: the
+largest each term can be, summed, and one bit for the sign, since the Omega
+test reads the same form over unbounded integers and the two must agree.
+`l >= 0` is the sign bit clear, `l == 0` every bit clear.
+
+So a problem the encoding answers is answered of the integers: `Unsat` that
+no values of the atoms' types satisfy it, `Sat` with values that do, every
+call among them the value its method gives. Every other atom is any value of
+its type, which says nothing the problem does not; what is known of one, a
+remainder's or a call's lemmas (`Geng.Refine.Atom`), is for the caller to
+give as formulas. More conflicts than `budget` answer `Unknown`.
+
+@docs Outcome, satisfiable, bitCall, isBitCall
+
+-}
+
+import BigInt exposing (BigInt)
+import Dict exposing (Dict)
+import Geng.Refine.Aig as Aig exposing (Aig, Shift(..))
+import Geng.Refine.Atom as Atom
+import Geng.Refine.Formula as F exposing (Formula(..))
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Omega exposing (Answer(..))
+import Geng.Refine.Width as Width exposing (Width)
+import Geng.Sat as Sat
+
+
+{-| The answer, and the size of what was asked: the graph's nodes, the
+clauses, and the solver's conflicts. -}
+type alias Outcome =
+    { answer : Answer
+    , nodes : Int
+    , clauses : Int
+    , conflicts : Int
+    }
+
+
+type alias St =
+    { g : Aig
+    , words : Dict String (Array Int)
+    }
+
+
+{-| Whether values of the atoms' types satisfy every one of `formulas`. -}
+satisfiable : Int -> Array Formula -> Outcome
+satisfiable budget formulas =
+    let
+        built =
+            litsOf formulas 0 [] { g = Aig.empty {}, words = Dict.empty }
+
+        st =
+            built.st
+
+        cnf =
+            Aig.toCnf st.g built.lits
+
+        options =
+            Sat.defaults
+
+        result =
+            Sat.solve { options | budget = budget } cnf.vars cnf.clauses
+
+        answer =
+            when result.answer is
+                Sat.Satisfiable model ->
+                    let
+                        values =
+                            Aig.evaluateInputs st.g (\node -> Array.get (node + 1) model |> Maybe.withDefault False)
+
+                        nodeValue node =
+                            Array.get node values |> Maybe.withDefault False
+                    in
+                    Sat (Dict.map (\_ word -> Aig.wordValue nodeValue word) st.words)
+
+                Sat.Unsatisfiable ->
+                    Unsat
+
+                Sat.Unknown ->
+                    Unknown
+    in
+    { answer = answer, nodes = Aig.size st.g, clauses = Array.length cnf.clauses, conflicts = result.conflicts }
+
+
+litsOf : Array Formula -> Int -> Array Int -> (taken st : St) -> { st : St, lits : Array Int }
+litsOf formulas i acc st =
+    when Array.get i formulas is
+        Just f ->
+            let
+                made =
+                    formulaLit f st
+            in
+            litsOf formulas (i + 1) (Array.pushLast made.lit acc) made.st
+
+        Nothing ->
+            { st = st, lits = acc }
+
+
+formulaLit : Formula -> (taken st : St) -> { st : St, lit : Int }
+formulaLit f st =
+    when f is
+        Truth b ->
+            { st = st
+            , lit =
+                if b then
+                    Aig.true
+
+                else
+                    Aig.false
+            }
+
+        AtLeastZero l ->
+            let
+                made =
+                    linWord l st
+            in
+            { st = made.st, lit = Aig.negate (Aig.sign made.word) }
+
+        Zero l ->
+            let
+                made =
+                    linWord l st
+            in
+            onGraph (Aig.isZero made.word) made.st
+
+        NonZero l ->
+            let
+                made =
+                    linWord l st
+
+                zero =
+                    onGraph (Aig.isZero made.word) made.st
+            in
+            { st = zero.st, lit = Aig.negate zero.lit }
+
+        And fs ->
+            let
+                made =
+                    litsOf fs 0 [] st
+            in
+            onGraph (Aig.andAll made.lits) made.st
+
+        Or fs ->
+            let
+                made =
+                    litsOf fs 0 [] st
+            in
+            onGraph (Aig.orAll made.lits) made.st
+
+        Not inner ->
+            let
+                made =
+                    formulaLit inner st
+            in
+            { st = made.st, lit = Aig.negate made.lit }
+
+
+{-| A gate made on the state's graph. -}
+onGraph : (Aig -> { g : Aig, lit : Int }) -> (taken st : St) -> { st : St, lit : Int }
+onGraph gate st =
+    let
+        made =
+            gate st.g
+    in
+    { st = { st | g = made.g }, lit = made.lit }
+
+
+onGraphWord : (Aig -> { g : Aig, word : Array Int }) -> (taken st : St) -> { st : St, word : Array Int }
+onGraphWord op st =
+    let
+        made =
+            op st.g
+    in
+    { st = { st | g = made.g }, word = made.word }
+
+
+-- LINEAR FORMS
+
+
+{-| `l` at a width where none of its values overflows. -}
+linWord : Lin -> (taken st : St) -> { st : St, word : Array Int }
+linWord l st =
+    let
+        vars =
+            Lin.variables l
+
+        found =
+            wordsOf vars 0 [] st
+
+        largest =
+            Array.foldl
+                (\term acc -> BigInt.add acc (BigInt.mul (BigInt.abs term.c) (BigInt.shiftLeftBy (Array.length term.word - 1) BigInt.one)))
+                (BigInt.abs l.const)
+                (Array.map2 (\name word -> { c = Lin.coefficient name l, word = word }) vars found.words)
+
+        width =
+            BigInt.bitLength largest + 2
+    in
+    sumTerms width l vars found.words 0 (Aig.constant width l.const) found.st
+
+
+sumTerms : Int -> Lin -> Array String -> Array (Array Int) -> Int -> Array Int -> (taken st : St) -> { st : St, word : Array Int }
+sumTerms width l vars words i acc st =
+    when { name = Array.get i vars, word = Array.get i words } is
+        { name = Just name, word = Just word } ->
+            let
+                term =
+                    onGraphWord (Aig.mulConstant (Lin.coefficient name l) (Aig.resize width word)) st
+
+                summed =
+                    onGraphWord (Aig.add Aig.false acc term.word) term.st
+            in
+            sumTerms width l vars words (i + 1) summed.word summed.st
+
+        _ ->
+            { st = st, word = acc }
+
+
+wordsOf : Array String -> Int -> Array (Array Int) -> (taken st : St) -> { st : St, words : Array (Array Int) }
+wordsOf names i acc st =
+    when Array.get i names is
+        Just name ->
+            let
+                made =
+                    wordOf name st
+            in
+            wordsOf names (i + 1) (Array.pushLast made.word acc) made.st
+
+        Nothing ->
+            { st = st, words = acc }
+
+
+-- ATOMS
+
+
+{-| The atom's word, made the first time it is asked for. -}
+wordOf : String -> (taken st : St) -> { st : St, word : Array Int }
+wordOf atom st =
+    when Dict.get atom st.words is
+        Just word ->
+            { st = st, word = word }
+
+        Nothing ->
+            let
+                made =
+                    makeWord atom st
+
+                after =
+                    made.st
+            in
+            { st = { after | words = Dict.set atom made.word after.words }, word = made.word }
+
+
+{-| How many bits a type's word has: its own, and a sign of 0 for an
+unsigned type. -}
+wordWidth : Width -> Int
+wordWidth w =
+    if BigInt.isNegative w.lo then
+        Width.bits w
+
+    else
+        Width.bits w + 1
+
+
+makeWord : String -> (taken st : St) -> { st : St, word : Array Int }
+makeWord atom st =
+    when bitCall atom is
+        Just call ->
+            let
+                operands =
+                    linWords call.operands 0 [] st
+            in
+            method atom call.width call.method operands.words operands.st
+
+        Nothing ->
+            when productOf atom is
+                Just factors ->
+                    let
+                        x =
+                            wordOf factors.left st
+
+                        y =
+                            wordOf factors.right x.st
+
+                        width =
+                            Array.length x.word + Array.length y.word
+                    in
+                    onGraphWord (Aig.mul (Aig.resize width x.word) (Aig.resize width y.word)) y.st
+
+                Nothing ->
+                    let
+                        w =
+                            Width.ofAtom atom
+
+                        signed =
+                            BigInt.isNegative w.lo
+
+                        made =
+                            onGraphWord (Aig.inputs (Width.bits w)) st
+                    in
+                    { st = made.st
+                    , word =
+                        if signed then
+                            made.word
+
+                        else
+                            Array.pushLast Aig.false made.word
+                    }
+
+
+linWords : Array Lin -> Int -> Array (Array Int) -> (taken st : St) -> { st : St, words : Array (Array Int) }
+linWords ls i acc st =
+    when Array.get i ls is
+        Just l ->
+            let
+                made =
+                    linWord l st
+            in
+            linWords ls (i + 1) (Array.pushLast made.word acc) made.st
+
+        Nothing ->
+            { st = st, words = acc }
+
+
+{-| The method at `width` of its operands' words, as the atom's word: each
+operand taken to the type's bits, the result read as the type is. -}
+method : String -> Width -> String -> Array (Array Int) -> (taken st : St) -> { st : St, word : Array Int }
+method atom width name operands st =
+    let
+        n =
+            Width.bits width
+
+        signed =
+            BigInt.isNegative width.lo
+
+        operand i =
+            Array.get i operands |> Maybe.withDefault [] |> Aig.resize n
+
+        -- the type's `n` bits as the atom's word
+        typed made =
+            let
+                word =
+                    if signed then
+                        made.word
+
+                    else
+                        Array.pushLast Aig.false made.word
+            in
+            { st = made.st, word = Aig.resize (wordWidth (Width.ofAtom atom)) word }
+
+        -- a count is an `Int`, wrapped there as the machine has it
+        count =
+            Array.get 0 operands |> Maybe.withDefault [] |> Aig.resize 32
+
+        right =
+            if signed then
+                Right
+
+            else
+                RightZeros
+    in
+    when name is
+        "and" ->
+            typed (bitwise Aig.and2 (operand 0) (operand 1) st)
+
+        "or" ->
+            typed (bitwise Aig.or2 (operand 0) (operand 1) st)
+
+        "xor" ->
+            typed (bitwise Aig.xor2 (operand 0) (operand 1) st)
+
+        "complement" ->
+            typed { st = st, word = Array.map Aig.negate (operand 0) }
+
+        "shiftLeftBy" ->
+            typed (onGraphWord (Aig.shiftBy Left count (operand 1)) st)
+
+        "shiftRightBy" ->
+            typed (onGraphWord (Aig.shiftBy right count (operand 1)) st)
+
+        "shiftRightZfBy" ->
+            typed (onGraphWord (Aig.shiftBy RightZeros count (operand 1)) st)
+
+        _ ->
+            -- popCount: a count, at the atom's own width
+            let
+                made =
+                    onGraphWord (Aig.popCount (operand 0)) st
+            in
+            { st = made.st, word = Aig.resize (wordWidth (Width.ofAtom atom)) made.word }
+
+
+bitwise : (Int -> Int -> Aig -> { g : Aig, lit : Int }) -> Array Int -> Array Int -> (taken st : St) -> { st : St, word : Array Int }
+bitwise gate a b st =
+    bitwiseFrom gate a b 0 [] st
+
+
+bitwiseFrom : (Int -> Int -> Aig -> { g : Aig, lit : Int }) -> Array Int -> Array Int -> Int -> Array Int -> (taken st : St) -> { st : St, word : Array Int }
+bitwiseFrom gate a b i acc st =
+    when { x = Array.get i a, y = Array.get i b } is
+        { x = Just x, y = Just y } ->
+            let
+                made =
+                    onGraph (gate x y) st
+            in
+            bitwiseFrom gate a b (i + 1) (Array.pushLast made.lit acc) made.st
+
+        _ ->
+            { st = st, word = acc }
+
+
+{-| A call of one of `Bitwise`'s methods with every operand a linear form:
+the method, its type and its operands, a shift's count first, as
+`Bitwise` takes them. -}
+bitCall : String -> Maybe { method : String, width : Width, operands : Array Lin }
+bitCall atom =
+    when Atom.callParts atom is
+        Just parts ->
+            let
+                function =
+                    Atom.unescapeAtom parts.function
+
+                operands =
+                    Array.mapAndKeepJust
+                        (\arg ->
+                            if String.startsWith "i" arg then
+                                Atom.decodeLin (String.dropFirst 1 arg)
+
+                            else
+                                Nothing
+                        )
+                        parts.args
+            in
+            when String.split ":Bitwise.$i$Bits$" function is
+                [ _, rest ] ->
+                    when String.split "$" rest is
+                        [ typeName, name ] ->
+                            when Width.named typeName is
+                                Just width ->
+                                    if String.startsWith "u[" atom && Array.length operands == Array.length parts.args && arity name == Just (Array.length operands) then
+                                        Just { method = name, width = width, operands = operands }
+
+                                    else
+                                        Nothing
+
+                                Nothing ->
+                                    Nothing
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+
+        Nothing ->
+            Nothing
+
+
+isBitCall : String -> Bool
+isBitCall atom =
+    bitCall atom /= Nothing
+
+
+arity : String -> Maybe Int
+arity name =
+    if name == "complement" || name == "popCount" then
+        Just 1
+
+    else if Array.member name [ "and", "or", "xor", "shiftLeftBy", "shiftRightBy", "shiftRightZfBy" ] then
+        Just 2
+
+    else
+        Nothing
+
+
+{-| A product's two factors (`p[x*y]`, written by the checker's
+`productKey`, a space as `~` and a dot as `!`). -}
+productOf : String -> Maybe { left : String, right : String }
+productOf atom =
+    if String.startsWith "p[" atom && String.endsWith "]" atom then
+        let
+            unescape name =
+                name |> String.replace "~" " " |> String.replace "!" "."
+        in
+        when String.split "*" (atom |> String.dropFirst 2 |> String.dropLast 1) is
+            [ x, y ] ->
+                Just { left = unescape x, right = unescape y }
+
+            _ ->
+                Nothing
+
+    else
+        Nothing

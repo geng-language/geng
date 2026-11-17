@@ -1,0 +1,40 @@
+module Main exposing (main)
+
+{-| `../src/Main.geng` on node: `BLAST_GOAL` (every one) and `BLAST_REPEAT`
+(1) in the environment.
+-}
+
+import Console
+import Dict
+import Node
+import Probe
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Node.getEnvironmentVariables
+        |> Task.andThen
+            (\vars ->
+                let
+                    named =
+                        Dict.get "BLAST_GOAL" vars |> Maybe.withDefault "all"
+
+                    repeat =
+                        Dict.get "BLAST_REPEAT" vars |> Maybe.andThen String.toInt |> Maybe.withDefault 1
+
+                    said =
+                        Probe.goals
+                            |> Array.keepIf (\g -> named == "all" || g.name == named)
+                            |> Array.map (Probe.answer 1000000 repeat)
+                in
+                Console.write (String.join "" (Array.map .text said))
+                    |> Task.andThen
+                        (\_ ->
+                            if Array.all .ok said && Basics.not (Array.isEmpty said) then
+                                Task.succeed {}
+
+                            else
+                                Node.exitWithCode 1
+                        )
+            )

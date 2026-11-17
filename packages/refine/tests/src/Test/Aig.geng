@@ -1,0 +1,478 @@
+module Test.Aig exposing (tests)
+
+{-| The graph the bit-blaster writes a question as (geng-lang
+`m4-refine-wrap.md` §WR25): each word operation tried at every value of its
+inputs at 4 to 6 bits, its graph evaluated and its result read as two's
+complement, against the integers; the gates' folding and sharing; and
+graphs as clauses, `Geng.Sat`'s answer against every assignment of the
+inputs.
+-}
+
+import BigInt exposing (BigInt)
+import Bitwise
+import Expect exposing (Expectation)
+import Geng.Refine.Aig as Aig exposing (Aig, Shift(..))
+import Geng.Sat as Sat
+import Test exposing (Test, describe, test)
+
+
+tests : Test
+tests =
+    describe "Geng.Refine.Aig"
+        [ describe "every value at small widths"
+            [ test "add at 5 bits wraps" <| \_ ->
+                binary 5 (\a b g -> Aig.add Aig.false a b g) (\x y -> wrap 5 (x + y)) |> Expect.equal []
+            , test "add with a carry in at 4 bits" <| \_ ->
+                binary 4 (\a b g -> Aig.add Aig.true a b g) (\x y -> wrap 4 (x + y + 1)) |> Expect.equal []
+            , test "sub at 5 bits" <| \_ ->
+                binary 5 Aig.sub (\x y -> wrap 5 (x - y)) |> Expect.equal []
+            , test "negate at 6 bits, the least value its own negation" <| \_ ->
+                unary 6 Aig.negateWord (\x -> wrap 6 (0 - x)) |> Expect.equal []
+            , test "mul at 4 bits, signed, wraps" <| \_ ->
+                binary 4 Aig.mul (\x y -> wrap 4 (x * y)) |> Expect.equal []
+            , test "mul at twice the width is exact" <| \_ ->
+                binary 3 (\a b g -> Aig.mul (Aig.resize 6 a) (Aig.resize 6 b) g) (\x y -> x * y) |> Expect.equal []
+            , test "mulConstant at 6 bits, -9 to 9" <| \_ ->
+                Array.range -9 9
+                    |> Array.mapAndFlatten (\k -> unary 6 (Aig.mulConstant (BigInt.fromInt k)) (\x -> wrap 6 (k * x)) |> Array.map (\f -> "by " ++ String.fromInt k ++ ": " ++ f))
+                    |> Expect.equal []
+            , test "and, or and xor at 4 bits" <| \_ ->
+                (binary 4 (bitwise Aig.and2) Bitwise.and
+                    ++ binary 4 (bitwise Aig.or2) Bitwise.or
+                    ++ binary 4 (bitwise Aig.xor2) Bitwise.xor
+                )
+                    |> Expect.equal []
+            , test "popCount at 6 bits" <| \_ ->
+                unary 6 Aig.popCount (\x -> ones 6 x) |> Expect.equal []
+            , test "isZero and sign at 5 bits" <| \_ ->
+                (predicate 5 Aig.isZero (\x -> x == 0) ++ predicate 5 (\w g -> { g = g, lit = Aig.sign w }) (\x -> x < 0))
+                    |> Expect.equal []
+            , test "resize keeps a value, and wraps one too wide" <| \_ ->
+                (unary 4 (\w g -> { g = g, word = Aig.resize 6 w }) (\x -> x)
+                    ++ unary 6 (\w g -> { g = g, word = Aig.resize 4 w }) (\x -> wrap 4 x)
+                )
+                    |> Expect.equal []
+            , test "a constant is its value" <| \_ ->
+                Array.range -40 40
+                    |> Array.keepIf (\k -> Aig.wordValue (\_ -> False) (Aig.constant 6 (BigInt.fromInt k)) /= BigInt.fromInt (wrap 6 k))
+                    |> Expect.equal []
+            ]
+        , describe "shifts by a value"
+            [ test "left, of 4 bits by every count of 6" <| \_ ->
+                shifts 4 Left |> Expect.equal []
+            , test "right with the sign, of 4 bits" <| \_ ->
+                shifts 4 Right |> Expect.equal []
+            , test "right with zeros, of 4 bits" <| \_ ->
+                shifts 4 RightZeros |> Expect.equal []
+            , test "each way, of 8 bits by every count of 5" <| \_ ->
+                (shiftsAt 8 5 Left ++ shiftsAt 8 5 Right ++ shiftsAt 8 5 RightZeros) |> Expect.equal []
+            ]
+        , describe "gates"
+            [ test "the same and twice is one node" <| \_ ->
+                let
+                    a =
+                        Aig.input (Aig.empty {})
+
+                    b =
+                        Aig.input a.g
+
+                    one =
+                        Aig.and2 a.lit b.lit b.g
+
+                    other =
+                        Aig.and2 b.lit a.lit one.g
+                in
+                Expect.equal { lit = other.lit, size = Aig.size other.g } { lit = one.lit, size = 4 }
+            , test "an xor is one node, its inputs' negations taken out to its result" <| \_ ->
+                let
+                    a =
+                        Aig.input (Aig.empty {})
+
+                    b =
+                        Aig.input a.g
+
+                    one =
+                        Aig.xor2 a.lit b.lit b.g
+
+                    other =
+                        Aig.xor2 (Aig.negate b.lit) a.lit one.g
+
+                    both =
+                        Aig.xor2 (Aig.negate a.lit) (Aig.negate b.lit) other.g
+                in
+                Expect.equal
+                    { other = other.lit, both = both.lit, size = Aig.size both.g }
+                    { other = Aig.negate one.lit, both = one.lit, size = 4 }
+            , test "constants and opposites fold" <| \_ ->
+                let
+                    a =
+                        Aig.input (Aig.empty {})
+
+                    x =
+                        a.lit
+
+                    g =
+                        a.g
+
+                    results =
+                        [ (Aig.and2 x Aig.false g).lit
+                        , (Aig.and2 x Aig.true (Aig.empty {})).lit
+                        , (Aig.and2 x (Aig.negate x) (Aig.empty {})).lit
+                        , (Aig.or2 x (Aig.negate x) (Aig.empty {})).lit
+                        , (Aig.xor2 x x (Aig.empty {})).lit
+                        , (Aig.mux Aig.true x Aig.false (Aig.empty {})).lit
+                        ]
+                in
+                Expect.equal results [ Aig.false, x, Aig.false, Aig.true, Aig.false, x ]
+            ]
+        , describe "as clauses"
+            [ test "the solver's answer is every assignment's, 300 random graphs" <| \_ ->
+                Array.range 1 300
+                    |> Array.mapAndKeepJust randomCircuit
+                    |> Expect.equal []
+            ]
+        ]
+
+
+-- EVERY VALUE
+
+
+{-| `x` wrapped to `n` bits of two's complement. -}
+wrap : Int -> Int -> Int
+wrap n x =
+    let
+        m =
+            Bitwise.shiftLeftBy n 1
+
+        r =
+            modBy m x
+    in
+    if r >= Bitwise.shiftLeftBy (n - 1) 1 then
+        r - m
+
+    else
+        r
+
+
+ones : Int -> Int -> Int
+ones n x =
+    Array.range 0 (n - 1) |> Array.keepIf (\i -> Bitwise.and (Bitwise.shiftRightBy i x) 1 == 1) |> Array.length
+
+
+values : Int -> Array Int
+values n =
+    Array.range (0 - Bitwise.shiftLeftBy (n - 1) 1) (Bitwise.shiftLeftBy (n - 1) 1 - 1)
+
+
+{-| The inputs' values as bits, `x` then `y`, each `n` bits. -}
+bitsOf : Int -> Int -> Array Bool
+bitsOf n x =
+    Array.range 0 (n - 1) |> Array.map (\i -> Bitwise.and (Bitwise.shiftRightBy i x) 1 == 1)
+
+
+binary : Int -> (Array Int -> Array Int -> Aig -> { g : Aig, word : Array Int }) -> (Int -> Int -> Int) -> Array String
+binary n op expected =
+    let
+        a =
+            Aig.inputs n (Aig.empty {})
+
+        b =
+            Aig.inputs n a.g
+
+        made =
+            op a.word b.word b.g
+
+        graph =
+            made.g
+    in
+    values n
+        |> Array.mapAndFlatten
+            (\x ->
+                values n
+                    |> Array.mapAndKeepJust
+                        (\y ->
+                            let
+                                nodes =
+                                    Aig.evaluate graph (bitsOf n x ++ bitsOf n y)
+
+                                got =
+                                    Aig.wordValue (\i -> Array.get i nodes |> Maybe.withDefault False) made.word
+                            in
+                            if got == BigInt.fromInt (expected x y) then
+                                Nothing
+
+                            else
+                                Just (String.fromInt x ++ ", " ++ String.fromInt y ++ ": " ++ BigInt.toString got)
+                        )
+            )
+
+
+unary : Int -> (Array Int -> Aig -> { g : Aig, word : Array Int }) -> (Int -> Int) -> Array String
+unary n op expected =
+    let
+        a =
+            Aig.inputs n (Aig.empty {})
+
+        made =
+            op a.word a.g
+
+        graph =
+            made.g
+    in
+    values n
+        |> Array.mapAndKeepJust
+            (\x ->
+                let
+                    nodes =
+                        Aig.evaluate graph (bitsOf n x)
+
+                    got =
+                        Aig.wordValue (\i -> Array.get i nodes |> Maybe.withDefault False) made.word
+                in
+                if got == BigInt.fromInt (expected x) then
+                    Nothing
+
+                else
+                    Just (String.fromInt x ++ ": " ++ BigInt.toString got)
+            )
+
+
+predicate : Int -> (Array Int -> Aig -> { g : Aig, lit : Int }) -> (Int -> Bool) -> Array String
+predicate n op expected =
+    let
+        a =
+            Aig.inputs n (Aig.empty {})
+
+        made =
+            op a.word a.g
+
+        graph =
+            made.g
+    in
+    values n
+        |> Array.mapAndKeepJust
+            (\x ->
+                let
+                    nodes =
+                        Aig.evaluate graph (bitsOf n x)
+                in
+                if Aig.litValue (\i -> Array.get i nodes |> Maybe.withDefault False) made.lit == expected x then
+                    Nothing
+
+                else
+                    Just (String.fromInt x)
+            )
+
+
+bitwise : (Int -> Int -> Aig -> { g : Aig, lit : Int }) -> Array Int -> Array Int -> (taken g : Aig) -> { g : Aig, word : Array Int }
+bitwise gate a b g =
+    bitwiseFrom gate a b 0 [] g
+
+
+bitwiseFrom : (Int -> Int -> Aig -> { g : Aig, lit : Int }) -> Array Int -> Array Int -> Int -> Array Int -> (taken g : Aig) -> { g : Aig, word : Array Int }
+bitwiseFrom gate a b i acc g =
+    when { x = Array.get i a, y = Array.get i b } is
+        { x = Just x, y = Just y } ->
+            let
+                made =
+                    gate x y g
+            in
+            bitwiseFrom gate a b (i + 1) (Array.pushLast made.lit acc) made.g
+
+        _ ->
+            { g = g, word = acc }
+
+
+-- SHIFTS
+
+
+shifts : Int -> Shift -> Array String
+shifts n kind =
+    shiftsAt n 6 kind
+
+
+{-| A value of `n` bits shifted by each count of `c` bits, against `core`'s
+rule: a count below 1 leaves it, one of `n` or more saturates. -}
+shiftsAt : Int -> Int -> Shift -> Array String
+shiftsAt n c kind =
+    let
+        count =
+            Aig.inputs c (Aig.empty {})
+
+        value =
+            Aig.inputs n count.g
+
+        made =
+            Aig.shiftBy kind count.word value.word value.g
+
+        graph =
+            made.g
+
+        expected k x =
+            if k < 1 then
+                x
+
+            else if k >= n then
+                when kind is
+                    Right ->
+                        if x < 0 then
+                            -1
+
+                        else
+                            0
+
+                    _ ->
+                        0
+
+            else
+                when kind is
+                    Left ->
+                        wrap n (Bitwise.shiftLeftBy k x)
+
+                    Right ->
+                        Bitwise.shiftRightBy k x
+
+                    RightZeros ->
+                        wrap n (Bitwise.shiftRightZfBy k (Bitwise.and x (Bitwise.shiftLeftBy n 1 - 1)))
+    in
+    values c
+        |> Array.mapAndFlatten
+            (\k ->
+                values n
+                    |> Array.mapAndKeepJust
+                        (\x ->
+                            let
+                                nodes =
+                                    Aig.evaluate graph (bitsOf c k ++ bitsOf n x)
+
+                                got =
+                                    Aig.wordValue (\i -> Array.get i nodes |> Maybe.withDefault False) made.word
+                            in
+                            if got == BigInt.fromInt (expected k x) then
+                                Nothing
+
+                            else
+                                Just ("by " ++ String.fromInt k ++ " of " ++ String.fromInt x ++ ": " ++ BigInt.toString got)
+                        )
+            )
+
+
+-- AS CLAUSES
+
+
+next : Int -> Int
+next x =
+    Bitwise.and 0x7FFFFFFF (x * 1103515245 + 12345)
+
+
+{-| A graph of 3 to 8 inputs and 4 to 20 gates of every kind, made from
+`seed`; the solver's answer for its last gate against every assignment, and
+a model checked by evaluating the graph. `Nothing` when they agree. -}
+randomCircuit : Int -> Maybe String
+randomCircuit seed =
+    let
+        s1 =
+            next (seed * 7919)
+
+        n =
+            3 + modBy 6 s1
+
+        made =
+            Aig.inputs n (Aig.empty {})
+
+        built =
+            gates (4 + modBy 17 (next s1)) (next (next s1)) made.word made.g
+
+        root =
+            Array.last built.lits |> Maybe.withDefault Aig.false
+
+        graph =
+            built.g
+
+        cnf =
+            Aig.toCnf graph [ root ]
+
+        assignments =
+            Array.range 0 (Bitwise.shiftLeftBy n 1 - 1)
+                |> Array.map (\a -> Aig.evaluate graph (bitsOf n a))
+
+        anyTrue =
+            Array.any (\nodes -> Aig.litValue (\i -> Array.get i nodes |> Maybe.withDefault False) root) assignments
+    in
+    when (Sat.solve Sat.defaults cnf.vars cnf.clauses).answer is
+        Sat.Satisfiable model ->
+            let
+                inputsAt =
+                    Array.map (\l -> Array.get (l // 2 + 1) model |> Maybe.withDefault False) made.word
+
+                nodes =
+                    Aig.evaluate graph inputsAt
+            in
+            if Aig.litValue (\i -> Array.get i nodes |> Maybe.withDefault False) root then
+                Nothing
+
+            else
+                Just ("seed " ++ String.fromInt seed ++ ": a model that does not hold")
+
+        Sat.Unsatisfiable ->
+            if anyTrue then
+                Just ("seed " ++ String.fromInt seed ++ ": unsatisfiable, but an assignment holds")
+
+            else
+                Nothing
+
+        Sat.Unknown ->
+            Just ("seed " ++ String.fromInt seed ++ ": unknown")
+
+
+gates : Int -> Int -> Array Int -> (taken g : Aig) -> { g : Aig, lits : Array Int }
+gates count seed lits g =
+    if count <= 0 then
+        { g = g, lits = lits }
+
+    else
+        let
+            s1 =
+                next seed
+
+            s2 =
+                next s1
+
+            s3 =
+                next s2
+
+            pick s =
+                let
+                    l =
+                        Array.get (modBy (Array.length lits) s) lits |> Maybe.withDefault Aig.false
+                in
+                if modBy 2 (s // 7) == 0 then
+                    Aig.negate l
+
+                else
+                    l
+
+            a =
+                pick s1
+
+            b =
+                pick s2
+
+            c =
+                pick s3
+
+            made =
+                when modBy 4 (s3 // 11) is
+                    0 ->
+                        Aig.and2 a b g
+
+                    1 ->
+                        Aig.or2 a b g
+
+                    2 ->
+                        Aig.xor2 a b g
+
+                    _ ->
+                        Aig.mux a b c g
+        in
+        gates (count - 1) s3 (Array.pushLast made.lit lits) made.g

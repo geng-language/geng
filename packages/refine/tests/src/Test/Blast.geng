@@ -1,0 +1,630 @@
+module Test.Blast exposing (tests)
+
+{-| A problem as bits, answered by `Geng.Sat` (geng-lang
+`m4-refine-wrap.md` §WR25): each of `Bitwise`'s methods between values, at
+`Int8` and `UInt8`, gives what `core`'s `Bitwise` gives, for values at the
+types' ends, every shift count from below 0 to past the width, and values
+from a generator, and no other value; the probe's goals (§WR21.2) at `Int`,
+the true ones proved and the false ones refuted with values that are; a
+product is exact past its factors' type; and on linear problems over typed
+atoms the answer is the Omega test's, every model satisfying its problem.
+-}
+
+import BigInt exposing (BigInt)
+import Bitwise
+import Dict
+import Expect exposing (Expectation)
+import Geng.Refine.Atom as Atom
+import Geng.Refine.Blast as Blast
+import Geng.Refine.Formula as F exposing (Formula)
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Omega exposing (Answer(..))
+import Geng.Refine.Width as Width
+import Int8
+import Test exposing (Test, describe, test)
+import UInt8
+
+
+tests : Test
+tests =
+    describe "Geng.Refine.Blast"
+        [ describe "each method between values, against Bitwise"
+            [ test "at Int8" <| \_ -> methods "Int8" |> Expect.equal []
+            , test "at UInt8" <| \_ -> methods "UInt8" |> Expect.equal []
+            , test "no other value, at Int8" <| \_ -> onlyValue "Int8" |> Expect.equal []
+            , test "no other value, at UInt8" <| \_ -> onlyValue "UInt8" |> Expect.equal []
+            , test "a call is known by its name" <| \_ ->
+                Expect.equal
+                    [ Blast.isBitCall (call "Int" "and" [ x, y ])
+                    , Blast.isBitCall (call "UInt8" "popCount" [ x ])
+                    , Blast.isBitCall (Atom.callKey "u" "core:Basics.max" [ "i" ++ Atom.encodeLin x ])
+                    , Blast.isBitCall "x"
+                    ]
+                    [ True, True, False, False ]
+            ]
+        , describe "the probe's goals, at Int"
+            [ test "undo: xor by a key twice is the value" <| \_ ->
+                proves [] (F.eq (atom (call "Int" "xor" [ atom (call "Int" "xor" [ x, k ]), k ])) x)
+            , test "removeFlags: and f (complement g) <= f, of f >= 0" <| \_ ->
+                proves [ F.ge x zero ] (F.le (atom (call "Int" "and" [ x, atom (call "Int" "complement" [ y ]) ])) x)
+            , test "addFlag: or of two bytes is a byte" <| \_ ->
+                proves (bytes [ x, y ]) (F.le (atom (call "Int" "or" [ x, y ])) (Lin.fromInt 255))
+            , test "mixByte: xor of two bytes is a byte" <| \_ ->
+                proves (bytes [ x, y ]) (F.all [ F.ge (atom (call "Int" "xor" [ x, y ])) zero, F.le (atom (call "Int" "xor" [ x, y ])) (Lin.fromInt 255) ])
+            , test "pack: three bytes in 24 bits" <| \_ ->
+                let
+                    packed =
+                        atom (call "Int" "or" [ atom (call "Int" "or" [ atom (call "Int" "shiftLeftBy" [ Lin.fromInt 16, x ]), atom (call "Int" "shiftLeftBy" [ Lin.fromInt 8, y ]) ]), k ])
+                in
+                proves (bytes [ x, y, k ]) (F.all [ F.ge packed zero, F.lt packed (Lin.fromInt 16777216) ])
+            , test "unpackGreen: the green byte comes back" <| \_ ->
+                let
+                    packed =
+                        atom (call "Int" "or" [ atom (call "Int" "or" [ atom (call "Int" "shiftLeftBy" [ Lin.fromInt 16, x ]), atom (call "Int" "shiftLeftBy" [ Lin.fromInt 8, y ]) ]), k ])
+                in
+                proves (bytes [ x, y, k ]) (F.eq (atom (call "Int" "and" [ Lin.fromInt 255, atom (call "Int" "shiftRightBy" [ Lin.fromInt 8, packed ]) ])) y)
+            , test "bitAbove: a shift of 1 by a value has one bit set" <| \_ ->
+                let
+                    p =
+                        atom (call "Int" "shiftLeftBy" [ k, Lin.fromInt 1 ])
+                in
+                proves [ F.ge k zero, F.lt k (Lin.fromInt 31) ] (F.all [ F.ge p (Lin.fromInt 1), F.eq (atom (call "Int" "and" [ p, Lin.sub p (Lin.fromInt 1) ])) zero ])
+            , test "shiftedTop: shiftLeftBy k 1 >= 1 is false at k = 31" <| \_ ->
+                refutes [ F.ge k zero, F.lt k (Lin.fromInt 32) ] (F.ge (atom (call "Int" "shiftLeftBy" [ k, Lin.fromInt 1 ])) (Lin.fromInt 1)) [ { name = "k", value = 31 } ]
+            , test "unpackLeaky: blue not masked is not a byte" <| \_ ->
+                refutesAny [ F.ge x zero, F.le x (Lin.fromInt 16777215) ] (F.le (atom (call "Int" "shiftRightBy" [ Lin.fromInt 8, x ])) (Lin.fromInt 255))
+            , test "clearLowest at UInt16: one fewer bit set" <| \_ ->
+                let
+                    s =
+                        Lin.variable "s^UInt16"
+
+                    lower =
+                        atom (call "UInt16" "and" [ s, Lin.sub s (Lin.fromInt 1) ])
+                in
+                proves [ F.ne s zero ] (F.eq (atom (call "UInt16" "popCount" [ lower ])) (Lin.sub (atom (call "UInt16" "popCount" [ s ])) (Lin.fromInt 1)))
+            , test "lowestWrong: and s (-s) == 1 is false" <| \_ ->
+                refutesAny [] (F.eq (atom (call "Int" "and" [ x, Lin.negate x ])) (Lin.fromInt 1))
+            ]
+        , describe "products and wide forms"
+            [ test "a product's factor found" <| \_ ->
+                when (Blast.satisfiable budget [ F.eq x8 (Lin.fromInt 5), F.eq (product "x^Int8" "y^Int8") (Lin.fromInt 30) ]).answer is
+                    Sat m ->
+                        Expect.equal (Dict.get "y^Int8" m) (Just (BigInt.fromInt 6))
+
+                    other ->
+                        Expect.fail (answerText other)
+            , test "a product of two non-negative values is not negative" <| \_ ->
+                proves [ F.ge x zero, F.ge y zero ] (F.ge (product "x" "y") zero)
+            , test "a product is exact past Int" <| \_ ->
+                proves [ F.eq x (Lin.fromInt 50000), F.eq y (Lin.fromInt 50000) ] (F.eq (product "x" "y") (Lin.constant (BigInt.mul (BigInt.fromInt 50000) (BigInt.fromInt 50000))))
+            , test "a form past 64 bits does not wrap" <| \_ ->
+                let
+                    big =
+                        BigInt.shiftLeftBy 40 BigInt.one
+                in
+                -- x * 2^40 > 0 for x >= 1, which wraps at 64 bits for x near 2^31
+                proves [ F.ge x (Lin.fromInt 1) ] (F.gt (Lin.scale big x) zero)
+            ]
+        , describe "linear problems, against the Omega test"
+            [ test "150 random problems over typed atoms, both satisfiable and not" <| \_ ->
+                let
+                    results =
+                        Array.range 1 150 |> Array.map againstOmega
+
+                    failures =
+                        Array.mapAndKeepJust .failure results
+                in
+                Expect.equal
+                    { failures = failures, sat = Array.any .sat results, unsat = Array.any .unsat results }
+                    { failures = [], sat = True, unsat = True }
+            ]
+        ]
+
+
+budget : Int
+budget =
+    100000
+
+
+zero : Lin
+zero =
+    Lin.fromInt 0
+
+
+x : Lin
+x =
+    Lin.variable "x"
+
+
+y : Lin
+y =
+    Lin.variable "y"
+
+
+k : Lin
+k =
+    Lin.variable "k"
+
+
+x8 : Lin
+x8 =
+    Lin.variable "x^Int8"
+
+
+atom : String -> Lin
+atom key =
+    Lin.variable key
+
+
+{-| A call of `Bitwise`'s method at a type, as the checker names it: typed by
+its result, an `Int` for `popCount`. -}
+call : String -> String -> Array Lin -> String
+call typeName name operands =
+    let
+        key =
+            Atom.callKey "u" ("core:Bitwise.$i$Bits$" ++ typeName ++ "$" ++ name) (Array.map (\l -> "i" ++ Atom.encodeLin l) operands)
+    in
+    when Width.named typeName is
+        Just w ->
+            if name == "popCount" then
+                key
+
+            else
+                Width.typed w key
+
+        Nothing ->
+            key
+
+
+product : String -> String -> Lin
+product a b =
+    let
+        sorted =
+            if a <= b then
+                { first = a, second = b }
+
+            else
+                { first = b, second = a }
+    in
+    Lin.variable ("p[" ++ sorted.first ++ "*" ++ sorted.second ++ "]")
+
+
+bytes : Array Lin -> Array Formula
+bytes ls =
+    Array.mapAndFlatten (\l -> [ F.ge l zero, F.le l (Lin.fromInt 255) ]) ls
+
+
+isSat : Answer -> Bool
+isSat a =
+    when a is
+        Sat _ ->
+            True
+
+        _ ->
+            False
+
+
+answerText : Answer -> String
+answerText a =
+    when a is
+        Sat m ->
+            "sat: " ++ String.join ", " (Dict.foldl (\n v acc -> Array.pushLast (n ++ " = " ++ BigInt.toString v) acc) [] m)
+
+        Unsat ->
+            "unsat"
+
+        Unknown ->
+            "unknown"
+
+
+{-| Proved: the hypotheses and the goal's negation have no values. -}
+proves : Array Formula -> Formula -> Expectation
+proves hypotheses goal =
+    when (Blast.satisfiable budget (Array.pushLast (F.not goal) hypotheses)).answer is
+        Unsat ->
+            Expect.pass
+
+        other ->
+            Expect.fail (answerText other)
+
+
+{-| Refuted, with values that satisfy the hypotheses and not the goal, every
+call's value `core`'s, and the named atoms at the given values. -}
+refutes : Array Formula -> Formula -> Array { name : String, value : Int } -> Expectation
+refutes hypotheses goal named =
+    when (Blast.satisfiable budget (Array.pushLast (F.not goal) hypotheses)).answer is
+        Sat m ->
+            if Array.all (F.holdsAt m) hypotheses && Basics.not (F.holdsAt m goal) && Array.all (\a -> Dict.get a.name m == Just (BigInt.fromInt a.value)) named && callsAgree m then
+                Expect.pass
+
+            else
+                Expect.fail ("a model that does not refute: " ++ answerText (Sat m))
+
+        other ->
+            Expect.fail (answerText other)
+
+
+refutesAny : Array Formula -> Formula -> Expectation
+refutesAny hypotheses goal =
+    refutes hypotheses goal []
+
+
+{-| Every `Int` call in a model at the value `core` gives its operands'. -}
+callsAgree : Dict.Dict String BigInt -> Bool
+callsAgree m =
+    Dict.foldl
+        (\key v ok ->
+            ok
+                && (when Blast.bitCall key is
+                        Just c ->
+                            if c.width.name == "Int" then
+                                let
+                                    args =
+                                        -- each operand wrapped to an `Int`, as the machine has it
+                                        Array.map (\l -> Lin.valueIn m l |> BigInt.toSigned 32 |> BigInt.toInt |> Maybe.withDefault 0) c.operands
+                                in
+                                BigInt.toInt v == Just (reference "Int" c.method args)
+
+                            else
+                                True
+
+                        Nothing ->
+                            True
+                   )
+        )
+        True
+        m
+
+
+-- EACH METHOD
+
+
+{-| What `core`'s `Bitwise` gives at the type, a count first for a shift. -}
+reference : String -> String -> Array Int -> Int
+reference typeName name args =
+    let
+        a =
+            Array.get 0 args |> Maybe.withDefault 0
+
+        b =
+            Array.get 1 args |> Maybe.withDefault 0
+    in
+    when typeName is
+        "Int8" ->
+            let
+                v =
+                    Int8.fromIntWrap
+
+                out =
+                    Int8.toInt
+            in
+            when name is
+                "and" ->
+                    out (Bitwise.and (v a) (v b))
+
+                "or" ->
+                    out (Bitwise.or (v a) (v b))
+
+                "xor" ->
+                    out (Bitwise.xor (v a) (v b))
+
+                "complement" ->
+                    out (Bitwise.complement (v a))
+
+                "shiftLeftBy" ->
+                    out (Bitwise.shiftLeftBy a (v b))
+
+                "shiftRightBy" ->
+                    out (Bitwise.shiftRightBy a (v b))
+
+                "shiftRightZfBy" ->
+                    out (Bitwise.shiftRightZfBy a (v b))
+
+                _ ->
+                    Bitwise.popCount (v a)
+
+        "UInt8" ->
+            let
+                v =
+                    UInt8.fromIntWrap
+
+                out =
+                    UInt8.toInt
+            in
+            when name is
+                "and" ->
+                    out (Bitwise.and (v a) (v b))
+
+                "or" ->
+                    out (Bitwise.or (v a) (v b))
+
+                "xor" ->
+                    out (Bitwise.xor (v a) (v b))
+
+                "complement" ->
+                    out (Bitwise.complement (v a))
+
+                "shiftLeftBy" ->
+                    out (Bitwise.shiftLeftBy a (v b))
+
+                "shiftRightBy" ->
+                    out (Bitwise.shiftRightBy a (v b))
+
+                "shiftRightZfBy" ->
+                    out (Bitwise.shiftRightZfBy a (v b))
+
+                _ ->
+                    Bitwise.popCount (v a)
+
+        _ ->
+            when name is
+                "and" ->
+                    Bitwise.and a b
+
+                "or" ->
+                    Bitwise.or a b
+
+                "xor" ->
+                    Bitwise.xor a b
+
+                "complement" ->
+                    Bitwise.complement a
+
+                "shiftLeftBy" ->
+                    Bitwise.shiftLeftBy a b
+
+                "shiftRightBy" ->
+                    Bitwise.shiftRightBy a b
+
+                "shiftRightZfBy" ->
+                    Bitwise.shiftRightZfBy a b
+
+                _ ->
+                    Bitwise.popCount a
+
+
+next : Int -> Int
+next n =
+    Bitwise.and 0x7FFFFFFF (n * 1103515245 + 12345)
+
+
+{-| The type's ends and the values next to them, and values from a
+generator. -}
+samples : String -> Array Int
+samples typeName =
+    let
+        ends =
+            if typeName == "UInt8" then
+                [ 0, 1, 2, 127, 128, 254, 255 ]
+
+            else
+                [ -128, -127, -1, 0, 1, 126, 127 ]
+
+        lo =
+            if typeName == "UInt8" then
+                0
+
+            else
+                -128
+    in
+    ends ++ (Array.range 1 9 |> Array.map (\i -> lo + modBy 256 (next (i * 31))))
+
+
+counts : Array Int
+counts =
+    [ -5, -1, 0, 1, 2, 3, 6, 7, 8, 9, 31, 32, 1000 ]
+
+
+type alias Case =
+    { name : String, args : Array Int }
+
+
+cases : String -> Array Case
+cases typeName =
+    let
+        vs =
+            samples typeName
+
+        pairs =
+            Array.mapAndFlatten (\a -> Array.map (\b -> [ a, b ]) (Array.takeFirst 8 vs)) vs
+    in
+    Array.mapAndFlatten (\name -> Array.map (\args -> { name = name, args = args }) pairs) [ "and", "or", "xor" ]
+        ++ Array.mapAndFlatten (\name -> Array.map (\a -> { name = name, args = [ a ] }) vs) [ "complement", "popCount" ]
+        ++ Array.mapAndFlatten (\name -> Array.mapAndFlatten (\c -> Array.map (\v -> { name = name, args = [ c, v ] }) (Array.takeFirst 6 vs)) counts) [ "shiftLeftBy", "shiftRightBy", "shiftRightZfBy" ]
+
+
+{-| The operands as atoms of the type, a count an `Int`, held at the case's
+values: the call's value in the model is `core`'s. -}
+methods : String -> Array String
+methods typeName =
+    Array.mapAndKeepJust
+        (\c ->
+            let
+                setup =
+                    pinned typeName c
+            in
+            when (Blast.satisfiable budget setup.hypotheses).answer is
+                Sat m ->
+                    let
+                        want =
+                            reference typeName c.name c.args
+                    in
+                    if Dict.get setup.key m == Just (BigInt.fromInt want) then
+                        Nothing
+
+                    else
+                        Just (c.name ++ " " ++ String.join " " (Array.map String.fromInt c.args) ++ ": " ++ (Dict.get setup.key m |> Maybe.map BigInt.toString |> Maybe.withDefault "none") ++ ", not " ++ String.fromInt want)
+
+                other ->
+                    Just (c.name ++ " " ++ String.join " " (Array.map String.fromInt c.args) ++ ": " ++ answerText other)
+        )
+        (cases typeName)
+
+
+{-| The call at any value but `core`'s has none. -}
+onlyValue : String -> Array String
+onlyValue typeName =
+    Array.mapAndKeepJust
+        (\c ->
+            let
+                setup =
+                    pinned typeName c
+
+                other =
+                    F.ne (Lin.variable setup.key) (Lin.fromInt (reference typeName c.name c.args))
+            in
+            when (Blast.satisfiable budget (Array.pushLast other setup.hypotheses)).answer is
+                Unsat ->
+                    Nothing
+
+                found ->
+                    Just (c.name ++ " " ++ String.join " " (Array.map String.fromInt c.args) ++ ": " ++ answerText found)
+        )
+        (cases typeName |> Array.keepIf (\c -> modBy 3 (Array.length c.args + String.count c.name) == 0 || Array.length c.args == 1))
+
+
+pinned : String -> Case -> { key : String, hypotheses : Array Formula }
+pinned typeName c =
+    let
+        shift =
+            String.startsWith "shift" c.name
+
+        names =
+            Array.indexedMap
+                (\i _ ->
+                    if shift && i == 0 then
+                        "c"
+
+                    else
+                        "v" ++ String.fromInt i ++ "^" ++ typeName
+                )
+                c.args
+
+        operands =
+            Array.map Lin.variable names
+    in
+    { key = call typeName c.name operands
+    -- the operands at the case's values, and the call named by a formula
+    -- true of every value it can take, so that it is in the problem
+    , hypotheses =
+        Array.pushLast (F.ge (Lin.variable (call typeName c.name operands)) (Lin.fromInt -1000))
+            (Array.map2 (\n v -> F.eq (Lin.variable n) (Lin.fromInt v)) names c.args)
+    }
+
+
+-- AGAINST THE OMEGA TEST
+
+
+{-| A random problem over an `Int8`, a `UInt8` and an `Int16` atom: two to four
+comparisons of forms with coefficients from -4 to 4, joined by `and`, `or`
+and `not`. -}
+randomProblem : Int -> Array Formula
+randomProblem seed =
+    let
+        s1 =
+            next (seed * 104729)
+
+        n =
+            2 + modBy 3 s1
+    in
+    Array.range 1 n |> Array.map (\i -> randomFormula (next (s1 + i * 7)) 2)
+
+
+randomFormula : Int -> Int -> Formula
+randomFormula seed depth =
+    let
+        s1 =
+            next seed
+
+        s2 =
+            next s1
+
+        choice =
+            modBy 7 (s1 // 13)
+    in
+    if depth > 0 && choice == 0 then
+        F.any [ randomFormula s1 (depth - 1), randomFormula s2 (depth - 1) ]
+
+    else if depth > 0 && choice == 1 then
+        F.not (randomFormula s2 (depth - 1))
+
+    else if depth > 0 && choice == 2 then
+        F.all [ randomFormula s1 (depth - 1), randomFormula s2 (depth - 1) ]
+
+    else
+        let
+            l =
+                randomLin s2
+
+            r =
+                Lin.fromInt (modBy 301 (next s2) - 150)
+        in
+        when modBy 4 (s2 // 17) is
+            0 ->
+                F.le l r
+
+            1 ->
+                F.eq l r
+
+            2 ->
+                F.ne l r
+
+            _ ->
+                F.gt l r
+
+
+randomLin : Int -> Lin
+randomLin seed =
+    let
+        s1 =
+            next seed
+
+        s2 =
+            next s1
+
+        s3 =
+            next s2
+
+        c i s =
+            modBy 9 (s // (i + 3)) - 4
+    in
+    Lin.add (Lin.scale (BigInt.fromInt (c 0 s1)) (Lin.variable "a^Int8"))
+        (Lin.add (Lin.scale (BigInt.fromInt (c 1 s2)) (Lin.variable "b^UInt8")) (Lin.scale (BigInt.fromInt (c 2 s3)) (Lin.variable "n^Int16")))
+
+
+{-| The Omega test, given the atoms' ranges as the checker gives them, and the
+blaster answer alike, and every model satisfies the problem. -}
+againstOmega : Int -> { failure : Maybe String, sat : Bool, unsat : Bool }
+againstOmega seed =
+    let
+        problem =
+            randomProblem seed
+
+        ranges =
+            Array.map (\a -> Width.within (Width.ofAtom a) (Lin.variable a)) [ "a^Int8", "b^UInt8", "n^Int16" ]
+
+        omega =
+            F.satisfiable (problem ++ ranges)
+
+        blasted =
+            (Blast.satisfiable budget problem).answer
+
+        failure =
+            when { o = omega, b = blasted } is
+                { o = Unknown, b = _ } ->
+                    Nothing
+
+                { o = Sat _, b = Sat m } ->
+                    if Array.all (F.holdsAt m) (problem ++ ranges) then
+                        Nothing
+
+                    else
+                        Just ("seed " ++ String.fromInt seed ++ ": a model that does not hold: " ++ answerText (Sat m))
+
+                { o = Unsat, b = Unsat } ->
+                    Nothing
+
+                _ ->
+                    Just ("seed " ++ String.fromInt seed ++ ": the Omega test " ++ answerText omega ++ ", the blaster " ++ answerText blasted)
+    in
+    { failure = failure, sat = isSat blasted, unsat = blasted == Unsat }

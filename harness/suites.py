@@ -250,7 +250,10 @@ SUITES = [
     # 69 since §WR15: the eight integer types' ranges, an atom's type in its
     # name, `popCount` and a remainder's partner at each type, and the JSON
     # report naming the type of arithmetic that is not `Int`'s.
-    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 145, "failed": 0})], beam=True, native=True),
+    # 186 since §WR25: the gate graph's words against every value at 4 to 6
+    # bits and random graphs against brute force, and the blaster's `Bitwise`
+    # calls against core's own, the survey's goals and the Omega test.
+    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 186, "failed": 0})], beam=True, native=True),
     # The SAT solver the checker gives questions encoded as clauses
     # (m4-refine-wrap.md §WR23, Dgmk21): small random problems against brute
     # force, every model checked, pigeonhole and parity, the budget and the

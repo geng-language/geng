@@ -20,8 +20,9 @@ readings' remainders typed wide enough to be sound (§WR20, Dgmk20); bit
 operations between two values surveyed (§WR21); a SAT solver in Geng
 chosen for them (Dgmk21) and its prototype measured fast enough (§WR22);
 the solver built as `packages/sat` (§WR23); a record update on JavaScript
-written as a spread, 5 to 30 times as fast (§WR24, Dgmk22); next, the
-bit-blaster.**
+written as a spread, 5 to 30 times as fast (§WR24, Dgmk22); the
+bit-blaster built, its goals answered in at most 11 ms natively but one,
+213 ms (§WR25); next, the routing.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -1796,6 +1797,124 @@ what §WR23.3 had to do by hand, the spread does. Built, it stays as it is.
 fields updated in one field and in three, the base read after, two fields
 swapped from the base, and a thousand updates in a row each kept. With the
 spread written after the fields (`{ f: v, ...r }`), four rows fail.
+
+## WR25 · The bit-blaster (2026-11-16)
+
+Dgmk21's second step: `Geng.Refine.Blast` writes a question as a graph of
+gates (`Geng.Refine.Aig`), the graph as clauses, and has `Geng.Sat` answer
+them. It is not yet called by the checker; the routing is the next step.
+
+**Built, and right on everything it was given: 41 tests on node, the BEAM
+and natively, every word operation against every value at 4 to 6 bits,
+each `Bitwise` method at `Int8` and `UInt8` against `core`'s own, and 150
+random problems against the Omega test; seven broken blasters each fail
+the suite. All 17 of §WR21.2's goals are answered right, 16 of them in 11
+ms or less natively and 33 on node; `clearLowest` takes 213 ms natively
+and 688 on node, its 6,099 conflicts about what Z3's own CNF of it costs
+(§WR21.3, 6,307).**
+
+### WR25.1 · What it is
+
+`Geng.Refine.Aig` is an and-inverter graph with `xor` nodes. A literal is
+`2 * node`, or `2 * node + 1` negated; node 0 is false. A gate asked for
+twice is the same node (a `Dict` keyed by its two literals), and one with a
+constant or two alike folds. An `xor` takes its inputs' negations out to
+its result, so `a xor b` and `not a xor b` are one node. A word is an
+array of literals, lowest bit first, read as two's complement, and every
+operation keeps the width it is given and wraps there: `add`, `sub`,
+`negateWord`, `mulConstant`, `mul`, `shiftBy` (left, right with the sign,
+right with zeros), `popCount` (an adder tree), `isZero` and `sign`.
+`toCnf` writes the roots' cone by Tseitin's encoding: node `n` is variable
+`n + 1`, three clauses for an `and`, four for an `xor`.
+
+`Geng.Refine.Blast` gives each atom a word at its type's width (an
+unsigned type's `n` bits and a sign of 0), and reads:
+
+- **a linear form** at a width it cannot overflow:
+  `bitLength(Σ|c|·2^(w−1) + |k|) + 2` bits, so `>= 0`, `== 0` and `/= 0`
+  are its sign and whether it is zero;
+- **a `Bitwise` call between values** (an atom `Atom.callParts` reads as a
+  `Bitwise` method of a `Bits` type) from its operands' words, each
+  operand's linear form wrapped at the type as the machine does it; a
+  shift's count is wrapped at 32 bits and, as `core`'s, below 1 leaves the
+  value and at the width or more saturates;
+- **a product atom** `p[x*y]` exactly, at the width of both factors;
+- **any other atom** as inputs, free in its type's range.
+
+A model is read back by evaluating the graph from the inputs' values,
+since a node outside the clauses' cone is a variable no clause holds.
+
+### WR25.2 · Right
+
+`packages/refine`'s suite goes from 145 tests to 186:
+
+- **`Test.Aig`, 20**: `add`, `sub`, `negateWord`, `mul` and `mulConstant`
+  at every value of their inputs at 4 to 6 bits; `and`, `or`, `xor` and
+  `popCount` likewise; `isZero`, `sign`, `resize` and `constant`; shifts
+  of 4 bits by every 6-bit count and of 8 bits by every 5-bit one; gates
+  shared and folded, an `xor`'s negations taken out; and 300 random
+  graphs of 3 to 8 inputs, `Geng.Sat`'s answer against every assignment,
+  each model checked.
+- **`Test.Blast`, 21**: each method between values at `Int8` and `UInt8`
+  against `Bitwise` itself over every pair of operands, and that no other
+  value of the call is possible; ten of §WR21.2's goals at `Int` and
+  `UInt16`, three refuted with the values that refute them; products and
+  wide forms; and 150 random linear problems over an `Int8`, a `UInt8`
+  and an `Int16` against `F.satisfiable` (the Omega test), each answer
+  the same and each model checked.
+
+Seven broken blasters, each failing the suite: a form computed at its
+type's width and not wider (7 tests fail), a shift that does not saturate
+(6), an unsigned value read as signed (2), a signed right shift bringing
+in zeros (1), an `xor` missing its fourth clause (17), an `xor` evaluated
+as its negation (13) and a cone that stops at node 40 (12).
+
+### WR25.3 · Fast enough
+
+`bench/refine/blast/run.py`, per goal, the difference of 11 answers and 1
+in a process, on an idle machine, as built:
+
+| goal | answer | nodes | clauses | conflicts | natively | on node |
+|---|---|---|---|---|---|---|
+| restrict | proved | 162 | 293 | 33 | 0.96 ms | 4.58 ms |
+| addFlag | proved | 515 | 1,152 | 37 | 2.58 ms | 8.97 ms |
+| removeFlags | proved | 338 | 777 | 138 | 3.49 ms | 9.42 ms |
+| lowest | proved | 462 | 1,296 | 206 | 7.43 ms | 24.66 ms |
+| lowestWrong | refuted, `s = 0` | 196 | 517 | 36 | 1.86 ms | 6.31 ms |
+| clearLowest | proved | 738 | 2,377 | 6,099 | 213.15 ms | 687.55 ms |
+| oneFlag | proved | 568 | 1,651 | 49 | 2.33 ms | 7.87 ms |
+| openMode | proved | 264 | 531 | 2 | 1.23 ms | 2.99 ms |
+| bitAbove | proved | 751 | 1,982 | 218 | 10.43 ms | 32.02 ms |
+| shifted | proved | 651 | 1,783 | 60 | 4.22 ms | 16.45 ms |
+| shiftedTop | refuted, `k = 31` | 414 | 978 | 0 | 1.69 ms | 3.01 ms |
+| pack | proved | 675 | 1,484 | 74 | 2.99 ms | 12.17 ms |
+| unpackGreen | proved | 368 | 764 | 50 | 3.36 ms | 8.27 ms |
+| unpackLeaky | refuted, `g = 0` | 355 | 799 | 28 | 1.85 ms | 5.97 ms |
+| mixByte | proved | 515 | 1,184 | 17 | 1.97 ms | 6.07 ms |
+| undo | proved | 403 | 1,171 | 376 | 10.03 ms | 32.97 ms |
+| grayStep | proved | 557 | 1,704 | 75 | 3.05 ms | 10.08 ms |
+
+`clearLowest` under each encoding tried in turn:
+
+| encoding | nodes | clauses | conflicts | natively | on node |
+|---|---|---|---|---|---|
+| `and` nodes, every node written | 1,289 | 3,771 | 8,649 | 443.84 ms | 1,506.81 ms |
+| the roots' cone | 1,289 | 3,750 | 8,811 | 433.86 ms | 1,473.83 ms |
+| `xor` nodes | 738 | 2,377 | 6,099 | 213.15 ms | 687.55 ms |
+
+The cone takes up to nearly half the clauses off the easy goals (`openMode`
+1,288 to 703) and nothing off `clearLowest`, whose graph is all needed.
+An `xor` of `and`s is three nodes and nine clauses where Tseitin's is one
+variable and four, and adders and `popCount` are mostly `xor`: it halves
+`clearLowest`. Z3's CNF of it, plain, is 445 variables and 2,008 clauses
+(§WR21.3), and `Geng.Sat` answers that in 136 ms natively and 433 on
+node (§WR23.4); ours is a third larger and as hard, 35 µs a conflict
+natively against 24. A refutation's values may differ between runs of
+the bench (`unpackLeaky`'s `blue`); each is checked by the program.
+
+The next step is the routing (Dgmk21's third): a question whose cone
+holds a bit operation between values goes to the blaster, and the oracle
+gate writes these questions for Z3.
 
 ## Dgmk21 · Bit operations between values are answered by a SAT solver written in Geng
 
