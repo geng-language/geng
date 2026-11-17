@@ -223,11 +223,13 @@ SUITES = [
     # 2026-11-15: `@candidate` on an annotated value, refused without an
     # annotation and on a custom type (m4-refine-wrap.md §WR11), a remainder
     # of two operands in a predicate (§WR5), `Bitwise`'s methods in one, and
-    # a field's predicate ending at the comma after a shift (§WR12).
+    # a field's predicate ending at the comma after a shift (§WR12). 510
+    # since §WR27: `Bitwise.popCount` of a remainder's operand, and of a
+    # measure unparenthesized refused.
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 508, "failed": 0})],
+        [Run("Main", {"passed": 510, "failed": 0})],
         beam=True,
         native=True,
     ),

@@ -11114,8 +11114,9 @@ the way to build the first Geng-written compiler from source.
       bit-blaster built, every goal answered right (§WR25), and a
       question of bit operations between values the Omega test does not
       prove answered by it, its refutations' values ones the program can
-      have and the oracle holding it as bit vectors (§WR26, Dgmk23); next,
-      the predicates, then the other surveys. Left by §WR21: a call inside
+      have and the oracle holding it as bit vectors (§WR26, Dgmk23), and
+      a predicate may say it, `popCount` among it (§WR27, Dgmk24); next,
+      the other surveys. Left by §WR21: a call inside
       a remainder is written without parentheses; a refutation whose model
       gives a call other than `Bitwise`'s a value is reported as refuted
       though the value may be impossible (§WR26 settles `Bitwise`'s).

@@ -24,8 +24,9 @@ written as a spread, 5 to 30 times as fast (§WR24, Dgmk22); the
 bit-blaster built, its goals answered in at most 11 ms natively but one,
 213 ms (§WR25); a question of bit operations between values that the
 Omega test does not prove answered by it, with values the program can
-have, and held by Z3 as bit vectors (§WR26, Dgmk23); next, the
-predicates.**
+have, and held by Z3 as bit vectors (§WR26, Dgmk23); `Bitwise` between
+values, shifts by a value and `popCount` in a predicate, each the atom code's
+call is (§WR27, Dgmk24); next, the other surveys.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -2036,6 +2037,66 @@ The next step is the predicates (Dgmk21's fourth): `and`, `or`, `xor`,
 `complement` and shifts between values in a predicate, and `popCount` as
 a measure.
 
+## WR27 · Bit operations between values in a predicate (2026-11-17)
+
+Dgmk21's fourth step: a predicate may say what §WR26 lets the checker
+answer.
+
+**`Bitwise.and a b`, a shift by a value and `Bitwise.popCount x` are read
+in a predicate as the atom the same call is in code, so a fact one gives
+reaches the bit-blaster and a goal one makes is its to answer.
+`corpus/refine/bits-predicates`'s 14 goals: 10 proved, and the 4 false
+ones refuted with values that break them.**
+
+**The front end.** §WR12 refused a call with no constant where one was
+needed (`BIT OPERATION BY A VALUE`), since the checker could read only a
+sum of remainders. Now canonicalization takes any of `Bits`' methods with
+its operands, and the error is gone, with its two reject cases. Both
+parsers read `Bitwise.popCount` as `complement` is read: one operand,
+written as a remainder's (a literal, a name and its fields, a negation, or
+a chain in parentheses). Before, `popCount` was parsed as a measure
+(applied to a name only) and refused there as `NOT A MEASURE`, since it is
+a method, not one of `core`'s measures. As a remainder's operand,
+`Bitwise.popCount Array.length items` is refused where it stands, as code
+reads it as two arguments (`corpus/reject/refinement-popcount-operand`);
+the measure is written in parentheses.
+
+**The checker.** `Check.term` reads a predicate's call as before, by a
+constant through `Bits.read`, and otherwise as the atom `pureCallAtom`
+makes of it. That is `pureCall`'s key, split out of it: the function, with
+its instance, and the operands' linear forms, so `Bitwise.and a b` in a
+predicate is the atom `Bitwise.and a b` is in the body. `predicate` keeps no
+state, so `unfoldMeasures`, which every checker path runs a predicate
+through first, names each such atom for the report as code's are
+(`nameBitCalls`). Without the name, an atom is shown by its key
+(`u[core%3ABitwise%2E$i$Bits$Int$and/…]`).
+
+| goal | answer |
+|---|---|
+| `intersect`: `r == Bitwise.and a b` of `Bitwise.and b a` | proved |
+| `join`: `r == a + b` of `Bitwise.or a b`, given `Bitwise.and a b == 0` | proved |
+| `single`: `Bitwise.and x (x - 1) == 0`, given `Bitwise.popCount x == 1` | proved |
+| `single`: `x - 1` within `Int` | refuted, `x = -2147483648`, whose count is 1 |
+| `fewer`: a count below `x`'s after clearing the lowest bit | refuted, `x = 0` |
+| `twice`: `2 * Bitwise.shiftLeftBy (k - 1) 1 == Bitwise.shiftLeftBy k 1`, `1 <= k <= 30` | proved, and the product within `Int` |
+| `zeros`: `popCount b == 8 - popCount (complement b)` at `UInt8` | proved |
+| `within`: a `Mask`'s `some` from 0 to its `all`, by the field's `Bitwise.and some all == some` | proved |
+| `pack`: `join lo (Bitwise.shiftLeftBy 4 hi)` for two nibbles | proved |
+| `doubled`: `join x x` | refuted, `x = 1` |
+| `narrowed`: a `Mask` of `Bitwise.and g all` | proved |
+
+`single`'s overflow is real: the smallest `Int` has one bit set. The case
+checks in 2.6 s. Z3 agrees on its 16 questions in the oracle gate.
+
+**What holds it**: `bits-predicates` and the reject case; giving the
+predicate's atom a key that is not code's (an extra operand) moves 11 of
+the 14 goals, each refuted with an atom shown by its key. `compiler-common`'s
+parser suite goes to 510: `popCount` of a remainder's operand, and of a
+measure unparenthesized refused. `gren-format-lib`'s
+`Refinements/BitwisePredicates` fixture gains an operation between values,
+a shift by a value and `popCount` of a chain, and its random generator
+writes them from a stream of its own.
+
 ## Dgmk21 · Bit operations between values are answered by a SAT solver written in Geng
 
 Gilbert, 2026-11-16, of §WR21's options and the plan §WR22 opens with: a
@@ -2060,6 +2121,13 @@ When the Omega test does not prove a goal and the question names a
 refuted with its model's values made small, or undecided past 100,000
 conflicts. The oracle gate holds those questions as bit vectors, from
 `; define` lines the checker writes (§WR26).
+
+## Dgmk24 · A predicate may hold `Bitwise` between values and `popCount`, each the atom code's call is
+
+As §WR27 says: `BIT OPERATION BY A VALUE` is gone; `Bitwise.popCount` takes
+one operand written as a remainder's; and a call the checker cannot read by
+a constant is the atom the same call is in code, which the bit-blaster
+reads.
 
 ## Decisions
 
@@ -2101,3 +2169,5 @@ conflicts. The oracle gate holds those questions as bit vectors, from
 - **Dgmk23** — a question of bit operations between values that the Omega
   test does not prove is the bit-blaster's, and the oracle holds it as bit
   vectors (§WR26).
+- **Dgmk24** — a predicate may hold `Bitwise` between values and
+  `popCount`, each the atom code's call is (§WR27).

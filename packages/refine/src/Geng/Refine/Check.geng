@@ -3483,6 +3483,24 @@ fresh value as before.
 -}
 pureCall : { fn : Expr, witness : Maybe Expr } -> Array Value -> Core.Type -> State -> Maybe Walked
 pureCall head values type_ state =
+    if String.contains "$" (String.join " " (Array.map (callArgShown state) values)) then
+        -- an argument only the compiler named (`$eta0`, a function passed as
+        -- a callback) would show a reader nothing: such a call keeps a fresh
+        -- value, shown by where it is
+        Nothing
+
+    else
+        pureCallAtom head values type_
+            |> Maybe.map (\made -> { value = made.value, state = nameCall made state })
+
+
+{-| A pure call's atom, by its function and its arguments' values: what
+`pureCall` makes in code, and what a predicate's call of `Bitwise` between
+values reads as (§WR27), so that the two are one atom. `Nothing` where
+`pureCall` keeps a fresh value.
+-}
+pureCallAtom : { fn : Expr, witness : Maybe Expr } -> Array Value -> Core.Type -> Maybe { key : String, value : Value, q : Core.QualName, values : Array Value }
+pureCallAtom head values type_ =
     let
         argument v =
             when v is
@@ -3504,31 +3522,6 @@ pureCall head values type_ state =
 
         encoded =
             Array.mapAndKeepJust argument values
-
-        shownArgs =
-            String.join " " (Array.map (callArgShown state) values)
-
-        -- an instance's method by the method's name, qualified as code
-        -- writes it outside `Basics`: `Bitwise.and` for `$i$Bits$Int$and`,
-        -- never a bare `and`, which is `Basics`' on `Bool`s
-        shown q =
-            (if String.startsWith "$i$" q.name then
-                (if q.home.module_ == "Basics" then
-                    ""
-
-                 else
-                    q.home.module_ ++ "."
-                )
-                    ++ (String.split "$" q.name |> Array.last |> Maybe.withDefault q.name)
-
-             else
-                q.name
-            )
-                ++ " "
-                ++ shownArgs
-
-        named key q st =
-            { st | display = Dict.set key (shown q) st.display }
     in
     when { fn = head.fn.node, witness = Maybe.map (\w -> (stripTypes w).node) head.witness } is
         { fn = EGlobal q0, witness = witness } ->
@@ -3543,10 +3536,7 @@ pureCall head values type_ state =
                         _ ->
                             q0
             in
-            if (isJust witness && q == q0) || Array.length encoded /= Array.length values || Array.isEmpty values || String.contains "$" shownArgs then
-                -- an argument only the compiler named (`$eta0`, a function
-                -- passed as a callback) would show a reader nothing: such a
-                -- call keeps a fresh value, shown by where it is
+            if (isJust witness && q == q0) || Array.length encoded /= Array.length values || Array.isEmpty values then
                 Nothing
 
             else
@@ -3556,20 +3546,50 @@ pureCall head values type_ state =
                             key =
                                 intKeyFor type_ (callKey "u" (qualKey q) encoded)
                         in
-                        Just { value = VInt (Lin.variable key), state = named key q0 state }
+                        Just { key = key, value = VInt (Lin.variable key), q = q0, values = values }
 
                     IsBool ->
                         let
                             key =
                                 callKey "b" (qualKey q) encoded
                         in
-                        Just { value = boolAtom key, state = named key q0 state }
+                        Just { key = key, value = boolAtom key, q = q0, values = values }
 
                     _ ->
                         Nothing
 
         _ ->
             Nothing
+
+
+{-| A pure call's atom shown as code writes the call: an instance's method by
+the method's name, qualified as code writes it outside `Basics`,
+`Bitwise.and` for `$i$Bits$Int$and`, never a bare `and`, which is `Basics`'
+on `Bool`s.
+-}
+nameCall : { a | key : String, q : Core.QualName, values : Array Value } -> State -> State
+nameCall made state =
+    let
+        q =
+            made.q
+
+        shown =
+            (if String.startsWith "$i$" q.name then
+                (if q.home.module_ == "Basics" then
+                    ""
+
+                 else
+                    q.home.module_ ++ "."
+                )
+                    ++ (String.split "$" q.name |> Array.last |> Maybe.withDefault q.name)
+
+             else
+                q.name
+            )
+                ++ " "
+                ++ String.join " " (Array.map (callArgShown state) made.values)
+    in
+    { state | display = Dict.set made.key shown state.display }
 
 
 callArgShown : State -> Value -> String
@@ -8719,7 +8739,7 @@ unfoldMeasures : State -> Dict String Value -> Expr -> { names : Dict String Val
 unfoldMeasures state0 names e =
     let
         state =
-            assumeRead names e state0
+            assumeRead names e state0 |> nameBitCalls names e
     in
     if Dict.isEmpty state.measureDefs then
         { names = names, expr = e, state = state }
@@ -9302,17 +9322,11 @@ term names e =
                     Just (remainder (widthOf e.type_ |> Maybe.withDefault Width.int) kind d n)
 
                 { op = Just (OBits { name, width }) } ->
-                    -- by a constant only: a predicate's `Bitwise` reads as
-                    -- the code's does, at its type (§WR12, §WR20)
-                    let
-                        known =
-                            Array.mapAndKeepJust (\t -> t) terms
-                    in
-                    if Array.length known == Array.length terms then
-                        Bits.read width name known
-
-                    else
-                        Nothing
+                    -- a predicate's `Bitwise` reads as the code's does, at
+                    -- its type: by a constant a sum of remainders (§WR12,
+                    -- §WR20), and otherwise the atom code's call is, which
+                    -- the bit-blaster reads (§WR27)
+                    bitsTerm fn e width name terms
 
                 { op = Just ODivide, terms = [ Just n, Just d ] } ->
                     truncatedQuotient n d |> Maybe.map (retypeLin (widthOf e.type_ |> Maybe.withDefault Width.int))
@@ -9330,6 +9344,84 @@ term names e =
 
         _ ->
             Nothing
+
+
+{-| A predicate's call of `Bitwise`: by a constant what `Bits.read` makes of
+it, and otherwise the atom `pureCallAtom` makes of the call in code (§WR27).
+-}
+bitsTerm : Expr -> Expr -> Width -> String -> Array (Maybe Lin) -> Maybe Lin
+bitsTerm fn e width name terms =
+    let
+        known =
+            Array.mapAndKeepJust (\t -> t) terms
+    in
+    if Array.length known == Array.length terms then
+        when Bits.read width name known is
+            Just l ->
+                Just l
+
+            Nothing ->
+                when pureCallAtom (headOf fn) (Array.map VInt known) e.type_ |> Maybe.map .value is
+                    Just (VInt l) ->
+                        Just l
+
+                    _ ->
+                        Nothing
+
+    else
+        Nothing
+
+
+{-| Each call of `Bitwise` between values a predicate reads, named for the
+report as code's are (`nameCall`), since `predicate` keeps no state. -}
+nameBitCalls : Dict String Value -> Expr -> State -> State
+nameBitCalls names e state =
+    when e.node is
+        EApp { fn, args } ->
+            let
+                inner =
+                    Array.foldl (nameBitCalls names) state args
+
+                head =
+                    headOf fn
+            in
+            when operation Dict.empty head args is
+                Just (OBits { name, width }) ->
+                    let
+                        terms =
+                            Array.map (term names) args
+
+                        known =
+                            Array.mapAndKeepJust (\t -> t) terms
+                    in
+                    if Array.length known == Array.length terms && not (isJust (Bits.read width name known)) then
+                        when pureCallAtom head (Array.map VInt known) e.type_ is
+                            Just made ->
+                                nameCall made inner
+
+                            Nothing ->
+                                inner
+
+                    else
+                        inner
+
+                _ ->
+                    inner
+
+        ECase { scrutinee, alts, fallback } ->
+            let
+                bodies =
+                    Array.foldl (\alt acc -> nameBitCalls names alt.body acc) (nameBitCalls names scrutinee state) alts
+            in
+            when fallback is
+                Just f ->
+                    nameBitCalls names f bodies
+
+                Nothing ->
+                    bodies
+
+        _ ->
+            state
 
 
 {-| A name a predicate reads, or a name's field (`m4-refine-t1.md` TO5,

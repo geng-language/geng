@@ -1,0 +1,91 @@
+module Main exposing (main)
+
+{-| `Bitwise` between two values, shifts by a value and `popCount` in a
+predicate (m4-refine-wrap.md §WR27, Dgmk24): read there as code reads them,
+so a fact one gives is the bit-blaster's to use and a goal one makes is its
+to answer, at a call as at a result. -}
+
+import Bitwise
+import Task exposing (Task)
+import UInt8
+
+
+-- RESULTS
+
+
+{-| A mask's order does not matter. -}
+intersect : (a : Int) -> (b : Int) -> (r : Int where r == Bitwise.and a b)
+intersect a b =
+    Bitwise.and b a
+
+
+{-| Two values with no bit in common are joined by adding them. -}
+join : (a : Int) -> (b : Int where Bitwise.and a b == 0) -> (r : Int where r == a + b)
+join a b =
+    Bitwise.or a b
+
+
+{-| A value with one bit set loses it to its lowest-bit clear. -}
+single : (x : Int where Bitwise.popCount x == 1) -> (r : Int where r == 0)
+single x =
+    Bitwise.and x (x - 1)
+
+
+{-| Clearing the lowest bit set does not always make fewer: zero has none. -}
+fewer : (x : Int) -> (r : Int where Bitwise.popCount r < Bitwise.popCount x)
+fewer x =
+    Bitwise.and x (x - 1)
+
+
+{-| A shift by one more is twice the shift. -}
+twice : (k : Int where 1 <= k && k <= 30) -> (r : Int where r == Bitwise.shiftLeftBy k 1)
+twice k =
+    2 * Bitwise.shiftLeftBy (k - 1) 1
+
+
+{-| A byte's ones and its complement's are its eight bits. -}
+zeros : (b : UInt8) -> (r : Int where r == 8 - Bitwise.popCount (Bitwise.complement b))
+zeros b =
+    Bitwise.popCount b
+
+
+-- FIELDS
+
+
+{-| Some of the flags of a set. -}
+type alias Mask =
+    { all : Int where 0 <= all
+    , some : Int where Bitwise.and some all == some
+    }
+
+
+{-| Some flags are no more than all of them. -}
+within : (m : Mask) -> (r : Int where 0 <= r && r <= m.all)
+within m =
+    m.some
+
+
+-- CALLS
+
+
+{-| A nibble and the next one up have no bit in common. -}
+pack : (lo : Int where 0 <= lo && lo < 16) -> (hi : Int where 0 <= hi && hi < 16) -> Int
+pack lo hi =
+    join lo (Bitwise.shiftLeftBy 4 hi)
+
+
+{-| A value and itself have every bit in common. -}
+doubled : Int -> Int
+doubled x =
+    join x x
+
+
+{-| A mask's flags of its own are some of them. -}
+narrowed : (all : Int where 0 <= all) -> Int -> Int
+narrowed all g =
+    within { all = all, some = Bitwise.and g all }
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -1,0 +1,68 @@
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `x - 1` stays inside `Int` here:
+
+37|     Bitwise.and x (x - 1)
+                      ^^^^^^^
+
+I know nothing here that bears on it.
+
+With `x = -2147483648`, `x - 1` is -2147483649, below the smallest `Int`,
+-2147483648.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`fewer` promises this of its result:
+
+    Bitwise.popCount r < Bitwise.popCount x
+
+and I cannot show it here:
+
+37|     Bitwise.and x (x - 1)
+        ^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    Bitwise.popCount (Bitwise.and x ((x - 1))) < Bitwise.popCount x
+
+I know nothing here that bears on it.
+
+With `Bitwise.and x ((x - 1)) = 0`, `Bitwise.popCount (Bitwise.and x ((x - 1))) =
+0`, `Bitwise.popCount x = 0` and `x = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`join` requires this of its argument `b`:
+
+    Bitwise.and a b == 0
+
+and I cannot show it here:
+
+80|     join x x
+        ^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    Bitwise.and x x == 0
+
+I know nothing here that bears on it.
+
+With `Bitwise.and x x = 1` and `x = 1`, it is False.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `x - 1` stays inside `Int` here:
+
+31|     Bitwise.and x (x - 1)
+                      ^^^^^^^
+
+What I know here:
+
+    Bitwise.popCount x == 1    from the refinement on `x`
+
+With `Bitwise.popCount x = 1` and `x = -2147483648`, `x - 1` is -2147483649,
+below the smallest `Int`, -2147483648.
+
