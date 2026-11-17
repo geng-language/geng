@@ -253,7 +253,8 @@ SUITES = [
     # 186 since §WR25: the gate graph's words against every value at 4 to 6
     # bits and random graphs against brute force, and the blaster's `Bitwise`
     # calls against core's own, the survey's goals and the Omega test.
-    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 186, "failed": 0})], beam=True, native=True),
+    # 188 since §WR26: a model's values made small.
+    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 188, "failed": 0})], beam=True, native=True),
     # The SAT solver the checker gives questions encoded as clauses
     # (m4-refine-wrap.md §WR23, Dgmk21): small random problems against brute
     # force, every model checked, pigeonhole and parity, the budget and the

@@ -22,6 +22,12 @@ Every one is then put to one Z3 process, each in its own `push`/`pop`:
 A disagreement, a Z3 `unknown` on a question the checker decided, or a program
 whose build asks nothing fails the gate.
 
+A question that holds a `Bitwise` call between values is put as bit vectors
+(`oracle_bits.py`, `m4-refine-wrap.md` §WR26): the checker answers those with
+its bit-blaster, which reads each call exactly, and its `; define` lines say
+what each call and product is, so Z3 holds the call's meaning too and not its
+range alone. A refutation's model must then be values the program can have.
+
 The programs are every `corpus/refine/` case, the accept and reject cases
 with a refinement, and `core`: the accept case built with
 `GENG_REFINE_EVERY_MODULE`, which walks every module of the program, so that
@@ -57,6 +63,8 @@ import importlib.util
 _spec = importlib.util.spec_from_file_location("refine_gate", Path(__file__).resolve().parent / "refine.py")
 refine_gate = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(refine_gate)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import oracle_bits  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -111,6 +119,7 @@ class Query:
     verdict: str
     body: list[str]
     model: list[str] = field(default_factory=list)
+    defines: list[str] = field(default_factory=list)
 
 
 HEADER = re.compile(r"^; query (\d+) (\S+) (\S+) (\S+) (proved|refuted|undecided)$")
@@ -129,6 +138,8 @@ def parse(text: str) -> list[Query]:
             raise ValueError(f"a line outside a query: {line!r}")
         elif line == "; model":
             in_model = True
+        elif line.startswith("; define "):
+            current.defines.append(line[len("; define ") :])
         elif line == "; end":
             queries.append(current)
             current = None
@@ -205,15 +216,19 @@ def script(queries: list[Query]) -> str:
     one inside it, every answer after an echo naming it."""
     lines = ["(set-option :print-success false)", f"(set-option :timeout {Z3_TIMEOUT_MS})"]
     for q in queries:
+        bits = oracle_bits.Question(q.body, q.defines) if oracle_bits.has_bits(q.defines) else None
+        # Z3's incremental solver, which `push` gives, takes `clearLowest`
+        # past the timeout after other questions; bit-blasted, 0.07 s
+        check = "(check-sat-using (then simplify bit-blast sat))" if bits else "(check-sat)"
         lines.append(f'(echo "q {q.index}")')
         lines.append("(push 1)")
-        lines.extend(q.body)
-        lines.append("(check-sat)")
+        lines.extend(bits.lines() if bits else q.body)
+        lines.append(check)
         if q.verdict == "refuted":
             lines.append(f'(echo "m {q.index}")')
             lines.append("(push 1)")
-            lines.extend(q.model)
-            lines.append("(check-sat)")
+            lines.extend(bits.model(q.model) if bits else q.model)
+            lines.append(check)
             lines.append("(pop 1)")
         lines.append("(pop 1)")
     return "\n".join(lines) + "\n"

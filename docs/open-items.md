@@ -11111,10 +11111,14 @@ the way to build the first Geng-written compiler from source.
       Dgmk20), and bit operations between values are surveyed (§WR21)
       and go to a SAT solver in Geng (Dgmk21), whose prototype is fast
       enough (§WR22), built as `packages/sat` (§WR23), and the
-      bit-blaster built, every goal answered right (§WR25); next, the
-      routing and the predicates, then the other surveys. Left by §WR21: a call inside a remainder is written
-      without parentheses, and a refutation whose model gives a call a
-      value is reported as refuted though the value may be impossible.
+      bit-blaster built, every goal answered right (§WR25), and a
+      question of bit operations between values the Omega test does not
+      prove answered by it, its refutations' values ones the program can
+      have and the oracle holding it as bit vectors (§WR26, Dgmk23); next,
+      the predicates, then the other surveys. Left by §WR21: a call inside
+      a remainder is written without parentheses; a refutation whose model
+      gives a call other than `Bitwise`'s a value is reported as refuted
+      though the value may be impossible (§WR26 settles `Bitwise`'s).
       Left by §WR19: still N^2 past the
       budget's sizes (34 s natively for 1,000 fields of ten names each): each
       question visits every fact in scope to choose its cone, and each

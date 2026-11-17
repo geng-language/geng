@@ -413,8 +413,15 @@ SMT-LIB with the verdict it got. All of a program's questions go to one Z3
 process, each in its own `push`/`pop`. A *proved* question must be `unsat`. A
 *refuted* one must be `sat`, and still `sat` with every atom fixed to the
 checker's model. An *undecided* one owes nothing, and what Z3 says of it is
-counted. Z3 is `devbox.json`'s, from nixpkgs, a development dependency only.
-`-f` picks programs, `-v` prints every disagreement and each kind's count, and
+counted. A question that holds a `Bitwise` call between values, which the
+checker answers with its bit-blaster when the Omega test cannot prove it, is
+put as bit vectors (`oracle_bits.py`, `docs/m4-refine-wrap.md` §WR26): every
+atom a word wide enough that nothing in the question overflows, held to its
+type's range, and each call and product as the checker's `; define` lines
+name it, written from `core`'s `Bitwise` with Z3's own operators and answered
+by Z3's bit-blasting tactic, so that a refutation's values must be ones the
+program can have. Z3 is `devbox.json`'s, from nixpkgs, a development
+dependency only. `-f` picks programs, `-v` prints every disagreement and each kind's count, and
 `--keep` leaves `.harness-work/oracle/<program>/queries.smt2` and the Z3
 script.
 

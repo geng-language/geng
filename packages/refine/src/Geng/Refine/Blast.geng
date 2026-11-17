@@ -31,7 +31,11 @@ no values of the atoms' types satisfy it, `Sat` with values that do, every
 call among them the value its method gives. Every other atom is any value of
 its type, which says nothing the problem does not; what is known of one, a
 remainder's or a call's lemmas (`Geng.Refine.Atom`), is for the caller to
-give as formulas. More conflicts than `budget` answer `Unknown`.
+give as formulas. More conflicts than `budget` answer `Unknown`. A model's
+values are made small where the problem allows, each atom tried at 0, 1 and
+-1 in turn, so that a refutation reads as a person would pick it. The
+checker asks it what the Omega test does not prove of a call between values
+(§WR26, Dgmk23).
 
 @docs Outcome, satisfiable, bitCall, isBitCall
 
@@ -74,6 +78,12 @@ satisfiable budget formulas =
         st =
             built.st
 
+        -- every atom given a word that is not a bit call or a product, an
+        -- operand no formula names among them: the values made small
+        plain =
+            Dict.keys st.words
+                |> Array.keepIf (\a -> bitCall a == Nothing && productOf a == Nothing)
+
         cnf =
             Aig.toCnf st.g built.lits
 
@@ -85,8 +95,11 @@ satisfiable budget formulas =
 
         answer =
             when result.answer is
-                Sat.Satisfiable model ->
+                Sat.Satisfiable found ->
                     let
+                        model =
+                            smaller st.g st.words built.lits plain 0 [] found
+
                         values =
                             Aig.evaluateInputs st.g (\node -> Array.get (node + 1) model |> Maybe.withDefault False)
 
@@ -102,6 +115,73 @@ satisfiable budget formulas =
                     Unknown
     in
     { answer = answer, nodes = Aig.size st.g, clauses = Array.length cnf.clauses, conflicts = result.conflicts }
+
+
+{-| The conflicts each question `smaller` asks may take. -}
+smallBudget : Int
+smallBudget =
+    1000
+
+
+{-| A model with its plain atoms made small where the question allows, for
+a refutation's values to read as a person would pick them: each atom in
+turn held to 0, else 1, else -1, with the values held before it, the solver
+asked again each time; an atom it cannot hold to any keeps what the last
+model gave. A model of the solver's own is any that satisfies, its values
+whatever its decisions on gates left them, `-2113927168` where `-1` does. -}
+smaller : Aig -> Dict String (Array Int) -> Array Int -> Array String -> Int -> Array Int -> Array Bool -> Array Bool
+smaller g words roots atoms i held model =
+    when Array.get i atoms is
+        Just atom ->
+            let
+                found =
+                    Dict.get atom words |> Maybe.andThen (\word -> holdOne g roots held word [ 0, 1, -1 ])
+            in
+            when found is
+                Just f ->
+                    smaller g words roots atoms (i + 1) f.held f.model
+
+                Nothing ->
+                    smaller g words roots atoms (i + 1) held model
+
+        Nothing ->
+            model
+
+
+holdOne : Aig -> Array Int -> Array Int -> Array Int -> Array Int -> Maybe { held : Array Int, model : Array Bool }
+holdOne g roots held word candidates =
+    when Array.first candidates is
+        Just c ->
+            let
+                lits =
+                    Array.indexedMap
+                        (\i l ->
+                            if c < 0 || (c == 1 && i == 0) then
+                                l
+
+                            else
+                                Aig.negate l
+                        )
+                        word
+
+                cnf =
+                    Aig.toCnf g (roots ++ held ++ lits)
+
+                options =
+                    Sat.defaults
+
+                asked =
+                    Sat.solve { options | budget = smallBudget } cnf.vars cnf.clauses
+            in
+            when asked.answer is
+                Sat.Satisfiable m ->
+                    Just { held = held ++ lits, model = m }
+
+                _ ->
+                    holdOne g roots held word (Array.dropFirst 1 candidates)
+
+        Nothing ->
+            Nothing
 
 
 litsOf : Array Formula -> Int -> Array Int -> (taken st : St) -> { st : St, lits : Array Int }

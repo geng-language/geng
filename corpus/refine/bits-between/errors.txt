@@ -1,0 +1,95 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`almostGone` promises this of its result:
+
+    r == 0
+
+and I cannot show it here:
+
+89|     Bitwise.shiftLeftBy k x
+        ^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    Bitwise.shiftLeftBy k x == 0
+
+What I know here:
+
+    31 <= k    from the refinement on `k`
+
+With `Bitwise.shiftLeftBy k x = -2147483648`, `k = 31` and `x = 1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`lowestWrong` promises this of its result:
+
+    1 <= r
+
+and I cannot show it here:
+
+129|     Bitwise.and s (negate s)
+         ^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 < Bitwise.and s -s
+
+What I know here:
+
+    0 <= s    from the refinement on `s`
+
+With `Bitwise.and s -s = 0` and `s = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`shiftedTop` promises this of its result:
+
+    r >= 1
+
+and I cannot show it here:
+
+76|     Bitwise.shiftLeftBy k 1
+        ^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 < Bitwise.shiftLeftBy k 1
+
+What I know here:
+
+    0 <= k && k <= 31    from the refinement on `k`
+
+With `Bitwise.shiftLeftBy k 1 = -2147483648` and `k = 31`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`unpackLeaky` promises this of its result:
+
+    r == g
+
+and I cannot show it here:
+
+60|     Bitwise.and 255 (Bitwise.shiftRightBy 8 (Bitwise.or (Bitwise.shiftLeftBy
+ 8 g) blue))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    g == modBy 256 (divFloor 256 Bitwise.or (modBy 4294967296 (256 * g + 2147483
+648) - 2147483648) blue)
+
+What I know here:
+
+    0 <= g && g <= 255    from the refinement on `g`
+    0 <= blue             from the refinement on `blue`
+
+With `Bitwise.or (modBy 4294967296 (256 * g + 2147483648) - 2147483648) blue =
+256`, `blue = 256`, `divFloor 256 Bitwise.or (modBy 4294967296 (256 * g +
+2147483648) - 2147483648) blue = 1`, `g = 0`, `modBy 256 (divFloor 256 Bitwise.or
+(modBy 4294967296 (256 * g + 2147483648) - 2147483648) blue) = 1` and `modBy
+4294967296 (256 * g + 2147483648) = 2147483648`, it is False.
+

@@ -1,0 +1,146 @@
+module Main exposing (main)
+
+{-| `Bitwise` between two values (m4-refine-wrap.md §WR26, Dgmk21): a call
+the Omega test knows as a value of its type's range alone, which the
+bit-blaster reads exactly when the Omega test cannot prove a goal of it;
+§WR21's goals, written as code's own, and the false ones refuted with
+values the program can have. -}
+
+import Bitwise
+import Task exposing (Task)
+import UInt8
+
+
+-- FLAGS
+
+
+{-| Clearing flags leaves no more than there was. -}
+removeFlags : (f : Int where 0 <= f) -> Int -> (r : Int where 0 <= r && r <= f)
+removeFlags f g =
+    Bitwise.and f (Bitwise.complement g)
+
+
+{-| Two bytes of flags joined are a byte. -}
+addFlag : (f : Int where 0 <= f && f < 256) -> (m : Int where 0 <= m && m < 256) -> (r : Int where 0 <= r && r < 256)
+addFlag f m =
+    Bitwise.or f m
+
+
+{-| So are two bytes mixed. -}
+mixByte : (a : Int where 0 <= a && a < 256) -> (b : Int where 0 <= b && b < 256) -> (r : Int where 0 <= r && r < 256)
+mixByte a b =
+    Bitwise.xor a b
+
+
+{-| A byte's flags in common with another's are no more than its own. -}
+common : UInt8 -> (b : UInt8) -> (r : UInt8 where r <= b)
+common a b =
+    Bitwise.and a b
+
+
+
+-- PACKED COLOURS
+
+
+{-| Three bytes packed are below 2^24. -}
+pack : (red : Int where 0 <= red && red < 256) -> (g : Int where 0 <= g && g < 256) -> (b : Int where 0 <= b && b < 256) -> (r : Int where 0 <= r && r < 16777216)
+pack red g b =
+    Bitwise.or (Bitwise.shiftLeftBy 16 red) (Bitwise.or (Bitwise.shiftLeftBy 8 g) b)
+
+
+{-| Green comes back out, the others masked to a byte. -}
+unpackGreen : (g : Int where 0 <= g && g < 256) -> Int -> Int -> (r : Int where r == g)
+unpackGreen g red blue =
+    Bitwise.and 255 (Bitwise.shiftRightBy 8 (Bitwise.or (Bitwise.shiftLeftBy 16 (Bitwise.and 255 red)) (Bitwise.or (Bitwise.shiftLeftBy 8 g) (Bitwise.and 255 blue))))
+
+
+{-| Blue not masked can reach green's byte. -}
+unpackLeaky : (g : Int where 0 <= g && g < 256) -> (blue : Int where 0 <= blue) -> (r : Int where r == g)
+unpackLeaky g blue =
+    Bitwise.and 255 (Bitwise.shiftRightBy 8 (Bitwise.or (Bitwise.shiftLeftBy 8 g) blue))
+
+
+
+-- SHIFTS BY A VALUE
+
+
+{-| One moved up by less than 31 places stays positive. -}
+shifted : (k : Int where 0 <= k && k < 31) -> (r : Int where r >= 1)
+shifted k =
+    Bitwise.shiftLeftBy k 1
+
+
+{-| By 31 it is the sign. -}
+shiftedTop : (k : Int where 0 <= k && k < 32) -> (r : Int where r >= 1)
+shiftedTop k =
+    Bitwise.shiftLeftBy k 1
+
+
+
+{-| By the width or more, nothing is left. -}
+gone : (k : Int where 32 <= k) -> Int -> (r : Int where r == 0)
+gone k x =
+    Bitwise.shiftLeftBy k x
+
+
+{-| By 31, a bit is. -}
+almostGone : (k : Int where 31 <= k) -> Int -> (r : Int where r == 0)
+almostGone k x =
+    Bitwise.shiftLeftBy k x
+
+
+{-| A count below 1 leaves the value. -}
+kept : (k : Int where k < 1) -> (x : Int) -> (r : Int where r == x)
+kept k x =
+    Bitwise.shiftRightZfBy k x
+
+
+{-| Moved right by the width, a negative value is its sign. -}
+signOnly : (k : Int where 32 <= k) -> (x : Int where x < 0) -> (r : Int where r == -1)
+signOnly k x =
+    Bitwise.shiftRightBy k x
+
+
+{-| With zeros brought in, it is 0. -}
+zerosOnly : (k : Int where 32 <= k) -> (x : Int where x < 0) -> (r : Int where r == 0)
+zerosOnly k x =
+    Bitwise.shiftRightZfBy k x
+
+
+{-| A byte moved up by 8 or more is 0. -}
+byteGone : (k : Int where 8 <= k) -> UInt8 -> (r : UInt8 where r == 0)
+byteGone k b =
+    Bitwise.shiftLeftBy k b
+
+
+
+-- LOWEST BITS
+
+
+{-| A value's lowest bit set is no more than the value. -}
+lowest : (s : Int where 0 <= s) -> (r : Int where 0 <= r && r <= s)
+lowest s =
+    Bitwise.and s (negate s)
+
+
+{-| And is 0 when the value is. -}
+lowestWrong : (s : Int where 0 <= s) -> (r : Int where 1 <= r)
+lowestWrong s =
+    Bitwise.and s (negate s)
+
+
+{-| Clearing the lowest bit set takes one from the count. -}
+clearLowest : (s : Int where 0 < s) -> (r : Int where r == -1)
+clearLowest s =
+    Bitwise.popCount (Bitwise.and s (s - 1)) - Bitwise.popCount s
+
+
+{-| A key mixed in twice is gone. -}
+undo : (x : Int) -> Int -> (r : Int where r == x)
+undo x key =
+    Bitwise.xor (Bitwise.xor x key) key
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

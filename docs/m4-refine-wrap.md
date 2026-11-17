@@ -22,7 +22,10 @@ chosen for them (Dgmk21) and its prototype measured fast enough (§WR22);
 the solver built as `packages/sat` (§WR23); a record update on JavaScript
 written as a spread, 5 to 30 times as fast (§WR24, Dgmk22); the
 bit-blaster built, its goals answered in at most 11 ms natively but one,
-213 ms (§WR25); next, the routing.**
+213 ms (§WR25); a question of bit operations between values that the
+Omega test does not prove answered by it, with values the program can
+have, and held by Z3 as bit vectors (§WR26, Dgmk23); next, the
+predicates.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -1916,6 +1919,123 @@ The next step is the routing (Dgmk21's third): a question whose cone
 holds a bit operation between values goes to the blaster, and the oracle
 gate writes these questions for Z3.
 
+## WR26 · The checker asks the bit-blaster (2026-11-17)
+
+Dgmk21's third step: the checker puts a question to `Geng.Refine.Blast` when
+the Omega test cannot answer it, and the oracle gate holds those answers.
+
+**Of `corpus/refine/bits-between`'s 19 goals over bit operations between
+values, the Omega test alone refuted all 19, 15 of them with values no
+program can have (`Bitwise.and 0 0 = -1`); now 15 are proved and the 4
+false ones refuted with values that break them (`s = 0`, `k = 31`). Six
+refutations already in the corpus had impossible values and now have true
+ones. Z3 holds every such question as bit vectors, and six broken
+semantics in that encoding each fail the gate.**
+
+### WR26.1 · The routing
+
+`Check.solve` asks the Omega test first, as before, and a proof there
+stands. A question that is not proved and names a `Bitwise` call between
+values (`Blast.isBitCall`: `and`, `or`, `xor`, `complement`, a shift by a
+value, `popCount`; one by a constant is read exactly already, §WR12) goes
+to the blaster with the same hypotheses, a product's bounds among them:
+
+| the blaster says | the goal is |
+|---|---|
+| unsatisfiable | proved |
+| a model | refuted, with the model's values |
+| past 100,000 conflicts | undecided |
+
+No goal the Omega test proves moves, so the corpus moves only where it
+refuted. The budget is 16 times `clearLowest`'s 6,099 conflicts (§WR25.3),
+about 3.5 s natively and 11 s on node at its rate; the corpus's questions
+take at most `clearLowest`'s.
+
+**Small values.** A solver's model is any that satisfies, its values what
+its decisions on gates left them: `Bitwise.and a b < 0` came back as
+`a = -2113927168`, `b = -2147483648`. Deciding inputs first, or giving a
+signed atom its bits relative to its sign, did not change that, since after
+the first conflicts gate nodes outrank the inputs in the decision heap. So
+`Blast.satisfiable` takes its model and, for each atom that is not a call
+or a product in turn, asks again with the atom held to 0, else 1, else -1,
+with what it held before, each time under 1,000 conflicts; an atom it
+cannot hold keeps the last model's value. `a` and `b` are then -1; `apart`'s
+counts are told apart by `x = 1, y = 0`.
+
+### WR26.2 · What moved
+
+`corpus/refine/bits-between` is §WR21.2's goals written as code's own,
+the predicates over the results since predicates cannot yet name these
+operations (§WR21.4), and six shifts at the edges of `core`'s clamp
+(`Bitwise`: a count below 1 is the identity, one of the width or more
+gives 0, or -1 for a negative value shifted with its sign):
+
+| goal | the Omega test alone | now |
+|---|---|---|
+| `removeFlags`, `addFlag`, `mixByte`, `common` (`UInt8`) | refuted | proved |
+| `pack`, `unpackGreen` | refuted | proved |
+| `shifted`, `gone`, `kept`, `signOnly`, `zerosOnly`, `byteGone` (`UInt8`) | refuted | proved |
+| `lowest`, `clearLowest`, `undo` | refuted | proved |
+| `unpackLeaky` | refuted | refuted, `g = 0`, `blue = 256` |
+| `shiftedTop` | refuted | refuted, `k = 31` |
+| `almostGone` | refuted | refuted, `k = 31`, `x = 1` |
+| `lowestWrong` | refuted | refuted, `s = 0` |
+
+The case builds in 2.9 s on node, `popcount`'s in 0.7.
+
+Six refutations in four cases had values a call could not take and now
+have ones it does: `popcount`'s `apart` (`popCount x = 0` with `x = -1`,
+now `x = 1, y = 0`), `fewer` and `shortTable` (`popCount x = 32` with
+`x = 0`, now `x = -1`); `widths`'s `nine` (`popCount b = 8` with `b = 0`,
+now `b = 255`); `bitwise-constants`'s `both` (`Bitwise.and a b = -1` with
+`a = b = 0`, now -1 each); and `equal-calls`'s `swapped`. §WR21
+registered that a refutation whose model gives a call a value may be
+impossible; it is settled for `Bitwise`'s calls, and still so for others.
+
+`packages/refine`'s suite goes to 188, with two tests that a model's values
+are made small: `a = b = -1` for an `and` below 0, and an atom held to 0 where
+another is held above 5.
+
+### WR26.3 · The oracle
+
+Over `Int`, Z3 knows a call as a value of its range, as the Omega test does,
+so it could not hold the blaster's proofs, and it took the old models'
+impossible values. The checker now writes, for each `Bitwise` call and
+product a question names, a line saying what it is:
+
+    ; define (popCount Int |u[…]| (+ (* 1 |v1|) 0))
+
+and `harness/oracle_bits.py` writes a question with a bit call as
+`QF_BV`, apart from the blaster's code: one width for the question, two
+bits past the largest bound of an atom, a product or a linear form
+(`Σ|c|·2^bits + |k|`), so that no arithmetic there wraps where the
+integers would not; every other atom held to its type's range; each call
+its operands' low `n` bits, `core`'s method with Z3's operators, widened by
+its type's sign. Z3's incremental solver, which `push` gives, took
+`clearLowest` past the 20 s timeout after the case's other questions,
+where alone it answers in 0.08 s; `(check-sat-using (then simplify
+bit-blast sat))` answers it in 0.07 s in place. Over `Int` with
+`int2bv` and `bv2int` it did not answer `clearLowest` in two minutes.
+
+Each of these breaks of the encoding fails the gate:
+
+| break | fails |
+|---|---|
+| `and` and `or` swapped | `bits-between` 7, `equal-calls` 1 |
+| a left shift past the width not 0 | `bits-between` 2 |
+| a signed right shift past the width 0 | `bits-between` 1 |
+| a count of -1 shifting | `bits-between` 1 |
+| `popCount` missing the top bit | `popcount` 2, `widths` 1 |
+| a result widened by zeros at a signed type | `bits-between` 2, `bitwise-constants` 1, `equal-calls` 1 |
+
+And `popcount`'s old model for `fewer`, `x = 0` with a count of 32, put
+back: Z3 finds the goal holds there ("the checker's model does not break
+the goal").
+
+The next step is the predicates (Dgmk21's fourth): `and`, `or`, `xor`,
+`complement` and shifts between values in a predicate, and `popCount` as
+a measure.
+
 ## Dgmk21 · Bit operations between values are answered by a SAT solver written in Geng
 
 Gilbert, 2026-11-16, of §WR21's options and the plan §WR22 opens with: a
@@ -1932,6 +2052,14 @@ once the solver answers them. The prototype (§WR22) is fast enough.
 `_Record_update` (D288), which copied key by key and kept a copy of 20
 fields or more as a dictionary (§WR24). An update made in place is
 `_Record_assign` as before.
+
+## Dgmk23 · A question of bit operations between values the Omega test does not prove is the bit-blaster's
+
+When the Omega test does not prove a goal and the question names a
+`Bitwise` call between values, `Geng.Refine.Blast` answers it: proved,
+refuted with its model's values made small, or undecided past 100,000
+conflicts. The oracle gate holds those questions as bit vectors, from
+`; define` lines the checker writes (§WR26).
 
 ## Decisions
 
@@ -1970,3 +2098,6 @@ fields or more as a dictionary (§WR24). An update made in place is
   written in Geng (§WR21, §WR22).
 - **Dgmk22** — a record update on JavaScript is a spread where it is
   written (§WR24).
+- **Dgmk23** — a question of bit operations between values that the Omega
+  test does not prove is the bit-blaster's, and the oracle holds it as bit
+  vectors (§WR26).

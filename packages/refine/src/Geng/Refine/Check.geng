@@ -76,8 +76,10 @@ import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Core.Prim as Prim
 import Geng.Refine.Atom exposing (callKey, callLemmas, callOperands, callParts, decodeLin, encodeLin, escapeAtom, isRemainder, remainderKey, remainderLemmas, remainderOperands, remainderParts)
 import Geng.Refine.Bits as Bits
+import Geng.Refine.Blast as Blast
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Omega as Omega
 import Geng.Refine.Width as Width exposing (Width)
 import UInt32
 
@@ -485,8 +487,33 @@ renderQueries queries =
 queryText : Int -> Query -> String
 queryText index query =
     let
-        atoms =
+        named =
             Array.foldl (\f acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (F.atoms f)) Dict.empty (Array.pushLast query.goal query.hypotheses)
+
+        -- what a bit call's atom and a product's mean, for the oracle to
+        -- write as bit vectors (`m4-refine-wrap.md` §WR26): the method, its
+        -- type and its operands, or the two factors
+        definitions =
+            Dict.keys named
+                |> Array.mapAndKeepJust
+                    (\a ->
+                        when Blast.bitCall a is
+                            Just c ->
+                                Just { line = "; define (" ++ c.method ++ " " ++ c.width.name ++ " |" ++ a ++ "| " ++ String.join " " (Array.map Lin.toSmtLib c.operands) ++ ")", atoms = Array.mapAndFlatten (\l -> Dict.keys l.coeffs) c.operands }
+
+                            Nothing ->
+                                when productFactors a is
+                                    Just f ->
+                                        Just { line = "; define (product |" ++ a ++ "| |" ++ f.left ++ "| |" ++ f.right ++ "|)", atoms = [] }
+
+                                    Nothing ->
+                                        Nothing
+                    )
+
+        -- a bit call's operands are declared, and given their values in a
+        -- model, though no formula names them
+        atoms =
+            Array.foldl (\d acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc d.atoms) named definitions
                 |> Dict.keys
 
         verdict =
@@ -532,6 +559,7 @@ queryText index query =
                         ++ " "
                         ++ verdict
                   ]
+                , Array.map .line definitions
                 , Array.map (\a -> "(declare-const |" ++ a ++ "| Int)") atoms
                 , Array.map (\h -> "(assert " ++ F.toSmtLib h ++ ")") query.hypotheses
                 , [ "(assert (not " ++ F.toSmtLib query.goal ++ "))" ]
@@ -7597,8 +7625,38 @@ solve kind definitionName problem goal state =
                 _ ->
                     { verdict = verdict, tests = 0 }
 
+        -- a question that holds a bit operation between values, or a count
+        -- of a value's bits, and that the Omega test did not prove, is put
+        -- to the bit-blaster, which reads those exactly where the Omega
+        -- test knows a call's range alone (`m4-refine-wrap.md` §WR26,
+        -- Dgmk21): its model is values the program can have
+        blasted =
+            if Array.any (\f -> Array.any Blast.isBitCall (F.atoms f)) (Array.pushLast goal hypotheses) then
+                when pinned.verdict is
+                    F.Proved ->
+                        Nothing
+
+                    _ ->
+                        Just (Blast.satisfiable blastBudget (Array.pushLast (F.not goal) hypotheses))
+
+            else
+                Nothing
+
         settled =
-            pinned.verdict
+            when blasted is
+                Just b ->
+                    when b.answer is
+                        Omega.Unsat ->
+                            F.Proved
+
+                        Omega.Sat m ->
+                            F.Refuted m
+
+                        Omega.Unknown ->
+                            F.Undecided
+
+                Nothing ->
+                    pinned.verdict
 
         outcome =
             when settled is
@@ -7723,6 +7781,14 @@ productBounds hypotheses atoms =
                     []
         )
         atoms
+
+
+{-| The conflicts the bit-blaster's solver may take on one question before it
+is undecided: `clearLowest`, two counts of related bits, takes about 6,100
+(§WR25.3). -}
+blastBudget : Int
+blastBudget =
+    100000
 
 
 productReason : String
