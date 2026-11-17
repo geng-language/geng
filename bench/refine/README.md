@@ -47,7 +47,8 @@
   bit-blast it to CNF, and has Z3's SAT core answer the CNF; it prints the
   answers, the CNF's size and the SAT core's conflicts and time (`*.smt2`
   and `*.cnf` are written beside it and not kept).
-- `sat/` is `m4-refine-wrap.md` §WR22: a CDCL SAT solver in Geng, the
-  prototype. `run.py Z3` builds it natively and on node and times it on
-  `bit-ops`' CNFs against Z3's SAT core; `fuzz.py SAT Z3` holds the native
-  build to Z3 on random CNF (its own docstrings say how).
+- `sat/` is `m4-refine-wrap.md` §WR22 and §WR23: DIMACS front ends for
+  `packages/sat`'s `Geng.Sat` (the §WR22 prototype was `src/Sat.geng` here,
+  in the history at 8db0a0e7). `run.py Z3` builds them natively and on node
+  and times them on `bit-ops`' CNFs against Z3's SAT core; `fuzz.py SAT Z3`
+  holds the native build to Z3 on random CNF (their docstrings say how).

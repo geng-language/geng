@@ -1,10 +1,11 @@
 module Dimacs exposing (Cnf, answer, parse, solveTimes)
 
-{-| DIMACS CNF read, solved by `Sat` and answered as text, for the native and
-the node front ends alike (geng-lang `m4-refine-wrap.md` §WR22).
+{-| DIMACS CNF read, solved by `Geng.Sat` (`packages/sat`) and answered as
+text, for the native and the node front ends alike (geng-lang
+`m4-refine-wrap.md` §WR22, §WR23).
 -}
 
-import Sat
+import Geng.Sat as Sat
 
 
 type alias Cnf =
@@ -54,9 +55,18 @@ told from the program's start. -}
 solveTimes : Int -> Int -> Cnf -> Sat.Result
 solveTimes budget repeat cnf =
     Array.foldl
-        (\_ _ -> Sat.solve budget cnf.vars cnf.clauses)
-        (Sat.solve budget cnf.vars cnf.clauses)
+        (\_ _ -> Sat.solve (withBudget budget) cnf.vars cnf.clauses)
+        (Sat.solve (withBudget budget) cnf.vars cnf.clauses)
         (Array.range 2 repeat)
+
+
+withBudget : Int -> Sat.Options
+withBudget budget =
+    let
+        options =
+            Sat.defaults
+    in
+    { options | budget = budget }
 
 
 {-| `s SATISFIABLE`, `s UNSATISFIABLE` or `s UNKNOWN`, a `v` line with the model

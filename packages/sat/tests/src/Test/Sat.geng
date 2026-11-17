@@ -1,0 +1,502 @@
+module Test.Sat exposing (tests)
+
+{-| `Geng.Sat` (geng-lang `m4-refine-wrap.md` §WR23, Dgmk21): its answer to
+every small random problem is brute force's, every model it gives satisfies
+every clause, it finds a model of every larger problem made to have one, it
+refutes the pigeonhole and parity formulas, it answers
+`Unknown` past its budget, and it deletes learnt clauses when the schedule
+says, the answers no different for it.
+-}
+
+import Bitwise
+import Expect exposing (Expectation)
+import Geng.Sat as Sat
+import Test exposing (Test, describe, test)
+
+
+tests : Test
+tests =
+    describe "Geng.Sat"
+        [ describe "small problems"
+            [ test "no clauses: satisfiable" <| \_ ->
+                answerOf 3 [] |> Expect.equal "sat"
+            , test "an empty clause: unsatisfiable" <| \_ ->
+                answerOf 3 [ [ 1, 2 ], [] ] |> Expect.equal "unsat"
+            , test "a variable and its negation: unsatisfiable" <| \_ ->
+                answerOf 1 [ [ 1 ], [ -1 ] ] |> Expect.equal "unsat"
+            , test "a tautology alone: satisfiable" <| \_ ->
+                answerOf 2 [ [ 1, -1 ] ] |> Expect.equal "sat"
+            , test "a repeated literal is the literal once" <| \_ ->
+                answerOf 2 [ [ 1, 1, 1 ], [ -1, -1 ] ] |> Expect.equal "unsat"
+            , test "a chain of implications forces its end" <| \_ ->
+                modelOf 4 [ [ 1 ], [ -1, 2 ], [ -2, 3 ], [ -3, 4 ] ] |> Expect.equal (Just [ True, True, True, True ])
+            , test "all four clauses over two variables: unsatisfiable" <| \_ ->
+                answerOf 2 [ [ 1, 2 ], [ 1, -2 ], [ -1, 2 ], [ -1, -2 ] ] |> Expect.equal "unsat"
+            , test "three of them: the one model left" <| \_ ->
+                modelOf 2 [ [ 1, 2 ], [ 1, -2 ], [ -1, 2 ] ] |> Expect.equal (Just [ True, True ])
+            , test "a literal past the variables, or a 0, is ignored" <| \_ ->
+                answerOf 1 [ [ 5, 0 ], [ 1 ] ] |> Expect.equal "unsat"
+            ]
+        , describe "random problems against brute force"
+            [ test "500 problems of 1 to 10 variables, every answer brute force's" <| \_ ->
+                disagreements bounded (problems 500 1) |> Expect.equal []
+            , test "... and with learnt clauses reduced every few conflicts" <| \_ ->
+                disagreements often (problems 500 2) |> Expect.equal []
+            , test "each satisfiable answer's model satisfies every clause" <| \_ ->
+                problems 500 3
+                    |> Array.keepIf (\p -> Basics.not (modelHolds bounded p))
+                    |> Array.length
+                    |> Expect.equal 0
+            , test "the 500 are both: some satisfiable, some not" <| \_ ->
+                let
+                    answers =
+                        problems 500 1 |> Array.map (\p -> answer (Sat.solve bounded p.vars p.clauses).answer)
+                in
+                [ Array.any (\a -> a == "sat") answers, Array.any (\a -> a == "unsat") answers ]
+                    |> Expect.equal [ True, True ]
+            ]
+        , describe "formulas that need search"
+            [ test "100 problems of 30 to 80 variables at 4.26 clauses a variable, each made to hold of a hidden assignment: every one satisfiable, and its model right" <| \_ ->
+                planted 100 5
+                    |> Array.keepIf (\p -> Basics.not (holdsAll p.vars p.clauses (Sat.solve bounded p.vars p.clauses).answer))
+                    |> Array.length
+                    |> Expect.equal 0
+            , test "... and with learnt clauses reduced every few conflicts" <| \_ ->
+                planted 100 6
+                    |> Array.keepIf (\p -> Basics.not (holdsAll p.vars p.clauses (Sat.solve often p.vars p.clauses).answer))
+                    |> Array.length
+                    |> Expect.equal 0
+            , test "pigeonhole: 2 to 6 holes, one pigeon more, unsatisfiable" <| \_ ->
+                Array.range 2 6
+                    |> Array.map (\h -> answer (Sat.solve bounded (h * (h + 1)) (pigeonhole h)).answer)
+                    |> Expect.equal [ "unsat", "unsat", "unsat", "unsat", "unsat" ]
+            , test "pigeonhole with as many pigeons as holes: satisfiable, the model one-to-one" <| \_ ->
+                Array.range 2 6
+                    |> Array.map (\h -> holdsAll (h * h) (pigeons h h) (Sat.solve bounded (h * h) (pigeons h h)).answer)
+                    |> Expect.equal [ True, True, True, True, True ]
+            , test "parity: 12 variables made both odd and even, unsatisfiable" <| \_ ->
+                answerOf 23 (parity 12) |> Expect.equal "unsat"
+            , test "parity with one side dropped: satisfiable" <| \_ ->
+                answerOf 23 (Array.dropLast 1 (parity 12)) |> Expect.equal "sat"
+            ]
+        , describe "budget and reduction"
+            [ test "past its budget the answer is Unknown" <| \_ ->
+                (Sat.solve { budget = 3, firstReduce = 2000, reduceStep = 300 } 42 (pigeonhole 6)).answer
+                    |> answer
+                    |> Expect.equal "unknown"
+            , test "reduced every few conflicts, clauses are deleted and the answer stands" <| \_ ->
+                let
+                    result =
+                        Sat.solve often 42 (pigeonhole 6)
+                in
+                [ answer result.answer
+                , if result.deleted > 0 then
+                    "deleted"
+
+                  else
+                    "none deleted"
+                ]
+                    |> Expect.equal [ "unsat", "deleted" ]
+            , test "on the default schedule nothing is deleted before 2,000 conflicts" <| \_ ->
+                let
+                    result =
+                        Sat.solve Sat.defaults 20 (pigeonhole 4)
+                in
+                [ result.conflicts < 2000, result.deleted == 0 ]
+                    |> Expect.equal [ True, True ]
+            ]
+        ]
+
+
+{-| The default schedule with a budget no test here comes near, so that a
+solver that has stopped learning answers `Unknown` and fails rather than
+running on. -}
+bounded : Sat.Options
+bounded =
+    let
+        options =
+            Sat.defaults
+    in
+    { options | budget = 100000 }
+
+
+often : Sat.Options
+often =
+    { budget = 100000, firstReduce = 4, reduceStep = 2 }
+
+
+type alias Problem =
+    { vars : Int
+    , clauses : Array (Array Int)
+    }
+
+
+answer : Sat.Answer -> String
+answer a =
+    when a is
+        Sat.Satisfiable _ ->
+            "sat"
+
+        Sat.Unsatisfiable ->
+            "unsat"
+
+        Sat.Unknown ->
+            "unknown"
+
+
+answerOf : Int -> Array (Array Int) -> String
+answerOf vars clauses =
+    answer (Sat.solve bounded vars clauses).answer
+
+
+modelOf : Int -> Array (Array Int) -> Maybe (Array Bool)
+modelOf vars clauses =
+    when (Sat.solve bounded vars clauses).answer is
+        Sat.Satisfiable model ->
+            Just (Array.dropFirst 1 model)
+
+        _ ->
+            Nothing
+
+
+holds : Array Bool -> Int -> Bool
+holds model l =
+    if l > 0 then
+        Array.get l model |> Maybe.withDefault False
+
+    else
+        Basics.not (Array.get (negate l) model |> Maybe.withDefault True)
+
+
+{-| Whether a model satisfies every clause (a 0, or a variable past `vars`, is
+not a literal). -}
+satisfies : Int -> Array Bool -> Array (Array Int) -> Bool
+satisfies vars model clauses =
+    Array.all (\clause -> Array.any (\l -> l /= 0 && abs l <= vars && holds model l) clause) clauses
+
+
+abs : Int -> Int
+abs l =
+    if l < 0 then
+        negate l
+
+    else
+        l
+
+
+holdsAll : Int -> Array (Array Int) -> Sat.Answer -> Bool
+holdsAll vars clauses a =
+    when a is
+        Sat.Satisfiable model ->
+            satisfies vars model clauses
+
+        _ ->
+            False
+
+
+modelHolds : Sat.Options -> Problem -> Bool
+modelHolds options p =
+    when (Sat.solve options p.vars p.clauses).answer is
+        Sat.Satisfiable model ->
+            satisfies p.vars model p.clauses
+
+        _ ->
+            True
+
+
+-- BRUTE FORCE
+
+
+{-| Whether any assignment of the variables satisfies every clause. -}
+bruteForce : Problem -> Bool
+bruteForce p =
+    Array.any
+        (\bits ->
+            satisfies p.vars
+                (Array.pushFirst False (Array.map (\v -> Bitwise.and bits (Bitwise.shiftLeftBy (v - 1) 1) /= 0) (Array.range 1 p.vars)))
+                p.clauses
+        )
+        (Array.range 0 (Bitwise.shiftLeftBy p.vars 1 - 1))
+
+
+{-| The problems whose answer is not brute force's, each with both answers. -}
+disagreements : Sat.Options -> Array Problem -> Array { problem : Problem, solver : String, brute : Bool }
+disagreements options ps =
+    ps
+        |> Array.map (\p -> { problem = p, solver = answer (Sat.solve options p.vars p.clauses).answer, brute = bruteForce p })
+        |> Array.keepIf (\x -> (x.solver == "sat") /= x.brute || x.solver == "unknown")
+
+
+-- RANDOM PROBLEMS
+
+
+{-| A linear congruential generator's next state, modulo 2^31: `Int`
+arithmetic wraps at 32 bits, and the low 31 bits of the wrapped product
+are the true product's. Then the state as a number below `n`. -}
+next : Int -> Int
+next x =
+    Bitwise.and 0x7FFFFFFF (x * 1103515245 + 12345)
+
+
+below : Int -> Int -> Int
+below n x =
+    modBy n (x // 65536)
+
+
+{-| `count` problems from a seed: each of 1 to 10 variables and 1 to 5 times
+as many clauses, each of 1 to 4 literals, now and then one repeated or its
+negation beside it. -}
+problems : Int -> Int -> Array Problem
+problems count seed =
+    (Array.foldl
+        (\_ acc ->
+            let
+                made =
+                    problem acc.x
+            in
+            { x = made.x, ps = Array.pushLast made.p acc.ps }
+        )
+        { x = seed * 7919 + 1, ps = [] }
+        (Array.range 1 count)
+    ).ps
+
+
+problem : Int -> { p : Problem, x : Int }
+problem x0 =
+    let
+        x1 =
+            next x0
+
+        vars =
+            1 + below 10 x1
+
+        x2 =
+            next x1
+
+        count =
+            vars * (1 + below 5 x2)
+
+        built =
+            Array.foldl
+                (\_ acc ->
+                    let
+                        c =
+                            randomClause vars acc.x
+                    in
+                    { x = c.x, clauses = Array.pushLast c.literals acc.clauses }
+                )
+                { x = x2, clauses = [] }
+                (Array.range 1 count)
+    in
+    { p = { vars = vars, clauses = built.clauses }, x = built.x }
+
+
+randomClause : Int -> Int -> { literals : Array Int, x : Int }
+randomClause vars x0 =
+    let
+        x1 =
+            next x0
+
+        width =
+            1 + below 4 x1
+
+        built =
+            Array.foldl
+                (\_ acc ->
+                    let
+                        xa =
+                            next acc.x
+
+                        xb =
+                            next xa
+
+                        v =
+                            1 + below vars xa
+
+                        l =
+                            if below 2 xb == 0 then
+                                v
+
+                            else
+                                negate v
+                    in
+                    { x = xb, literals = Array.pushLast l acc.literals }
+                )
+                { x = x1, literals = [] }
+                (Array.range 1 width)
+
+        x2 =
+            next built.x
+
+        first =
+            Array.get 0 built.literals |> Maybe.withDefault 1
+
+        literals =
+            when below 40 x2 is
+                0 ->
+                    Array.pushLast first built.literals
+
+                1 ->
+                    Array.pushLast (negate first) built.literals
+
+                _ ->
+                    built.literals
+    in
+    { literals = literals, x = x2 }
+
+
+-- PLANTED PROBLEMS
+
+
+{-| `count` problems of 30 to 80 variables and 4.26 clauses of three
+literals a variable, as random 3-SAT is hardest, each clause made to hold of
+a hidden assignment by turning one literal when none holds: satisfiable
+every one, so a solver that learns a clause that does not follow answers
+some of them unsatisfiable. -}
+planted : Int -> Int -> Array Problem
+planted count seed =
+    (Array.foldl
+        (\_ acc ->
+            let
+                made =
+                    plantedOne acc.x
+            in
+            { x = made.x, ps = Array.pushLast made.p acc.ps }
+        )
+        { x = seed * 104729 + 7, ps = [] }
+        (Array.range 1 count)
+    ).ps
+
+
+plantedOne : Int -> { p : Problem, x : Int }
+plantedOne x0 =
+    let
+        x1 =
+            next x0
+
+        vars =
+            30 + below 51 x1
+
+        hidden =
+            Array.foldl
+                (\_ acc ->
+                    let
+                        xa =
+                            next acc.x
+                    in
+                    { x = xa, bits = Array.pushLast (below 2 xa == 1) acc.bits }
+                )
+                { x = x1, bits = [ False ] }
+                (Array.range 1 vars)
+
+        built =
+            Array.foldl
+                (\_ acc ->
+                    let
+                        c =
+                            plantedClause vars hidden.bits acc.x
+                    in
+                    { x = c.x, clauses = Array.pushLast c.literals acc.clauses }
+                )
+                { x = hidden.x, clauses = [] }
+                (Array.range 1 ((vars * 426) // 100))
+    in
+    { p = { vars = vars, clauses = built.clauses }, x = built.x }
+
+
+plantedClause : Int -> Array Bool -> Int -> { literals : Array Int, x : Int }
+plantedClause vars hidden x0 =
+    let
+        built =
+            Array.foldl
+                (\_ acc ->
+                    let
+                        xa =
+                            next acc.x
+
+                        xb =
+                            next xa
+
+                        v =
+                            1 + below vars xa
+                    in
+                    { x = xb
+                    , literals =
+                        Array.pushLast
+                            (if below 2 xb == 0 then
+                                v
+
+                             else
+                                negate v
+                            )
+                            acc.literals
+                    }
+                )
+                { x = x0, literals = [] }
+                (Array.range 1 3)
+
+        literals =
+            if Array.any (holds hidden) built.literals then
+                built.literals
+
+            else
+                Array.update 0 negate built.literals
+    in
+    { literals = literals, x = built.x }
+
+
+-- FORMULAS
+
+
+{-| `pigeons p h`: `p` pigeons in `h` holes, each pigeon in a hole and no two
+in one. Variable `(i - 1) * h + j` is pigeon `i` in hole `j`. -}
+pigeons : Int -> Int -> Array (Array Int)
+pigeons p h =
+    let
+        x i j =
+            (i - 1) * h + j
+
+        each =
+            Array.map (\i -> Array.map (\j -> x i j) (Array.range 1 h)) (Array.range 1 p)
+
+        apart =
+            Array.range 1 h
+                |> Array.mapAndFlatten
+                    (\j ->
+                        Array.range 1 p
+                            |> Array.mapAndFlatten (\i -> Array.range (i + 1) p |> Array.map (\k -> [ negate (x i j), negate (x k j) ]))
+                    )
+    in
+    each ++ apart
+
+
+{-| One pigeon more than holes. -}
+pigeonhole : Int -> Array (Array Int)
+pigeonhole h =
+    pigeons (h + 1) h
+
+
+{-| Variables 1 to `n` chained through `n - 1` more, each `t_i` the parity of
+the first `i + 1`, and the last held both true and false. -}
+parity : Int -> Array (Array Int)
+parity n =
+    let
+        -- t1 is variable n + 1, the parity of variables 1 and 2
+        t i =
+            n + i
+
+        xor3 r a b =
+            [ [ negate r, a, b ], [ negate r, negate a, negate b ], [ r, negate a, b ], [ r, a, negate b ] ]
+
+        chain =
+            Array.range 1 (n - 1)
+                |> Array.mapAndFlatten
+                    (\i ->
+                        if i == 1 then
+                            xor3 (t 1) 1 2
+
+                        else
+                            xor3 (t i) (t (i - 1)) (i + 1)
+                    )
+    in
+    chain ++ [ [ t (n - 1) ], [ negate (t (n - 1)) ] ]

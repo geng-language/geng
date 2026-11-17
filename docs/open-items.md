@@ -11110,7 +11110,8 @@ the way to build the first Geng-written compiler from source.
       Dgmk19), and `Bitwise` is read at every integer type (§WR20,
       Dgmk20), and bit operations between values are surveyed (§WR21)
       and go to a SAT solver in Geng (Dgmk21), whose prototype is fast
-      enough (§WR22); next, the solver as a package, then the other
+      enough (§WR22), built as `packages/sat` (§WR23); next, the
+      bit-blaster, the routing and the predicates, then the other
       surveys. Left by §WR21: a call inside a remainder is written
       without parentheses, and a refutation whose model gives a call a
       value is reported as refuted though the value may be impossible.
@@ -11120,6 +11121,15 @@ the way to build the first Geng-written compiler from source.
       `if` left looks through every definition; an index of the facts by
       atom, and of the definitions by key prefix, would make both
       linear.
+- [ ] **A record of 17 fields or more is copied into a slow object on
+      JavaScript** (found 2026-11-16, `m4-refine-wrap.md` §WR23.3):
+      `_Record_update` copies with `for … in` into `{}`, and V8 keeps
+      the copy as a dictionary past 16 fields, 1.21 µs a copy at 20
+      fields and 1.69 µs at 33 against 0.21 µs at 16. Every update
+      `Core.Pass.InPlace` cannot write in place pays it. `Geng.Sat`
+      worked round it (records of at most 13 fields, every update in
+      place); a copy built by a constructor of the record's shape, or by
+      `{ ...old }`, would keep the object fast, measured first.
 - [x] **The refinement checker runs on node's own stack** (found
       2026-11-16, `m4-refine-wrap.md` §WR16): `Terminal.Refine` read the
       staged Core and checked it on the CLI's main thread, so a step of

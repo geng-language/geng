@@ -19,7 +19,7 @@ Dgmk19); `Bitwise` by a constant read at every integer type, and its
 readings' remainders typed wide enough to be sound (§WR20, Dgmk20); bit
 operations between two values surveyed (§WR21); a SAT solver in Geng
 chosen for them (Dgmk21) and its prototype measured fast enough (§WR22);
-next, the solver as a package.**
+the solver built as `packages/sat` (§WR23); next, the bit-blaster.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -1581,6 +1581,160 @@ mutations that must fail it: learning off, a watch list not restored) and
 against the Omega test on questions both can answer; then the checker's
 routing, with the oracle gate writing these questions for Z3 over the
 integers; then the predicates.
+
+## WR23 · `packages/sat`: the solver as a package (2026-11-16)
+
+Dgmk21's first step after the prototype: the solver as a package of its
+own, `github.com/geng-language/sat`, whose `Geng.Sat` the checker will
+call and the model checker for pure state machines (`open-items.md`) can.
+
+**Built, and right on everything it was given: 22 tests on node, the BEAM
+and natively; 2,900 random problems and §WR21's 34 against Z3; and every
+one of six broken solvers fails the suite. On the hardest bit question it
+costs what the prototype did a conflict, 136 ms natively and 433 ms on
+node; on ten hard random problems it takes 19.0 s where the prototype took
+58.3 s and Z3 9.8 s. Getting there found that a record of builders is
+copied at each update on JavaScript unless every path to it is shown to be
+its own, and how to keep the solver's that way.**
+
+### WR23.1 · What it adds to the prototype
+
+- **Learnt clauses reduced**, Glucose's way: each learnt clause keeps its
+  count of distinct levels (LBD); at 2,000 conflicts and then 300 later
+  each time, the half with the most levels, then the longest, is deleted,
+  but for one of two levels or fewer and one that is the reason a variable
+  is assigned. A deleted clause is marked and dropped from a watch list
+  when the list is next walked; its literals stay in the arena, so a
+  reason read in analysis still reads.
+- **A heap of variables by activity**, each one's slot kept, in place of
+  scanning every variable at each decision; a bump moves the variable up,
+  backtracking puts the unassigned back.
+- **The learnt clause minimised**, MiniSat's basic way: a literal whose
+  reason's other literals are all in the clause, or assigned before any
+  decision, is dropped.
+- **`Options`**: the conflict budget and the reduction's schedule, so that a
+  test can reduce every few conflicts; `Result` says how many clauses were
+  deleted.
+- A satisfied clause is left as it is when its watched literal is made
+  false; a clause that moves its watch writes its literals in one update;
+  only a clause that implies a literal has it moved first.
+
+### WR23.2 · Right
+
+`packages/sat/tests` (the `sat` suite, 22, on node, the BEAM and
+natively): small cases (an empty clause, a tautology, a repeated literal,
+a chain of implications, a literal past the variables); 500 random
+problems of 1 to 10 variables against brute force, twice, once with
+clauses reduced every few conflicts; every model checked against every
+clause; 100 problems of 30 to 80 variables at 4.26 clauses a variable made
+to hold of a hidden assignment, all satisfiable, twice; pigeonhole
+formulas of 2 to 6 holes, unsatisfiable, and with as many pigeons as
+holes, satisfiable; a parity chain held both odd and even; the budget's
+`Unknown`; and the reduction deleting clauses and not before its schedule
+says.
+
+Each of six broken solvers fails it:
+
+| broken | how the suite fails |
+|---|---|
+| a literal dropped from a learnt clause though its reason does not imply it | 2 tests, the hidden-assignment problems answered unsatisfiable |
+| a watch list emptied after it is walked | 4 tests |
+| a new watch not added when a clause moves its watch | 7 tests |
+| a reason's implied literal not moved first | hangs (the suite's 400 s) |
+| the learnt clause not added | hangs |
+| the jump one level short of the learnt clause's | hangs |
+
+The minimisation was missed at first: problems of 10 variables seldom
+learn a clause where it matters, and §WR22's fuzzer caught it on its
+fourth problem of 20 to 60. The hidden-assignment problems are what catch
+it in the suite, with no Z3. A broken solver that hangs loops inside one
+conflict's analysis, where no conflict is counted, so the budget does not
+end it; every test has a budget of 100,000 conflicts so that one that
+stops learning answers `Unknown` and fails. Two changes that are policy,
+not soundness, pass, as they should: deleting a clause of two levels or
+fewer, and deleting a reason (whose literals stay readable).
+
+`bench/refine/sat` now builds `Geng.Sat`: every answer on §WR21's 34 CNFs
+is Z3's, natively and on node, and on 2,900 random problems against Z3
+(`fuzz.py`, seeds 31 to 35, the families of §WR22.2) every answer agrees.
+
+### WR23.3 · What a record of builders costs on JavaScript
+
+The package as first written, one record of 33 fields, took 363 ms
+natively and 8,934 ms on node on `clearLowest` (the prototype's 105 and
+333). Node's profile: 77% in `_Record_update`. Two things compound.
+
+- **The update copies.** `{ s | f = v }` is `_Record_update`, which copies
+  every field into a new object, unless `Core.Pass.InPlace` (`m4-puritty.md`
+  §VA17, D984) shows the record is reached only through the update's base,
+  when it is `_Record_assign`, written in place. A builder inside is
+  written in place either way; the record around it is what is copied.
+- **A copy of a big record is slow on V8.** `_Record_update` builds the copy
+  with `for … in` into `{}`, and past 16 fields V8 keeps the object as a
+  dictionary (`%HasFastProperties`): measured, a copy is 0.21 µs at 16
+  fields, 1.21 µs at 20 and 1.69 µs at 33.
+
+The solver updates its state at every step of propagation, of the heap and
+of analysis, so every step copied 33 fields into a dictionary. What fixed
+it, measured on `clearLowest` on node: the state split into records of at
+most 13 fields (the assignment, the trail, the heap, the clause database
+and the state that holds them), 1,412 ms; `visit` updating the state only
+when it writes, 969 ms; then every update made in place, 433 ms, the
+prototype's cost a conflict (74 µs; 23 µs natively, 136 ms).
+
+`GENG_INPLACE_REPORT=<file>` lists each update and why it copies. The pass
+proves a function's parameter exclusive only when every call hands it a
+value nothing else holds, a fixed point over the program, so one call that
+does not poisons every function downstream; here two did:
+
+- `(addClause cleaned 0 s).s`, a field of a call's result taken directly
+  ("a field of something not a local"): bound by a `let` first, it is the
+  call's own.
+- `reduce` ranked the learnt clauses by handing `s.d` to a function whose
+  result went to `Array.sortBy` and `Array.map`, which may keep what they
+  are given, so the state was "kept": reading the counts out as arrays of
+  numbers first (`Builder.slice`) holds nothing of the state.
+
+After the two, all 46 of `Geng.Sat`'s updates are in place. A lambda that
+captures the state is refused by the ownership checker outright (a
+function takes what it captures when it is made), so the solver loops by
+recursion where a fold would capture it.
+
+### WR23.4 · Fast enough
+
+`run.py`, per solve, the difference of 11 solves and 1 in a process:
+
+| question | conflicts | natively | on node | the prototype |
+|---|---|---|---|---|
+| `clearLowest`, plain CNF | 5,768 | 136 ms | 433 ms | 4,522 conflicts, 105 ms and 333 ms |
+| `clearLowest`, simplified | 6,027 | 166 ms | 526 ms | 5,595 conflicts, 161 ms and 511 ms |
+| the other 32 | 0 to 294 | at most 5.7 ms | at most 22 ms | |
+
+Per conflict it is the prototype's; the conflicts are a different
+search's, since decisions now break ties by the heap and not by variable
+number.
+
+The ten hard random problems of §WR22.3, one process each:
+
+| problem | answer | conflicts | `Geng.Sat` | the prototype | Z3 conflicts | Z3 |
+|---|---|---|---|---|---|---|
+| h0, 216 variables | sat | 764 | 0.02 s | 0.03 s | 1,098 | 0.01 s |
+| h1, 260 | unsat | 85,075 | 3.74 s | 12.25 s | 77,926 | 2.10 s |
+| h2, 236 | unsat | 121,716 | 6.02 s | 18.31 s | 92,343 | 2.87 s |
+| h3, 217 | unsat | 13,170 | 0.35 s | 0.47 s | 12,331 | 0.14 s |
+| h4, 204 | sat | 1,958 | 0.05 s | 0.01 s | 1,062 | 0.01 s |
+| h5, 260 | unsat | 106,774 | 5.02 s | 14.51 s | 96,715 | 2.79 s |
+| h6, 231 | unsat | 58,657 | 2.23 s | 3.87 s | 54,416 | 1.42 s |
+| h7, 232 | sat | 27,270 | 0.88 s | 7.73 s | 9,697 | 0.11 s |
+| h8, 253 | sat | 376 | 0.02 s | 0.06 s | 2,485 | 0.02 s |
+| h9, 223 | unsat | 22,114 | 0.67 s | 1.09 s | 22,038 | 0.35 s |
+| all ten | | 437,874 | 19.0 s | 58.3 s | 370,111 | 9.8 s |
+
+On the six unsatisfiable ones a conflict costs 1.5 to 2.3 times Z3's (h1
+44 µs against 27, h2 49 against 31, h3 27 against 11), where the
+prototype's grew to 6 times as its learnt clauses piled up: the reduction
+keeps the clause set from growing with the conflicts. The next step is the
+bit-blaster (Dgmk21's second).
 
 ## Dgmk21 · Bit operations between values are answered by a SAT solver written in Geng
 

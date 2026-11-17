@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""m4-refine-wrap.md §WR22: the SAT prototype against Z3 on random CNF.
+"""m4-refine-wrap.md §WR22, §WR23: `Geng.Sat` against Z3 on random CNF.
 
     ./fuzz.py SAT Z3 [-n N] [--seed S] [--vars LO HI] [--ratio R] [--width K] [--plain]
 
@@ -7,8 +7,9 @@ Writes N random K-CNF problems (default 3) of LO to HI variables with R
 clauses a variable (4.26 by default, where random 3-SAT is hardest); one
 problem in five has a few clauses of one or two literals, and a clause in
 fifty a repeated literal or one in a hundred a tautology, unless `--plain`.
-`SAT` (the native prototype `run.py` builds) and Z3 each answer every one. Every answer must agree, and the prototype checks each of
-its models against every clause itself. Prints the count of each answer and
+`SAT` (the native program `run.py` builds) and Z3 each answer every one.
+Every answer must agree, and the program checks each of its models against
+every clause itself. Prints the count of each answer and
 the totals of conflicts and time.
 """
 
@@ -72,10 +73,10 @@ def main():
             if done.returncode != 0 or got != want:
                 keep = Path(f"fuzz-failure-{args.seed}-{i}.cnf")
                 keep.write_text(text)
-                sys.exit(f"!! problem {i}: prototype {got!r} {done.stderr.strip()!r}, Z3 {want!r}; kept as {keep}")
+                sys.exit(f"!! problem {i}: Geng {got!r} {done.stderr.strip()!r}, Z3 {want!r}; kept as {keep}")
             conflicts += int(next(l for l in done.stdout.split("\n") if l.startswith("c conflicts")).split()[2])
             counts[got] = counts.get(got, 0) + 1
-    print("%d problems, seed %d: %s; %d conflicts; prototype %.2f s, Z3 %.2f s, each a process"
+    print("%d problems, seed %d: %s; %d conflicts; Geng %.2f s, Z3 %.2f s, each a process"
           % (args.n, args.seed, ", ".join("%s %d" % kv for kv in sorted(counts.items())), conflicts, ours, theirs))
 
 

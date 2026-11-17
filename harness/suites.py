@@ -251,6 +251,11 @@ SUITES = [
     # name, `popCount` and a remainder's partner at each type, and the JSON
     # report naming the type of arithmetic that is not `Int`'s.
     Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 145, "failed": 0})], beam=True, native=True),
+    # The SAT solver the checker gives questions encoded as clauses
+    # (m4-refine-wrap.md §WR23, Dgmk21): small random problems against brute
+    # force, every model checked, pigeonhole and parity, the budget and the
+    # learnt clauses' reduction.
+    Suite("sat", "packages/sat/tests", [Run("Main", {"passed": 22, "failed": 0})], beam=True, native=True),
     Suite("node", "vendor/gren-lang/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",
