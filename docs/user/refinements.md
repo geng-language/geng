@@ -109,6 +109,8 @@ firstOf : (a : Array x where Array.length a > 0) -> x
   (TO14, below);
 - `+`, `-`, unary `-`, and `*` of two values at most, `2 * n` or `rows *
   cols` but not `a * b * c` (TO19, below);
+- `^` between two literals, `a < 2 ^ 128`, read as the number it makes
+  ([`m4-refine-wrap.md`] §WR37, below);
 - `//`, and `modBy`, `divFloor` and `remainderBy` applied to two numbers,
   divisor first: `tail == modBy 8 (head + size)` ([`m4-refine-wrap.md`]
   §WR5, below);
@@ -567,9 +569,8 @@ value in its type's range, and a predicate that reads it is not checked;
 
 **`BigInt`** ([`m4-refine-wrap.md`] §WR36). An integer of any size has no
 range: `a + b` and `a * b` at `BigInt` owe nothing, and a width is a
-refinement, `type alias U128 = (a : BigInt where 0 <= a && a <
-340282366920938463463374607431768211456)`, a literal of any size written in
-its digits. Wrapping is written: `BigInt.maskTo 128 (a + 1)` is a `U128`,
+refinement, `type alias U128 = (a : BigInt where 0 <= a && a < 2 ^ 128)`.
+Wrapping is written: `BigInt.maskTo 128 (a + 1)` is a `U128`,
 `a + 1` is refuted at the largest one. The `BigInt` module's arithmetic is
 read as `Basics`' (`add`, `mul`, `negate`, `subBy b a` as `a - b`, `abs`,
 `min`, `max`), `fromInt` and `fromInt64` are the same value, `isZero`,
@@ -582,6 +583,16 @@ width: `BigInt.shiftRightBy 64 a` of a `U128` is below 2^64, and
 A predicate cannot call the module's functions yet: write a width with
 `modBy` or a comparison. Its divisions, which give a `Maybe`, and two values'
 bits are calls.
+
+**`^` between literals** ([`m4-refine-wrap.md`] §WR37). A predicate's `^`
+is between two literals and is the number it makes, so `a < 2 ^ 128` is
+`a < 340282366920938463463374607431768211456`, and every report says it as
+written. It binds tighter than `*` and to the right, as in code: `2 * 2 ^ 3`
+is 16 and `2 ^ 2 ^ 3` is 256; a negative base goes in parentheses,
+`(-2) ^ 3`. A side that is not a literal, `2 ^ k` or `b ^ 2`, an exponent
+below zero, and one past 4096 are each refused, `EXPONENT IN A REFINEMENT`;
+the number is held to its type's range as a literal in digits is, so `r <
+2 ^ 40` at `Int` is `NUMBER OUT OF RANGE`.
 
 **Bit operations by a constant** ([`m4-refine-wrap.md`] §WR12). `Bitwise`'s
 methods at `Int`, with a constant mask or count, are read exactly, as sums of

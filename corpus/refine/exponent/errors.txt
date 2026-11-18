@@ -1,0 +1,68 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`nextUnwrapped` promises this of its result:
+
+    0 <= a2 && a2 < 2 ^ 128
+
+and I cannot show it here:
+
+56|     a + 1
+        ^^^^^
+
+Here, with this value for its result, that is:
+
+    -1 <= a && a <= 340282366920938463463374607431768211454
+
+What I know here:
+
+    0 <= a && a <= 340282366920938463463374607431768211455
+        from the refinement on `a`
+
+With `a = 340282366920938463463374607431768211455`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`scaledTooSmall` promises this of its result:
+
+    r < 2 ^ 19
+
+and I cannot show it here:
+
+78|     x * 1024
+        ^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    x * 1024 <= 524287
+
+What I know here:
+
+    0 <= x && x <= 1023    from the refinement on `x`
+
+With `x = 512`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`topTooSmall` promises this of its result:
+
+    r < 2 ^ 63
+
+and I cannot show it here:
+
+32|     BigInt.shiftRightBy 64 a
+        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    divFloor 18446744073709551616 a <= 9223372036854775807
+
+What I know here:
+
+    0 <= a && a <= 340282366920938463463374607431768211455
+        from the refinement on `a`
+
+With `a = 170141183460469231731687303715884105728` and `divFloor
+18446744073709551616 a = 9223372036854775808`, it is False.
+

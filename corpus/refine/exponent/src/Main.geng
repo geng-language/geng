@@ -1,0 +1,117 @@
+module Main exposing (main)
+
+{-| `^` in a predicate (m4-refine-wrap.md §WR37, Dgmk31): between two
+literals, folded to the number it makes where the predicate is read, so a
+width is written as one, `a < 2 ^ 128`, and every goal here is the goal
+it would be with the bound in its digits. `^` binds tighter than `*` and
+to the right, as it does in code. -}
+
+import BigInt
+import Bitwise
+import Task exposing (Task)
+
+
+{-| A 128-bit unsigned value. -}
+type alias U128 =
+    (a : BigInt where 0 <= a && a < 2 ^ 128)
+
+
+
+-- WIDTHS AS EXPONENTS
+
+
+{-| The top half is below 2^64. -}
+top : U128 -> (r : BigInt where 0 <= r && r < 2 ^ 64)
+top a =
+    BigInt.shiftRightBy 64 a
+
+
+{-| ... and not always below 2^63. -}
+topTooSmall : U128 -> (r : BigInt where r < 2 ^ 63)
+topTooSmall a =
+    BigInt.shiftRightBy 64 a
+
+
+{-| Two halves joined fit 128 bits. -}
+join : (hi : BigInt where 0 <= hi && hi < 2 ^ 64) -> (lo : BigInt where 0 <= lo && lo < 2 ^ 64) -> U128
+join hi lo =
+    BigInt.shiftLeftBy 64 hi + lo
+
+
+{-| A mask's width is its exponent. -}
+low : BigInt -> (r : BigInt where 0 <= r && r <= 2 ^ 100 - 1)
+low a =
+    BigInt.maskTo 100 a
+
+
+{-| One more, wrapped as 128 bits, is a U128. -}
+next : U128 -> U128
+next a =
+    BigInt.maskTo 128 (a + 1)
+
+
+{-| One more, not wrapped, is not always. -}
+nextUnwrapped : U128 -> U128
+nextUnwrapped a =
+    a + 1
+
+
+{-| A remainder by ten to the 21st. -}
+modded : BigInt -> (r : BigInt where 0 <= r && r < 10 ^ 21)
+modded a =
+    modBy 1000000000000000000000 a
+
+
+
+-- AT FIXED WIDTHS
+
+
+{-| A 10-bit value times 2^10 is below 2^20. -}
+scaled : (x : Int where 0 <= x && x < 2 ^ 10) -> (r : Int where 0 <= r && r < 2 ^ 20)
+scaled x =
+    x * 1024
+
+
+{-| ... and not below 2^19. -}
+scaledTooSmall : (x : Int where 0 <= x && x < 2 ^ 10) -> (r : Int where r < 2 ^ 19)
+scaledTooSmall x =
+    x * 1024
+
+
+{-| An `Int64` shifted right by 2 is below 2^61. -}
+quartered : Int64 -> (r : Int64 where -(2 ^ 61) <= r && r < 2 ^ 61)
+quartered a =
+    Bitwise.shiftRightBy 2 a
+
+
+
+-- PRECEDENCE
+
+
+{-| `2 * 2 ^ 3` is 16, not 64. -}
+sixteen : (r : Int where r == 2 * 2 ^ 3)
+sixteen =
+    16
+
+
+{-| `2 ^ 2 ^ 3` is `2 ^ 8`, to the right. -}
+twoFiftySix : (r : Int where r == 2 ^ 2 ^ 3)
+twoFiftySix =
+    256
+
+
+{-| A negative base in parentheses, an odd exponent. -}
+minusEight : (r : Int where r == (-2) ^ 3)
+minusEight =
+    -8
+
+
+{-| Any base to the zeroth is 1. -}
+one : (r : Int where r == 7 ^ 0)
+one =
+    1
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

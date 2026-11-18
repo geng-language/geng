@@ -1,0 +1,33 @@
+module Main exposing (main)
+
+{-| A predicate's `^` is between two literals and folds to a whole number
+(m4-refine-wrap.md §WR37, Dgmk31): an exponent the value names, an
+exponent below zero, and one past 4096 are each refused, and so is a
+base that is not a literal. -}
+
+import Task exposing (Task)
+
+
+named : (k : Int where k >= 0) -> (r : Int where r < 2 ^ k)
+named k =
+    0
+
+
+negative : (r : Int where r < 2 ^ -1)
+negative =
+    0
+
+
+tooLarge : (r : BigInt where r < 2 ^ 5000)
+tooLarge =
+    0
+
+
+base : (b : Int where b > 1) -> (r : Int where r < b ^ 2)
+base b =
+    0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -41,7 +41,8 @@ unsigned type wider than 64 bits surveyed, bytes against a `BigInt`
 (Dgmk30); its type, primitives and modules built, `gren-bignum` left, and
 every operation at most 160 ns to 512 bits on every target (§WR35); the
 checker reading it, a type with no range, its module's functions exact
-(§WR36).**
+(§WR36); and `^` between two literals in a predicate, folded where the
+predicate is read (§WR37, Dgmk31), which ends Dgmk30.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -3136,9 +3137,69 @@ and `modBy`.
 
 ### WR36.4 · Left
 
-`2 ^ k` in a predicate, Dgmk30's third piece; the module's functions in a
-predicate; its divisions' `Maybe`s; and a square known to be at least 0,
+`2 ^ k` in a predicate, Dgmk30's third piece, which §WR37 builds; the
+module's functions in a predicate; its divisions' `Maybe`s; and a square known to be at least 0,
 which would hold at every type and so is not a `BigInt` change.
+
+## WR37 · `^` between literals in a predicate (2026-11-18)
+
+Dgmk30's third piece, which ends it. **A predicate's `^` is between two
+literals and is the number it makes, folded where the predicate is
+canonicalized, so `a < 2 ^ 128` is the bound in its digits to everything
+after: the type checker, the lowering, the wire and the checker see a
+literal.** Every goal `corpus/refine/exponent` writes with `^` is the goal
+§WR36's `bigint` writes in digits, with the same answer.
+
+### WR37.1 · Where it folds
+
+Both parsers' predicate grammars take `^` among their operators, the fork's
+`Parse.Type` and `compiler-common`'s, the formatter reading the second;
+`^` is `Basics`' operator, `infix right 8`, so the chain is given its
+precedence as any other, `2 * 2 ^ 3` being 16 and `2 ^ 2 ^ 3` 256.
+`Canonicalize.Type.foldExponents` then walks the tree innermost first and
+makes each `^` of two literals one `Can.Int` (Dgmk31). Nothing after it
+knows `^` was written: D822's `Int` signatures for the operators need no
+row, the checker's predicate reader no case, and a report says the
+predicate as written, its source text kept (D812), its arithmetic in
+digits where the checker rewrites it.
+
+Refused, `EXPONENT IN A REFINEMENT`, at the operand at fault:
+
+| written | why |
+|---|---|
+| `2 ^ k`, `b ^ 2` | a side the refinement names: not linear |
+| `2 ^ -1` | an exponent below zero makes a fraction at every base but 1 and -1 |
+| `2 ^ 5000` | past 4,096, at a base other than -1, 0 and 1 |
+
+4,096 is past every width a type is written at, eight times the widest
+§WR34 measured, and keeps a typo from building a number of millions of digits;
+a larger one is written in its digits. The folded number is held to its
+type's range as a literal in digits is, so `r < 2 ^ 40` at `Int` is D63's
+`NUMBER OUT OF RANGE`, pointing at `2 ^ 40` and saying the value.
+
+### WR37.2 · What holds it
+
+- **`corpus/refine/exponent`**, 16 goals: a `U128` written `a < 2 ^ 128`,
+  its halves, a join, a mask's width `2 ^ 100 - 1`, one more wrapped and
+  not, `10 ^ 21` as a remainder's bound; `Int` bounds `2 ^ 10` to `2 ^ 20`
+  and an `Int64`'s `-(2 ^ 61)`; and precedence, `2 * 2 ^ 3`, `2 ^ 2 ^ 3`,
+  `(-2) ^ 3` and `7 ^ 0`, each `==` a literal, so a wrong fold is a refuted
+  goal: making `sixteen` 64 fails the case. Three goals are refuted with
+  the values §WR36's are.
+- **`reject/refinement-exponent`**: a named exponent, a named base, a
+  negative exponent and `2 ^ 5000`, each refused at its operand;
+  **`reject/refinement-exponent-range`**: `2 ^ 40` at `Int`.
+- **`gren-format-lib`'s `ExponentPredicates`** fixture: `^` spaced as any
+  operator, beside `*`, to the right, a negative base in parentheses, in a
+  field's predicate and an argument's, a comment between its operands
+  kept; `geng fmt` reproduces it too.
+
+### WR37.3 · Left
+
+An exponent a value names, `2 ^ k` with `k` an argument, which is not
+linear and would need the checker to read `^` as `shiftLeftBy` reads its
+count; the module's functions in a predicate; its divisions' `Maybe`s;
+and a square at least 0 at every type.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
@@ -3189,6 +3250,15 @@ only for `gren-toml`, drop it in the same piece. A predicate may hold
 `2 ^ k`, both sides literals, folded to one constant. The order is
 §WR34.6's: the type and its run time first, then the checker's reading of
 its operations, then `2 ^ k`.
+
+## Dgmk31 · A predicate's `^` folds where it is canonicalized, its exponent 0 to 4,096
+
+Dgmk30's `2 ^ k`, both sides literals, is folded by the compiler before
+anything reads the predicate rather than read by the checker, so no reader
+after it, the type checker's operator table, the wire, the checker's term
+reader, learns a new operator; a side that is not a literal, an exponent
+below zero and one past 4,096 are refused where they are written, the
+number being one a type is written at (§WR37).
 
 ## Dgmk29 · A `Maybe`'s payload is its element
 
@@ -3290,3 +3360,5 @@ reads.
 - **Dgmk30** — the wide type is a `core` `BigInt`, each platform's own
   integer, a width its refinement; `gren-bignum` dropped, its `BigDecimal`
   into `core` too; `2 ^ k` in predicates (§WR34).
+- **Dgmk31** — a predicate's `^` is between two literals, folded where
+  the predicate is canonicalized, its exponent 0 to 4,096 (§WR37).

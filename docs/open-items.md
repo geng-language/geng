@@ -11136,9 +11136,12 @@ the way to build the first Geng-written compiler from source.
       `BigDecimal` modules built and `gren-bignum` left, every operation at
       most 160 ns to 512 bits on every target (§WR35), and the checker
       reading it, a type with no range and its module's functions exact
-      (§WR36); next, `2 ^ k` in a predicate, then the other surveys. Left
-      by §WR36: `BigInt`'s functions in a predicate, its divisions'
-      `Maybe`s, a square known to be at least 0 at every type. Left by §WR33: `withDefault` of a
+      (§WR36), and `^` between two literals in a predicate, folded where
+      it is read (§WR37, Dgmk31), which ends Dgmk30; next, the other
+      surveys. Left by §WR37: an exponent a value names, `2 ^ k` with `k`
+      an argument. Left by §WR36: `BigInt`'s functions in a predicate,
+      its divisions' `Maybe`s, a square known to be at least 0 at every
+      type. Left by §WR33: `withDefault` of a
       `Maybe` a callback made, a `Dict`'s values and `Result`'s `Ok`,
       `String.firstIndexOf`'s index. Left by §WR32: a signature's record's and a variant's
       fields' elements, and an element written as a refined alias. Left by §WR31:

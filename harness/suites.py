@@ -225,11 +225,11 @@ SUITES = [
     # of two operands in a predicate (§WR5), `Bitwise`'s methods in one, and
     # a field's predicate ending at the comma after a shift (§WR12). 510
     # since §WR27: `Bitwise.popCount` of a remainder's operand, and of a
-    # measure unparenthesized refused.
+    # measure unparenthesized refused. 511 since §WR37: `^` in a predicate.
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 510, "failed": 0})],
+        [Run("Main", {"passed": 511, "failed": 0})],
         beam=True,
         native=True,
     ),
