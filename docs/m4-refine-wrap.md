@@ -35,7 +35,9 @@ functions (§WR30, Dgmk26); the elements `map`, `indexedMap` and
 read or owed (§WR31, Dgmk27); a record alias's fields' elements, owed where
 a record is built or updated and known wherever one is met (§WR32,
 Dgmk28); a `Maybe`'s payload, its element, refined where an array's
-element may be (§WR33, Dgmk29), which ends Dgmk25.**
+element may be (§WR33, Dgmk29), which ends Dgmk25; a fixed-width
+unsigned type wider than 64 bits surveyed, bytes against a `BigInt`
+(§WR34).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -158,7 +160,7 @@ and `suites`.
   UUIDs, hashes), read by the checker as an exact integer. Representation
   open: bytes (`Array UInt8`, Gilbert's suggestion) or `BigInt`. After
   piece 9. Also: whether a predicate's lexer takes a literal past 2^31
-  (`Lin`'s coefficients are `BigInt` already).
+  (`Lin`'s coefficients are `BigInt` already). Surveyed in §WR34.
 - **A step loop updating a large array in place**
   (`run n s = run (n - 1) (step s)`, with `s.memory` a plain `Array`): a
   benchmark for `m4-unique.md`'s option C. With an owned `Builder` it is in
@@ -2738,6 +2740,182 @@ values, `Result`'s `Ok` and a custom type's arguments are other types'
 arguments, still refused; `String.firstIndexOf`'s index needs a string's
 length the checker reads, and `findIndex`'s -1 a refinement of its own.
 Dgmk25 is done.
+
+## WR34 · Survey: a fixed-width unsigned type wider than 64 bits (2026-11-18)
+
+§WR3's third survey: IPv6 addresses and prefixes (128 bits), UUIDs (128),
+hashes and keys (256), sets of more than 64 flags, and widths up to 1,024,
+whose values the checker reads as exact integers. Dgmk5 left the
+representation open, bytes or `BigInt`; Gilbert, 2026-11-17, asked for
+both to be measured, `BigInt` moved into `core` if it is the one, and its
+name laid out as a question.
+
+**Measured: a `BigInt` that is each platform's own integer is 2 to 37
+times as fast as an `Array UInt8` on node and 3 to 241 times on the BEAM,
+and a tenth of its memory there or less; natively an `Array UInt8` is
+packed and fast. `gren-bignum`'s `BigInt` as it is, pure Geng, is the slowest of all.
+Read as one integer, a wide value answers every goal the request names,
+9 of 9 at every width to 512 bits in at most 0.26 ms natively; as an
+`Array UInt8`, widths are lengths and a field of bytes is a number, but
+an order, a range, one more, a prefix's members and two values equal have
+no predicate to be written in.**
+
+### WR34.1 · What code has today
+
+No package here or in puritty holds a number wider than 64 bits. Hashes,
+keys and random bytes are `core`'s `Bytes` (`packages/crypto`, puritty's
+`ssh` and `ssh-crypto`); `BigInt` is imported by the checker and by
+`gren-toml`'s numbers, nowhere else. So the type is new work for programs
+that do not exist yet, and a representation that costs nothing to programs
+that never use it is the only constraint the census puts on it.
+
+### WR34.2 · Run time
+
+`bench/refine/wide/run.py`: ten operations, each done 100,000 times over
+1,000 values at 64, 128, 256 and 512 bits, best of five, in nanoseconds
+an operation. The same workloads (`src/Main.geng`) run over three
+`W` modules: `big/W.geng`, `gren-bignum`'s `BigInt` with each result
+masked to its width; `octets/W.geng`, an `Array UInt8` high byte first,
+its width its length, carries through a builder; and `word/W.geng`,
+`UInt64` at 64 bits. `platform.js` and `platform.erl` are the same
+workloads over JavaScript's `BigInt` and the BEAM's integers, the floor a
+`core` type backed by them would have. Every representation and target
+prints the same check value at each width. Native is clang, at 1 ms
+resolution over 100,000 operations, so 10 ns is its step.
+
+| 512 bits, ns | native `BigInt` | native bytes | node `BigInt` | node bytes | JS `BigInt` | BEAM `BigInt` | BEAM bytes | Erlang integer |
+|---|---|---|---|---|---|---|---|---|
+| compare | 10 | 0 | 60 | 180 | 9 | 90 | 80 | 29 |
+| equal | 20 | 50 | 140 | 440 | 12 | 360 | 970 | 20 |
+| add | 1,760 | 90 | 14,270 | 630 | 29 | 42,290 | 7,960 | 33 |
+| sub | 300 | 90 | 1,300 | 850 | 33 | 5,280 | 8,050 | 34 |
+| low half | 6,120 | 0 | 56,130 | 110 | 31 | 135,030 | 330 | 32 |
+| high half | 2,010 | 10 | 16,970 | 110 | 36 | 31,040 | 330 | 32 |
+| shift 13 | 3,630 | 210 | 31,260 | 710 | 39 | 56,760 | 5,950 | 35 |
+| field 16 | 260 | 0 | 2,950 | 100 | 37 | 7,210 | 90 | 33 |
+| join | 3,920 | 10 | 32,450 | 290 | 49 | 59,420 | 1,250 | 50 |
+| xor | 3,820 | 130 | 31,250 | 480 | 34 | 55,930 | 4,870 | 45 |
+
+At 128 bits the bytes are 0 to 60 ns natively, 70 to 260 on node and 80
+to 1,910 on the BEAM; the platforms' integers are 9 to 47 ns on node and
+19 to 46 on the BEAM, nearly flat in the width. `UInt64` at 64 bits is
+under the native step, and 0 to 80 ns on node and 30 to 170 on the BEAM.
+
+`gren-bignum`'s cost is its implementation, not the idea: `maskTo` is a
+long division by `2^w` where cutting limbs would do, and its shifts and
+bit operations rebuild the limb array through a two's complement one limb
+wider. Fixed, it would still be pure Geng over 24-bit limbs, below the
+bytes natively at best and far above the platforms' integers elsewhere.
+A native `BigInt` of 64-bit limbs written in C was not measured; it does
+per limb what the bytes do per byte.
+
+### WR34.3 · Memory
+
+`./run.py memory`: the peak resident size of `memory/Main.geng` holding
+200,000 values, less that holding one, over 199,999. On node and the BEAM
+a peak counts garbage not yet collected, so those are upper bounds;
+`platform.js` measured JavaScript's `BigInt` by its heap after a
+collection, and Erlang's by `erts_debug:flat_size`.
+
+| bytes a value | native `BigInt` | native bytes | node `BigInt` | node bytes | JS `BigInt` | BEAM `BigInt` | BEAM bytes | Erlang integer |
+|---|---|---|---|---|---|---|---|---|
+| 128 bits | 99 | 66 | 410 | 358 | 32 | 447 | 874 | 24 |
+| 512 bits | 170 | 114 | 507 | 734 | 80 | 755 | 2,643 | 72 |
+
+Natively an `Array UInt8` is a byte an element and a header; on node an
+element is a number, and on the BEAM a byte array is the costliest of all.
+
+### WR34.4 · What the checker can say
+
+**As bytes, today.** `bench/refine/wide/probe` is 10 goals over `type
+alias Ipv6 = (a : Array UInt8 where Array.length a == 16)`, run through the
+checker as it is. Proved: the routing prefix and the interface identifier
+are 8 bytes (`slice`), the two joined are 16 (`prepend`), a byte replaced
+keeps 16 (`set`), the subnet id read from two bytes is below 2^16, and the
+low 32 bits of a `UInt64` are below 4294967296. Refuted, as they should
+be: a /48 prefix is not 8 bytes, the subnet id is not below 2^15. Refuted
+though true: two addresses `xor`ed by `Array.map2` (no length refinement
+on `map2`), and one more than an address carried through a builder loop
+(the loop's builder's length is not kept). What cannot be written: a
+predicate reads an array's measures, not its elements, so two addresses'
+order, an address within a prefix's range, `next a` being `a + 1`, and a
+split joined again being the address have no predicate. Equality of two
+values is the request's own example.
+
+**As one integer.** No refinement can name a `BigInt` today, so
+`bench/refine/wide/solver` asks the Omega test (`Geng.Refine.Omega`) the
+questions the checker would: a value `0 <= a < 2^w`, a shift right by a
+constant its quotient and a mask its remainder, as `modBy` by a constant
+already is (§WR4), each goal asked as its negation. `./run.py solver`, at
+64 to 512 bits:
+
+| goal | answer | µs at 128, native / node | µs at 512, native / node |
+|---|---|---|---|
+| the top half is below `2^(w/2)` | proved | 25 / 120 | 55 / 390 |
+| ... below `2^(w/2 - 1)` | refuted | 10 / 70 | 30 / 210 |
+| a top and a bottom half joined fit | proved | 10 / 50 | 20 / 155 |
+| split and joined is itself | proved | 5 / 40 | 5 / 60 |
+| one more, wrapped, is one more below the top | proved | 35 / 205 | 100 / 755 |
+| within a /48's range, the /48 is its prefix | proved | 75 / 400 | 260 / 1,900 |
+| a smaller value's top half is no larger | proved | 40 / 195 | 95 / 600 |
+| ... and smaller | refuted | 50 / 245 | 115 / 730 |
+| a 16-bit field is below `2^16` | proved | 5 / 45 | 15 / 90 |
+
+Every answer is right at every width, and the time grows with the
+constants' size, about linearly. The solver needs nothing new; the checker
+would need `BigInt`'s operations in its table of `core`'s (each exact,
+none with a range obligation, a shift by a constant a quotient, a mask a
+remainder, `or` of a shifted value and one below the shift a sum) and a
+`BigInt` atom with no type range.
+
+**Literals.** The predicate lexer already reads a literal of any size
+exactly: `r < 340282366920938463463374607431768211456` at `UInt64` is
+refused only by `UInt64`'s range, and at `BigInt` it would stand. There is
+no `2^k` form; `core`'s `(^)` exists in code, so a predicate could take
+`2 ^ 128`, both sides literals, folded to one constant.
+
+### WR34.5 · The options
+
+1. **Bytes, as they are.** `Array UInt8` (or `Bytes`) with a module of
+   operations; no new type. Fast natively, 2 to 241 times the platforms'
+   integers on node and the BEAM, and the heaviest on the BEAM. The checker
+   reads widths as lengths and fields of bytes as numbers, after two gaps
+   are closed (`map2`'s length, a builder loop's length); no numeric fact
+   about the whole value can be written.
+2. **`gren-bignum`'s `BigInt` moved into `core` as it is.** The checker
+   reads it as one integer; the slowest on every target but at compare
+   and equal, up to 600 times the bytes.
+3. **A `BigInt` in `core` that is each platform's own integer:**
+   JavaScript's `BigInt`, the BEAM's integer, and a limb array in the C
+   runtime, written here (no library, as RF9 kept the solver). Fastest on
+   node and the BEAM, the bytes' cost natively or better; the checker
+   reads it as one exact integer, a width a refinement (`0 <= x && x <
+   2 ^ 128`), wrapping written as `modBy (2 ^ 128)`. The most work: a
+   kernel type on three back ends, its primitives, its `inspect` and wire
+   rows, and literals (`(5 : BigInt)`, D358's form). `UInt64` stays below
+   64 bits.
+
+**Leaning: 3**, with `gren-bignum`'s API as its API so `BigDecimal` and
+the checker's own `Lin` move onto it, and `2 ^ k` in predicates. Bytes stay
+what bytes are for: data read and written, with `fromBytes` and `toBytes`
+between the two.
+
+**The name.** `Bits` is taken: `Bitwise.Bits` is `core`'s class of the
+types bitwise operations work on, and a type of the same name would be read
+as it. `Nat` is taken too, `Basics`'s refined `Int`. `BigInt` says what it
+is, a signed integer of any size, and is the name code already imports;
+`Integer` is Haskell's for the same thing. A fixed width is a refinement
+of it in either case.
+
+### WR34.6 · Questions for Gilbert
+
+1. The representation: 3, a `core` `BigInt` that is each platform's own
+   integer, with a limb array written in C natively?
+2. The name: `BigInt` (leaning: it is what it is, and `gren-bignum`'s users
+   move by changing an import), `Integer`, or another?
+3. `2 ^ k` in a predicate with both sides literals, folded to a constant?
+4. The order: the type and its run time first, then the checker's table of
+   its operations, then `2 ^ k`?
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 

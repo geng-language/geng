@@ -1,0 +1,34 @@
+module Main exposing (main)
+
+{-| How much memory a wide value takes (geng-lang `m4-refine-wrap.md`
+§WR34): `count` values of `width` bits made and kept until each is read
+once, for `run.py memory` to read the peak resident size of, against the same
+program with one value. `run.py` writes the two numbers in; `W` is one of
+`../big/W.geng` or `../octets/W.geng`.
+-}
+
+import Console
+import Task exposing (Task)
+import W
+
+
+count : Int
+count =
+    200000
+
+
+width : Int
+width =
+    128
+
+
+main : Task Never {}
+main =
+    let
+        values =
+            Array.initialize count 0 (\i -> W.fromBytes (Array.initialize (width // 8) 0 (\j -> modBy 256 (i * 7919 + j * 104729))))
+
+        check =
+            Array.foldl (\x acc -> acc + W.check x) 0 values
+    in
+    Console.write (String.fromInt check ++ "\n")

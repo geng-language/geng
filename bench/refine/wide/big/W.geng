@@ -1,0 +1,87 @@
+module W exposing (T, add, check, compare, equal, field, fromBytes, high, join, low, shr, sub, widths, xor, zero)
+
+{-| The workloads' operations over `gren-bignum`'s `BigInt`, a value of any
+size: a sign and 24-bit limbs, low limb first. A width is kept by masking,
+`BigInt.maskTo`, after each operation that can pass it.
+-}
+
+import BigInt exposing (BigInt)
+
+
+type alias T =
+    BigInt
+
+
+widths : Array Int
+widths =
+    [ 64, 128, 256, 512 ]
+
+
+zero : Int -> T
+zero _ =
+    BigInt.zero
+
+
+fromBytes : Array Int -> T
+fromBytes bytes =
+    Array.foldl (\b acc -> BigInt.add (BigInt.shiftLeftBy 8 acc) (BigInt.fromInt b)) BigInt.zero bytes
+
+
+compare : T -> T -> Order
+compare =
+    BigInt.compare
+
+
+equal : T -> T -> Bool
+equal a b =
+    a == b
+
+
+add : Int -> T -> T -> T
+add width a b =
+    BigInt.maskTo width (BigInt.add a b)
+
+
+{-| `sub width a b` is `a - b`, wrapped to the width. -}
+sub : Int -> T -> T -> T
+sub width a b =
+    BigInt.maskTo width (BigInt.subBy b a)
+
+
+{-| The low `k` bits. -}
+low : Int -> T -> T
+low k a =
+    BigInt.maskTo k a
+
+
+{-| What is left above the low `k` bits. -}
+high : Int -> T -> T
+high k a =
+    BigInt.shiftRightBy k a
+
+
+shr : Int -> T -> T
+shr s a =
+    BigInt.shiftRightBy s a
+
+
+{-| `len` bits from bit `lo` up, as an `Int`; `len` is at most 24. -}
+field : Int -> Int -> T -> Int
+field lo len a =
+    BigInt.maskTo len (BigInt.shiftRightBy lo a) |> BigInt.toInt |> Maybe.withDefault 0
+
+
+{-| `hi` above `lo`, `lo` taking `k` bits. -}
+join : Int -> T -> T -> T
+join k hi lo =
+    BigInt.or (BigInt.shiftLeftBy k hi) lo
+
+
+xor : T -> T -> T
+xor =
+    BigInt.xor
+
+
+check : T -> Int
+check a =
+    field 0 24 a

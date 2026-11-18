@@ -1,0 +1,87 @@
+module W exposing (T, add, check, compare, equal, field, fromBytes, high, join, low, shr, sub, widths, xor, zero)
+
+{-| The workloads' operations over `UInt64`, at 64 bits only: the floor the
+wide representations are measured against.
+-}
+
+import Bitwise
+import UInt64
+
+
+type alias T =
+    UInt64
+
+
+widths : Array Int
+widths =
+    [ 64 ]
+
+
+zero : Int -> T
+zero _ =
+    (0 : UInt64)
+
+
+fromBytes : Array Int -> T
+fromBytes bytes =
+    Array.foldl (\b acc -> Bitwise.or (Bitwise.shiftLeftBy 8 acc) (UInt64.fromInt b)) (0 : UInt64) bytes
+
+
+compare : T -> T -> Order
+compare a b =
+    Basics.compare a b
+
+
+equal : T -> T -> Bool
+equal a b =
+    a == b
+
+
+add : Int -> T -> T -> T
+add _ a b =
+    a + b
+
+
+{-| `sub width a b` is `a - b`, wrapped to the width. -}
+sub : Int -> T -> T -> T
+sub _ a b =
+    a - b
+
+
+{-| The low `k` bits. -}
+low : Int -> T -> T
+low k a =
+    Bitwise.and a (Bitwise.shiftLeftBy k (1 : UInt64) - (1 : UInt64))
+
+
+{-| What is left above the low `k` bits. -}
+high : Int -> T -> T
+high k a =
+    Bitwise.shiftRightZfBy k a
+
+
+shr : Int -> T -> T
+shr s a =
+    Bitwise.shiftRightZfBy s a
+
+
+{-| `len` bits from bit `lo` up, as an `Int`; `len` is at most 24. -}
+field : Int -> Int -> T -> Int
+field lo len a =
+    UInt64.toIntWrap (low len (Bitwise.shiftRightZfBy lo a))
+
+
+{-| `hi` above `lo`, `lo` taking `k` bits. -}
+join : Int -> T -> T -> T
+join k hi lo =
+    Bitwise.or (Bitwise.shiftLeftBy k hi) lo
+
+
+xor : T -> T -> T
+xor a b =
+    Bitwise.xor a b
+
+
+check : T -> Int
+check a =
+    field 0 24 a

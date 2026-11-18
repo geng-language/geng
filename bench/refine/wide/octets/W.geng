@@ -1,0 +1,193 @@
+module W exposing (T, add, check, compare, equal, field, fromBytes, high, join, low, shr, sub, widths, xor, zero)
+
+{-| The workloads' operations over an `Array UInt8`, high byte first, whose
+width is its length: a value of 128 bits is 16 bytes, its low 64 bits 8.
+Arithmetic carries a byte at a time through a builder.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Bitwise
+import UInt8
+
+
+type alias T =
+    Array UInt8
+
+
+widths : Array Int
+widths =
+    [ 64, 128, 256, 512 ]
+
+
+zero : Int -> T
+zero width =
+    Array.repeat (width // 8) (0 : UInt8)
+
+
+fromBytes : Array Int -> T
+fromBytes bytes =
+    Array.map UInt8.fromIntWrap bytes
+
+
+byte : Int -> T -> Int
+byte i a =
+    -- `Array.get` reads a negative index from the end.
+    when Array.get
+        (if i < 0 then
+            Array.length a
+
+         else
+            i
+        )
+        a is
+        Just b ->
+            UInt8.toInt b
+
+        Nothing ->
+            0
+
+
+{-| Two values of one width, compared from the high byte down. -}
+compare : T -> T -> Order
+compare a b =
+    compareFrom 0 a b
+
+
+compareFrom : Int -> T -> T -> Order
+compareFrom i a b =
+    if i < Array.length a then
+        let
+            x =
+                byte i a
+
+            y =
+                byte i b
+        in
+        if x < y then
+            LT
+
+        else if y < x then
+            GT
+
+        else
+            compareFrom (i + 1) a b
+
+    else
+        EQ
+
+
+equal : T -> T -> Bool
+equal a b =
+    a == b
+
+
+add : Int -> T -> T -> T
+add _ a b =
+    let
+        go i carry builder =
+            if i < 0 then
+                builder
+
+            else
+                let
+                    s =
+                        byte i a + byte i b + carry
+                in
+                go (i - 1) (Bitwise.shiftRightBy 8 s) (Builder.set i (UInt8.fromIntWrap s) builder)
+    in
+    Builder.toArray (go (Array.length a - 1) 0 (Builder.repeat (Array.length a) (0 : UInt8)))
+
+
+{-| `sub width a b` is `a - b`, wrapped to the width. -}
+sub : Int -> T -> T -> T
+sub _ a b =
+    let
+        go i borrow builder =
+            if i < 0 then
+                builder
+
+            else
+                let
+                    d =
+                        byte i a - byte i b - borrow
+                in
+                go (i - 1)
+                    (if d < 0 then
+                        1
+
+                     else
+                        0
+                    )
+                    (Builder.set i (UInt8.fromIntWrap d) builder)
+    in
+    Builder.toArray (go (Array.length a - 1) 0 (Builder.repeat (Array.length a) (0 : UInt8)))
+
+
+{-| The low `k` bits, `k` a multiple of 8: the last `k / 8` bytes, a value of
+that width. -}
+low : Int -> T -> T
+low k a =
+    Array.slice (Array.length a - k // 8) (Array.length a) a
+
+
+{-| What is left above the low `k` bits, `k` a multiple of 8: the bytes before
+them. -}
+high : Int -> T -> T
+high k a =
+    Array.slice 0 (Array.length a - k // 8) a
+
+
+{-| Shifted right by `s` bits, at the same width. -}
+shr : Int -> T -> T
+shr s a =
+    let
+        q =
+            s // 8
+
+        r =
+            s - 8 * q
+    in
+    Array.initialize (Array.length a)
+        0
+        (\i ->
+            if r == 0 then
+                UInt8.fromIntWrap (byte (i - q) a)
+
+            else
+                UInt8.fromIntWrap (Bitwise.or (Bitwise.shiftRightBy r (byte (i - q) a)) (Bitwise.shiftLeftBy (8 - r) (byte (i - q - 1) a)))
+        )
+
+
+{-| `len` bits from bit `lo` up, as an `Int`; `len` is at most 24 and the bits
+lie in at most three bytes. -}
+field : Int -> Int -> T -> Int
+field lo len a =
+    let
+        n =
+            Array.length a
+
+        first =
+            lo // 8
+
+        gathered =
+            byte (n - 1 - first) a
+                + Bitwise.shiftLeftBy 8 (byte (n - 2 - first) a)
+                + Bitwise.shiftLeftBy 16 (byte (n - 3 - first) a)
+    in
+    Bitwise.and (Bitwise.shiftRightBy (lo - 8 * first) gathered) (Bitwise.shiftLeftBy len 1 - 1)
+
+
+{-| `hi` above `lo`: the one's bytes before the other's. -}
+join : Int -> T -> T -> T
+join _ hi lo =
+    Array.prepend hi lo
+
+
+xor : T -> T -> T
+xor a b =
+    Array.map2 Bitwise.xor a b
+
+
+check : T -> Int
+check a =
+    field 0 24 a

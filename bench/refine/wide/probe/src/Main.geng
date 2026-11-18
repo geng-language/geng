@@ -1,0 +1,108 @@
+module Main exposing (main)
+
+{-| A wide value as an `Array UInt8`, high byte first, checked by today's
+checker (m4-refine-wrap.md §WR34): what a predicate can say when the width is
+the array's length. Each goal's truth is worked out by hand in its comment:
+T holds, F does not.
+-}
+
+import Array.Builder as Builder
+import Bitwise
+import Task exposing (Task)
+import UInt64
+import UInt8
+
+
+type alias Ipv6 =
+    (a : Array UInt8 where Array.length a == 16)
+
+
+type alias Half =
+    (h : Array UInt8 where Array.length h == 8)
+
+
+-- WIDTHS AS LENGTHS
+
+
+{-| T: the routing prefix is the top 8 bytes. -}
+prefix64 : Ipv6 -> Half
+prefix64 a =
+    Array.slice 0 8 a
+
+
+{-| T: the interface identifier is the bottom 8. -}
+interfaceId : Ipv6 -> Half
+interfaceId a =
+    Array.slice 8 16 a
+
+
+{-| F: a /48 prefix is 6 bytes, not 8. -}
+prefix48 : Ipv6 -> Half
+prefix48 a =
+    Array.slice 0 6 a
+
+
+{-| T: a prefix and an identifier joined are an address. -}
+join : Half -> Half -> Ipv6
+join p i =
+    Array.prepend p i
+
+
+{-| T: an address with one byte changed is still 16 bytes. -}
+withHost : UInt8 -> Ipv6 -> Ipv6
+withHost b a =
+    Array.set 15 b a
+
+
+{-| T: two addresses `xor`ed byte by byte are an address. -}
+difference : Ipv6 -> Ipv6 -> Ipv6
+difference a b =
+    Array.map2 Bitwise.xor a b
+
+
+-- FIELDS AS NUMBERS
+
+
+{-| T: the subnet id, bytes 6 and 7, is below 2^16. -}
+subnetId : Ipv6 -> (r : Int where 0 <= r && r < 65536)
+subnetId a =
+    UInt8.toInt (Array.getProven 6 a) * 256 + UInt8.toInt (Array.getProven 7 a)
+
+
+{-| F: it is not below 2^15. -}
+subnetIdSmall : Ipv6 -> (r : Int where 0 <= r && r < 32768)
+subnetIdSmall a =
+    UInt8.toInt (Array.getProven 6 a) * 256 + UInt8.toInt (Array.getProven 7 a)
+
+
+{-| T: the low 32 bits of a `UInt64` are below 2^32: a literal past 2^31 in a
+predicate. -}
+low32 : UInt64 -> (r : UInt64 where r < 4294967296)
+low32 x =
+    Bitwise.and x (4294967295 : UInt64)
+
+
+-- THE ADDRESS AS ONE NUMBER
+
+
+{-| T: one more than an address, carried from the low byte, at 16 bytes. -}
+next : Ipv6 -> Ipv6
+next a =
+    let
+        go i carry builder =
+            if i < 0 then
+                builder
+
+            else
+                let
+                    s =
+                        UInt8.toInt (Builder.getProven i builder) + carry
+                in
+                go (i - 1) (Bitwise.shiftRightBy 8 s) (Builder.set i (UInt8.fromIntWrap s) builder)
+    in
+    Builder.toArray (go 15 1 (Builder.fromArray a))
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

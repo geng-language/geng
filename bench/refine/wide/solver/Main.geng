@@ -1,0 +1,301 @@
+module Main exposing (main)
+
+{-| The questions the checker would ask of a wide value read as one integer
+(geng-lang `m4-refine-wrap.md` §WR34), put to its Omega test
+(`Geng.Refine.Omega`) as it is today. A refinement is linear in the value,
+and a shift or a mask by a constant is a quotient and a remainder, as `modBy`
+by a constant is (§WR4): `a = 2^k q + r`, `0 <= r < 2^k`. So a goal at 512
+bits is the same question as at 32, with constants of 512 bits.
+
+Each goal is asked as its negation, one conjunction for each way it can be
+false: it is proved when every one is unsatisfiable, refuted when one has a
+solution. Each is solved `repeat` times, best of `rounds`, and printed with
+its answer and the microseconds a solve took.
+-}
+
+import BigInt exposing (BigInt)
+import Console
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Omega as Omega
+import Int64
+import Task exposing (Task)
+import Time
+
+
+rounds : Int
+rounds =
+    5
+
+
+repeat : Int
+repeat =
+    200
+
+
+type alias Goal =
+    { name : String
+    , truth : Bool
+    , cases : Array { eqs : Array Lin, ineqs : Array Lin }
+    }
+
+
+v : String -> Lin
+v =
+    Lin.variable
+
+
+k : BigInt -> Lin
+k =
+    Lin.constant
+
+
+pow2 : Int -> BigInt
+pow2 n =
+    BigInt.shiftLeftBy n BigInt.one
+
+
+{-| `2^n * x` -}
+times : Int -> Lin -> Lin
+times n x =
+    Lin.scale (pow2 n) x
+
+
+{-| `x >= y` as `x - y >= 0`. -}
+atLeast : Lin -> Lin -> Lin
+atLeast x y =
+    Lin.sub x y
+
+
+{-| `x < y` as `y - x - 1 >= 0`. -}
+below : Lin -> Lin -> Lin
+below x y =
+    Lin.sub (Lin.sub y x) (Lin.fromInt 1)
+
+
+{-| `0 <= x < 2^n` -}
+within : Int -> Lin -> Array Lin
+within n x =
+    [ atLeast x (Lin.fromInt 0), below x (k (pow2 n)) ]
+
+
+{-| `a = 2^n q + r` with `0 <= r < 2^n`: `q` is `a` shifted right by `n`,
+`r` its low `n` bits. -}
+split : Int -> String -> String -> String -> { eqs : Array Lin, ineqs : Array Lin }
+split n a q r =
+    { eqs = [ Lin.sub (v a) (Lin.add (times n (v q)) (v r)) ], ineqs = within n (v r) }
+
+
+{-| The facts, and the goal false one way. -}
+ask : Array { eqs : Array Lin, ineqs : Array Lin } -> Array Lin -> Array Lin -> { eqs : Array Lin, ineqs : Array Lin }
+ask facts eqs ineqs =
+    { eqs = Array.flatten (Array.map .eqs facts) |> Array.append eqs
+    , ineqs = Array.flatten (Array.map .ineqs facts) |> Array.append ineqs
+    }
+
+
+goals : Int -> Array Goal
+goals w =
+    let
+        h =
+            w // 2
+
+        address n =
+            { eqs = [], ineqs = within w (v n) }
+    in
+    [ -- T: the top half is below 2^h.
+      { name = "high half"
+      , truth = True
+      , cases =
+            [ ask [ address "a", split h "a" "q" "r" ] [] [ below (v "q") (Lin.fromInt 0) ]
+            , ask [ address "a", split h "a" "q" "r" ] [] [ atLeast (v "q") (k (pow2 h)) ]
+            ]
+      }
+    -- F: the top half is not below 2^(h-1).
+    , { name = "high half, too small"
+      , truth = False
+      , cases = [ ask [ address "a", split h "a" "q" "r" ] [] [ atLeast (v "q") (k (pow2 (h - 1))) ] ]
+      }
+    -- T: a top and a bottom half joined fit the width.
+    , { name = "join fits"
+      , truth = True
+      , cases =
+            [ ask [ { eqs = [ Lin.sub (v "j") (Lin.add (times h (v "p")) (v "i")) ], ineqs = within h (v "p") |> Array.append (within h (v "i")) } ]
+                []
+                [ atLeast (v "j") (k (pow2 w)) ]
+            ]
+      }
+    -- T: an address split and joined again is itself.
+    , { name = "round trip"
+      , truth = True
+      , cases =
+            [ ask [ address "a", split h "a" "q" "r" ] [] [ below (Lin.add (times h (v "q")) (v "r")) (v "a") ]
+            , ask [ address "a", split h "a" "q" "r" ] [] [ below (v "a") (Lin.add (times h (v "q")) (v "r")) ]
+            ]
+      }
+    -- T: one more, wrapped, is one more when the value is not the largest.
+    , { name = "next"
+      , truth = True
+      , cases =
+            let
+                facts =
+                    [ address "a"
+                    , { eqs = [ Lin.sub (Lin.add (v "a") (Lin.fromInt 1)) (Lin.add (times w (v "c")) (v "n")) ], ineqs = within w (v "n") }
+                    , { eqs = [], ineqs = [ below (v "a") (Lin.sub (k (pow2 w)) (Lin.fromInt 1)) ] }
+                    ]
+            in
+            [ ask facts [] [ below (v "n") (Lin.add (v "a") (Lin.fromInt 1)) ]
+            , ask facts [] [ below (Lin.add (v "a") (Lin.fromInt 1)) (v "n") ]
+            ]
+      }
+    -- T: an address within a /48 prefix's range has that prefix.
+    , { name = "in its prefix"
+      , truth = True
+      , cases =
+            let
+                s =
+                    w - 48
+
+                facts =
+                    [ address "a"
+                    , split s "a" "q" "r"
+                    , { eqs = [], ineqs = within 48 (v "p") }
+                    , { eqs = [], ineqs = [ atLeast (v "a") (times s (v "p")), below (v "a") (Lin.add (times s (v "p")) (k (pow2 s))) ] }
+                    ]
+            in
+            [ ask facts [] [ below (v "q") (v "p") ]
+            , ask facts [] [ below (v "p") (v "q") ]
+            ]
+      }
+    -- T: a smaller address has a top half no larger.
+    , { name = "order by top half"
+      , truth = True
+      , cases =
+            [ ask [ address "a", address "b", split h "a" "qa" "ra", split h "b" "qb" "rb", { eqs = [], ineqs = [ below (v "a") (v "b") ] } ]
+                []
+                [ below (v "qb") (v "qa") ]
+            ]
+      }
+    -- F: and not a top half smaller.
+    , { name = "order, strictly"
+      , truth = False
+      , cases =
+            [ ask [ address "a", address "b", split h "a" "qa" "ra", split h "b" "qb" "rb", { eqs = [], ineqs = [ below (v "a") (v "b") ] } ]
+                []
+                [ atLeast (v "qa") (v "qb") ]
+            ]
+      }
+    -- T: a 16-bit field from bit h - 5 is below 2^16.
+    , { name = "field 16"
+      , truth = True
+      , cases = [ ask [ address "a", split (h - 5) "a" "q1" "r1", split 16 "q1" "q2" "f" ] [] [ atLeast (v "f") (k (pow2 16)) ] ]
+      }
+    ]
+
+
+main : Task Never {}
+main =
+    [ 64, 128, 256, 512 ]
+        |> Array.map (\w -> goals w |> Array.map (time w))
+        |> Array.flatten
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+answer : Goal -> String
+answer goal =
+    let
+        found =
+            Array.map (\c -> Omega.satisfiable c.eqs c.ineqs) goal.cases
+
+        sat =
+            Array.any
+                (\a ->
+                    when a is
+                        Omega.Sat _ ->
+                            True
+
+                        _ ->
+                            False
+                )
+                found
+
+        unknown =
+            Array.any
+                (\a ->
+                    when a is
+                        Omega.Unknown ->
+                            True
+
+                        _ ->
+                            False
+                )
+                found
+    in
+    if unknown then
+        "unknown"
+
+    else if sat then
+        "refuted"
+
+    else
+        "proved"
+
+
+time : Int -> Goal -> Task x {}
+time w goal =
+    let
+        work _ =
+            Array.foldl (\_ _ -> answer goal) "" (Array.repeat repeat {})
+
+        once best left =
+            if left == 0 then
+                Task.succeed best
+
+            else
+                Task.await Time.now <| \before ->
+                    let
+                        said =
+                            work {}
+                    in
+                    Task.await Time.now <| \after ->
+                        let
+                            ms =
+                                Int64.toInt (Time.inMilliseconds (Time.diff before after))
+                        in
+                        once
+                            (if ms < best.ms then
+                                { ms = ms, said = said }
+
+                             else
+                                best
+                            )
+                            (left - 1)
+    in
+    once { ms = 1000000, said = "" } rounds
+        |> Task.andThen
+            (\best ->
+                let
+                    expected =
+                        if goal.truth then
+                            "proved"
+
+                        else
+                            "refuted"
+                in
+                Console.write
+                    (goal.name
+                        ++ "\t"
+                        ++ String.fromInt w
+                        ++ "\t"
+                        ++ best.said
+                        ++ (if best.said == expected then
+                                ""
+
+                            else
+                                " (expected " ++ expected ++ ")"
+                           )
+                        ++ "\t"
+                        ++ String.fromInt (best.ms * 1000 // repeat)
+                        ++ "\n"
+                    )
+            )

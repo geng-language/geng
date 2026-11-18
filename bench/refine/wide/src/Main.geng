@@ -1,0 +1,146 @@
+module Main exposing (main)
+
+{-| What a fixed-width unsigned value wider than 64 bits costs to work with
+(geng-lang `m4-refine-wrap.md` §WR34), the same workloads over each
+representation: `run.py` puts one of `../big/W.geng` (`gren-bignum`'s
+`BigInt`), `../octets/W.geng` (an `Array UInt8`, high byte first) or
+`../word/W.geng` (`UInt64`, at 64 bits only) beside this as `W`.
+
+Each workload does `ops` operations at a width over `count` values made from
+the same bytes whichever `W` it is, is run `rounds` times, and prints its best
+time and a check value, the low 24 bits of what it computed: every
+representation must print the same check at the same width.
+-}
+
+import Console
+import Int64
+import Task exposing (Task)
+import Time
+import W
+
+
+rounds : Int
+rounds =
+    5
+
+
+count : Int
+count =
+    1000
+
+
+ops : Int
+ops =
+    100000
+
+
+main : Task Never {}
+main =
+    W.widths
+        |> Array.map workloads
+        |> Array.flatten
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+{-| The `i`th value's bytes at a width, high byte first. -}
+bytesOf : Int -> Int -> Array Int
+bytesOf width i =
+    Array.initialize (width // 8) 0 (\j -> modBy 256 (i * 7919 + j * 104729 + i * j * 31 + (i // 7) * 13))
+
+
+workloads : Int -> Array (Task Never {})
+workloads width =
+    let
+        values =
+            Array.initialize count 0 (\i -> W.fromBytes (bytesOf width i))
+
+        copies =
+            Array.initialize count 0 (\i -> W.fromBytes (bytesOf width i))
+
+        half =
+            width // 2
+
+        highs =
+            Array.map (W.high half) values
+
+        lows =
+            Array.map (W.low half) values
+
+        at i array =
+            Array.get (modBy count i) array |> Maybe.withDefault (W.zero width)
+
+        each work =
+            loop work 0 0
+
+        loop work i acc =
+            if i < ops then
+                loop work (i + 1) (work i acc)
+
+            else
+                acc
+    in
+    [ time width
+        "compare"
+        (\_ ->
+            each
+                (\i acc ->
+                    if W.compare (at i values) (at (i + 1) values) == LT then
+                        acc + 1
+
+                    else
+                        acc
+                )
+        )
+    , time width
+        "equal"
+        (\_ ->
+            each
+                (\i acc ->
+                    if W.equal (at i values) (at i copies) then
+                        acc + 1
+
+                    else
+                        acc
+                )
+        )
+    , time width "add" (\_ -> W.check (Array.foldl (\_ s -> Array.foldl (W.add width) s values) (W.zero width) (Array.repeat (ops // count) {})))
+    , time width "sub" (\_ -> W.check (Array.foldl (\_ s -> Array.foldl (\v d -> W.sub width d v) s values) (W.zero width) (Array.repeat (ops // count) {})))
+    , time width "low half" (\_ -> each (\i acc -> acc + W.check (W.low half (at i values))))
+    , time width "high half" (\_ -> each (\i acc -> acc + W.check (W.high half (at i values))))
+    , time width "shift 13" (\_ -> each (\i acc -> acc + W.check (W.shr 13 (at i values))))
+    , time width "field 16" (\_ -> each (\i acc -> acc + W.field (half - 5) 16 (at i values)))
+    , time width "join" (\_ -> each (\i acc -> acc + W.check (W.join half (at i highs) (at (i + 1) lows))))
+    , time width "xor" (\_ -> each (\i acc -> acc + W.check (W.xor (at i values) (at (i + 1) values))))
+    ]
+
+
+time : Int -> String -> ({} -> Int) -> Task x {}
+time width name work =
+    let
+        once best left =
+            if left == 0 then
+                Task.succeed best
+
+            else
+                Task.await Time.now <| \before ->
+                    let
+                        check =
+                            work {}
+                    in
+                    Task.await Time.now <| \after ->
+                        let
+                            ms =
+                                Int64.toInt (Time.inMilliseconds (Time.diff before after))
+                        in
+                        once
+                            (if ms < best.ms then
+                                { ms = ms, check = check }
+
+                             else
+                                best
+                            )
+                            (left - 1)
+    in
+    once { ms = 1000000, check = 0 } rounds
+        |> Task.andThen (\best -> Console.write (name ++ "\t" ++ String.fromInt width ++ "\t" ++ String.fromInt best.ms ++ "\t" ++ String.fromInt (modBy 16777216 best.check) ++ "\n"))

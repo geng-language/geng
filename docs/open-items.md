@@ -11128,7 +11128,12 @@ the way to build the first Geng-written compiler from source.
       elements, owed where a record is built or updated and known wherever
       one is met (§WR32, Dgmk28), and a `Maybe`'s payload, its element,
       refined where an array's element may be, which ends Dgmk25 (§WR33,
-      Dgmk29); next, the other surveys. Left by §WR33: `withDefault` of a
+      Dgmk29), and a fixed-width unsigned type wider than 64 bits surveyed
+      (§WR34: each platform's own integer 2 to 241 times as fast as an
+      `Array UInt8` on node and the BEAM, and read as one integer every
+      goal answered; the leaning a `core` `BigInt` of each platform's
+      integers, the name and `2 ^ k` asked); next, Gilbert's answers, then
+      the other surveys. Left by §WR33: `withDefault` of a
       `Maybe` a callback made, a `Dict`'s values and `Result`'s `Ok`,
       `String.firstIndexOf`'s index. Left by §WR32: a signature's record's and a variant's
       fields' elements, and an element written as a refined alias. Left by §WR31:

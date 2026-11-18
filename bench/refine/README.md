@@ -58,3 +58,15 @@
   in the history at 8db0a0e7). `run.py Z3` builds them natively and on node
   and times them on `bit-ops`' CNFs against Z3's SAT core; `fuzz.py SAT Z3`
   holds the native build to Z3 on random CNF (their docstrings say how).
+- `payloads/` is `m4-refine-wrap.md` §WR33: refinements on a `Maybe`'s
+  payload. `census.py TREE...` counts each name bound to a payload and the
+  ones used as another array's index or tested against a bound;
+  `probe/src/Main.geng` is 16 goals, each one's truth in its comment.
+- `wide/` is `m4-refine-wrap.md` §WR34: a fixed-width unsigned type
+  wider than 64 bits. `run.py` times ten operations at 64 to 512 bits over
+  `gren-bignum`'s `BigInt`, an `Array UInt8` and `UInt64`, natively, on
+  node and on the BEAM; `platform.js` and `platform.erl` are the same
+  over JavaScript's `BigInt` and Erlang's integers; `run.py memory` the
+  bytes a value; `run.py solver` the Omega test on the goals a value read
+  as one integer raises; `probe/src/Main.geng` is 10 goals over an
+  address as bytes, each one's truth in its comment.
