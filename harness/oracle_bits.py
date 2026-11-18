@@ -68,11 +68,16 @@ def is_symbol(e) -> bool:
 
 
 def type_of(symbol: str) -> tuple[int, bool]:
-    """An atom's type by its name: after `^`, else `Int`."""
+    """An atom's type by the name after its last `^`, else `Int` (a `^` inside
+    a remainder's or a call's name is its operand's). A `BigInt` has
+    none, and `oracle.py` puts no question with one as bit vectors."""
     name = symbol.strip("|")
-    if "^" in name:
-        return TYPES.get(name.rsplit("^", 1)[1], TYPES["Int"])
-    return TYPES["Int"]
+    m = re.search(r"\^([A-Za-z][A-Za-z0-9]*)$", name)
+    if m is None:
+        return TYPES["Int"]
+    if m.group(1) not in TYPES:
+        raise ValueError(f"no width for {symbol!r}")
+    return TYPES[m.group(1)]
 
 
 def number(e) -> int | None:

@@ -37,6 +37,9 @@ values are made small where the problem allows, each atom tried at 0, 1 and
 checker asks it what the Omega test does not prove of a call between values
 (§WR26, Dgmk23).
 
+A `BigInt` has no word (§WR36): a problem with one of its atoms is answered
+`Unknown` without being built.
+
 @docs Outcome, satisfiable, bitCall, isBitCall
 
 -}
@@ -48,7 +51,7 @@ import Geng.Refine.Atom as Atom
 import Geng.Refine.Formula as F exposing (Formula(..))
 import Geng.Refine.Lin as Lin exposing (Lin)
 import Geng.Refine.Omega exposing (Answer(..))
-import Geng.Refine.Width as Width exposing (Width)
+import Geng.Refine.Width as Width exposing (Fixed, Width)
 import Geng.Sat as Sat
 
 
@@ -71,6 +74,15 @@ type alias St =
 {-| Whether values of the atoms' types satisfy every one of `formulas`. -}
 satisfiable : Int -> Array Formula -> Outcome
 satisfiable budget formulas =
+    if Array.any (\f -> Array.any (\a -> (Width.ofAtom a).fixed == Nothing) (F.atoms f)) formulas then
+        { answer = Unknown, nodes = 0, clauses = 0, conflicts = 0 }
+
+    else
+        blasted budget formulas
+
+
+blasted : Int -> Array Formula -> Outcome
+blasted budget formulas =
     let
         built =
             litsOf formulas 0 [] { g = Aig.empty {}, words = Dict.empty }
@@ -357,11 +369,27 @@ wordOf atom st =
 unsigned type. -}
 wordWidth : Width -> Int
 wordWidth w =
-    if BigInt.isNegative w.lo then
-        Width.bits w
+    let
+        fixed =
+            fixedOf w
+    in
+    if BigInt.isNegative fixed.lo then
+        fixed.bits
 
     else
-        Width.bits w + 1
+        fixed.bits + 1
+
+
+{-| A type's range and bits: `satisfiable` builds no problem with a
+`BigInt` atom, so every type here has them; `Int`'s stands in otherwise. -}
+fixedOf : Width -> Fixed
+fixedOf w =
+    when w.fixed is
+        Just fixed ->
+            fixed
+
+        Nothing ->
+            { lo = BigInt.fromInt -2147483648, hi = BigInt.fromInt 2147483647, bits = 32 }
 
 
 makeWord : String -> (taken st : St) -> { st : St, word : Array Int }
@@ -392,13 +420,13 @@ makeWord atom st =
                 Nothing ->
                     let
                         w =
-                            Width.ofAtom atom
+                            fixedOf (Width.ofAtom atom)
 
                         signed =
                             BigInt.isNegative w.lo
 
                         made =
-                            onGraphWord (Aig.inputs (Width.bits w)) st
+                            onGraphWord (Aig.inputs w.bits) st
                     in
                     { st = made.st
                     , word =
@@ -430,10 +458,10 @@ method : String -> Width -> String -> Array (Array Int) -> (taken st : St) -> { 
 method atom width name operands st =
     let
         n =
-            Width.bits width
+            (fixedOf width).bits
 
         signed =
-            BigInt.isNegative width.lo
+            BigInt.isNegative (fixedOf width).lo
 
         operand i =
             Array.get i operands |> Maybe.withDefault [] |> Aig.resize n

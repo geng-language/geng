@@ -1,0 +1,93 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`nextUnwrapped` promises this of its result:
+
+    0 <= a2 && a2 < 340282366920938463463374607431768211456
+
+and I cannot show it here:
+
+91|     a + 1
+        ^^^^^
+
+Here, with this value for its result, that is:
+
+    -1 <= a && a <= 340282366920938463463374607431768211454
+
+What I know here:
+
+    0 <= a && a <= 340282366920938463463374607431768211455
+        from the refinement on `a`
+
+With `a = 340282366920938463463374607431768211455`, it is False.
+
+
+-- CANNOT DECIDE A REFINEMENT ------------------------------------ src/Main.geng
+
+`square` promises this of its result:
+
+    r >= 0
+
+and I could not decide whether it holds here:
+
+109|     a * a
+         ^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= a * a
+
+I know nothing here that bears on it.
+
+I cannot decide it: it is about a product of two values, and what I know of
+products does not settle it: two values at least 0 multiply to one at least 0. A
+bound on one of them, or a test just before it, can settle it.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`sumTooSmall` promises this of its result:
+
+    r < 340282366920938463463374607431768211456
+
+and I cannot show it here:
+
+103|     a + b
+         ^^^^^
+
+Here, with this value for its result, that is:
+
+    a + b <= 340282366920938463463374607431768211455
+
+What I know here:
+
+    0 <= a && a <= 340282366920938463463374607431768211455
+        from the refinement on `a`
+    0 <= b && b <= 340282366920938463463374607431768211455
+        from the refinement on `a2`
+
+With `a = 340282366920938463463374607431768211455` and `b = 1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`topTooSmall` promises this of its result:
+
+    r < 9223372036854775808
+
+and I cannot show it here:
+
+33|     BigInt.shiftRightBy 64 a
+        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    divFloor 18446744073709551616 a <= 9223372036854775807
+
+What I know here:
+
+    0 <= a && a <= 340282366920938463463374607431768211455
+        from the refinement on `a`
+
+With `a = 170141183460469231731687303715884105728` and `divFloor
+18446744073709551616 a = 9223372036854775808`, it is False.
+

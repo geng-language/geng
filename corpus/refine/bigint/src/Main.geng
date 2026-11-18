@@ -1,0 +1,157 @@
+module Main exposing (main)
+
+{-| `BigInt` in the checker (m4-refine-wrap.md §WR36, Dgmk30): an integer
+with no range, so its arithmetic is exact and owes nothing; its own module's
+arithmetic, tests and bits by a constant read as `Basics`' and `Bitwise`'s
+are, as two's complement of unbounded width; a width written as a
+refinement, `0 <= a && a < 2^128` with the bound in its digits; and
+wrapping written as `maskTo`. Every goal §WR34.4 asked the Omega test as
+one integer is here as code. -}
+
+import BigInt
+import Task exposing (Task)
+
+
+{-| A 128-bit unsigned value: an IPv6 address, a UUID. -}
+type alias U128 =
+    (a : BigInt where 0 <= a && a < 340282366920938463463374607431768211456)
+
+
+
+-- HALVES AND FIELDS
+
+
+{-| The top half is below 2^64. -}
+top : U128 -> (r : BigInt where 0 <= r && r < 18446744073709551616)
+top a =
+    BigInt.shiftRightBy 64 a
+
+
+{-| ... and not always below 2^63. -}
+topTooSmall : U128 -> (r : BigInt where r < 9223372036854775808)
+topTooSmall a =
+    BigInt.shiftRightBy 64 a
+
+
+{-| A mask is below its width, whatever the value's sign or size. -}
+low : BigInt -> (r : BigInt where 0 <= r && r < 18446744073709551616)
+low a =
+    BigInt.maskTo 64 a
+
+
+{-| Split and joined is itself. -}
+rejoin : (a : BigInt) -> (r : BigInt where r == a)
+rejoin a =
+    BigInt.shiftLeftBy 64 (BigInt.shiftRightBy 64 a) + BigInt.maskTo 64 a
+
+
+{-| Two halves joined with `+` fit 128 bits. -}
+join : (hi : BigInt where 0 <= hi && hi < 18446744073709551616) -> (lo : BigInt where 0 <= lo && lo < 18446744073709551616) -> U128
+join hi lo =
+    BigInt.shiftLeftBy 64 hi + lo
+
+
+{-| A 16-bit field, by a shift and a mask. -}
+field : BigInt -> (r : BigInt where 0 <= r && r < 65536)
+field a =
+    BigInt.and 65535 (BigInt.shiftRightBy 48 a)
+
+
+{-| `and` with a negative constant clears the low bits. -}
+cleared : (a : BigInt) -> (r : BigInt where r <= a && a - r < 16)
+cleared a =
+    BigInt.and -16 a
+
+
+{-| `or` with a constant sets bits, never lowering the value. -}
+raised : (a : BigInt) -> (r : BigInt where r >= a)
+raised a =
+    BigInt.or 0xFF a
+
+
+{-| A signed byte's view. -}
+signedByte : BigInt -> (r : BigInt where -128 <= r && r <= 127)
+signedByte a =
+    BigInt.toSigned 8 a
+
+
+
+-- NOTHING WRAPS
+
+
+{-| One more, wrapped as 128 bits, is a U128. -}
+next : U128 -> U128
+next a =
+    BigInt.maskTo 128 (a + 1)
+
+
+{-| One more, not wrapped, is not always. -}
+nextUnwrapped : U128 -> U128
+nextUnwrapped a =
+    a + 1
+
+
+{-| A sum of two U128s is below 2^129: there is no wrap to prove. -}
+sum : U128 -> U128 -> (r : BigInt where r < 680564733841876926926749214863536422912)
+sum a b =
+    a + b
+
+
+{-| ... and not below 2^128. -}
+sumTooSmall : U128 -> U128 -> (r : BigInt where r < 340282366920938463463374607431768211456)
+sumTooSmall a b =
+    a + b
+
+
+{-| A product of two values owes nothing, and is not linear. -}
+square : BigInt -> (r : BigInt where r >= 0)
+square a =
+    a * a
+
+
+
+-- THE MODULE'S OWN
+
+
+{-| `abs` is never negative, and `subBy b a` is `a - b`. -}
+distance : BigInt -> BigInt -> (r : BigInt where r >= 0)
+distance a b =
+    BigInt.abs (BigInt.subBy b a)
+
+
+{-| `fitsUnsigned 8` is the range it names. -}
+fits : BigInt -> (r : BigInt where 0 <= r && r < 256)
+fits a =
+    if BigInt.fitsUnsigned 8 a then
+        a
+
+    else
+        0
+
+
+{-| `isEven` is a remainder by 2, known in each branch: an odd value less
+one halves exactly too. -}
+halved : (a : BigInt) -> (r : BigInt where 2 * r <= a && a - 2 * r < 2 || a < 0)
+halved a =
+    if BigInt.isEven a then
+        a // 2
+
+    else
+        (a - 1) // 2
+
+
+{-| `modBy` at `BigInt` by a literal past every fixed width. -}
+modded : BigInt -> (r : BigInt where 0 <= r && r < 1000000000000000000000)
+modded a =
+    modBy 1000000000000000000000 a
+
+
+{-| `fromInt` is the same value. -}
+widened : (n : Int where n > 5) -> (r : BigInt where r > 5)
+widened n =
+    BigInt.fromInt n
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

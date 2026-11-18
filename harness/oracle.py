@@ -216,7 +216,10 @@ def script(queries: list[Query]) -> str:
     one inside it, every answer after an echo naming it."""
     lines = ["(set-option :print-success false)", f"(set-option :timeout {Z3_TIMEOUT_MS})"]
     for q in queries:
-        bits = oracle_bits.Question(q.body, q.defines) if oracle_bits.has_bits(q.defines) else None
+        # a `BigInt` has no width to blast at (§WR36): its questions stay
+        # linear arithmetic, as the checker's blaster leaves them undecided
+        unbounded = any("^BigInt|" in line for line in q.body)
+        bits = oracle_bits.Question(q.body, q.defines) if oracle_bits.has_bits(q.defines) and not unbounded else None
         # Z3's incremental solver, which `push` gives, takes `clearLowest`
         # past the timeout after other questions; bit-blasted, 0.07 s
         check = "(check-sat-using (then simplify bit-blast sat))" if bits else "(check-sat)"

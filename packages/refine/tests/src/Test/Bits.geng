@@ -83,6 +83,107 @@ tests =
                 |> Expect.equal (Just [ Width.typed (at "Int64") (Atom.remainderKey "m" (Lin.constant (BigInt.shiftLeftBy 40 BigInt.one)) (xAt (at "Int64"))) ])
         , test "a UInt8 constant past 255: not read" <| \_ ->
             Bits.read (at "UInt8") "and" [ Lin.fromInt 256, xAt (at "UInt8") ] |> Expect.equal Nothing
+        , bigIntTests
+        ]
+
+
+{-| `BigInt`'s by a constant (§WR36): each reading against the `BigInt`
+module's own answer, at values to 2^200 on both sides of zero, with masks
+of every sign and size, counts both ways past 128 and widths to 130, and
+every remainder by `2^h` within its type, which past 64 bits is a `BigInt`
+and bounded only by the lemmas. -}
+bigIntTests : Test
+bigIntTests =
+    let
+        width =
+            Width.bigInt
+
+        xw =
+            xAt width
+
+        two h =
+            BigInt.shiftLeftBy h BigInt.one
+
+        ofType =
+            [ 0, 1, 2, 7, 64, 65, 127, 128, 129, 200 ]
+                |> Array.mapAndFlatten (\h -> [ two h, BigInt.subBy BigInt.one (two h), BigInt.add (two h) (BigInt.fromInt 12345) ])
+                |> Array.mapAndFlatten (\v -> [ v, BigInt.negate v ])
+
+        masksAt =
+            [ BigInt.zero, BigInt.one, BigInt.fromInt 255, BigInt.fromInt 0xF0, BigInt.fromInt -1, BigInt.fromInt -16, BigInt.subBy BigInt.one (two 64), BigInt.subBy BigInt.one (two 128), BigInt.add (two 100) (BigInt.fromInt 0xFF), BigInt.negate (two 70), BigInt.fromInt -0x0F01 ]
+
+        check label reading expected acc =
+            when reading is
+                Nothing ->
+                    Array.pushLast (label ++ ": not read") acc
+
+                Just l ->
+                    let
+                        compiled =
+                            compile width l
+                    in
+                    Array.foldl
+                        (\v inner ->
+                            when compiled.value v is
+                                Just got ->
+                                    if got == expected v then
+                                        when compiled.outside v is
+                                            Just atom_ ->
+                                                Array.pushLast (label ++ " at " ++ BigInt.toString v ++ ": " ++ atom_ ++ " outside its type") inner
+
+                                            Nothing ->
+                                                inner
+
+                                    else
+                                        Array.pushLast (label ++ " at " ++ BigInt.toString v ++ ": " ++ BigInt.toString got ++ " for " ++ BigInt.toString (expected v)) inner
+
+                                Nothing ->
+                                    Array.pushLast (label ++ " at " ++ BigInt.toString v ++ ": not evaluated") inner
+                        )
+                        acc
+                        ofType
+
+        logical name f =
+            Array.foldl
+                (\c acc ->
+                    acc
+                        |> check (name ++ " " ++ BigInt.toString c ++ " x") (Bits.read width name [ Lin.constant c, xw ]) (\v -> f c v)
+                        |> check (name ++ " x " ++ BigInt.toString c) (Bits.read width name [ xw, Lin.constant c ]) (\v -> f v c)
+                )
+                []
+                masksAt
+
+        counted name f ks =
+            Array.foldl (\k acc -> check (name ++ " " ++ String.fromInt k) (Bits.read width name [ Lin.fromInt k, xw ]) (\v -> f k v) acc) [] ks
+
+        shiftCounts =
+            Array.range -3 3 ++ [ -130, -129, -64, 31, 64, 65, 129, 200 ]
+
+        widths =
+            Array.range -1 9 ++ [ 31, 32, 63, 64, 65, 127, 128, 129, 130 ]
+    in
+    describe "BigInt, unbounded, against the BigInt module"
+        [ test "and" <| \_ -> logical "and" BigInt.and |> Expect.equal []
+        , test "or" <| \_ -> logical "or" BigInt.or |> Expect.equal []
+        , test "xor" <| \_ -> logical "xor" BigInt.xor |> Expect.equal []
+        , test "complement" <| \_ -> check "complement" (Bits.read width "complement" [ xw ]) BigInt.complement [] |> Expect.equal []
+        , test "shiftLeftBy" <| \_ -> counted "shiftLeftBy" BigInt.shiftLeftBy shiftCounts |> Expect.equal []
+        , test "shiftRightBy" <| \_ -> counted "shiftRightBy" BigInt.shiftRightBy shiftCounts |> Expect.equal []
+        , test "maskTo" <| \_ -> counted "maskTo" BigInt.maskTo widths |> Expect.equal []
+        , test "toSigned" <| \_ -> counted "toSigned" BigInt.toSigned widths |> Expect.equal []
+        , test "no constant is outside the type" <| \_ ->
+            Bits.read width "and" [ Lin.constant (two 300), xw ] |> Expect.notEqual Nothing
+        , test "a remainder past 64 bits is a BigInt, one at 64 a UInt64" <| \_ ->
+            [ Bits.read width "maskTo" [ Lin.fromInt 128, xw ], Bits.read width "maskTo" [ Lin.fromInt 64, xw ] ]
+                |> Array.map (Maybe.map (\l -> Array.map (\a -> (Width.ofAtom a).name) (Lin.variables l)))
+                |> Expect.equal [ Just [ "BigInt" ], Just [ "UInt64" ] ]
+        , test "shiftRightBy is a quotient that is a BigInt" <| \_ ->
+            Bits.read width "shiftRightBy" [ Lin.fromInt 64, xw ]
+                |> Maybe.map (\l -> Array.map (\a -> (Width.ofAtom a).name) (Lin.variables l))
+                |> Expect.equal (Just [ "BigInt" ])
+        , test "Bitwise's names alone are not BigInt's: popCount and shiftRightZfBy are not read" <| \_ ->
+            [ Bits.read width "popCount" [ Lin.fromInt 5 ], Bits.read width "shiftRightZfBy" [ Lin.fromInt 1, xw ] ]
+                |> Expect.equal [ Nothing, Nothing ]
         ]
 
 
@@ -103,6 +204,13 @@ type alias Type =
 at : String -> Width
 at name =
     Width.named name |> Maybe.withDefault Width.int
+
+
+{-| A fixed width's range and bits; the types `typeTests` takes all have
+them. -}
+fixedOf : Width -> Width.Fixed
+fixedOf width =
+    width.fixed |> Maybe.withDefault { lo = BigInt.zero, hi = BigInt.zero, bits = 0 }
 
 
 xAt : Width -> Lin
@@ -182,11 +290,11 @@ valuesOf : Width -> Array BigInt
 valuesOf width =
     let
         inRange b =
-            BigInt.compare b width.lo /= LT && BigInt.compare b width.hi /= GT
+            BigInt.compare b (fixedOf width).lo /= LT && BigInt.compare b (fixedOf width).hi /= GT
 
         powers =
             (Array.range 0 9 ++ [ 15, 16, 17, 30, 31, 32, 33, 62, 63, 64 ])
-                |> Array.keepIf (\h -> h <= width.bits)
+                |> Array.keepIf (\h -> h <= (fixedOf width).bits)
                 |> Array.mapAndFlatten
                     (\h ->
                         let
@@ -196,7 +304,7 @@ valuesOf width =
                         [ BigInt.subBy BigInt.one p, p, BigInt.add p BigInt.one, BigInt.negate p, BigInt.subBy BigInt.one (BigInt.negate p) ]
                     )
     in
-    ([ width.lo, BigInt.add width.lo BigInt.one, BigInt.subBy BigInt.one width.hi, width.hi ]
+    ([ (fixedOf width).lo, BigInt.add (fixedOf width).lo BigInt.one, BigInt.subBy BigInt.one (fixedOf width).hi, (fixedOf width).hi ]
         ++ Array.map BigInt.fromInt (Array.range -9 9)
         ++ powers
     )
@@ -213,10 +321,10 @@ masksOf width =
             -- into the type: the low `bits` bits, as the type reads them
             let
                 m =
-                    BigInt.modBy (BigInt.shiftLeftBy width.bits BigInt.one) b |> Maybe.withDefault b
+                    BigInt.modBy (BigInt.shiftLeftBy (fixedOf width).bits BigInt.one) b |> Maybe.withDefault b
             in
-            if BigInt.compare m width.hi == GT then
-                BigInt.subBy (BigInt.shiftLeftBy width.bits BigInt.one) m
+            if BigInt.compare m (fixedOf width).hi == GT then
+                BigInt.subBy (BigInt.shiftLeftBy (fixedOf width).bits BigInt.one) m
 
             else
                 m
@@ -226,7 +334,7 @@ masksOf width =
                 |> Array.map (\p -> BigInt.add (BigInt.shiftLeftBy 32 (BigInt.fromInt p)) (BigInt.fromInt p))
     in
     Array.map wrap patterns
-        ++ ([ width.lo, width.hi, BigInt.zero, BigInt.one, BigInt.fromInt -1, BigInt.fromInt -8, BigInt.fromInt 0x80, BigInt.fromInt 0xFF00 ]
+        ++ ([ (fixedOf width).lo, (fixedOf width).hi, BigInt.zero, BigInt.one, BigInt.fromInt -1, BigInt.fromInt -8, BigInt.fromInt 0x80, BigInt.fromInt 0xFF00 ]
                 ++ Array.map (\h -> BigInt.subBy BigInt.one (BigInt.shiftLeftBy h BigInt.one)) [ 7, 15, 31, 40, 63 ]
                 |> Array.map wrap
            )
@@ -251,7 +359,7 @@ typeTests t =
             masksOf width
 
         countsAt =
-            Array.range -2 (width.bits + 2)
+            Array.range -2 ((fixedOf width).bits + 2)
 
         check label reading expected acc =
             when reading is
@@ -406,11 +514,17 @@ compileAtom width name =
                 Nothing ->
                     when value v is
                         Just got ->
-                            if BigInt.compare got range.lo == LT || BigInt.compare got range.hi == GT then
-                                Just name
+                            when range.fixed is
+                                Just fixed ->
+                                    if BigInt.compare got fixed.lo == LT || BigInt.compare got fixed.hi == GT then
+                                        Just name
 
-                            else
-                                Nothing
+                                    else
+                                        Nothing
+
+                                Nothing ->
+                                    -- a `BigInt` has no range to leave
+                                    Nothing
 
                         Nothing ->
                             Nothing

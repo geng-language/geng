@@ -43,6 +43,17 @@ the call is one atom, which `Atom.callLemmas` bounds by the type's width
 (§WR14, Dgmk14). With no constant where one is needed, `Nothing`, and the
 call is read as any other.
 
+**`BigInt`** (§WR36, Dgmk30) has no width: its `BigInt.and`, `or`, `xor`,
+`complement`, `shiftLeftBy`, `shiftRightBy`, `maskTo` and `toSigned` read a
+value as two's complement of unbounded width, which is the table's signed
+column with nothing to saturate or wrap: `and c x` is the runs over `c`'s
+own bits, `shiftLeftBy k x` is `x * 2^k`, `shiftRightBy k x` is
+`divFloor (2^k) x`, a negative count shifting the other way as `BigInt`'s
+do; `maskTo w x` is `modBy (2^w) x` and `toSigned w x` is
+`modBy (2^w) (x + 2^(w-1)) - 2^(w-1)`, each `0` at a width below 1. Its
+remainders by `2^h` are typed as a fixed width's are up to 64 bits and are
+`BigInt`s past it, and its quotients are `BigInt`s.
+
 @docs read
 
 -}
@@ -51,7 +62,7 @@ import BigInt
 import Dict
 import Geng.Refine.Atom as Atom
 import Geng.Refine.Lin as Lin exposing (Lin)
-import Geng.Refine.Width as Width exposing (Width)
+import Geng.Refine.Width as Width exposing (Fixed, Width)
 
 
 {-| The method by its name (`and`, `shiftLeftBy`, …) at a type, and its
@@ -60,11 +71,11 @@ read : Width -> String -> Array Lin -> Maybe Lin
 read width name operands =
     let
         outside l =
-            when constantOf l is
-                Just c ->
-                    BigInt.compare c width.lo == LT || BigInt.compare c width.hi == GT
+            when { c = constantOf l, fixed = width.fixed } is
+                { c = Just c, fixed = Just fixed } ->
+                    BigInt.compare c fixed.lo == LT || BigInt.compare c fixed.hi == GT
 
-                Nothing ->
+                _ ->
                     False
 
         -- a shift's count is any Int, whatever the type
@@ -79,37 +90,103 @@ read width name operands =
         -- a constant the type cannot hold: no value of the type
         Nothing
 
-    else if name == "popCount" then
-        when Array.map constantOf operands is
-            [ Just c ] ->
-                Just (Lin.fromInt (onesIn width c))
-
-            _ ->
-                Nothing
-
     else
-        symbolic width name operands
+        when width.fixed is
+            Just fixed ->
+                if name == "popCount" then
+                    when Array.map constantOf operands is
+                        [ Just c ] ->
+                            Just (Lin.fromInt (onesIn fixed c))
+
+                        _ ->
+                            Nothing
+
+                else
+                    symbolic width fixed name operands
+
+            Nothing ->
+                unbounded name operands
 
 
+{-| An operation whose first operand is a count, an `Int` whatever the type. -}
 isShift : String -> Bool
 isShift name =
-    name == "shiftLeftBy" || name == "shiftRightBy" || name == "shiftRightZfBy"
+    Array.member name [ "shiftLeftBy", "shiftRightBy", "shiftRightZfBy", "maskTo", "toSigned" ]
 
 
-signed : Width -> Bool
-signed width =
-    BigInt.isNegative width.lo
+signed : Fixed -> Bool
+signed fixed =
+    BigInt.isNegative fixed.lo
 
 
-symbolic : Width -> String -> Array Lin -> Maybe Lin
-symbolic width name operands =
+{-| `BigInt`'s, as two's complement of unbounded width. -}
+unbounded : String -> Array Lin -> Maybe Lin
+unbounded name operands =
     let
-        n =
-            width.bits
+        width =
+            Width.bigInt
+
+        shifted by x =
+            if by < 0 then
+                floored width (Basics.negate by) x
+
+            else
+                Lin.scale (twoTo by) x
     in
     when { name = name, operands = Array.map (\l -> { lin = l, constant = constantOf l }) operands } is
         { name = "complement", operands = [ x ] } ->
-            if signed width then
+            Just (Lin.sub (Lin.negate x.lin) (Lin.fromInt 1))
+
+        { name = "and", operands = [ a, b ] } ->
+            withConstant a b (\c x -> andBy width c x)
+
+        { name = "or", operands = [ a, b ] } ->
+            withConstant a b (\c x -> Lin.sub (Lin.add x (Lin.constant c)) (andBy width c x))
+
+        { name = "xor", operands = [ a, b ] } ->
+            withConstant a b (\c x -> Lin.sub (Lin.add x (Lin.constant c)) (Lin.scale (BigInt.fromInt 2) (andBy width c x)))
+
+        { name = "shiftLeftBy", operands = [ { constant = Just k }, x ] } ->
+            count k |> Maybe.map (\by -> shifted by x.lin)
+
+        { name = "shiftRightBy", operands = [ { constant = Just k }, x ] } ->
+            count k |> Maybe.map (\by -> shifted (Basics.negate by) x.lin)
+
+        { name = "maskTo", operands = [ { constant = Just k }, x ] } ->
+            count k
+                |> Maybe.map
+                    (\w ->
+                        if w < 1 then
+                            Lin.fromInt 0
+
+                        else
+                            low width w x.lin
+                    )
+
+        { name = "toSigned", operands = [ { constant = Just k }, x ] } ->
+            count k
+                |> Maybe.map
+                    (\w ->
+                        if w < 1 then
+                            Lin.fromInt 0
+
+                        else
+                            Lin.sub (low width w (Lin.add x.lin (Lin.constant (twoTo (w - 1))))) (Lin.constant (twoTo (w - 1)))
+                    )
+
+        _ ->
+            Nothing
+
+
+symbolic : Width -> Fixed -> String -> Array Lin -> Maybe Lin
+symbolic width fixed name operands =
+    let
+        n =
+            fixed.bits
+    in
+    when { name = name, operands = Array.map (\l -> { lin = l, constant = constantOf l }) operands } is
+        { name = "complement", operands = [ x ] } ->
+            if signed fixed then
                 Just (Lin.sub (Lin.negate x.lin) (Lin.fromInt 1))
 
             else
@@ -131,7 +208,7 @@ symbolic width name operands =
                         if by < 1 then
                             x.lin
 
-                        else if signed width then
+                        else if signed fixed then
                             floored width (min by (n - 1)) x.lin
 
                         else if by >= n then
@@ -165,7 +242,7 @@ symbolic width name operands =
                         else if by >= n then
                             Lin.fromInt 0
 
-                        else if signed width then
+                        else if signed fixed then
                             Lin.sub (low width n (Lin.add (Lin.scale (twoTo by) x.lin) (Lin.constant (twoTo (n - 1))))) (Lin.constant (twoTo (n - 1)))
 
                         else
@@ -200,7 +277,7 @@ andBy : Width -> BigInt -> Lin -> Lin
 andBy width c x =
     let
         sumOf runsOf =
-            Array.foldl (\run acc -> Lin.add acc (Lin.sub (low width run.hi x) (low width run.lo x))) (Lin.fromInt 0) (runs width.bits runsOf)
+            Array.foldl (\run acc -> Lin.add acc (Lin.sub (low width run.hi x) (low width run.lo x))) (Lin.fromInt 0) (runs (Width.bits width |> Maybe.withDefault (BigInt.bitLength runsOf)) runsOf)
     in
     if BigInt.isNegative c then
         -- the zeros of `c` are the ones of its complement, `-c - 1`
@@ -242,7 +319,7 @@ runs n c =
 
 
 {-| The ones in `c`'s low `n` bits, its two's complement when negative. -}
-onesIn : Width -> BigInt -> Int
+onesIn : Fixed -> BigInt -> Int
 onesIn width c =
     let
         bits =
@@ -268,7 +345,7 @@ low width h x =
     if h == 0 then
         Lin.fromInt 0
 
-    else if h >= width.bits && Basics.not (signed width) && Basics.not (Lin.isConstant x) && within width x then
+    else if (width.fixed |> Maybe.map (\fixed -> h >= fixed.bits && Basics.not (signed fixed)) |> Maybe.withDefault False) && Basics.not (Lin.isConstant x) && within width x then
         x
 
     else
@@ -280,23 +357,26 @@ low width h x =
                 Lin.variable (Width.typed (holding h) (Atom.remainderKey "m" (Lin.constant (twoTo h)) x))
 
 
-{-| The narrowest of `Int`, `Int64` and `UInt64` that holds `0` to
-`2^h - 1`. -}
+{-| The narrowest of `Int`, `Int64`, `UInt64` and `BigInt` that holds `0`
+to `2^h - 1`. -}
 holding : Int -> Width
 holding h =
     if h <= 31 then
         Width.int
 
     else if h <= 63 then
-        Width.named "Int64" |> Maybe.withDefault Width.int
+        Width.named "Int64" |> Maybe.withDefault Width.bigInt
+
+    else if h == 64 then
+        Width.named "UInt64" |> Maybe.withDefault Width.bigInt
 
     else
-        Width.named "UInt64" |> Maybe.withDefault Width.int
+        Width.bigInt
 
 
 {-| `divFloor (2^h) x` of a value of `width`, or of its low bits: within
-`Int` for a type of at most 32 bits, `h` being at least 1, and within
-`Int64` for a wider one. -}
+`Int` for a type of at most 32 bits, `h` being at least 1, within `Int64`
+for a wider one, and a `BigInt` of a `BigInt`. -}
 floored : Width -> Int -> Lin -> Lin
 floored width h x =
     when constantOf x is
@@ -306,11 +386,16 @@ floored width h x =
         Nothing ->
             Lin.variable
                 (Width.typed
-                    (if width.bits <= 32 then
-                        Width.int
+                    (when Width.bits width is
+                        Just n ->
+                            if n <= 32 then
+                                Width.int
 
-                     else
-                        Width.named "Int64" |> Maybe.withDefault Width.int
+                            else
+                                Width.named "Int64" |> Maybe.withDefault Width.bigInt
+
+                        Nothing ->
+                            Width.bigInt
                     )
                     (Atom.remainderKey "f" (Lin.constant (twoTo h)) x)
                 )

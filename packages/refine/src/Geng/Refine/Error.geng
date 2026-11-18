@@ -377,15 +377,17 @@ breaking goal values =
 
 outside : String -> String -> String
 outside intType value =
-    let
-        range =
-            Width.named intType |> Maybe.withDefault Width.int
-    in
-    if String.startsWith "-" value then
-        "below the smallest `" ++ intType ++ "`, " ++ BigInt.toString range.lo
+    -- only a fixed width owes a range: a `BigInt`'s arithmetic owes none
+    when (Width.named intType |> Maybe.withDefault Width.int).fixed is
+        Just range ->
+            if String.startsWith "-" value then
+                "below the smallest `" ++ intType ++ "`, " ++ BigInt.toString range.lo
 
-    else
-        "past the largest `" ++ intType ++ "`, " ++ BigInt.toString range.hi
+            else
+                "past the largest `" ++ intType ++ "`, " ++ BigInt.toString range.hi
+
+        Nothing ->
+            "outside `" ++ intType ++ "`"
 
 
 rewritten : Goal -> Array Block

@@ -39,7 +39,9 @@ element may be (§WR33, Dgmk29), which ends Dgmk25; a fixed-width
 unsigned type wider than 64 bits surveyed, bytes against a `BigInt`
 (§WR34), and a `core` `BigInt` chosen, each platform's own integer
 (Dgmk30); its type, primitives and modules built, `gren-bignum` left, and
-every operation at most 160 ns to 512 bits on every target (§WR35).**
+every operation at most 160 ns to 512 bits on every target (§WR35); the
+checker reading it, a type with no range, its module's functions exact
+(§WR36).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -3006,7 +3008,7 @@ with `BigInt` out of `Type.Class.members` so that `core` builds without it.
 
 The checker reads a `BigInt` literal as a constant and nothing else of the
 type: its operations' table and an atom with no range are §WR34's second
-piece, and `2 ^ k` in a predicate the third. No `BigInt` crosses an FFI
+piece (§WR36), and `2 ^ k` in a predicate the third. No `BigInt` crosses an FFI
 boundary on JavaScript or natively (the BEAM's inbound check takes any
 integer). A literal natively is parsed where it is evaluated.
 
@@ -3050,6 +3052,93 @@ to 128 bits; `BigInt` is ahead at `shift 13` from 256 bits and `xor` at
 where `platform.js` and `platform.erl` measured 80 and 72 bytes for the
 platform's own 512-bit integer. `./run.py solver` answers the nine goals
 as §WR34.4 did at every width, `core`'s `BigInt` now its arithmetic.
+
+## WR36 · The checker reads `BigInt` (2026-11-18)
+
+Dgmk30's second piece. **A `BigInt` is an integer type with no range: its
+atoms are bounded by nothing, its arithmetic is exact and owes nothing, and
+the `BigInt` module's arithmetic, tests and bits by a constant are read as
+`Basics`' and `Bitwise`'s are, as two's complement of unbounded width.**
+Every goal §WR34.4 put to the Omega test as one integer is now code
+`corpus/refine/bigint` checks, and Z3 agrees on its 32 questions.
+
+### WR36.1 · A type with no range
+
+`Width` was a name, a range and a width in bits; it is now a name and a
+`fixed : Maybe Fixed`, `BigInt` the ninth type and the one without, so
+every reader of a range had to say what it does without one, and the
+compiler found each. An atom `n@…^BigInt` is bounded by nothing
+(`Width.within` is `True`), `Basics`' instances at the type
+(`$i$Num$BigInt$add`, `$i$Ord$BigInt`, …) are read by the table that reads
+the other eight, and the fork's predicate reader takes `BigInt` among the
+integers a refinement may name. A literal is its value, in code and in a
+predicate: `wideLiteral` read `LBigInt` since §WR35, but neither walker
+asked it.
+
+Arithmetic at `BigInt` is its exact form, with no sum and so no obligation:
+`a + 1` is `a + 1`, not an atom owing a range, and a product of two values,
+which `multiply` makes a product atom, stays exact as at every type. A
+division and a remainder by a literal are the atoms they are at every type,
+typed `BigInt`, `remainderLemmas` giving each its exact meaning.
+
+### WR36.2 · The module's functions
+
+`bigIntOperation` reads `core`'s `BigInt` module by name, each exact:
+
+| functions | read as |
+|---|---|
+| `add`, `mul`, `negate` | `+`, `*`, negation |
+| `subBy b a` | `a - b` |
+| `abs`, `min`, `max` | `max a (-a)`, and `Basics`' `min` and `max` |
+| `fromInt`, `fromInt64` (and `i32_to_big`, `i64_to_big`) | the same value |
+| `isZero`, `isNegative` | `x == 0`, `x < 0` |
+| `isEven`, `isOdd` | `modBy 2 x == 0`, and not |
+| `fitsSigned w x`, `fitsUnsigned w x` | `-2^(w-1) <= x < 2^(w-1)`, `0 <= x < 2^w`, by a constant `w`; `x == 0` below 1 |
+| `and`, `or`, `xor`, `complement` | by a constant, `Bits.read`'s runs, at no width |
+| `shiftLeftBy k`, `shiftRightBy k` | `x * 2^k` and `divFloor (2^k) x`, a negative `k` the other way |
+| `maskTo w`, `toSigned w` | `modBy (2^w) x`, and `modBy (2^w) (x + 2^(w-1)) - 2^(w-1)`; `0` below 1 |
+
+`Bits.read` at `BigInt` is `unbounded`: the signed column of its table with
+nothing to saturate or wrap, the runs of a mask taken over the mask's own
+bits, its complement's for a negative one. A remainder by `2^h` is typed as
+at a fixed width up to 64 bits (`Int`, `Int64`, `UInt64`) and is a `BigInt`
+past it, bounded only by its lemmas; a quotient is a `BigInt`.
+
+The divisions (`quotBy`, `remainderBy`, `divBy`, `modBy`, and the two
+pairs) give a `Maybe` and are calls; so are `compare`, `toInt`, `powBy`,
+`bitLength` and `popCount`, the last two with `0` as a floor. Two values'
+bits, `BigInt.or hi lo`, are a call the checker does not see inside, and
+the bit-blaster, which needs a word for every atom, answers a problem with
+a `BigInt` atom `Unknown` without building it; a join is written with `+`.
+A predicate cannot call the module yet, its functions not being among
+the fork's parser's `Bitwise` methods: a width is written with comparisons
+and `modBy`.
+
+### WR36.3 · What holds it
+
+- **`corpus/refine/bigint`**, 21 goals: halves, a mask, a split joined, a
+  join by `+`, a field, `and` with a negative mask, `or`, `toSigned`, one
+  more wrapped and not, sums with no wrap to prove, `abs` of `subBy`,
+  `fitsUnsigned`, `isEven` known in each branch, `modBy` past every fixed
+  width, `fromInt`; each false one refuted with values that break it, and
+  `a * a >= 0` undecided, a product of two values, with the reason told
+  without `Int`'s bound, which a `BigInt` has none of.
+- **`Test.Bits`'s `BigInt` tests**, 12: each reading evaluated against the
+  `BigInt` module's own answer at values to 2^200 of both signs, masks of
+  each sign and size, counts both ways past 128 and widths to 130, every
+  remainder within its type; breaking `shiftRightBy`'s direction fails
+  them. `Test.Width` holds that a `BigInt` atom is bounded nowhere. The
+  suite is 200 on node, the BEAM and natively.
+- **The oracle**: Z3 agrees on all 32 of the case's questions. A question
+  with a `BigInt` atom is never put as bit vectors (`oracle.py`), and
+  `oracle_bits.type_of` refuses a type it has no width for rather than
+  reading it as `Int`.
+
+### WR36.4 · Left
+
+`2 ^ k` in a predicate, Dgmk30's third piece; the module's functions in a
+predicate; its divisions' `Maybe`s; and a square known to be at least 0,
+which would hold at every type and so is not a `BigInt` change.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
@@ -3097,8 +3186,9 @@ neighbours, `gren-toml`, the benches and their manifests move onto `core`'s
 `BigInt`, and `gren-bignum`'s `BigDecimal`, which `gren-toml`'s floats are,
 moves into `core` beside it; puritty's manifests, which name `gren-bignum`
 only for `gren-toml`, drop it in the same piece. A predicate may hold
-`2 ^ k`, both sides literals, folded to one constant. The order is §WR34.6's: the type and its run time first, then
-the checker's reading of its operations, then `2 ^ k`.
+`2 ^ k`, both sides literals, folded to one constant. The order is
+§WR34.6's: the type and its run time first, then the checker's reading of
+its operations, then `2 ^ k`.
 
 ## Dgmk29 · A `Maybe`'s payload is its element
 

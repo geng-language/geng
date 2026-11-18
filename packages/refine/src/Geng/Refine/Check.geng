@@ -2659,6 +2659,15 @@ leaf ctx env e state =
                 Nothing ->
                     freshFor ("the literal at " ++ spanText e.span) e.type_ state
 
+        ELit (Core.LBigInt digits) ->
+            -- a `BigInt` literal of any size, exactly (§WR36)
+            when wideLiteral (Core.LBigInt digits) is
+                Just value ->
+                    { value = VInt (Lin.constant value), state = state }
+
+                Nothing ->
+                    freshFor ("the literal at " ++ spanText e.span) e.type_ state
+
         ELit (Core.LString text) ->
             -- a string literal's count is known, so `split " " s` knows its
             -- separator is not empty (`m4-refine-t1.md` TO28)
@@ -5178,6 +5187,9 @@ type Operation
     | OEquiv Bool
     | OIsCtor Int
     | OEqCustom { same : Bool, range : Maybe { lo : Int, hi : Int } }
+    | OSubBy
+    | OAbs
+    | OBigTest String
 
 
 {-| `Integral`'s three methods that take the divisor first, `modBy d n`,
@@ -5346,6 +5358,9 @@ operation prims head args =
                     Nothing ->
                         Nothing
 
+            else if q.home.module_ == "BigInt" && Basics.not (isJust head.witness) then
+                bigIntOperation q.name arity
+
             else if q.home.module_ == "Basics" then
                 if witnessInt "Ord" && ((arity == 2 && (q.name == "min" || q.name == "max")) || (arity == 3 && q.name == "clamp")) then
                     Just (OChoose q.name)
@@ -5434,6 +5449,121 @@ operation prims head args =
 
             else
                 Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A function of `core`'s `BigInt` module (`m4-refine-wrap.md` §WR36,
+Dgmk30), each exact and none owing a range: its arithmetic as `Basics`'
+at the type, `subBy` the other way round; `fromInt` and `fromInt64` the
+same value; its bits as `Bits.read` reads them, by a constant; and its
+tests as the conditions they compute. Its divisions give a `Maybe` and its
+counts an `Int` of no linear meaning, and are calls like any other.
+-}
+bigIntOperation : String -> Int -> Maybe Operation
+bigIntOperation name arity =
+    when { name = name, arity = arity } is
+        { name = "add", arity = 2 } ->
+            Just OAdd
+
+        { name = "mul", arity = 2 } ->
+            Just OMul
+
+        { name = "subBy", arity = 2 } ->
+            Just OSubBy
+
+        { name = "negate", arity = 1 } ->
+            Just ONegate
+
+        { name = "abs", arity = 1 } ->
+            Just OAbs
+
+        { name = "min", arity = 2 } ->
+            Just (OChoose "min")
+
+        { name = "max", arity = 2 } ->
+            Just (OChoose "max")
+
+        { name = "fromInt", arity = 1 } ->
+            Just OSame
+
+        { name = "fromInt64", arity = 1 } ->
+            Just OSame
+
+        _ ->
+            if Array.member name [ "isZero", "isNegative", "isEven", "isOdd" ] && arity == 1 then
+                Just (OBigTest name)
+
+            else if Array.member name [ "fitsSigned", "fitsUnsigned" ] && arity == 2 then
+                Just (OBigTest name)
+
+            else if (name == "complement" && arity == 1) || (Array.member name [ "and", "or", "xor", "shiftLeftBy", "shiftRightBy", "maskTo", "toSigned" ] && arity == 2) then
+                Just (OBits { name = name, width = Width.bigInt })
+
+            else
+                Nothing
+
+
+intValue : Value -> Maybe Lin
+intValue v =
+    when v is
+        VInt l ->
+            Just l
+
+        _ ->
+            Nothing
+
+
+{-| A `BigInt` test (§WR36) as the condition it computes: `isEven` is a
+remainder by 2 of 0, and `fitsSigned w x` is `-2^(w-1) <= x < 2^(w-1)` by
+a constant width, as is `fitsUnsigned`'s `0 <= x < 2^w`; a width below 1
+fits only 0. -}
+bigTest : String -> Array Lin -> Maybe Formula
+bigTest name operands =
+    let
+        zero =
+            Lin.fromInt 0
+
+        twoTo h =
+            Lin.constant (BigInt.shiftLeftBy h BigInt.one)
+
+        fits w x within =
+            if Lin.isConstant w then
+                BigInt.toInt w.const
+                    |> Maybe.map
+                        (\n ->
+                            if n < 1 then
+                                F.eq x zero
+
+                            else
+                                within n
+                        )
+
+            else
+                Nothing
+
+        even x =
+            F.eq (remainder Width.bigInt IModBy (Lin.fromInt 2) x) zero
+    in
+    when { name = name, operands = operands } is
+        { name = "isZero", operands = [ x ] } ->
+            Just (F.eq x zero)
+
+        { name = "isNegative", operands = [ x ] } ->
+            Just (F.lt x zero)
+
+        { name = "isEven", operands = [ x ] } ->
+            Just (even x)
+
+        { name = "isOdd", operands = [ x ] } ->
+            Just (F.not (even x))
+
+        { name = "fitsSigned", operands = [ w, x ] } ->
+            fits w x (\n -> F.all [ F.ge x (Lin.negate (twoTo (n - 1))), F.lt x (twoTo (n - 1)) ])
+
+        { name = "fitsUnsigned", operands = [ w, x ] } ->
+            fits w x (\n -> F.all [ F.ge x zero, F.lt x (twoTo n) ])
 
         _ ->
             Nothing
@@ -5589,6 +5719,12 @@ primOperation op =
         "u32_to_u64" ->
             Just OSame
 
+        "i32_to_big" ->
+            Just OSame
+
+        "i64_to_big" ->
+            Just OSame
+
         "arr_length" ->
             Just (OMeasure "Array.length")
 
@@ -5658,6 +5794,26 @@ applyOperation env e op args values state =
 
         { op = ONegate, values = [ VInt a ] } ->
             arithmetic env e "the negation" ("-" ++ operand state a) (Just (Lin.negate a)) state
+
+        { op = OSubBy, values = [ VInt b, VInt a ] } ->
+            -- `BigInt.subBy b a` is `a - b` (§WR36)
+            arithmetic env e "the difference" (operand state a ++ " - " ++ operand state b) (Just (Lin.sub a b)) state
+
+        { op = OAbs, values = [ VInt a ] } ->
+            -- `BigInt.abs a` is the larger of `a` and `-a`
+            applyOperation env e (OChoose "max") args [ VInt a, VInt (Lin.negate a) ] state
+
+        { op = OBigTest name, values = ints } ->
+            when bigTest name (Array.mapAndKeepJust intValue ints) is
+                Just f ->
+                    if Array.length ints == Array.length (Array.mapAndKeepJust intValue ints) then
+                        { value = VBool f, state = state }
+
+                    else
+                        fresh
+
+                Nothing ->
+                    fresh
 
         { op = OSame, values = [ VInt a ] } ->
             { value = VInt a, state = state }
@@ -5890,18 +6046,27 @@ noteParts a b walked =
 when it is one inside `Int`, and otherwise a sum's atom, which owes its
 obligation if a goal reaches it (D827, D830). `written` is the operation as
 the program writes it, its operands by name.
+
+At `BigInt` nothing wraps and nothing is owed (§WR36): the value is its
+exact form, and a product of two values one fresh atom of the type.
 -}
 arithmetic : Env -> Expr -> String -> String -> Maybe Lin -> State -> Walked
 arithmetic env e kind written exact state =
-    when exact is
-        Just l ->
+    when { exact = exact, unbounded = (widthOf e.type_ |> Maybe.map .fixed) == Just Nothing } is
+        { exact = Just l, unbounded = True } ->
+            { value = VInt l, state = state }
+
+        { exact = Nothing, unbounded = True } ->
+            freshFor (kind ++ " at " ++ spanText e.span) e.type_ state
+
+        { exact = Just l } ->
             if Lin.isConstant l && inRange l.const then
                 { value = VInt l, state = state }
 
             else
                 newSum env e kind written exact state
 
-        Nothing ->
+        { exact = Nothing } ->
             newSum env e kind written exact state
 
 
@@ -6277,8 +6442,8 @@ remainder width kind d n =
     remainderAt kind d n |> retypeLin width
 
 
-{-| A literal of `Int64`, `UInt32` or `UInt64`, exactly; the narrow types'
-literals are `LInt`s. -}
+{-| A literal of `Int64`, `UInt32`, `UInt64` or `BigInt`, exactly; the
+narrow types' literals are `LInt`s. -}
 wideLiteral : Core.Literal -> Maybe BigInt
 wideLiteral lit =
     when lit is
@@ -8677,7 +8842,7 @@ solve kind definitionName problem goal state =
                     if Basics.not (productsHold model problem.atoms) then
                         -- the values break the goal only where a product is
                         -- not its factors' product: no counterexample
-                        Undecided productReason
+                        Undecided (productReason problem.atoms)
 
                     else
                         problem.atoms
@@ -8801,9 +8966,24 @@ blastBudget =
     100000
 
 
-productReason : String
-productReason =
-    "it is about a product of two values, and what I know of products does not settle it: two values at least 0 multiply to one at least 0, a row's cells end before the next row's begin, and a product stays inside `Int` when one value is at most 2^j and the other at most 2^k, with j + k at most 30, as when both are at most 32,768. A tighter bound on one of them, or a test just before it, can settle it"
+{-| Why a goal about a product is undecided: what is known of products,
+less the bound on staying inside `Int` when every product is of `BigInt`s,
+which have nothing to stay inside (§WR36). -}
+productReason : Array String -> String
+productReason atoms =
+    let
+        unbounded factor =
+            (Width.ofAtom factor).fixed == Nothing
+
+        allBig =
+            Array.mapAndKeepJust productFactors atoms
+                |> Array.all (\f -> unbounded f.left && unbounded f.right)
+    in
+    if allBig && Array.any isProduct atoms then
+        "it is about a product of two values, and what I know of products does not settle it: two values at least 0 multiply to one at least 0. A bound on one of them, or a test just before it, can settle it"
+
+    else
+        "it is about a product of two values, and what I know of products does not settle it: two values at least 0 multiply to one at least 0, a row's cells end before the next row's begin, and a product stays inside `Int` when one value is at most 2^j and the other at most 2^k, with j + k at most 30, as when both are at most 32,768. A tighter bound on one of them, or a test just before it, can settle it"
 
 
 {-| For each product in `atoms`, its factors held to their values in `model`
@@ -10274,6 +10454,9 @@ term names e =
         ELit (Core.LUInt64 n) ->
             wideLiteral (Core.LUInt64 n) |> Maybe.map Lin.constant
 
+        ELit (Core.LBigInt digits) ->
+            wideLiteral (Core.LBigInt digits) |> Maybe.map Lin.constant
+
         EVar name ->
             when Dict.get name names is
                 Just (VInt l) ->
@@ -10307,6 +10490,9 @@ term names e =
 
                 { op = Just ONegate, terms = [ Just a ] } ->
                     Just (Lin.negate a)
+
+                { op = Just OSubBy, terms = [ Just b, Just a ] } ->
+                    Just (Lin.sub a b)
 
                 { op = Just (OIntegral kind), terms = [ Just d, Just n ] } ->
                     Just (remainder (widthOf e.type_ |> Maybe.withDefault Width.int) kind d n)

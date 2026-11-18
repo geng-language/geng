@@ -357,6 +357,12 @@ callLemmas atoms =
 by the function as `callKey` names it. -}
 callBounds : String -> Maybe { lo : Int, hi : Int }
 callBounds function =
-    -- `popCount` at each integer type is from 0 to its width (§WR15)
-    Array.findFirst (\w -> String.endsWith (":Bitwise.$i$Bits$" ++ w.name ++ "$popCount") (unescapeAtom function)) Width.all
-        |> Maybe.map (\found -> { lo = 0, hi = Width.bits found.value })
+    -- `popCount` at each integer type is from 0 to its width (§WR15), and a
+    -- `BigInt`'s `bitLength` and `popCount` are counts (§WR36)
+    if Array.any (\name -> String.endsWith (":BigInt." ++ name) (unescapeAtom function)) [ "bitLength", "popCount" ] then
+        Just { lo = 0, hi = 2147483647 }
+
+    else
+        Array.findFirst (\w -> String.endsWith (":Bitwise.$i$Bits$" ++ w.name ++ "$popCount") (unescapeAtom function)) Width.all
+            |> Maybe.andThen (\found -> Width.bits found.value)
+            |> Maybe.map (\n -> { lo = 0, hi = n })

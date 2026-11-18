@@ -93,8 +93,8 @@ firstOf : (a : Array x where Array.length a > 0) -> x
 - a record's fields, `m.index` and `o.move.index`, of a name that is a
   record (Dnene13, below);
 - a name or field read directly is an integer, `Int` or any of `Int8`,
-  `UInt8`, `Int16`, `UInt16`, `UInt32`, `Int64` and `UInt64` (Dgmk15,
-  below), or a `Bool`, which is a condition (Dnene29): `(room : Int where not keep || 0 < room)` asks for
+  `UInt8`, `Int16`, `UInt16`, `UInt32`, `Int64`, `UInt64` and `BigInt`
+  (Dgmk15, Dgmk30, below), or a `Bool`, which is a condition (Dnene29): `(room : Int where not keep || 0 < room)` asks for
   room only when `keep` is `True`, and a caller passing `False` owes
   nothing; one of any other type is read through a measure: `core`'s sizes, `Array.length`, `Bytes.length`,
   `Bytes.Owned.length`, `String.count`, `Dict.count`, `Set.count` and
@@ -564,6 +564,24 @@ same value, so `UInt8.toInt b` indexes a table of 256; one that may wrap,
 the range of. `Bitwise` at a type other than `Int` is a call, in code a
 value in its type's range, and a predicate that reads it is not checked;
 `Bitwise.popCount` is from 0 to its type's width.
+
+**`BigInt`** ([`m4-refine-wrap.md`] §WR36). An integer of any size has no
+range: `a + b` and `a * b` at `BigInt` owe nothing, and a width is a
+refinement, `type alias U128 = (a : BigInt where 0 <= a && a <
+340282366920938463463374607431768211456)`, a literal of any size written in
+its digits. Wrapping is written: `BigInt.maskTo 128 (a + 1)` is a `U128`,
+`a + 1` is refuted at the largest one. The `BigInt` module's arithmetic is
+read as `Basics`' (`add`, `mul`, `negate`, `subBy b a` as `a - b`, `abs`,
+`min`, `max`), `fromInt` and `fromInt64` are the same value, `isZero`,
+`isNegative`, `isEven`, `isOdd`, `fitsSigned` and `fitsUnsigned` are the
+conditions they test, and `and`, `or`, `xor`, `complement`, `shiftLeftBy`,
+`shiftRightBy`, `maskTo` and `toSigned` by a constant are exact, as
+`Bitwise`'s are, reading a negative value as two's complement of unbounded
+width: `BigInt.shiftRightBy 64 a` of a `U128` is below 2^64, and
+`BigInt.shiftLeftBy 64 (BigInt.shiftRightBy 64 a) + BigInt.maskTo 64 a == a`.
+A predicate cannot call the module's functions yet: write a width with
+`modBy` or a comparison. Its divisions, which give a `Maybe`, and two values'
+bits are calls.
 
 **Bit operations by a constant** ([`m4-refine-wrap.md`] §WR12). `Bitwise`'s
 methods at `Int`, with a constant mask or count, are read exactly, as sums of

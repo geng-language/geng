@@ -1,6 +1,8 @@
 module Geng.Refine.Width exposing
-    ( Width
+    ( Fixed
+    , Width
     , all
+    , bigInt
     , bits
     , int
     , named
@@ -10,9 +12,9 @@ module Geng.Refine.Width exposing
     , within
     )
 
-{-| The eight integer types the checker reads (`m4-refine-wrap.md` §WR15,
+{-| The nine integer types the checker reads (`m4-refine-wrap.md` §WR15,
 Dgmk15): `Int`, and D2's three and D342's four others, each with its exact
-range.
+range, and `BigInt` (§WR36, Dgmk30), which has none.
 
 A value of a type other than `Int` is an atom whose name ends in `^` and the
 type's name (`n@…^UInt8`), so what any problem knows of it, its range, is in
@@ -20,7 +22,11 @@ its name, as a remainder's and a call's meaning is in theirs: a solver, a
 semver comparison and the oracle all read it from there. An atom with no
 `^` is an `Int`, so every name made before this reads as it did.
 
-@docs Width, all, int, named, ofAtom, strip, typed, within, bits
+A `BigInt` atom is `n@…^BigInt`, and what a problem knows of it from its
+name is nothing: its arithmetic is exact and owes no range, and a bit
+operation on it reads it as two's complement of unbounded width.
+
+@docs Width, Fixed, all, int, bigInt, named, ofAtom, strip, typed, within, bits
 
 -}
 
@@ -29,10 +35,17 @@ import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Lin as Lin exposing (Lin)
 
 
-{-| A type's name in `Basics`, its range and its width in bits. -}
+{-| A type's name in `Basics`, and its range and width in bits when it has
+them: every type but `BigInt`. -}
 type alias Width =
     { name : String
-    , lo : BigInt
+    , fixed : Maybe Fixed
+    }
+
+
+{-| A fixed-width type's range and its width in bits. -}
+type alias Fixed =
+    { lo : BigInt
     , hi : BigInt
     , bits : Int
     }
@@ -44,7 +57,13 @@ int =
     signed "Int" 32
 
 
-{-| The eight, `Int` first. -}
+{-| `BigInt`, an integer of any size. -}
+bigInt : Width
+bigInt =
+    { name = "BigInt", fixed = Nothing }
+
+
+{-| The nine, `Int` first and `BigInt` last. -}
 all : Array Width
 all =
     [ int
@@ -55,6 +74,7 @@ all =
     , unsigned "UInt32" 32
     , signed "Int64" 64
     , unsigned "UInt64" 64
+    , bigInt
     ]
 
 
@@ -64,15 +84,15 @@ signed name n =
         half =
             BigInt.shiftLeftBy (n - 1) BigInt.one
     in
-    { name = name, lo = BigInt.negate half, hi = BigInt.subBy BigInt.one half, bits = n }
+    { name = name, fixed = Just { lo = BigInt.negate half, hi = BigInt.subBy BigInt.one half, bits = n } }
 
 
 unsigned : String -> Int -> Width
 unsigned name n =
-    { name = name, lo = BigInt.zero, hi = BigInt.subBy BigInt.one (BigInt.shiftLeftBy n BigInt.one), bits = n }
+    { name = name, fixed = Just { lo = BigInt.zero, hi = BigInt.subBy BigInt.one (BigInt.shiftLeftBy n BigInt.one), bits = n } }
 
 
-{-| The type `Basics` calls `name`, if it is one of the eight. -}
+{-| The type `Basics` calls `name`, if it is one of the nine. -}
 named : String -> Maybe Width
 named name =
     Array.findFirst (\w -> w.name == name) all |> Maybe.map .value
@@ -118,13 +138,18 @@ strip atom =
         atom
 
 
-{-| `l` within `width`'s range. -}
+{-| `l` within `width`'s range: anything at all at `BigInt`. -}
 within : Width -> Lin -> Formula
 within width l =
-    F.all [ F.ge l (Lin.constant width.lo), F.le l (Lin.constant width.hi) ]
+    when width.fixed is
+        Just fixed ->
+            F.all [ F.ge l (Lin.constant fixed.lo), F.le l (Lin.constant fixed.hi) ]
+
+        Nothing ->
+            F.all []
 
 
-{-| The width in bits. -}
-bits : Width -> Int
+{-| The width in bits, `Nothing` at `BigInt`. -}
+bits : Width -> Maybe Int
 bits width =
-    width.bits
+    width.fixed |> Maybe.map .bits

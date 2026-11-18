@@ -1,9 +1,10 @@
 module Test.Width exposing (tests)
 
-{-| The eight integer types (geng-lang `m4-refine-wrap.md` §WR15, Dgmk15):
-each one's range is its width's, an atom's name carries its type and gives
-it back, an `Int`'s name is unchanged, and the bounds `atomBounds` takes
-from a name hold at the type's ends and nowhere past them.
+{-| The nine integer types (geng-lang `m4-refine-wrap.md` §WR15, Dgmk15;
+`BigInt`, §WR36): each fixed one's range is its width's, an atom's name
+carries its type and gives it back, an `Int`'s name is unchanged, the
+bounds `atomBounds` takes from a name hold at the type's ends and nowhere
+past them, and a `BigInt`'s hold everywhere.
 -}
 
 import BigInt
@@ -21,7 +22,15 @@ tests =
     describe "Geng.Refine.Width"
         [ test "each range is its width's" <| \_ ->
             Width.all
-                |> Array.map (\w -> { name = w.name, lo = BigInt.toString w.lo, hi = BigInt.toString w.hi })
+                |> Array.map
+                    (\w ->
+                        when w.fixed is
+                            Just fixed ->
+                                { name = w.name, lo = BigInt.toString fixed.lo, hi = BigInt.toString fixed.hi }
+
+                            Nothing ->
+                                { name = w.name, lo = "none", hi = "none" }
+                    )
                 |> Expect.equal
                     [ { name = "Int", lo = "-2147483648", hi = "2147483647" }
                     , { name = "Int8", lo = "-128", hi = "127" }
@@ -31,6 +40,7 @@ tests =
                     , { name = "UInt32", lo = "0", hi = "4294967295" }
                     , { name = "Int64", lo = "-9223372036854775808", hi = "9223372036854775807" }
                     , { name = "UInt64", lo = "0", hi = "18446744073709551615" }
+                    , { name = "BigInt", lo = "none", hi = "none" }
                     ]
         , test "a name carries its type and gives it back" <| \_ ->
             Width.all
@@ -54,13 +64,26 @@ tests =
                             holds n =
                                 F.holdsAt (Dict.set "a" n Dict.empty) (Width.within w (Lin.variable "a"))
                         in
-                        Basics.not (holds w.lo && holds w.hi) || holds (BigInt.subBy BigInt.one w.lo) || holds (BigInt.add w.hi BigInt.one)
+                        when w.fixed is
+                            Just fixed ->
+                                Basics.not (holds fixed.lo && holds fixed.hi) || holds (BigInt.subBy BigInt.one fixed.lo) || holds (BigInt.add fixed.hi BigInt.one)
+
+                            Nothing ->
+                                Basics.not (holds (BigInt.shiftLeftBy 300 BigInt.one) && holds (BigInt.negate (BigInt.shiftLeftBy 300 BigInt.one)))
                     )
                 |> Array.map .name
                 |> Expect.equal []
         , test "popCount is bounded by its type's width" <| \_ ->
             Width.all
-                |> Array.keepIf (\w -> Basics.not (popCountBound w (Width.bits w) && Basics.not (popCountBound w (Width.bits w + 1))))
+                |> Array.keepIf
+                    (\w ->
+                        when Width.bits w is
+                            Just n ->
+                                Basics.not (popCountBound w n && Basics.not (popCountBound w (n + 1)))
+
+                            Nothing ->
+                                False
+                    )
                 |> Array.map .name
                 |> Expect.equal []
         , test "a remainder's partner is of the remainder's type" <| \_ ->
