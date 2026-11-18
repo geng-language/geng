@@ -11126,8 +11126,11 @@ the way to build the first Geng-written compiler from source.
       `initialize`'s callback makes, the callback walked again for each
       element read or owed (§WR31, Dgmk27), and a record alias's fields'
       elements, owed where a record is built or updated and known wherever
-      one is met (§WR32, Dgmk28); next, `Maybe`'s payload, then the other
-      surveys. Left by §WR32: a signature's record's and a variant's
+      one is met (§WR32, Dgmk28), and a `Maybe`'s payload, its element,
+      refined where an array's element may be, which ends Dgmk25 (§WR33,
+      Dgmk29); next, the other surveys. Left by §WR33: `withDefault` of a
+      `Maybe` a callback made, a `Dict`'s values and `Result`'s `Ok`,
+      `String.firstIndexOf`'s index. Left by §WR32: a signature's record's and a variant's
       fields' elements, and an element written as a refined alias. Left by §WR31:
       `update`, `mapAndKeepJust` and `mapAndFlatten`'s elements, and a
       join's callbacks. Left by §WR21: a call inside

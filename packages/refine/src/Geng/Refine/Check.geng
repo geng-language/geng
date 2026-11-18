@@ -1696,10 +1696,15 @@ type alias State =
     , meantAt : Dict String String
     , meantUsed : Dict String {}
     , reasonWords : Dict String String
-    -- what each array's elements are known to be, by its key (§WR30)
+    -- what each array's elements, and each `Maybe`'s payload, are known
+    -- to be, by its key (§WR30, §WR33)
     , elements : Dict String ElementFact
-    -- each `Maybe` read out of an array, by its key, with the array's key
-    , payloads : Dict String String
+    -- each `Maybe` `findFirst` or `findLast` answered, by its key, with the
+    -- key of the array it searched (§WR33)
+    , found : Dict String String
+    -- the refinements on each `Maybe`'s payload that is not an `Int`, by its
+    -- key (§WR33)
+    , payloadFacts : Dict String (Array PayloadFact)
     }
 
 
@@ -1791,7 +1796,8 @@ emptyState recording explaining =
     , meantUsed = Dict.empty
     , reasonWords = Dict.empty
     , elements = Dict.empty
-    , payloads = Dict.empty
+    , found = Dict.empty
+    , payloadFacts = Dict.empty
     }
 
 
@@ -4243,7 +4249,9 @@ type alias ElementFact =
 `initialize`'s (§WR31): each element is its result for an element of the
 array `element.from` at its argument `element.binder`, or for an index at
 `index.binder` from `index.low` up to and not including `index.high`. `env`
-is where the call was, and `ctx` its module's.
+is where the call was, and `ctx` its module's. With `flatten`, the element is
+not the result but its own element, as `Maybe.andThen`'s payload is its
+callback's result's (§WR33).
 -}
 type alias Made =
     { ctx : Context
@@ -4251,6 +4259,7 @@ type alias Made =
     , callback : Expr
     , element : Maybe { binder : Int, from : String }
     , index : Maybe { binder : Int, low : Lin, high : Lin }
+    , flatten : Bool
     , origin : String
     }
 
@@ -4321,6 +4330,49 @@ knowElements key fact state =
     { state | elements = Dict.set key joined state.elements }
 
 
+{-| The key a value's elements are known by: an array's, or a `Maybe`'s, whose
+element is its payload (§WR33). -}
+containerKey : Value -> Maybe String
+containerKey value =
+    when value is
+        VContainer key ->
+            Just key
+
+        VCustom c ->
+            Just c.key
+
+        _ ->
+            Nothing
+
+
+{-| `Just`'s tag: `core` declares `Maybe` as `Just a | Nothing`. -}
+justTag : Int
+justTag =
+    0
+
+
+{-| A `Maybe` written in place, `Just x` or `Nothing`, as an array of one
+element or none: its payload's fact under its key, so a read of it or a
+function given it knows the payload as one whose payload is refined is known
+(§WR33). A value of another type, or one not written in place, is as it was.
+-}
+payloadKnown : Custom -> State -> State
+payloadKnown c state =
+    when { ctor = c.ctor, payload = Dict.get "Just.0" c.known } is
+        { ctor = Just "Nothing" } ->
+            madeOf c.key "from `Nothing`" [] [] state
+
+        { payload = Just v } ->
+            if Dict.member c.key state.elements then
+                state
+
+            else
+                madeOf c.key "from the `Just` written here" [ v ] [] state
+
+        _ ->
+            state
+
+
 {-| An element read out of the array `key` names, where it is read: what its
 elements are known to be is known of it. -}
 readElement : Env -> String -> Value -> State -> State
@@ -4365,7 +4417,7 @@ madeElement env e made state =
                         Just el ->
                             when valueAt el.binder is
                                 Just v ->
-                                    readElement bound.env el.from v bound.state
+                                    readElement bound.env el.from v (knowPayload bound.env el.from v bound.state)
 
                                 Nothing ->
                                     bound.state
@@ -4390,9 +4442,15 @@ madeElement env e made state =
                 after =
                     { st | goals = state.goals, queries = state.queries }
             in
-            when walked.value is
-                VInt r ->
+            when { flatten = made.flatten, value = walked.value } is
+                { flatten = False, value = VInt r } ->
                     knowHere env (F.eq e r) made.origin after
+
+                { flatten = True, value = VCustom c } ->
+                    readElement env c.key (VInt e) (payloadKnown c after)
+
+                { flatten = True, value = VContainer key } ->
+                    readElement env key (VInt e) after
 
                 _ ->
                     after
@@ -4405,8 +4463,17 @@ madeElement env e made state =
 predicate, read with `names` and the element's name for any one of them. -}
 elementsFromNamed : String -> Dict String Value -> Core.Named -> Value -> State -> State
 elementsFromNamed origin names named container state =
-    when { container = container, predicate = named.predicate, kind = containerOrInt named.binder.type_ } is
-        { container = VContainer key, predicate = Just p, kind = IsInt } ->
+    when { container = containerKey container, predicate = named.predicate, kind = containerOrInt named.binder.type_ } is
+        { container = Just key, predicate = Just _, kind = IsRecord } ->
+            payloadRefined key origin names named container state
+
+        { container = Just key, predicate = Just _, kind = IsContainer } ->
+            payloadRefined key origin names named container state
+
+        { container = Just key, predicate = Just _, kind = IsCustom } ->
+            payloadRefined key origin names named container state
+
+        { container = Just key, predicate = Just p, kind = IsInt } ->
             let
                 placeholder =
                     elementAtom state
@@ -4423,6 +4490,53 @@ elementsFromNamed origin names named container state =
 
         _ ->
             state
+
+
+{-| A refinement on a `Maybe`'s payload that is not an `Int` (§WR33): one
+payload has one key, so the refinement itself is kept, read with `names`, and
+known of the payload where a match finds `Just` or where it is given
+(`knowPayload`). An array's elements of such a type are not followed.
+-}
+type alias PayloadFact =
+    { named : Core.Named
+    , names : Dict String Value
+    , origin : String
+    }
+
+
+payloadRefined : String -> String -> Dict String Value -> Core.Named -> Value -> State -> State
+payloadRefined key origin names named container state =
+    when container is
+        VCustom _ ->
+            { state | payloadFacts = Dict.update key (\old -> Just (Array.pushLast { named = named, names = names, origin = origin } (Maybe.withDefault [] old))) state.payloadFacts }
+
+        _ ->
+            state
+
+
+{-| What the refinements kept for the `Maybe` `key` names say of its payload. -}
+knowPayload : Env -> String -> Value -> State -> State
+knowPayload env key payload state =
+    Array.foldl
+        (\fact acc ->
+            when fact.named.predicate is
+                Just p ->
+                    let
+                        unfolded =
+                            unfoldMeasures acc (Dict.set fact.named.binder.name payload fact.names) p
+                    in
+                    when predicate unfolded.names unfolded.expr is
+                        Just f ->
+                            knowHere env f fact.origin unfolded.state
+
+                        Nothing ->
+                            acc
+
+                Nothing ->
+                    acc
+        )
+        state
+        (Dict.get key state.payloadFacts |> Maybe.withDefault [])
 
 
 {-| An array given where its elements are asked to meet an element
@@ -4478,6 +4592,30 @@ owesElements env span about names named container state =
                     in
                     require { inner | facts = env.facts ++ one ++ known } span about named.source (Dict.set named.binder.name made.value names) p made.state
 
+                VCustom c ->
+                    -- a `Maybe`'s payload, where it is `Just` (§WR33): what
+                    -- was written in place, or the value its key names, with
+                    -- what its key is known to be
+                    let
+                        payload =
+                            when Dict.get "Just.0" c.known is
+                                Just v ->
+                                    v
+
+                                Nothing ->
+                                    lazyValue (c.key ++ ".Just.0") named.binder.type_
+
+                        entered =
+                            enter env state
+
+                        isJustHere =
+                            knowHere entered.env (F.eq c.tag (Lin.fromInt justTag)) "where it is `Just`" entered.state
+
+                        read =
+                            readElement entered.env c.key payload (knowPayload entered.env c.key payload (payloadKnown c isJustHere))
+                    in
+                    require entered.env span about named.source (Dict.set named.binder.name payload names) p read
+
                 _ ->
                     notChecked env span about named.source "the array is not a value the checker follows here" state
 
@@ -4510,17 +4648,12 @@ madeOf key origin values from state =
         others =
             Array.mapAndKeepJust
                 (\v ->
-                    when v is
-                        VContainer k ->
-                            elementsAs state k e |> Maybe.map .formula
-
-                        _ ->
-                            Nothing
+                    containerKey v |> Maybe.andThen (\k -> elementsAs state k e) |> Maybe.map .formula
                 )
                 from
     in
-    when { values = values, from = from } is
-        { values = [], from = [ VContainer k ] } ->
+    when { values = values, from = Array.map containerKey from } is
+        { values = [], from = [ Just k ] } ->
             -- each is one of a single array's: all it is known to be, the
             -- callbacks that made it among it
             when Dict.get k state.elements is
@@ -4556,7 +4689,7 @@ elementTable ctx env e exprs args result state =
                 EApp app ->
                     when (headOf app.fn).fn.node is
                         EGlobal q ->
-                            if q.home.package == "core" && (q.home.module_ == "Array" || q.home.module_ == "Array.Builder") then
+                            if q.home.package == "core" && (q.home.module_ == "Array" || q.home.module_ == "Array.Builder" || q.home.module_ == "Maybe") then
                                 Just q
 
                             else
@@ -4571,8 +4704,8 @@ elementTable ctx env e exprs args result state =
         -- the result made of the arguments at `values` and the arrays at
         -- `from`
         made values from =
-            when result is
-                VContainer key ->
+            when containerKey result is
+                Just key ->
                     madeOf key ("from what `" ++ (callee |> Maybe.map .name |> Maybe.withDefault "") ++ "` is given") (Array.map arg values) (Array.map arg from) state
 
                 _ ->
@@ -4591,11 +4724,15 @@ elementTable ctx env e exprs args result state =
         -- each element of the array at `element`'s `from`, or each index
         -- between `index`'s ends
         byCallback at element index =
-            when { result = result, callback = Array.get at exprs |> Maybe.andThen asLambda } is
-                { result = VContainer key, callback = Just callback } ->
+            byCallbackAs False at element index state
+
+        -- with `flatten`, each element is one of the callback's result's
+        byCallbackAs flatten at element index st =
+            when { result = containerKey result, callback = Array.get at exprs |> Maybe.andThen asLambda } is
+                { result = Just key, callback = Just callback } ->
                     let
                         placeholder =
-                            elementAtom state
+                            elementAtom st
                     in
                     knowElements key
                         { atom = placeholder.atom
@@ -4607,6 +4744,7 @@ elementTable ctx env e exprs args result state =
                               , callback = callback
                               , element = element
                               , index = index
+                              , flatten = flatten
                               , origin = "from what `" ++ (callee |> Maybe.map .name |> Maybe.withDefault "") ++ "`'s callback makes"
                               }
                             ]
@@ -4614,21 +4752,43 @@ elementTable ctx env e exprs args result state =
                         placeholder.state
 
                 _ ->
-                    state
+                    st
 
         -- a `Maybe` whose `Just` holds one of the elements of the array at
-        -- `i`: known of the payload where a match finds `Just` (`bindCtor`)
+        -- `i`: its payload is one of them, known where a match finds `Just`
+        -- (`bindCtor`) or where it is given (§WR33)
         maybeGives i =
             when { from = arg i, result = result } is
                 { from = VContainer key, result = VCustom c } ->
-                    if Dict.member key state.elements then
-                        { state | payloads = Dict.set c.key key state.payloads }
+                    when Dict.get key state.elements is
+                        Just fact ->
+                            knowElements c.key fact state
 
-                    else
-                        state
+                        Nothing ->
+                            state
 
                 _ ->
                     state
+
+        -- `findFirst`'s and `findLast`'s `Just`, whose `index` is one of the
+        -- array's at `i` and `value` one of its elements (`bindCtor`)
+        finds i =
+            when { from = arg i, result = result } is
+                { from = VContainer key, result = VCustom c } ->
+                    { state | found = Dict.set c.key key state.found }
+
+                _ ->
+                    state
+
+        -- the `Maybe` at `i`, its payload's fact under its key when it was
+        -- written in place
+        maybeAt i =
+            when arg i is
+                VCustom c ->
+                    Just { key = c.key, state = payloadKnown c state }
+
+                _ ->
+                    Nothing
     in
     when callee is
         Nothing ->
@@ -4653,6 +4813,45 @@ elementTable ctx env e exprs args result state =
 
                 { module_ = "Array", name = "last", arity = 1 } ->
                     maybeGives 0
+
+                { module_ = "Array", name = "findFirst", arity = 2 } ->
+                    finds 1
+
+                { module_ = "Array", name = "findLast", arity = 2 } ->
+                    finds 1
+
+                { module_ = "Maybe", name = "map", arity = 2 } ->
+                    when maybeAt 1 is
+                        Just m ->
+                            byCallbackAs False 0 (Just { binder = 0, from = m.key }) Nothing m.state
+
+                        Nothing ->
+                            state
+
+                { module_ = "Maybe", name = "andThen", arity = 2 } ->
+                    when maybeAt 1 is
+                        Just m ->
+                            byCallbackAs True 0 (Just { binder = 0, from = m.key }) Nothing m.state
+
+                        Nothing ->
+                            state
+
+                { module_ = "Maybe", name = "keepIf", arity = 2 } ->
+                    made [] [ 1 ]
+
+                { module_ = "Maybe", name = "withDefault", arity = 2 } ->
+                    -- the default or the payload
+                    when { d = arg 0, m = maybeAt 1, r = result } is
+                        { d = VInt d, m = Just m, r = VInt r } ->
+                            when elementsAs m.state m.key r is
+                                Just known ->
+                                    knowHere env (F.any [ F.eq r d, known.formula ]) ("the default or " ++ known.origin) m.state
+
+                                Nothing ->
+                                    m.state
+
+                        _ ->
+                            state
 
                 { module_ = "Array", name = "singleton", arity = 1 } ->
                     made [ 0 ] []
@@ -7166,18 +7365,24 @@ bindCtor contracts subject name args env state =
                         { env = env, state = state }
                         (Array.indexedMap (\i a -> { i = i, arg = a }) args)
 
-                -- a `Just` read out of an array holds one of its
-                -- elements (`elementTable`, §WR30)
+                -- a `Just`'s payload is what the `Maybe`'s key says of it: one
+                -- of an array's elements (`elementTable`, §WR30), or what its
+                -- refinement says (§WR33); and `findFirst`'s is an index in
+                -- the array it searched and one of its elements
                 read =
-                    when { payloadOf = Dict.get v.key state.payloads, arg = arg } is
-                        { payloadOf = Just from, arg = Just a } ->
+                    when arg is
+                        Just a ->
                             if isCore "Maybe" "Just" name then
-                                { bound | state = readElement bound.env from (customPart v name.name 0 a) bound.state }
+                                let
+                                    payload =
+                                        customPart v name.name 0 a
+                                in
+                                { bound | state = foundPayload bound.env (Dict.get v.key state.found) payload a (readElement bound.env v.key payload (knowPayload bound.env v.key payload bound.state)) }
 
                             else
                                 bound
 
-                        _ ->
+                        Nothing ->
                             bound
             in
             when { contract = contract, arg = arg } is
@@ -7202,6 +7407,47 @@ bindCtor contracts subject name args env state =
 
         _ ->
             Array.foldl inner { env = env, state = state } args
+
+
+{-| The payload of a `Just` `findFirst` or `findLast` answered, out of the
+array `from` names (§WR33): its `index` is one of the array's, and its `value`
+one of its elements. -}
+foundPayload : Env -> Maybe String -> Value -> Pattern -> State -> State
+foundPayload env from payload pattern state =
+    when { from = from, payload = payload, fields = patternRecordFields pattern } is
+        { from = Just key, payload = VRecord r, fields = Just fields } ->
+            let
+                field name =
+                    Array.findFirst (\f -> f.field == name) fields |> Maybe.map (\f -> fieldValue r name f.value.type_)
+
+                withIndex =
+                    when { index = field "index", measure = Dict.get key state.measures } is
+                        { index = Just (VInt i), measure = Just m } ->
+                            knowHere env (F.all [ F.le (Lin.fromInt 0) i, F.lt i (Lin.variable (measureKey m key)) ]) "from where `findFirst` or `findLast` found it" state
+
+                        _ ->
+                            state
+            in
+            when field "value" is
+                Just value ->
+                    readElement env key value withIndex
+
+                Nothing ->
+                    withIndex
+
+        _ ->
+            state
+
+
+{-| The fields of the record type a pattern matches, when it is a name's. -}
+patternRecordFields : Pattern -> Maybe (Array Core.FieldType)
+patternRecordFields pattern =
+    when patternType pattern is
+        Just (Core.TRecord { fields }) ->
+            Just fields
+
+        _ ->
+            Nothing
 
 
 {-| A pattern's binders in scope: the subject itself for a variable or an

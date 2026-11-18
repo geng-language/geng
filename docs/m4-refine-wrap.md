@@ -34,7 +34,8 @@ functions (§WR30, Dgmk26); the elements `map`, `indexedMap` and
 `initialize`'s callback makes, the callback walked again for each element
 read or owed (§WR31, Dgmk27); a record alias's fields' elements, owed where
 a record is built or updated and known wherever one is met (§WR32,
-Dgmk28); next, `Maybe`'s payload.**
+Dgmk28); a `Maybe`'s payload, its element, refined where an array's
+element may be (§WR33, Dgmk29), which ends Dgmk25.**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -2448,7 +2449,7 @@ refine case moves.
   (§WR32.)
 - **A loop's accumulator.** A fold that builds an array infers no fact of
   its elements.
-- **`Maybe`'s payload** (Dgmk25's third answer).
+- **`Maybe`'s payload** (Dgmk25's third answer; §WR33).
 
 ## WR31 · The elements a callback makes (2026-11-17)
 
@@ -2587,7 +2588,156 @@ record alias.
 A record at a signature's position, not an alias, names no element of its
 fields, nor does a variant's argument; a field's element written as a
 refined alias (`cells : Array Byte`) is refused as before. `Maybe`'s
-payload (Dgmk25's third answer) is next.
+payload (Dgmk25's third answer) is next (§WR33).
+
+## WR33 · A `Maybe`'s payload (2026-11-17)
+
+Dgmk25's third answer. **A `Maybe`'s payload may be named and refined
+wherever an array's element may, `Maybe (d : Int where 0 <= d && d < 16)`
+at a signature's argument or result and at a record alias's field: a
+`Maybe` is an array of at most one, so the payload is its element, carried
+in Core and on the wire as one is, and the checker keeps the payload's fact
+under the `Maybe`'s own key, known where a match finds `Just` and owed,
+where it is `Just`, where one is given (Dgmk29). `corpus/refine/maybe-payloads`:
+35 goals, the 29 true ones proved and the 6 false ones refuted. `core`'s
+`Array.rangeChecked`, which §WR29 left waiting for this, says how long its
+`Just`'s array is.**
+
+### WR33.1 · What code asks
+
+`bench/refine/payloads/census.py`, after §WR28's element census, finds
+each name a `Just` binds in a `when` whose subject is not an array's read,
+and counts the ones used as an array's index or tested against a bound
+within the lines under it; and the signatures whose result is a `Maybe` of
+a number, where a payload refinement would be written:
+
+| tree | payload reads | used as an index | tested against a bound | either | `-> Maybe <number>` |
+|---|---:|---:|---:|---:|---:|
+| puritty `vt` | 65 | 0 | 4 | 4 | 13 |
+| puritty `app` | 348 | 10 | 9 | 19 | 16 |
+| puritty `packages` | 141 | 4 | 2 | 6 | 8 |
+| `core` | 62 | 0 | 1 | 1 | 18 |
+| `packages/` (Geng's own) | 458 | 5 | 4 | 9 | 6 |
+| `compiler-common` | 34 | 0 | 0 | 0 | 1 |
+| `compiler-node` | 23 | 0 | 0 | 0 | 0 |
+| `gren-format-lib` | 198 | 1 | 7 | 8 | 3 |
+
+Read by hand, 13 of the 20 index rows are `Array.findFirst`'s `Just`,
+its `index` or its `value` read into another table: puritty's panes by a
+pane's id, `Builder.set found.index` and `Builder.update found.index`,
+under a refinement that the two are as long. No refinement can say today
+that `found.index` is in the array searched. Five are a record in a `Maybe`
+whose own fields index its rows (a listing's selected row), which the
+record's invariant already says and a `Just` match already assumes; two
+are a `Dict`'s value, which is not this piece. The signatures are where
+the payload is a digit (`hexDigit`, 0 to 15, in two trees), an index in a
+string (`String.firstIndexOf`, `lastIndexOf`), a row below a terminal's
+(`Vt.promptUp`, `promptDown`), a button of a dialog (`Dialog.buttonAt`),
+or a range checked against the limit (`Array.rangeChecked`, §WR29).
+
+### WR33.2 · The probe
+
+`bench/refine/payloads/probe` is 16 goals, 12 true and 4 false: a digit
+that may be missing owed where it is built (`hexDigit`; `hexDigitPast`'s
+`f` is 16) and read where a match finds it, through `withDefault` (a
+default of 0, and of 16, false), `Maybe.map` and `Maybe.andThen`; an index
+that may be missing as an argument (`Nothing`, `Just 3` past an empty
+array, false, and the last index); a record alias's selection kept by a
+row added, taken by a row dropped (false), and cleared; and where
+`findFirst` found it indexing an array as long as the one searched.
+**Today** each is refused at the first payload refinement, as §WR28's
+were; with each `Maybe Int` plain the six reads are each refuted at a
+payload of -1.
+
+### WR33.3 · The front end, Core and the wire
+
+`Canonicalize.Type.containerOf`, which said which types have a named
+element, gains `core`'s `Maybe`, its payload as its element: so a payload
+is named, typed and given its predicate's instances wherever an `Array`'s
+element is, at a signature's argument and result and at a record alias's
+field (§WR32), and written as a refined alias (`Maybe Nat`) as an
+element may be. Its path ends in `Element` and the wire carries it as
+`Named.element`, so Core, the wire, `Geng.Core.Wire`, the published
+interface and `geng package diff` are as they were: a changed payload is a
+MAJOR change as a changed element is (`semver/major`'s `digit`). Another
+type's argument stays refused (`Result String (n : Int where n > 0)`), and
+the hints name the payload: a type argument's, a refined alias's, a name
+out of reach's and `taken`'s.
+
+### WR33.4 · The checker
+
+**A payload is an element.** The fact over one element (§WR30.3) is kept
+under the `Maybe`'s key: an argument's or a result's refinement is known
+of it, a match that finds `Just` reads it (`bindCtor`), and a `Maybe` given
+where a payload refinement is asked owes the predicate of its payload with
+its tag `Just` known: what was written in place, `Just (code - 48)`, a
+branch's payload merged as any custom type's is, or the value its key
+names with what the key is known to be. `Nothing` owes nothing, since its
+tag is not `Just`. A `Maybe` written in place has its payload's fact under
+its key where a function is given it (`payloadKnown`), `Just x` an array
+of `x` and `Nothing` of none.
+
+**`core`'s functions, by the table.** `Array.get`, `first` and `last` give
+their `Maybe` the array's element fact under its own key, which the
+`payloads` map of §WR30 did for a match alone, so the payload is also
+known where it is given or defaulted; `Maybe.map` makes its payload by its
+callback, walked again for the payload as §WR31's are; `Maybe.andThen`'s
+is one of its callback's result's (`Made.flatten`); `keepIf` keeps its
+argument's; `withDefault d m` answers `d` or one of `m`'s payloads. A
+`Just` that `findFirst` or `findLast` answered has an `index` within the
+array it searched and a `value` that is one of its elements.
+
+**A payload that is not an `Int`.** §WR30's facts are over an `Int`
+atom; a record's or an array's payload is one value at its key, so its
+refinement is kept as it is written, with the names it reads
+(`PayloadFact`), and known of the payload where a match finds `Just` or
+where it is given, as a constructor's contract is (TO13). So a record
+whose fields are refined is a payload (`Maybe { index : Int where index
+>= 0 }`), owed and known; it was refused as a type's argument, and an
+`Array`'s element of that type, accepted since §WR30, is owed and not
+known, as before.
+
+**`rangeChecked`.** Its `Just` holds `range from to`, and its signature
+now says how long: `Maybe (r : Array Int where (to < from && Array.length r
+== 0) || (from <= to && Array.length r == to - from + 1))`. Naming its
+arguments makes the checker hold its body, whose `to - from` wraps; the
+test is now `2147483646 + min from 1 < to`, the same as before for every
+argument (from 1 up no span reaches the limit, and `2147483647 < to` never
+holds) without computing the span. Written as `range`'s test, `from <= 0
+&& 2147483646 + from < to`, the body was 26 nodes and the inliner's limit
+is 24, so `rangeChecked 0 2147483647` stopped folding to `Nothing`; the
+`min` form is under it, and `core-golden`'s `array-range-limit-checked`
+and `prim-coverage` fold as they did. The `core` case gains its three
+goals, proved.
+
+### WR33.5 · What holds it
+
+`corpus/refine/maybe-payloads` is the probe's 16 and seven more: a
+record's payload with a refined field, known after a match and owed of `Just
+{ index = 1 }` and of `Just { index = -1 }` (false); an array's payload's
+length owed of `Just [ x, x ]` and `Just [ x ]` (false) and read with no
+test; and `rangeChecked`'s `Just` indexed at `n - 1`. Knowing nothing where a
+match finds `Just` refutes six of the 29 proved; owing nothing loses five
+of the six refuted, the sixth a read; `findFirst`, `withDefault` and
+`Maybe.map` giving nothing each refute the goal that reads them.
+`semver/major` gains `digit`, its payload asking less; the reject cases are
+`refinement-payload-out-of-reach` and `refinement-payload-taken`, and
+`refinement-misplaced` and `refinement-alias-misplaced` move their type
+argument from `Maybe` to `Result`; `refinement-field-placement`'s record
+with a refined field inside a `Maybe` is now a payload, so its case puts it
+in a `Result`. `gren-format-lib`'s
+`ElementRefinements` fixture gains a signature's and a record alias's
+payload.
+
+### WR33.6 · What it does not do yet
+
+`withDefault` of a `Maybe` a callback made knows nothing of the default's
+other side, since a callback's walk is not a formula; nor does an `Int`
+payload's `withDefault` of a `Maybe` whose payload is a record. A `Dict`'s
+values, `Result`'s `Ok` and a custom type's arguments are other types'
+arguments, still refused; `String.firstIndexOf`'s index needs a string's
+length the checker reads, and `findIndex`'s -1 a refinement of its own.
+Dgmk25 is done.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
@@ -2623,6 +2773,17 @@ StepElement]`, beside `invariant` rather than in it, since an element's
 predicate holds of each element and the invariant of the record; on the
 wire `Alias`'s field 5. The checker asks them where it asks the invariant
 and knows them where it knows it (§WR32).
+
+## Dgmk29 · A `Maybe`'s payload is its element
+
+A `Maybe` is an array of at most one: its payload is named and refined
+where an array's element may be, carried as an element is in Core and on
+the wire, and its fact kept under the `Maybe`'s own key, known where a
+match finds `Just` and owed, under its tag being `Just`, where one is
+given (§WR33). A payload that is not an `Int` keeps its refinement as
+written, known of the one payload its key names, as a constructor's
+contract is. A step of its own for a payload, and a wire field for it, was
+the other way, and would carry what `Element` carries.
 
 ## Dgmk21 · Bit operations between values are answered by a SAT solver written in Geng
 
@@ -2708,3 +2869,5 @@ reads.
   callback again for it (§WR31).
 - **Dgmk28** — a record alias's field's element is a field element beside
   its invariant, `Alias.elements` (§WR32).
+- **Dgmk29** — a `Maybe`'s payload is its element: refined where an
+  array's element may be, its fact under the `Maybe`'s key (§WR33).

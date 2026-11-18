@@ -6,8 +6,9 @@ module Main
 -- files
   0 Main
   1 Array
-  2 Maybe
-  3 String
+  2 Basics
+  3 Maybe
+  4 String
 
 -- typed
   show
@@ -208,72 +209,61 @@ row : (String.String, Basics.Int, Basics.Int -> String.String)
 row =
   \label, from, to ->
     let
-      $n1 =
+      $n2 =
         app
           Main.show
           let
-            $m2 =
+            $n0 =
               let
-                $m1 =
+                $m0 =
                   prim i32_lt
                     from
-                    to
+                    1i32
               in
                 case
-                  $m1
+                  $m0
                 of
                   Basics.True#0 ->
-                    let
-                      $n0 =
-                        prim i32_sub
-                          to
-                          from
-                    in
-                      let
-                        $m0 =
-                          prim i32_lt
-                            $n0
-                            0i32
-                      in
-                        case
-                          $m0
-                        of
-                          Basics.True#0 ->
-                            Basics.True#0
-                          Basics.False#1 ->
-                            prim i32_eq
-                              $n0
-                              2147483647i32
-
-                  Basics.False#1 ->
-                    Basics.False#1
-
-          in
-            case
-              $m2
-            of
-              Basics.True#0 ->
-                Maybe.Nothing#1
-              Basics.False#1 ->
-                Maybe.Just#0
-                  app
-                    Array.range
                     from
-                    to
+                  Basics.False#1 ->
+                    1i32
 
-      $n2 =
-        prim str_append
-          $n1
-          "
-"
+            $n1 =
+              prim i32_add
+                2147483646i32
+                $n0
+          in
+            let
+              $m1 =
+                prim i32_lt
+                  $n1
+                  to
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
+                  Maybe.Nothing#1
+                Basics.False#1 ->
+                  Maybe.Just#0
+                    app
+                      Array.range
+                      from
+                      to
+
       $n3 =
         prim str_append
-          ": "
           $n2
+          "
+"
+      $n4 =
+        prim str_append
+          ": "
+          $n3
     in
       prim str_append
         label
-        $n3
+        $n4
 
 main : Task.Internal.Task Basics.Never {  }
 main =

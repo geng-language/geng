@@ -1,0 +1,170 @@
+module Main exposing (main)
+
+{-| Refinements on a `Maybe`'s payload (m4-refine-wrap.md §WR33): a value that
+may be missing, but is in range when it is there. Each goal's truth is worked
+out by hand in its comment: T holds, F does not.
+-}
+
+import Array
+import Array.Builder as Builder exposing (Builder)
+import Char
+import Task exposing (Task)
+
+
+-- A DIGIT THAT MAY BE MISSING
+
+
+{-| T: each `Just` holds a digit's value, below 16. -}
+hexDigit : Char -> Maybe (d : Int where 0 <= d && d < 16)
+hexDigit c =
+    let
+        code =
+            Char.toCode c
+    in
+    if 48 <= code && code <= 57 then
+        Just (code - 48)
+
+    else if 97 <= code && code <= 102 then
+        Just (code - 87)
+
+    else
+        Nothing
+
+
+{-| F: `f` is 16 when 86 is taken off, not 15. -}
+hexDigitPast : Char -> Maybe (d : Int where 0 <= d && d < 16)
+hexDigitPast c =
+    let
+        code =
+            Char.toCode c
+    in
+    if 97 <= code && code <= 102 then
+        Just (code - 86)
+
+    else
+        Nothing
+
+
+{-| T: a digit found indexes a 16-entry table, with no test. -}
+nibbleName : (names : Array String where Array.length names == 16) -> Char -> String
+nibbleName names c =
+    when hexDigit c is
+        Just d ->
+            Array.getProven d names
+
+        Nothing ->
+            "?"
+
+
+{-| T: the default is in range, and so is every digit. -}
+nibbleOrZero : (names : Array String where Array.length names == 16) -> Char -> String
+nibbleOrZero names c =
+    Array.getProven (Maybe.withDefault 0 (hexDigit c)) names
+
+
+{-| F: the default, 16, is past the table. -}
+nibbleOrPast : (names : Array String where Array.length names == 16) -> Char -> String
+nibbleOrPast names c =
+    Array.getProven (Maybe.withDefault 16 (hexDigit c)) names
+
+
+{-| T: a digit times 16 is below 256. -}
+highNibble : Char -> Maybe (b : Int where 0 <= b && b < 256)
+highNibble c =
+    Maybe.map (\d -> d * 16) (hexDigit c)
+
+
+{-| T: a digit of the first character, through `andThen`. -}
+firstDigit : String -> Maybe (d : Int where 0 <= d && d < 16)
+firstDigit s =
+    String.popFirst s |> Maybe.andThen (\p -> hexDigit p.first)
+
+
+-- AN INDEX THAT MAY BE MISSING, AS AN ARGUMENT
+
+
+{-| T: the index, when there is one, is in the array. -}
+pick : (a : Array Int) -> Maybe (i : Int where 0 <= i && i < Array.length a) -> Int
+pick a m =
+    when m is
+        Just i ->
+            Array.getProven i a
+
+        Nothing ->
+            0
+
+
+{-| T: no index asks nothing. -}
+pickNone : Array Int -> Int
+pickNone a =
+    pick a Nothing
+
+
+{-| F: 3 is past an array of any length up to 3. -}
+pickThree : Array Int -> Int
+pickThree a =
+    pick a (Just 3)
+
+
+{-| T: the last index of an array with one. -}
+pickLast : (a : Array Int where Array.length a > 0) -> Int
+pickLast a =
+    pick a (Just (Array.length a - 1))
+
+
+-- A SELECTION THAT MAY BE MISSING, IN A RECORD
+
+
+type alias Listing =
+    { rows : Array String
+    , selected : Maybe (i : Int where 0 <= i && i < Array.length rows)
+    }
+
+
+{-| T: the selected row, when there is one, with no test. -}
+selectedRow : Listing -> String
+selectedRow l =
+    when l.selected is
+        Just i ->
+            Array.getProven i l.rows
+
+        Nothing ->
+            ""
+
+
+{-| T: a row added keeps the selection in range. -}
+addRow : String -> Listing -> Listing
+addRow r l =
+    { l | rows = Array.pushLast r l.rows }
+
+
+{-| F: a row taken off may take the selected one with it. -}
+dropRow : Listing -> Listing
+dropRow l =
+    { l | rows = Array.dropLast 1 l.rows }
+
+
+{-| T: selecting nothing. -}
+clearSelection : Listing -> Listing
+clearSelection l =
+    { l | selected = Nothing }
+
+
+-- WHERE A FIND IS
+
+
+{-| T: where `findFirst` found it indexes an array as long as the one searched,
+when `core` says its index is in the array. -}
+paneOf : Int -> (ids : Array Int) -> (panes : Array String where Array.length panes == Array.length ids) -> String
+paneOf pane ids panes =
+    when Array.findFirst (\x -> x == pane) ids is
+        Just found ->
+            Array.getProven found.index panes
+
+        Nothing ->
+            ""
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

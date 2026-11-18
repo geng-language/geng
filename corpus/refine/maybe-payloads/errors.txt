@@ -1,0 +1,135 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+Every `Listing` keeps this, so a record of its shape built or updated here must:
+
+    0 <= i && i < Array.length listing.rows
+
+and I cannot show it here:
+
+146|     { l | rows = Array.dropLast 1 l.rows }
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= l.selected.Just.0 && l.selected.Just.0 < Array.length dropLast's result
+ at 146:18
+
+What I know here:
+
+    Array.length dropLast's result at 146:18 <= Array.length l.rows
+        && (Array.length l.rows <= 0 || (0 < Array.length l.rows && Array.length
+ l.rows == Array.length dropLast's result at 146:18 + 1))
+        from the result refinement of `dropLast`
+    0 <= l.selected.Just.0 && l.selected.Just.0 < Array.length l.rows
+        from the invariant of `Listing`
+
+With `Array.length dropLast's result at 146:18 = 0`, `Array.length l.rows = 1`
+and `l.selected.Just.0 = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`hexDigitPast` promises this of its result:
+
+    0 <= d && d < 16
+
+and I cannot show it here:
+
+42|         Just (code - 86)
+            ^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= code - 86 && code - 86 <= 15
+
+What I know here:
+
+    97 <= code && code <= 102    from the test on line 41
+    True                         where it is `Just`
+
+With `code = 102`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`getProven` requires this of its argument `i`:
+
+    0 <= i && i < Array.length array
+
+and I cannot show it here:
+
+68|     Array.getProven (Maybe.withDefault 16 (hexDigit c)) names
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= the call at 68:21 && the call at 68:21 < Array.length names
+
+What I know here:
+
+    Array.length names == 16    from the refinement on `names`
+    the call at 68:21 == 16
+        || (0 <= the call at 68:21 && the call at 68:21 <= 15)
+        the default or from the result refinement of `hexDigit`
+
+With `Array.length names = 16` and `the call at 68:21 = 16`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`pairShort` promises this of its result:
+
+    Array.length r == 2
+
+and I cannot show it here:
+
+210|     Just [ x ]
+         ^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    Array.length the array at 210:10 == 2
+
+What I know here:
+
+    Array.length the array at 210:10 == 1    an array's own length
+    True                                     where it is `Just`
+
+With `Array.length the array at 210:10 = 1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`pick` requires this of its argument `i`:
+
+    0 <= i && i < Array.length a
+
+and I cannot show it here:
+
+107|     pick a (Just 3)
+         ^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    4 <= Array.length a
+
+What I know here:
+
+    True    where it is `Just`
+
+With `Array.length a = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`startOf` requires this of its argument `record`:
+
+    record.index >= 0
+
+and I cannot show it here:
+
+194|     startOf (Just { index = -1 })
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With this call's values for its names, it can never hold.
+
