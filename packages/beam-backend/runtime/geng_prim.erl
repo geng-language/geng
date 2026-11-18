@@ -51,6 +51,12 @@
          u64_eq/2, u64_lt/2, u64_and/2, u64_or/2, u64_xor/2, u64_not/1,
          u64_shl/2, u64_ushr/2]).
 
+%% BigOp, all 16 (geng-lang m4-refine-wrap.md Dgmk30): a `BigInt` is an Erlang
+%% integer, and nothing wraps.
+-export([big_add/2, big_sub/2, big_mul/2, big_neg/1, big_quot/2, big_rem/2,
+         big_eq/2, big_lt/2, big_and/2, big_or/2, big_xor/2, big_shl/2,
+         big_shr/2, i32_to_big/1, i64_to_big/1, big_to_i64/1]).
+
 %% FloatOp, both widths. A1's `float() | nan | infinity | neg_infinity` is the
 %% argument type and the answer type of every one of them.
 -export([f64_add/2, f64_sub/2, f64_mul/2, f64_div/2, f64_neg/1, f64_abs/1,
@@ -362,6 +368,45 @@ u64_not(A) -> mask64(bnot A).
 u64_shl(A, B) -> mask64(A bsl B).
 
 u64_ushr(A, B) -> A bsr B.
+
+%% -- BigOp -------------------------------------------------------------------
+%%
+%% `div` truncates and `rem` takes the dividend's sign, as `big_quot` and
+%% `big_rem` do; `band`, `bor` and `bxor` read a negative integer as two's
+%% complement of unbounded width, and `bsr` floors. An `Int` and an `Int64` are
+%% integers already, so widening one is the identity.
+
+big_add(A, B) -> A + B.
+
+big_sub(A, B) -> A - B.
+
+big_mul(A, B) -> A * B.
+
+big_neg(A) -> -A.
+
+big_quot(A, B) -> A div B.
+
+big_rem(A, B) -> A rem B.
+
+big_eq(A, B) -> A =:= B.
+
+big_lt(A, B) -> A < B.
+
+big_and(A, B) -> A band B.
+
+big_or(A, B) -> A bor B.
+
+big_xor(A, B) -> A bxor B.
+
+big_shl(A, B) -> A bsl B.
+
+big_shr(A, B) -> A bsr B.
+
+i32_to_big(A) -> A.
+
+i64_to_big(A) -> A.
+
+big_to_i64(A) -> wrap64(A).
 
 %% -- The four coercions ------------------------------------------------------
 

@@ -27,6 +27,7 @@ them goes through `Math.logBase`.
 -}
 
 import Array.Builder as Builder
+import BigInt
 import Bitwise
 import Bytes exposing (Bytes)
 import Bytes.Decode as Decode
@@ -142,6 +143,28 @@ uint64 =
     , row "UInt64 popCount" (inspect [ Bitwise.popCount a, Bitwise.popCount b ])
     , row "UInt64 conversions" (inspect [ UInt64.toIntWrap a ] ++ " " ++ inspect (UInt64.toFloat a) ++ " " ++ inspect (UInt64.fromUInt32 b32) ++ " " ++ inspect (UInt64.fromInt64Wrap (Int64.fromInt -1)))
     , row "UInt64 from floats" (inspect [ UInt64.round 2.5, UInt64.floor 2.5, UInt64.ceiling 2.1, UInt64.truncate 2.9 ])
+    ]
+
+
+{-| Dgmk30's `BigInt` (geng-lang `m4-refine-wrap.md`): each platform's own
+integer, nothing wrapping, past 64 bits on both sides of zero. -}
+bigint : Array String
+bigint =
+    let
+        a : BigInt
+        a =
+            opaque 0 340282366920938463463374607431768211457
+
+        b : BigInt
+        b =
+            opaque 0 -12345678901234567890123
+    in
+    [ row "BigInt + - * " (inspect [ a + b, a - b, a * b, negate b ])
+    , row "BigInt // remainderBy modBy" (inspect [ a // b, remainderBy b a, modBy b a ])
+    , row "BigInt == < compare" (inspect [ a == b, a < b ] ++ " " ++ inspect (compare a b))
+    , row "BigInt bitwise" (inspect [ BigInt.and a b, BigInt.or a b, BigInt.xor a b, BigInt.complement a ])
+    , row "BigInt shifts" (inspect [ BigInt.shiftLeftBy 3 a, BigInt.shiftRightBy 70 b ])
+    , row "BigInt conversions" (inspect [ BigInt.fromInt (opaque 0 -7), BigInt.fromInt64 (Int64.fromInt (opaque 0 9)) ] ++ " " ++ inspect (BigInt.toInt64 b) ++ " " ++ inspect (BigInt.toInt64 (BigInt.maskTo 63 b)))
     ]
 
 
@@ -436,7 +459,7 @@ run : (String -> Task Never {}) -> Task Never {}
 run write =
     let
         rows =
-            [ int, int64, uint32, uint64, narrow, float, float32, chars, strings, arrays, bytes, json ]
+            [ int, int64, uint32, uint64, bigint, narrow, float, float32, chars, strings, arrays, bytes, json ]
                 |> Array.flatten
     in
     Array.foldl (\line task -> task |> Task.andThen (\_ -> write line)) (Task.succeed {}) rows

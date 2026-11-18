@@ -11131,8 +11131,11 @@ the way to build the first Geng-written compiler from source.
       Dgmk29), and a fixed-width unsigned type wider than 64 bits surveyed
       (§WR34: each platform's own integer 2 to 241 times as fast as an
       `Array UInt8` on node and the BEAM, and read as one integer every
-      goal answered; the leaning a `core` `BigInt` of each platform's
-      integers, the name and `2 ^ k` asked); next, Gilbert's answers, then
+      goal answered), and a `core` `BigInt` chosen, each platform's own
+      integer (Dgmk30), its type, sixteen primitives and `BigInt` and
+      `BigDecimal` modules built and `gren-bignum` left, every operation at
+      most 160 ns to 512 bits on every target (§WR35); next, the checker's
+      reading of `BigInt`'s operations, then `2 ^ k` in a predicate, then
       the other surveys. Left by §WR33: `withDefault` of a
       `Maybe` a callback made, a `Dict`'s values and `Result`'s `Ok`,
       `String.firstIndexOf`'s index. Left by §WR32: a signature's record's and a variant's

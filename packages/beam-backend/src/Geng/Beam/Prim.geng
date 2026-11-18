@@ -203,6 +203,11 @@ inlined how name args =
                         "u64" ->
                             Just (masked 64 (op sym))
 
+                        -- Dgmk30's `BigInt` is an Erlang integer, and
+                        -- nothing wraps.
+                        "big" ->
+                            Just ("(" ++ op sym ++ ")")
+
                         _ ->
                             Nothing
             in
@@ -255,14 +260,14 @@ inlined how name args =
                         )
 
                 [ width, "eq" ] ->
-                    if Array.member width [ "i32", "i64", "u32", "u64" ] then
+                    if Array.member width [ "i32", "i64", "u32", "u64", "big" ] then
                         Just ("(" ++ op "=:=" ++ ")")
 
                     else
                         Nothing
 
                 [ width, "lt" ] ->
-                    if Array.member width [ "i32", "i64", "u32", "u64" ] then
+                    if Array.member width [ "i32", "i64", "u32", "u64", "big" ] then
                         Just ("(" ++ op "<" ++ ")")
 
                     else
@@ -538,4 +543,21 @@ implemented =
     , "dict_edit_value"
     -- S8's barrier (D640), `Debug.log`'s line on standard error.
     , "debug_log"
+    -- Dgmk30's `BigInt` (m4-refine-wrap.md), an Erlang integer: all 16.
+    , "big_add"
+    , "big_sub"
+    , "big_mul"
+    , "big_neg"
+    , "big_quot"
+    , "big_rem"
+    , "big_eq"
+    , "big_lt"
+    , "big_and"
+    , "big_or"
+    , "big_xor"
+    , "big_shl"
+    , "big_shr"
+    , "i32_to_big"
+    , "i64_to_big"
+    , "big_to_i64"
     ]

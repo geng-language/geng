@@ -194,6 +194,11 @@ class Bits a         -- Int, Int64, UInt32, UInt64
     shiftLeftBy, shiftRightBy, shiftRightZfBy
 ```
 
+`BigInt` (geng-lang `m4-refine-wrap.md` Dgmk30) is the one integer type outside
+it: a member of `Num` and `Integral`, but `shiftRightZfBy`, `complement` at a
+width and `popCount` of a pattern all need a width it does not have, so its bit
+operations are the `BigInt` module's, on two's complement of unbounded width.
+
 Membership is compiler-fixed, so per `classes.md` §1.2 it is a table lookup with
 no solver cost — though "no superclass entailment" turned out to mean less than
 it said once a closed class carried methods; see `classes.md` §1.2 as amended by

@@ -2,7 +2,7 @@ import sys,os,glob,re
 R='/home/gram/prj/geng-lang'
 PK={'core':R+'/vendor/gren-lang/core','github.com/geng-language/c-backend':R+'/packages/c-backend','github.com/geng-language/refine':R+'/packages/refine',
 'github.com/gilramir/gren-format-lib':R+'/vendor/gilramir/gren-format-lib','github.com/gilramir/puritty-vt':'/home/gram/prj/puritty/vt',
-'github.com/gilramir/gren-toml':R+'/vendor/gilramir/gren-toml','github.com/gilramir/gren-bignum':R+'/vendor/gilramir/gren-bignum',
+'github.com/gilramir/gren-toml':R+'/vendor/gilramir/gren-toml',
 'github.com/geng-language/compiler-node':R+'/vendor/gren-lang/compiler-node','github.com/geng-language/test':R+'/vendor/gren-lang/test',
 'github.com/gilramir/gren-argparse':R+'/vendor/gilramir/gren-argparse','github.com/gilramir/gren-civil-time':R+'/vendor/gilramir/gren-civil-time',
 'github.com/geng-language/compiler-common':R+'/vendor/gren-lang/compiler-common','github.com/geng-language/core-wire':R+'/packages/core-wire',

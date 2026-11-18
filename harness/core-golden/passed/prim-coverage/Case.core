@@ -9,24 +9,25 @@ module Case
   2 Array.Builder
   3 Array.Transient
   4 Basics
-  5 Bitwise
-  6 Bytes
-  7 Bytes.Encode
-  8 Bytes.Owned
-  9 Char
-  10 Dict
-  11 Float32
-  12 Inspect
-  13 Int64
-  14 Json.Encode
-  15 Math
-  16 Maybe
-  17 Result
-  18 Source
-  19 String
-  20 Task.Context
-  21 UInt32
-  22 UInt64
+  5 BigInt
+  6 Bitwise
+  7 Bytes
+  8 Bytes.Encode
+  9 Bytes.Owned
+  10 Char
+  11 Dict
+  12 Float32
+  13 Inspect
+  14 Int64
+  15 Json.Encode
+  16 Math
+  17 Maybe
+  18 Result
+  19 Source
+  20 String
+  21 Task.Context
+  22 UInt32
+  23 UInt64
 
 -- typed
   row
@@ -38,6 +39,9 @@ module Case
   a
   b
   uint64
+  a
+  b
+  bigint
   a
   b
   narrow
@@ -935,8 +939,8 @@ float32 =
               "Float32 strings"
               $n38
 
-foldlHelp$q56 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
-foldlHelp$q56 =
+foldlHelp$q101 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q101 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -976,12 +980,12 @@ foldlHelp$q56 =
         index
         len
 
-foldlHelp$q81 : ((String.String -> Task.Internal.Task Basics.Never {  }), Task.Internal.Task Basics.Never {  }, Array.Array String.String, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
-foldlHelp$q81 =
-  \$q82, acc, array, index, len ->
+foldlHelp$q126 : ((String.String -> Task.Internal.Task Basics.Never {  }), Task.Internal.Task Basics.Never {  }, Array.Array String.String, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
+foldlHelp$q126 =
+  \$q127, acc, array, index, len ->
     join
       $t0 =
-        \$q82, acc, array, index, len ->
+        \$q127, acc, array, index, len ->
           let
             $m0 =
               prim i32_lt
@@ -993,44 +997,44 @@ foldlHelp$q81 =
             of
               Basics.True#0 ->
                 let
-                  $q86 =
+                  $q131 =
                     prim arr_get
                       array
                       index
-                  $q87 =
+                  $q132 =
                     acc
-                  $q89 =
+                  $q134 =
                     app
                       Task.andThen
-                      \$q88 ->
+                      \$q133 ->
                         app
-                          $q82
-                          $q86
-                      $q87
-                  $q90 =
+                          $q127
+                          $q131
+                      $q132
+                  $q135 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q82
-                    $q89
+                    $q127
+                    $q134
                     array
-                    $q90
+                    $q135
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q82
+        $q127
         acc
         array
         index
         len
 
-foldlHelp$q96 : (Array.Transient.Transient Basics.UInt8, Array.Array Basics.Int, Basics.Int, Basics.Int -> Array.Transient.Transient Basics.UInt8)
-foldlHelp$q96 =
+foldlHelp$q141 : (Array.Transient.Transient Basics.UInt8, Array.Array Basics.Int, Basics.Int, Basics.Int -> Array.Transient.Transient Basics.UInt8)
+foldlHelp$q141 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -1070,8 +1074,8 @@ foldlHelp$q96 =
         index
         len
 
-foldrHelp$q61 : (Array.Array Basics.Int, Array.Array Basics.Int, Basics.Int -> Array.Array Basics.Int)
-foldrHelp$q61 =
+foldrHelp$q106 : (Array.Array Basics.Int, Array.Array Basics.Int, Basics.Int -> Array.Array Basics.Int)
+foldrHelp$q106 =
   \acc, array, index ->
     join
       $t0 =
@@ -1089,28 +1093,28 @@ foldrHelp$q61 =
                 acc
               Basics.False#1 ->
                 let
-                  $q64 =
+                  $q109 =
                     prim arr_get
                       array
                       index
-                  $q65 =
+                  $q110 =
                     acc
                   $n0 =
                     array
-                      $q64
-                  $q66 =
+                      $q109
+                  $q111 =
                     prim arr_append
-                      $q65
+                      $q110
                       $n0
-                  $q67 =
+                  $q112 =
                     prim i32_add
                       index
                       -1i32
                 in
                   jump $t0
-                    $q66
+                    $q111
                     array
-                    $q67
+                    $q112
 
     in
       jump $t0
@@ -1294,7 +1298,7 @@ arrays =
                   $n33
         $n34 =
           app
-            Case.foldlHelp$q56
+            Case.foldlHelp$q101
             0i32
             xs
             0i32
@@ -1330,12 +1334,12 @@ arrays =
           app
             Inspect.$i$Inspect$Array$inspect$s481937b7
             let
-              $q58 =
+              $q103 =
                 array
             in
               app
-                Case.foldrHelp$q61
-                $q58
+                Case.foldrHelp$q106
+                $q103
                 xs
                 let
                   $n36 =
@@ -1809,7 +1813,7 @@ arrays =
               $n104 =
                 prim tr_new
                   4i32
-              $q68 =
+              $q113 =
                 prim tr_push
                   $n104
                   1i32
@@ -1819,10 +1823,10 @@ arrays =
                   3i32
               $n106 =
                 prim tr_length
-                  $q68
+                  $q113
               $n107 =
                 prim tr_set_array
-                  $q68
+                  $q113
                   $n106
                   $n105
             in
@@ -1881,7 +1885,7 @@ arrays =
           app
             Inspect.$i$Inspect$Array$inspect$s481937b7
             let
-              $q69 =
+              $q114 =
                 prim tr_from_array
                   xs
               $n111 =
@@ -1891,7 +1895,7 @@ arrays =
                   3i32
                   prim tr_from_array
                     xs
-                  $q69
+                  $q114
             in
               prim tr_to_array
                 $n111
@@ -2175,7 +2179,7 @@ arrays =
               let
                 $n159 =
                   app
-                    Dict.foldl$q168
+                    Dict.foldl$q213
                     prim tr_new
                       0i32
                     $n158
@@ -2776,7 +2780,7 @@ narrowed =
         $n4
   in
     let
-      $q73 =
+      $q118 =
         prim tr_new
           4i32
       $n6 =
@@ -2784,7 +2788,7 @@ narrowed =
           7i32
       seven =
         prim tr_push
-          $q73
+          $q118
           $n6
     in
       array
@@ -2935,6 +2939,373 @@ opaque =
       jump $t0
         n
         x
+
+bigint : Array.Array String.String
+bigint =
+  let
+    a =
+      app
+        Case.opaque
+        0i32
+        340282366920938463463374607431768211457big
+  in
+    let
+      b =
+        app
+          Case.opaque
+          0i32
+          -12345678901234567890123big
+    in
+      array
+        let
+          $n0 =
+            app
+              Inspect.$i$Inspect$Array$inspect$s643ea3ed
+              array
+                prim big_add
+                  a
+                  b
+                prim big_sub
+                  a
+                  b
+                prim big_mul
+                  a
+                  b
+                prim big_neg
+                  b
+        in
+          let
+            $n1 =
+              prim str_append
+                " = "
+                $n0
+          in
+            prim str_append
+              "BigInt + - * "
+              $n1
+        let
+          $n3 =
+            app
+              Inspect.$i$Inspect$Array$inspect$s643ea3ed
+              array
+                let
+                  $m0 =
+                    prim big_eq
+                      b
+                      0big
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      0big
+                    Basics.False#1 ->
+                      prim big_quot
+                        a
+                        b
+
+                let
+                  $m1 =
+                    prim big_eq
+                      b
+                      0big
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      a
+                    Basics.False#1 ->
+                      prim big_rem
+                        a
+                        b
+
+                let
+                  $m3 =
+                    prim big_eq
+                      b
+                      0big
+                in
+                  case
+                    $m3
+                  of
+                    Basics.True#0 ->
+                      a
+                    Basics.False#1 ->
+                      let
+                        $n2 =
+                          prim big_rem
+                            a
+                            b
+                      in
+                        let
+                          $m2 =
+                            app
+                              Basics.signsDisagreeBigInt
+                              $n2
+                              b
+                        in
+                          case
+                            $m2
+                          of
+                            Basics.True#0 ->
+                              prim big_add
+                                $n2
+                                b
+                            Basics.False#1 ->
+                              $n2
+
+
+        in
+          let
+            $n4 =
+              prim str_append
+                " = "
+                $n3
+          in
+            prim str_append
+              "BigInt // remainderBy modBy"
+              $n4
+        let
+          $n7 =
+            app
+              Inspect.$i$Inspect$Array$inspect$s3725294c
+              array
+                prim big_eq
+                  a
+                  b
+                let
+                  $m5 =
+                    prim big_lt
+                      a
+                      b
+                in
+                  case
+                    $m5
+                  of
+                    Basics.True#0 ->
+                      Basics.True#0
+                    Basics.False#1 ->
+                      let
+                        $m4 =
+                          prim big_lt
+                            b
+                            a
+                      in
+                        case
+                          $m4
+                        of
+                          Basics.True#0 ->
+                            Basics.False#1
+                          Basics.False#1 ->
+                            Basics.False#1
+
+
+          $n6 =
+            let
+              $m7 =
+                prim big_lt
+                  a
+                  b
+            in
+              case
+                $m7
+              of
+                Basics.True#0 ->
+                  "LT"
+                Basics.False#1 ->
+                  let
+                    $m6 =
+                      prim big_lt
+                        b
+                        a
+                  in
+                    case
+                      $m6
+                    of
+                      Basics.True#0 ->
+                        "GT"
+                      Basics.False#1 ->
+                        "EQ"
+
+
+          $n8 =
+            prim str_append
+              " "
+              $n6
+          $n9 =
+            prim str_append
+              $n7
+              $n8
+        in
+          let
+            $n10 =
+              prim str_append
+                " = "
+                $n9
+          in
+            prim str_append
+              "BigInt == < compare"
+              $n10
+        let
+          $n12 =
+            app
+              Inspect.$i$Inspect$Array$inspect$s643ea3ed
+              array
+                prim big_and
+                  a
+                  b
+                prim big_or
+                  a
+                  b
+                prim big_xor
+                  a
+                  b
+                let
+                  $n11 =
+                    prim big_neg
+                      a
+                in
+                  prim big_sub
+                    $n11
+                    1big
+        in
+          let
+            $n13 =
+              prim str_append
+                " = "
+                $n12
+          in
+            prim str_append
+              "BigInt bitwise"
+              $n13
+        let
+          $n16 =
+            app
+              Inspect.$i$Inspect$Array$inspect$s643ea3ed
+              array
+                prim big_shl
+                  a
+                  3i32
+                prim big_shr
+                  b
+                  70i32
+        in
+          let
+            $n17 =
+              prim str_append
+                " = "
+                $n16
+          in
+            prim str_append
+              "BigInt shifts"
+              $n17
+        let
+          $n32 =
+            app
+              Inspect.$i$Inspect$Array$inspect$s643ea3ed
+              array
+                let
+                  $n18 =
+                    app
+                      Case.opaque
+                      0i32
+                      -7i32
+                in
+                  prim i32_to_big
+                    $n18
+                let
+                  $n19 =
+                    app
+                      Case.opaque
+                      0i32
+                      9i32
+                  $n20 =
+                    prim i32_to_i64
+                      $n19
+                in
+                  prim i64_to_big
+                    $n20
+          $n29 =
+            app
+              Inspect.$i$Inspect$Maybe$inspect$s03bcabf3
+              let
+                $m8 =
+                  app
+                    BigInt.fitsSigned
+                    64i32
+                    b
+              in
+                case
+                  $m8
+                of
+                  Basics.True#0 ->
+                    Maybe.Just#0
+                      prim big_to_i64
+                        b
+                  Basics.False#1 ->
+                    Maybe.Nothing#1
+
+          $n28 =
+            app
+              Inspect.$i$Inspect$Maybe$inspect$s03bcabf3
+              let
+                $n25 =
+                  prim big_shl
+                    1big
+                    63i32
+                $n26 =
+                  prim big_sub
+                    $n25
+                    1big
+                $n27 =
+                  prim big_and
+                    b
+                    $n26
+              in
+                let
+                  $m9 =
+                    app
+                      BigInt.fitsSigned
+                      64i32
+                      $n27
+                in
+                  case
+                    $m9
+                  of
+                    Basics.True#0 ->
+                      Maybe.Just#0
+                        prim big_to_i64
+                          $n27
+                    Basics.False#1 ->
+                      Maybe.Nothing#1
+
+          $n30 =
+            prim str_append
+              " "
+              $n28
+          $n31 =
+            prim str_append
+              $n29
+              $n30
+          $n33 =
+            prim str_append
+              " "
+              $n31
+          $n34 =
+            prim str_append
+              $n32
+              $n33
+        in
+          let
+            $n35 =
+              prim str_append
+                " = "
+                $n34
+          in
+            prim str_append
+              "BigInt conversions"
+              $n35
 
 int : Array.Array String.String
 int =
@@ -3763,29 +4134,29 @@ int64 =
 owned : String.String
 owned =
   let
-    $q76 =
+    $q121 =
       prim tr_new
         4i32
     $n1 =
       prim i32_to_u8
         104i32
-    $q75 =
+    $q120 =
       prim tr_push
-        $q76
+        $q121
         $n1
     $n2 =
       prim i32_to_u8
         105i32
-    $q74 =
+    $q119 =
       prim tr_push
-        $q75
+        $q120
         $n2
     $n3 =
       prim i32_to_u8
         33i32
     $n4 =
       prim tr_push
-        $q74
+        $q119
         $n3
     o =
       prim bo_from_builder
@@ -6205,7 +6576,7 @@ utf8s =
       UInt8.toInt
   in
     let
-      $q91 =
+      $q136 =
         array
           65i32
           233i32
@@ -6214,17 +6585,17 @@ utf8s =
           55296i32
           -1i32
           1114112i32
-      $q93 =
+      $q138 =
         prim tr_new
           4i32
       $n1 =
         app
-          Case.foldlHelp$q96
-          $q93
-          $q91
+          Case.foldlHelp$q141
+          $q138
+          $q136
           0i32
           prim arr_length
-            $q91
+            $q136
       $n3 =
         prim tr_to_array
           $n1
@@ -6312,7 +6683,7 @@ bytes =
         let
           $n3 =
             app
-              Bytes.Encode.foldlHelp$q28
+              Bytes.Encode.foldlHelp$q73
               0i32
               $n2
               0i32
@@ -6788,22 +7159,22 @@ bytes =
               app
                 Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
                 let
-                  $q71 =
+                  $q116 =
                     prim tr_new
                       2i32
                   $n59 =
                     prim i32_to_u8
                       111i32
-                  $q70 =
+                  $q115 =
                     prim tr_push
-                      $q71
+                      $q116
                       $n59
                   $n60 =
                     prim i32_to_u8
                       107i32
                   $n61 =
                     prim tr_push
-                      $q70
+                      $q115
                       $n60
                   $n62 =
                     prim tr_to_array
@@ -7115,6 +7486,7 @@ run =
           Case.int64
           Case.uint32
           Case.uint64
+          Case.bigint
           Case.narrow
           Case.float
           Case.float32
@@ -7143,15 +7515,15 @@ run =
             Case.tasks
             write
         let
-          $q78 =
+          $q123 =
             app
               Task.succeed
               record
         in
           app
-            Case.foldlHelp$q81
+            Case.foldlHelp$q126
             write
-            $q78
+            $q123
             rows
             0i32
             prim arr_length

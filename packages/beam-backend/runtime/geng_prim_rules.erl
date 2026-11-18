@@ -247,6 +247,28 @@ u64_rows() ->
         fun() -> geng_prim:u64_div(18446744073709551615, 2) end),
     ok.
 
+%% ---- BigOp (geng-lang m4-refine-wrap.md Dgmk30) --------------------------------
+%%
+%% Nothing wraps: a `BigInt` is an Erlang integer. The edges a reader should
+%% see are the three readings two languages could disagree on: division
+%% truncates, a right shift floors, and a bit operation reads a negative value
+%% as two's complement of unbounded width. `harness/beam-prim-diff` is the body.
+
+big_rows() ->
+    row("big_add: past 64 bits, no wrap", 18446744073709551616,
+        fun() -> geng_prim:big_add(18446744073709551615, 1) end),
+    row("big_quot: truncates toward zero", -3,
+        fun() -> geng_prim:big_quot(-7, 2) end),
+    row("big_rem: takes the dividend's sign", -1,
+        fun() -> geng_prim:big_rem(-7, 2) end),
+    row("big_shr: floors", -1,
+        fun() -> geng_prim:big_shr(-1, 1) end),
+    row("big_and: of a negative, two's complement of unbounded width", 0,
+        fun() -> geng_prim:big_and(-12, 10) end),
+    row("big_to_i64: the low 64 bits", -1,
+        fun() -> geng_prim:big_to_i64(18446744073709551615) end),
+    ok.
+
 %% ---- FloatOp -----------------------------------------------------------------
 %%
 %% A1: a Geng `Float` is IEEE 754 on every target, and Erlang cannot hold a
@@ -1380,6 +1402,7 @@ main() ->
     i64_rows(),
     u32_rows(),
     u64_rows(),
+    big_rows(),
     f64_rows(),
     f32_rows(),
     conv_rows(),

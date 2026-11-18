@@ -37,7 +37,9 @@ a record is built or updated and known wherever one is met (§WR32,
 Dgmk28); a `Maybe`'s payload, its element, refined where an array's
 element may be (§WR33, Dgmk29), which ends Dgmk25; a fixed-width
 unsigned type wider than 64 bits surveyed, bytes against a `BigInt`
-(§WR34).**
+(§WR34), and a `core` `BigInt` chosen, each platform's own integer
+(Dgmk30); its type, primitives and modules built, `gren-bignum` left, and
+every operation at most 160 ns to 512 bits on every target (§WR35).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -2917,6 +2919,138 @@ of it in either case.
 4. The order: the type and its run time first, then the checker's table of
    its operations, then `2 ^ k`?
 
+## WR35 · `BigInt` in `core`, each platform's own integer (2026-11-18)
+
+Dgmk30's first piece: the type and its run time. **`BigInt` is a type of
+`Basics` with sixteen primitives, JavaScript's own `BigInt`, an Erlang
+integer and natively a limb array the C runtime owns; `core` gains the
+`BigInt` and `BigDecimal` modules, `gren-bignum`'s API and answers on them;
+and nothing of Geng's uses `gren-bignum` any more.**
+
+### WR35.1 · The type
+
+`type BigInt = BigInt` in `Basics`, as `Int64` is, a member of `Num` and
+`Integral` and not of `Bitwise.Bits`, whose `shiftRightZfBy`, `complement`
+at a width and `popCount` of a pattern need a width (`arithmetic.md` A5).
+`+`, `-`, `*`, `^`, `//`, `modBy`, `remainderBy`, `==` and `compare` are its
+instances, A3's zero divisor rule written once in `Basics` over the raw
+primitives. A literal is `(n : BigInt)` (D358) or a number under a signature
+saying `BigInt`, of any size: D63's range check has none for it, and Core's
+`LBigInt` holds an `Integer`. On the wire it is `Literal.big`, tag 10, its
+decimal digits in the string table; a reader refuses any other spelling of
+the number (`NotABigInt`, and `wire.py`'s `big-literal-leading-zero`).
+`inspect` writes `(n : BigInt)`, and a literal pattern matches by value on
+every target, natively a chain of `geng_prim_big_eq` tests as a string
+pattern's is.
+
+### WR35.2 · The primitives
+
+Codes 224–239, `Core.Prim.BigPrim`: `big_add big_sub big_mul big_neg
+big_quot big_rem big_eq big_lt big_and big_or big_xor big_shl big_shr
+i32_to_big i64_to_big big_to_i64`. Division truncates with a non-zero divisor
+as a precondition, bit operations read a negative value as two's complement
+of unbounded width, `big_shr` floors, and `big_to_i64` is the low 64 bits:
+JavaScript's and Erlang's own readings, so on those two each is the operator
+with no wrap. Natively a `BigInt` is one RAW object, a sign, a length and
+32-bit limbs least significant first with no leading zero limb, allocated
+atomic and never written once made; the arithmetic is `static inline` in
+`geng_prim.h` beside the other primitives, schoolbook multiplication and
+Knuth's algorithm D for division, so every program and `c-prim-diff` have it
+with no new file to build. Everything else, parsing and printing among it,
+is Geng in the `BigInt` module, and `maskTo` is one `and` with `2^w - 1`
+where `gren-bignum`'s was a long division.
+
+### WR35.3 · Leaving `gren-bignum`
+
+`core`'s `BigInt` and `BigDecimal` are `gren-bignum`'s two modules on the
+primitives, their names, argument order, documentation and answers kept, so
+the move is an import: `import BigInt exposing (BigInt)` becomes `import
+BigInt`, the type being `Basics.BigInt` as an `Int64`'s is. The checker's
+`Lin`, `Omega`, `Atom` and their neighbours, its tests, `gren-toml` (whose
+floats are `BigDecimal`s), the benches and every manifest moved: the fork's
+`geng.toml`, `packages/refine`, three benches, `gren-toml`'s three and
+puritty's six, and their locks. `scripts/vendor-pins.tsv`, `fmt.py`'s
+libraries and the suites gate no longer name it. Its suite, 208 checks,
+moved into `core` as `bigint_tests/`, the suites gate's `bigint` on node and
+`bigint-native` natively (`os/Native.geng`), both 208 passed.
+
+The type and the modules arrive together because a project that saw both
+`core`'s `BigInt` module and `gren-bignum`'s would have two modules of one
+name; and a primitive `core` declares takes two builds of the fork, the first
+with `BigInt` out of `Type.Class.members` so that `core` builds without it.
+
+### WR35.4 · What holds it
+
+- **`corpus/accept/bigint`**, on every target: `2 ^ 200` and 30 factorial,
+  division and its signs, a zero divisor, `quotRemBy` and `divModBy` across
+  2^64, bits of negatives, shifts, text in bases 2 to 36, the widths, a
+  literal pattern past 64 bits, a `Dict` keyed by `BigInt`, sorting,
+  `BigDecimal`, `inspect`.
+- **`accept/prim-coverage`** reaches all sixteen; core-golden holds it, and
+  183 of its other goldens moved only in the specializer's numbering, which
+  `Basics`' new instances shift.
+- **`c-prim-diff` and `beam-prim-diff`**: `gen.js` gains rows for each
+  primitive over values to 2^200 on both sides of zero; 52,589 rows over 181
+  primitives, 0 disagreeing, under clang, gcc and UBSan and on the BEAM.
+  `geng_prim_rules` gains the six edges a reader should see.
+- **The suites** `bigint` and `bigint-native`, 208 each; the fork's
+  `PrimSpec` (240), `WireSpec` (a `BigInt` past every width, both signs),
+  `LowerExpressionSpec` and `ClassSpec`, 455 examples.
+- **`wire`**: `big` in the literal census, `NoSuchPrim (240 : UInt32)`, and the
+  malformed literal refused by both readers.
+- **Every gate but `fmt-fuzz`**, Geng's syntax unchanged: `scaling`'s two
+  timeouts and `string-promoted` on `geng-c-gc` came under the full run's
+  load and pass alone, and `run`'s 58 divergences are the recorded ones.
+
+### WR35.5 · What it does not do yet
+
+The checker reads a `BigInt` literal as a constant and nothing else of the
+type: its operations' table and an atom with no range are §WR34's second
+piece, and `2 ^ k` in a predicate the third. No `BigInt` crosses an FFI
+boundary on JavaScript or natively (the BEAM's inbound check takes any
+integer). A literal natively is parsed where it is evaluated.
+
+### WR35.6 · Measured
+
+`bench/refine/wide/run.py` again, its `big` column now `core`'s `BigInt`,
+on the same machine and workloads as §WR34.2, every check value the same
+on every target and representation:
+
+| 512 bits, ns | native `BigInt` | native bytes | node `BigInt` | node bytes | BEAM `BigInt` | BEAM bytes |
+|---|---|---|---|---|---|---|
+| compare | 0 | 0 | 30 | 190 | 60 | 80 |
+| equal | 10 | 50 | 30 | 460 | 40 | 1,000 |
+| add | 70 | 90 | 80 | 670 | 70 | 8,470 |
+| sub | 70 | 90 | 80 | 890 | 70 | 8,530 |
+| low half | 110 | 0 | 130 | 110 | 140 | 340 |
+| high half | 70 | 10 | 100 | 110 | 130 | 340 |
+| shift 13 | 90 | 220 | 90 | 750 | 110 | 6,300 |
+| field 16 | 70 | 0 | 90 | 100 | 100 | 90 |
+| join | 120 | 10 | 120 | 310 | 140 | 1,370 |
+| xor | 100 | 140 | 120 | 490 | 120 | 5,210 |
+
+At 64 to 512 bits `BigInt` is 0 to 120 ns natively, 20 to 130 on node and
+40 to 160 on the BEAM, nearly flat in the width; `gren-bignum`'s was up to
+6,120, 56,130 and 135,030 at 512 bits. On node and the BEAM it is as
+fast as the bytes or faster except at the two halves and `field 16`, and
+`join` at 64 bits on the BEAM, by 10 to 50 ns; at 512 bits its `add`,
+`shift 13` and `xor` are 4 to 121 times the bytes' speed. Natively the
+bytes are ahead where they only cut or copy bytes, the halves, `field 16`
+and `join`, by 40 to 110 ns, and by 10 to 30 ns at `add`, `sub` and `xor`
+to 128 bits; `BigInt` is ahead at `shift 13` from 256 bits and `xor` at
+512. Each `BigInt` result is a new object, and `maskTo` builds its
+`2^w - 1` at each call; neither cost has been measured apart.
+
+| bytes a value | native `BigInt` | native bytes | node `BigInt` | node bytes | BEAM `BigInt` | BEAM bytes |
+|---|---|---|---|---|---|---|
+| 128 bits | 65 | 65 | 165 | 375 | 233 | 736 |
+| 512 bits | 115 | 113 | 291 | 731 | 451 | 2,388 |
+
+§WR34.3's caveat holds: node's and the BEAM's are peaks, garbage included,
+where `platform.js` and `platform.erl` measured 80 and 72 bytes for the
+platform's own 512-bit integer. `./run.py solver` answers the nine goals
+as §WR34.4 did at every width, `core`'s `BigInt` now its arithmetic.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
@@ -2951,6 +3085,20 @@ StepElement]`, beside `invariant` rather than in it, since an element's
 predicate holds of each element and the invariant of the record; on the
 wire `Alias`'s field 5. The checker asks them where it asks the invariant
 and knows them where it knows it (§WR32).
+
+## Dgmk30 · A `core` `BigInt` that is each platform's own integer
+
+Gilbert, 2026-11-18, taking §WR34.6's leanings: the wide type is a `BigInt`
+in `core`, named `BigInt`, whose JavaScript value is JavaScript's `BigInt`,
+whose BEAM value is an Erlang integer and whose native value is a limb
+array written in the C runtime; a fixed width is a refinement of it. Geng's
+own code stops using `gren-bignum` altogether: the checker's `Lin` and its
+neighbours, `gren-toml`, the benches and their manifests move onto `core`'s
+`BigInt`, and `gren-bignum`'s `BigDecimal`, which `gren-toml`'s floats are,
+moves into `core` beside it; puritty's manifests, which name `gren-bignum`
+only for `gren-toml`, drop it in the same piece. A predicate may hold
+`2 ^ k`, both sides literals, folded to one constant. The order is §WR34.6's: the type and its run time first, then
+the checker's reading of its operations, then `2 ^ k`.
 
 ## Dgmk29 · A `Maybe`'s payload is its element
 
@@ -3049,3 +3197,6 @@ reads.
   its invariant, `Alias.elements` (§WR32).
 - **Dgmk29** — a `Maybe`'s payload is its element: refined where an
   array's element may be, its fact under the `Maybe`'s key (§WR33).
+- **Dgmk30** — the wide type is a `core` `BigInt`, each platform's own
+  integer, a width its refinement; `gren-bignum` dropped, its `BigDecimal`
+  into `core` too; `2 ^ k` in predicates (§WR34).

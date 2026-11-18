@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The wide type survey's run times (docs/m4-refine-wrap.md §WR34): the same
-workloads, `src/Main.geng`, over `gren-bignum`'s `BigInt` (`big/W.geng`), an
+workloads, `src/Main.geng`, over `core`'s `BigInt` (`big/W.geng`), an
 `Array UInt8` (`octets/W.geng`) and `UInt64` (`word/W.geng`, 64 bits only),
 natively (clang), on node and on the BEAM.
 
@@ -33,7 +33,6 @@ sys.path.insert(0, str(REPO / "harness"))
 import run  # noqa: E402
 
 WORK = REPO / ".harness-work" / "bench-wide"
-BIGNUM = {"github.com/gilramir/gren-bignum": REPO / "vendor" / "gilramir" / "gren-bignum"}
 REPRS = ["word", "big", "octets"]
 OPS = 100000
 
@@ -58,7 +57,7 @@ def project(name: str, repr_: str, target: run.Target, program: str | None = Non
         (where / "src").mkdir(parents=True)
         (where / "src" / "Main.geng").write_text(source)
     shutil.copyfile(HERE / repr_ / "W.geng", where / "src" / "W.geng")
-    target.write_manifest(where, BIGNUM if repr_ == "big" else None)
+    target.write_manifest(where)
     return where
 
 
@@ -85,7 +84,6 @@ PACKAGES = {
     "github.com/geng-language/refine": REPO / "packages" / "refine",
     "github.com/geng-language/sat": REPO / "packages" / "sat",
     "github.com/geng-language/core-wire": REPO / "packages" / "core-wire",
-    **BIGNUM,
 }
 
 

@@ -1690,4 +1690,358 @@ static inline int32_t geng_prim_dict_owner(void) {
     return n <= 0x7fffffffu ? (int32_t) n : 0;
 }
 
+
+/* BIGINT (geng-lang m4-refine-wrap.md Dgmk30). An integer of any size: its
+ * sign and its magnitude, an array of 32-bit limbs, least significant first,
+ * with no leading zero limb, so zero is no limbs and never negative. One
+ * object with no pointer in it, RAW, made once and never written after (a
+ * result is normalized before anything else sees it). Every step that
+ * multiplies two limbs or carries out of one is done in 64 bits.
+ *
+ * The arithmetic is the textbook's: schoolbook multiplication, and Knuth's
+ * algorithm D (TAOCP 4.3.1) for division, as Hacker's Delight writes it
+ * (`divmnu`). `and`, `or` and `xor` read a negative value as two's complement
+ * of unbounded width, as JavaScript and Erlang do: each operand is written out
+ * in a field one limb wider than either, the operation done limb by limb, and
+ * the field read back. `big_shr` floors, as `>>` does there. */
+typedef struct geng_big {
+    int32_t negative;
+    int32_t length;
+    uint32_t limbs[];
+} geng_big;
+
+static inline geng_big *geng_big_alloc(int64_t length) {
+    if (length > 0x3fffffff) geng_crash("out of memory");
+    size_t bytes = sizeof(geng_big) + (size_t) length * 4;
+    geng_big *b = geng_alloc_atomic(bytes, GENG_HEADER_RAW(bytes));
+    b->negative = 0;
+    b->length = (int32_t) length;
+    return b;
+}
+
+/* Drops leading zero limbs, and the sign of zero. Only on an object nothing
+ * else has seen yet. */
+static inline geng_big *geng_big_norm(geng_big *b) {
+    while (b->length > 0 && b->limbs[b->length - 1] == 0) b->length--;
+    if (b->length == 0) b->negative = 0;
+    return b;
+}
+
+static inline int geng_big_mag_cmp(const uint32_t *a, int32_t an, const uint32_t *b, int32_t bn) {
+    if (an != bn) return an < bn ? -1 : 1;
+    for (int32_t i = an - 1; i >= 0; i--)
+        if (a[i] != b[i]) return a[i] < b[i] ? -1 : 1;
+    return 0;
+}
+
+/* |a| + |b|, with the given sign. */
+static inline geng_big *geng_big_mag_add(const geng_big *a, const geng_big *b, int32_t negative) {
+    if (a->length < b->length) {
+        const geng_big *t = a;
+        a = b;
+        b = t;
+    }
+    geng_big *r = geng_big_alloc((int64_t) a->length + 1);
+    uint64_t carry = 0;
+    for (int32_t i = 0; i < a->length; i++) {
+        carry += (uint64_t) a->limbs[i] + (i < b->length ? b->limbs[i] : 0);
+        r->limbs[i] = (uint32_t) carry;
+        carry >>= 32;
+    }
+    r->limbs[a->length] = (uint32_t) carry;
+    r->negative = negative;
+    return geng_big_norm(r);
+}
+
+/* |a| - |b| where |a| >= |b|, with the given sign. */
+static inline geng_big *geng_big_mag_sub(const geng_big *a, const geng_big *b, int32_t negative) {
+    geng_big *r = geng_big_alloc(a->length);
+    int64_t borrow = 0;
+    for (int32_t i = 0; i < a->length; i++) {
+        int64_t d = (int64_t) a->limbs[i] - (i < b->length ? b->limbs[i] : 0) - borrow;
+        borrow = d < 0;
+        r->limbs[i] = (uint32_t) d;
+    }
+    r->negative = negative;
+    return geng_big_norm(r);
+}
+
+/* a + b, with b's sign read as `bneg`: subtraction is addition of the
+ * negation without making it. */
+static inline geng_big *geng_big_add_signed(const geng_big *a, const geng_big *b, int32_t bneg) {
+    if (a->negative == bneg) return geng_big_mag_add(a, b, a->negative);
+    if (geng_big_mag_cmp(a->limbs, a->length, b->limbs, b->length) >= 0) return geng_big_mag_sub(a, b, a->negative);
+    return geng_big_mag_sub(b, a, bneg);
+}
+
+static inline void *geng_prim_big_add(void *a, void *b) {
+    return geng_big_add_signed(a, b, ((geng_big *) b)->negative);
+}
+
+static inline void *geng_prim_big_sub(void *a, void *b) {
+    const geng_big *y = b;
+    return geng_big_add_signed(a, b, y->length > 0 && !y->negative);
+}
+
+static inline void *geng_prim_big_mul(void *a, void *b) {
+    const geng_big *x = a;
+    const geng_big *y = b;
+    if (x->length == 0 || y->length == 0) return geng_big_alloc(0);
+    geng_big *r = geng_big_alloc((int64_t) x->length + y->length);
+    memset(r->limbs, 0, (size_t) r->length * 4);
+    for (int32_t i = 0; i < x->length; i++) {
+        uint64_t carry = 0;
+        for (int32_t j = 0; j < y->length; j++) {
+            carry += (uint64_t) x->limbs[i] * y->limbs[j] + r->limbs[i + j];
+            r->limbs[i + j] = (uint32_t) carry;
+            carry >>= 32;
+        }
+        r->limbs[i + y->length] = (uint32_t) carry;
+    }
+    r->negative = x->negative != y->negative;
+    return geng_big_norm(r);
+}
+
+static inline void *geng_prim_big_neg(void *a) {
+    const geng_big *x = a;
+    geng_big *r = geng_big_alloc(x->length);
+    memcpy(r->limbs, x->limbs, (size_t) x->length * 4);
+    r->negative = x->length > 0 && !x->negative;
+    return r;
+}
+
+/* Knuth's algorithm D on magnitudes: `u` of `m` limbs by `v` of `n`, where
+ * 2 <= n <= m and v's top limb is not zero. The quotient's m - n + 1 limbs go
+ * to `q`, and the remainder's n to `r`. */
+static inline void geng_big_divmnu(uint32_t *q, uint32_t *r, const uint32_t *u, const uint32_t *v, int32_t m, int32_t n) {
+    const uint64_t b = (uint64_t) 1 << 32;
+    int s = __builtin_clz(v[n - 1]);
+    geng_big *vt = geng_big_alloc(n);
+    geng_big *ut = geng_big_alloc((int64_t) m + 1);
+    uint32_t *vn = vt->limbs;
+    uint32_t *un = ut->limbs;
+    for (int32_t i = n - 1; i > 0; i--) vn[i] = (v[i] << s) | (s ? (uint32_t) ((uint64_t) v[i - 1] >> (32 - s)) : 0);
+    vn[0] = v[0] << s;
+    un[m] = s ? (uint32_t) ((uint64_t) u[m - 1] >> (32 - s)) : 0;
+    for (int32_t i = m - 1; i > 0; i--) un[i] = (u[i] << s) | (s ? (uint32_t) ((uint64_t) u[i - 1] >> (32 - s)) : 0);
+    un[0] = u[0] << s;
+    for (int32_t j = m - n; j >= 0; j--) {
+        uint64_t num = ((uint64_t) un[j + n] << 32) | un[j + n - 1];
+        uint64_t qhat = num / vn[n - 1];
+        uint64_t rhat = num - qhat * vn[n - 1];
+        while (qhat >= b || qhat * vn[n - 2] > ((rhat << 32) | un[j + n - 2])) {
+            qhat--;
+            rhat += vn[n - 1];
+            if (rhat >= b) break;
+        }
+        int64_t k = 0;
+        int64_t t;
+        for (int32_t i = 0; i < n; i++) {
+            uint64_t p = qhat * vn[i];
+            t = (int64_t) un[i + j] - k - (int64_t) (p & 0xffffffffu);
+            un[i + j] = (uint32_t) t;
+            k = (int64_t) (p >> 32) - (t >> 32);
+        }
+        t = (int64_t) un[j + n] - k;
+        un[j + n] = (uint32_t) t;
+        q[j] = (uint32_t) qhat;
+        if (t < 0) {
+            q[j]--;
+            k = 0;
+            for (int32_t i = 0; i < n; i++) {
+                t = (int64_t) un[i + j] + vn[i] + k;
+                un[i + j] = (uint32_t) t;
+                k = t >> 32;
+            }
+            un[j + n] += (uint32_t) k;
+        }
+    }
+    for (int32_t i = 0; i < n; i++) r[i] = (un[i] >> s) | (s ? (uint32_t) ((uint64_t) un[i + 1] << (32 - s)) : 0);
+}
+
+/* The truncated quotient (`want_quotient`) or the remainder, which takes the
+ * dividend's sign. Precondition: a divisor that is not zero. */
+static inline geng_big *geng_big_divide(const geng_big *x, const geng_big *y, int want_quotient) {
+    if (geng_big_mag_cmp(x->limbs, x->length, y->limbs, y->length) < 0) {
+        if (want_quotient) return geng_big_alloc(0);
+        geng_big *r = geng_big_alloc(x->length);
+        memcpy(r->limbs, x->limbs, (size_t) x->length * 4);
+        r->negative = x->negative;
+        return r;
+    }
+    geng_big *q = geng_big_alloc((int64_t) x->length - y->length + 1);
+    geng_big *r = geng_big_alloc(y->length);
+    if (y->length == 1) {
+        uint64_t rem = 0;
+        for (int32_t i = x->length - 1; i >= 0; i--) {
+            uint64_t cur = (rem << 32) | x->limbs[i];
+            q->limbs[i] = (uint32_t) (cur / y->limbs[0]);
+            rem = cur % y->limbs[0];
+        }
+        r->limbs[0] = (uint32_t) rem;
+    } else {
+        geng_big_divmnu(q->limbs, r->limbs, x->limbs, y->limbs, x->length, y->length);
+    }
+    q->negative = x->negative != y->negative;
+    r->negative = x->negative;
+    return geng_big_norm(want_quotient ? q : r);
+}
+
+static inline void *geng_prim_big_quot(void *a, void *b) { return geng_big_divide(a, b, 1); }
+static inline void *geng_prim_big_rem(void *a, void *b) { return geng_big_divide(a, b, 0); }
+
+static inline int32_t geng_prim_big_eq(void *a, void *b) {
+    const geng_big *x = a;
+    const geng_big *y = b;
+    return GENG_BOOL(x->negative == y->negative && geng_big_mag_cmp(x->limbs, x->length, y->limbs, y->length) == 0);
+}
+
+static inline int32_t geng_prim_big_lt(void *a, void *b) {
+    const geng_big *x = a;
+    const geng_big *y = b;
+    if (x->negative != y->negative) return GENG_BOOL(x->negative);
+    int c = geng_big_mag_cmp(x->limbs, x->length, y->limbs, y->length);
+    return GENG_BOOL(x->negative ? c > 0 : c < 0);
+}
+
+/* Limb `i` of `x` as two's complement of unbounded width: a negative value's
+ * limbs are its magnitude's complemented, plus one carried from the bottom,
+ * and every limb past its magnitude is all ones. `carry` is the running carry
+ * of that plus one. */
+static inline uint32_t geng_big_tc_limb(const geng_big *x, int32_t i, uint64_t *carry) {
+    uint32_t m = i < x->length ? x->limbs[i] : 0;
+    if (!x->negative) return m;
+    uint64_t v = (uint64_t) (uint32_t) ~m + *carry;
+    *carry = v >> 32;
+    return (uint32_t) v;
+}
+
+/* 0 `and`, 1 `or`, 2 `xor`. */
+static inline geng_big *geng_big_bitwise(const geng_big *x, const geng_big *y, int op) {
+    int32_t n = (x->length > y->length ? x->length : y->length) + 1;
+    geng_big *r = geng_big_alloc(n);
+    uint64_t cx = 1, cy = 1;
+    for (int32_t i = 0; i < n; i++) {
+        uint32_t a = geng_big_tc_limb(x, i, &cx);
+        uint32_t b = geng_big_tc_limb(y, i, &cy);
+        r->limbs[i] = op == 0 ? (a & b) : op == 1 ? (a | b) : (a ^ b);
+    }
+    if (r->limbs[n - 1] >> 31) {
+        /* Negative: the magnitude is the field's two's complement. */
+        uint64_t carry = 1;
+        for (int32_t i = 0; i < n; i++) {
+            uint64_t v = (uint64_t) (uint32_t) ~r->limbs[i] + carry;
+            r->limbs[i] = (uint32_t) v;
+            carry = v >> 32;
+        }
+        r->negative = 1;
+    }
+    return geng_big_norm(r);
+}
+
+static inline void *geng_prim_big_and(void *a, void *b) { return geng_big_bitwise(a, b, 0); }
+static inline void *geng_prim_big_or(void *a, void *b) { return geng_big_bitwise(a, b, 1); }
+static inline void *geng_prim_big_xor(void *a, void *b) { return geng_big_bitwise(a, b, 2); }
+
+/* Precondition: a count of 0 or more. */
+static inline void *geng_prim_big_shl(void *a, int32_t count) {
+    const geng_big *x = a;
+    if (x->length == 0) return geng_big_alloc(0);
+    int32_t q = count / 32;
+    int s = count % 32;
+    geng_big *r = geng_big_alloc((int64_t) x->length + q + 1);
+    memset(r->limbs, 0, (size_t) r->length * 4);
+    for (int32_t i = 0; i < x->length; i++) {
+        uint64_t v = (uint64_t) x->limbs[i] << s;
+        r->limbs[i + q] |= (uint32_t) v;
+        r->limbs[i + q + 1] |= (uint32_t) (v >> 32);
+    }
+    r->negative = x->negative;
+    return geng_big_norm(r);
+}
+
+/* Precondition: a count of 0 or more. Floors: a negative value that loses a
+ * one bit goes one further from zero. */
+static inline void *geng_prim_big_shr(void *a, int32_t count) {
+    const geng_big *x = a;
+    int32_t q = count / 32;
+    int s = count % 32;
+    if (q >= x->length) {
+        geng_big *r = geng_big_alloc(x->negative ? 1 : 0);
+        if (x->negative) {
+            r->limbs[0] = 1;
+            r->negative = 1;
+        }
+        return r;
+    }
+    int lost = 0;
+    for (int32_t i = 0; i < q; i++) lost |= x->limbs[i] != 0;
+    if (s > 0) lost |= (x->limbs[q] & (((uint32_t) 1 << s) - 1)) != 0;
+    int32_t n = x->length - q;
+    geng_big *r = geng_big_alloc((int64_t) n + 1);
+    for (int32_t i = 0; i < n; i++) {
+        uint64_t v = x->limbs[i + q];
+        if (i + q + 1 < x->length) v |= (uint64_t) x->limbs[i + q + 1] << 32;
+        r->limbs[i] = (uint32_t) (v >> s);
+    }
+    r->limbs[n] = 0;
+    if (x->negative && lost) {
+        uint64_t carry = 1;
+        for (int32_t i = 0; i <= n && carry; i++) {
+            uint64_t v = (uint64_t) r->limbs[i] + carry;
+            r->limbs[i] = (uint32_t) v;
+            carry = v >> 32;
+        }
+    }
+    r->negative = x->negative;
+    return geng_big_norm(r);
+}
+
+static inline void *geng_prim_i64_to_big(int64_t n) {
+    geng_big *r = geng_big_alloc(2);
+    uint64_t m = n < 0 ? (uint64_t) 0 - (uint64_t) n : (uint64_t) n;
+    r->limbs[0] = (uint32_t) m;
+    r->limbs[1] = (uint32_t) (m >> 32);
+    r->negative = n < 0;
+    return geng_big_norm(r);
+}
+
+static inline void *geng_prim_i32_to_big(int32_t n) { return geng_prim_i64_to_big(n); }
+
+/* The low 64 bits, as two's complement. */
+static inline int64_t geng_prim_big_to_i64(void *a) {
+    const geng_big *x = a;
+    uint64_t m = (x->length > 0 ? x->limbs[0] : 0) | (x->length > 1 ? (uint64_t) x->limbs[1] << 32 : 0);
+    if (x->negative) m = (uint64_t) 0 - m;
+    return (int64_t) m;
+}
+
+/* A literal: decimal digits, a minus sign first when it is negative, which
+ * the frontend wrote and the wire checked. Read nine digits at a time. */
+static inline void *geng_big_from_decimal(const char *text) {
+    int negative = *text == '-';
+    if (negative) text++;
+    size_t digits = strlen(text);
+    geng_big *r = geng_big_alloc((int64_t) (digits / 9 + 2));
+    int32_t used = 0;
+    while (*text) {
+        uint32_t chunk = 0;
+        uint32_t scale = 1;
+        for (int k = 0; k < 9 && *text; k++, text++) {
+            chunk = chunk * 10 + (uint32_t) (*text - '0');
+            scale *= 10;
+        }
+        uint64_t carry = chunk;
+        for (int32_t i = 0; i < used; i++) {
+            carry += (uint64_t) r->limbs[i] * scale;
+            r->limbs[i] = (uint32_t) carry;
+            carry >>= 32;
+        }
+        if (carry) r->limbs[used++] = (uint32_t) carry;
+    }
+    r->length = used;
+    r->negative = negative;
+    return geng_big_norm(r);
+}
+
 #endif

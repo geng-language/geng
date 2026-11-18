@@ -4246,6 +4246,7 @@ type Literal_Literal
     | Literal_F32 Basics.Float32
     | Literal_Char Basics.Int
     | Literal_Str Basics.UInt32
+    | Literal_Big Basics.UInt32
 
 
 defaultLiteral : Literal
@@ -4286,6 +4287,9 @@ decodeLiteral =
 
                     8 ->
                         Maybe.Just (Protobuf.Decode.oneof 0 (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (Literal m) -> Literal { m | literal = Maybe.Just (Literal_Str v) })))
+
+                    10 ->
+                        Maybe.Just (Protobuf.Decode.oneof 0 (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (Literal m) -> Literal { m | literal = Maybe.Just (Literal_Big v) })))
 
                     _ ->
                         Maybe.Nothing
@@ -4342,6 +4346,12 @@ encodeLiteral =
             , when m.literal is
                 Maybe.Just (Literal_Str v) ->
                     Protobuf.Encode.always Protobuf.Encode.uint32 8 v
+
+                _ ->
+                    Protobuf.Encode.none
+            , when m.literal is
+                Maybe.Just (Literal_Big v) ->
+                    Protobuf.Encode.always Protobuf.Encode.uint32 10 v
 
                 _ ->
                     Protobuf.Encode.none

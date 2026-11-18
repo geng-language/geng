@@ -29,7 +29,6 @@ PACKAGES = {
     "github.com/geng-language/refine": REPO / "packages" / "refine",
     "github.com/geng-language/sat": REPO / "packages" / "sat",
     "github.com/geng-language/core-wire": REPO / "packages" / "core-wire",
-    "github.com/gilramir/gren-bignum": REPO / "vendor" / "gilramir" / "gren-bignum",
 }
 GOALS = ["restrict", "addFlag", "removeFlags", "lowest", "lowestWrong", "clearLowest", "oneFlag", "openMode", "bitAbove",
          "shifted", "shiftedTop", "pack", "unpackGreen", "unpackLeaky", "mixByte", "undo", "grayStep"]

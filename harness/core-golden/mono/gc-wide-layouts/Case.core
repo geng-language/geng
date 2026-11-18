@@ -5514,8 +5514,8 @@ captured =
                                                                                                               s48
                                                                                                               s49
 
-foldl$q63 : (Basics.Int, Dict.Dict String.String Basics.Int -> Basics.Int)
-foldl$q63 =
+foldl$q108 : (Basics.Int, Dict.Dict String.String Basics.Int -> Basics.Int)
+foldl$q108 =
   \acc, dict ->
     join
       $t0 =
@@ -5531,20 +5531,20 @@ foldl$q63 =
               of
                 (Dict.RBNode_gren_builtin#0 { left = left, right = right, value = value }) ->
                   let
-                    $q68 =
+                    $q113 =
                       value
-                    $q69 =
+                    $q114 =
                       app
-                        Case.foldl$q63
+                        Case.foldl$q108
                         acc
                         left
-                    $q73 =
+                    $q118 =
                       prim i32_add
-                        $q69
-                        $q68
+                        $q114
+                        $q113
                   in
                     jump $t0
-                      $q73
+                      $q118
                       right
 
 
@@ -5553,8 +5553,8 @@ foldl$q63 =
         acc
         dict
 
-foldlHelp$q56$tr : (Basics.Int, Dict.Dict String.String Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict String.String Basics.Int)
-foldlHelp$q56$tr =
+foldlHelp$q101$tr : (Basics.Int, Dict.Dict String.String Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict String.String Basics.Int)
+foldlHelp$q101$tr =
   \$owner, acc, array, index, len ->
     join
       $t0 =
@@ -5570,17 +5570,17 @@ foldlHelp$q56$tr =
             of
               Basics.True#0 ->
                 let
-                  $q59 =
+                  $q104 =
                     prim arr_get
                       array
                       index
-                  $q60 =
+                  $q105 =
                     acc
                   $n1 =
                     let
                       $m0 =
                         prim i32_lt
-                          $q59
+                          $q104
                           0i32
                     in
                       case
@@ -5591,7 +5591,7 @@ foldlHelp$q56$tr =
                             $n0 =
                               app
                                 String.intDigits
-                                $q59
+                                $q104
                           in
                             prim str_append_uu
                               "-"
@@ -5600,7 +5600,7 @@ foldlHelp$q56$tr =
                           app
                             String.intDigits
                             prim i32_neg
-                              $q59
+                              $q104
 
                   $n2 =
                     prim str_append_uu
@@ -5611,9 +5611,9 @@ foldlHelp$q56$tr =
                       Dict.setHelpT$sc3f66a44$kI4
                       $owner
                       $n2
-                      $q59
-                      $q60
-                  $q61 =
+                      $q104
+                      $q105
+                  $q106 =
                     join
                       $j1 =
                         $n3
@@ -5648,16 +5648,16 @@ foldlHelp$q56$tr =
                         _ ->
                           jump $j1
 
-                  $q62 =
+                  $q107 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
                     $owner
-                    $q61
+                    $q106
                     array
-                    $q62
+                    $q107
                     len
               Basics.False#1 ->
                 acc
@@ -5674,10 +5674,10 @@ churn : (Basics.Int -> Basics.Int)
 churn =
   \n ->
     app
-      Case.foldl$q63
+      Case.foldl$q108
       0i32
       let
-        $q54 =
+        $q99 =
           app
             Array.range
             1i32
@@ -5686,22 +5686,22 @@ churn =
         let
           $n0 =
             prim arr_length
-              $q54
+              $q99
         in
           app
-            Case.foldlHelp$q56$tr
+            Case.foldlHelp$q101$tr
             prim dict_owner
               record
             Dict.RBEmpty_gren_builtin#1
-            $q54
+            $q99
             0i32
             $n0
 
-foldlHelp$q56 : (Dict.Dict String.String Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict String.String Basics.Int)
-foldlHelp$q56 =
+foldlHelp$q101 : (Dict.Dict String.String Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict String.String Basics.Int)
+foldlHelp$q101 =
   \acc, array, index, len ->
     app
-      Case.foldlHelp$q56$tr
+      Case.foldlHelp$q101$tr
       prim dict_owner
         record
       acc
@@ -6892,7 +6892,7 @@ results =
           let
             churned =
               app
-                Case.foldl$q63
+                Case.foldl$q108
                 0i32
                 let
                   $n3 =
@@ -6907,7 +6907,7 @@ results =
                         $n3
                   in
                     app
-                      Case.foldlHelp$q56$tr
+                      Case.foldlHelp$q101$tr
                       prim dict_owner
                         record
                       Dict.RBEmpty_gren_builtin#1

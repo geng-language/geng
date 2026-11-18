@@ -1474,7 +1474,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         HASKELL_ONLY,
     ),
     (
-        # C13: `EPrim.op` 224, one past `Core.Prim.allPrims`, whose length the
+        # C13: `EPrim.op` 240, one past `Core.Prim.allPrims`, whose length the
         # fork's `tests/Core/PrimSpec.hs` pins. Appending a primitive makes the
         # Haskell reader accept this, which fails here, and that is the reminder
         # to raise `primCount` in `Geng.Core.Wire` too.
@@ -1484,8 +1484,22 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         + qual_entry(1)
         + type_var(1)
         + MODULE_NAME_EMPTY
-        + method_body(bytes([0x08, 0x01, 0xA2, 0x01, 0x03, 0x08, 0xE0, 0x01])),
-        "no such primitive: 224",
+        + method_body(bytes([0x08, 0x01, 0xA2, 0x01, 0x03, 0x08, 0xF0, 0x01])),
+        "no such primitive: 240",
+        HASKELL_ONLY,
+    ),
+    (
+        # Dgmk30: a `BigInt` literal (Literal tag 10) whose text, string 1, is
+        # `007`. A number has one spelling on the wire, so a leading zero is
+        # refused rather than read as seven; to the schema it is a string index.
+        "big-literal-leading-zero",
+        HEADER
+        + strings(b"007", b"a")
+        + qual_entry(2)
+        + type_var(2)
+        + MODULE_NAME_EMPTY
+        + method_body(bytes([0x08, 0x01, 0x4A, 0x02, 0x50, 0x01])),
+        "a BigInt literal is decimal digits",
         HASKELL_ONLY,
     ),
 ]
@@ -1556,7 +1570,8 @@ GENG_SAYS = {
     "message-without-todo": f"{CANONICAL} | instances[0].methods[0].body.node.crash: MessageWithoutTodo",
     "main-flags-reserved": "round-trip | { offset = 16, rule = UnknownField { number = 2, wireType = 2 } } | byte 16: UnknownField { number = 2, wireType = 2 }",
     "type-index-zero": f"{CANONICAL} | instances[0].methods[0].body.type: NoIndex Types",
-    "no-such-prim": f"{CANONICAL} | instances[0].methods[0].body.node.prim.op: NoSuchPrim (224 : UInt32)",
+    "no-such-prim": f"{CANONICAL} | instances[0].methods[0].body.node.prim.op: NoSuchPrim (240 : UInt32)",
+    "big-literal-leading-zero": f"{CANONICAL} | instances[0].methods[0].body.node.lit.literal.big: NotABigInt \"007\"",
     "valid": ACCEPTED,
     "valid-extern": ACCEPTED,
     "extern-no-implementation": f"{CANONICAL} | externs[0]: NoImplementation",
@@ -1791,8 +1806,9 @@ CORE_NODES = [
 ]
 CORE_PATTERNS = ["var", "wild", "lit", "ctor", "record", "array", "named"]
 # `int_legacy` was tag 9 and is `reserved` since D2's flag day deleted the
-# constructor (`docs/m1b-int.md` §I20). Eight, where there were nine.
-CORE_LITERALS = ["i32", "i64", "u32", "u64", "f64", "f32", "char", "str"]
+# constructor (`docs/m1b-int.md` §I20). Eight, where there were nine, and
+# Dgmk30's `big`, tag 10, makes nine again.
+CORE_LITERALS = ["i32", "i64", "u32", "u64", "f64", "f32", "char", "str", "big"]
 
 
 def write_coverage(census: Census, modules: int, passed: Census, passed_modules: int) -> str:

@@ -2064,11 +2064,24 @@ stmt ctx ind dest expr =
                                     else
                                         "} else if"
                                    )
-                                ++ " (geng_string_equal("
+                                ++ (when arm.label is
+                                        -- Dgmk30's `BigInt`, by its value
+                                        Low.LBigInt _ ->
+                                            " (geng_prim_big_eq("
+
+                                        _ ->
+                                            " (geng_string_equal("
+                                   )
                                 ++ temp
                                 ++ ", "
                                 ++ literal ctx Low.P arm.label
-                                ++ ")) {\n"
+                                ++ (when arm.label is
+                                        Low.LBigInt _ ->
+                                            ") == GENG_TRUE) {\n"
+
+                                        _ ->
+                                            ")) {\n"
+                                   )
                                 ++ stmt ctx (ind ++ "    ") dest arm.body
                         )
                         s.arms
@@ -2834,6 +2847,9 @@ literal ctx shape lit =
 
         Low.LUInt64 n ->
             "((int64_t) UINT64_C(" ++ String.fromUInt64 n ++ "))"
+
+        Low.LBigInt digits ->
+            "geng_big_from_decimal(\"" ++ digits ++ "\")"
 
         Low.LFloat f ->
             float "" f

@@ -1047,8 +1047,8 @@ fillKept =
         n
         d
 
-foldl$q75 : (Basics.Int, Dict.Dict Basics.Int Basics.Int -> Basics.Int)
-foldl$q75 =
+foldl$q120 : (Basics.Int, Dict.Dict Basics.Int Basics.Int -> Basics.Int)
+foldl$q120 =
   \acc, dict ->
     join
       $t0 =
@@ -1064,22 +1064,22 @@ foldl$q75 =
               of
                 (Dict.RBNode_gren_builtin#0 { key = key, left = left, right = right, value = value }) ->
                   let
-                    $q79 =
+                    $q124 =
                       key
-                    $q80 =
+                    $q125 =
                       value
-                    $q81 =
+                    $q126 =
                       app
-                        Case.foldl$q75
+                        Case.foldl$q120
                         acc
                         left
                     $n0 =
                       prim i32_mul
-                        $q81
+                        $q126
                         31i32
                     $n1 =
                       prim i32_mul
-                        $q79
+                        $q124
                         7i32
                     $n2 =
                       prim i32_add
@@ -1088,7 +1088,7 @@ foldl$q75 =
                     $n3 =
                       prim i32_add
                         $n2
-                        $q80
+                        $q125
                     $n4 =
                       prim i32_div
                         $n3
@@ -1097,13 +1097,13 @@ foldl$q75 =
                       prim i32_mul
                         $n4
                         1000003i32
-                    $q85 =
+                    $q130 =
                       prim i32_sub
                         $n3
                         $n5
                   in
                     jump $t0
-                      $q85
+                      $q130
                       right
 
 
@@ -1112,20 +1112,20 @@ foldl$q75 =
         acc
         dict
 
-foldlHelp$q101 : (Dict.Dict Basics.Int Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+foldlHelp$q101 : ({ last : Basics.Int, ok : Basics.Bool }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { last : Basics.Int, ok : Basics.Bool })
 foldlHelp$q101 =
   \acc, array, index, len ->
     join
       $t0 =
         \acc, array, index, len ->
           let
-            $m8 =
+            $m2 =
               prim i32_lt
                 index
                 len
           in
             case
-              $m8
+              $m2
             of
               Basics.True#0 ->
                 let
@@ -1135,102 +1135,41 @@ foldlHelp$q101 =
                       index
                   $q105 =
                     acc
-                  $n0 =
-                    prim i32_mul
-                      $q104
-                      7919i32
-                  $n1 =
-                    prim i32_add
-                      $n0
-                      13i32
-                  $n2 =
-                    prim i32_div
-                      $n1
-                      10007i32
-                  $n3 =
-                    prim i32_mul
-                      $n2
-                      10007i32
-                  $n4 =
-                    prim i32_sub
-                      $n1
-                      $n3
-                  $n5 =
-                    prim i32_mul
-                      $q104
-                      $q104
-                  $n15 =
-                    let
-                      $m0 =
-                        app
-                          Dict.setHelp$s62f97623$kI4
-                          $n4
-                          $n5
-                          $q105
-                    in
-                      join
-                        $j1 =
-                          case
-                            $m0
-                          of
-                            $n14 ->
-                              $n14
-
-                      in
-                        case
-                          $m0
-                        of
-                          (Dict.RBNode_gren_builtin#0 $m2) ->
-                            case
-                              $m2
-                            of
-                              { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
-                                case
-                                  $m3
-                                of
-                                  Dict.Red#0 ->
-                                    case
-                                      $m0
-                                    of
-                                      (Dict.RBNode_gren_builtin#0 { key = $n6, left = $n7, right = $n8, value = $n9 }) ->
-                                        Dict.RBNode_gren_builtin#0
-                                          let
-                                            $n10 =
-                                              $n6
-                                          in
-                                            let
-                                              $n11 =
-                                                $n9
-                                            in
-                                              let
-                                                $n12 =
-                                                  $n7
-                                              in
-                                                let
-                                                  $n13 =
-                                                    $n8
-                                                in
-                                                  record
-                                                    .color =
-                                                      Dict.Black#1
-                                                    .key =
-                                                      $n10
-                                                    .left =
-                                                      $n12
-                                                    .right =
-                                                      $n13
-                                                    .value =
-                                                      $n11
-
-                                  _ ->
-                                    jump $j1
-
-
-                          _ ->
-                            jump $j1
-
                   $q106 =
-                    $n15
+                    record
+                      .last =
+                        $q104
+                      .ok =
+                        let
+                          $m1 =
+                            access .ok
+                              $q105
+                        in
+                          case
+                            $m1
+                          of
+                            Basics.True#0 ->
+                              let
+                                $m0 =
+                                  prim i32_lt
+                                    $q104
+                                    access .last
+                                      $q105
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    Basics.False#1
+                                  Basics.False#1 ->
+                                    prim i32_lt
+                                      access .last
+                                        $q105
+                                      $q104
+
+                            Basics.False#1 ->
+                              Basics.False#1
+
                   $q107 =
                     prim i32_add
                       index
@@ -1251,90 +1190,12 @@ foldlHelp$q101 =
         index
         len
 
-foldlHelp$q56 : ({ last : Basics.Int, ok : Basics.Bool }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { last : Basics.Int, ok : Basics.Bool })
-foldlHelp$q56 =
-  \acc, array, index, len ->
+foldlHelp$q112 : (Dict.Dict Basics.Int Basics.Int, Basics.Bool, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Bool)
+foldlHelp$q112 =
+  \$q113, acc, array, index, len ->
     join
       $t0 =
-        \acc, array, index, len ->
-          let
-            $m2 =
-              prim i32_lt
-                index
-                len
-          in
-            case
-              $m2
-            of
-              Basics.True#0 ->
-                let
-                  $q59 =
-                    prim arr_get
-                      array
-                      index
-                  $q60 =
-                    acc
-                  $q61 =
-                    record
-                      .last =
-                        $q59
-                      .ok =
-                        let
-                          $m1 =
-                            access .ok
-                              $q60
-                        in
-                          case
-                            $m1
-                          of
-                            Basics.True#0 ->
-                              let
-                                $m0 =
-                                  prim i32_lt
-                                    $q59
-                                    access .last
-                                      $q60
-                              in
-                                case
-                                  $m0
-                                of
-                                  Basics.True#0 ->
-                                    Basics.False#1
-                                  Basics.False#1 ->
-                                    prim i32_lt
-                                      access .last
-                                        $q60
-                                      $q59
-
-                            Basics.False#1 ->
-                              Basics.False#1
-
-                  $q62 =
-                    prim i32_add
-                      index
-                      1i32
-                in
-                  jump $t0
-                    $q61
-                    array
-                    $q62
-                    len
-              Basics.False#1 ->
-                acc
-
-    in
-      jump $t0
-        acc
-        array
-        index
-        len
-
-foldlHelp$q67 : (Dict.Dict Basics.Int Basics.Int, Basics.Bool, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Bool)
-foldlHelp$q67 =
-  \$q68, acc, array, index, len ->
-    join
-      $t0 =
-        \$q68, acc, array, index, len ->
+        \$q113, acc, array, index, len ->
           let
             $m1 =
               prim i32_lt
@@ -1346,23 +1207,23 @@ foldlHelp$q67 =
             of
               Basics.True#0 ->
                 let
-                  $q71 =
+                  $q116 =
                     prim arr_get
                       array
                       index
-                  $q72 =
+                  $q117 =
                     acc
-                  $q73 =
+                  $q118 =
                     case
-                      $q72
+                      $q117
                     of
                       Basics.True#0 ->
                         let
                           $m0 =
                             app
                               Dict.get$s251597ed$kI4
-                              $q71
-                              $q68
+                              $q116
+                              $q113
                         in
                           case
                             $m0
@@ -1375,23 +1236,23 @@ foldlHelp$q67 =
                       Basics.False#1 ->
                         Basics.False#1
 
-                  $q74 =
+                  $q119 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q68
-                    $q73
+                    $q113
+                    $q118
                     array
-                    $q74
+                    $q119
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q68
+        $q113
         acc
         array
         index
@@ -1403,7 +1264,7 @@ digest =
     let
       $n0 =
         app
-          Dict.foldl$q179$kI4I4
+          Dict.foldl$q224$kI4I4
           prim tr_new
             0i32
           d
@@ -1412,7 +1273,7 @@ digest =
           $n0
     in
       let
-        $q53 =
+        $q98 =
           record
             .last =
               -1i32
@@ -1420,8 +1281,8 @@ digest =
               Basics.True#0
         ordered =
           app
-            Case.foldlHelp$q56
-            $q53
+            Case.foldlHelp$q101
+            $q98
             keys
             0i32
             prim arr_length
@@ -1430,7 +1291,7 @@ digest =
         let
           found =
             app
-              Case.foldlHelp$q67
+              Case.foldlHelp$q112
               d
               Basics.True#0
               keys
@@ -1474,7 +1335,7 @@ digest =
             let
               $n3 =
                 app
-                  Case.foldl$q75
+                  Case.foldl$q120
                   7i32
                   d
               $n5 =
@@ -1591,8 +1452,8 @@ both =
           $n4
           $n5
 
-foldlHelp$q90$tr : (Basics.Int, Dict.Dict Basics.Int Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict Basics.Int Basics.Int)
-foldlHelp$q90$tr =
+foldlHelp$q135$tr : (Basics.Int, Dict.Dict Basics.Int Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+foldlHelp$q135$tr =
   \$owner, acc, array, index, len ->
     join
       $t0 =
@@ -1608,15 +1469,15 @@ foldlHelp$q90$tr =
             of
               Basics.True#0 ->
                 let
-                  $q93 =
+                  $q138 =
                     prim arr_get
                       array
                       index
-                  $q94 =
+                  $q139 =
                     acc
                   $n0 =
                     prim i32_mul
-                      $q93
+                      $q138
                       7919i32
                   $n1 =
                     prim i32_add
@@ -1636,16 +1497,16 @@ foldlHelp$q90$tr =
                       $n3
                   $n5 =
                     prim i32_mul
-                      $q93
-                      $q93
+                      $q138
+                      $q138
                   $n6 =
                     app
                       Dict.setHelpT$s1dd9e6c4$kI4
                       $owner
                       $n4
                       $n5
-                      $q94
-                  $q95 =
+                      $q139
+                  $q140 =
                     join
                       $j0 =
                         $n6
@@ -1680,16 +1541,16 @@ foldlHelp$q90$tr =
                         _ ->
                           jump $j0
 
-                  $q96 =
+                  $q141 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
                     $owner
-                    $q95
+                    $q140
                     array
-                    $q96
+                    $q141
                     len
               Basics.False#1 ->
                 acc
@@ -1702,17 +1563,156 @@ foldlHelp$q90$tr =
         index
         len
 
-foldlHelp$q90 : (Dict.Dict Basics.Int Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict Basics.Int Basics.Int)
-foldlHelp$q90 =
+foldlHelp$q135 : (Dict.Dict Basics.Int Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+foldlHelp$q135 =
   \acc, array, index, len ->
     app
-      Case.foldlHelp$q90$tr
+      Case.foldlHelp$q135$tr
       prim dict_owner
         record
       acc
       array
       index
       len
+
+foldlHelp$q146 : (Dict.Dict Basics.Int Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+foldlHelp$q146 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m8 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m8
+            of
+              Basics.True#0 ->
+                let
+                  $q149 =
+                    prim arr_get
+                      array
+                      index
+                  $q150 =
+                    acc
+                  $n0 =
+                    prim i32_mul
+                      $q149
+                      7919i32
+                  $n1 =
+                    prim i32_add
+                      $n0
+                      13i32
+                  $n2 =
+                    prim i32_div
+                      $n1
+                      10007i32
+                  $n3 =
+                    prim i32_mul
+                      $n2
+                      10007i32
+                  $n4 =
+                    prim i32_sub
+                      $n1
+                      $n3
+                  $n5 =
+                    prim i32_mul
+                      $q149
+                      $q149
+                  $n15 =
+                    let
+                      $m0 =
+                        app
+                          Dict.setHelp$s62f97623$kI4
+                          $n4
+                          $n5
+                          $q150
+                    in
+                      join
+                        $j1 =
+                          case
+                            $m0
+                          of
+                            $n14 ->
+                              $n14
+
+                      in
+                        case
+                          $m0
+                        of
+                          (Dict.RBNode_gren_builtin#0 $m2) ->
+                            case
+                              $m2
+                            of
+                              { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                                case
+                                  $m3
+                                of
+                                  Dict.Red#0 ->
+                                    case
+                                      $m0
+                                    of
+                                      (Dict.RBNode_gren_builtin#0 { key = $n6, left = $n7, right = $n8, value = $n9 }) ->
+                                        Dict.RBNode_gren_builtin#0
+                                          let
+                                            $n10 =
+                                              $n6
+                                          in
+                                            let
+                                              $n11 =
+                                                $n9
+                                            in
+                                              let
+                                                $n12 =
+                                                  $n7
+                                              in
+                                                let
+                                                  $n13 =
+                                                    $n8
+                                                in
+                                                  record
+                                                    .color =
+                                                      Dict.Black#1
+                                                    .key =
+                                                      $n10
+                                                    .left =
+                                                      $n12
+                                                    .right =
+                                                      $n13
+                                                    .value =
+                                                      $n11
+
+                                  _ ->
+                                    jump $j1
+
+
+                          _ ->
+                            jump $j1
+
+                  $q151 =
+                    $n15
+                  $q152 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q151
+                    array
+                    $q152
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
 
 keep : (Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
 keep =
@@ -2116,7 +2116,7 @@ squares : (Basics.Int -> Dict.Dict Basics.Int Basics.Int)
 squares =
   \n ->
     let
-      $q88 =
+      $q133 =
         app
           Array.range
           0i32
@@ -2127,14 +2127,14 @@ squares =
       let
         $n0 =
           prim arr_length
-            $q88
+            $q133
       in
         app
-          Case.foldlHelp$q90$tr
+          Case.foldlHelp$q135$tr
           prim dict_owner
             record
           Dict.RBEmpty_gren_builtin#1
-          $q88
+          $q133
           0i32
           $n0
 
@@ -2142,7 +2142,7 @@ squaresKept : (Basics.Int -> Dict.Dict Basics.Int Basics.Int)
 squaresKept =
   \n ->
     let
-      $q99 =
+      $q144 =
         app
           Array.range
           0i32
@@ -2151,12 +2151,12 @@ squaresKept =
             1i32
     in
       app
-        Case.foldlHelp$q101
+        Case.foldlHelp$q146
         Dict.RBEmpty_gren_builtin#1
-        $q99
+        $q144
         0i32
         prim arr_length
-          $q99
+          $q144
 
 tally$tr : (Basics.Int, Basics.Int, Basics.Int, Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
 tally$tr =
@@ -3192,7 +3192,7 @@ results =
                   $n2
             in
               app
-                Case.foldlHelp$q90$tr
+                Case.foldlHelp$q135$tr
                 prim dict_owner
                   record
                 Dict.RBEmpty_gren_builtin#1
@@ -3207,7 +3207,7 @@ results =
                 999i32
           in
             app
-              Case.foldlHelp$q101
+              Case.foldlHelp$q146
               Dict.RBEmpty_gren_builtin#1
               $n4
               0i32
@@ -3240,7 +3240,7 @@ results =
                   Dict.RBEmpty_gren_builtin#1
             in
               app
-                Dict.foldl$q265$tr$kI4
+                Dict.foldl$q310$tr$kI4
                 prim dict_owner
                   record
                 $n6

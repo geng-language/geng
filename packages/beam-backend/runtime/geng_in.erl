@@ -31,7 +31,7 @@
 -compile([no_auto_import]).
 
 -export([int/2, uint32/2, int8/2, uint8/2, int16/2, uint16/2, int64/2,
-         uint64/2, float/2, float32/2, bool/2, char/2, string/2, bytes/2,
+         uint64/2, bigint/2, float/2, float32/2, bool/2, char/2, string/2, bytes/2,
          unit/2, never/2, array/3, tuple/2, fn/4, fn_out/4, crash/3]).
 -export([dict_out/3, set_out/2]).
 -export([dict_in/5, set_in/4, cmp_plain/2, cmp_float/2, cmp_array/3, no_value/1]).
@@ -73,6 +73,10 @@ uint16(W, V) -> crash(W, V, <<"UInt16">>).
 int64(_, V) when erlang:is_integer(V), V >= -?SIGN64, V < ?SIGN64 -> V;
 int64(_, V) when erlang:is_integer(V) -> ((V + ?SIGN64) band 16#FFFFFFFFFFFFFFFF) - ?SIGN64;
 int64(W, V) -> crash(W, V, <<"Int64">>).
+
+%% Dgmk30's `BigInt`: any integer, as it is.
+bigint(_, V) when erlang:is_integer(V) -> V;
+bigint(W, V) -> crash(W, V, <<"BigInt">>).
 
 -spec uint64(binary(), term()) -> non_neg_integer().
 uint64(_, V) when erlang:is_integer(V) -> V band 16#FFFFFFFFFFFFFFFF;

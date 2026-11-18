@@ -1,0 +1,630 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  results
+  named
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    two128 =
+      app
+        BigInt.shiftLeftBy
+        128i32
+        1big
+  in
+    let
+      big =
+        app
+          Basics.$i$Num$BigInt$add
+          app
+            BigInt.shiftLeftBy
+            100i32
+            1big
+          12345big
+    in
+      let
+        divisor =
+          app
+            Basics.$i$Num$BigInt$negate
+            app
+              Basics.$i$Num$BigInt$add
+              app
+                BigInt.shiftLeftBy
+                40i32
+                1big
+              7big
+      in
+        let
+          str =
+            BigInt.toString
+        in
+          let
+            strs =
+              \xs ->
+                app
+                  String.join
+                  " "
+                  app
+                    Array.map
+                    str
+                    xs
+          in
+            let
+              maybeStr =
+                \m ->
+                  case
+                    m
+                  of
+                    (Maybe.Just#0 x) ->
+                      app
+                        str
+                        x
+                    Maybe.Nothing#1 ->
+                      "Nothing"
+
+            in
+              let
+                named =
+                  \x ->
+                    case
+                      x
+                    of
+                      0big ->
+                        "zero"
+                      340282366920938463463374607431768211456big ->
+                        "2^128"
+                      _ ->
+                        "other"
+
+              in
+                let
+                  factorial =
+                    \n ->
+                      app
+                        Array.foldl
+                        \i, acc ->
+                          app
+                            Basics.$i$Num$BigInt$mul
+                            acc
+                            app
+                              BigInt.fromInt
+                              i
+                        1big
+                        app
+                          Array.range
+                          1i32
+                          n
+                in
+                  let
+                    decimal =
+                      \a, b ->
+                        case
+                          record
+                            .x =
+                              app
+                                BigDecimal.fromString
+                                a
+                            .y =
+                              app
+                                BigDecimal.fromString
+                                b
+                        of
+                          { x = (Maybe.Just#0 x), y = (Maybe.Just#0 y) } ->
+                            let
+                              $fsum =
+                                app
+                                  BigDecimal.toString
+                                  app
+                                    BigDecimal.add
+                                    x
+                                    y
+                            in
+                              let
+                                $fquotient =
+                                  app
+                                    Maybe.withDefault
+                                    "Nothing"
+                                    app
+                                      Maybe.map
+                                      BigDecimal.toString
+                                      app
+                                        BigDecimal.divBy
+                                        y
+                                        x
+                              in
+                                record
+                                  .quotient =
+                                    $fquotient
+                                  .sum =
+                                    $fsum
+                          _ ->
+                            record
+                              .quotient =
+                                "?"
+                              .sum =
+                                "?"
+
+                  in
+                    array
+                      record
+                        .name =
+                          "2 ^ 200"
+                        .value =
+                          app
+                            str
+                            app
+                              Basics.$i$Num$BigInt$pow
+                              2big
+                              200big
+                      record
+                        .name =
+                          "30 factorial"
+                        .value =
+                          app
+                            str
+                            app
+                              factorial
+                              30i32
+                      record
+                        .name =
+                          "-7 // 2, remainderBy 2, modBy 2"
+                        .value =
+                          app
+                            strs
+                            array
+                              app
+                                Basics.$i$Integral$BigInt$idiv
+                                -7big
+                                2big
+                              app
+                                Basics.$i$Integral$BigInt$remainderBy
+                                2big
+                                -7big
+                              app
+                                Basics.$i$Integral$BigInt$modBy
+                                2big
+                                -7big
+                      record
+                        .name =
+                          "5 // 0, remainderBy 0, modBy 0"
+                        .value =
+                          app
+                            strs
+                            array
+                              app
+                                Basics.$i$Integral$BigInt$idiv
+                                5big
+                                0big
+                              app
+                                Basics.$i$Integral$BigInt$remainderBy
+                                0big
+                                5big
+                              app
+                                Basics.$i$Integral$BigInt$modBy
+                                0big
+                                5big
+                      record
+                        .name =
+                          "quotRemBy across 2^64"
+                        .value =
+                          case
+                            app
+                              BigInt.quotRemBy
+                              divisor
+                              big
+                          of
+                            (Maybe.Just#0 qr) ->
+                              app
+                                strs
+                                array
+                                  access .quotient
+                                    qr
+                                  access .remainder
+                                    qr
+                            Maybe.Nothing#1 ->
+                              "Nothing"
+
+                      record
+                        .name =
+                          "divModBy across 2^64"
+                        .value =
+                          case
+                            app
+                              BigInt.divModBy
+                              divisor
+                              big
+                          of
+                            (Maybe.Just#0 qm) ->
+                              app
+                                strs
+                                array
+                                  access .quotient
+                                    qm
+                                  access .modulus
+                                    qm
+                            Maybe.Nothing#1 ->
+                              "Nothing"
+
+                      record
+                        .name =
+                          "and or xor complement of negatives"
+                        .value =
+                          app
+                            strs
+                            array
+                              app
+                                BigInt.and
+                                -12big
+                                10big
+                              app
+                                BigInt.or
+                                -12big
+                                10big
+                              app
+                                BigInt.xor
+                                -12big
+                                -10big
+                              app
+                                BigInt.complement
+                                -1big
+                      record
+                        .name =
+                          "shifts"
+                        .value =
+                          app
+                            strs
+                            array
+                              app
+                                BigInt.shiftRightBy
+                                1i32
+                                -1big
+                              app
+                                BigInt.shiftRightBy
+                                3i32
+                                -17big
+                              app
+                                BigInt.shiftLeftBy
+                                70i32
+                                1big
+                              app
+                                BigInt.shiftRightBy
+                                -2i32
+                                5big
+                              app
+                                BigInt.shiftRightBy
+                                200i32
+                                big
+                      record
+                        .name =
+                          "toStringWithBase"
+                        .value =
+                          app
+                            String.join
+                            " "
+                            array
+                              app
+                                BigInt.toStringWithBase
+                                16i32
+                                app
+                                  Basics.$i$Num$BigInt$sub
+                                  app
+                                    BigInt.shiftLeftBy
+                                    64i32
+                                    1big
+                                  1big
+                              app
+                                BigInt.toStringWithBase
+                                2i32
+                                -10big
+                              app
+                                BigInt.toStringWithBase
+                                36i32
+                                1295big
+                      record
+                        .name =
+                          "fromString"
+                        .value =
+                          app
+                            String.join
+                            " "
+                            app
+                              Array.map
+                              \s ->
+                                app
+                                  maybeStr
+                                  app
+                                    BigInt.fromString
+                                    s
+                              array
+                                "0xdead_beef"
+                                "-0b1010"
+                                "1__000"
+                                "_1"
+                                "+0o17"
+                                "340282366920938463463374607431768211456"
+                      record
+                        .name =
+                          "maskTo toSigned"
+                        .value =
+                          app
+                            strs
+                            array
+                              app
+                                BigInt.maskTo
+                                64i32
+                                -1big
+                              app
+                                BigInt.toSigned
+                                8i32
+                                200big
+                      record
+                        .name =
+                          "fits"
+                        .value =
+                          app
+                            String.join
+                            " "
+                            app
+                              Array.map
+                              \b ->
+                                case
+                                  b
+                                of
+                                  Basics.True#0 ->
+                                    "True"
+                                  Basics.False#1 ->
+                                    "False"
+
+                              array
+                                app
+                                  BigInt.fitsSigned
+                                  64i32
+                                  app
+                                    BigInt.shiftLeftBy
+                                    63i32
+                                    1big
+                                app
+                                  BigInt.fitsSigned
+                                  64i32
+                                  app
+                                    Basics.$i$Num$BigInt$negate
+                                    app
+                                      BigInt.shiftLeftBy
+                                      63i32
+                                      1big
+                                app
+                                  BigInt.fitsUnsigned
+                                  128i32
+                                  two128
+                      record
+                        .name =
+                          "toInt"
+                        .value =
+                          app
+                            String.join
+                            " "
+                            app
+                              Array.map
+                              \x ->
+                                app
+                                  Maybe.withDefault
+                                  "Nothing"
+                                  app
+                                    Maybe.map
+                                    String.fromInt
+                                    app
+                                      BigInt.toInt
+                                      x
+                              array
+                                app
+                                  BigInt.shiftLeftBy
+                                  31i32
+                                  1big
+                                app
+                                  Basics.$i$Num$BigInt$negate
+                                  app
+                                    BigInt.shiftLeftBy
+                                    31i32
+                                    1big
+                      record
+                        .name =
+                          "fromFloat 1.0e30"
+                        .value =
+                          app
+                            maybeStr
+                            app
+                              BigInt.fromFloat
+                              1.0e30f64
+                      record
+                        .name =
+                          "literal patterns"
+                        .value =
+                          app
+                            String.join
+                            " "
+                            app
+                              Array.map
+                              named
+                              array
+                                two128
+                                0big
+                                5big
+                      record
+                        .name =
+                          "Dict keys"
+                        .value =
+                          app
+                            strs
+                            app
+                              Dict.keys
+                              app
+                                Basics.apR
+                                app
+                                  Basics.apR
+                                  app
+                                    Basics.apR
+                                    Dict.empty
+                                    app
+                                      witapp
+                                        Dict.set
+                                        Basics.$i$Ord$BigInt
+                                      app
+                                        BigInt.shiftLeftBy
+                                        100i32
+                                        1big
+                                      "a"
+                                  app
+                                    witapp
+                                      Dict.set
+                                      Basics.$i$Ord$BigInt
+                                    -5big
+                                    "b"
+                                app
+                                  witapp
+                                    Dict.set
+                                    Basics.$i$Ord$BigInt
+                                  0big
+                                  "c"
+                      record
+                        .name =
+                          "sorted"
+                        .value =
+                          app
+                            strs
+                            app
+                              witapp
+                                Array.sort
+                                Basics.$i$Ord$BigInt
+                              array
+                                app
+                                  BigInt.shiftLeftBy
+                                  65i32
+                                  1big
+                                -1big
+                                3big
+                                app
+                                  Basics.$i$Num$BigInt$negate
+                                  app
+                                    BigInt.shiftLeftBy
+                                    70i32
+                                    1big
+                                0big
+                      record
+                        .name =
+                          "powBy negative"
+                        .value =
+                          app
+                            strs
+                            array
+                              app
+                                BigInt.powBy
+                                -3i32
+                                2big
+                              app
+                                BigInt.powBy
+                                -3i32
+                                1big
+                              app
+                                BigInt.powBy
+                                -3i32
+                                -1big
+                      record
+                        .name =
+                          "bitLength popCount"
+                        .value =
+                          app
+                            String.join
+                            " "
+                            app
+                              Array.map
+                              String.fromInt
+                              array
+                                app
+                                  BigInt.bitLength
+                                  app
+                                    BigInt.shiftLeftBy
+                                    100i32
+                                    1big
+                                app
+                                  BigInt.popCount
+                                  app
+                                    Basics.$i$Num$BigInt$sub
+                                    app
+                                      BigInt.shiftLeftBy
+                                      64i32
+                                      1big
+                                    1big
+                                app
+                                  BigInt.bitLength
+                                  0big
+                                app
+                                  BigInt.popCount
+                                  -7big
+                      record
+                        .name =
+                          "BigDecimal 1.50 + 2.25, 1.50 / 2.25"
+                        .value =
+                          app
+                            \d ->
+                              app
+                                String.$i$Appendable$String$append
+                                access .sum
+                                  d
+                                app
+                                  String.$i$Appendable$String$append
+                                  " "
+                                  access .quotient
+                                    d
+                            app
+                              decimal
+                              "1.50"
+                              "2.25"
+                      record
+                        .name =
+                          "BigDecimal 1 + 8, 1 / 8"
+                        .value =
+                          app
+                            \d ->
+                              app
+                                String.$i$Appendable$String$append
+                                access .sum
+                                  d
+                                app
+                                  String.$i$Appendable$String$append
+                                  " "
+                                  access .quotient
+                                    d
+                            app
+                              decimal
+                              "1"
+                              "8"
+                      record
+                        .name =
+                          "inspect"
+                        .value =
+                          app
+                            String.$i$Appendable$String$append
+                            app
+                              Inspect.$i$Inspect$BigInt$inspect
+                              app
+                                BigInt.shiftLeftBy
+                                70i32
+                                1big
+                            app
+                              String.$i$Appendable$String$append
+                              " "
+                              app
+                                witapp
+                                  Inspect.$i$Inspect$Array$inspect
+                                  Inspect.$i$Inspect$BigInt
+                                array
+                                  1big
+                                  -2big
+

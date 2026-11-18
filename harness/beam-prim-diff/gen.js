@@ -185,6 +185,44 @@ for (const a of U64) {
 }
 
 // ---------------------------------------------------------------------------
+// BigOp — geng-lang m4-refine-wrap.md Dgmk30. A `BigInt` is JavaScript's own,
+// so each row is the operator with no wrap: the 64-bit values and their
+// neighbours past either end, limb and word boundaries, and values of two to
+// seven words on both sides of zero.
+
+const BIG = I64.concat([
+  18446744073709551616n, -18446744073709551616n, 18446744073709551615n,
+  (1n << 96n) + 12345n, -(1n << 128n) + 1n, (1n << 200n) - 1n,
+  3n ** 50n, -(7n ** 40n), (1n << 64n) * 3n + 1n,
+]);
+const SHBIG = [0, 1, 31, 32, 33, 63, 64, 65, 100, 200];
+
+for (const a of I32) row("i32_to_big", [i(a)], i(BigInt(a)));
+for (const a of I64) row("i64_to_big", [i(a)], i(a));
+for (const a of BIG) {
+  row("big_neg", [i(a)], i(-a));
+  row("big_to_i64", [i(a)], i(asIntN(a)));
+  for (const s of SHBIG) {
+    row("big_shl", [i(a), i(s)], i(a << BigInt(s)));
+    row("big_shr", [i(a), i(s)], i(a >> BigInt(s)));
+  }
+  for (const c of BIG) {
+    row("big_add", [i(a), i(c)], i(a + c));
+    row("big_sub", [i(a), i(c)], i(a - c));
+    row("big_mul", [i(a), i(c)], i(a * c));
+    row("big_eq", [i(a), i(c)], b(a === c));
+    row("big_lt", [i(a), i(c)], b(a < c));
+    row("big_and", [i(a), i(c)], i(a & c));
+    row("big_or", [i(a), i(c)], i(a | c));
+    row("big_xor", [i(a), i(c)], i(a ^ c));
+    if (c !== 0n) {
+      row("big_quot", [i(a), i(c)], i(a / c));
+      row("big_rem", [i(a), i(c)], i(a % c));
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // FloatOp — both widths.
 //
 // A `Float` is a JavaScript number and needs nothing, which is the whole

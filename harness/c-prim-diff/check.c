@@ -24,7 +24,7 @@
 
 #include "geng_prim.h"
 
-typedef enum { T_I32, T_U32, T_I64, T_U64, T_I8, T_U8, T_I16, T_U16, T_F64, T_F32, T_B, T_S, T_A } ty;
+typedef enum { T_I32, T_U32, T_I64, T_U64, T_I8, T_U8, T_I16, T_U16, T_F64, T_F32, T_B, T_S, T_A, T_BIG } ty;
 
 typedef union {
     int32_t i32;
@@ -50,6 +50,7 @@ typedef union {
 #define F_F32 f32
 #define F_S p
 #define F_A p
+#define F_BIG p
 
 /* Every primitive the kernel has, with its Geng types: X1(name, arg, result)
  * and X2(name, arg, arg, result). */
@@ -86,7 +87,12 @@ typedef union {
     X1(char_to_i32, I32, I32) X1(i32_to_char, I32, I32) \
     X1(i8_to_i32, I8, I32) X1(u8_to_i32, U8, I32) X1(i16_to_i32, I16, I32) X1(u16_to_i32, U16, I32) \
     X1(i32_to_i8, I32, I8) X1(i32_to_u8, I32, U8) X1(i32_to_i16, I32, I16) X1(i32_to_u16, I32, U16) \
-    X1(f64_high_word, F64, I32) X1(f64_low_word, F64, I32) X2(f64_from_words, I32, I32, F64)
+    X1(f64_high_word, F64, I32) X1(f64_low_word, F64, I32) X2(f64_from_words, I32, I32, F64) \
+    X2(big_add, BIG, BIG, BIG) X2(big_sub, BIG, BIG, BIG) X2(big_mul, BIG, BIG, BIG) X1(big_neg, BIG, BIG) \
+    X2(big_quot, BIG, BIG, BIG) X2(big_rem, BIG, BIG, BIG) X2(big_eq, BIG, BIG, B) X2(big_lt, BIG, BIG, B) \
+    X2(big_and, BIG, BIG, BIG) X2(big_or, BIG, BIG, BIG) X2(big_xor, BIG, BIG, BIG) \
+    X2(big_shl, BIG, I32, BIG) X2(big_shr, BIG, I32, BIG) \
+    X1(i32_to_big, I32, BIG) X1(i64_to_big, I64, BIG) X1(big_to_i64, BIG, I64)
 
 #define DEF1(n, A, R) static void call_##n(val *a, val *o) { o->F_##R = geng_prim_##n(a[0].F_##A); }
 #define DEF2(n, A, B, R) static void call_##n(val *a, val *o) { o->F_##R = geng_prim_##n(a[0].F_##A, a[1].F_##B); }
@@ -274,7 +280,41 @@ static const entry table[] = {
  * sixteen hex digits. A float is compared as bits, with NaN the one quiet
  * pattern, as gen.js writes it. */
 
+/* A `BigInt` in decimal (geng-lang Dgmk30): divided down by 10^9 a word at a
+ * time, on a copy of its limbs. */
+static void big_decimal(const geng_big *x, char *out, size_t size) {
+    if (x->length == 0) {
+        snprintf(out, size, "i0");
+        return;
+    }
+    uint32_t *limbs = malloc((size_t) x->length * 4);
+    memcpy(limbs, x->limbs, (size_t) x->length * 4);
+    int32_t n = x->length;
+    char digits[1 << 12];
+    size_t at = sizeof digits - 1;
+    digits[at] = 0;
+    while (n > 0) {
+        uint64_t rem = 0;
+        for (int32_t k = n - 1; k >= 0; k--) {
+            uint64_t cur = (rem << 32) | limbs[k];
+            limbs[k] = (uint32_t) (cur / 1000000000u);
+            rem = cur % 1000000000u;
+        }
+        while (n > 0 && limbs[n - 1] == 0) n--;
+        for (int d = 0; d < 9 && (n > 0 || rem > 0); d++) {
+            digits[--at] = (char) ('0' + rem % 10);
+            rem /= 10;
+        }
+    }
+    free(limbs);
+    snprintf(out, size, "i%s%s", x->negative ? "-" : "", digits + at);
+}
+
 static int decode(const char *text, ty t, val *out) {
+    if (text[0] == 'i' && t == T_BIG) {
+        out->p = geng_big_from_decimal(text + 1);
+        return 1;
+    }
     if (text[0] == 'i') {
         if (t == T_U64) {
             out->i64 = (int64_t) strtoull(text + 1, NULL, 10);
@@ -353,6 +393,7 @@ static void encode(val v, ty t, char *out, size_t size) {
     case T_U32: snprintf(out, size, "i%" PRIu32, (uint32_t) v.i32); break;
     case T_I64: snprintf(out, size, "i%" PRId64, v.i64); break;
     case T_U64: snprintf(out, size, "i%" PRIu64, (uint64_t) v.i64); break;
+    case T_BIG: big_decimal(v.p, out, size); break;
     case T_I8: snprintf(out, size, "i%d", (int) v.i8); break;
     case T_U8: snprintf(out, size, "i%u", (unsigned) (uint8_t) v.i8); break;
     case T_I16: snprintf(out, size, "i%d", (int) v.i16); break;

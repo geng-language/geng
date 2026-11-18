@@ -341,11 +341,21 @@ SUITES = [
         [Run("Native", {"passed": 35, "failed": 0})],
         kind="unit-node-native",
     ),
+    # `gren-bignum`'s suite, moved into `core` with its two modules
+    # (m4-refine-wrap.md Dgmk30): the same 208 checks of `core`'s `BigInt`
+    # and `BigDecimal`.
     Suite(
-        "bignum",
-        "vendor/gilramir/gren-bignum/tests",
+        "bigint",
+        "vendor/gren-lang/core/bigint_tests",
         [Run("Main", {"passed": 208, "failed": 0})],
         kind="unit-node",
+    ),
+    # The same suite natively, where `BigInt` is the C runtime's limbs.
+    Suite(
+        "bigint-native",
+        "vendor/gren-lang/core/bigint_tests/os",
+        [Run("Native", {"passed": 208, "failed": 0})],
+        kind="unit-node-native",
     ),
     Suite(
         "civil-time",

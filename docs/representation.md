@@ -110,6 +110,7 @@ idiomatic Erlang and only records were ever in question.
 | `Int` | `number`, kept an int32 via `\|0` / `Math.imul` (D30) | masked integer | `int32_t` |
 | `UInt32` | `number`, kept unsigned via `>>> 0` | masked integer | `uint32_t` |
 | **`Int64`, `UInt64`** | **`BigInt`**, wrapped with `BigInt.asIntN(64, …)` / `asUintN(64, …)` | masked integer | `int64_t`, `uint64_t` |
+| `BigInt` (geng-lang Dgmk30) | `BigInt`, never wrapped | integer | a pointer to a RAW object: a sign and 32-bit limbs, least significant first, made once and never written |
 | `Float` | `number` | A1's tagged union | `double` |
 | `Float32` | `number`, always the image of `Math.fround` (A8) | A1, rounded through `<<X:32/float>>` | `float` |
 | `Char` | `number` (C8) | integer | `int32_t` |

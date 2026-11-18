@@ -1,0 +1,1420 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Builder
+  3 Array.Transient
+  4 Basics
+  5 BigDecimal
+  6 BigInt
+  7 Dict
+  8 Inspect
+  9 Int64
+  10 Maybe
+  11 String
+
+-- typed
+  results
+  named
+
+foldlHelp$q101 : (Basics.BigInt, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.BigInt)
+foldlHelp$q101 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q104 =
+                    prim arr_get
+                      array
+                      index
+                  $q105 =
+                    acc
+                  $n0 =
+                    prim i32_to_big
+                      $q104
+                  $q106 =
+                    prim big_mul
+                      $q105
+                      $n0
+                  $q107 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q106
+                    array
+                    $q107
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    two128 =
+      prim big_shl
+        1big
+        128i32
+  in
+    let
+      $n2 =
+        prim big_shl
+          1big
+          100i32
+      big =
+        prim big_add
+          $n2
+          12345big
+    in
+      let
+        $n4 =
+          prim big_shl
+            1big
+            40i32
+        $n5 =
+          prim big_add
+            $n4
+            7big
+        divisor =
+          prim big_neg
+            $n5
+      in
+        let
+          str =
+            BigInt.toString
+        in
+          let
+            strs =
+              \xs ->
+                app
+                  String.join
+                  " "
+                  let
+                    $n6 =
+                      prim arr_length
+                        xs
+                  in
+                    let
+                      $n7 =
+                        app
+                          Array.mapHelp$kPP
+                          str
+                          xs
+                          0i32
+                          $n6
+                          prim tr_new
+                            $n6
+                    in
+                      prim tr_to_array
+                        $n7
+          in
+            let
+              maybeStr =
+                \m ->
+                  case
+                    m
+                  of
+                    (Maybe.Just#0 _) ->
+                      case
+                        m
+                      of
+                        (Maybe.Just#0 x) ->
+                          app
+                            str
+                            x
+
+                    Maybe.Nothing#1 ->
+                      "Nothing"
+
+            in
+              let
+                named =
+                  \x ->
+                    case
+                      x
+                    of
+                      0big ->
+                        "zero"
+                      340282366920938463463374607431768211456big ->
+                        "2^128"
+                      _ ->
+                        "other"
+
+              in
+                let
+                  factorial =
+                    \n ->
+                      let
+                        $q99 =
+                          app
+                            Array.range
+                            1i32
+                            n
+                      in
+                        app
+                          Case.foldlHelp$q101
+                          1big
+                          $q99
+                          0i32
+                          prim arr_length
+                            $q99
+                in
+                  let
+                    decimal =
+                      \a, b ->
+                        let
+                          $m3 =
+                            record
+                              .x =
+                                let
+                                  $m0 =
+                                    app
+                                      BigDecimal.scan
+                                      a
+                                in
+                                  case
+                                    $m0
+                                  of
+                                    (Maybe.Just#0 _) ->
+                                      case
+                                        $m0
+                                      of
+                                        (Maybe.Just#0 $n8) ->
+                                          app
+                                            BigDecimal.build
+                                            $n8
+
+                                    Maybe.Nothing#1 ->
+                                      Maybe.Nothing#1
+
+                              .y =
+                                let
+                                  $m1 =
+                                    app
+                                      BigDecimal.scan
+                                      b
+                                in
+                                  case
+                                    $m1
+                                  of
+                                    (Maybe.Just#0 _) ->
+                                      case
+                                        $m1
+                                      of
+                                        (Maybe.Just#0 $n9) ->
+                                          app
+                                            BigDecimal.build
+                                            $n9
+
+                                    Maybe.Nothing#1 ->
+                                      Maybe.Nothing#1
+
+                        in
+                          join
+                            $j4 =
+                              record
+                                .quotient =
+                                  "?"
+                                .sum =
+                                  "?"
+                          in
+                            case
+                              $m3
+                            of
+                              { x = $m5, y = $m6 } ->
+                                case
+                                  $m5
+                                of
+                                  (Maybe.Just#0 _) ->
+                                    case
+                                      $m6
+                                    of
+                                      (Maybe.Just#0 _) ->
+                                        case
+                                          $m3
+                                        of
+                                          { x = (Maybe.Just#0 x), y = (Maybe.Just#0 y) } ->
+                                            let
+                                              $fsum =
+                                                app
+                                                  BigDecimal.toString
+                                                  app
+                                                    BigDecimal.add
+                                                    x
+                                                    y
+                                            in
+                                              let
+                                                $fquotient =
+                                                  let
+                                                    $m2 =
+                                                      app
+                                                        BigDecimal.divBy
+                                                        y
+                                                        x
+                                                  in
+                                                    case
+                                                      $m2
+                                                    of
+                                                      (Maybe.Just#0 _) ->
+                                                        case
+                                                          $m2
+                                                        of
+                                                          (Maybe.Just#0 $n12) ->
+                                                            let
+                                                              $n15 =
+                                                                app
+                                                                  BigDecimal.toString
+                                                                  $n12
+                                                            in
+                                                              $n15
+
+                                                      Maybe.Nothing#1 ->
+                                                        "Nothing"
+
+                                              in
+                                                record
+                                                  .quotient =
+                                                    $fquotient
+                                                  .sum =
+                                                    $fsum
+
+                                      _ ->
+                                        jump $j4
+
+                                  _ ->
+                                    jump $j4
+
+
+                  in
+                    array
+                      record
+                        .name =
+                          "2 ^ 200"
+                        .value =
+                          app
+                            str
+                            app
+                              Basics.powIntegral$s6d3c3c5d
+                              Basics.quotBigInt
+                              Basics.remBigInt
+                              2big
+                              200big
+                      record
+                        .name =
+                          "30 factorial"
+                        .value =
+                          app
+                            str
+                            app
+                              factorial
+                              30i32
+                      record
+                        .name =
+                          "-7 // 2, remainderBy 2, modBy 2"
+                        .value =
+                          app
+                            strs
+                            array
+                              let
+                                $m7 =
+                                  prim big_eq
+                                    2big
+                                    0big
+                              in
+                                case
+                                  $m7
+                                of
+                                  Basics.True#0 ->
+                                    0big
+                                  Basics.False#1 ->
+                                    prim big_quot
+                                      -7big
+                                      2big
+
+                              let
+                                $m8 =
+                                  prim big_eq
+                                    2big
+                                    0big
+                              in
+                                case
+                                  $m8
+                                of
+                                  Basics.True#0 ->
+                                    -7big
+                                  Basics.False#1 ->
+                                    prim big_rem
+                                      -7big
+                                      2big
+
+                              let
+                                $m10 =
+                                  prim big_eq
+                                    2big
+                                    0big
+                              in
+                                case
+                                  $m10
+                                of
+                                  Basics.True#0 ->
+                                    -7big
+                                  Basics.False#1 ->
+                                    let
+                                      $n16 =
+                                        prim big_rem
+                                          -7big
+                                          2big
+                                    in
+                                      let
+                                        $m9 =
+                                          app
+                                            Basics.signsDisagreeBigInt
+                                            $n16
+                                            2big
+                                      in
+                                        case
+                                          $m9
+                                        of
+                                          Basics.True#0 ->
+                                            prim big_add
+                                              $n16
+                                              2big
+                                          Basics.False#1 ->
+                                            $n16
+
+
+                      record
+                        .name =
+                          "5 // 0, remainderBy 0, modBy 0"
+                        .value =
+                          app
+                            strs
+                            array
+                              let
+                                $m11 =
+                                  prim big_eq
+                                    0big
+                                    0big
+                              in
+                                case
+                                  $m11
+                                of
+                                  Basics.True#0 ->
+                                    0big
+                                  Basics.False#1 ->
+                                    prim big_quot
+                                      5big
+                                      0big
+
+                              let
+                                $m12 =
+                                  prim big_eq
+                                    0big
+                                    0big
+                              in
+                                case
+                                  $m12
+                                of
+                                  Basics.True#0 ->
+                                    5big
+                                  Basics.False#1 ->
+                                    prim big_rem
+                                      5big
+                                      0big
+
+                              let
+                                $m14 =
+                                  prim big_eq
+                                    0big
+                                    0big
+                              in
+                                case
+                                  $m14
+                                of
+                                  Basics.True#0 ->
+                                    5big
+                                  Basics.False#1 ->
+                                    let
+                                      $n17 =
+                                        prim big_rem
+                                          5big
+                                          0big
+                                    in
+                                      let
+                                        $m13 =
+                                          app
+                                            Basics.signsDisagreeBigInt
+                                            $n17
+                                            0big
+                                      in
+                                        case
+                                          $m13
+                                        of
+                                          Basics.True#0 ->
+                                            prim big_add
+                                              $n17
+                                              0big
+                                          Basics.False#1 ->
+                                            $n17
+
+
+                      record
+                        .name =
+                          "quotRemBy across 2^64"
+                        .value =
+                          let
+                            $m15 =
+                              prim big_eq
+                                divisor
+                                0big
+                          in
+                            case
+                              $m15
+                            of
+                              Basics.True#0 ->
+                                "Nothing"
+                              Basics.False#1 ->
+                                let
+                                  $n18 =
+                                    record
+                                      .quotient =
+                                        prim big_quot
+                                          big
+                                          divisor
+                                      .remainder =
+                                        prim big_rem
+                                          big
+                                          divisor
+                                in
+                                  app
+                                    strs
+                                    array
+                                      access .quotient
+                                        $n18
+                                      access .remainder
+                                        $n18
+
+                      record
+                        .name =
+                          "divModBy across 2^64"
+                        .value =
+                          let
+                            $m16 =
+                              app
+                                BigInt.divModBy
+                                divisor
+                                big
+                          in
+                            case
+                              $m16
+                            of
+                              (Maybe.Just#0 _) ->
+                                case
+                                  $m16
+                                of
+                                  (Maybe.Just#0 qm) ->
+                                    app
+                                      strs
+                                      array
+                                        access .quotient
+                                          qm
+                                        access .modulus
+                                          qm
+
+                              Maybe.Nothing#1 ->
+                                "Nothing"
+
+                      record
+                        .name =
+                          "and or xor complement of negatives"
+                        .value =
+                          app
+                            strs
+                            array
+                              prim big_and
+                                -12big
+                                10big
+                              prim big_or
+                                -12big
+                                10big
+                              prim big_xor
+                                -12big
+                                -10big
+                              let
+                                $n19 =
+                                  prim big_neg
+                                    -1big
+                              in
+                                prim big_sub
+                                  $n19
+                                  1big
+                      record
+                        .name =
+                          "shifts"
+                        .value =
+                          app
+                            strs
+                            array
+                              prim big_shr
+                                -1big
+                                1i32
+                              prim big_shr
+                                -17big
+                                3i32
+                              prim big_shl
+                                1big
+                                70i32
+                              prim big_shl
+                                5big
+                                2i32
+                              prim big_shr
+                                big
+                                200i32
+                      record
+                        .name =
+                          "toStringWithBase"
+                        .value =
+                          app
+                            String.join
+                            " "
+                            array
+                              app
+                                BigInt.toStringWithBase
+                                16i32
+                                let
+                                  $n26 =
+                                    prim big_shl
+                                      1big
+                                      64i32
+                                in
+                                  prim big_sub
+                                    $n26
+                                    1big
+                              app
+                                BigInt.toStringWithBase
+                                2i32
+                                -10big
+                              app
+                                BigInt.toStringWithBase
+                                36i32
+                                1295big
+                      record
+                        .name =
+                          "fromString"
+                        .value =
+                          app
+                            String.join
+                            " "
+                            let
+                              $n27 =
+                                array
+                                  "0xdead_beef"
+                                  "-0b1010"
+                                  "1__000"
+                                  "_1"
+                                  "+0o17"
+                                  "340282366920938463463374607431768211456"
+                            in
+                              let
+                                $n28 =
+                                  prim arr_length
+                                    $n27
+                              in
+                                let
+                                  $n29 =
+                                    app
+                                      Array.mapHelp$kPP
+                                      \s ->
+                                        app
+                                          maybeStr
+                                          app
+                                            BigInt.fromString
+                                            s
+                                      $n27
+                                      0i32
+                                      $n28
+                                      prim tr_new
+                                        $n28
+                                in
+                                  prim tr_to_array
+                                    $n29
+                      record
+                        .name =
+                          "maskTo toSigned"
+                        .value =
+                          app
+                            strs
+                            array
+                              let
+                                $n34 =
+                                  prim big_shl
+                                    1big
+                                    64i32
+                                $n35 =
+                                  prim big_sub
+                                    $n34
+                                    1big
+                              in
+                                prim big_and
+                                  -1big
+                                  $n35
+                              app
+                                BigInt.toSigned
+                                8i32
+                                200big
+                      record
+                        .name =
+                          "fits"
+                        .value =
+                          app
+                            String.join
+                            " "
+                            let
+                              $n39 =
+                                array
+                                  app
+                                    BigInt.fitsSigned
+                                    64i32
+                                    prim big_shl
+                                      1big
+                                      63i32
+                                  app
+                                    BigInt.fitsSigned
+                                    64i32
+                                    let
+                                      $n38 =
+                                        prim big_shl
+                                          1big
+                                          63i32
+                                    in
+                                      prim big_neg
+                                        $n38
+                                  app
+                                    BigInt.fitsUnsigned
+                                    128i32
+                                    two128
+                            in
+                              let
+                                $n40 =
+                                  prim arr_length
+                                    $n39
+                              in
+                                let
+                                  $n41 =
+                                    app
+                                      Array.mapHelp$kI4P
+                                      \b ->
+                                        case
+                                          b
+                                        of
+                                          Basics.True#0 ->
+                                            "True"
+                                          Basics.False#1 ->
+                                            "False"
+
+                                      $n39
+                                      0i32
+                                      $n40
+                                      prim tr_new
+                                        $n40
+                                in
+                                  prim tr_to_array
+                                    $n41
+                      record
+                        .name =
+                          "toInt"
+                        .value =
+                          app
+                            String.join
+                            " "
+                            let
+                              $n54 =
+                                array
+                                  prim big_shl
+                                    1big
+                                    31i32
+                                  let
+                                    $n53 =
+                                      prim big_shl
+                                        1big
+                                        31i32
+                                  in
+                                    prim big_neg
+                                      $n53
+                            in
+                              let
+                                $n55 =
+                                  prim arr_length
+                                    $n54
+                              in
+                                let
+                                  $n56 =
+                                    app
+                                      Array.mapHelp$kPP
+                                      \x ->
+                                        let
+                                          $m18 =
+                                            app
+                                              BigInt.fitsSigned
+                                              32i32
+                                              x
+                                        in
+                                          case
+                                            $m18
+                                          of
+                                            Basics.True#0 ->
+                                              let
+                                                $n42 =
+                                                  prim big_to_i64
+                                                    x
+                                                $n46 =
+                                                  prim i64_to_i32
+                                                    $n42
+                                              in
+                                                let
+                                                  $n50 =
+                                                    let
+                                                      $m17 =
+                                                        prim i32_lt
+                                                          $n46
+                                                          0i32
+                                                    in
+                                                      case
+                                                        $m17
+                                                      of
+                                                        Basics.True#0 ->
+                                                          let
+                                                            $n49 =
+                                                              app
+                                                                String.intDigits
+                                                                $n46
+                                                          in
+                                                            prim str_append_uu
+                                                              "-"
+                                                              $n49
+                                                        Basics.False#1 ->
+                                                          app
+                                                            String.intDigits
+                                                            prim i32_neg
+                                                              $n46
+
+                                                in
+                                                  $n50
+                                            Basics.False#1 ->
+                                              "Nothing"
+
+                                      $n54
+                                      0i32
+                                      $n55
+                                      prim tr_new
+                                        $n55
+                                in
+                                  prim tr_to_array
+                                    $n56
+                      record
+                        .name =
+                          "fromFloat 1.0e30"
+                        .value =
+                          app
+                            maybeStr
+                            app
+                              BigInt.fromFloat
+                              1.0e30f64
+                      record
+                        .name =
+                          "literal patterns"
+                        .value =
+                          app
+                            String.join
+                            " "
+                            let
+                              $n57 =
+                                array
+                                  two128
+                                  0big
+                                  5big
+                            in
+                              let
+                                $n58 =
+                                  prim arr_length
+                                    $n57
+                              in
+                                let
+                                  $n59 =
+                                    app
+                                      Array.mapHelp$kPP
+                                      named
+                                      $n57
+                                      0i32
+                                      $n58
+                                      prim tr_new
+                                        $n58
+                                in
+                                  prim tr_to_array
+                                    $n59
+                      record
+                        .name =
+                          "Dict keys"
+                        .value =
+                          app
+                            strs
+                            let
+                              $n61 =
+                                prim big_shl
+                                  1big
+                                  100i32
+                              $n71 =
+                                let
+                                  $m19 =
+                                    app
+                                      Dict.setHelp$saba078d6$kP
+                                      $n61
+                                      "a"
+                                      Dict.RBEmpty_gren_builtin#1
+                                in
+                                  join
+                                    $j20 =
+                                      case
+                                        $m19
+                                      of
+                                        $n70 ->
+                                          $n70
+
+                                  in
+                                    case
+                                      $m19
+                                    of
+                                      (Dict.RBNode_gren_builtin#0 $m21) ->
+                                        case
+                                          $m21
+                                        of
+                                          { color = $m22, key = $m23, left = $m24, right = $m25, value = $m26 } ->
+                                            case
+                                              $m22
+                                            of
+                                              Dict.Red#0 ->
+                                                case
+                                                  $m19
+                                                of
+                                                  (Dict.RBNode_gren_builtin#0 { key = $n62, left = $n63, right = $n64, value = $n65 }) ->
+                                                    Dict.RBNode_gren_builtin#0
+                                                      let
+                                                        $n66 =
+                                                          $n62
+                                                      in
+                                                        let
+                                                          $n67 =
+                                                            $n65
+                                                        in
+                                                          let
+                                                            $n68 =
+                                                              $n63
+                                                          in
+                                                            let
+                                                              $n69 =
+                                                                $n64
+                                                            in
+                                                              record
+                                                                .color =
+                                                                  Dict.Black#1
+                                                                .key =
+                                                                  $n66
+                                                                .left =
+                                                                  $n68
+                                                                .right =
+                                                                  $n69
+                                                                .value =
+                                                                  $n67
+
+                                              _ ->
+                                                jump $j20
+
+
+                                      _ ->
+                                        jump $j20
+
+                              $n81 =
+                                let
+                                  $m27 =
+                                    app
+                                      Dict.setHelp$saba078d6$kP
+                                      -5big
+                                      "b"
+                                      $n71
+                                in
+                                  join
+                                    $j28 =
+                                      case
+                                        $m27
+                                      of
+                                        $n80 ->
+                                          $n80
+
+                                  in
+                                    case
+                                      $m27
+                                    of
+                                      (Dict.RBNode_gren_builtin#0 $m29) ->
+                                        case
+                                          $m29
+                                        of
+                                          { color = $m30, key = $m31, left = $m32, right = $m33, value = $m34 } ->
+                                            case
+                                              $m30
+                                            of
+                                              Dict.Red#0 ->
+                                                case
+                                                  $m27
+                                                of
+                                                  (Dict.RBNode_gren_builtin#0 { key = $n72, left = $n73, right = $n74, value = $n75 }) ->
+                                                    Dict.RBNode_gren_builtin#0
+                                                      let
+                                                        $n76 =
+                                                          $n72
+                                                      in
+                                                        let
+                                                          $n77 =
+                                                            $n75
+                                                        in
+                                                          let
+                                                            $n78 =
+                                                              $n73
+                                                          in
+                                                            let
+                                                              $n79 =
+                                                                $n74
+                                                            in
+                                                              record
+                                                                .color =
+                                                                  Dict.Black#1
+                                                                .key =
+                                                                  $n76
+                                                                .left =
+                                                                  $n78
+                                                                .right =
+                                                                  $n79
+                                                                .value =
+                                                                  $n77
+
+                                              _ ->
+                                                jump $j28
+
+
+                                      _ ->
+                                        jump $j28
+
+                              $n91 =
+                                let
+                                  $m35 =
+                                    app
+                                      Dict.setHelp$saba078d6$kP
+                                      0big
+                                      "c"
+                                      $n81
+                                in
+                                  join
+                                    $j36 =
+                                      case
+                                        $m35
+                                      of
+                                        $n90 ->
+                                          $n90
+
+                                  in
+                                    case
+                                      $m35
+                                    of
+                                      (Dict.RBNode_gren_builtin#0 $m37) ->
+                                        case
+                                          $m37
+                                        of
+                                          { color = $m38, key = $m39, left = $m40, right = $m41, value = $m42 } ->
+                                            case
+                                              $m38
+                                            of
+                                              Dict.Red#0 ->
+                                                case
+                                                  $m35
+                                                of
+                                                  (Dict.RBNode_gren_builtin#0 { key = $n82, left = $n83, right = $n84, value = $n85 }) ->
+                                                    Dict.RBNode_gren_builtin#0
+                                                      let
+                                                        $n86 =
+                                                          $n82
+                                                      in
+                                                        let
+                                                          $n87 =
+                                                            $n85
+                                                        in
+                                                          let
+                                                            $n88 =
+                                                              $n83
+                                                          in
+                                                            let
+                                                              $n89 =
+                                                                $n84
+                                                            in
+                                                              record
+                                                                .color =
+                                                                  Dict.Black#1
+                                                                .key =
+                                                                  $n86
+                                                                .left =
+                                                                  $n88
+                                                                .right =
+                                                                  $n89
+                                                                .value =
+                                                                  $n87
+
+                                              _ ->
+                                                jump $j36
+
+
+                                      _ ->
+                                        jump $j36
+
+                            in
+                              let
+                                $n92 =
+                                  app
+                                    Dict.foldl$q179$kPP
+                                    prim tr_new
+                                      0i32
+                                    $n91
+                              in
+                                prim tr_to_array
+                                  $n92
+                      record
+                        .name =
+                          "sorted"
+                        .value =
+                          app
+                            strs
+                            let
+                              $n96 =
+                                array
+                                  prim big_shl
+                                    1big
+                                    65i32
+                                  -1big
+                                  3big
+                                  let
+                                    $n95 =
+                                      prim big_shl
+                                        1big
+                                        70i32
+                                  in
+                                    prim big_neg
+                                      $n95
+                                  0big
+                            in
+                              app
+                                Array.sortWith$kP
+                                Basics.$i$Ord$BigInt$compare
+                                $n96
+                      record
+                        .name =
+                          "powBy negative"
+                        .value =
+                          app
+                            strs
+                            array
+                              app
+                                BigInt.powBy
+                                -3i32
+                                2big
+                              app
+                                BigInt.powBy
+                                -3i32
+                                1big
+                              app
+                                BigInt.powBy
+                                -3i32
+                                -1big
+                      record
+                        .name =
+                          "bitLength popCount"
+                        .value =
+                          app
+                            String.join
+                            " "
+                            let
+                              $n102 =
+                                String.fromInt
+                            in
+                              let
+                                $n103 =
+                                  array
+                                    let
+                                      $n98 =
+                                        prim big_shl
+                                          1big
+                                          100i32
+                                    in
+                                      app
+                                        BigInt.bitLengthOf
+                                        let
+                                          $m44 =
+                                            prim big_lt
+                                              $n98
+                                              0big
+                                        in
+                                          case
+                                            $m44
+                                          of
+                                            Basics.True#0 ->
+                                              prim big_neg
+                                                $n98
+                                            Basics.False#1 ->
+                                              let
+                                                $m43 =
+                                                  prim big_lt
+                                                    0big
+                                                    $n98
+                                              in
+                                                case
+                                                  $m43
+                                                of
+                                                  Basics.True#0 ->
+                                                    $n98
+                                                  Basics.False#1 ->
+                                                    $n98
+
+
+                                        0i32
+                                    let
+                                      $n100 =
+                                        prim big_shl
+                                          1big
+                                          64i32
+                                      $n101 =
+                                        prim big_sub
+                                          $n100
+                                          1big
+                                    in
+                                      app
+                                        BigInt.popCountOf
+                                        let
+                                          $m46 =
+                                            prim big_lt
+                                              $n101
+                                              0big
+                                        in
+                                          case
+                                            $m46
+                                          of
+                                            Basics.True#0 ->
+                                              prim big_neg
+                                                $n101
+                                            Basics.False#1 ->
+                                              let
+                                                $m45 =
+                                                  prim big_lt
+                                                    0big
+                                                    $n101
+                                              in
+                                                case
+                                                  $m45
+                                                of
+                                                  Basics.True#0 ->
+                                                    $n101
+                                                  Basics.False#1 ->
+                                                    $n101
+
+
+                                        0i32
+                                    app
+                                      BigInt.bitLengthOf
+                                      let
+                                        $m48 =
+                                          prim big_lt
+                                            0big
+                                            0big
+                                      in
+                                        case
+                                          $m48
+                                        of
+                                          Basics.True#0 ->
+                                            prim big_neg
+                                              0big
+                                          Basics.False#1 ->
+                                            let
+                                              $m47 =
+                                                prim big_lt
+                                                  0big
+                                                  0big
+                                            in
+                                              case
+                                                $m47
+                                              of
+                                                Basics.True#0 ->
+                                                  0big
+                                                Basics.False#1 ->
+                                                  0big
+
+
+                                      0i32
+                                    app
+                                      BigInt.popCountOf
+                                      let
+                                        $m50 =
+                                          prim big_lt
+                                            -7big
+                                            0big
+                                      in
+                                        case
+                                          $m50
+                                        of
+                                          Basics.True#0 ->
+                                            prim big_neg
+                                              -7big
+                                          Basics.False#1 ->
+                                            let
+                                              $m49 =
+                                                prim big_lt
+                                                  0big
+                                                  -7big
+                                            in
+                                              case
+                                                $m49
+                                              of
+                                                Basics.True#0 ->
+                                                  -7big
+                                                Basics.False#1 ->
+                                                  -7big
+
+
+                                      0i32
+                              in
+                                let
+                                  $n104 =
+                                    prim arr_length
+                                      $n103
+                                in
+                                  let
+                                    $n105 =
+                                      app
+                                        Array.mapHelp$kI4P
+                                        $n102
+                                        $n103
+                                        0i32
+                                        $n104
+                                        prim tr_new
+                                          $n104
+                                  in
+                                    prim tr_to_array
+                                      $n105
+                      record
+                        .name =
+                          "BigDecimal 1.50 + 2.25, 1.50 / 2.25"
+                        .value =
+                          let
+                            $n107 =
+                              app
+                                decimal
+                                "1.50"
+                                "2.25"
+                          in
+                            let
+                              $n108 =
+                                prim str_append
+                                  " "
+                                  access .quotient
+                                    $n107
+                            in
+                              prim str_append
+                                access .sum
+                                  $n107
+                                $n108
+                      record
+                        .name =
+                          "BigDecimal 1 + 8, 1 / 8"
+                        .value =
+                          let
+                            $n110 =
+                              app
+                                decimal
+                                "1"
+                                "8"
+                          in
+                            let
+                              $n111 =
+                                prim str_append
+                                  " "
+                                  access .quotient
+                                    $n110
+                            in
+                              prim str_append
+                                access .sum
+                                  $n110
+                                $n111
+                      record
+                        .name =
+                          "inspect"
+                        .value =
+                          let
+                            $n113 =
+                              prim big_shl
+                                1big
+                                70i32
+                            $n114 =
+                              app
+                                BigInt.toStringWithBase
+                                10i32
+                                $n113
+                            $n115 =
+                              prim str_append_uu
+                                "BigInt"
+                                ")"
+                            $n116 =
+                              prim str_append_uu
+                                " : "
+                                $n115
+                            $n117 =
+                              prim str_append
+                                $n114
+                                $n116
+                            $n119 =
+                              prim str_append
+                                "("
+                                $n117
+                          in
+                            let
+                              $n118 =
+                                app
+                                  Inspect.$i$Inspect$Array$inspect$s643ea3ed
+                                  array
+                                    1big
+                                    -2big
+                              $n120 =
+                                prim str_append
+                                  " "
+                                  $n118
+                            in
+                              prim str_append
+                                $n119
+                                $n120
+

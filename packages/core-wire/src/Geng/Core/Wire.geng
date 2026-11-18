@@ -162,9 +162,12 @@ type Table
   - `TodoWithoutMessage`, `MessageWithoutTodo`: `Crash.todo` and
     `Crash.message` are present exactly when the kind is `CRASH_KIND_TODO`
     (D335).
-  - `NoSuchPrim`: an `EPrim.op` past `Core.Prim.allPrims`, which has 213
-    entries, `Geng.Core.Prim.names`' count; the last appended are D1059's
-    two, `str_fresh` and `arr_fresh`.
+  - `NoSuchPrim`: an `EPrim.op` past `Core.Prim.allPrims`, which has 240
+    entries, `Geng.Core.Prim.names`' count; the last appended are Dgmk30's
+    sixteen `BigInt` primitives.
+  - `NotABigInt`: a `BigInt` literal whose text is not its one spelling,
+    decimal digits with no leading zero and a minus sign first when it is
+    negative (Dgmk30).
   - `NoImplementation`: an extern with no implementation (D196).
   - `ExternNames`: an extern implementation without the names D77's table
     gives its language, two for `js` and `erlang` and one for `c`. An extern's
@@ -228,6 +231,7 @@ type Rule
     | CtorRefinementNotItsArgument
     | AliasInvariantNotItsRecord
     | AliasElementNotItsField
+    | NotABigInt String
 
 
 {-| A module, or the first thing wrong with the file. -}
@@ -1865,6 +1869,17 @@ literal ctx (V7.Literal l) =
                 V7.Literal_Str s ->
                     string "str" c s
                         |> Result.map Core.LString
+
+                V7.Literal_Big s ->
+                    string "big" c s
+                        |> Result.andThen
+                            (\digits ->
+                                if isBigIntText digits then
+                                    Ok (Core.LBigInt digits)
+
+                                else
+                                    fail (at "big" c) (NotABigInt digits)
+                            )
         )
         ctx
         l.literal
@@ -2360,10 +2375,32 @@ seePattern p seen =
             seePattern n.pattern (seeBinder n.binder seen)
 
 
+{-| A `BigInt` literal's one spelling: decimal digits with no leading zero, a
+minus sign first when it is negative, and not `-0` (Dgmk30).
+-}
+isBigIntText : String -> Bool
+isBigIntText text =
+    let
+        digits =
+            if String.startsWith "-" text then
+                String.dropFirst 1 text
+
+            else
+                text
+    in
+    not (String.isEmpty digits)
+        && String.all Char.isDigit digits
+        && (digits == "0" || not (String.startsWith "0" digits))
+        && text /= "-0"
+
+
 seeLiteral : Core.Literal -> Seen -> Seen
 seeLiteral l seen =
     when l is
         Core.LString s ->
+            seeString s seen
+
+        Core.LBigInt s ->
             seeString s seen
 
         _ ->
@@ -3288,6 +3325,9 @@ emitLiteral t l =
 
         Core.LString s ->
             strIx t s |> Result.map (\i -> wrap (V7.Literal_Str i))
+
+        Core.LBigInt s ->
+            strIx t s |> Result.map (\i -> wrap (V7.Literal_Big i))
 
 
 programToWire : Core.Program -> V7.Program

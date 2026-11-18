@@ -38,12 +38,206 @@ module Case
   textOf
   results
 
-foldlHelp$q102 : (String.String, Basics.Int, Array.Array { from : Basics.Int, to : Basics.Int }, Basics.Int, Basics.Int -> Basics.Int)
-foldlHelp$q102 =
-  \$q103, acc, array, index, len ->
+foldlHelp$q101 : (Basics.Int, Basics.Int, Array.Array Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Array.Array Basics.Int)
+foldlHelp$q101 =
+  \$q102, $q103, acc, array, index, len ->
     join
       $t0 =
-        \$q103, acc, array, index, len ->
+        \$q102, $q103, acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q106 =
+                    prim arr_get
+                      array
+                      index
+                  $q107 =
+                    acc
+                  $n0 =
+                    prim i32_mul
+                      $q106
+                      $q103
+                  $n1 =
+                    prim i32_add
+                      $n0
+                      $q102
+                  $n2 =
+                    array
+                      $n1
+                  $q108 =
+                    prim arr_append
+                      $q107
+                      $n2
+                  $q109 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q102
+                    $q103
+                    $q108
+                    array
+                    $q109
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q102
+        $q103
+        acc
+        array
+        index
+        len
+
+foldlHelp$q132 : ({ a | lines : Basics.Int, out : String.String, want : String.String }, Array.Array String.String, Basics.Int, Basics.Int -> { a | lines : Basics.Int, out : String.String, want : String.String })
+foldlHelp$q132 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m1 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $q137 =
+                    prim arr_get
+                      array
+                      index
+                  $q138 =
+                    acc
+                  $q141 =
+                    let
+                      $m0 =
+                        app
+                          String.startsWith
+                          "@"
+                          $q137
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          update
+                            $q138
+                            .want =
+                              app
+                                String.slice
+                                1i32
+                                prim str_length
+                                  $q137
+                                $q137
+                        Basics.False#1 ->
+                          let
+                            $n0 =
+                              prim str_append
+                                $q137
+                                "
+"
+                            $n1 =
+                              prim str_append
+                                " "
+                                $n0
+                            $n2 =
+                              prim str_append
+                                access .want
+                                  $q138
+                                $n1
+                            $n3 =
+                              prim str_append
+                                "#"
+                                $n2
+                            $q139 =
+                              prim str_append
+                                access .out
+                                  $q138
+                                $n3
+                          in
+                            let
+                              $q140 =
+                                prim i32_add
+                                  access .lines
+                                    $q138
+                                  1i32
+                            in
+                              update
+                                $q138
+                                .lines =
+                                  $q140
+                                .out =
+                                  $q139
+
+                  $q142 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q141
+                    array
+                    $q142
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+directives : (String.String -> String.String)
+directives =
+  \text ->
+    access .out
+      let
+        $q129 =
+          record
+            .lines =
+              0i32
+            .out =
+              ""
+            .want =
+              ""
+        $q130 =
+          app
+            String.split
+            "
+"
+            text
+      in
+        app
+          Case.foldlHelp$q132
+          $q129
+          $q130
+          0i32
+          prim arr_length
+            $q130
+
+foldlHelp$q147 : (String.String, Basics.Int, Array.Array { from : Basics.Int, to : Basics.Int }, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q147 =
+  \$q148, acc, array, index, len ->
+    join
+      $t0 =
+        \$q148, acc, array, index, len ->
           let
             $m4 =
               prim i32_lt
@@ -55,11 +249,11 @@ foldlHelp$q102 =
             of
               Basics.True#0 ->
                 let
-                  $q108 =
+                  $q153 =
                     prim arr_get
                       array
                       index
-                  $q109 =
+                  $q154 =
                     acc
                   $n5 =
                     app
@@ -71,7 +265,7 @@ foldlHelp$q102 =
                               prim i32_lt
                                 0i32
                                 access .from
-                                  $q108
+                                  $q153
                           in
                             case
                               $m0
@@ -81,7 +275,7 @@ foldlHelp$q102 =
                               Basics.False#1 ->
                                 prim i32_lt
                                   access .from
-                                    $q108
+                                    $q153
                                   0i32
 
                       in
@@ -92,7 +286,7 @@ foldlHelp$q102 =
                             0i32
                           Basics.False#1 ->
                             access .from
-                              $q108
+                              $q153
 
                       let
                         $m3 =
@@ -101,7 +295,7 @@ foldlHelp$q102 =
                               prim i32_lt
                                 0i32
                                 access .to
-                                  $q108
+                                  $q153
                           in
                             case
                               $m2
@@ -111,7 +305,7 @@ foldlHelp$q102 =
                               Basics.False#1 ->
                                 prim i32_lt
                                   access .to
-                                    $q108
+                                    $q153
                                   0i32
 
                       in
@@ -122,22 +316,22 @@ foldlHelp$q102 =
                             0i32
                           Basics.False#1 ->
                             access .to
-                              $q108
+                              $q153
 
-                      $q103
-                  $q112 =
+                      $q148
+                  $q157 =
                     prim str_foldl
                       $n5
-                      $q109
-                      \$q110, $q111 ->
+                      $q154
+                      \$q155, $q156 ->
                         let
                           $n0 =
                             prim i32_mul
-                              $q111
+                              $q156
                               31i32
                           $n1 =
                             prim char_to_i32
-                              $q110
+                              $q155
                           $n2 =
                             prim i32_add
                               $n0
@@ -156,30 +350,30 @@ foldlHelp$q102 =
                             prim i32_sub
                               $n2
                               $n4
-                  $q113 =
+                  $q158 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q103
-                    $q112
+                    $q148
+                    $q157
                     array
-                    $q113
+                    $q158
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q103
+        $q148
         acc
         array
         index
         len
 
-foldlHelp$q118 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
-foldlHelp$q118 =
+foldlHelp$q163 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q163 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -195,20 +389,20 @@ foldlHelp$q118 =
             of
               Basics.True#0 ->
                 let
-                  $q121 =
+                  $q166 =
                     prim arr_get
                       array
                       index
-                  $q122 =
+                  $q167 =
                     acc
                   $n0 =
                     prim i32_mul
-                      $q122
+                      $q167
                       31i32
                   $n1 =
                     prim i32_add
                       $n0
-                      $q121
+                      $q166
                   $n2 =
                     prim i32_div
                       $n1
@@ -217,19 +411,19 @@ foldlHelp$q118 =
                     prim i32_mul
                       $n2
                       1000003i32
-                  $q123 =
+                  $q168 =
                     prim i32_sub
                       $n1
                       $n3
-                  $q124 =
+                  $q169 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q123
+                    $q168
                     array
-                    $q124
+                    $q169
                     len
               Basics.False#1 ->
                 acc
@@ -241,12 +435,12 @@ foldlHelp$q118 =
         index
         len
 
-foldlHelp$q129 : (Array.Array Basics.Int, Basics.Int, Array.Array { from : Basics.Int, to : Basics.Int }, Basics.Int, Basics.Int -> Basics.Int)
-foldlHelp$q129 =
-  \$q130, acc, array, index, len ->
+foldlHelp$q174 : (Array.Array Basics.Int, Basics.Int, Array.Array { from : Basics.Int, to : Basics.Int }, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q174 =
+  \$q175, acc, array, index, len ->
     join
       $t0 =
-        \$q130, acc, array, index, len ->
+        \$q175, acc, array, index, len ->
           let
             $m4 =
               prim i32_lt
@@ -258,13 +452,13 @@ foldlHelp$q129 =
             of
               Basics.True#0 ->
                 let
-                  $q134 =
+                  $q179 =
                     prim arr_get
                       array
                       index
-                  $q135 =
+                  $q180 =
                     acc
-                  $q136 =
+                  $q181 =
                     app
                       Array.slice
                       let
@@ -274,7 +468,7 @@ foldlHelp$q129 =
                               prim i32_lt
                                 0i32
                                 access .from
-                                  $q134
+                                  $q179
                           in
                             case
                               $m0
@@ -284,7 +478,7 @@ foldlHelp$q129 =
                               Basics.False#1 ->
                                 prim i32_lt
                                   access .from
-                                    $q134
+                                    $q179
                                   0i32
 
                       in
@@ -295,7 +489,7 @@ foldlHelp$q129 =
                             0i32
                           Basics.False#1 ->
                             access .from
-                              $q134
+                              $q179
 
                       let
                         $m3 =
@@ -304,7 +498,7 @@ foldlHelp$q129 =
                               prim i32_lt
                                 0i32
                                 access .to
-                                  $q134
+                                  $q179
                           in
                             case
                               $m2
@@ -314,7 +508,7 @@ foldlHelp$q129 =
                               Basics.False#1 ->
                                 prim i32_lt
                                   access .to
-                                    $q134
+                                    $q179
                                   0i32
 
                       in
@@ -325,41 +519,41 @@ foldlHelp$q129 =
                             0i32
                           Basics.False#1 ->
                             access .to
-                              $q134
+                              $q179
 
-                      $q130
-                  $q137 =
+                      $q175
+                  $q182 =
                     app
-                      Case.foldlHelp$q118
-                      $q135
-                      $q136
+                      Case.foldlHelp$q163
+                      $q180
+                      $q181
                       0i32
                       prim arr_length
-                        $q136
-                  $q138 =
+                        $q181
+                  $q183 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q130
-                    $q137
+                    $q175
+                    $q182
                     array
-                    $q138
+                    $q183
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q130
+        $q175
         acc
         array
         index
         len
 
-foldlHelp$q143 : (String.String, Array.Array Basics.Int, Basics.Int, Basics.Int -> String.String)
-foldlHelp$q143 =
+foldlHelp$q188 : (String.String, Array.Array Basics.Int, Basics.Int, Basics.Int -> String.String)
+foldlHelp$q188 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -375,15 +569,15 @@ foldlHelp$q143 =
             of
               Basics.True#0 ->
                 let
-                  $q146 =
+                  $q191 =
                     prim arr_get
                       array
                       index
-                  $q147 =
+                  $q192 =
                     acc
                   $n0 =
                     prim i32_div
-                      $q146
+                      $q191
                       50i32
                   $n1 =
                     prim i32_mul
@@ -391,9 +585,9 @@ foldlHelp$q143 =
                       50i32
                   $n2 =
                     prim i32_sub
-                      $q146
+                      $q191
                       $n1
-                  $q148 =
+                  $q193 =
                     let
                       $m2 =
                         prim i32_eq
@@ -409,7 +603,7 @@ foldlHelp$q143 =
                               let
                                 $m0 =
                                   prim i32_lt
-                                    $q146
+                                    $q191
                                     0i32
                               in
                                 case
@@ -420,7 +614,7 @@ foldlHelp$q143 =
                                       $n3 =
                                         app
                                           String.intDigits
-                                          $q146
+                                          $q191
                                     in
                                       prim str_append
                                         "-"
@@ -429,7 +623,7 @@ foldlHelp$q143 =
                                     app
                                       String.intDigits
                                       prim i32_neg
-                                        $q146
+                                        $q191
 
                             $n5 =
                               prim str_append
@@ -442,13 +636,13 @@ foldlHelp$q143 =
                                 $n5
                           in
                             prim str_append
-                              $q147
+                              $q192
                               $n6
                         Basics.False#1 ->
                           let
                             $n7 =
                               prim i32_mul
-                                $q146
+                                $q191
                                 7919i32
                             $n9 =
                               let
@@ -487,18 +681,18 @@ foldlHelp$q143 =
 "
                           in
                             prim str_append
-                              $q147
+                              $q192
                               $n11
 
-                  $q149 =
+                  $q194 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q148
+                    $q193
                     array
-                    $q149
+                    $q194
                     len
               Basics.False#1 ->
                 acc
@@ -509,200 +703,6 @@ foldlHelp$q143 =
         array
         index
         len
-
-foldlHelp$q56 : (Basics.Int, Basics.Int, Array.Array Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Array.Array Basics.Int)
-foldlHelp$q56 =
-  \$q57, $q58, acc, array, index, len ->
-    join
-      $t0 =
-        \$q57, $q58, acc, array, index, len ->
-          let
-            $m0 =
-              prim i32_lt
-                index
-                len
-          in
-            case
-              $m0
-            of
-              Basics.True#0 ->
-                let
-                  $q61 =
-                    prim arr_get
-                      array
-                      index
-                  $q62 =
-                    acc
-                  $n0 =
-                    prim i32_mul
-                      $q61
-                      $q58
-                  $n1 =
-                    prim i32_add
-                      $n0
-                      $q57
-                  $n2 =
-                    array
-                      $n1
-                  $q63 =
-                    prim arr_append
-                      $q62
-                      $n2
-                  $q64 =
-                    prim i32_add
-                      index
-                      1i32
-                in
-                  jump $t0
-                    $q57
-                    $q58
-                    $q63
-                    array
-                    $q64
-                    len
-              Basics.False#1 ->
-                acc
-
-    in
-      jump $t0
-        $q57
-        $q58
-        acc
-        array
-        index
-        len
-
-foldlHelp$q87 : ({ a | lines : Basics.Int, out : String.String, want : String.String }, Array.Array String.String, Basics.Int, Basics.Int -> { a | lines : Basics.Int, out : String.String, want : String.String })
-foldlHelp$q87 =
-  \acc, array, index, len ->
-    join
-      $t0 =
-        \acc, array, index, len ->
-          let
-            $m1 =
-              prim i32_lt
-                index
-                len
-          in
-            case
-              $m1
-            of
-              Basics.True#0 ->
-                let
-                  $q92 =
-                    prim arr_get
-                      array
-                      index
-                  $q93 =
-                    acc
-                  $q96 =
-                    let
-                      $m0 =
-                        app
-                          String.startsWith
-                          "@"
-                          $q92
-                    in
-                      case
-                        $m0
-                      of
-                        Basics.True#0 ->
-                          update
-                            $q93
-                            .want =
-                              app
-                                String.slice
-                                1i32
-                                prim str_length
-                                  $q92
-                                $q92
-                        Basics.False#1 ->
-                          let
-                            $n0 =
-                              prim str_append
-                                $q92
-                                "
-"
-                            $n1 =
-                              prim str_append
-                                " "
-                                $n0
-                            $n2 =
-                              prim str_append
-                                access .want
-                                  $q93
-                                $n1
-                            $n3 =
-                              prim str_append
-                                "#"
-                                $n2
-                            $q94 =
-                              prim str_append
-                                access .out
-                                  $q93
-                                $n3
-                          in
-                            let
-                              $q95 =
-                                prim i32_add
-                                  access .lines
-                                    $q93
-                                  1i32
-                            in
-                              update
-                                $q93
-                                .lines =
-                                  $q95
-                                .out =
-                                  $q94
-
-                  $q97 =
-                    prim i32_add
-                      index
-                      1i32
-                in
-                  jump $t0
-                    $q96
-                    array
-                    $q97
-                    len
-              Basics.False#1 ->
-                acc
-
-    in
-      jump $t0
-        acc
-        array
-        index
-        len
-
-directives : (String.String -> String.String)
-directives =
-  \text ->
-    access .out
-      let
-        $q84 =
-          record
-            .lines =
-              0i32
-            .out =
-              ""
-            .want =
-              ""
-        $q85 =
-          app
-            String.split
-            "
-"
-            text
-      in
-        app
-          Case.foldlHelp$q87
-          $q84
-          $q85
-          0i32
-          prim arr_length
-            $q85
 
 hash : (String.String -> Basics.Int)
 hash =
@@ -714,7 +714,7 @@ hash =
           s
     in
       let
-        $q100 =
+        $q145 =
           array
             record
               .from =
@@ -751,13 +751,13 @@ hash =
                 n
       in
         app
-          Case.foldlHelp$q102
+          Case.foldlHelp$q147
           s
           7i32
-          $q100
+          $q145
           0i32
           prim arr_length
-            $q100
+            $q145
 
 md : (Basics.Int, Basics.Int -> Basics.Int)
 md =
@@ -1832,7 +1832,7 @@ sumOf =
           a
     in
       let
-        $q127 =
+        $q172 =
           array
             record
               .from =
@@ -1869,20 +1869,20 @@ sumOf =
                 n
       in
         app
-          Case.foldlHelp$q129
+          Case.foldlHelp$q174
           a
           7i32
-          $q127
+          $q172
           0i32
           prim arr_length
-            $q127
+            $q172
 
-foldlHelp$q69 : (Basics.Int, Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
-foldlHelp$q69 =
-  \$q70, acc, array, index, len ->
+foldlHelp$q114 : (Basics.Int, Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q114 =
+  \$q115, acc, array, index, len ->
     join
       $t0 =
-        \$q70, acc, array, index, len ->
+        \$q115, acc, array, index, len ->
           let
             $m0 =
               prim i32_lt
@@ -1894,54 +1894,54 @@ foldlHelp$q69 =
             of
               Basics.True#0 ->
                 let
-                  $q75 =
+                  $q120 =
                     prim arr_get
                       array
                       index
-                  $q76 =
+                  $q121 =
                     acc
-                  $q77 =
+                  $q122 =
                     array
-                  $q78 =
+                  $q123 =
                     app
                       Array.range
                       1i32
                       4500i32
-                  $q79 =
+                  $q124 =
                     app
-                      Case.foldlHelp$q56
-                      $q75
-                      $q70
-                      $q77
-                      $q78
+                      Case.foldlHelp$q101
+                      $q120
+                      $q115
+                      $q122
+                      $q123
                       0i32
                       prim arr_length
-                        $q78
-                  $q80 =
+                        $q123
+                  $q125 =
                     app
                       Case.sumOf
-                      $q79
-                  $q81 =
+                      $q124
+                  $q126 =
                     prim i32_add
-                      $q76
-                      $q80
-                  $q82 =
+                      $q121
+                      $q125
+                  $q127 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q70
-                    $q81
+                    $q115
+                    $q126
                     array
-                    $q82
+                    $q127
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q70
+        $q115
         acc
         array
         index
@@ -1951,20 +1951,20 @@ churn : (Basics.Int -> Basics.Int)
 churn =
   \seed ->
     let
-      $q67 =
+      $q112 =
         array
           1i32
           2i32
           3i32
     in
       app
-        Case.foldlHelp$q69
+        Case.foldlHelp$q114
         seed
         0i32
-        $q67
+        $q112
         0i32
         prim arr_length
-          $q67
+          $q112
 
 showA : (Array.Array Basics.Int -> String.String)
 showA =
@@ -2072,7 +2072,7 @@ results =
                   3i32
               c =
                 app
-                  Case.foldlHelp$q69
+                  Case.foldlHelp$q114
                   1i32
                   0i32
                   $n0
@@ -2146,7 +2146,7 @@ results =
               3000i32
           text =
             app
-              Case.foldlHelp$q143
+              Case.foldlHelp$q188
               ""
               $n8
               0i32
@@ -2167,7 +2167,7 @@ results =
                   3i32
               c =
                 app
-                  Case.foldlHelp$q69
+                  Case.foldlHelp$q114
                   2i32
                   0i32
                   $n9
@@ -2264,7 +2264,7 @@ results =
                     3i32
                 c =
                   app
-                    Case.foldlHelp$q69
+                    Case.foldlHelp$q114
                     3i32
                     0i32
                     $n17
@@ -2383,7 +2383,7 @@ results =
                       3i32
                   c =
                     app
-                      Case.foldlHelp$q69
+                      Case.foldlHelp$q114
                       4i32
                       0i32
                       $n28
@@ -2516,7 +2516,7 @@ results =
                     3i32
                 c =
                   app
-                    Case.foldlHelp$q69
+                    Case.foldlHelp$q114
                     5i32
                     0i32
                     $n40
@@ -2595,19 +2595,19 @@ textOf : (Basics.Int -> String.String)
 textOf =
   \n ->
     let
-      $q141 =
+      $q186 =
         app
           Array.range
           1i32
           n
     in
       app
-        Case.foldlHelp$q143
+        Case.foldlHelp$q188
         ""
-        $q141
+        $q186
         0i32
         prim arr_length
-          $q141
+          $q186
 
 windows : (Basics.Int -> Array.Array { from : Basics.Int, to : Basics.Int })
 windows =

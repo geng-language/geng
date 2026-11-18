@@ -568,7 +568,7 @@ queryText index query =
     String.join "\n" lines ++ "\n" ++ model ++ "; end\n"
 
 
-smtNumber : BigInt.BigInt -> String
+smtNumber : BigInt -> String
 smtNumber n =
     if BigInt.isNegative n then
         "(- " ++ BigInt.toString (BigInt.abs n) ++ ")"
@@ -6126,7 +6126,7 @@ newSum env e kind text exact state =
     }
 
 
-inRange : BigInt.BigInt -> Bool
+inRange : BigInt -> Bool
 inRange n =
     BigInt.compare n (BigInt.fromInt intMin) /= LT && BigInt.compare n (BigInt.fromInt intMax) /= GT
 
@@ -6228,7 +6228,7 @@ isWrittenSum state atom =
 truncation says of it, `k*q <= a <= k*q + k - 1` when `a >= 0` and `k*q - k
 + 1 <= a <= k*q` when it is not.
 -}
-divide : Core.Type -> Lin -> BigInt.BigInt -> State -> Walked
+divide : Core.Type -> Lin -> BigInt -> State -> Walked
 divide type_ a k state =
     let
         made =
@@ -6279,7 +6279,7 @@ remainder width kind d n =
 
 {-| A literal of `Int64`, `UInt32` or `UInt64`, exactly; the narrow types'
 literals are `LInt`s. -}
-wideLiteral : Core.Literal -> Maybe BigInt.BigInt
+wideLiteral : Core.Literal -> Maybe BigInt
 wideLiteral lit =
     when lit is
         Core.LInt64 n ->
@@ -6290,6 +6290,9 @@ wideLiteral lit =
 
         Core.LUInt64 n ->
             BigInt.fromString (String.fromUInt64 n)
+
+        Core.LBigInt digits ->
+            BigInt.fromString digits
 
         _ ->
             Nothing
@@ -8336,7 +8339,7 @@ pushNot f =
 
 {-| A form's terms with a positive coefficient, and those with a negative one
 negated, each in the order the walk made its atom. -}
-split : Lin -> { positive : Array { atom : String, c : BigInt.BigInt }, negative : Array { atom : String, c : BigInt.BigInt } }
+split : Lin -> { positive : Array { atom : String, c : BigInt }, negative : Array { atom : String, c : BigInt } }
 split l =
     Lin.variables l
         |> Array.sortBy atomIndex
@@ -8357,7 +8360,7 @@ split l =
 
 {-| One side of a comparison: its terms and a constant at least 0, `0` when
 there is nothing; a sum's atom in parentheses unless it is the side. -}
-side : State -> Array { atom : String, c : BigInt.BigInt } -> BigInt.BigInt -> String
+side : State -> Array { atom : String, c : BigInt } -> BigInt -> String
 side state terms k =
     let
         alone =

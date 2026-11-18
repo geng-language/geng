@@ -143,7 +143,6 @@ PACKAGE_SRCS = {
     "os": "packages/os/src",
     "effectful-tests": "vendor/blaix/gren-effectful-tests/src",
     "gren-argparse": "vendor/gilramir/gren-argparse/src",
-    "gren-bignum": "vendor/gilramir/gren-bignum/src",
     "gren-civil-time": "vendor/gilramir/gren-civil-time/src",
     "gren-toml": "vendor/gilramir/gren-toml/src",
     "gren-unit-node": "vendor/gilramir/gren-unit-node/src",

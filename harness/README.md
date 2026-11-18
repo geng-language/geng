@@ -462,8 +462,9 @@ missing, to be read before it is committed. It takes about 12 s.
 and runs it (`docs/m1b-test.md` §TS5, §TS7, §TS8): `core`'s, `gren-lang/test`'s,
 `compiler-common`'s and `compiler-node`'s, `compiler-node`'s CLI integration
 tests, `node`'s unit suite and its six integration suites, `core`'s integration
-tests, `gren-argparse`'s (§TS10), `gren-unit-node`'s, `gren-bignum`'s, `gren-civil-time`'s with its slow
-probe, `gren-toml`'s, `gren-diff`'s, the `gren-format` CLI's (`docs/m1a-fmt.md`
+tests, `gren-argparse`'s (§TS10), `gren-unit-node`'s, `core`'s `BigInt` suite
+(`docs/m4-refine-wrap.md` §WR35, on node and natively as `bigint-native`),
+`gren-civil-time`'s with its slow probe, `gren-toml`'s, `gren-diff`'s, the `gren-format` CLI's (`docs/m1a-fmt.md`
 §F18, with the CLI built into its checkout first, since the suite spawns it),
 and the official toml-test runner against `gren-toml`.
 Five of them, `core`'s, `gren-lang/test`'s, `compiler-common`'s, `url`'s and

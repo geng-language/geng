@@ -186,6 +186,9 @@ labelKey lit =
         LUInt64 n ->
             Just ("w" ++ String.fromUInt64 n)
 
+        LBigInt digits ->
+            Just ("b" ++ digits)
+
         LUnit ->
             Just "unit"
 
@@ -199,6 +202,9 @@ type Lit
     | LInt64 Int64
     | LUInt32 UInt32
     | LUInt64 UInt64
+    -- A `BigInt`'s decimal digits (Dgmk30), made by the runtime where the
+    -- literal is.
+    | LBigInt String
     | LFloat Float
     | LFloat32 Float32
     | LChar Int
@@ -655,6 +661,7 @@ provided =
         , "core:Task.Internal.Task"
         , "core:Source.Source"
         , "core:Process.Id"
+        , "core:Basics.BigInt"
         ]
 
 
@@ -4034,6 +4041,9 @@ literal lit =
         Core.LUInt64 n ->
             LUInt64 n
 
+        Core.LBigInt digits ->
+            LBigInt digits
+
         Core.LFloat f ->
             LFloat f
 
@@ -4978,7 +4988,9 @@ cases ctx on onShape type_ alts fallback shape =
                                 "enum"
 
                             else if Set.member (Link.key c.name) provided then
-                                if c.name.name == "String" then
+                                if c.name.name == "String" || c.name.name == "BigInt" then
+                                    -- a chain of equality tests: a `BigInt`
+                                    -- is a pointer as a `String` is (Dgmk30)
                                     "string"
 
                                 else if c.name.home.module_ == "Array" && c.name.name == "Array" then
@@ -4992,6 +5004,9 @@ cases ctx on onShape type_ alts fallback shape =
 
                         Nothing ->
                             if c.name.home.module_ == "String" && c.name.name == "String" then
+                                "string"
+
+                            else if c.name.home.module_ == "Basics" && c.name.name == "BigInt" then
                                 "string"
 
                             else if c.name.home.module_ == "Array" && c.name.name == "Array" then

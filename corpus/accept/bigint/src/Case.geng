@@ -1,0 +1,130 @@
+module Case exposing (results)
+
+{-| `BigInt`, an integer of any size (geng-lang `m4-refine-wrap.md` Dgmk30),
+the same on every target: JavaScript's own `BigInt`, an Erlang integer, and
+natively the C runtime's limbs.
+
+  - **Nothing wraps.** `2 ^ 200` and 30 factorial are exact, past every fixed
+    width.
+  - **Division is `Integral`'s.** `//` and `remainderBy` truncate, `modBy`
+    floors, and a zero divisor gives a zero quotient and the dividend back
+    (A3), as at every integer type; `quotRemBy` across 2^64 on both signs.
+  - **Bits read a negative value as two's complement of unbounded width**, as
+    JavaScript and Erlang do, so `and -12 10` is 0 and `complement -1` is 0,
+    and a right shift floors.
+  - **Text round-trips** in bases 2 to 36, with separators and prefixes, and
+    the widths are questions put to a value: `maskTo`, `toSigned`, `fits*`.
+  - **A literal pattern** past 64 bits matches by value, and a `Dict` keyed by
+    `BigInt` orders its keys numerically.
+  - **`BigDecimal`**, which moved into `core` with it, adds and divides exactly.
+  - **`inspect`** writes the annotation that would type the literal.
+-}
+
+import BigDecimal
+import BigInt
+import Dict
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        two128 =
+            BigInt.shiftLeftBy 128 1
+
+        big =
+            BigInt.shiftLeftBy 100 1 + 12345
+
+        divisor =
+            negate (BigInt.shiftLeftBy 40 1 + 7)
+
+        str =
+            BigInt.toString
+
+        strs xs =
+            String.join " " (Array.map str xs)
+
+        maybeStr m =
+            when m is
+                Just x ->
+                    str x
+
+                Nothing ->
+                    "Nothing"
+
+        named : BigInt -> String
+        named x =
+            when x is
+                0 ->
+                    "zero"
+
+                340282366920938463463374607431768211456 ->
+                    "2^128"
+
+                _ ->
+                    "other"
+
+        factorial n =
+            Array.foldl (\i acc -> acc * BigInt.fromInt i) 1 (Array.range 1 n)
+
+        decimal a b =
+            when { x = BigDecimal.fromString a, y = BigDecimal.fromString b } is
+                { x = Just x, y = Just y } ->
+                    { sum = BigDecimal.toString (BigDecimal.add x y)
+                    , quotient = Maybe.withDefault "Nothing" (Maybe.map BigDecimal.toString (BigDecimal.divBy y x))
+                    }
+
+                _ ->
+                    { sum = "?", quotient = "?" }
+    in
+    [ { name = "2 ^ 200", value = str (2 ^ 200) }
+    , { name = "30 factorial", value = str (factorial 30) }
+    , { name = "-7 // 2, remainderBy 2, modBy 2", value = strs [ -7 // 2, remainderBy 2 -7, modBy 2 -7 ] }
+    , { name = "5 // 0, remainderBy 0, modBy 0", value = strs [ 5 // 0, remainderBy 0 5, modBy 0 5 ] }
+    , { name = "quotRemBy across 2^64"
+      , value =
+            when BigInt.quotRemBy divisor big is
+                Just qr ->
+                    strs [ qr.quotient, qr.remainder ]
+
+                Nothing ->
+                    "Nothing"
+      }
+    , { name = "divModBy across 2^64"
+      , value =
+            when BigInt.divModBy divisor big is
+                Just qm ->
+                    strs [ qm.quotient, qm.modulus ]
+
+                Nothing ->
+                    "Nothing"
+      }
+    , { name = "and or xor complement of negatives", value = strs [ BigInt.and -12 10, BigInt.or -12 10, BigInt.xor -12 -10, BigInt.complement -1 ] }
+    , { name = "shifts", value = strs [ BigInt.shiftRightBy 1 -1, BigInt.shiftRightBy 3 -17, BigInt.shiftLeftBy 70 1, BigInt.shiftRightBy -2 5, BigInt.shiftRightBy 200 big ] }
+    , { name = "toStringWithBase", value = String.join " " [ BigInt.toStringWithBase 16 (BigInt.shiftLeftBy 64 1 - 1), BigInt.toStringWithBase 2 -10, BigInt.toStringWithBase 36 1295 ] }
+    , { name = "fromString", value = String.join " " (Array.map (\s -> maybeStr (BigInt.fromString s)) [ "0xdead_beef", "-0b1010", "1__000", "_1", "+0o17", "340282366920938463463374607431768211456" ]) }
+    , { name = "maskTo toSigned", value = strs [ BigInt.maskTo 64 -1, BigInt.toSigned 8 200 ] }
+    , { name = "fits"
+      , value =
+            String.join " "
+                (Array.map
+                    (\b ->
+                        if b then
+                            "True"
+
+                        else
+                            "False"
+                    )
+                    [ BigInt.fitsSigned 64 (BigInt.shiftLeftBy 63 1), BigInt.fitsSigned 64 (negate (BigInt.shiftLeftBy 63 1)), BigInt.fitsUnsigned 128 two128 ]
+                )
+      }
+    , { name = "toInt", value = String.join " " (Array.map (\x -> Maybe.withDefault "Nothing" (Maybe.map String.fromInt (BigInt.toInt x))) [ BigInt.shiftLeftBy 31 1, negate (BigInt.shiftLeftBy 31 1) ]) }
+    , { name = "fromFloat 1.0e30", value = maybeStr (BigInt.fromFloat 1.0e30) }
+    , { name = "literal patterns", value = String.join " " (Array.map named [ two128, 0, 5 ]) }
+    , { name = "Dict keys", value = strs (Dict.keys (Dict.empty |> Dict.set (BigInt.shiftLeftBy 100 1) "a" |> Dict.set -5 "b" |> Dict.set 0 "c")) }
+    , { name = "sorted", value = strs (Array.sort [ BigInt.shiftLeftBy 65 1, -1, 3, negate (BigInt.shiftLeftBy 70 1), 0 ]) }
+    , { name = "powBy negative", value = strs [ BigInt.powBy -3 2, BigInt.powBy -3 1, BigInt.powBy -3 -1 ] }
+    , { name = "bitLength popCount", value = String.join " " (Array.map String.fromInt [ BigInt.bitLength (BigInt.shiftLeftBy 100 1), BigInt.popCount (BigInt.shiftLeftBy 64 1 - 1), BigInt.bitLength 0, BigInt.popCount -7 ]) }
+    , { name = "BigDecimal 1.50 + 2.25, 1.50 / 2.25", value = (\d -> d.sum ++ " " ++ d.quotient) (decimal "1.50" "2.25") }
+    , { name = "BigDecimal 1 + 8, 1 / 8", value = (\d -> d.sum ++ " " ++ d.quotient) (decimal "1" "8") }
+    , { name = "inspect", value = inspect (BigInt.shiftLeftBy 70 1) ++ " " ++ inspect [ (1 : BigInt), -2 ] }
+    ]

@@ -18,6 +18,9 @@ module Case
   uint64
   a
   b
+  bigint
+  a
+  b
   narrow
   i8
   u8
@@ -997,6 +1000,184 @@ arrays =
                 1i32
                 "a"
             Dict.keys
+
+bigint : Array.Array String.String
+bigint =
+  let
+    a =
+      app
+        Case.opaque
+        0i32
+        340282366920938463463374607431768211457big
+  in
+    let
+      b =
+        app
+          Case.opaque
+          0i32
+          -12345678901234567890123big
+    in
+      array
+        app
+          Case.row
+          "BigInt + - * "
+          app
+            witapp
+              Inspect.$i$Inspect$Array$inspect
+              Inspect.$i$Inspect$BigInt
+            array
+              app
+                Basics.$i$Num$BigInt$add
+                a
+                b
+              app
+                Basics.$i$Num$BigInt$sub
+                a
+                b
+              app
+                Basics.$i$Num$BigInt$mul
+                a
+                b
+              app
+                Basics.$i$Num$BigInt$negate
+                b
+        app
+          Case.row
+          "BigInt // remainderBy modBy"
+          app
+            witapp
+              Inspect.$i$Inspect$Array$inspect
+              Inspect.$i$Inspect$BigInt
+            array
+              app
+                Basics.$i$Integral$BigInt$idiv
+                a
+                b
+              app
+                Basics.$i$Integral$BigInt$remainderBy
+                b
+                a
+              app
+                Basics.$i$Integral$BigInt$modBy
+                b
+                a
+        app
+          Case.row
+          "BigInt == < compare"
+          app
+            String.$i$Appendable$String$append
+            app
+              witapp
+                Inspect.$i$Inspect$Array$inspect
+                Inspect.$i$Inspect$Bool
+              array
+                app
+                  Basics.$i$Eq$BigInt$eq
+                  a
+                  b
+                app
+                  witapp
+                    Basics.lt
+                    Basics.$i$Ord$BigInt
+                  a
+                  b
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                Inspect.$i$Inspect$Order$inspect
+                app
+                  Basics.$i$Ord$BigInt$compare
+                  a
+                  b
+        app
+          Case.row
+          "BigInt bitwise"
+          app
+            witapp
+              Inspect.$i$Inspect$Array$inspect
+              Inspect.$i$Inspect$BigInt
+            array
+              app
+                BigInt.and
+                a
+                b
+              app
+                BigInt.or
+                a
+                b
+              app
+                BigInt.xor
+                a
+                b
+              app
+                BigInt.complement
+                a
+        app
+          Case.row
+          "BigInt shifts"
+          app
+            witapp
+              Inspect.$i$Inspect$Array$inspect
+              Inspect.$i$Inspect$BigInt
+            array
+              app
+                BigInt.shiftLeftBy
+                3i32
+                a
+              app
+                BigInt.shiftRightBy
+                70i32
+                b
+        app
+          Case.row
+          "BigInt conversions"
+          app
+            String.$i$Appendable$String$append
+            app
+              witapp
+                Inspect.$i$Inspect$Array$inspect
+                Inspect.$i$Inspect$BigInt
+              array
+                app
+                  BigInt.fromInt
+                  app
+                    Case.opaque
+                    0i32
+                    -7i32
+                app
+                  BigInt.fromInt64
+                  app
+                    Int64.fromInt
+                    app
+                      Case.opaque
+                      0i32
+                      9i32
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                String.$i$Appendable$String$append
+                app
+                  witapp
+                    Inspect.$i$Inspect$Maybe$inspect
+                    Inspect.$i$Inspect$Int64
+                  app
+                    BigInt.toInt64
+                    b
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    witapp
+                      Inspect.$i$Inspect$Maybe$inspect
+                      Inspect.$i$Inspect$Int64
+                    app
+                      BigInt.toInt64
+                      app
+                        BigInt.maskTo
+                        63i32
+                        b
 
 chars : Array.Array String.String
 chars =
@@ -3754,6 +3935,7 @@ run =
             Case.int64
             Case.uint32
             Case.uint64
+            Case.bigint
             Case.narrow
             Case.float
             Case.float32
