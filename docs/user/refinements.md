@@ -115,18 +115,19 @@ firstOf : (a : Array x where Array.length a > 0) -> x
 - `//`, and `modBy`, `divFloor` and `remainderBy` applied to two numbers,
   divisor first: `tail == modBy 8 (head + size)` ([`m4-refine-wrap.md`]
   §WR5, below);
-- `Bitwise`'s methods, qualified as code writes them, each with a constant
-  where it needs one: a mask for `and`, `or` and `xor`, a count for a shift,
-  `wire == Bitwise.and 7 key` ([`m4-refine-wrap.md`] §WR12, below). One with
-  no constant, `Bitwise.and a b`, is refused where it is written, `BIT
-  OPERATION BY A VALUE`;
+- `Bitwise`'s methods, qualified as code writes them, by a constant,
+  `wire == Bitwise.and 7 key` ([`m4-refine-wrap.md`] §WR12, below), or
+  between two values, `r == Bitwise.and a b`, each the value the same call
+  is in code (§WR27, Dgmk24); and `Bitwise.popCount` of one operand;
 - `<`, `<=`, `>`, `>=`, `==` and `/=`, each comparing two numbers, and `==`
   and `/=` comparing two conditions, never a condition and a number;
 - `&&`, `||`, `not`, `True`, `False` and parentheses.
 
-Nothing else: no call of a function of your own that is not a measure, no
-record built in a predicate, no floats. Both parsers refuse anything outside the list where it
-stands, with `BAD REFINEMENT`.
+Nothing else: no call of a function of your own that is not a measure
+(`NOT A MEASURE`), no record built in a predicate and no floats (`BAD
+REFINEMENT`), no product of three values (`NONLINEAR REFINEMENT`), and no
+`^` but those above (`EXPONENT IN A REFINEMENT`). Both parsers refuse
+anything outside the list where it stands.
 
 **Your own measures** ([`m4-refine-t1.md` TO14]). A function declared
 `@measure` may be called in a predicate, and the checker reads what it says
@@ -213,8 +214,8 @@ headOr default a =
 A function of your own promises the same way, `(r : Maybe Int where
 Maybe.isJust r == (0 <= x))`, and is held to it. `Array.get`'s `Just` does not
 say its index is not negative, since `get -1` reads the last item. What is
-inside a `Just` is not yet something a predicate can say
-([`m4-refine-t1.md` TO12]).
+inside a `Just` is said by refining the payload, `Maybe (x : Int where 0 <= x
+&& x < 10)` (below, Dgmk29).
 
 **A predicate's arithmetic is exact** (D809). It is never run, so
 `at + 4 <= Bytes.length b` means what it says over the integers, and is the
@@ -222,9 +223,11 @@ same refinement as `at <= Bytes.length b - 4`. It is the program's own
 arithmetic that wraps, and the checker that watches it (below).
 
 **Where you may write one** (D814, D816): on the arguments and the result of
-a top-level or `let` signature, callbacks included, and as the whole of a
-type alias (below), and after a record field's type (below). Not on an
-expression's annotation, which waits until real programs show it is wanted.
+a top-level or `let` signature, callbacks included; as the whole of a type
+alias (below); after a record field's type (below); as a variant's whole
+argument (below); and on the element of an `Array` or an `Array.Builder` and
+the payload of a `Maybe` at those places (below). Not on an expression's
+annotation, which waits until real programs show it is wanted.
 
 **A refined type alias** names a refinement to write it once (D867–D872,
 [`m4-refine.md` §RF35]). `core` gives you `Nat`, an `Int` that is never
@@ -256,12 +259,15 @@ array" (D868): write that one out.
 
 A refined alias goes only where a signature names a value (D869), in a
 field of a record there (Dnene14, below), in a field of a type alias's record
-(Dnene21, below), or as the whole argument of a variant (Dnene17, below);
-a refined record alias, which is a type invariant (Dnene22, below), goes
-anywhere a type does. `Array Nat`, `Maybe Nat`, `Maybe { count : Nat }` and
-`(x : Nat)` in an expression are refused, since nothing there is a value its predicate is
-about, and dropping it there would promise you what nothing checks. An alias
-whose whole body is a refined alias, `type alias Here = Term`, is that alias.
+(Dnene21, below), as the whole argument of a variant (Dnene17, below), or as
+the element of an array or a builder or the payload of a `Maybe` at a
+signature's position, `Array Nat`, `Maybe Nat`, `Maybe { count : Nat }`
+(Dgmk25, Dgmk29, below); a refined record alias, which is a type invariant
+(Dnene22, below), goes anywhere a type does. `Maybe { count : Nat }` in a
+type alias's field and `(x : Nat)` in an expression are refused, `MISPLACED
+REFINEMENT`, since nothing there is a value its predicate is about, and
+dropping it there would promise you what nothing checks. An alias whose
+whole body is a refined alias, `type alias Here = Term`, is that alias.
 
 **A record's invariant** is a refined alias over the record, its predicate
 reading the fields ([`m4-refine-t1.md` TO5], Dnene13):
@@ -317,11 +323,11 @@ signature may carry field predicates as well, named or bare (a bare one is
 named `record`).
 
 A record with a refined field is a refined type, so it goes where a refined
-alias goes: a type alias's body, an argument or a result, or a variant's whole
-argument, or a field of a type alias's record. It is refused in a type's
-argument, `Maybe { index : Int where index >= 0 }`, with `MISPLACED
-REFINEMENT`; so is an extensible record, `{ r | index : Int where ... }`,
-until a program shows it is wanted.
+alias goes: a type alias's body, an argument or a result, a variant's whole
+argument, a field of a type alias's record, or a `Maybe`'s payload at a
+signature's position, `Maybe { index : Int where index >= 0 }`. An
+extensible record, `{ r | index : Int where ... }`, is refused with
+`MISPLACED REFINEMENT` until a program shows it is wanted.
 
 **A refined record alias is a type invariant** (Dnene22,
 [`m4-refine-t1.md` TO18]). Its predicate holds of every record of its
@@ -482,9 +488,9 @@ fromSplit move =
     apply parts.move + parts.rest
 ```
 
-A refined record alias goes where any refined alias goes: a `Move` in a type
-alias's field, an array or a `Maybe` is refused for now, so an application's
-`Model` cannot yet hold one (`m4-refine-t1.md` TO7.1).
+A record alias with refined fields is a type invariant (below), so it goes
+anywhere a type does: an application's `Model` may hold `Array Move` and
+`Maybe Move`, and every `Move` read out of them keeps its rule (Dnene22).
 
 **Inside a `let`** (D823), a predicate may also name an argument of the
 signatures around it: the name the signature gives, not the name the body's
@@ -617,9 +623,9 @@ refused, and comparing two types, `r == b` with `r` an `Int` and `b` a
 `UInt8`, is a type mismatch, as in code. A conversion to a wider type is the
 same value, so `UInt8.toInt b` indexes a table of 256; one that may wrap,
 `UInt8.fromIntWrap n`, is a value of its type that the checker knows only
-the range of. `Bitwise` at a type other than `Int` is a call, in code a
-value in its type's range, and a predicate that reads it is not checked;
-`Bitwise.popCount` is from 0 to its type's width.
+the range of. `Bitwise` is read at every integer type, at that type's width,
+signed or not ([`m4-refine-wrap.md`] §WR20, Dgmk20): `Bitwise.and 15 b` at
+`UInt8` is below 16; `Bitwise.popCount` is from 0 to its type's width.
 
 **`BigInt`** ([`m4-refine-wrap.md`] §WR36). An integer of any size has no
 range: `a + b` and `a * b` at `BigInt` owe nothing, and a width is a
@@ -676,15 +682,18 @@ key`; `Bitwise.or 0x80 (Bitwise.and 0x3F c)` is a UTF-8 continuation byte;
 for any value. `shiftLeftBy` wraps, as it is defined to, and owes nothing,
 so `shiftLeftBy 24 b` is accepted; a refinement that wanted it not to wrap is
 refuted at the byte that does, `b = 128`, with the shift shown as the
-arithmetic it is read as. Two values, `Bitwise.and a b`, are a value the
-checker does not see inside, the same for the same operands.
+arithmetic it is read as. Two values, `Bitwise.and a b`, are read bit by
+bit: a question the Omega test does not settle goes to a SAT solver written
+in Geng (§WR25, §WR26, Dgmk21, Dgmk23), so `Bitwise.and a b == Bitwise.and b
+a` is proved, and so is a flag set's `Bitwise.and flags (Bitwise.complement
+allowed) == 0` kept by an `or` of allowed bits.
 
 **`Bitwise.popCount`** ([`m4-refine-wrap.md`] §WR14) of a constant is its
 answer, and of a value at `Int` a value from 0 to 32, the same for the same
 operand: `Bitwise.popCount x` indexes a table of 33 slots, and not one of
-32. A refuted goal's counterexample gives the count a value in that range,
-which need not be the count of the `x` it shows. A predicate cannot name
-`popCount` yet.
+32. A predicate may name it of one operand, `Bitwise.popCount flags <= 1`
+for at most one flag set, read bit by bit as `Bitwise` between values is
+(§WR27, Dgmk24).
 
 **`==` on records** ([`m4-refine-wrap.md`] §WR6) compares field by field,
 as the compiler's own `==` does: `{ fg = if selected then a else fg, bold =
@@ -810,13 +819,10 @@ rest a =
 ```
 
 An error says which constructor it knows a value to be, `m is Just`. A
-predicate cannot yet name a constructor itself, nor say when a function
-answers `Just`; that is the next piece (Dnene17).
-
-A value inside a `Maybe` cannot be refined, so a helper that answers
-`Maybe Int` loses what its caller tested. Answering a sentinel with a
-refinement saying so keeps it, as `core`'s `Array.Builder` does:
-`(r : Int where r == -1 || (0 <= r && r < Array.length a))`.
+predicate says when a function answers `Just` with `Maybe.isJust` (above),
+and what is inside it by refining the payload: a helper that answers
+`Maybe (i : Int where 0 <= i && i < Array.length a)` keeps what it tested
+for its caller, known where a match finds `Just` (Dgmk29).
 
 ## `core`'s refined functions
 
@@ -1177,6 +1183,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | after | refined type aliases, and `core`'s `Nat` | built (§RF35) |
 | T1 | records: the checker reads fields, and a predicate reads a record's fields | built (`m4-refine-t1.md` TO4, TO5); a refined alias in a signature's record (TO6, Dnene14); 13 of the 30 rows proved, 10 waiting on constructors (TO7); a predicate on a field (TO8, Dnene15) |
 | T1 | measures with constructors, in six pieces (Dnene16, Dnene17) | `Array.Builder.length` (TO10), constructors and array patterns as facts (TO11), `Maybe.isJust` and `Result.isOk` in `core`'s contracts (TO12), refined payloads (TO13) and `@measure` (TO14) built; recursive measures to come |
+| wrap | wrapping arithmetic, bits and other integer types ([`m4-refine-wrap.md`]) | remainders, `==` on records, equal calls, helpers walked, the JSON report, `@candidate`, `Bitwise` by a constant and between values, `popCount`, the other integer types and `BigInt`, `^` and `2 ^ k`, and refined elements of arrays, builders, record fields and `Maybe` payloads built (§WR4 to §WR38); `BigInt`'s functions in a predicate and a callback's element handed on to come |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
 resolves each predicate's names and type-checks it, then proves every call,
@@ -1201,8 +1208,7 @@ calls `getProven`, is checked partway through its build, the compiler waiting
 for the check: a warm build of a small program calling `Array.getProven` took
 0.30 to 0.33 seconds, against 0.26 to 0.29 for one calling `Array.map`.
 
-**Not in the first design:** refinements on record fields and expression
-annotations (D816); an alias with a value as a parameter (D868); facts about sets, such as an element being in
+**Not in the first design:** expression annotations (D816); an alias with a value as a parameter (D868); facts about sets, such as an element being in
 a `Dict` (D804); and a cap on lengths, which would let two of them be added
 without a check (D801). Each is to be looked at again once a real program
 has used the first design.
