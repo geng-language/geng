@@ -1,0 +1,64 @@
+module Main exposing (main)
+
+{-| Code's `b ^ k` at a fixed width owes its type's range, as a `*` does
+(m4-refine-wrap.md §WR45): with `b` a constant of at least 2 and `k` a
+value, `k` is at most the largest exponent whose value the type holds, 30
+for `2` at `Int`, 9 for `10`, 62 at `Int64` and 7 at `UInt8`. It is owed
+where a goal reaches the power, under what is known there; a negative `k`
+gives 0 and owes nothing more. -}
+
+import Task exposing (Task)
+
+
+bit : (k : Int where 0 <= k && k <= 30) -> (r : Int where r > 0)
+bit k =
+    2 ^ k
+
+
+bitTooFar : (k : Int where 0 <= k && k <= 31) -> (r : Int where r /= 0)
+bitTooFar k =
+    2 ^ k
+
+
+tens : (k : Int where 0 <= k && k <= 9) -> (r : Int where r >= 1)
+tens k =
+    10 ^ k
+
+
+tensTooFar : (k : Int where 0 <= k && k <= 10) -> (r : Int where r >= 1)
+tensTooFar k =
+    10 ^ k
+
+
+wide : (k : Int64 where 0 <= k && k <= 62) -> (r : Int64 where r > 0)
+wide k =
+    2 ^ k
+
+
+byte : (k : UInt8 where k <= 7) -> (r : UInt8 where r >= 1)
+byte k =
+    2 ^ k
+
+
+fraction : (k : Int where -5 <= k && k <= 3) -> (r : Int where 0 <= r && r <= 8)
+fraction k =
+    2 ^ k
+
+
+mask : (w : Int where 1 <= w && w <= 30) -> (r : Int where r >= 1)
+mask w =
+    2 ^ w - 1
+
+
+tested : Int -> (r : Int where r >= 0)
+tested k =
+    if 0 <= k && k < 31 then
+        2 ^ k
+
+    else
+        0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -74,7 +74,7 @@ import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Core.Prim as Prim
-import Geng.Refine.Atom exposing (callKey, callLemmas, callOperands, callParts, decodeLin, encodeLin, escapeAtom, isRemainder, powLemmas, remainderKey, remainderLemmas, remainderOperands, remainderParts)
+import Geng.Refine.Atom exposing (callKey, callLemmas, callOperands, callParts, decodeLin, encodeLin, escapeAtom, isRemainder, largestWithin, powLemmas, remainderKey, remainderLemmas, remainderOperands, remainderParts)
 import Geng.Refine.Bits as Bits
 import Geng.Refine.Blast as Blast
 import Geng.Refine.Formula as F exposing (Formula)
@@ -1727,6 +1727,11 @@ of the operands, `Nothing` for a product of two values, which is not linear.
 It owes that `exact` stays within `Int` the first time a goal's problem
 reaches it, decided under `facts`, the facts where it was done, and the first
 `known` of the module's known facts, those there were then.
+
+A `power` is code's `b ^ e` at a fixed width, `b` a constant of at least 2
+and `e` not a constant (`m4-refine-wrap.md` §WR45): its atom is
+`pureCallAtom`'s, not a sum's, and it owes that `e` is at most `top`, the
+largest exponent whose value the type holds, as a `*` owes its range.
 -}
 type alias Sum =
     { index : Int
@@ -1741,6 +1746,7 @@ type alias Sum =
     , span : Core.Span
     , parts : Maybe { left : Lin, right : Lin }
     , use : Maybe SumUse
+    , power : Maybe { base : BigInt, exponent : Lin, top : Int }
     }
 
 
@@ -3670,12 +3676,56 @@ callUnknown ctx env e head args state =
         made =
             when pureCall head walked.values e.type_ walked.state is
                 Just same ->
-                    same
+                    { same | state = owePower env e head walked.values same.state }
 
                 Nothing ->
                     freshFor ("the call at " ++ spanText e.span) e.type_ walked.state
     in
     { made | state = elementTable ctx env e args walked.values made.value made.state }
+
+
+{-| Code's `b ^ e` at a fixed width, `b` a constant of at least 2 and `e` not
+a constant, owes that `e` is at most the largest exponent whose value the
+type holds, as a `*` owes its range (`m4-refine-wrap.md` §WR45): its atom is
+kept with the sums, owed when a goal's problem reaches it. A negative `e`
+gives 0, the integer part of a fraction, and owes nothing more. Any other
+`pow` owes nothing: a base a value names is not linear, and `BigInt` does
+not wrap.
+-}
+owePower : Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Value -> State -> State
+owePower env e head values state =
+    when { num = numMethod head, values = values } is
+        { num = Just { method = "pow", width }, values = [ VInt b, VInt x ] } ->
+            when { fixed = width.fixed, key = pureCallAtom head values e.type_ |> Maybe.map .key } is
+                { fixed = Just fixed, key = Just key } ->
+                    if Lin.isConstant b && BigInt.compare b.const (BigInt.fromInt 2) /= LT && Basics.not (Lin.isConstant x) && Basics.not (Dict.member key state.sums) then
+                        let
+                            power =
+                                { index = state.fresh
+                                , width = width
+                                , exact = Nothing
+                                , kind = "the power"
+                                , text = operand state b ++ " ^ " ++ operand state x
+                                , facts = env.facts
+                                , known = Array.length state.known
+                                , scope = env.scope
+                                , definition = env.definition
+                                , span = e.span
+                                , parts = Nothing
+                                , use = Nothing
+                                , power = Just { base = b.const, exponent = x, top = largestWithin b.const fixed.hi }
+                                }
+                        in
+                        { state | fresh = state.fresh + 1, sums = Dict.set key power state.sums }
+
+                    else
+                        state
+
+                _ ->
+                    state
+
+        _ ->
+            state
 
 
 {-| A call of a top-level function the checker does not walk, answering an
@@ -6576,6 +6626,7 @@ newSum env e kind text exact state =
             , span = e.span
             , parts = Nothing
             , use = Nothing
+            , power = Nothing
             }
     in
     { value = VInt (Lin.variable key)
@@ -8989,8 +9040,9 @@ gatherWith followBack facts { sums, defined } goal =
         atoms =
             Dict.keys grown.reached
 
+        -- a sum, or a power code wrote (§WR45), kept with the sums
         reachedSums =
-            Array.keepIf isSum atoms
+            Array.keepIf (\a -> isSum a || Dict.member a sums) atoms
 
         reachedDefined =
             Array.keepIf (\a -> Dict.member a defined) atoms
@@ -9028,7 +9080,7 @@ gatherWith followBack facts { sums, defined } goal =
         )
             ++ Array.mapAndKeepJust (\a -> Dict.get a defined) reachedDefined
     , atoms = atoms
-    , sums = reachedSums |> Array.sortBy atomIndex
+    , sums = reachedSums |> Array.sortBy (\a -> Dict.get a sums |> Maybe.map .index |> Maybe.withDefault (atomIndex a))
     }
 
 
@@ -9412,11 +9464,54 @@ oweSum sum state =
         raised outcome =
             newGoal sum.definition sum.span (Obligation { kind = sum.kind, text = sum.text, width = sum.width.name }) "" outcome
     in
-    when sum.exact is
-        Nothing ->
+    when { exact = sum.exact, power = sum.power } is
+        { power = Just { base, exponent, top } } ->
+            let
+                facts =
+                    sum.facts ++ visible sum.scope (Array.takeFirst sum.known state.known)
+
+                within =
+                    F.le exponent (Lin.fromInt top)
+
+                problem =
+                    gather facts state within
+
+                solved =
+                    solve "obligation" sum.definition problem within (oweSums problem.sums state)
+
+                after =
+                    solved.state
+
+                goal =
+                    raised solved.outcome
+            in
+            { after
+                | goals =
+                    Array.pushLast
+                        { goal
+                            | facts = shownFacts after problem.facts
+                            , exact =
+                                -- the power's exact value, where it is short
+                                -- enough to show
+                                solved.model
+                                    |> Maybe.andThen (\model -> BigInt.toInt (Lin.valueIn model exponent))
+                                    |> Maybe.andThen
+                                        (\n ->
+                                            if n <= 4096 then
+                                                Just n
+
+                                            else
+                                                Nothing
+                                        )
+                                    |> Maybe.map (\n -> BigInt.toString (BigInt.powBy n base))
+                        }
+                        after.goals
+            }
+
+        { exact = Nothing } ->
             { state | goals = Array.pushLast (raised (NotChecked "a product of more than two values is not linear")) state.goals }
 
-        Just l ->
+        { exact = Just l } ->
             let
                 facts =
                     sum.facts ++ visible sum.scope (Array.takeFirst sum.known state.known)

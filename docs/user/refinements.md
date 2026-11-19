@@ -687,7 +687,10 @@ A `BigInt`'s `maskTo`, `shiftLeftBy`, `shiftRightBy`, `fitsUnsigned` and
 count is at least 0 (1 for a mask or a fit); `shiftRightBy`'s quotient by
 a value is known only in part. The base is a literal of at least 2. At a
 fixed width `2 ^ k` is code's, which wraps past the type: say how large
-`k` is, `k <= 30` at `Int`.
+`k` is, `k <= 30` at `Int`. Code's own `2 ^ k` at a fixed width owes it, as
+a `+` owes its range (§WR45): where a goal reaches it, `k` must be at most
+the largest exponent the type holds, 30 for `2` at `Int`, 9 for `10`, or
+it is `ARITHMETIC MAY WRAP`.
 
 **Bit operations by a constant** ([`m4-refine-wrap.md`] §WR12). `Bitwise`'s
 methods at `Int`, with a constant mask or count, are read exactly, as sums of
@@ -1199,7 +1202,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | after | refined type aliases, and `core`'s `Nat` | built (§RF35) |
 | T1 | records: the checker reads fields, and a predicate reads a record's fields | built (`m4-refine-t1.md` TO4, TO5); a refined alias in a signature's record (TO6, Dnene14); 13 of the 30 rows proved, 10 waiting on constructors (TO7); a predicate on a field (TO8, Dnene15) |
 | T1 | measures with constructors, in six pieces (Dnene16, Dnene17) | `Array.Builder.length` (TO10), constructors and array patterns as facts (TO11), `Maybe.isJust` and `Result.isOk` in `core`'s contracts (TO12), refined payloads (TO13) and `@measure` (TO14) built; recursive measures to come |
-| wrap | wrapping arithmetic, bits and other integer types ([`m4-refine-wrap.md`]) | remainders, `==` on records, equal calls, helpers walked, the JSON report, `@candidate`, `Bitwise` by a constant and between values, `popCount`, the other integer types and `BigInt`, `^` and `2 ^ k`, and refined elements of arrays, builders, record fields and `Maybe` payloads built, a callback's element handed on, and `BigInt`'s functions in a predicate (§WR4 to §WR43); `BigInt.abs`, `min` and `max` in a predicate to come |
+| wrap | wrapping arithmetic, bits and other integer types ([`m4-refine-wrap.md`]) | remainders, `==` on records, equal calls, helpers walked, the JSON report, `@candidate`, `Bitwise` by a constant and between values, `popCount`, the other integer types and `BigInt`, `^` and `2 ^ k`, and refined elements of arrays, builders, record fields and `Maybe` payloads built, a callback's element handed on, `BigInt`'s functions in a predicate, and code's `b ^ k` owing its range (§WR4 to §WR45); `BigInt.abs`, `min` and `max` in a predicate to come |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
 resolves each predicate's names and type-checks it, then proves every call,

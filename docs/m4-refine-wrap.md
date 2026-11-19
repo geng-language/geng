@@ -55,7 +55,8 @@ longer naming one (§WR41); and the gap closed, an element a callback of
 `core`'s is handed known as one of its array's, and a `let`'s constant
 read as a top-level one is (§WR42, Dgmk33); and the `BigInt` module's
 exact functions in a predicate (§WR43); and a name a pop left read by
-`get` through the transient (§WR44).**
+`get` through the transient (§WR44); and code's `b ^ k` at a fixed width
+owing its type's range, as a `*` does (§WR45).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -3283,8 +3284,8 @@ fixed width a shift by a value stays the bit-blaster's (§WR26).
 
 At a fixed width `2 ^ k` is code's, wrapping past `top`: `(k : Int where 0
 <= k && k <= 31) -> (r : Int where r > 0)` of `2 ^ k` is refuted at
-`k = 31`, `pow 2 k = -2147483648`. Code's `2 ^ k` owes nothing, as before:
-a `*` owes its type's range and a `pow` does not yet.
+`k = 31`, `pow 2 k = -2147483648`. Code's `2 ^ k` owed nothing here, where
+a `*` owes its type's range; §WR45 has it owe its range too.
 
 ### WR38.3 · What holds it
 
@@ -3306,7 +3307,7 @@ a `*` owes its type's range and a `pow` does not yet.
 
 ### WR38.4 · Left
 
-A `pow` in code owing its type's range, as a `*` does; a floored quotient
+A `pow` in code owing its type's range, as a `*` does (§WR45); a floored quotient
 by a divisor a value names, which `shiftRightBy` by a value needs; `2 ^ k`
 whose exponent is not an `Int` in a predicate (`k` a `BigInt`); a join's
 bound, `2 ^ (2 * k)`, a product of two `pow`s; the module's functions in a
@@ -3893,6 +3894,54 @@ Nothing else moves: a read after the push still refuses the loop, by
 **The case can fail.** With the index rule over the transient's length
 instead of `n - 1`, the popped slot reads as `Just last`, and the first row
 disagrees on `geng-hs` and `geng-c`.
+
+## WR45 · Code's `b ^ k` owes its type's range (2026-11-19)
+
+§WR38.4's first. **Code's `b ^ k` at a fixed width, `b` a constant of at
+least 2 and `k` a value, owes that `k` is at most `top`, the largest
+exponent whose value the type holds, where a goal reaches it, as a `*`
+owes its range: `(k : Int where 0 <= k && k <= 31) -> (r : Int where r /=
+0)` of `2 ^ k` is refused with `ARITHMETIC MAY WRAP`, "with `k = 31`, `2 ^
+k` is 2147483648, past the largest `Int`".** `top` is §WR38.2's: 30 for 2
+at `Int`, 9 for 10, 62 at `Int64`, 7 at `UInt8`. A negative `k` gives 0,
+the integer part of a fraction, and owes nothing more.
+
+### WR45.1 · In the checker
+
+A power's atom is `pureCallAtom`'s, not a sum's, so `callUnknown`'s
+`owePower` keeps it with the sums under the atom's key, with a `power`
+field the `Sum` record gains: its base, its exponent and `top`. `gather`
+takes as its problem's sums every reached atom kept there, a sum's or a
+power's, ordered as they were made, so `oweSums` raises a power's
+obligation when a goal's problem first reaches it, once, under the facts
+where the call was. `oweSum` asks `k <= top` of it; a refutation shows the
+power's exact value, `b^k` under the model, where `k` is at most 4,096.
+Nothing assumes the obligation in other problems: §WR38.2's lemmas already
+say a power's value from 0 to `top`, and past it what wrapping gives.
+
+Any other `pow` owes nothing, as before: a base a value names (`x ^ 2`,
+which is `x * x` and not linear), a negative base, two constants, and
+`BigInt`, which does not wrap. As with a sum, a power no goal reaches owes
+nothing: arithmetic that feeds no refinement wraps as it always has.
+
+### WR45.2 · What holds it
+
+- **`corpus/refine/power-range`**, 20 goals: `2 ^ k` within `Int` to 30,
+  `Int64` to 62 and `UInt8` to 7, and `10 ^ k` to 9, proved; one past at
+  `2` and at `10`, refuted with their values; a negative exponent; `2 ^ w -
+  1`, the power and the difference both owed; and a power under the `if`
+  that tests its exponent. With `top` one larger, `bitTooFar` and
+  `tensTooFar`'s powers are proved and the case fails.
+- **`corpus/refine/exponent-value`** gains three lines: `atInt`'s and
+  `tens`' powers proved and `atIntWraps`' refuted at `k = 31`.
+
+### WR45.3 · Left
+
+At `10 ^ 10`, past `top` but short of the width, the lemmas say only the
+type's range, so the result goal's counterexample may give the power a
+value wrapping would not (`pow 10 k = 0` where the program has
+1410065408); the obligation beside it says what is wrong. A power of a
+base a value names, and §WR38.4's others.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
