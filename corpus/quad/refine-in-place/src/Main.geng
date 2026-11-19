@@ -1,0 +1,39 @@
+module Main exposing (main)
+
+{-| Refinement 8 (m4-refine-wrap.md §WR41, Dgmk34): a set of the
+accumulator in a loop's own body is written in place, natively and on
+JavaScript through the transient, and on the BEAM a step of a tree, so it
+walks nothing. `setEach` sets its array every round of a recursion,
+`setFolded` in the function of a fold, and `updated` with `Array.update`;
+nothing here may be named.
+-}
+
+import Task exposing (Task)
+
+
+setEach : Int -> Array Int -> Array Int
+setEach i acc =
+    if i >= Array.length acc then
+        acc
+
+    else
+        setEach (i + 1) (Array.set i (i * 2) acc)
+
+
+setFolded : Array Int -> Array Int
+setFolded xs =
+    Array.foldl (\x acc -> Array.set (modBy 16 x) x acc) (Array.repeat 16 0) xs
+
+
+updated : Int -> Array Int -> Array Int
+updated i acc =
+    if i >= Array.length acc then
+        acc
+
+    else
+        updated (i + 1) (Array.update i (\x -> x + i) acc)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

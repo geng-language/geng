@@ -9,7 +9,8 @@ the application's own modules, the package column left out, sorted.
 A check's case (`rewalk`, `rewalk-fold`, `accwalk`, `forked`) has functions the
 report must name and controls it must not. A refinement's case
 (`refine-path`, `refine-field-type`, `refine-descent`, `refine-along`,
-`refine-wrapper`, `refine-once`, `refine-fields`: §QD3's seven, in order) is
+`refine-wrapper`, `refine-once`, `refine-fields`: §QD3's seven, in order,
+and `refine-in-place`, `m4-refine-wrap.md` §WR41's eighth) is
 the false positive the refinement took away, and its `expected.txt` is empty.
 Each case's module comment says which function is which. The lines were
 recorded from the report and read against that comment before they were kept.

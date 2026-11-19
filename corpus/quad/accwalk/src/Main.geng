@@ -4,8 +4,9 @@ module Main exposing (main)
 round. `unionFirst` unions its accumulator first (D577, D1069), `distinct`
 looks each element up in what it has kept, `counted` counts its `Dict`
 every round, and `setEach` copies its array with `Array.set` every round of
-a recursion. Each must be named; `unionSecond`, with the accumulator second,
-and `pushed`, which only appends, must not.
+a recursion, through a step function the recursion calls, which the
+transient pass does not follow (Dgmk34). Each must be named; `unionSecond`,
+with the accumulator second, and `pushed`, which only appends, must not.
 -}
 
 import Dict exposing (Dict)
@@ -47,7 +48,12 @@ setEach i acc =
         acc
 
     else
-        setEach (i + 1) (Array.set i (i * 2) acc)
+        setEach (i + 1) (doubled i acc)
+
+
+doubled : Int -> Array Int -> Array Int
+doubled i acc =
+    Array.set i (i * 2) acc
 
 
 pushed : Array Int -> Array Int

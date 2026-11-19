@@ -77,8 +77,12 @@ behaves like Go's `append`:
   the same buffer, so it costs nothing to make, and **a small slice of a
   large array keeps all of the buffer alive**, up to four times what the
   slice holds before Geng copies it instead (D705).
-- `Array.set` copies the array (D750). An `Array` is for building once and
-  reading; a builder is for writing ([`performance.md`]).
+- `Array.set` copies the array (D750), except in a loop that sets
+  elements of the array it hands back to itself, in the loop's own body (a
+  recursion or a fold's function), which the compiler writes in place
+  natively and on JavaScript (Dgmk34). An `Array` is for building once and
+  reading; a builder is for writing, and is the only way that is promised
+  ([`performance.md`]).
 
 The trick that keeps this pure is that a push writes only *past* the end of
 every view that exists. If two arrays share a buffer and one of them is
@@ -451,7 +455,9 @@ written after it is made (D518), a builder is a persistent tree, and the
   which updates are cheap: a `Dict` update is log n, a push is O(1) at the
   end, `Array.set` is O(n), a builder write is O(1).
 - **Grow arrays by pushing, or use a builder.** Both write in place. A loop
-  that `Array.set`s an array copies it every step.
+  that `Array.set`s the array it threads, in its own body, is written in
+  place too; one that hands the array to another function to set it, a
+  step function, copies it every step, and is a builder's.
 - **Thread a `Dict` through a loop** and do not keep the old one, and it is
   written in place; keep the old one and it still works, persistently.
 - **Use each builder once**, hand on what each write answered, mark a

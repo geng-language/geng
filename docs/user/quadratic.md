@@ -55,7 +55,7 @@ them apart; `grep -P '\tapp\t' report.tsv` keeps your own.
 
 | check | the shape | an example |
 |---|---|---|
-| `accwalk` | a loop's accumulator walked every round, a fold's or one a recursion hands back to itself | `Array.member x acc`, `Dict.count acc`, `Dict.union acc new`, `Array.set i v acc` |
+| `accwalk` | a loop's accumulator walked every round, a fold's or one a recursion hands back to itself | `Array.member x acc`, `Dict.count acc`, `Dict.union acc new`, `step i acc` where `step` sets `acc` |
 | `rewalk` | a recursion that, at every step, walks the part it recurses into | `f (Cell { rest }) = length rest + f rest` |
 | `rewalk-fold` | inside a fold's function, a walk of the collection being folded | `Array.foldl (\x n -> … Array.member x items …) 0 items` |
 | `forked` | one version of an accumulator grown twice on the same path through a round | `tried = acc ++ [ x ]`, then `acc ++ more` |
@@ -76,6 +76,12 @@ only what is new. With the values `{}`, the two are the same set.
 `go rest ++ [ x ]` in a recursion, is linear on every Geng target: natively
 and on JavaScript the value has room to grow into, and on the BEAM a long
 array is a tree. What copies is growing one version twice, which is `forked`.
+
+**A set the compiler writes in place.** `Array.set i v acc` or
+`Array.update` in a loop's own body, which the compiler writes through a
+transient (Dgmk34), is not named; the report asks the pass which sets it
+takes. A set in a function the loop calls, or one whose old array is read
+afterwards, copies, and is named.
 
 It also cannot see:
 

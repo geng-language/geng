@@ -49,7 +49,9 @@ through it (§WR38, Dgmk32); and a step loop updating a large array
 surveyed, an owned builder in place at every size where `Array.set` copies,
 and one gap found, a callback's element handed on (§WR39, Dgmk33), and
 `Array.set` in a loop's body measured, 2 to 5 times as fast in place
-where a loop sets each cell of a row (§WR39.7).**
+where a loop sets each cell of a row (§WR39.7), and written in place
+through the transient (§WR40, Dgmk34), the quadratic shapes report no
+longer naming one (§WR41).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -3537,7 +3539,7 @@ a version that is an element read out of another version (`invert`'s row,
 entry's is. `invert`'s inner loop is inside the outer one's lambda, so
 both folds have to be opened as loops (`FoldSpec`) for both to be taken.
 
-### WR39.8 · For Gilbert
+### WR39.8 · For Gilbert (answered: Dgmk34, §WR40)
 
 **Option 2 is built (Dgmk34)**: `Core.Pass.ArrayTransient` takes
 `Array.set` and `Array.update` as writes, `Array.get` as a read while
@@ -3547,6 +3549,141 @@ terminal has, and up to 3.4 on node; nothing a program writes changes,
 and a loop the rule refuses copies as it does today. The step loop of
 WR39.1 stays a builder's (Dgmk33): the pass does not reach a step
 function the loop calls, and only a builder promises it.
+
+## WR40 · `Array.set` in a loop's body written in place (Dgmk34, 2026-11-18)
+
+Gilbert took §WR39.8's leaning: Dgmk34, `Core.Pass.ArrayTransient` takes
+`Array.set`, `Array.update` and `Array.get`, then the callback gap
+(Dgmk33's third part).
+
+**Built: a loop that sets, updates and reads elements of the array it
+hands back to itself, in its own body, is written through C7's transient
+natively and on JavaScript, under D976's `linear`, as one that pops and
+pushes back is. puritty's `vt` as it is now runs as fast as §WR39.7's copy
+written over builders: `invert` at 200×60 0.70 → 0.28 ms natively and 4.0
+→ 2.8 ms on node, `paint` 0.56 → 0.16 and 2.6 → 0.96. In `core`,
+`Fdlibm`'s `chunks` is taken.**
+
+### WR40.1 · What the pass takes
+
+The rule (the module's header) gains a read and a write:
+
+- **written** by `Array.set i x a` or `Array.update i f a` where `a` is the
+  version, or a growth or write of it: `i` and `x` (or `f`) are evaluated
+  first, as the call's arguments are, so that a read of the version in
+  either comes before the write gives it up; then `Array`'s index rule over
+  the transient, a negative index counting from the end and one still
+  outside leaving it as it is, and a `tr_set` where it lands. `update`
+  reads the element with `tr_get` and binds what `f` makes of it before the
+  write, so the read is while the transient is live.
+- **read** by `Array.get i a` (the same index rule, `Just (tr_get …)` or
+  `Nothing`), and by the primitives `arr_length` and `arr_get` that
+  `Array.length` and `getProven` already are by the time the pass runs.
+
+The names it binds carry how deep the call is among the calls it rewrites
+(`$ats2i`, `$atg1l`), so two nested in one another, a pipeline's, bind
+different names. The first build named them by the call's span, and the
+`fmt` gate refused it: formatting a case moved the span, and the Core with
+it. A name is from the Core's shape alone.
+
+A loop that writes in place is taken as one that grows is (`grows || writes`),
+and `arraypop`, the pass as JavaScript's and native's defaults run it,
+takes a loop that writes, so a loop that only sets is taken there; the BEAM,
+whose array is a tree, runs neither. Everything else is as it was: a version
+handed to another function, captured by a lambda, or read after it was
+given up refuses the loop, and it copies as before.
+
+### WR40.2 · What it fires on
+
+`corpus/accept/array-set-transient`, every target: thirteen rows, each a
+loop the pass takes beside the same work in one it refuses (every version
+handed to `keep`), and three it must refuse. The census
+(`GENG_ARRAYTR_CENSUS`) on `geng-hs` takes all ten that should be, `set`, a
+negative index, indexes past either end, `update`, a value read from the
+version, two sets as a pipeline, a record's field, `Array.foldl` handed a
+lambda that sets, and both folds of a row set inside a fold over rows
+(`invert`'s shape, the row read out of the version and copied where its
+own loop starts), and refuses the three: an element read after a set, two
+sets of one version both kept, an `update` whose function reads the
+version (refused before `linear`, since the lambda names the version).
+`bench/refine/inplace`'s step loop is not taken, as §WR39.5 said: the
+write is in `stepArray`, which `runArray` calls.
+
+**The case can fail.** With `atIndex` writing at every index, the native
+build crashes (exit -11) on the indexes past either end; with `linear`
+switched off, two of the refused rows disagree on every target.
+
+`core-golden`: `mono/deps.sha256` moves for every case. `Fdlibm.chunks`
+is taken, so `core.Array`'s Core loses `set` and `primSet` at the float
+shape, which nothing else calls; every other module's Core is as it was
+(dumped with the pass and without it, the two differ in `core.Array` and
+`core.Math.Fdlibm` alone).
+
+### WR40.3 · What it buys
+
+`bench/refine/inplace/run.py vt` again, microseconds a call, `vt` as it is
+now beside the copy written over builders:
+
+| call | screen | native `Array` | native builder | node `Array` | node builder |
+|---|---|---:|---:|---:|---:|
+| `invert` | 80×24 | 45 | 45 | 390 | 350 |
+| `invert` | 200×60 | 280 | 260 | 2,760 | 2,400 |
+| `invert` | 400×100 | 900 | 950 | 10,150 | 9,150 |
+| `paint` | 80×24 | 25 | 30 | 145 | 145 |
+| `paint` | 200×60 | 160 | 160 | 960 | 920 |
+| `paint` | 400×100 | 550 | 550 | 3,800 | 3,800 |
+| `compose` | 200×60 | 480 | 440 | 2,940 | 3,260 |
+
+Within noise of the builders at every size, where §WR39.7 had the plain
+`Array` 1.8 to 4.9 times slower natively.
+
+`scaling`: `library/core-loops`' `array-set`, `Array.set` at every index
+in `Array.foldl`'s function, was a flag recorded as D750's natively, for
+allocations and instructions; it is linear now, and the two rows are gone
+from `harness/scaling/expected.tsv`.
+
+### WR40.4 · Left
+
+A version read out of a `Popped` name (D699) by `get` is not taken. The
+step loop across a call stays the builder's (Dgmk33).
+
+## WR41 · The quadratic shapes report asks the transient pass (2026-11-18)
+
+Gilbert, on §WR40's first draft, which left Quad's `accwalk` naming a
+loop's `Array.set`: "see if you can fix that false positive reporting in
+this case".
+
+**Built: refinement 8 of `m4-quadratic.md` §QD3. The report is given the
+sets a loop the transient pass takes writes in place, and names no
+`accwalk` there, nor counts one as a walk when it works out which
+functions walk their parameters.**
+
+The report reads the Core the front end lowered, before any pass, and the
+pass reads the Core `specialize`, `foldspec` and `transient` make, where a
+fold's function is a loop of its own. So the report asks the pass:
+`ArrayTransient.writtenAt` runs its rule over that Core and answers each
+`Array.set` and `update` call inside a loop it takes, by the call's span,
+which the passes before it keep; `Core.Pass` hands that set to
+`Quad.report`, and it is computed only when the report is asked for. A
+span carries its file, so it names one call in the program. The set is the
+one `arraypop` takes, the same on every target: on the BEAM, where the
+pass does not run, a set of a tree is a few steps and not a walk either.
+
+| where | what |
+|---|---|
+| fork, `Core/Pass/ArrayTransient.hs` | `writtenAt` |
+| fork, `Core/Pass/Quad.hs` | `report` and `findings` take the set; a walk at one of its spans is no `Walk` event |
+| fork, `Core/Pass.hs` | the set, from `specialize`, `foldspec` and `transient` over the report's own Core |
+| `corpus/quad/refine-in-place` | new: a recursion's set, a fold's and an `update`, named by nothing |
+| `corpus/quad/accwalk` | `setEach` sets through a step function the loop calls, which the pass does not take, and is named by `Main.doubled` |
+| `m4-quadratic.md` §QD3 | refinement 8 |
+
+**The case fails without it**: `accwalk`'s recording before this change
+named `setEach`'s `Array.set i (i * 2) acc` as a walk, the shape
+`refine-in-place` now holds. On puritty's `vt`, `invert`'s and `paint`'s
+folds are no longer named; `Pages.unpackText`'s set and `Term.popKeys`'s
+still are, and both are loops the pass refuses (the first hands its array
+to its local `guarded`), so both still copy.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
@@ -3606,6 +3743,14 @@ after it, the type checker's operator table, the wire, the checker's term
 reader, learns a new operator; a side that is not a literal, an exponent
 below zero and one past 4,096 are refused where they are written, the
 number being one a type is written at (§WR37).
+
+## Dgmk34 · A loop's own `Array.set`, `update` and `get` go through the transient
+
+`Core.Pass.ArrayTransient` takes a loop that sets, updates and reads
+elements of the array it hands back to itself, in its own body, under
+D976's `linear`, natively and on JavaScript: `arraypop` takes a loop that
+writes, a pop's or a set's (§WR40). A step function the loop calls is not
+followed; that loop's memory is a builder (Dgmk33).
 
 ## Dgmk33 · A step loop's memory is an owned builder, and an element a callback is handed carries its fact
 
@@ -3733,3 +3878,5 @@ reads.
 - **Dgmk33** — a step loop's memory is an owned builder; an element a
   callback is handed carries its fact; `Array.set` in place measured first
   (§WR39).
+- **Dgmk34** — a loop's own `Array.set`, `update` and `get` go through the
+  transient (§WR40).

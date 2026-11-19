@@ -156,6 +156,10 @@ kept in the order it was found:
    i path) e).expr`) is a step of its recursion;
 6. a walk in the arm that ends the recursion runs once;
 7. two fields of one record are two places, not one fork.
+8. *Added 2026-11-18 (`m4-refine-wrap.md` §WR41, Dgmk34):* a set or
+   update of the accumulator in a loop's own body, which the transient pass
+   writes in place, is not a walk; the report asks the pass which sets it
+   takes (`ArrayTransient.writtenAt`).
 
 Before 4 and 5 the C backend alone had 101 `rewalk` sites; after them, 13.
 

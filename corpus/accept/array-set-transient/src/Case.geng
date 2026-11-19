@@ -1,0 +1,359 @@
+module Case exposing (results)
+
+{-| An `Array` a loop writes an element of with `Array.set` or `Array.update`,
+reading elements with `Array.get` as it goes, is written in place through
+C7's transient (Dgmk34, `m4-refine-wrap.md` §WR40), and the program answers
+exactly as if it were not.
+
+Each row runs a loop the pass takes and the same work in a loop it refuses,
+where every version is also handed to `keep`, and prints the two digests and
+whether they agree. A digest is the length and a fold over every element in
+order.
+
+The rows: a set at an index the step computes; a negative index, counting
+from the end; an index past either end, which leaves the array as it was;
+`update` with a function; a set of a value read from the version the same
+time round; two sets one after the other, as a pipeline; a record's field
+set while its other field counts; `Array.foldl` handed a lambda that sets,
+which the fold pass makes a loop first; a fold over rows, each row set in
+a fold of its own and put back, where the row read out of the version is
+copied where its loop starts; and one array handed to two loops, which must
+each copy before they write and leave it as it was.
+
+Three the pass must refuse, since the old version is read after the write:
+an element of it read after a set, two sets of one version both kept, and
+an `update` whose function reads the version.
+-}
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "set", value = both (sets 0 4000 (Array.repeat 97 0)) (setsKept 0 4000 (Array.repeat 97 0)) }
+    , { name = "a negative index", value = both (fromEnd 0 3000 (Array.repeat 50 1)) (fromEndKept 0 3000 (Array.repeat 50 1)) }
+    , { name = "an index past either end", value = both (outside 0 3000 (Array.range 0 39)) (outsideKept 0 3000 (Array.range 0 39)) }
+    , { name = "update", value = both (updates 0 3000 (Array.repeat 61 3)) (updatesKept 0 3000 (Array.repeat 61 3)) }
+    , { name = "a value read from the version", value = both (readThenSet 0 3000 (Array.range 0 72)) (readThenSetKept 0 3000 (Array.range 0 72)) }
+    , { name = "two sets as a pipeline", value = both (twoSets 0 2000 (Array.repeat 33 0)) (twoSetsKept 0 2000 (Array.repeat 33 0)) }
+    , { name = "a record's field", value = both (field 0 2500 { count = 0, cells = Array.repeat 45 0 }).cells (fieldKept 0 2500 { count = 0, cells = Array.repeat 45 0 }).cells }
+    , { name = "Array.foldl handed a lambda that sets", value = both (Array.foldl (\x acc -> Array.set (md 31 (x * 7)) x acc) (Array.repeat 31 0) (Array.range 1 2000)) (setsFolded 1 2000 (Array.repeat 31 0)) }
+    , { name = "rows set in a fold of their own", value = both (Array.flatten (inverted 40 (grid 12 20))) (Array.flatten (invertedKept 40 (grid 12 20))) }
+    , { name = "one Array handed to two loops", value = shared }
+    , { name = "an element read after a set", value = both (staleRead 0 2000 (Array.range 0 52)) (staleReadKept 0 2000 (Array.range 0 52)) }
+    , { name = "two sets of one version, both kept", value = both (forked 0 1000 (Array.repeat 29 0)) (forkedKept 0 1000 (Array.repeat 29 0)) }
+    , { name = "an update whose function reads the version", value = both (updateReads 0 1500 (Array.range 0 40)) (updateReadsKept 0 1500 (Array.range 0 40)) }
+    ]
+
+
+both : Array Int -> Array Int -> String
+both a b =
+    digest a
+        ++ (if digest a == digest b then " (agrees)" else " (DISAGREES: " ++ digest b ++ ")")
+
+
+digest : Array Int -> String
+digest a =
+    String.fromInt (Array.length a) ++ " " ++ String.fromInt (Array.foldl (\x s -> md 1000003 (s * 31 + x)) 7 a)
+
+
+{-| `modBy` on the non-negative numbers this case makes, which stock Gren
+and Geng spell in different modules. -}
+md : Int -> Int -> Int
+md m a =
+    a - (a // m) * m
+
+
+{-| What a loop the pass refuses does with each version: reads it whole. -}
+keep : Array Int -> Int
+keep a =
+    Array.foldl (\x s -> s + x) 0 a
+
+
+next : Int -> Int
+next x =
+    md 10007 (x * 1103 + 12345)
+
+
+-- SET
+
+
+sets : Int -> Int -> Array Int -> Array Int
+sets i n acc =
+    if i >= n then
+        acc
+
+    else
+        sets (i + 1) n (Array.set (md 97 (i * 13)) (next i) acc)
+
+
+setsKept : Int -> Int -> Array Int -> Array Int
+setsKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        setsKept (i + 1) n (Array.set (md 97 (i * 13)) (next i) acc)
+
+
+fromEnd : Int -> Int -> Array Int -> Array Int
+fromEnd i n acc =
+    if i >= n then
+        acc
+
+    else
+        fromEnd (i + 1) n (Array.set (0 - 1 - md 50 i) (i + Maybe.withDefault 0 (Array.get 0 acc)) acc)
+
+
+fromEndKept : Int -> Int -> Array Int -> Array Int
+fromEndKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        fromEndKept (i + 1) n (Array.set (0 - 1 - md 50 i) (i + Maybe.withDefault 0 (Array.get 0 acc)) acc)
+
+
+{-| Indexes from -80 to 79 over 40 elements: half of them outside. -}
+outside : Int -> Int -> Array Int -> Array Int
+outside i n acc =
+    if i >= n then
+        acc
+
+    else
+        outside (i + 1) n (Array.set (md 160 (i * 7) - 80) i acc)
+
+
+outsideKept : Int -> Int -> Array Int -> Array Int
+outsideKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        outsideKept (i + 1) n (Array.set (md 160 (i * 7) - 80) i acc)
+
+
+updates : Int -> Int -> Array Int -> Array Int
+updates i n acc =
+    if i >= n then
+        acc
+
+    else
+        updates (i + 1) n (Array.update (md 70 (i * 11) - 5) (\x -> md 10007 (x * 3 + i)) acc)
+
+
+updatesKept : Int -> Int -> Array Int -> Array Int
+updatesKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        updatesKept (i + 1) n (Array.update (md 70 (i * 11) - 5) (\x -> md 10007 (x * 3 + i)) acc)
+
+
+readThenSet : Int -> Int -> Array Int -> Array Int
+readThenSet i n acc =
+    if i >= n then
+        acc
+
+    else
+        let
+            j =
+                md 73 (i * 5)
+        in
+        when Array.get (md 73 (i * 17)) acc is
+            Just x ->
+                readThenSet (i + 1) n (Array.set j (md 10007 (x + Maybe.withDefault 0 (Array.get j acc) + 1)) acc)
+
+            Nothing ->
+                acc
+
+
+readThenSetKept : Int -> Int -> Array Int -> Array Int
+readThenSetKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        let
+            j =
+                md 73 (i * 5)
+        in
+        when Array.get (md 73 (i * 17)) acc is
+            Just x ->
+                readThenSetKept (i + 1) n (Array.set j (md 10007 (x + Maybe.withDefault 0 (Array.get j acc) + 1)) acc)
+
+            Nothing ->
+                acc
+
+
+twoSets : Int -> Int -> Array Int -> Array Int
+twoSets i n acc =
+    if i >= n then
+        acc
+
+    else
+        twoSets (i + 1) n (acc |> Array.set (md 33 i) i |> Array.set (md 33 (i + 1)) (i * 2))
+
+
+twoSetsKept : Int -> Int -> Array Int -> Array Int
+twoSetsKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        twoSetsKept (i + 1) n (acc |> Array.set (md 33 i) i |> Array.set (md 33 (i + 1)) (i * 2))
+
+
+field : Int -> Int -> { count : Int, cells : Array Int } -> { count : Int, cells : Array Int }
+field i n acc =
+    if i >= n then
+        acc
+
+    else
+        field (i + 1) n { acc | count = acc.count + 1, cells = Array.set (md 45 (acc.count * 7)) (next i) acc.cells }
+
+
+fieldKept : Int -> Int -> { count : Int, cells : Array Int } -> { count : Int, cells : Array Int }
+fieldKept i n acc =
+    if i >= n || keep acc.cells < 0 then
+        acc
+
+    else
+        fieldKept (i + 1) n { acc | count = acc.count + 1, cells = Array.set (md 45 (acc.count * 7)) (next i) acc.cells }
+
+
+setsFolded : Int -> Int -> Array Int -> Array Int
+setsFolded x n acc =
+    if x > n || keep acc < 0 then
+        acc
+
+    else
+        setsFolded (x + 1) n (Array.set (md 31 (x * 7)) x acc)
+
+
+-- ROWS
+
+
+grid : Int -> Int -> Array (Array Int)
+grid rows cols =
+    Array.initialize rows 0 (\y -> Array.initialize cols 0 (\x -> y * cols + x))
+
+
+{-| Every cell of every row turned, `times` times: a fold over the rows, each
+row set in a fold of its own and put back, as a screen's cells are. -}
+inverted : Int -> Array (Array Int) -> Array (Array Int)
+inverted times g =
+    if times <= 0 then
+        g
+
+    else
+        inverted (times - 1)
+            (Array.foldl
+                (\y acc ->
+                    when Array.get y acc is
+                        Just row ->
+                            Array.set y (Array.foldl (\x r -> Array.set x (md 10007 (Maybe.withDefault 0 (Array.get x r) * 7 + y + 1)) r) row (Array.range 0 (Array.length row - 1))) acc
+
+                        Nothing ->
+                            acc
+                )
+                g
+                (Array.range 0 (Array.length g - 1))
+            )
+
+
+invertedKept : Int -> Array (Array Int) -> Array (Array Int)
+invertedKept times g =
+    if times <= 0 then
+        g
+
+    else
+        invertedKept (times - 1) (Array.indexedMap (\y row -> Array.map (\c -> md 10007 (c * 7 + y + 1)) row) g)
+
+
+shared : String
+shared =
+    let
+        base =
+            Array.range 0 63
+
+        a =
+            sets 0 500 base
+
+        b =
+            updates 0 500 base
+    in
+    both base (Array.range 0 63) ++ " / " ++ both a (setsKept 0 500 (Array.range 0 63)) ++ " / " ++ both b (updatesKept 0 500 (Array.range 0 63))
+
+
+-- REFUSED
+
+
+staleRead : Int -> Int -> Array Int -> Array Int
+staleRead i n acc =
+    if i >= n then
+        acc
+
+    else
+        let
+            written =
+                Array.set (md 53 i) (next i) acc
+        in
+        staleRead (i + 1) n (Array.set (md 53 (i + 1)) (Maybe.withDefault 0 (Array.get (md 53 i) acc)) written)
+
+
+staleReadKept : Int -> Int -> Array Int -> Array Int
+staleReadKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        staleReadKept (i + 1) n (Array.set (md 53 (i + 1)) (Maybe.withDefault 0 (Array.get (md 53 i) acc)) (Array.set (md 53 i) (next i) acc))
+
+
+forked : Int -> Int -> Array Int -> Array Int
+forked i n acc =
+    if i >= n then
+        acc
+
+    else
+        let
+            a =
+                Array.set (md 29 i) i acc
+
+            b =
+                Array.set (md 29 (i + 3)) (i * 5) acc
+        in
+        forked (i + 1) n (Array.set (md 29 (i + 7)) (Maybe.withDefault 0 (Array.get (md 29 i) a) + Maybe.withDefault 0 (Array.get (md 29 (i + 3)) b)) b)
+
+
+forkedKept : Int -> Int -> Array Int -> Array Int
+forkedKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        let
+            a =
+                Array.set (md 29 i) i acc
+
+            b =
+                Array.set (md 29 (i + 3)) (i * 5) acc
+        in
+        forkedKept (i + 1) n (Array.set (md 29 (i + 7)) (Maybe.withDefault 0 (Array.get (md 29 i) a) + Maybe.withDefault 0 (Array.get (md 29 (i + 3)) b)) b)
+
+
+updateReads : Int -> Int -> Array Int -> Array Int
+updateReads i n acc =
+    if i >= n then
+        acc
+
+    else
+        updateReads (i + 1) n (Array.update (md 41 i) (\x -> md 10007 (x + Maybe.withDefault 0 (Array.get (md 41 (i + 1)) acc))) acc)
+
+
+updateReadsKept : Int -> Int -> Array Int -> Array Int
+updateReadsKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        updateReadsKept (i + 1) n (Array.update (md 41 i) (\x -> md 10007 (x + Maybe.withDefault 0 (Array.get (md 41 (i + 1)) acc))) acc)

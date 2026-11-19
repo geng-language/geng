@@ -269,9 +269,14 @@ elements (0.68 s against 0.18–0.24 at 16,000; [`m3-pushlast.md` §PL15]).
   times what it holds alive. That copy is also what keeps a `dropFirst`
   walk linear: the copies shrink by a quarter each time.
 - **`Array.set`, `insert` and `remove` copy**, as before. A slot inside an
-  array may be read by another version, so a slice cannot write there. A
-  loop that sets elements one at a time is quadratic on every target; build
-  the result with `Array.map`, `Array.indexedMap` or a `Builder` instead.
+  array may be read by another version, so a slice cannot write there.
+  The one exception is a loop that sets, updates and reads elements of the
+  array it hands back to itself, in its own body, and keeps no older
+  version: natively and on JavaScript the compiler writes it through a
+  transient, in place (Dgmk34, `m4-refine-wrap.md` §WR40). A loop that
+  hands the array to another function to set it copies it every step;
+  build the result with `Array.map`, `Array.indexedMap` or a `Builder`
+  instead, which is in place however the loop is written.
 
 ### The BEAM: a tuple, or a tree
 
