@@ -56,7 +56,9 @@ longer naming one (§WR41); and the gap closed, an element a callback of
 read as a top-level one is (§WR42, Dgmk33); and the `BigInt` module's
 exact functions in a predicate (§WR43); and a name a pop left read by
 `get` through the transient (§WR44); and code's `b ^ k` at a fixed width
-owing its type's range, as a `*` does (§WR45).**
+owing its type's range, as a `*` does (§WR45); and a `Set`'s elements and
+a `Dict`'s keys and values refined, read and owed as an array's elements
+are (§WR46, Dgmk35).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -3943,6 +3945,106 @@ value wrapping would not (`pow 10 k = 0` where the program has
 1410065408); the obligation beside it says what is wrong. A power of a
 base a value names, and §WR38.4's others.
 
+## WR46 · A `Set`'s elements and a `Dict`'s keys and values (2026-11-19)
+
+§WR42.4's second. **A signature may name and refine a `Set`'s elements,
+`Set (d : Int where 0 <= d && d < 16)`, and a `Dict`'s keys and values,
+`Dict (k : Int where 0 <= k && k < 16) (v : Int where v > 0)`, at its
+arguments and result and, for a `Set`, at a record alias's field. What
+they are is known wherever one is read, a lambda `core`'s callbacks hand
+them to among it, and asked wherever one is given.
+`corpus/refine/dict-set-elements`: 31 goals, the 23 true ones proved and
+the 8 false ones refuted.**
+
+### WR46.1 · What code does with them
+
+Counted over the trees, by the calls written:
+
+| | puritty | `packages/` | `corpus/` |
+|---|---|---|---|
+| `Dict.get` | 201 | 258 | 27 |
+| `Dict.foldl` | 13 | 58 | 11 |
+| `Dict.keys`, `values` | 11 | 63 | 22 |
+| `Dict.map`, `keepIf`, `any`, `update`, the rest | 13 | 51 | 7 |
+| `Set.toArray`, `keepIf`, `foldl` | 0 | 20 | 4 |
+
+and by type: puritty's `Dict`s are keyed by `String` 76 times, `Int` 19,
+`Int64` 5; `packages/`' by `String` 255 times; the two write 33 `Dict`s of
+`Int` values. A key is a number a quarter of the time in puritty, so a key
+is named as a value is, not left out.
+
+### WR46.2 · The front end and the wire
+
+`containerOf` takes `Set` as it takes `Array`: its element is
+`Can.Element`. A `Dict`'s two arguments are each a position,
+`containerElement`'s `withDict`: its value is `Can.Element`, as an
+array's element, and its key a new last step `Can.Key`
+(`Core.StepKey`), either named or both. On the wire a key is
+`Named.key`, field 7, beside `element`'s field 6, so the version holds
+(Dgmk26's reasoning); `Geng.Core.V7` is regenerated and `Geng.Core.Wire`
+reads and writes it, refusing a name that is both (`NamedElementAndKey`,
+as `Core.Wire.Decode` does). The interface writes the step `"key"`, and
+`geng package diff` prints a `Dict` whose key or value is named.
+
+A key or value is an element to every rule an element has: its name is
+read only by its own predicate (`NAME OUT OF REACH`), and it is never
+`taken` (`MISPLACED TAKEN`). The messages that list where a name goes now
+say `Set` and `Dict`.
+
+### WR46.3 · The checker
+
+A `Dict`'s values are its elements, under its own key, as an array's are.
+Its keys are a container of their own under the dictionary's key with
+`#keys` after it (`keysOf`), so every element rule reads them unchanged:
+a signature's key name is known (`elementsFromNamed`) and owed
+(`owesElements`) of `keysOf` the value, and `slotOf` picks which for a
+result's name.
+
+`elementTable` gains `Set`'s and `Dict`'s rows: `Set.set`, `toggle`,
+`singleton` and `union` make elements of what they are given; `remove`,
+`keepIf`, `intersect`, `diff`, `fromArray` and `toArray` keep some;
+`first`, `last`, `findFirst` and `findLast` give one out in a `Maybe`, and
+`map` is its callback's. `Dict.get` gives a value out; `set` and
+`singleton` make a value and a key of what they are given; `union`,
+`remove`, `keepIf`, `intersect` and `diff` keep both; `keys` and `values`
+are arrays of each; `update`, `updateWithDefault` and `mapAndKeepJust`
+keep the keys; `map`'s values are its callback's, walked again with its
+key one of the dictionary's (`Made.key`). `handedOf` gains `Set`'s and
+`Dict`'s `map`, `keepIf`, `mapAndKeepJust`, `findFirst`, `findLast`,
+`any`, `all` and `partition`, a `Dict`'s handing its key and its value. A
+fold's key and value, `foldLoop`'s "a key" and "a value", are read as an
+element already is.
+
+### WR46.4 · What holds it
+
+- **`corpus/refine/dict-set-elements`**, 31 goals: a `Set`'s elements
+  handed to `any` and `keepIf`, folded, and `first`'s; a `Dict`'s by
+  `get`, handed to `any` with its key, folded, and through `keys` and
+  `values`; `Set.set`, `toArray` of `union`, `Dict.set`, `map` and
+  `update` owing the result's; `Set.map`'s made elements; a record alias's
+  `Set` field. Refuted: a set or a key one past, a value of 0, a mapped
+  value past its bound, a key past a callee's, and a `Dict` nothing is
+  known of. With `keysOf` answering nothing, every key goal is refuted or
+  not checked and the case fails.
+- **`corpus/reject/refinement-key-taken`** and
+  **`refinement-key-out-of-reach`**; seven reject cases re-recorded for
+  the messages' new wording.
+- **`corpus/refine/semver/major`** gains a `Dict` whose key's range
+  narrows, a MAJOR change.
+- The fork's `WireSpec` signature round-trips a key. Nothing makes a name
+  that is both an element and a key, so neither decoder's refusal of one
+  is exercised.
+
+### WR46.5 · Left
+
+`Dict.first`, `last`, `findFirst` and `findLast` give a record in a
+`Maybe`, whose fields are not followed; `update`'s callback is handed a
+`Maybe` of a value, and `updateWithDefault`'s a value or the default, so
+neither is handed one; `toKeyValues`, `fromStringPairs` and both
+`partition`s' records are not in the table. A dictionary's keys have no
+measure of their own, so that it has a key is not known where its keys
+are owed. A package's own callbacks handing elements is §WR42.4's first.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
@@ -4001,6 +4103,14 @@ after it, the type checker's operator table, the wire, the checker's term
 reader, learns a new operator; a side that is not a literal, an exponent
 below zero and one past 4,096 are refused where they are written, the
 number being one a type is written at (§WR37).
+
+## Dgmk35 · A `Dict`'s value is its element and its key a step of its own
+
+A `Set` is a container of one argument, refined as an array is. A
+`Dict`'s value is its element, `StepElement`, and its key a new last
+step, `StepKey`, on the wire `Named.key`, field 7; the checker keeps its
+keys' facts as a container of their own beside its values', so every
+element rule reads them unchanged (§WR46).
 
 ## Dgmk34 · A loop's own `Array.set`, `update` and `get` go through the transient
 
@@ -4139,3 +4249,5 @@ reads.
   (§WR39, built §WR42).
 - **Dgmk34** — a loop's own `Array.set`, `update` and `get` go through the
   transient (§WR40).
+- **Dgmk35** — a `Set` is refined as an array; a `Dict`'s value is its
+  element and its key a step of its own, `Named.key` on the wire (§WR46).

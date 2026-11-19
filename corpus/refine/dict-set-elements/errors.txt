@@ -1,0 +1,171 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`dictMappedTooFar` promises this of its result:
+
+    0 <= rv && rv < 30
+
+and I cannot show it here:
+
+136|     Dict.map (\k v -> k + v) table
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= rv && rv <= 29
+
+What I know here:
+
+    0 <= v && v <= 15    from the refinement on `v`
+    0 <= k && k <= 15    from the refinement on `k`
+    k + v == rv          from what `map`'s callback makes
+
+With `k = 15`, `rv = 30` and `v = 15`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`dictSetKeyTooFar` promises this of its result:
+
+    0 <= rk && rk < 16
+
+and I cannot show it here:
+
+118|     Dict.set 16 1 table
+         ^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= rk && rk <= 15
+
+What I know here:
+
+    rk == 16 || (0 <= rk && rk <= 15)    from what `set` is given
+
+With `rk = 16`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`dictSetValueZero` promises this of its result:
+
+    rv > 0
+
+and I cannot show it here:
+
+124|     Dict.set 3 0 table
+         ^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 < rv
+
+What I know here:
+
+    rv == 0 || 0 < rv    from what `set` is given
+
+With `rv = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`digit` requires this of its argument `d`:
+
+    0 <= d && d < 16
+
+and I cannot show it here:
+
+93|     Dict.any (\k v -> digit k > v) table
+                          ^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= k && k <= 15
+
+What I know here:
+
+    0 <= k && k <= 16    from the refinement on `k`
+
+With `k = 16`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`needs` requires this of its argument `n`:
+
+    0 <= n && n <= 1048576
+
+and I cannot show it here:
+
+172|     Dict.foldl (\_ v total -> needs v + modBy 2 total) 0 table
+                                   ^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= v && v <= 1048576
+
+I know nothing here that bears on it.
+
+With `v = -1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`needs` requires this of its argument `n`:
+
+    0 <= n && n <= 1048576
+
+and I cannot show it here:
+
+35|     Set.any (\n -> needs n > 4) sizes
+                       ^^^^^^^
+
+What I know here:
+
+    0 <= n && n <= 1048577    from the refinement on `n`
+
+With `n = 1048577`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`setSetTooFar` promises this of its result:
+
+    0 <= r && r < 16
+
+and I cannot show it here:
+
+64|     Set.set 16 digits
+        ^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= r && r <= 15
+
+What I know here:
+
+    r == 16 || (0 <= r && r <= 15)    from what `set` is given
+
+With `r = 16`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+Every `Tagged` keeps this, so a record of its shape built or updated here must:
+
+    0 <= t && t < 16
+
+and I cannot show it here:
+
+166|     { name = name, tags = Set.singleton 16 }
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= t && t <= 15
+
+What I know here:
+
+    t == 16    from what `singleton` is given
+
+With `t = 16`, it is False.
+

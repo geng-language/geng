@@ -1,0 +1,177 @@
+module Main exposing (main)
+
+{-| A `Set`'s elements and a `Dict`'s keys and values, named and refined at a
+signature's positions (`m4-refine-wrap.md` §WR46, Dgmk35): known where one is
+read, by a lambda `core`'s callbacks hand them to, a fold, `get`, `first`,
+`keys` or `values`, and asked where one is given, of what `set`, `union`,
+`map` and the others make.
+-}
+
+import Array
+import Dict exposing (Dict)
+import Set exposing (Set)
+import Task exposing (Task)
+
+
+needs : (n : Int where 0 <= n && n <= 1048576) -> Int
+needs n =
+    n
+
+
+digit : (d : Int where 0 <= d && d < 16) -> Int
+digit d =
+    d
+
+
+{-| A `Set`'s elements, handed to `any`'s and `keepIf`'s callbacks. -}
+setHanded : Set (n : Int where 0 <= n && n <= 1048576) -> Bool
+setHanded sizes =
+    Set.any (\n -> needs n > 4) (Set.keepIf (\n -> needs n < 9) sizes)
+
+
+{-| Not with elements up to one more: refuted, a size 1048577. -}
+setHandedWide : Set (n : Int where 0 <= n && n <= 1048577) -> Bool
+setHandedWide sizes =
+    Set.any (\n -> needs n > 4) sizes
+
+
+{-| A `Set`'s fold reads an element. -}
+setFolded : Set (n : Int where 0 <= n && n <= 1048576) -> Int
+setFolded sizes =
+    Set.foldl (\n total -> needs n + modBy 2 total) 0 sizes
+
+
+{-| `Set.first`'s payload is one of its elements. -}
+setFirst : Set (n : Int where 0 <= n && n <= 1048576) -> Int
+setFirst sizes =
+    when Set.first sizes is
+        Just n ->
+            needs n
+
+        Nothing ->
+            0
+
+
+{-| A `Set` given where its elements are asked: one with 3 set. -}
+setSet : Set (d : Int where 0 <= d && d < 16) -> Set (r : Int where 0 <= r && r < 16)
+setSet digits =
+    Set.set 3 digits
+
+
+{-| Not with 16 set: refuted. -}
+setSetTooFar : Set (d : Int where 0 <= d && d < 16) -> Set (r : Int where 0 <= r && r < 16)
+setSetTooFar digits =
+    Set.set 16 digits
+
+
+{-| `toArray`'s elements are the set's, and `union`'s both sets'. -}
+setArray : Set (d : Int where 0 <= d && d < 16) -> Set (e : Int where 0 <= e && e < 16) -> Array (r : Int where 0 <= r && r < 16)
+setArray a b =
+    Set.toArray (Set.union a b)
+
+
+{-| A `Dict`'s values, read by `get`. -}
+dictGet : Dict String (v : Int where 0 <= v && v <= 1048576) -> Int
+dictGet sizes =
+    when Dict.get "a" sizes is
+        Just n ->
+            needs n
+
+        Nothing ->
+            0
+
+
+{-| A `Dict`'s key and value, handed to `any`'s callback. -}
+dictHanded : Dict (k : Int where 0 <= k && k < 16) (v : Int where 0 <= v && v <= 1048576) -> Bool
+dictHanded table =
+    Dict.any (\k v -> digit k + needs v > 4) table
+
+
+{-| Not with keys up to 16: refuted, a key 16. -}
+dictHandedWide : Dict (k : Int where 0 <= k && k <= 16) Int -> Bool
+dictHandedWide table =
+    Dict.any (\k v -> digit k > v) table
+
+
+{-| A `Dict`'s fold reads a key and a value. -}
+dictFolded : Dict (k : Int where 0 <= k && k < 16) (v : Int where 0 <= v && v <= 1048576) -> Int
+dictFolded table =
+    Dict.foldl (\k v total -> digit k + needs v + modBy 2 total) 0 table
+
+
+{-| `keys` gives the keys, and `values` the values. -}
+dictArrays : Dict (k : Int where 0 <= k && k < 16) (v : Int where 0 <= v && v <= 1048576) -> Int
+dictArrays table =
+    Array.foldl (\k total -> digit k + modBy 2 total) 0 (Dict.keys table)
+        + Array.foldl (\v total -> needs v + modBy 2 total) 0 (Dict.values table)
+
+
+{-| A `Dict` given where its keys and values are asked: one with a pair set. -}
+dictSet : Dict (k : Int where 0 <= k && k < 16) (v : Int where v > 0) -> Dict (rk : Int where 0 <= rk && rk < 16) (rv : Int where rv > 0)
+dictSet table =
+    Dict.set 15 1 table
+
+
+{-| Not with a key of 16: refuted. -}
+dictSetKeyTooFar : Dict (k : Int where 0 <= k && k < 16) (v : Int where v > 0) -> Dict (rk : Int where 0 <= rk && rk < 16) Int
+dictSetKeyTooFar table =
+    Dict.set 16 1 table
+
+
+{-| Not with a value of 0: refuted. -}
+dictSetValueZero : Dict (k : Int where 0 <= k && k < 16) (v : Int where v > 0) -> Dict Int (rv : Int where rv > 0)
+dictSetValueZero table =
+    Dict.set 3 0 table
+
+
+{-| `map`'s values are its callback's, and its keys the dictionary's. -}
+dictMapped : Dict (k : Int where 0 <= k && k < 16) (v : Int where 0 <= v && v < 16) -> Dict (rk : Int where 0 <= rk && rk < 16) (rv : Int where 0 <= rv && rv < 32)
+dictMapped table =
+    Dict.map (\k v -> k + v) table
+
+
+{-| Not below 31: refuted, with a key and a value of 15. -}
+dictMappedTooFar : Dict (k : Int where 0 <= k && k < 16) (v : Int where 0 <= v && v < 16) -> Dict Int (rv : Int where 0 <= rv && rv < 30)
+dictMappedTooFar table =
+    Dict.map (\k v -> k + v) table
+
+
+{-| `Set.map`'s elements are its callback's. -}
+setMapped : Set (d : Int where 0 <= d && d < 16) -> Set (r : Int where 0 <= r && r < 32)
+setMapped digits =
+    Set.map (\d -> d * 2) digits
+
+
+{-| `update`'s keys are its key and the dictionary's. -}
+dictUpdated : Dict (k : Int where 0 <= k && k < 16) Int -> Dict (rk : Int where 0 <= rk && rk < 16) Int
+dictUpdated table =
+    Dict.update 4 (Maybe.map (\v -> v)) table
+
+
+type alias Tagged =
+    { name : String
+    , tags : Set (t : Int where 0 <= t && t < 16)
+    }
+
+
+{-| A record alias's field's `Set` elements, as an array's (§WR32). -}
+taggedDigits : Tagged -> Bool
+taggedDigits item =
+    Set.any (\t -> digit t > 3) item.tags
+
+
+{-| And owed where one is made: refuted with a tag of 16. -}
+taggedTooFar : String -> Tagged
+taggedTooFar name =
+    { name = name, tags = Set.singleton 16 }
+
+
+{-| A `Dict` nothing is known of: refuted, a value -1. -}
+dictUnknown : Dict String Int -> Int
+dictUnknown table =
+    Dict.foldl (\_ v total -> needs v + modBy 2 total) 0 table
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

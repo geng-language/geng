@@ -118,10 +118,12 @@ value. Only an argument of the signature's own arrows is moved (D943), and a
 moved name may have no predicate, so a signature can be here for its marks
 alone; the refinement checker is asked nothing of one (§OW21). A path's last
 step may be `Element` (`m4-refine-wrap.md` §WR30, Dgmk26): the name is each
-element of the `Array` or `Array.Builder` at the rest of the path, or the
-payload of the `Maybe` there, an array of at most one (§WR33, Dgmk29), its
-binder typed as the element, and on the wire the path is the position's and
-`Named.element`, field 6, is true. No pass reads them, and a backend drops
+element of the `Array`, `Array.Builder` or `Set` at the rest of the path, the
+payload of the `Maybe` there, an array of at most one (§WR33, Dgmk29), or each
+value of the `Dict` there (§WR46), its binder typed as the element, and on
+the wire the path is the position's and `Named.element`, field 6, is true. It
+may instead be `Key` (§WR46, Dgmk35): each key of the `Dict` there, on the
+wire `Named.key`, field 7; never both. No pass reads them, and a backend drops
 them with the module, which is the erasure D797 asks for.
 
 ```

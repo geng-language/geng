@@ -191,6 +191,8 @@ type Table
     signature's names out of the order their spans start in, are
     `NotAscending`.
   - `NamedWithoutPath`: a `Named` whose `path` has no step.
+  - `NamedElementAndKey`: a `Named` that is both an element and a `Dict`'s
+    key (geng-lang `m4-refine-wrap.md` §WR46).
   - `SourceWithoutPredicate`, `PredicateWithoutSource`: a `Named`'s `source`
     is present exactly when its `predicate` is (D812).
   - `CtorRefinementNotItsArgument`: a `Ctor`'s `refinement` whose path is not
@@ -226,6 +228,7 @@ type Rule
     | AliasNotThisModule
     | SignatureNamesNothing
     | NamedWithoutPath
+    | NamedElementAndKey
     | SourceWithoutPredicate
     | PredicateWithoutSource
     | CtorRefinementNotItsArgument
@@ -1354,13 +1357,17 @@ fieldElement params ctx (V7.FieldElement fe) =
 
 
 {-| A name's path, a step a level: the result is 0 and argument `i` is `i + 1`,
-and `element` a last `StepElement` (`m4-refine-wrap.md` §WR30, Dgmk26). Its
-source is present exactly when its predicate is (D812).
+`element` a last `StepElement` (`m4-refine-wrap.md` §WR30, Dgmk26) and `key`
+a last `StepKey` (§WR46, Dgmk35), never both. Its source is present exactly
+when its predicate is (D812).
 -}
 namedEntry : Ctx -> V7.Named -> Result Failure Core.Named
 namedEntry ctx (V7.Named n) =
     if Array.isEmpty n.path then
         fail (at "path" ctx) NamedWithoutPath
+
+    else if n.element && n.key then
+        fail (at "key" ctx) NamedElementAndKey
 
     else
         required "binder" binder ctx n.binder
@@ -1383,6 +1390,9 @@ namedEntry ctx (V7.Named n) =
                                                     { path =
                                                         if n.element then
                                                             Array.pushLast Core.StepElement (Array.map stepOf n.path)
+
+                                                        else if n.key then
+                                                            Array.pushLast Core.StepKey (Array.map stepOf n.path)
 
                                                         else
                                                             Array.map stepOf n.path
@@ -2841,12 +2851,13 @@ emitNamed t n =
     Result.map3
         (\binder_ predicate source ->
             V7.Named
-                { path = Array.map stepCode (Array.keepIf (\step -> step /= Core.StepElement) n.path)
+                { path = Array.map stepCode (Array.keepIf (\step -> step /= Core.StepElement && step /= Core.StepKey) n.path)
                 , binder = Just binder_
                 , predicate = predicate
                 , source = source
                 , taken = n.taken
                 , element = Array.last n.path == Just Core.StepElement
+                , key = Array.last n.path == Just Core.StepKey
                 , unknown_fields = []
                 }
         )
@@ -2866,6 +2877,10 @@ stepCode s =
 
         -- `emitNamed` writes it as `element`, and it is only ever last.
         Core.StepElement ->
+            UInt32.fromInt 0
+
+        -- `emitNamed` writes it as `key`, and it is only ever last.
+        Core.StepKey ->
             UInt32.fromInt 0
 
 

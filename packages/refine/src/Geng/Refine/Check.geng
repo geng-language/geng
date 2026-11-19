@@ -2087,6 +2087,9 @@ refined ctx env written loopInfo bind state =
                         [ StepArg i, StepElement ] ->
                             elementsFromNamed ("from the refinement on `" ++ n.binder.name ++ "`") names n (valueAt i) acc
 
+                        [ StepArg i, StepKey ] ->
+                            elementsFromNamed ("from the refinement on `" ++ n.binder.name ++ "`") names n (keysOf (valueAt i)) acc
+
                         _ ->
                             acc
                 )
@@ -2643,6 +2646,18 @@ leaf ctx env e state =
                     when { name = name, folded = Dict.get "the folded value" env.locals } is
                         { name = "an element", folded = Just (VContainer key) } ->
                             { made | state = readElement env key made.value made.state }
+
+                        -- a `Dict` fold's value and key (§WR46)
+                        { name = "a value", folded = Just (VContainer key) } ->
+                            { made | state = readElement env key made.value made.state }
+
+                        { name = "a key", folded = Just folded } ->
+                            when keysOf folded is
+                                VContainer key ->
+                                    { made | state = readElement env key made.value made.state }
+
+                                _ ->
+                                    made
 
                         _ ->
                             made
@@ -4090,6 +4105,11 @@ callRefined ctx env e callable args state =
                             { path = [ StepArg i, StepElement ] } ->
                                 owesElements env e.span (Argument { callee = callable.name, name = named.binder.name }) names named (Array.get i plain.values |> Maybe.withDefault VOther) acc
 
+                            -- a `Dict`'s keys, each asked to meet the
+                            -- refinement on them (§WR46)
+                            { path = [ StepArg i, StepKey ] } ->
+                                owesElements env e.span (Argument { callee = callable.name, name = named.binder.name }) names named (keysOf (Array.get i plain.values |> Maybe.withDefault VOther)) acc
+
                             _ ->
                                 acc
                     )
@@ -4163,14 +4183,18 @@ callRefined ctx env e callable args state =
             Array.foldl
                 (\named acc ->
                     when named.path is
-                        [ StepResult, StepElement ] ->
+                        [ StepResult, lastStep ] ->
                             let
                                 resultName =
                                     Array.findFirst (\n -> isResult n.path) callable.named
                                         |> Maybe.map (\found -> Dict.set found.value.binder.name made.value names)
                                         |> Maybe.withDefault names
                             in
-                            elementsFromNamed ("from the result refinement of `" ++ callable.name ++ "`") resultName named made.value acc
+                            if lastStep == StepElement || lastStep == StepKey then
+                                elementsFromNamed ("from the result refinement of `" ++ callable.name ++ "`") resultName named (slotOf named made.value) acc
+
+                            else
+                                acc
 
                         _ ->
                             acc
@@ -4423,13 +4447,15 @@ array `element.from` at its argument `element.binder`, or for an index at
 `index.binder` from `index.low` up to and not including `index.high`. `env`
 is where the call was, and `ctx` its module's. With `flatten`, the element is
 not the result but its own element, as `Maybe.andThen`'s payload is its
-callback's result's (§WR33).
+callback's result's (§WR33). `key` is a `Dict`'s key `Dict.map` hands its
+callback beside the value (§WR46), one of the keys of `key.from`.
 -}
 type alias Made =
     { ctx : Context
     , env : Env
     , callback : Expr
     , element : Maybe { binder : Int, from : String }
+    , key : Maybe { binder : Int, from : String }
     , index : Maybe { binder : Int, low : Lin, high : Lin }
     , flatten : Bool
     , origin : String
@@ -4440,7 +4466,7 @@ type alias Made =
 argument's elements. -}
 isCallbackPath : Array Step -> Bool
 isCallbackPath path =
-    Array.length path > 1 && Array.get 1 path /= Just StepElement
+    Array.length path > 1 && Array.get 1 path /= Just StepElement && Array.get 1 path /= Just StepKey
 
 
 {-| What a result owes, read with `names`: its refinement, and those on its
@@ -4452,7 +4478,7 @@ resultTail about names named =
             Array.findFirst (\n -> isResult n.path) named |> Maybe.map .value
 
         elements =
-            Array.keepIf (\n -> n.path == [ StepResult, StepElement ] && hasPredicate n) named
+            Array.keepIf (\n -> (n.path == [ StepResult, StepElement ] || n.path == [ StepResult, StepKey ]) && hasPredicate n) named
     in
     if Array.any hasPredicate (maybeToArray own) || Basics.not (Array.isEmpty elements) then
         Just { about = about, named = own, names = names, elements = elements }
@@ -4515,6 +4541,30 @@ containerKey value =
 
         _ ->
             Nothing
+
+
+{-| A `Dict`'s keys, as a container of their own whose elements are its keys
+(§WR46): their facts are kept under the dictionary's key with `#keys` after
+it, as an array's are under its own, while its values are its elements. -}
+keysOf : Value -> Value
+keysOf value =
+    when value is
+        VContainer key ->
+            VContainer (key ++ "#keys")
+
+        _ ->
+            VOther
+
+
+{-| What a name's last step is of, for the value at its position: the value
+itself for an element or a payload, and a `Dict`'s keys for a key (§WR46). -}
+slotOf : Core.Named -> Value -> Value
+slotOf named value =
+    if Array.last named.path == Just StepKey then
+        keysOf value
+
+    else
+        value
 
 
 {-| `Just`'s tag: `core` declares `Maybe` as `Just a | Nothing`. -}
@@ -4597,13 +4647,27 @@ madeElement env e made state =
                         Nothing ->
                             bound.state
 
+                -- `Dict.map`'s key, one of its dictionary's (§WR46)
+                withKey =
+                    when made.key is
+                        Just k ->
+                            when valueAt k.binder is
+                                Just v ->
+                                    readElement bound.env k.from v withElement
+
+                                Nothing ->
+                                    withElement
+
+                        Nothing ->
+                            withElement
+
                 withIndex =
                     when { index = made.index, value = made.index |> Maybe.andThen (\ix -> valueAt ix.binder) } is
                         { index = Just ix, value = Just (VInt i) } ->
-                            knowHere bound.env (F.all [ F.le ix.low i, F.lt i ix.high ]) made.origin withElement
+                            knowHere bound.env (F.all [ F.le ix.low i, F.lt i ix.high ]) made.origin withKey
 
                         _ ->
-                            withElement
+                            withKey
 
                 walked =
                     eval made.ctx bound.env Nothing body withIndex
@@ -4843,16 +4907,17 @@ madeOf key origin values from state =
                 state
 
 
-{-| A callback of `core`'s that is handed elements of an array, or the
-payload of a `Maybe`, it is given: the callback's argument, and of each of
-its binders that is one, the argument it is an element of (Dgmk33). A lambda
-passed for it is walked after the call's other arguments, its binders known
-as elements are wherever one is read, so what the array's elements are known
-to be holds inside it.
+{-| A callback of `core`'s that is handed elements of an array or a `Set`,
+the payload of a `Maybe`, or the keys and values of a `Dict`, it is given:
+the callback's argument, and of each of its binders that is one, the
+argument it is an element of, and whether it is that `Dict`'s key (Dgmk33,
+§WR46). A lambda passed for it is walked after the call's other arguments,
+its binders known as elements are wherever one is read, so what the
+array's elements are known to be holds inside it.
 -}
 type alias Handed =
     { callback : Int
-    , elements : Array { binder : Int, from : Int }
+    , elements : Array { binder : Int, from : Int, keys : Bool }
     }
 
 
@@ -4860,7 +4925,11 @@ handedOf : Expr -> Array Expr -> Maybe Handed
 handedOf e args =
     let
         one =
-            Just { callback = 0, elements = [ { binder = 0, from = 1 } ] }
+            Just { callback = 0, elements = [ { binder = 0, from = 1, keys = False } ] }
+
+        -- a `Dict`'s callback, handed a key and its value
+        keyAndValue =
+            Just { callback = 0, elements = [ { binder = 0, from = 1, keys = True }, { binder = 1, from = 1, keys = False } ] }
     in
     when e.node is
         EApp app ->
@@ -4872,13 +4941,13 @@ handedOf e args =
                     else
                         when { module_ = q.home.module_, name = q.name, arity = Array.length args } is
                             { module_ = "Array", name = "indexedMap", arity = 2 } ->
-                                Just { callback = 0, elements = [ { binder = 1, from = 1 } ] }
+                                Just { callback = 0, elements = [ { binder = 1, from = 1, keys = False } ] }
 
                             { module_ = "Array", name = "update", arity = 3 } ->
-                                Just { callback = 1, elements = [ { binder = 0, from = 2 } ] }
+                                Just { callback = 1, elements = [ { binder = 0, from = 2, keys = False } ] }
 
                             { module_ = "Array", name = "sortWith", arity = 2 } ->
-                                Just { callback = 0, elements = [ { binder = 0, from = 1 }, { binder = 1, from = 1 } ] }
+                                Just { callback = 0, elements = [ { binder = 0, from = 1, keys = False }, { binder = 1, from = 1, keys = False } ] }
 
                             { module_ = "Array", name = name, arity = 2 } ->
                                 if Array.member name [ "map", "keepIf", "mapAndKeepJust", "mapAndFlatten", "findFirst", "findLast", "any", "all", "partition", "sortBy" ] then
@@ -4890,6 +4959,21 @@ handedOf e args =
                             { module_ = "Maybe", name = name, arity = 2 } ->
                                 if Array.member name [ "map", "andThen", "keepIf" ] then
                                     one
+
+                                else
+                                    Nothing
+
+                            -- §WR46
+                            { module_ = "Set", name = name, arity = 2 } ->
+                                if Array.member name [ "map", "keepIf", "mapAndKeepJust", "findFirst", "findLast", "any", "all", "partition" ] then
+                                    one
+
+                                else
+                                    Nothing
+
+                            { module_ = "Dict", name = name, arity = 2 } ->
+                                if Array.member name [ "map", "keepIf", "mapAndKeepJust", "findFirst", "findLast", "any", "all", "partition" ] then
+                                    keyAndValue
 
                                 else
                                     Nothing
@@ -4917,6 +5001,14 @@ handedKeys handed i values =
                 Array.mapAndKeepJust
                     (\el ->
                         Array.get el.from values
+                            |> Maybe.map
+                                (\v ->
+                                    if el.keys then
+                                        keysOf v
+
+                                    else
+                                        v
+                                )
                             |> Maybe.andThen containerKey
                             |> Maybe.map (\key -> { binder = el.binder, key = key })
                     )
@@ -4993,7 +5085,7 @@ elementTable ctx env e exprs args result state =
                 EApp app ->
                     when (headOf app.fn).fn.node is
                         EGlobal q ->
-                            if q.home.package == "core" && (q.home.module_ == "Array" || q.home.module_ == "Array.Builder" || q.home.module_ == "Maybe") then
+                            if q.home.package == "core" && Array.member q.home.module_ [ "Array", "Array.Builder", "Maybe", "Set", "Dict" ] then
                                 Just q
 
                             else
@@ -5015,6 +5107,30 @@ elementTable ctx env e exprs args result state =
                 _ ->
                     state
 
+        -- the result's keys made of the arguments at `values` and of the keys
+        -- of the dictionaries at `from` (§WR46), after `st`
+        madeKeys st values from =
+            when containerKey (keysOf result) is
+                Just key ->
+                    madeOf key ("from what `" ++ (callee |> Maybe.map .name |> Maybe.withDefault "") ++ "` is given") (Array.map arg values) (Array.map (\i -> keysOf (arg i)) from) st
+
+                _ ->
+                    st
+
+        -- a `Dict` made of its arguments: values from `values` and the
+        -- dictionaries at `from`, keys from `keys` and the same dictionaries'
+        dictOf keys values from =
+            madeKeys (made values from) keys from
+
+        -- an array of the keys of the dictionary at `i`
+        keysAt i =
+            when containerKey result is
+                Just key ->
+                    madeOf key ("from the keys of what `" ++ (callee |> Maybe.map .name |> Maybe.withDefault "") ++ "` is given") [] [ keysOf (arg i) ] state
+
+                _ ->
+                    state
+
         -- the value given out, one of the elements of the array at `i`
         gives i =
             when arg i is
@@ -5028,10 +5144,10 @@ elementTable ctx env e exprs args result state =
         -- each element of the array at `element`'s `from`, or each index
         -- between `index`'s ends
         byCallback at element index =
-            byCallbackAs False at element index state
+            byCallbackAs False at element Nothing index state
 
         -- with `flatten`, each element is one of the callback's result's
-        byCallbackAs flatten at element index st =
+        byCallbackAs flatten at element dictKey index st =
             when { result = containerKey result, callback = Array.get at exprs |> Maybe.andThen asLambda } is
                 { result = Just key, callback = Just callback } ->
                     let
@@ -5047,6 +5163,7 @@ elementTable ctx env e exprs args result state =
                               , env = env
                               , callback = callback
                               , element = element
+                              , key = dictKey
                               , index = index
                               , flatten = flatten
                               , origin = "from what `" ++ (callee |> Maybe.map .name |> Maybe.withDefault "") ++ "`'s callback makes"
@@ -5127,7 +5244,7 @@ elementTable ctx env e exprs args result state =
                 { module_ = "Maybe", name = "map", arity = 2 } ->
                     when maybeAt 1 is
                         Just m ->
-                            byCallbackAs False 0 (Just { binder = 0, from = m.key }) Nothing m.state
+                            byCallbackAs False 0 (Just { binder = 0, from = m.key }) Nothing Nothing m.state
 
                         Nothing ->
                             state
@@ -5135,7 +5252,7 @@ elementTable ctx env e exprs args result state =
                 { module_ = "Maybe", name = "andThen", arity = 2 } ->
                     when maybeAt 1 is
                         Just m ->
-                            byCallbackAs True 0 (Just { binder = 0, from = m.key }) Nothing m.state
+                            byCallbackAs True 0 (Just { binder = 0, from = m.key }) Nothing Nothing m.state
 
                         Nothing ->
                             state
@@ -5270,6 +5387,105 @@ elementTable ctx env e exprs args result state =
                     else
                         state
 
+                -- `Set`'s and `Dict`'s (§WR46): a `Set`'s elements as an
+                -- array's, a `Dict`'s values as its elements and its keys
+                -- beside them
+                { module_ = "Set", name = "singleton", arity = 1 } ->
+                    made [ 0 ] []
+
+                { module_ = "Set", name = "set", arity = 2 } ->
+                    made [ 0 ] [ 1 ]
+
+                { module_ = "Set", name = "toggle", arity = 2 } ->
+                    made [ 0 ] [ 1 ]
+
+                { module_ = "Set", name = "union", arity = 2 } ->
+                    made [] [ 0, 1 ]
+
+                { module_ = "Set", name = "first", arity = 1 } ->
+                    maybeGives 0
+
+                { module_ = "Set", name = "last", arity = 1 } ->
+                    maybeGives 0
+
+                { module_ = "Set", name = "findFirst", arity = 2 } ->
+                    maybeGives 1
+
+                { module_ = "Set", name = "findLast", arity = 2 } ->
+                    maybeGives 1
+
+                { module_ = "Set", name = "map", arity = 2 } ->
+                    when arg 1 is
+                        VContainer from ->
+                            byCallback 0 (Just { binder = 0, from = from }) Nothing
+
+                        _ ->
+                            state
+
+                { module_ = "Set", name = name, arity = arity } ->
+                    -- each keeps some of its first argument's elements, or
+                    -- its last's
+                    if Array.member name [ "intersect", "diff" ] && arity == 2 then
+                        made [] [ 0 ]
+
+                    else if Array.member name [ "remove", "keepIf" ] && arity == 2 then
+                        made [] [ 1 ]
+
+                    else if Array.member name [ "fromArray", "toArray" ] && arity == 1 then
+                        made [] [ 0 ]
+
+                    else
+                        state
+
+                { module_ = "Dict", name = "get", arity = 2 } ->
+                    maybeGives 1
+
+                { module_ = "Dict", name = "singleton", arity = 2 } ->
+                    madeKeys (made [ 1 ] []) [ 0 ] []
+
+                { module_ = "Dict", name = "set", arity = 3 } ->
+                    madeKeys (made [ 1 ] [ 2 ]) [ 0 ] [ 2 ]
+
+                { module_ = "Dict", name = "union", arity = 2 } ->
+                    dictOf [] [] [ 0, 1 ]
+
+                { module_ = "Dict", name = "values", arity = 1 } ->
+                    made [] [ 0 ]
+
+                { module_ = "Dict", name = "keys", arity = 1 } ->
+                    keysAt 0
+
+                { module_ = "Dict", name = "map", arity = 2 } ->
+                    -- its values are the callback's, for a key and a value
+                    -- of the dictionary; its keys are the dictionary's
+                    when arg 1 is
+                        VContainer from ->
+                            madeKeys (byCallbackAs False 0 (Just { binder = 1, from = from }) (containerKey (keysOf (arg 1)) |> Maybe.map (\k -> { binder = 0, from = k })) Nothing state) [] [ 1 ]
+
+                        _ ->
+                            state
+
+                { module_ = "Dict", name = name, arity = arity } ->
+                    -- each keeps some of its first argument's pairs, or its
+                    -- last's; `update`'s keys are its key's and its last's
+                    if Array.member name [ "intersect", "diff" ] && arity == 2 then
+                        dictOf [] [] [ 0 ]
+
+                    else if Array.member name [ "remove", "keepIf" ] && arity == 2 then
+                        dictOf [] [] [ 1 ]
+
+                    else if name == "mapAndKeepJust" && arity == 2 then
+                        madeKeys state [] [ 1 ]
+
+                    else if name == "update" && arity == 3 then
+                        madeKeys state [ 0 ] [ 2 ]
+
+                    else if name == "updateWithDefault" && arity == 4 then
+                        madeKeys state [ 0 ] [ 3 ]
+
+                    else
+                        state
+
                 _ ->
                     state
 
@@ -5349,6 +5565,9 @@ callbackLambda ctx env callee names callbacks handed lambda state =
                             when named.path is
                                 [ StepArg j, StepElement ] ->
                                     elementsFromNamed ("from the refinement on `" ++ callee ++ "`'s callback's `" ++ named.binder.name ++ "`") cbNames named (Array.get j binders |> Maybe.map valueOf |> Maybe.withDefault VOther) acc
+
+                                [ StepArg j, StepKey ] ->
+                                    elementsFromNamed ("from the refinement on `" ++ callee ++ "`'s callback's `" ++ named.binder.name ++ "`") cbNames named (keysOf (Array.get j binders |> Maybe.map valueOf |> Maybe.withDefault VOther)) acc
 
                                 _ ->
                                     acc
@@ -8118,7 +8337,7 @@ owe env span tail value state =
                 _ ->
                     state
     in
-    Array.foldl (\named acc -> owesElements env span tail.about names named value acc) own tail.elements
+    Array.foldl (\named acc -> owesElements env span tail.about names named (slotOf named value) acc) own tail.elements
 
 
 {-| A predicate, its names bound to `names`, decided under the facts here. -}
@@ -12361,6 +12580,9 @@ isArgStep step =
             False
 
         StepElement ->
+            False
+
+        StepKey ->
             False
 
 

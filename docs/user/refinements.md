@@ -267,9 +267,10 @@ array" (D868): write that one out.
 A refined alias goes only where a signature names a value (D869), in a
 field of a record there (Dnene14, below), in a field of a type alias's record
 (Dnene21, below), as the whole argument of a variant (Dnene17, below), or as
-the element of an array or a builder or the payload of a `Maybe` at a
-signature's position, `Array Nat`, `Maybe Nat`, `Maybe { count : Nat }`
-(Dgmk25, Dgmk29, below); a refined record alias, which is a type invariant
+the element of an array, a builder or a `Set`, the payload of a `Maybe`, or
+the key or value of a `Dict` at a signature's position, `Array Nat`, `Maybe
+Nat`, `Maybe { count : Nat }`, `Dict String Nat` (Dgmk25, Dgmk29, Dgmk35,
+below); a refined record alias, which is a type invariant
 (Dnene22, below), goes anywhere a type does. `Maybe { count : Nat }` in a
 type alias's field and `(x : Nat)` in an expression are refused, `MISPLACED
 REFINEMENT`, since nothing there is a value its predicate is about, and
@@ -382,6 +383,15 @@ element it is handed as one of the array's, so `Array.map (\n -> needs n)
 sizes` is proved when `sizes`' elements are what `needs` asks (§WR42). A
 `let`'s constant with a signature, `sizes : Array (n : Int where ...)`, is
 known by its signature where it is read, as a top-level one is.
+
+A `Set`'s elements are refined as an array's, `Set (d : Int where 0 <= d &&
+d < 16)`, and a `Dict`'s keys and values each, `Dict (k : Int where 0 <= k
+&& k < 16) (v : Int where v > 0)` ([`m4-refine-wrap.md`] §WR46, Dgmk35).
+What they are is known where `get`, `first`, `keys`, `values`, a fold or a
+lambda given to `map`, `keepIf`, `any`, `all`, `findFirst` or `partition`
+reads one, and asked of what `set`, `singleton`, `union`, `remove`,
+`update` and `map` make. A key or a value names each in turn, so only its
+own predicate reads it, and neither is `taken`: its `Dict` is.
 
 A loop that steps a large array writes it as an owned builder
 ([`m4-refine-wrap.md`] §WR39, Dgmk33): written in place on every target,
@@ -1202,7 +1212,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | after | refined type aliases, and `core`'s `Nat` | built (§RF35) |
 | T1 | records: the checker reads fields, and a predicate reads a record's fields | built (`m4-refine-t1.md` TO4, TO5); a refined alias in a signature's record (TO6, Dnene14); 13 of the 30 rows proved, 10 waiting on constructors (TO7); a predicate on a field (TO8, Dnene15) |
 | T1 | measures with constructors, in six pieces (Dnene16, Dnene17) | `Array.Builder.length` (TO10), constructors and array patterns as facts (TO11), `Maybe.isJust` and `Result.isOk` in `core`'s contracts (TO12), refined payloads (TO13) and `@measure` (TO14) built; recursive measures to come |
-| wrap | wrapping arithmetic, bits and other integer types ([`m4-refine-wrap.md`]) | remainders, `==` on records, equal calls, helpers walked, the JSON report, `@candidate`, `Bitwise` by a constant and between values, `popCount`, the other integer types and `BigInt`, `^` and `2 ^ k`, and refined elements of arrays, builders, record fields and `Maybe` payloads built, a callback's element handed on, `BigInt`'s functions in a predicate, and code's `b ^ k` owing its range (§WR4 to §WR45); `BigInt.abs`, `min` and `max` in a predicate to come |
+| wrap | wrapping arithmetic, bits and other integer types ([`m4-refine-wrap.md`]) | remainders, `==` on records, equal calls, helpers walked, the JSON report, `@candidate`, `Bitwise` by a constant and between values, `popCount`, the other integer types and `BigInt`, `^` and `2 ^ k`, and refined elements of arrays, builders, record fields and `Maybe` payloads built, a callback's element handed on, `BigInt`'s functions in a predicate, code's `b ^ k` owing its range, and refined `Set` elements and `Dict` keys and values (§WR4 to §WR46); `BigInt.abs`, `min` and `max` in a predicate to come |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
 resolves each predicate's names and type-checks it, then proves every call,

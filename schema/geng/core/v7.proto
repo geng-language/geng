@@ -661,9 +661,12 @@ message Signature {
 // `taken` is written before the name (`m4-own.md` D920, Dnene18): the function
 // takes the argument's value. Only an argument of the signature's own arrows is
 // taken (D943), and a taken name may have no predicate. `element` is whether
-// the name is each element of the `Array` or `Array.Builder` at `path` rather
-// than the value there (`m4-refine-wrap.md` §WR30, Dgmk26): its binder's type
-// is the element's, and its predicate holds of every element.
+// the name is each element of the `Array`, `Array.Builder` or `Set`, the
+// payload of the `Maybe`, or each value of the `Dict`, at `path` rather than
+// the value there (`m4-refine-wrap.md` §WR30, Dgmk26; §WR33, §WR46): its
+// binder's type is the element's, and its predicate holds of every element.
+// `key` is whether it is each key of the `Dict` at `path` (§WR46, Dgmk35); a
+// name is never both.
 message Named {
   repeated uint32 path = 1;
   Binder binder = 2;
@@ -671,6 +674,7 @@ message Named {
   uint32 source = 4;
   bool taken = 5;
   bool element = 6;
+  bool key = 7;
 }
 
 // EXPRESSIONS
