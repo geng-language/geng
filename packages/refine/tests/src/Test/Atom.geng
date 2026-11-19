@@ -2,8 +2,8 @@ module Test.Atom exposing (tests)
 
 {-| The atoms named by what they are of (geng-lang `m4-refine-wrap.md` §WR5,
 §WR7): that a name reads back as it was made, whatever the atoms inside it
-are called, and that what `remainderLemmas` and `callLemmas` say is what
-`Basics` computes. Each lemma is held to `modBy`, `divFloor`, `remainderBy`
+are called, and that what `remainderLemmas`, `callLemmas` and `powLemmas`
+say is what `Basics` computes. Each lemma is held to `modBy`, `divFloor`, `remainderBy`
 and `//` themselves over a box of dividends and divisors: true of the value
 they answer (sound), and, by a literal, of no other (exact).
 -}
@@ -16,6 +16,7 @@ import Fuzz exposing (Fuzzer)
 import Geng.Refine.Atom as Atom
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Lin as Lin exposing (Lin, Model)
+import Geng.Refine.Width as Width
 import Test exposing (Test, describe, fuzz, test)
 
 
@@ -57,6 +58,13 @@ tests =
                     [ \k -> Atom.callParts k |> Maybe.map .function |> Expect.equal (Just (Atom.escapeAtom "app:Main.mix")), \k -> Atom.callOperands k |> Dict.keys |> Expect.equal [ "a" ], \k -> Atom.isRemainder k |> Expect.equal False ]
                     key
             ]
+        , describe "pow of a literal base, against BigInt.powBy wrapped to the type"
+            (Array.mapAndFlatten
+                (\t ->
+                    Array.map (\b -> test (t ++ ", base " ++ String.fromInt b) <| \_ -> powSound t b) [ 2, 3, 10 ]
+                )
+                [ "Int", "Int8", "UInt8", "UInt16", "Int64", "UInt64", "BigInt" ]
+            )
         , describe "remainders by a literal, against Basics"
             [ test "modBy is sound and exact" <| \_ -> literalExact "m" (\k v -> modBy k v) (\k v -> divFloor k v) "f", test "divFloor is sound and exact" <| \_ -> literalExact "f" (\k v -> divFloor k v) (\k v -> modBy k v) "m", test "remainderBy is sound and exact" <| \_ -> literalExact "t" (\k v -> remainderBy k v) (\k v -> v // magnitude k) "q", test "// is sound and exact" <| \_ -> literalExact "q" (\k v -> v // k) (\k v -> remainderBy k v) "t" ]
         , describe "remainders by a value, against Basics"
@@ -186,6 +194,93 @@ valueSound kind answer =
                 (Array.range -6 6)
     in
     Expect.equal [] failures
+
+
+-- POW
+
+
+{-| Every lemma `powLemmas` gives, held to `pow` itself at each type: true of
+the value `BigInt.powBy` answers, wrapped to the type as its `pow` wraps
+(`m4-refine-wrap.md` §WR38). Three calls: at `x`, at `x + 1`, a constant
+apart, and at `s`, apart from `x` only by what the values say, as a sum's
+definition is; and constants the problem might hold, so that every
+threshold and offset is made. -}
+powSound : String -> Int -> Expectation
+powSound typeName base =
+    let
+        width =
+            Width.named typeName |> Maybe.withDefault Width.int
+
+        key e =
+            Width.typed width (Atom.callKey "u" ("core:Basics.$i$Num$" ++ typeName ++ "$pow") [ "i" ++ Atom.encodeLin (Lin.fromInt base), "i" ++ Atom.encodeLin e ])
+
+        kx =
+            key (Lin.variable "x")
+
+        kx1 =
+            key (Lin.add (Lin.variable "x") (Lin.fromInt 1))
+
+        ks =
+            key (Lin.variable "s")
+
+        constants =
+            [ BigInt.zero, BigInt.one, BigInt.fromInt 3, BigInt.fromInt 64, BigInt.fromInt 255, BigInt.fromInt 1000, BigInt.fromInt -5 ]
+                ++ ([ "18446744073709551615", "340282366920938463463374607431768211456" ] |> Array.mapAndKeepJust BigInt.fromString)
+
+        lemmas =
+            Atom.powLemmas [ kx, kx1, ks ] constants
+
+        top =
+            Width.bits width |> Maybe.withDefault 70
+
+        value e =
+            if e < 0 then
+                BigInt.zero
+
+            else
+                let
+                    exact =
+                        BigInt.powBy e (BigInt.fromInt base)
+                in
+                when width.fixed is
+                    Just fixed ->
+                        if BigInt.isNegative fixed.lo then
+                            BigInt.toSigned fixed.bits exact
+
+                        else
+                            BigInt.maskTo fixed.bits exact
+
+                    Nothing ->
+                        exact
+
+        exponents =
+            Array.range -3 (top + 3)
+
+        failures =
+            Array.mapAndFlatten
+                (\ex ->
+                    Array.mapAndKeepJust
+                        (\es ->
+                            let
+                                at =
+                                    Dict.empty
+                                        |> Dict.set "x" (BigInt.fromInt ex)
+                                        |> Dict.set "s" (BigInt.fromInt es)
+                                        |> Dict.set kx (value ex)
+                                        |> Dict.set kx1 (value (ex + 1))
+                                        |> Dict.set ks (value es)
+                            in
+                            if Array.all (F.holdsAt at) lemmas then
+                                Nothing
+
+                            else
+                                Just ("x = " ++ String.fromInt ex ++ ", s = " ++ String.fromInt es)
+                        )
+                        ([ -1, 0, 3, top - 1, top, top + 1 ] ++ Array.range (ex - 3) (ex + 3))
+                )
+                exponents
+    in
+    Expect.equal [] (Array.takeFirst 5 failures)
 
 
 -- CALLS

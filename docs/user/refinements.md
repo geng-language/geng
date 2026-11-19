@@ -110,7 +110,8 @@ firstOf : (a : Array x where Array.length a > 0) -> x
 - `+`, `-`, unary `-`, and `*` of two values at most, `2 * n` or `rows *
   cols` but not `a * b * c` (TO19, below);
 - `^` between two literals, `a < 2 ^ 128`, read as the number it makes
-  ([`m4-refine-wrap.md`] §WR37, below);
+  ([`m4-refine-wrap.md`] §WR37, below), and of a literal base and an `Int`
+  exponent a value names, `a < 2 ^ k` (§WR38, below);
 - `//`, and `modBy`, `divFloor` and `remainderBy` applied to two numbers,
   divisor first: `tail == modBy 8 (head + size)` ([`m4-refine-wrap.md`]
   §WR5, below);
@@ -589,10 +590,29 @@ is between two literals and is the number it makes, so `a < 2 ^ 128` is
 `a < 340282366920938463463374607431768211456`, and every report says it as
 written. It binds tighter than `*` and to the right, as in code: `2 * 2 ^ 3`
 is 16 and `2 ^ 2 ^ 3` is 256; a negative base goes in parentheses,
-`(-2) ^ 3`. A side that is not a literal, `2 ^ k` or `b ^ 2`, an exponent
-below zero, and one past 4096 are each refused, `EXPONENT IN A REFINEMENT`;
-the number is held to its type's range as a literal in digits is, so `r <
-2 ^ 40` at `Int` is `NUMBER OUT OF RANGE`.
+`(-2) ^ 3`. A base that is not a literal, `b ^ 2`, an exponent below zero,
+and one past 4096 are each refused, `EXPONENT IN A REFINEMENT`; the number
+is held to its type's range as a literal in digits is, so `r < 2 ^ 40` at
+`Int` is `NUMBER OUT OF RANGE`.
+
+**`2 ^ k`, `k` a value** ([`m4-refine-wrap.md`] §WR38). An exponent a
+value names is an `Int` at every integer type, as a width is, and `2 ^ k`
+is what code's `2 ^ BigInt.fromInt k` is: at least 1, in order with
+another at the same base, twice `2 ^ (k - 1)`, and within `2 ^ 64` exactly
+when `k <= 64`. A width can be an argument:
+
+```gren
+masked : (k : Int where 1 <= k && k <= 1024) -> BigInt -> (r : BigInt where 0 <= r && r < 2 ^ k)
+masked k a =
+    BigInt.maskTo k a
+```
+
+A `BigInt`'s `maskTo`, `shiftLeftBy`, `shiftRightBy`, `fitsUnsigned` and
+`fitsSigned` by a count a value names are read through it, each where the
+count is at least 0 (1 for a mask or a fit); `shiftRightBy`'s quotient by
+a value is known only in part. The base is a literal of at least 2. At a
+fixed width `2 ^ k` is code's, which wraps past the type: say how large
+`k` is, `k <= 30` at `Int`.
 
 **Bit operations by a constant** ([`m4-refine-wrap.md`] §WR12). `Bitwise`'s
 methods at `Int`, with a constant mask or count, are read exactly, as sums of

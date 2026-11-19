@@ -258,7 +258,9 @@ SUITES = [
     # 188 since §WR26: a model's values made small.
     # 200 since §WR36: `BigInt`'s bit operations by a constant against the
     # `BigInt` module's own, and its atoms typed with no range.
-    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 200, "failed": 0})], beam=True, native=True),
+    # 221 since §WR38: `pow`'s lemmas against `BigInt.powBy` wrapped to each
+    # of seven types, at bases 2, 3 and 10.
+    Suite("refine", "packages/refine/tests", [Run("Main", {"passed": 221, "failed": 0})], beam=True, native=True),
     # The SAT solver the checker gives questions encoded as clauses
     # (m4-refine-wrap.md §WR23, Dgmk21): small random problems against brute
     # force, every model checked, pigeonhole and parity, the budget and the

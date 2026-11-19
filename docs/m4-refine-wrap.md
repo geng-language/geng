@@ -42,7 +42,10 @@ unsigned type wider than 64 bits surveyed, bytes against a `BigInt`
 every operation at most 160 ns to 512 bits on every target (§WR35); the
 checker reading it, a type with no range, its module's functions exact
 (§WR36); and `^` between two literals in a predicate, folded where the
-predicate is read (§WR37, Dgmk31), which ends Dgmk30.**
+predicate is read (§WR37, Dgmk31), which ends Dgmk30; and `2 ^ k` with `k`
+a value, an exponent an `Int` at every type, read as code's `pow` with its
+facts, and a `BigInt`'s shifts, mask and fit by a width a value names
+through it (§WR38, Dgmk32).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -3198,8 +3201,106 @@ type's range as a literal in digits is, so `r < 2 ^ 40` at `Int` is D63's
 
 An exponent a value names, `2 ^ k` with `k` an argument, which is not
 linear and would need the checker to read `^` as `shiftLeftBy` reads its
-count; the module's functions in a predicate; its divisions' `Maybe`s;
-and a square at least 0 at every type.
+count, and which §WR38 builds; the module's functions in a predicate; its
+divisions' `Maybe`s; and a square at least 0 at every type.
+
+## WR38 · `2 ^ k` with `k` a value (2026-11-18)
+
+§WR37's first item left. **A predicate's `b ^ k` with a literal base of at
+least 2 and an exponent a value names is the atom code's `pow` of the same
+operands is, an exponent being an `Int` at every integer type; `powLemmas`
+says what that atom is, and a `BigInt`'s `maskTo`, `shiftLeftBy`,
+`shiftRightBy`, `fitsUnsigned` and `fitsSigned` by a width a value names
+read through it.** A width given as an argument, `(k : Int where 1 <= k)
+-> BigInt -> (r : BigInt where 0 <= r && r < 2 ^ k)`, is checked as one
+written in digits is.
+
+### WR38.1 · The front end
+
+`Num`'s `pow` is `a -> a -> a`, so `a < 2 ^ k` with `a` a `BigInt` would
+want `k` a `BigInt`, where a width is an `Int`. The canonicalizer writes a
+predicate's `2 ^ k` as `2 ^ fromInt k` (Dgmk32): `fromInt`, `Num`'s own
+method, takes the exponent as an `Int` at whatever type the base is, and
+`2 ^ BigInt.fromInt k` is what code writes, so the two lower to one call.
+A base the predicate names, `b ^ 2`, is refused as before (`b * b` is the
+product it is); a literal base below 2 of an exponent a value names is
+refused too, its every value 0, 1 or -1. `reject/refinement-exponent`'s
+named exponent is now that base, `1 ^ k`.
+
+### WR38.2 · The checker
+
+A predicate reads `pow` at an integer type as the atom `pureCallAtom`
+makes of code's call, and `Num`'s `fromInt` as the same value at `Int`,
+`Int64` and `BigInt`, which hold every `Int`. `pureCallAtom` names `pow`
+by its instance's method whichever form the lowering wrote, so code's,
+a predicate's and a shift's are one atom.
+
+`powLemmas` gives a call of `b ^ e`, `b` at least 2 and `e` not a
+constant, its meaning, `top` being the largest exponent whose value the
+type holds (none at `BigInt`):
+
+| fact | when |
+|---|---|
+| `v == 0` | `e < 0`, the integer part of a fraction |
+| `v >= 1` and `v >= (b - 1) * e + 1` | `0 <= e <= top` |
+| `v1 >= v2`, and `v1 >= b * v2` past it | two calls at one base and type, `e2 <= e1` and `e2 < e1` |
+| `v1 == b^c * v2` | exponents `c` apart: a constant difference, or, apart by a sum's definition (`k + 1` in code is a sum of its own), each `c` from 1 to 4 and each constant up to 4,096 the problem holds |
+| `e <= m` exactly when `v <= b^m` | each `m` the problem's constants name: the exponent a constant is (`k <= 64`), the largest whose value is within one (`a < 2^64`), and one either side |
+| `v == 0` from `e >= w`, an even base; `v` the least value at `e == w - 1`, base 2 at a signed type | a fixed width of `w` bits, which holds `b^e` modulo `2^w` |
+
+The thresholds are what bring a constant in: without them `widest`,
+`a < 2 ^ k` with `k <= 64` giving `a < 2 ^ 64`, is refuted with `pow 2 k`
+past `2^64` at `k = 0`, which no lemma forbade. Each is an `or` the Omega
+test splits only when its values break it (§RF9.2), so a problem with a
+`pow` pays for those it needs; `corpus/refine/exponent-value` checks in
+2.7 s with the case's build.
+
+A `BigInt`'s bits by a count a value names, where `Bits.read` takes a
+constant, are a value of their own defined through `2^k`:
+
+| call | read as |
+|---|---|
+| `maskTo k x` | `modBy (2^k) x` where `k >= 1`, 0 below |
+| `shiftLeftBy k x` | `x * 2^k` where `k >= 0` |
+| `shiftRightBy k x` | `divFloor (2^k) x` where `k >= 0` |
+| `fitsUnsigned k x`, `fitsSigned k x` | `0 <= x < 2^k`, `-2^(k-1) <= x < 2^(k-1)` where `k >= 1`, `x == 0` below |
+
+A negative count shifts the other way and is left a value of its own. A
+remainder by a divisor a value names has §WR5's lemmas, so `maskTo` is
+exact in its bounds; a floored quotient by one has only that the divisor
+is not 0, so `shiftRightBy k a == 0` for `a < 2^k` is not shown. At a
+fixed width a shift by a value stays the bit-blaster's (§WR26).
+
+At a fixed width `2 ^ k` is code's, wrapping past `top`: `(k : Int where 0
+<= k && k <= 31) -> (r : Int where r > 0)` of `2 ^ k` is refuted at
+`k = 31`, `pow 2 k = -2147483648`. Code's `2 ^ k` owes nothing, as before:
+a `*` owes its type's range and a `pow` does not yet.
+
+### WR38.3 · What holds it
+
+- **`corpus/refine/exponent-value`**, 15 goals: `2 ^ k` at least 1, the
+  same in code and predicate at `BigInt` and `Int`, `maskTo k` below
+  `2 ^ k` and not below `2 ^ (k - 1)`, `a < 2 ^ k` with `k <= 64` below
+  `2 ^ 64` and not with `k <= 65`, `2 ^ (k + 1)` twice `2 ^ k`, `2 ^ j`
+  below `2 ^ k` past `j`, a join by `shiftLeftBy k`, `fitsUnsigned k`,
+  `10 ^ k` within `10^9`, and `2 ^ 31` wrapping at `Int`; the three false
+  ones refuted with values that break them. Dropping the thresholds
+  refutes `widest` and `tens` with values no `pow` gives.
+- **`Test.Atom`'s `pow` tests**, 21: every lemma held to `BigInt.powBy`
+  wrapped to each of seven types (`Int`, `Int8`, `UInt8`, `UInt16`,
+  `Int64`, `UInt64`, `BigInt`) at bases 2, 3 and 10, three calls at `x`,
+  `x + 1` and `s`, exponents from below 0 to past the width, under
+  constants that make every threshold and offset; making the
+  `(b - 1) * e + 1` lemma `b * e + 1` fails all 21. The suite is 221.
+- **`reject/refinement-exponent`**: a named base and a base below 2.
+
+### WR38.4 · Left
+
+A `pow` in code owing its type's range, as a `*` does; a floored quotient
+by a divisor a value names, which `shiftRightBy` by a value needs; `2 ^ k`
+whose exponent is not an `Int` in a predicate (`k` a `BigInt`); a join's
+bound, `2 ^ (2 * k)`, a product of two `pow`s; the module's functions in a
+predicate; its divisions' `Maybe`s; a square at least 0 at every type.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
@@ -3259,6 +3360,15 @@ after it, the type checker's operator table, the wire, the checker's term
 reader, learns a new operator; a side that is not a literal, an exponent
 below zero and one past 4,096 are refused where they are written, the
 number being one a type is written at (§WR37).
+
+## Dgmk32 · A predicate's `2 ^ k` is code's `pow` with an `Int` exponent, known by its facts
+
+A predicate's `b ^ k` with a literal base of at least 2 and an exponent a
+value names is written `b ^ fromInt k`, so the exponent is an `Int` at
+every integer type, as a width is, and the call is the one code's
+`2 ^ BigInt.fromInt k` is; the checker knows it by the facts of `pow`
+(`powLemmas`), not by a new operator in its arithmetic, and at a fixed
+width it is code's, wrapping past the type (§WR38).
 
 ## Dgmk29 · A `Maybe`'s payload is its element
 
@@ -3362,3 +3472,5 @@ reads.
   into `core` too; `2 ^ k` in predicates (§WR34).
 - **Dgmk31** — a predicate's `^` is between two literals, folded where
   the predicate is canonicalized, its exponent 0 to 4,096 (§WR37).
+- **Dgmk32** — a predicate's `2 ^ k` is code's `pow` with an `Int`
+  exponent, known by its facts (§WR38).

@@ -7,6 +7,7 @@ module Geng.Refine.Atom exposing
     , encodeLin
     , escapeAtom
     , isRemainder
+    , powLemmas
     , remainderKey
     , remainderLemmas
     , remainderOperands
@@ -23,7 +24,7 @@ reaches, and `remainderOperands` and `callOperands` are what the cone
 follows each to, as a product's are its factors (`m4-refine-t1.md` TO19).
 
 @docs remainderKey, isRemainder, remainderParts, remainderOperands, remainderLemmas
-@docs callKey, callParts, callOperands, callLemmas
+@docs callKey, callParts, callOperands, callLemmas, powLemmas
 @docs encodeLin, decodeLin, escapeAtom, unescapeAtom
 
 -}
@@ -351,6 +352,256 @@ callLemmas atoms =
                     []
     in
     Array.mapAndFlatten bounded calls ++ Array.mapAndFlatten (\x -> Array.mapAndFlatten (pair x) calls) calls
+
+
+{-| What `b ^ e` is, `Basics`' `pow` of a literal base `b` of at least 2 and
+an exponent `e` a value names, at any integer type (`m4-refine-wrap.md`
+§WR38, Dgmk32): the call's atom, which code's `2 ^ BigInt.fromInt k` and a
+predicate's `2 ^ k` both are, is otherwise a value the checker knows only
+its type's range of. With `top` the largest exponent whose value the type
+holds (none at `BigInt`), each is a fact of `pow`:
+
+  - below zero the exponent gives 0, the integer part of a fraction;
+  - from 0 to `top` it gives at least 1, and at least `(b - 1) * e + 1`;
+  - two calls at one base and type, both exponents from 0 to `top`, are in
+    order, a larger exponent at least `b` times the value, and at exponents
+    a constant `c` apart one is `b^c` times the other, `c` from 1 to 4 or a
+    constant the problem holds when the two are apart by a sum's definition;
+  - at an exponent `m` the problem names, `e <= m` exactly when the value is
+    at most `b^m`: each constant `c` the problem holds names `m` as the
+    exponent whose value is `c` (`k <= 64`) and as the largest whose value
+    is within `c` (`a < 2^64`), each also at one more and one less.
+
+Past `top` a fixed width wraps, `b^e` modulo `2^w`: an even base's is 0
+from `w` on, and 2's at `w - 1` is a signed type's least value; otherwise
+nothing is said but the range.
+-}
+powLemmas : Array String -> Array BigInt -> Array Formula
+powLemmas atoms constants =
+    let
+        pows =
+            Array.mapAndKeepJust powParts atoms
+
+        zero =
+            Lin.fromInt 0
+
+        one =
+            Lin.fromInt 1
+
+        exactly b m =
+            BigInt.powBy m b
+
+        -- a formula for each way `e` is not from 0 to `top`
+        outside p =
+            [ F.lt p.e zero ]
+                ++ (when p.top is
+                        Just t ->
+                            [ F.gt p.e (Lin.fromInt t) ]
+
+                        Nothing ->
+                            []
+                   )
+
+        upTo p m =
+            when p.top is
+                Just t ->
+                    m <= t
+
+                Nothing ->
+                    True
+
+        own p =
+            let
+                v =
+                    Lin.variable p.key
+            in
+            [ F.any [ F.ge p.e zero, F.eq v zero ]
+            , F.any
+                (outside p
+                    ++ [ F.all
+                            [ F.ge v one
+                            , F.ge v (Lin.add (Lin.scale (BigInt.subBy BigInt.one p.b) p.e) one)
+                            ]
+                       ]
+                )
+            ]
+                ++ wrapped p v
+                ++ Array.mapAndFlatten (threshold p v) (named p.b)
+
+        -- past `top` a fixed width holds `b^e` modulo `2^w`: an even base's
+        -- is 0 from `w` on, and 2's at `w - 1` is a signed type's least
+        wrapped p v =
+            when p.fixed is
+                Just fixed ->
+                    (if BigInt.isEven p.b then
+                        [ F.any [ F.lt p.e (Lin.fromInt fixed.bits), F.eq v zero ] ]
+
+                     else
+                        []
+                    )
+                        ++ (if p.b == BigInt.fromInt 2 && BigInt.isNegative fixed.lo then
+                                [ F.any [ F.ne p.e (Lin.fromInt (fixed.bits - 1)), F.eq v (Lin.constant fixed.lo) ] ]
+
+                            else
+                                []
+                           )
+
+                Nothing ->
+                    []
+
+        threshold p v m =
+            (if upTo p m then
+                [ F.any (outside p ++ [ F.gt p.e (Lin.fromInt m), F.le v (Lin.constant (exactly p.b m)) ]) ]
+
+             else
+                []
+            )
+                ++ (if upTo p (m + 1) then
+                        [ F.any (outside p ++ [ F.lt p.e (Lin.fromInt (m + 1)), F.ge v (Lin.constant (exactly p.b (m + 1))) ]) ]
+
+                    else
+                        []
+                   )
+
+        -- the exponents the problem's constants name at base `b`
+        named b =
+            constants
+                |> Array.mapAndFlatten
+                    (\c ->
+                        let
+                            a =
+                                BigInt.abs c
+                        in
+                        [ BigInt.toInt a |> Maybe.keepIf (\m -> m <= 4096)
+                        , largestWithinMaybe b a
+                        , largestWithinMaybe b (BigInt.add a BigInt.one)
+                        , largestWithinMaybe b (BigInt.subBy BigInt.one a)
+                        ]
+                            |> Array.mapAndKeepJust identity
+                    )
+                |> Array.mapAndFlatten (\m -> [ m - 1, m, m + 1 ])
+                |> Array.keepIf (\m -> m >= 0)
+                |> Array.foldl (\m acc -> Dict.set m {} acc) Dict.empty
+                |> Dict.keys
+                |> Array.takeFirst 24
+
+        -- 1 to 4, and the constants the problem holds that may be one
+        offsets =
+            ([ 1, 2, 3, 4 ] ++ Array.mapAndKeepJust (\c -> BigInt.toInt (BigInt.abs c) |> Maybe.keepIf (\m -> m >= 1 && m <= 4096)) constants)
+                |> Array.foldl (\m acc -> Dict.set m {} acc) Dict.empty
+                |> Dict.keys
+                |> Array.takeFirst 12
+
+        pair x y =
+            if x.key == y.key || x.function /= y.function then
+                []
+
+            else
+                let
+                    vx =
+                        Lin.variable x.key
+
+                    vy =
+                        Lin.variable y.key
+
+                    guard =
+                        outside x ++ outside y
+
+                    apart =
+                        Lin.sub x.e y.e
+                in
+                [ F.any (guard ++ [ F.lt x.e y.e, F.ge vx vy ])
+                , F.any (guard ++ [ F.lt x.e (Lin.add y.e one), F.ge vx (Lin.scale x.b vy) ])
+                ]
+                    ++ (if Lin.isConstant apart then
+                            when BigInt.toInt apart.const is
+                                Just c ->
+                                    if c >= 1 && c <= 4096 then
+                                        [ F.any (guard ++ [ F.eq vx (Lin.scale (exactly x.b c) vy) ]) ]
+
+                                    else
+                                        []
+
+                                Nothing ->
+                                    []
+
+                        else
+                            -- exponents apart by a sum's definition, `k + 1`
+                            -- in code being a sum of its own: at each offset
+                            -- the problem may mean
+                            Array.map
+                                (\c -> F.any (guard ++ [ F.ne apart (Lin.fromInt c), F.eq vx (Lin.scale (exactly x.b c) vy) ]))
+                                offsets
+                       )
+
+        powParts atom =
+            when callParts atom is
+                Just { function, args } ->
+                    if isPow (unescapeAtom function) then
+                        when Array.map intArgument args is
+                            [ Just b, Just e ] ->
+                                if Lin.isConstant b && BigInt.compare b.const (BigInt.fromInt 2) /= LT && Basics.not (Lin.isConstant e) then
+                                    let
+                                        width =
+                                            Width.ofAtom atom
+                                    in
+                                    Just
+                                        { key = atom
+                                        , function = function
+                                        , b = b.const
+                                        , e = e
+                                        , top = width.fixed |> Maybe.map (\fixed -> largestWithin b.const fixed.hi)
+                                        , fixed = width.fixed
+                                        }
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+    in
+    Array.mapAndFlatten own pows ++ Array.mapAndFlatten (\x -> Array.mapAndFlatten (pair x) pows) pows
+
+
+{-| `Basics`' `pow` at an integer type, as `callKey` names it: the instance's
+method, or the class's with the instance after `@`. -}
+isPow : String -> Bool
+isPow function =
+    String.startsWith "core:Basics." function
+        && ((String.contains "$i$Num$" function && String.endsWith "$pow" function) || String.startsWith "core:Basics.pow@" function)
+
+
+{-| The largest `m` with `b^m <= limit`, `b` at least 2 and `limit` at least 1. -}
+largestWithin : BigInt -> BigInt -> Int
+largestWithin b limit =
+    let
+        go m value =
+            let
+                next =
+                    BigInt.mul value b
+            in
+            if BigInt.compare next limit == GT then
+                m
+
+            else
+                go (m + 1) next
+    in
+    go 0 BigInt.one
+
+
+largestWithinMaybe : BigInt -> BigInt -> Maybe Int
+largestWithinMaybe b limit =
+    if BigInt.compare limit BigInt.one == LT || BigInt.bitLength limit > 16384 then
+        Nothing
+
+    else
+        Just (largestWithin b limit)
 
 
 {-| The bounds `core` gives a function's `Int` result whatever its arguments,

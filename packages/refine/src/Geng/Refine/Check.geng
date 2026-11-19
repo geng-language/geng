@@ -74,7 +74,7 @@ import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Core.Prim as Prim
-import Geng.Refine.Atom exposing (callKey, callLemmas, callOperands, callParts, decodeLin, encodeLin, escapeAtom, isRemainder, remainderKey, remainderLemmas, remainderOperands, remainderParts)
+import Geng.Refine.Atom exposing (callKey, callLemmas, callOperands, callParts, decodeLin, encodeLin, escapeAtom, isRemainder, powLemmas, remainderKey, remainderLemmas, remainderOperands, remainderParts)
 import Geng.Refine.Bits as Bits
 import Geng.Refine.Blast as Blast
 import Geng.Refine.Formula as F exposing (Formula)
@@ -3439,6 +3439,77 @@ recordEquality env head args =
             Nothing
 
 
+{-| A `BigInt`'s bits by a count a value names (`m4-refine-wrap.md` §WR38,
+Dgmk32), each through `2 ^ k`, the atom code's `pow` is: `shiftLeftBy k x`
+is `x * 2^k` and `shiftRightBy k x` is `divFloor (2^k) x` where `k` is at
+least 0, and `maskTo k x` is `modBy (2^k) x` where `k` is at least 1 and 0
+below it. A negative count, which shifts the other way, is left a value of
+its own. `Nothing` at a fixed width, where the bit-blaster reads a shift by
+a value, and by a constant, which `Bits.read` reads.
+-}
+bigIntByValue : Expr -> Width -> String -> Array Lin -> State -> Maybe Walked
+bigIntByValue e width name ints state =
+    let
+        zero =
+            Lin.fromInt 0
+
+        one =
+            Lin.fromInt 1
+
+        made k meaning =
+            let
+                p =
+                    powAtom width (Lin.fromInt 2) k
+
+                fresh =
+                    freshIntKey e.type_ ("the " ++ name ++ " at " ++ spanText e.span) (nameCall p state)
+
+                v =
+                    Lin.variable fresh.key
+            in
+            meaning (Lin.variable p.key) v
+                |> Maybe.map
+                    (\f ->
+                        { value = VInt v
+                        , state = define fresh.key f ("from `BigInt." ++ name ++ "` on line " ++ String.fromInt (UInt32.toInt e.span.startRow)) fresh.state
+                        }
+                    )
+    in
+    if width.fixed /= Nothing then
+        Nothing
+
+    else
+        when ints is
+            [ k, x ] ->
+                if Lin.isConstant k then
+                    Nothing
+
+                else
+                    when name is
+                        "shiftLeftBy" ->
+                            made k (\p v -> multiply x p |> Maybe.map (\product -> F.any [ F.lt k zero, F.eq v product ]))
+
+                        "shiftRightBy" ->
+                            made k (\p v -> Just (F.any [ F.lt k zero, F.eq v (remainder width IDivFloor p x) ]))
+
+                        "maskTo" ->
+                            made k
+                                (\p v ->
+                                    Just
+                                        (F.any
+                                            [ F.all [ F.lt k one, F.eq v zero ]
+                                            , F.all [ F.ge k one, F.eq v (remainder width IModBy p x) ]
+                                            ]
+                                        )
+                                )
+
+                        _ ->
+                            Nothing
+
+            _ ->
+                Nothing
+
+
 callOperationOrCall : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
 callOperationOrCall ctx env e head args state =
     when operation ctx.prims head args |> Maybe.map (withTagRange ctx args) is
@@ -3471,11 +3542,14 @@ callOperationOrCall ctx env e head args state =
                     { value = VInt l, state = walked.state }
 
                 Nothing ->
-                    when pureCall head walked.values e.type_ walked.state is
-                        Just same ->
+                    when { byValue = bigIntByValue e width name ints walked.state, call = pureCall head walked.values e.type_ walked.state } is
+                        { byValue = Just read } ->
+                            read
+
+                        { call = Just same } ->
                             same
 
-                        Nothing ->
+                        _ ->
                             freshFor ("the call at " ++ spanText e.span) e.type_ walked.state
 
         Just op ->
@@ -3650,16 +3724,22 @@ pureCallAtom head values type_ =
         { fn = EGlobal q0, witness = witness } ->
             let
                 -- a class method is one function per instance: `Bitwise.and`
-                -- at `Int` is named with its witness
+                -- at `Int` is named with its witness; and `pow` by its
+                -- instance's method whichever form the lowering wrote, so
+                -- that a shift of a `BigInt` by a value is one atom with
+                -- code's `2 ^ k` (§WR38)
                 q =
-                    when witness is
-                        Just (EGlobal wq) ->
+                    when { witness = witness, num = numMethod head } is
+                        { num = Just { method = "pow", width } } ->
+                            powQual width
+
+                        { witness = Just (EGlobal wq) } ->
                             { q0 | name = q0.name ++ "@" ++ qualKey wq }
 
                         _ ->
                             q0
             in
-            if (isJust witness && q == q0) || Array.length encoded /= Array.length values || Array.isEmpty values then
+            if (isJust witness && q == q0 && numMethod head == Nothing) || Array.length encoded /= Array.length values || Array.isEmpty values then
                 Nothing
 
             else
@@ -3683,6 +3763,22 @@ pureCallAtom head values type_ =
 
         _ ->
             Nothing
+
+
+{-| `Basics`' `pow` at an integer type, as its instance's method. -}
+powQual : Width -> Core.QualName
+powQual width =
+    { home = { package = "core", module_ = "Basics" }, name = "$i$Num$" ++ width.name ++ "$pow" }
+
+
+{-| `b ^ x` at `width`: the atom `pureCallAtom` makes of `pow`'s call. -}
+powAtom : Width -> Lin -> Lin -> { key : String, value : Value, q : Core.QualName, values : Array Value }
+powAtom width b x =
+    let
+        key =
+            Width.typed width (callKey "u" (qualKey (powQual width)) [ "i" ++ encodeLin b, "i" ++ encodeLin x ])
+    in
+    { key = key, value = VInt (Lin.variable key), q = powQual width, values = [ VInt b, VInt x ] }
 
 
 {-| A pure call's atom shown as code writes the call: an instance's method by
@@ -5518,7 +5614,8 @@ intValue v =
 {-| A `BigInt` test (§WR36) as the condition it computes: `isEven` is a
 remainder by 2 of 0, and `fitsSigned w x` is `-2^(w-1) <= x < 2^(w-1)` by
 a constant width, as is `fitsUnsigned`'s `0 <= x < 2^w`; a width below 1
-fits only 0. -}
+fits only 0. By a width a value names, `2^w` is the atom code's `2 ^ w` is
+(§WR38). -}
 bigTest : String -> Array Lin -> Maybe Formula
 bigTest name operands =
     let
@@ -5528,7 +5625,7 @@ bigTest name operands =
         twoTo h =
             Lin.constant (BigInt.shiftLeftBy h BigInt.one)
 
-        fits w x within =
+        fits w x within byValue =
             if Lin.isConstant w then
                 BigInt.toInt w.const
                     |> Maybe.map
@@ -5541,7 +5638,16 @@ bigTest name operands =
                         )
 
             else
-                Nothing
+                -- a width a value names, through `2 ^ k` (§WR38)
+                Just
+                    (F.any
+                        [ F.all [ F.lt w (Lin.fromInt 1), F.eq x zero ]
+                        , F.all [ F.ge w (Lin.fromInt 1), byValue ]
+                        ]
+                    )
+
+        twoToThe k =
+            Lin.variable (powAtom Width.bigInt (Lin.fromInt 2) k).key
 
         even x =
             F.eq (remainder Width.bigInt IModBy (Lin.fromInt 2) x) zero
@@ -5560,10 +5666,16 @@ bigTest name operands =
             Just (F.not (even x))
 
         { name = "fitsSigned", operands = [ w, x ] } ->
-            fits w x (\n -> F.all [ F.ge x (Lin.negate (twoTo (n - 1))), F.lt x (twoTo (n - 1)) ])
+            fits w
+                x
+                (\n -> F.all [ F.ge x (Lin.negate (twoTo (n - 1))), F.lt x (twoTo (n - 1)) ])
+                (F.all [ F.ge x (Lin.negate (twoToThe (Lin.sub w (Lin.fromInt 1)))), F.lt x (twoToThe (Lin.sub w (Lin.fromInt 1))) ])
 
         { name = "fitsUnsigned", operands = [ w, x ] } ->
-            fits w x (\n -> F.all [ F.ge x zero, F.lt x (twoTo n) ])
+            fits w
+                x
+                (\n -> F.all [ F.ge x zero, F.lt x (twoTo n) ])
+                (F.all [ F.ge x zero, F.lt x (twoToThe w) ])
 
         _ ->
             Nothing
@@ -5807,7 +5919,28 @@ applyOperation env e op args values state =
             when bigTest name (Array.mapAndKeepJust intValue ints) is
                 Just f ->
                     if Array.length ints == Array.length (Array.mapAndKeepJust intValue ints) then
-                        { value = VBool f, state = state }
+                        { value = VBool f
+                        , state =
+                            -- a width a value names reads `2 ^ w` (§WR38),
+                            -- shown as code writes it
+                            when { name = name, ints = Array.mapAndKeepJust intValue ints } is
+                                { name = "fitsUnsigned", ints = [ w, _ ] } ->
+                                    if Lin.isConstant w then
+                                        state
+
+                                    else
+                                        nameCall (powAtom Width.bigInt (Lin.fromInt 2) w) state
+
+                                { name = "fitsSigned", ints = [ w, _ ] } ->
+                                    if Lin.isConstant w then
+                                        state
+
+                                    else
+                                        nameCall (powAtom Width.bigInt (Lin.fromInt 2) (Lin.sub w (Lin.fromInt 1))) state
+
+                                _ ->
+                                    state
+                        }
 
                     else
                         fresh
@@ -8559,6 +8692,33 @@ side state terms k =
         written ++ " + " ++ BigInt.toString k
 
 
+{-| The constants a formula's comparisons hold, from which `powLemmas` takes
+the exponents a problem names (`m4-refine-wrap.md` §WR38). -}
+formulaConstants : Formula -> Array BigInt
+formulaConstants f =
+    when f is
+        F.Truth _ ->
+            []
+
+        F.AtLeastZero l ->
+            [ l.const ]
+
+        F.Zero l ->
+            [ l.const ]
+
+        F.NonZero l ->
+            [ l.const ]
+
+        F.And fs ->
+            Array.mapAndFlatten formulaConstants fs
+
+        F.Or fs ->
+            Array.mapAndFlatten formulaConstants fs
+
+        F.Not g ->
+            formulaConstants g
+
+
 {-| A goal's problem: the hypotheses in its cone, with the definition of each
 sum it reaches, and every atom in it. The cone follows a sum to its operands
 and never back, so a value computed from the goal's atoms, a hash of an index,
@@ -8678,6 +8838,7 @@ gatherWith followBack facts { sums, defined } goal =
             ++ productLemmas atoms
             ++ remainderLemmas atoms
             ++ callLemmas atoms
+            ++ powLemmas atoms (Array.mapAndFlatten formulaConstants ([ goal ] ++ Array.map .formula (Dict.values grown.chosen)))
     , facts =
         -- each fact any of whose conjuncts was chosen, as its chosen
         -- conjuncts: a record's invariant over N fields shows the one a
@@ -10478,7 +10639,10 @@ term names e =
                 terms =
                     Array.map (term names) args
             in
-            when { op = operation Dict.empty (headOf fn) args, terms = terms } is
+            when { op = operation Dict.empty (headOf fn) args, terms = terms, num = numTerm (headOf fn) e terms } is
+                { num = Just read } ->
+                    read
+
                 { op = Just OAdd, terms = [ Just a, Just b ] } ->
                     Just (Lin.add a b)
 
@@ -10517,6 +10681,72 @@ term names e =
 
                 _ ->
                     Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A method of `Num` at one of the integer types, in either form the
+lowering writes it in: the instance's method, or the class's applied to the
+instance. -}
+numMethod : { fn : Expr, witness : Maybe Expr } -> Maybe { method : String, width : Width }
+numMethod head =
+    let
+        ofName name =
+            intMethod name
+                |> Maybe.andThen
+                    (\m ->
+                        if m.class == "Num" then
+                            Just { method = m.method, width = m.width }
+
+                        else
+                            Nothing
+                    )
+    in
+    when { fn = head.fn.node, witness = Maybe.map (\w -> (stripTypes w).node) head.witness } is
+        { fn = EGlobal q, witness = Nothing } ->
+            if q.home.module_ == "Basics" then
+                ofName q.name
+
+            else
+                Nothing
+
+        { fn = EGlobal q, witness = Just (EGlobal wq) } ->
+            if q.home.module_ == "Basics" then
+                ofName (wq.name ++ "$" ++ q.name)
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A predicate's `b ^ k` (`m4-refine-wrap.md` §WR38, Dgmk32): the atom
+`pureCallAtom` makes of code's call, whose meaning `powLemmas` gives; and
+`fromInt k`, which the compiler writes its exponent as, the same value at
+`Int`, `Int64` and `BigInt`, which hold every `Int`. -}
+numTerm : { fn : Expr, witness : Maybe Expr } -> Expr -> Array (Maybe Lin) -> Maybe (Maybe Lin)
+numTerm head e terms =
+    when { num = numMethod head, terms = terms } is
+        { num = Just { method = "pow" }, terms = [ Just b, Just x ] } ->
+            Just
+                (when pureCallAtom head [ VInt b, VInt x ] e.type_ |> Maybe.map .value is
+                    Just (VInt l) ->
+                        Just l
+
+                    _ ->
+                        Nothing
+                )
+
+        { num = Just { method = "fromInt", width }, terms = [ Just a ] } ->
+            Just
+                (if Array.member width.name [ "Int", "Int64", "BigInt" ] then
+                    Just a
+
+                 else
+                    Nothing
+                )
 
         _ ->
             Nothing
@@ -10582,7 +10812,18 @@ nameBitCalls names e state =
                         inner
 
                 _ ->
-                    inner
+                    -- and `b ^ k` (§WR38)
+                    when { num = numMethod head, terms = Array.map (term names) args } is
+                        { num = Just { method = "pow" }, terms = [ Just b, Just x ] } ->
+                            when pureCallAtom head [ VInt b, VInt x ] e.type_ is
+                                Just made ->
+                                    nameCall made inner
+
+                                Nothing ->
+                                    inner
+
+                        _ ->
+                            inner
 
         ECase { scrutinee, alts, fallback } ->
             let

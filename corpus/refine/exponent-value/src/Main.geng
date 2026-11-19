@@ -1,0 +1,91 @@
+module Main exposing (main)
+
+{-| `2 ^ k` with `k` a value (m4-refine-wrap.md §WR38, Dgmk32): a
+predicate's exponent is an `Int` at every integer type, as a width is, and
+`2 ^ k` is the atom code's `2 ^ BigInt.fromInt k` is, which the checker
+knows at least 1, in order with another at the same base, a constant
+exponent apart a multiple, and within `2^m` exactly when `k <= m`. A
+`BigInt`'s `maskTo`, `shiftLeftBy` and `fitsUnsigned` by a width a value
+names read through it; at a fixed width `2 ^ k` wraps past the type, as
+code's does. -}
+
+import BigInt
+import Task exposing (Task)
+
+
+type alias Width =
+    (k : Int where 1 <= k && k <= 1024)
+
+
+pos : (k : Int where 0 <= k && k <= 1024) -> (r : BigInt where r >= 1)
+pos k =
+    2 ^ BigInt.fromInt k
+
+
+same : (k : Int where 0 <= k && k <= 1024) -> (r : BigInt where r == 2 ^ k)
+same k =
+    2 ^ BigInt.fromInt k
+
+
+masked : Width -> BigInt -> (r : BigInt where 0 <= r && r < 2 ^ k)
+masked k a =
+    BigInt.maskTo k a
+
+
+maskedTooSmall : Width -> BigInt -> (r : BigInt where 0 <= r && r < 2 ^ (k - 1))
+maskedTooSmall k a =
+    BigInt.maskTo k a
+
+
+widest : (k : Int where 0 <= k && k <= 64) -> (a : BigInt where 0 <= a && a < 2 ^ k) -> (r : BigInt where r < 2 ^ 64)
+widest k a =
+    a
+
+
+widestTooWide : (k : Int where 0 <= k && k <= 65) -> (a : BigInt where 0 <= a && a < 2 ^ k) -> (r : BigInt where r < 2 ^ 64)
+widestTooWide k a =
+    a
+
+
+step : (k : Int where 0 <= k && k <= 100) -> (r : BigInt where r == 2 * 2 ^ k)
+step k =
+    2 ^ BigInt.fromInt (k + 1)
+
+
+wider : (j : Int where 0 <= j) -> (k : Int where j < k && k <= 512) -> (a : BigInt where 0 <= a && a < 2 ^ j) -> (r : BigInt where r < 2 ^ k)
+wider j k a =
+    a + a
+
+
+joined : Width -> (hi : BigInt where 0 <= hi && hi < 2 ^ k) -> (lo : BigInt where 0 <= lo && lo < 2 ^ k) -> (r : BigInt where 0 <= r)
+joined k hi lo =
+    BigInt.shiftLeftBy k hi + lo
+
+
+fits : Width -> BigInt -> (r : BigInt where 0 <= r && r < 2 ^ k)
+fits k a =
+    if BigInt.fitsUnsigned k a then
+        a
+
+    else
+        0
+
+
+atInt : (k : Int where 0 <= k && k <= 30) -> (r : Int where r == 2 ^ k && r > 0)
+atInt k =
+    2 ^ k
+
+
+atIntWraps : (k : Int where 0 <= k && k <= 31) -> (r : Int where r > 0)
+atIntWraps k =
+    2 ^ k
+
+
+tens : (k : Int where 0 <= k && k <= 9) -> (r : Int where r <= 1000000000)
+tens k =
+    10 ^ k
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

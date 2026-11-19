@@ -1,12 +1,12 @@
 -- EXPONENT IN A REFINEMENT -------------------------------------- src/Main.geng
 
-This side of a `^` is not a literal:
+This base of a `^` is not a literal:
 
 26| base : (b : Int where b > 1) -> (r : Int where r < b ^ 2)
                                                        ^
-A refinement's `^` is between two literals, as in `a < 2 ^ 128`, and it is read
-as the number it makes. A side the refinement names, as `2 ^ k` or `b ^ 2` do,
-is not linear, and the checker cannot reason about it.
+A refinement's `^` has a literal base, as in `a < 2 ^ 128` or `a < 2 ^ k`. A
+base the refinement names, as `b ^ 2` does, is not linear, and the checker
+cannot reason about it; write a product of two values as `b * b`.
 
 -- EXPONENT IN A REFINEMENT -------------------------------------- src/Main.geng
 
@@ -28,13 +28,13 @@ fraction at every base but 1 and -1. Write the bound as the number it is.
 
 -- EXPONENT IN A REFINEMENT -------------------------------------- src/Main.geng
 
-This side of a `^` is not a literal:
+This base of a `^` is below 2:
 
-11| named : (k : Int where k >= 0) -> (r : Int where r < 2 ^ k)
-                                                             ^
-A refinement's `^` is between two literals, as in `a < 2 ^ 128`, and it is read
-as the number it makes. A side the refinement names, as `2 ^ k` or `b ^ 2` do,
-is not linear, and the checker cannot reason about it.
+11| belowTwo : (k : Int where k >= 0) -> (r : Int where r < 1 ^ k)
+                                                            ^
+A refinement's `^` of an exponent a value names, as in `a < 2 ^ k`, has a base
+of at least 2. At 0, 1 and -1 every exponent gives 0, 1 or -1: write the value
+it is.
 
 
 Detected problems in 1 module.

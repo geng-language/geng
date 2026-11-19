@@ -1,0 +1,71 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`atIntWraps` promises this of its result:
+
+    r > 0
+
+and I cannot show it here:
+
+81|     2 ^ k
+        ^^^^^
+
+Here, with this value for its result, that is:
+
+    0 < pow 2 k
+
+What I know here:
+
+    0 <= k && k <= 31    from the refinement on `k`
+
+With `k = 31` and `pow 2 k = -2147483648`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`maskedTooSmall` promises this of its result:
+
+    0 <= r && r < 2 ^ (k - 1)
+
+and I cannot show it here:
+
+37|     BigInt.maskTo k a
+        ^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= the maskTo at 37:5 && the maskTo at 37:5 < pow 2 (k - 1)
+
+What I know here:
+
+    0 < k && k <= 1024    from the refinement on `k`
+    (k <= 0 && the maskTo at 37:5 == 0)
+        || (0 < k && modBy pow 2 k a == the maskTo at 37:5)
+        from `BigInt.maskTo` on line 37
+
+With `a = -1`, `k = 1`, `modBy pow 2 k a = 1`, `pow 2 (k - 1) = 1`, `pow 2 k = 2`
+and `the maskTo at 37:5 = 1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`widestTooWide` promises this of its result:
+
+    r < 2 ^ 64
+
+and I cannot show it here:
+
+47|     a
+        ^
+
+Here, with this value for its result, that is:
+
+    a <= 18446744073709551615
+
+What I know here:
+
+    0 <= k && k <= 65        from the refinement on `k`
+    0 <= a && a < pow 2 k    from the refinement on `a`
+
+With `a = 18446744073709551616`, `k = 65` and `pow 2 k = 36893488147419103232`,
+it is False.
+

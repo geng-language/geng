@@ -11137,9 +11137,12 @@ the way to build the first Geng-written compiler from source.
       most 160 ns to 512 bits on every target (§WR35), and the checker
       reading it, a type with no range and its module's functions exact
       (§WR36), and `^` between two literals in a predicate, folded where
-      it is read (§WR37, Dgmk31), which ends Dgmk30; next, the other
-      surveys. Left by §WR37: an exponent a value names, `2 ^ k` with `k`
-      an argument. Left by §WR36: `BigInt`'s functions in a predicate,
+      it is read (§WR37, Dgmk31), which ends Dgmk30, and `2 ^ k` with `k`
+      a value, code's `pow` known by its facts, a `BigInt`'s shifts, mask
+      and fit by a value width through it (§WR38, Dgmk32); next, the other
+      surveys. Left by §WR38: a `pow` in code owing its type's range; a
+      floored quotient by a value divisor (`shiftRightBy k`); a join's
+      `2 ^ (2 * k)`. Left by §WR36: `BigInt`'s functions in a predicate,
       its divisions' `Maybe`s, a square known to be at least 0 at every
       type. Left by §WR33: `withDefault` of a
       `Maybe` a callback made, a `Dict`'s values and `Result`'s `Ok`,
