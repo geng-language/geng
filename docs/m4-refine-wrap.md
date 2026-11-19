@@ -45,7 +45,9 @@ checker reading it, a type with no range, its module's functions exact
 predicate is read (§WR37, Dgmk31), which ends Dgmk30; and `2 ^ k` with `k`
 a value, an exponent an `Int` at every type, read as code's `pow` with its
 facts, and a `BigInt`'s shifts, mask and fit by a width a value names
-through it (§WR38, Dgmk32).**
+through it (§WR38, Dgmk32); and a step loop updating a large array
+surveyed, an owned builder in place at every size where `Array.set` copies,
+and one gap found, a callback's element handed on (§WR39).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -3301,6 +3303,173 @@ by a divisor a value names, which `shiftRightBy` by a value needs; `2 ^ k`
 whose exponent is not an `Int` in a predicate (`k` a `BigInt`); a join's
 bound, `2 ^ (2 * k)`, a product of two `pow`s; the module's functions in a
 predicate; its divisions' `Maybe`s; a square at least 0 at every type.
+
+## WR39 · A step loop updating a large array: a survey (2026-11-18)
+
+§WR3's last survey: `run n s = run (n - 1) (step s)`, the state a record
+whose memory is a plain `Array`, each step reading one element and writing
+one. What it costs on each target, what the checker answers about it, where
+code writes arrays this way, and what would make the plain `Array` form
+write in place. Measured on the AMD Ryzen 7 8845HS, natively under clang
+21.1.8, on node v22.23.2 and on the BEAM, the fork at `cd34ce76` and `core`
+at `d24945b`. The probe is `bench/refine/inplace/`.
+
+**Found: an owned `Array.Builder` is the step loop's memory today.
+Natively and on node a step over one costs 7 to 21 ns at every size from
+256 to 2^20 elements, where `Array.set` copies the array, 20 ns to 4.3 ms a
+step; on the BEAM both are the same persistent tree, 124 to 716 ns. The
+checker proves the same 34 goals of either machine and refutes the same
+false ones. A pass that wrote `Array.set` in place would not fire on this
+shape, since the step is a function of its own that the loop calls, and
+the code there is calls `Array.set` in a loop on short arrays only. The
+survey found one gap of the checker's: an element `Array.map`'s callback
+hands to a function that needs its refinement is refuted.**
+
+### WR39.1 · The probe
+
+`bench/refine/inplace/src/Main.geng` is one machine twice:
+
+```gren
+type alias ArrayMachine =
+    { memory : Array (x : Int where 0 <= x && x < 256)
+    , pc : Int where 0 <= pc && pc < Array.length memory && Array.length memory <= 1048576
+    , acc : Int where 0 <= acc && acc < 256
+    }
+
+stepArray : ArrayMachine -> ArrayMachine
+stepArray s =
+    let
+        n = Array.length s.memory
+        x = Array.getProven s.pc s.memory
+        acc = modBy 256 (s.acc + x * 3 + 1)
+        at = modBy n (s.pc * 7 + acc)
+    in
+    { memory = Array.set at acc s.memory, pc = modBy n (s.pc + 1 + acc), acc = acc }
+```
+
+and `BuilderMachine`, the same with `Builder` for `Array` and `stepBuilder :
+(taken s : BuilderMachine) -> BuilderMachine` (`m4-own.md` §OW35). Each
+loop runs `stepsAt size` steps, enough to copy about 2^27 elements in all
+(200 to 100,000), and the builder a second time for 10,000,000 steps,
+long enough to time one. `run.py` subtracts each memory's run of no steps
+(making it, a builder's `fromArray` and `toArray`, and summing it) and
+checks that the two memories and every target print the same check value.
+
+### WR39.2 · What a step costs
+
+Nanoseconds a step, best of three:
+
+| size | native `Array` | native builder | node `Array` | node builder | BEAM `Array` | BEAM builder |
+|---:|---:|---:|---:|---:|---:|---:|
+| 256 | 20 | 7 | 70 | 8 | 124 | 142 |
+| 4,096 | 305 | 7 | 1,160 | 8 | 214 | 233 |
+| 65,536 | 13,184 | 9 | 231,445 | 10 | 382 | 405 |
+| 1,048,576 | 185,000 | 16 | 4,270,000 | 20 | 683 | 671 |
+
+The BEAM's `Array` column is from a run of 1,000,000 steps at every size,
+since `stepsAt`'s few steps at the larger sizes leave the first `set`'s
+conversion of the tuple to a tree, O(n) once, inside the step's time (977
+and 250,000 ns there).
+
+- **Natively and on node an `Array.set` copies the array**, as its
+  documentation says: 0.08 ns an element natively at 256 and 0.18 at 2^20,
+  so a step over a 4 KB memory is already 40 times the builder's; on node
+  0.28 ns an element to 4,096 and 3.5 to 4.1 past 65,536, where the copy
+  leaves V8's young generation.
+- **A builder's step does not grow with the memory**: 7 ns to 4,096, 16 to
+  20 at 2^20, where the reads and writes miss the cache.
+- **On the BEAM they are the same**: an array that has been set is the
+  32-way tree a builder is (`Array`'s "Costs"), O(log₃₂ n) a write, within
+  10% of each other at every size.
+
+### WR39.3 · What the checker answers
+
+The probe builds, so every goal of both machines is proved: 34 proved and
+2 invariants inferred, the same 17 for each memory (the read at `pc`, the
+step's four sums and products, the record's invariant and its elements).
+`probe/src/Main.geng` asks 26 goals over both memories, 20 proved and 6
+refuted: three that are false, each refuted with the value that breaks it,
+and three that hold (the second item below). The false ones: a byte of 256 stored (`x = 256`, in each memory), and
+the `pc` advanced past the end (`Array.length s.memory = 1, s.pc = 0`).
+Nothing about the memory's representation changes what the checker can
+say: `Array.Builder.set` and `getProven` carry the same length and element
+facts `Array`'s do (Dgmk26).
+
+Two things it asked of the probe that a reader should expect:
+
+- **A memory needs a bound on its length for `pc + 1` to stay within
+  `Int`**: with only `pc < Array.length memory`, a memory of 2^31 - 1
+  elements and `pc` at its last makes `pc + 1 + acc` wrap. The probe's
+  invariant says `Array.length memory <= 1048576`.
+- **An element `Array.map`'s callback hands on is not known**. With `sizes
+  : Array (n : Int where n <= 1048576)`, `Array.map (\n -> needs n) sizes`
+  is refuted, `n = 1048577`, for a `needs` that requires `n <= 1048576`;
+  piped, or over a literal, the same. `Array.map (\x -> x * 2) bytes` into
+  `Array (y : Int where 0 <= y && y < 512)` is proved, since the made
+  element's walk (§WR31) reads `x` as an element; the call's obligation
+  inside the callback is asked without it. A goal refuted that holds stops
+  the build, so a program has to test what it already knows.
+
+### WR39.4 · Where code calls `Array.set` in a loop
+
+Every call of `Array.set` and `Array.update` outside tests, probes,
+benches and the corpus, in `core`, `packages/`, `compiler-common`,
+`gren-format-lib` and puritty's `vt` and `app`:
+
+| where the call is | sites | what the array is |
+|---|---:|---|
+| a fold's or a loop's body, the array its accumulator or a field of it | 15 | a row's cells or a screen's rows in `vt` (`Vt.geng` 245, 253, 383, 528 twice, 532, `Pages.geng` 684, 733), the formatter's comments (`Comments.geng` 2143, 2146), `Geng.Own.Error.group`, `Geng.Refine.Check`'s kept goals, `Fdlibm`'s chunks, the C backend's outlined expressions (`Low.geng` 1501) |
+| once, outside a loop | 17 | a clause's literals in `Geng.Sat` (three), `Fdlibm`'s last words (three), a declaration's comment, a cell mended, a row trimmed, a span cut, a key stack (three), a menu's item (three) |
+| a step function a loop calls | 0 | |
+
+The arrays a loop writes are short: a row of terminal cells (80 to a few
+hundred), a screen's rows (tens), a handful of chunks or clauses, so each
+copy is WR39.2's first row or less; the longest is `Low.geng`'s, one
+function's expressions, a copy for each one outlined. Where puritty's screen is written
+element at a time it is a builder already (`Hot.geng`, `m4-unique.md`
+§UQ6). No code there is has the probe's shape.
+
+### WR39.5 · What would write `Array.set` in place
+
+1. **Nothing: a step loop's memory is an owned builder.** In place today,
+   checked by the ownership checker, which refuses a program that would
+   keep an old version (`m4-own.md` §OW27), and what the probe measures.
+   `Array.set`'s documentation already sends a loop to `Builder.set`. The
+   cost is the program's: `taken` on the step, and `Builder.toArray` where
+   the result leaves the loop.
+2. **`Core.Pass.ArrayTransient` widened to `Array.set` and `update`**, a
+   write beside a push, under the same `linear` check (D976). It reaches
+   WR39.4's first row, the array a loop's own body writes, once
+   `FoldSpec` has opened the fold. It does not reach the probe: the
+   loop's body calls `Main.stepArray s`, and handing the version to
+   another function refuses the loop (the passed Core of `runArray` has
+   `app Main.stepArray s` inside the join; the inliner leaves a step of
+   this size where it is). Natively and on JavaScript only, as `arraytr`
+   is; the BEAM's tree needs nothing.
+3. **That, across calls**: a function whose `Array` parameter is only
+   read, written and answered gets a twin over a transient, which a loop
+   calls with its own. This is D913's `$u` copies (`m4-unique.md` §UQ12),
+   which D918 and the ownership work replaced with a type a programmer
+   writes; built here it would be a second way to say what `taken` says,
+   inferred and silently lost by a refactor (`m4-unique-questions.md` Q1's
+   example).
+
+### WR39.6 · For Gilbert
+
+1. **The step loop's memory is an owned `Array.Builder`, and nothing is
+   built to write `Array.set` in place (Dgmk33).** *Leaning: yes.* It is in
+   place on every target now, 7 to 21 ns a step at any size, the checker
+   answers the same goals, and the ownership checker promises it, which
+   option 3 could not. `docs/user/refinements.md` gains the probe's
+   machine as its example of a refined memory, written over a builder.
+2. **Option 2, `ArrayTransient` taking `Array.set`.** *Leaning: registered,
+   not now.* Its sites are short arrays, its gain WR39.2's first row; a
+   loop over a long array is a builder's.
+3. **The callback gap, WR39.3's second item**: an element a callback is
+   handed carries the array's element fact wherever the callback is
+   walked, not only where its result is made. *Leaning: build it next*: it
+   is a goal refuted that holds, which stops a build, and it is met as soon
+   as a program refines what it maps over.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 

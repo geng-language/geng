@@ -1,0 +1,219 @@
+module Main exposing (main)
+
+{-| A step loop updating a large array (geng-lang `m4-refine-wrap.md`
+§WR39): `run n s = run (n - 1) (step s)`, the state a record whose memory is
+an array, each step reading one element and writing one. The same machine
+over a plain `Array`, where `Array.set` copies the array natively and on
+JavaScript, and over an owned `Array.Builder`, written in place
+(`m4-own.md` §OW35). Each size is run `rounds` times and the best kept; it
+prints the size, the steps, the milliseconds and a check value, which both
+memories must agree on.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Console
+import Int64
+import Task exposing (Task)
+import Time
+
+
+rounds : Int
+rounds =
+    3
+
+
+{-| As many steps as copy about 2^27 elements in all, from 200 to 100,000. -}
+stepsAt : Int -> Int
+stepsAt size =
+    max 200 (min 100000 (134217728 // size))
+
+
+-- THE MACHINE OVER AN ARRAY
+
+
+type alias ArrayMachine =
+    { memory : Array (x : Int where 0 <= x && x < 256)
+    , pc : Int where 0 <= pc && pc < Array.length memory && Array.length memory <= 1048576
+    , acc : Int where 0 <= acc && acc < 256
+    }
+
+
+stepArray : ArrayMachine -> ArrayMachine
+stepArray s =
+    let
+        n =
+            Array.length s.memory
+
+        x =
+            Array.getProven s.pc s.memory
+
+        acc =
+            modBy 256 (s.acc + x * 3 + 1)
+
+        at =
+            modBy n (s.pc * 7 + acc)
+    in
+    { memory = Array.set at acc s.memory
+    , pc = modBy n (s.pc + 1 + acc)
+    , acc = acc
+    }
+
+
+runArray : Int -> ArrayMachine -> ArrayMachine
+runArray k s =
+    if k <= 0 then
+        s
+
+    else
+        runArray (k - 1) (stepArray s)
+
+
+-- THE MACHINE OVER AN OWNED BUILDER
+
+
+type alias BuilderMachine =
+    { memory : Builder (x : Int where 0 <= x && x < 256)
+    , pc : Int where 0 <= pc && pc < Builder.length memory && Builder.length memory <= 1048576
+    , acc : Int where 0 <= acc && acc < 256
+    }
+
+
+stepBuilder : (taken s : BuilderMachine) -> BuilderMachine
+stepBuilder s =
+    let
+        n =
+            Builder.length s.memory
+
+        x =
+            Builder.getProven s.pc s.memory
+
+        acc =
+            modBy 256 (s.acc + x * 3 + 1)
+
+        at =
+            modBy n (s.pc * 7 + acc)
+    in
+    { memory = Builder.set at acc s.memory
+    , pc = modBy n (s.pc + 1 + acc)
+    , acc = acc
+    }
+
+
+runBuilder : Int -> (taken s : BuilderMachine) -> BuilderMachine
+runBuilder k s =
+    if k <= 0 then
+        s
+
+    else
+        runBuilder (k - 1) (stepBuilder s)
+
+
+-- RUNNING
+
+
+initial : (size : Int where size <= 1048576) -> Array (x : Int where 0 <= x && x < 256)
+initial size =
+    Array.initialize size 0 (\i -> modBy 256 (i * 31 + 7))
+
+
+sumOf : Array Int -> Int
+sumOf memory =
+    Array.foldl (\x total -> modBy 16777216 (total * 31 + x)) 0 memory
+
+
+arrayCheck : (size : Int where size <= 1048576) -> Int -> Int
+arrayCheck size steps =
+    let
+        memory =
+            initial size
+    in
+    if Array.length memory > 0 && Array.length memory <= 1048576 then
+        let
+            done =
+                runArray steps { memory = memory, pc = 0, acc = 0 }
+        in
+        sumOf done.memory + done.pc + done.acc
+
+    else
+        0
+
+
+builderCheck : (size : Int where size <= 1048576) -> Int -> Int
+builderCheck size steps =
+    let
+        memory =
+            Builder.fromArray (initial size)
+    in
+    if Builder.length memory > 0 && Builder.length memory <= 1048576 then
+        let
+            done =
+                runBuilder steps { memory = memory, pc = 0, acc = 0 }
+
+            pc =
+                done.pc
+
+            acc =
+                done.acc
+        in
+        sumOf (Builder.toArray done.memory) + pc + acc
+
+    else
+        0
+
+
+main : Task Never {}
+main =
+    [ sized 256, sized 4096, sized 65536, sized 1048576 ]
+        |> Array.flatten
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+sized : (size : Int where size <= 1048576) -> Array (Task x {})
+sized size =
+    [ time "array base" size 0 (\_ -> arrayCheck size 0)
+    , time "builder base" size 0 (\_ -> builderCheck size 0)
+    , time "array" size (stepsAt size) (\_ -> arrayCheck size (stepsAt size))
+    , time "builder" size (stepsAt size) (\_ -> builderCheck size (stepsAt size))
+    , time "builder long" size longSteps (\_ -> builderCheck size longSteps)
+    ]
+
+
+{-| The builder's own run, long enough to time a step. -}
+longSteps : Int
+longSteps =
+    10000000
+
+
+time : String -> Int -> Int -> ({} -> Int) -> Task x {}
+time name size steps work =
+    let
+        once best left =
+            if left == 0 then
+                Task.succeed best
+
+            else
+                Task.await Time.now <| \before ->
+                    let
+                        check =
+                            work {}
+                    in
+                    Task.await Time.now <| \after ->
+                        let
+                            ms =
+                                Int64.toInt (Time.inMilliseconds (Time.diff before after))
+                        in
+                        once
+                            (if ms < best.ms then
+                                { ms = ms, check = check }
+
+                             else
+                                best
+                            )
+                            (left - 1)
+    in
+    once { ms = 1000000, check = 0 } rounds
+        |> Task.andThen
+            (\best ->
+                Console.write (name ++ "\t" ++ String.fromInt size ++ "\t" ++ String.fromInt steps ++ "\t" ++ String.fromInt best.ms ++ "\t" ++ String.fromInt best.check ++ "\n")
+            )

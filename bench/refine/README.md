@@ -70,3 +70,8 @@
   bytes a value; `run.py solver` the Omega test on the goals a value read
   as one integer raises; `probe/src/Main.geng` is 10 goals over an
   address as bytes, each one's truth in its comment.
+- `inplace/` is `m4-refine-wrap.md` §WR39: a step loop updating a large
+  array. `run.py` times one machine's step over a plain `Array` and over
+  an owned `Array.Builder` at 256 to 2^20 elements, natively, on node and
+  on the BEAM, less each memory's run of no steps; `probe/src/Main.geng` is
+  the checker's goals over both memories, each one's truth in its comment.

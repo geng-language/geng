@@ -11139,8 +11139,13 @@ the way to build the first Geng-written compiler from source.
       (§WR36), and `^` between two literals in a predicate, folded where
       it is read (§WR37, Dgmk31), which ends Dgmk30, and `2 ^ k` with `k`
       a value, code's `pow` known by its facts, a `BigInt`'s shifts, mask
-      and fit by a value width through it (§WR38, Dgmk32); next, the other
-      surveys. Left by §WR38: a `pow` in code owing its type's range; a
+      and fit by a value width through it (§WR38, Dgmk32), and a step loop
+      updating a large array surveyed (§WR39: an owned builder in place at
+      every size, 7 to 21 ns a step natively and on node where `Array.set`
+      copies, the checker's goals the same over either), which ends §WR3's
+      surveys; Dgmk33 asked. Left by §WR39: `ArrayTransient` taking
+      `Array.set` (registered); an element `Array.map`'s callback hands to
+      a function that needs its refinement is refuted. Left by §WR38: a `pow` in code owing its type's range; a
       floored quotient by a value divisor (`shiftRightBy k`); a join's
       `2 ^ (2 * k)`. Left by §WR36: `BigInt`'s functions in a predicate,
       its divisions' `Maybe`s, a square known to be at least 0 at every

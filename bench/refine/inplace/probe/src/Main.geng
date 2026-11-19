@@ -1,0 +1,103 @@
+module Main exposing (main)
+
+{-| The step loop's goals (`m4-refine-wrap.md` §WR39), true (T) and false
+(F), over a plain `Array` and an owned `Array.Builder`: what the checker
+answers about a memory a step writes, whichever it is. -}
+
+import Array.Builder as Builder exposing (Builder)
+import Task exposing (Task)
+
+
+type alias Machine =
+    { memory : Array (x : Int where 0 <= x && x < 256)
+    , pc : Int where 0 <= pc && pc < Array.length memory && Array.length memory <= 1048576
+    }
+
+
+type alias BuilderMachine =
+    { memory : Builder (x : Int where 0 <= x && x < 256)
+    , pc : Int where 0 <= pc && pc < Builder.length memory && Builder.length memory <= 1048576
+    }
+
+
+{-| T: a byte written keeps the memory's elements, its length the pc's. -}
+store : Machine -> Machine
+store s =
+    { s | memory = Array.set s.pc (modBy 256 (s.pc * 3)) s.memory }
+
+
+{-| F: 256 is not a byte. -}
+storeWide : Machine -> Machine
+storeWide s =
+    { s | memory = Array.set s.pc 256 s.memory }
+
+
+{-| F: the pc one past the end. -}
+advancePast : Machine -> Machine
+advancePast s =
+    { s | pc = s.pc + 1 }
+
+
+{-| T: the pc advanced around the memory. -}
+advance : Machine -> Machine
+advance s =
+    { s | pc = modBy (Array.length s.memory) (s.pc + 1) }
+
+
+{-| T: a builder's byte written keeps it. -}
+storeBuilder : (taken s : BuilderMachine) -> BuilderMachine
+storeBuilder s =
+    { s | memory = Builder.set s.pc (modBy 256 (s.pc * 3)) s.memory }
+
+
+{-| F: and 256 does not. -}
+storeBuilderWide : (taken s : BuilderMachine) -> BuilderMachine
+storeBuilderWide s =
+    { s | memory = Builder.set s.pc 256 s.memory }
+
+
+{-| T: two bytes read from the memory sum below 512. -}
+pair : (s : Machine) -> (i : Int where 0 <= i && i < Array.length s.memory) -> (r : Int where r < 511)
+pair s i =
+    Array.getProven i s.memory + Array.getProven s.pc s.memory
+
+
+{-| T: each element `map`'s callback is given is one of the array's. -}
+mapped : Array (x : Int where 0 <= x && x < 256) -> Array (y : Int where 0 <= y && y < 512)
+mapped bytes =
+    Array.map (\x -> x * 2) bytes
+
+
+{-| What the three below hand each element to. -}
+needs : (n : Int where n <= 1048576) -> Int
+needs n =
+    n + 1
+
+
+{-| T, refuted today (§WR39.3): an element `map`'s callback hands on
+keeps its refinement. -}
+handed : Array (n : Int where n <= 1048576) -> Array Int
+handed sizes =
+    Array.map (\n -> needs n) sizes
+
+
+{-| T, refuted today: the same, piped. -}
+handedPiped : Array (n : Int where n <= 1048576) -> Array Int
+handedPiped sizes =
+    sizes |> Array.map (\n -> needs n)
+
+
+{-| T, refuted today: the same, with a literal's elements. -}
+handedLiteral : Array Int
+handedLiteral =
+    let
+        sizes : Array (n : Int where n <= 1048576)
+        sizes =
+            [ 256, 4096 ]
+    in
+    Array.map (\n -> needs n) sizes
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
