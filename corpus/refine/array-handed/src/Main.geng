@@ -1,0 +1,123 @@
+module Main exposing (main)
+
+{-| The elements a callback is handed (`m4-refine-wrap.md` Dgmk33): a lambda
+passed to `core`'s `map`, `indexedMap`, `keepIf`, `any`, `findFirst`,
+`update`, `sortWith` or `Maybe.map` knows each argument it is handed as an
+element of the array, or the payload of the `Maybe`, it was given, so a call
+inside it that needs the element's refinement is proved. A `let`'s constant
+with a refined type is read as a top-level one is, so what its signature
+says, of it or of its elements, is known where it is read.
+-}
+
+import Array
+import Task exposing (Task)
+
+
+needs : (n : Int where 0 <= n && n <= 1048576) -> Int
+needs n =
+    n
+
+
+{-| Each size is one `needs` takes. -}
+mapped : Array (n : Int where 0 <= n && n <= 1048576) -> Array Int
+mapped sizes =
+    Array.map (\n -> needs n) sizes
+
+
+{-| Not with sizes up to one more: refuted, a size 1048577. -}
+mappedWide : Array (n : Int where 0 <= n && n <= 1048577) -> Array Int
+mappedWide sizes =
+    Array.map (\n -> needs n) sizes
+
+
+{-| Piped, the same. -}
+piped : Array (n : Int where 0 <= n && n <= 1048576) -> Array Int
+piped sizes =
+    sizes |> Array.map (\n -> needs n)
+
+
+{-| Over a literal, its elements known where it is written. -}
+literal : Array Int
+literal =
+    Array.map (\n -> needs n) [ 1, 2, 3 ]
+
+
+{-| Over an array a callback made, the made element's fact. -}
+remade : Array Int -> Array Int
+remade raw =
+    Array.map (\n -> needs n) (Array.map (\x -> modBy 1024 x) raw)
+
+
+{-| `indexedMap`'s element, beside its index. -}
+indexed : Array (n : Int where 0 <= n && n <= 1048576) -> Array Int
+indexed sizes =
+    Array.indexedMap (\i n -> needs n + i) sizes
+
+
+{-| A test, `keepIf`'s, `any`'s and `findFirst`'s. -}
+kept : Array (n : Int where 0 <= n && n <= 1048576) -> Bool
+kept sizes =
+    Array.any (\n -> needs n > 4) (Array.keepIf (\n -> needs n < 9) sizes)
+        && Array.findFirst (\n -> needs n == 2) sizes /= Nothing
+
+
+{-| `update`'s callback is handed the element at the index. -}
+updated : Array (n : Int where 0 <= n && n <= 1048576) -> Array Int
+updated sizes =
+    Array.update 0 (\n -> needs n) sizes
+
+
+{-| `sortWith` is handed two elements. -}
+sorted : Array (n : Int where 0 <= n && n <= 1048576) -> Array Int
+sorted sizes =
+    Array.sortWith (\a b -> compare (needs a) (needs b)) sizes
+
+
+{-| A `Maybe`'s payload. -}
+payload : Maybe (n : Int where 0 <= n && n <= 1048576) -> Maybe Int
+payload size =
+    Maybe.map (\n -> needs n) size
+
+
+{-| An array whose elements nothing is known of: refuted, a size -1. -}
+unknown : Array Int -> Array Int
+unknown sizes =
+    Array.map (\n -> needs n) sizes
+
+
+{-| A `let`'s constant with refined elements, known where it is read. -}
+letSizes : Array Int
+letSizes =
+    let
+        sizes : Array (n : Int where 0 <= n && n <= 1048576)
+        sizes =
+            [ 256, 4096 ]
+    in
+    Array.map (\n -> needs n) sizes
+
+
+{-| Not with sizes up to one more: refuted, a size 1048577. -}
+letSizesWide : Array Int
+letSizesWide =
+    let
+        sizes : Array (n : Int where 0 <= n && n <= 1048577)
+        sizes =
+            [ 256, 4096 ]
+    in
+    Array.map (\n -> needs n) sizes
+
+
+{-| A `let`'s refined `Int`, its refinement known where it is read. -}
+letOne : Int
+letOne =
+    let
+        size : (s : Int where 0 <= s && s <= 4096)
+        size =
+            4096
+    in
+    needs size
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

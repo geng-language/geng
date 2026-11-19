@@ -51,7 +51,9 @@ and one gap found, a callback's element handed on (§WR39, Dgmk33), and
 `Array.set` in a loop's body measured, 2 to 5 times as fast in place
 where a loop sets each cell of a row (§WR39.7), and written in place
 through the transient (§WR40, Dgmk34), the quadratic shapes report no
-longer naming one (§WR41).**
+longer naming one (§WR41); and the gap closed, an element a callback of
+`core`'s is handed known as one of its array's, and a `let`'s constant
+read as a top-level one is (§WR42, Dgmk33).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -3685,6 +3687,96 @@ folds are no longer named; `Pages.unpackText`'s set and `Term.popKeys`'s
 still are, and both are loops the pass refuses (the first hands its array
 to its local `guarded`), so both still copy.
 
+## WR42 · An element a callback is handed (2026-11-19)
+
+Dgmk33's second half, §WR39.3's gap. **A lambda passed to one of `core`'s
+callbacks that is handed elements of an array, or the payload of a
+`Maybe`, it is given knows each such argument as an element read of it:
+what the array's elements are known to be holds inside the callback, where
+its goals are asked. A `let`'s constant with a refined type is read as a
+call with no arguments, as a top-level one is (TO15), so what its
+signature says of it and of its elements is known where it is read.
+`corpus/refine/array-handed`: 20 goals, the 17 true ones proved and the 3
+false ones refuted; the bench probe's three `handed` goals (§WR39.3), each
+refuted before, are proved.**
+
+### WR42.1 · Why the first walk did not know
+
+§WR31 walks `map`'s callback again wherever an element of what it made is
+read, its element binder read as one of the array's (`madeElement`), so
+what the callback *makes* is known. Its goals are asked by the call's own
+walk, the first, and there the lambda was an argument like any other:
+walked in order, before the array after it was, its binders fresh and
+nothing known of them. `Array.map (\n -> needs n) sizes` asked `needs`'s
+`n <= 1048576` of an `n` nothing was known of, and refuted it with
+`n = 1048577` whatever `sizes`' elements were.
+
+### WR42.2 · What is built
+
+`handedOf` is a table of `core`'s callbacks that are handed elements: of
+each, the callback's argument and, of its binders, which are elements of
+which of the call's arguments.
+
+| function | the callback | its binders that are elements |
+|---|---|---|
+| `Array.map`, `keepIf`, `mapAndKeepJust`, `mapAndFlatten`, `findFirst`, `findLast`, `any`, `all`, `partition`, `sortBy` | first | its first, of the array |
+| `Array.indexedMap` | first | its second, of the array |
+| `Array.update` | second | its first, of the array |
+| `Array.sortWith` | first | both, of the array |
+| `Maybe.map`, `andThen`, `keepIf` | first | its first, the payload |
+
+Where a lambda is passed for one (`callRefined`, for a callee with a
+signature's names, and `callUnknown`, for one without), it is walked after
+the call's other arguments, so the array's key is known, by
+`callbackLambda`, which binds its binders fresh as before and then reads
+each one the table names as an element of that key: its payload's facts
+(`knowPayload`) and its element facts with the callbacks that made them
+(`readElement`), as `madeElement` reads its own binder. `indexedMap`'s
+index was already a refined callback's argument, `0 <= i < Array.length
+array`; its element is now read beside it. A function passed by name is
+not walked here: one whose arguments are refined cannot be passed as a
+value (D829), and one whose are not owes nothing.
+
+The folds are not in the table: `foldAsLoop` walks their step as a loop's
+body, and its element is read where the loop's `an element` is
+(§WR30), which the first walk already did.
+
+A `let`'s constant with a signature is a `VFunction` of no arguments, and
+reading it was `VOther`: its signature's result was proved where it was
+defined and known nowhere it was used. `eval`'s `EVar` now calls it as
+`globalValueOf` calls a top-level constant, `callRefined` with no
+arguments, so its result refinement, and its elements' (§WR30), are known
+of a fresh value at each read. A `let`'s function is as it was.
+
+### WR42.3 · What it holds
+
+| case | goals | what |
+|---|---|---|
+| `mapped`, `piped`, `literal`, `remade` | 4 proved | `map`'s element: an array's refinement, piped, a literal's values, another `map`'s made element |
+| `indexed`, `kept` (`keepIf`, `any`, `findFirst`), `updated`, `sorted` (both), `payload` | 8 proved | each callback in the table but the folds' |
+| `letSizes.sizes`, `letSizes`, `letOne.size`, `letOne`, `letSizesWide.sizes` | 5 proved | a `let`'s constant's elements and its own refinement, read where it is used |
+| `mappedWide`, `letSizesWide` | 2 refuted | elements up to 1048577, `n = 1048577` |
+| `unknown` | 1 refuted | an array nothing is known of, `n = -1` |
+
+**Each half fails without it**: with the element read dropped from
+`callbackLambda` the case, then its first 14 goals, refuted all 14, and
+with the `let` read put back to `VOther`, `letSizes` is refuted (`n = -1`)
+and `letOne` is not checked. Every other `refine` case reports as it did,
+`core`'s among them, and `oracle` and `quad` hold.
+
+On puritty's `vt` the change moves nothing: its 22 goals not proved are
+each a sum or a product that may wrap (`plainHeads`, `splitAt`,
+`bandEdges`), none a callback's element.
+
+### WR42.4 · What it does not do yet
+
+A callback in a package's own function that hands its argument elements is
+not in the table, which is `core`'s; a signature cannot say so yet, as it
+cannot say what a callback makes (§WR31). `Dict`'s and `Set`'s callbacks
+are handed keys and values nothing is known of, since neither carries
+element facts. A name passed for a callback, `Array.map needs sizes`, is
+refused as a value as before (D829); `\n -> needs n` is the way.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
@@ -3761,6 +3853,7 @@ is built to write a plain `Array`'s `set` in place across a call
 measured before it is decided (§WR39.7). The checker's gap is built next:
 an element a callback is handed carries the array's element fact wherever
 the callback is walked, not only where its result is made (§WR39.3).
+Built in §WR42, with a `let`'s constant read as a top-level one is.
 
 ## Dgmk32 · A predicate's `2 ^ k` is code's `pow` with an `Int` exponent, known by its facts
 
@@ -3877,6 +3970,6 @@ reads.
   exponent, known by its facts (§WR38).
 - **Dgmk33** — a step loop's memory is an owned builder; an element a
   callback is handed carries its fact; `Array.set` in place measured first
-  (§WR39).
+  (§WR39, built §WR42).
 - **Dgmk34** — a loop's own `Array.set`, `update` and `get` go through the
   transient (§WR40).

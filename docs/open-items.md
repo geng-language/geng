@@ -11147,10 +11147,13 @@ the way to build the first Geng-written compiler from source.
       and `Array.set` in a loop's body measured on puritty's `vt`, 2 to 5
       times as fast in place where a loop sets each cell of a row
       (§WR39.7), and a loop's own `Array.set`, `update` and `get` written
-      through the transient (§WR40, Dgmk34). Left by §WR39: an element
-      `Array.map`'s callback hands to a function that needs its refinement
-      is refuted (Dgmk33, next). Quad's `accwalk` no longer names a set the
-      pass writes in place (§WR41). Left by §WR40: a `Popped` name read
+      through the transient (§WR40, Dgmk34). Quad's `accwalk` no longer
+      names a set the pass writes in place (§WR41). An element a callback
+      of `core`'s is handed is known as one of its array's, and a `let`'s
+      constant is read as a top-level one is (§WR42, Dgmk33). Left by
+      §WR42: a package's own callbacks handing elements, which no
+      signature can say; `Dict`'s and `Set`'s callbacks, handed keys and
+      values nothing is known of. Left by §WR40: a `Popped` name read
       by `get`. Left by §WR38: a `pow` in code owing its type's range; a
       floored quotient by a value divisor (`shiftRightBy k`); a join's
       `2 ^ (2 * k)`. Left by §WR36: `BigInt`'s functions in a predicate,

@@ -2610,7 +2610,15 @@ leaf ctx env e state =
         EVar name ->
             when Dict.get name env.locals is
                 Just (VFunction callable) ->
-                    { value = VOther, state = usedAsValue env e.span callable (escape callable.key state) }
+                    if isFunctionType e.type_ then
+                        { value = VOther, state = usedAsValue env e.span callable (escape callable.key state) }
+
+                    else
+                        -- a `let`'s constant with a refined type, a call with
+                        -- no arguments as a top-level one is (TO15), so what
+                        -- its signature promises, its elements' among it, is
+                        -- known where it is read (Dgmk33)
+                        callRefined ctx env e callable [] (escape callable.key state)
 
                 Just (VInline _) ->
                     -- never met: one is bound only where every use is a call
@@ -3657,7 +3665,7 @@ callUnknown ctx env e head args state =
                     (eval ctx env Nothing head.fn state).state
 
         walked =
-            evalAll ctx env args walkedFn
+            evalHanded ctx env e args walkedFn
 
         made =
             when pureCall head walked.values e.type_ walked.state is
@@ -3937,13 +3945,22 @@ callRefined ctx env e callable args state =
         -- callback's facts as a lambda's body is.
         callbackArg i arg =
             if not (refinedCallback i) then
-                Nothing
+                if isLambda arg && Array.any (\h -> h.callback == i) (maybeToArray handed) then
+                    Just (stripTypes arg)
+
+                else
+                    Nothing
 
             else if isLambda arg then
                 Just (stripTypes arg)
 
             else
                 etaExpand (callbackAt i) arg
+
+        -- a callback of `core`'s handed the elements of an array or a
+        -- `Maybe` it is given, walked knowing them (Dgmk33)
+        handed =
+            handedOf e args
 
         plain =
             Array.indexedMap (\i arg -> { i = i, arg = arg }) args
@@ -3987,7 +4004,7 @@ callRefined ctx env e callable args state =
                     (\{ i, arg } acc ->
                         when callbackArg i arg is
                             Just lambda ->
-                                callbackLambda ctx env callable.name names (callbackAt i) lambda acc
+                                callbackLambda ctx env callable.name names (callbackAt i) (handedKeys handed i plain.values) lambda acc
 
                             Nothing ->
                                 acc
@@ -4776,6 +4793,138 @@ madeOf key origin values from state =
                 state
 
 
+{-| A callback of `core`'s that is handed elements of an array, or the
+payload of a `Maybe`, it is given: the callback's argument, and of each of
+its binders that is one, the argument it is an element of (Dgmk33). A lambda
+passed for it is walked after the call's other arguments, its binders known
+as elements are wherever one is read, so what the array's elements are known
+to be holds inside it.
+-}
+type alias Handed =
+    { callback : Int
+    , elements : Array { binder : Int, from : Int }
+    }
+
+
+handedOf : Expr -> Array Expr -> Maybe Handed
+handedOf e args =
+    let
+        one =
+            Just { callback = 0, elements = [ { binder = 0, from = 1 } ] }
+    in
+    when e.node is
+        EApp app ->
+            when (headOf app.fn).fn.node is
+                EGlobal q ->
+                    if q.home.package /= "core" then
+                        Nothing
+
+                    else
+                        when { module_ = q.home.module_, name = q.name, arity = Array.length args } is
+                            { module_ = "Array", name = "indexedMap", arity = 2 } ->
+                                Just { callback = 0, elements = [ { binder = 1, from = 1 } ] }
+
+                            { module_ = "Array", name = "update", arity = 3 } ->
+                                Just { callback = 1, elements = [ { binder = 0, from = 2 } ] }
+
+                            { module_ = "Array", name = "sortWith", arity = 2 } ->
+                                Just { callback = 0, elements = [ { binder = 0, from = 1 }, { binder = 1, from = 1 } ] }
+
+                            { module_ = "Array", name = name, arity = 2 } ->
+                                if Array.member name [ "map", "keepIf", "mapAndKeepJust", "mapAndFlatten", "findFirst", "findLast", "any", "all", "partition", "sortBy" ] then
+                                    one
+
+                                else
+                                    Nothing
+
+                            { module_ = "Maybe", name = name, arity = 2 } ->
+                                if Array.member name [ "map", "andThen", "keepIf" ] then
+                                    one
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| The keys of what the callback at `i` is handed elements of, from the
+call's argument values. -}
+handedKeys : Maybe Handed -> Int -> Array Value -> Array { binder : Int, key : String }
+handedKeys handed i values =
+    when handed is
+        Just h ->
+            if h.callback /= i then
+                []
+
+            else
+                Array.mapAndKeepJust
+                    (\el ->
+                        Array.get el.from values
+                            |> Maybe.andThen containerKey
+                            |> Maybe.map (\key -> { binder = el.binder, key = key })
+                    )
+                    h.elements
+
+        Nothing ->
+            []
+
+
+{-| A call's arguments walked in order, but a lambda passed for a callback
+`handedOf` names walked last, knowing its binders as elements of what the
+call was given (Dgmk33). -}
+evalHanded : Context -> Env -> Expr -> Array Expr -> State -> { values : Array Value, state : State }
+evalHanded ctx env e args state =
+    let
+        handed =
+            handedOf e args
+
+        lambdaAt =
+            handed
+                |> Maybe.andThen (\h -> Array.get h.callback args |> Maybe.map (\arg -> { i = h.callback, arg = stripTypes arg }))
+                |> Maybe.andThen
+                    (\c ->
+                        when c.arg.node is
+                            ELam _ ->
+                                Just c
+
+                            _ ->
+                                Nothing
+                    )
+    in
+    when lambdaAt is
+        Nothing ->
+            evalAll ctx env args state
+
+        Just c ->
+            let
+                plain =
+                    Array.indexedMap (\i arg -> { i = i, arg = arg }) args
+                        |> Array.foldl
+                            (\{ i, arg } acc ->
+                                if i == c.i then
+                                    { acc | values = Array.pushLast VOther acc.values }
+
+                                else
+                                    let
+                                        walked =
+                                            eval ctx env Nothing arg acc.state
+                                    in
+                                    { values = Array.pushLast walked.value acc.values, state = walked.state }
+                            )
+                            { values = [], state = state }
+            in
+            { values = plain.values
+            , state = callbackLambda ctx env "" Dict.empty [] (handedKeys handed c.i plain.values) c.arg plain.state
+            }
+
+
 {-| What `core`'s array functions do with elements, which no signature can
 say (`m4-refine-wrap.md` §WR30, Dgmk25): the value a call gives out is one of
 the array's elements, and the array a call answers has its elements from the
@@ -5091,8 +5240,8 @@ asLambda arg =
 callback's argument refinements, read with the call's names, and its tails
 owing the callback's result refinement.
 -}
-callbackLambda : Context -> Env -> String -> Dict String Value -> Array Core.Named -> Expr -> State -> State
-callbackLambda ctx env callee names callbacks lambda state =
+callbackLambda : Context -> Env -> String -> Dict String Value -> Array Core.Named -> Array { binder : Int, key : String } -> Expr -> State -> State
+callbackLambda ctx env callee names callbacks handed lambda state =
     when lambda.node is
         ELam { binders, body } ->
             let
@@ -5156,8 +5305,23 @@ callbackLambda ctx env callee names callbacks lambda state =
                         )
                         bound.state
                         callbacks
+
+                -- an argument that is an element of an array, or the payload
+                -- of a `Maybe`, the call was given, read as one (Dgmk33)
+                withHanded =
+                    Array.foldl
+                        (\h acc ->
+                            when Array.get h.binder binders |> Maybe.map valueOf is
+                                Just v ->
+                                    readElement inner h.key v (knowPayload inner h.key v acc)
+
+                                Nothing ->
+                                    acc
+                        )
+                        withElements
+                        handed
             in
-            (eval ctx { inner | facts = facts } tail body withElements).state
+            (eval ctx { inner | facts = facts } tail body withHanded).state
 
         _ ->
             state

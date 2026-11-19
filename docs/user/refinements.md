@@ -368,7 +368,13 @@ the same of an `Array.Builder` and of a `Maybe`'s payload, at a signature's
 arguments and result and at a record alias's field. What each element is,
 is known wherever one is read and asked wherever an array is given, a
 table saying what `core`'s array functions do with elements (`set`,
-`pushLast`, a literal, what `map`'s or `initialize`'s callback makes).
+`pushLast`, a literal, what `map`'s or `initialize`'s callback makes). A
+lambda given to `core`'s `map`, `indexedMap`, `keepIf`, `any`, `all`,
+`findFirst`, `update`, `sortBy`, `sortWith` or `Maybe.map` knows each
+element it is handed as one of the array's, so `Array.map (\n -> needs n)
+sizes` is proved when `sizes`' elements are what `needs` asks (§WR42). A
+`let`'s constant with a signature, `sizes : Array (n : Int where ...)`, is
+known by its signature where it is read, as a top-level one is.
 
 A loop that steps a large array writes it as an owned builder
 ([`m4-refine-wrap.md`] §WR39, Dgmk33): written in place on every target,
@@ -1183,7 +1189,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | after | refined type aliases, and `core`'s `Nat` | built (§RF35) |
 | T1 | records: the checker reads fields, and a predicate reads a record's fields | built (`m4-refine-t1.md` TO4, TO5); a refined alias in a signature's record (TO6, Dnene14); 13 of the 30 rows proved, 10 waiting on constructors (TO7); a predicate on a field (TO8, Dnene15) |
 | T1 | measures with constructors, in six pieces (Dnene16, Dnene17) | `Array.Builder.length` (TO10), constructors and array patterns as facts (TO11), `Maybe.isJust` and `Result.isOk` in `core`'s contracts (TO12), refined payloads (TO13) and `@measure` (TO14) built; recursive measures to come |
-| wrap | wrapping arithmetic, bits and other integer types ([`m4-refine-wrap.md`]) | remainders, `==` on records, equal calls, helpers walked, the JSON report, `@candidate`, `Bitwise` by a constant and between values, `popCount`, the other integer types and `BigInt`, `^` and `2 ^ k`, and refined elements of arrays, builders, record fields and `Maybe` payloads built (§WR4 to §WR38); `BigInt`'s functions in a predicate and a callback's element handed on to come |
+| wrap | wrapping arithmetic, bits and other integer types ([`m4-refine-wrap.md`]) | remainders, `==` on records, equal calls, helpers walked, the JSON report, `@candidate`, `Bitwise` by a constant and between values, `popCount`, the other integer types and `BigInt`, `^` and `2 ^ k`, and refined elements of arrays, builders, record fields and `Maybe` payloads built, and a callback's element handed on (§WR4 to §WR42); `BigInt`'s functions in a predicate to come |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
 resolves each predicate's names and type-checks it, then proves every call,
