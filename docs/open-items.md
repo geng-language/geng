@@ -11153,8 +11153,8 @@ the way to build the first Geng-written compiler from source.
       constant is read as a top-level one is (§WR42, Dgmk33). Left by
       §WR42: a package's own callbacks handing elements, which no
       signature can say; `Dict`'s and `Set`'s callbacks, handed keys and
-      values nothing is known of. Left by §WR40: a `Popped` name read
-      by `get`. Left by §WR38: a `pow` in code owing its type's range; a
+      values nothing is known of. A name a pop left read by `get` before
+      the push, through the transient (§WR44), which §WR40 left. Left by §WR38: a `pow` in code owing its type's range; a
       floored quotient by a value divisor (`shiftRightBy k`); a join's
       `2 ^ (2 * k)`. `BigInt`'s exact functions in a predicate (§WR43).
       Left by §WR43: `BigInt.abs`, `min` and `max` in a predicate, which

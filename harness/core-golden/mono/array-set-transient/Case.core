@@ -43,6 +43,10 @@ module Case
   forkedKept
   updateReads
   updateReadsKept
+  popGet
+  popGetKept
+  popGetAfter
+  popGetAfterKept
 
 field$at : (Basics.Int, Basics.Int, { cells : Array.Transient.Transient Basics.Int, count : Basics.Int } -> { cells : Array.Transient.Transient Basics.Int, count : Basics.Int })
 field$at =
@@ -2354,6 +2358,708 @@ outsideKept =
                         80i32
                     i
                     acc
+
+    in
+      jump $t0
+        i
+        n
+        acc
+
+popGet$at : (Basics.Int, Basics.Int, Array.Transient.Transient Basics.Int -> Array.Transient.Transient Basics.Int)
+popGet$at =
+  \i, n, acc ->
+    join
+      $t0 =
+        \i, n, acc ->
+          let
+            $m3 =
+              prim i32_lt
+                i
+                n
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_add
+                    i
+                    1i32
+                  n
+                  let
+                    $n13 =
+                      prim tr_length
+                        acc
+                  in
+                    case
+                      $n13
+                    of
+                      0i32 ->
+                        prim tr_from_array
+                          array
+                            i
+                      _ ->
+                        let
+                          $n14 =
+                            prim tr_get
+                              acc
+                              prim i32_sub
+                                $n13
+                                1i32
+                        in
+                          let
+                            $n15 =
+                              prim i32_mul
+                                $n14
+                                3i32
+                            $n16 =
+                              prim i32_div
+                                i
+                                23i32
+                            $n17 =
+                              prim i32_mul
+                                $n16
+                                23i32
+                            $n18 =
+                              prim i32_sub
+                                i
+                                $n17
+                            $n19 =
+                              prim i32_sub
+                                $n18
+                                2i32
+                            $n20 =
+                              prim i32_sub
+                                $n13
+                                1i32
+                            $n21 =
+                              let
+                                $m0 =
+                                  prim i32_lt
+                                    $n19
+                                    0i32
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    prim i32_add
+                                      $n20
+                                      $n19
+                                  Basics.False#1 ->
+                                    $n19
+
+                            $n23 =
+                              let
+                                $m2 =
+                                  prim i32_lt
+                                    $n21
+                                    0i32
+                              in
+                                case
+                                  $m2
+                                of
+                                  Basics.True#0 ->
+                                    500i32
+                                  Basics.False#1 ->
+                                    let
+                                      $m1 =
+                                        prim i32_lt
+                                          $n21
+                                          $n20
+                                    in
+                                      case
+                                        $m1
+                                      of
+                                        Basics.True#0 ->
+                                          let
+                                            $n22 =
+                                              prim tr_get
+                                                acc
+                                                $n21
+                                          in
+                                            $n22
+                                        Basics.False#1 ->
+                                          500i32
+
+
+                            $n24 =
+                              prim i32_add
+                                $n15
+                                $n23
+                            $n25 =
+                              prim i32_sub
+                                $n13
+                                1i32
+                            $n26 =
+                              prim i32_add
+                                $n24
+                                $n25
+                            $n27 =
+                              prim i32_div
+                                $n26
+                                1000003i32
+                            $n28 =
+                              prim i32_mul
+                                $n27
+                                1000003i32
+                            $n29 =
+                              prim i32_sub
+                                $n26
+                                $n28
+                          in
+                            prim tr_set
+                              acc
+                              prim i32_sub
+                                $n13
+                                1i32
+                              $n29
+
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        i
+        n
+        acc
+
+popGet : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+popGet =
+  \i, n, acc ->
+    prim tr_to_array
+      app
+        Case.popGet$at
+        i
+        n
+        prim tr_from_array
+          acc
+
+popGetAfter : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+popGetAfter =
+  \i, n, acc ->
+    join
+      $t0 =
+        \i, n, acc ->
+          let
+            $m4 =
+              prim i32_lt
+                i
+                n
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_add
+                    i
+                    1i32
+                  n
+                  let
+                    $m3 =
+                      app
+                        Array.popLast$kI4
+                        acc
+                  in
+                    case
+                      $m3
+                    of
+                      (Maybe.Just#0 _) ->
+                        case
+                          $m3
+                        of
+                          (Maybe.Just#0 { initial = $n16, last = $n17 }) ->
+                            let
+                              $n18 =
+                                prim i32_add
+                                  $n17
+                                  i
+                              $n19 =
+                                prim i32_div
+                                  $n18
+                                  10007i32
+                              $n20 =
+                                prim i32_mul
+                                  $n19
+                                  10007i32
+                              $n21 =
+                                prim i32_sub
+                                  $n18
+                                  $n20
+                              $n22 =
+                                array
+                                  $n21
+                              $n23 =
+                                prim arr_append
+                                  $n16
+                                  $n22
+                            in
+                              app
+                                Array.set$kI4
+                                let
+                                  $n24 =
+                                    prim i32_div
+                                      i
+                                      23i32
+                                  $n25 =
+                                    prim i32_mul
+                                      $n24
+                                      23i32
+                                in
+                                  prim i32_sub
+                                    i
+                                    $n25
+                                let
+                                  $n26 =
+                                    prim i32_add
+                                      i
+                                      5i32
+                                  $n27 =
+                                    prim i32_div
+                                      $n26
+                                      23i32
+                                  $n28 =
+                                    prim i32_mul
+                                      $n27
+                                      23i32
+                                  $n29 =
+                                    prim i32_sub
+                                      $n26
+                                      $n28
+                                in
+                                  let
+                                    $n30 =
+                                      prim arr_length
+                                        $n16
+                                  in
+                                    let
+                                      $n31 =
+                                        let
+                                          $m0 =
+                                            prim i32_lt
+                                              $n29
+                                              0i32
+                                        in
+                                          case
+                                            $m0
+                                          of
+                                            Basics.True#0 ->
+                                              prim i32_add
+                                                $n30
+                                                $n29
+                                            Basics.False#1 ->
+                                              $n29
+
+                                    in
+                                      let
+                                        $m2 =
+                                          prim i32_lt
+                                            $n31
+                                            0i32
+                                      in
+                                        case
+                                          $m2
+                                        of
+                                          Basics.True#0 ->
+                                            9i32
+                                          Basics.False#1 ->
+                                            let
+                                              $m1 =
+                                                prim i32_lt
+                                                  $n31
+                                                  $n30
+                                            in
+                                              case
+                                                $m1
+                                              of
+                                                Basics.True#0 ->
+                                                  let
+                                                    $n32 =
+                                                      prim arr_get
+                                                        $n16
+                                                        $n31
+                                                  in
+                                                    $n32
+                                                Basics.False#1 ->
+                                                  9i32
+
+
+                                $n23
+
+                      Maybe.Nothing#1 ->
+                        array
+                          i
+
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        i
+        n
+        acc
+
+popGetAfterKept : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+popGetAfterKept =
+  \i, n, acc ->
+    join
+      $t0 =
+        \i, n, acc ->
+          let
+            $m5 =
+              let
+                $m0 =
+                  prim i32_lt
+                    i
+                    n
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n1 =
+                        app
+                          Case.foldlHelp$q140
+                          0i32
+                          acc
+                          0i32
+                          prim arr_length
+                            acc
+                    in
+                      prim i32_lt
+                        $n1
+                        0i32
+                  Basics.False#1 ->
+                    Basics.True#0
+
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                acc
+              Basics.False#1 ->
+                jump $t0
+                  prim i32_add
+                    i
+                    1i32
+                  n
+                  let
+                    $m4 =
+                      app
+                        Array.popLast$kI4
+                        acc
+                  in
+                    case
+                      $m4
+                    of
+                      (Maybe.Just#0 _) ->
+                        case
+                          $m4
+                        of
+                          (Maybe.Just#0 { initial = initial, last = last }) ->
+                            let
+                              $n2 =
+                                prim i32_add
+                                  last
+                                  i
+                              $n3 =
+                                prim i32_div
+                                  $n2
+                                  10007i32
+                              $n4 =
+                                prim i32_mul
+                                  $n3
+                                  10007i32
+                              $n5 =
+                                prim i32_sub
+                                  $n2
+                                  $n4
+                              $n6 =
+                                array
+                                  $n5
+                              pushed =
+                                prim arr_append
+                                  initial
+                                  $n6
+                            in
+                              app
+                                Array.set$kI4
+                                let
+                                  $n7 =
+                                    prim i32_div
+                                      i
+                                      23i32
+                                  $n8 =
+                                    prim i32_mul
+                                      $n7
+                                      23i32
+                                in
+                                  prim i32_sub
+                                    i
+                                    $n8
+                                let
+                                  $n9 =
+                                    prim i32_add
+                                      i
+                                      5i32
+                                  $n10 =
+                                    prim i32_div
+                                      $n9
+                                      23i32
+                                  $n11 =
+                                    prim i32_mul
+                                      $n10
+                                      23i32
+                                  $n12 =
+                                    prim i32_sub
+                                      $n9
+                                      $n11
+                                in
+                                  let
+                                    $n13 =
+                                      prim arr_length
+                                        initial
+                                  in
+                                    let
+                                      $n14 =
+                                        let
+                                          $m1 =
+                                            prim i32_lt
+                                              $n12
+                                              0i32
+                                        in
+                                          case
+                                            $m1
+                                          of
+                                            Basics.True#0 ->
+                                              prim i32_add
+                                                $n13
+                                                $n12
+                                            Basics.False#1 ->
+                                              $n12
+
+                                    in
+                                      let
+                                        $m3 =
+                                          prim i32_lt
+                                            $n14
+                                            0i32
+                                      in
+                                        case
+                                          $m3
+                                        of
+                                          Basics.True#0 ->
+                                            9i32
+                                          Basics.False#1 ->
+                                            let
+                                              $m2 =
+                                                prim i32_lt
+                                                  $n14
+                                                  $n13
+                                            in
+                                              case
+                                                $m2
+                                              of
+                                                Basics.True#0 ->
+                                                  let
+                                                    $n17 =
+                                                      prim arr_get
+                                                        initial
+                                                        $n14
+                                                  in
+                                                    $n17
+                                                Basics.False#1 ->
+                                                  9i32
+
+
+                                pushed
+
+                      Maybe.Nothing#1 ->
+                        array
+                          i
+
+
+    in
+      jump $t0
+        i
+        n
+        acc
+
+popGetKept : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+popGetKept =
+  \i, n, acc ->
+    join
+      $t0 =
+        \i, n, acc ->
+          let
+            $m5 =
+              let
+                $m0 =
+                  prim i32_lt
+                    i
+                    n
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n1 =
+                        app
+                          Case.foldlHelp$q140
+                          0i32
+                          acc
+                          0i32
+                          prim arr_length
+                            acc
+                    in
+                      prim i32_lt
+                        $n1
+                        0i32
+                  Basics.False#1 ->
+                    Basics.True#0
+
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                acc
+              Basics.False#1 ->
+                jump $t0
+                  prim i32_add
+                    i
+                    1i32
+                  n
+                  let
+                    $m4 =
+                      app
+                        Array.popLast$kI4
+                        acc
+                  in
+                    case
+                      $m4
+                    of
+                      (Maybe.Just#0 _) ->
+                        case
+                          $m4
+                        of
+                          (Maybe.Just#0 { initial = initial, last = last }) ->
+                            let
+                              $n11 =
+                                prim i32_mul
+                                  last
+                                  3i32
+                              $n2 =
+                                prim i32_div
+                                  i
+                                  23i32
+                              $n3 =
+                                prim i32_mul
+                                  $n2
+                                  23i32
+                              $n4 =
+                                prim i32_sub
+                                  i
+                                  $n3
+                              $n5 =
+                                prim i32_sub
+                                  $n4
+                                  2i32
+                              $n6 =
+                                prim arr_length
+                                  initial
+                              $n7 =
+                                let
+                                  $m1 =
+                                    prim i32_lt
+                                      $n5
+                                      0i32
+                                in
+                                  case
+                                    $m1
+                                  of
+                                    Basics.True#0 ->
+                                      prim i32_add
+                                        $n6
+                                        $n5
+                                    Basics.False#1 ->
+                                      $n5
+
+                              $n12 =
+                                let
+                                  $m3 =
+                                    prim i32_lt
+                                      $n7
+                                      0i32
+                                in
+                                  case
+                                    $m3
+                                  of
+                                    Basics.True#0 ->
+                                      500i32
+                                    Basics.False#1 ->
+                                      let
+                                        $m2 =
+                                          prim i32_lt
+                                            $n7
+                                            $n6
+                                      in
+                                        case
+                                          $m2
+                                        of
+                                          Basics.True#0 ->
+                                            let
+                                              $n10 =
+                                                prim arr_get
+                                                  initial
+                                                  $n7
+                                            in
+                                              $n10
+                                          Basics.False#1 ->
+                                            500i32
+
+
+                              $n13 =
+                                prim i32_add
+                                  $n11
+                                  $n12
+                              $n14 =
+                                prim arr_length
+                                  initial
+                              $n15 =
+                                prim i32_add
+                                  $n13
+                                  $n14
+                              $n16 =
+                                prim i32_div
+                                  $n15
+                                  1000003i32
+                              $n17 =
+                                prim i32_mul
+                                  $n16
+                                  1000003i32
+                              $n18 =
+                                prim i32_sub
+                                  $n15
+                                  $n17
+                            in
+                              let
+                                $n19 =
+                                  array
+                                    $n18
+                              in
+                                prim arr_append_uu
+                                  initial
+                                  $n19
+
+                      Maybe.Nothing#1 ->
+                        array
+                          i
+
 
     in
       jump $t0
@@ -4913,6 +5619,34 @@ results =
         Case.shared
     record
       .name =
+        "an element of what a pop left"
+      .value =
+        app
+          Case.both
+          let
+            $n62 =
+              app
+                Array.range
+                0i32
+                18i32
+          in
+            prim tr_to_array
+              app
+                Case.popGet$at
+                0i32
+                3000i32
+                prim tr_from_array
+                  $n62
+          app
+            Case.popGetKept
+            0i32
+            3000i32
+            app
+              Array.range
+              0i32
+              18i32
+    record
+      .name =
         "an element read after a set"
       .value =
         app
@@ -4944,35 +5678,35 @@ results =
             0i32
             1000i32
             let
-              $n64 =
+              $n65 =
                 prim tr_new
                   29i32
-              $n65 =
+              $n66 =
                 prim tr_fill
-                  $n64
+                  $n65
                   0i32
                   29i32
                   0i32
             in
               prim tr_to_array
-                $n65
+                $n66
           app
             Case.forkedKept
             0i32
             1000i32
             let
-              $n68 =
+              $n69 =
                 prim tr_new
                   29i32
-              $n69 =
+              $n70 =
                 prim tr_fill
-                  $n68
+                  $n69
                   0i32
                   29i32
                   0i32
             in
               prim tr_to_array
-                $n69
+                $n70
     record
       .name =
         "an update whose function reads the version"
@@ -4995,4 +5729,26 @@ results =
               Array.range
               0i32
               40i32
+    record
+      .name =
+        "an element of what a pop left read after the push"
+      .value =
+        app
+          Case.both
+          app
+            Case.popGetAfter
+            0i32
+            1500i32
+            app
+              Array.range
+              0i32
+              22i32
+          app
+            Case.popGetAfterKept
+            0i32
+            1500i32
+            app
+              Array.range
+              0i32
+              22i32
 

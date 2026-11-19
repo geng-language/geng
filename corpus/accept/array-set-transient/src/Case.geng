@@ -18,11 +18,14 @@ set while its other field counts; `Array.foldl` handed a lambda that sets,
 which the fold pass makes a loop first; a fold over rows, each row set in
 a fold of its own and put back, where the row read out of the version is
 copied where its loop starts; and one array handed to two loops, which must
-each copy before they write and leave it as it was.
+each copy before they write and leave it as it was; and an element of what
+a pop left read before the push that writes its last slot, at indexes from
+past its start to past its end, its popped slot among them.
 
 Three the pass must refuse, since the old version is read after the write:
 an element of it read after a set, two sets of one version both kept, and
-an `update` whose function reads the version.
+an `update` whose function reads the version, and an element of what a pop
+left read after the push.
 -}
 
 results : Array { name : String, value : String }
@@ -37,9 +40,11 @@ results =
     , { name = "Array.foldl handed a lambda that sets", value = both (Array.foldl (\x acc -> Array.set (md 31 (x * 7)) x acc) (Array.repeat 31 0) (Array.range 1 2000)) (setsFolded 1 2000 (Array.repeat 31 0)) }
     , { name = "rows set in a fold of their own", value = both (Array.flatten (inverted 40 (grid 12 20))) (Array.flatten (invertedKept 40 (grid 12 20))) }
     , { name = "one Array handed to two loops", value = shared }
+    , { name = "an element of what a pop left", value = both (popGet 0 3000 (Array.range 0 18)) (popGetKept 0 3000 (Array.range 0 18)) }
     , { name = "an element read after a set", value = both (staleRead 0 2000 (Array.range 0 52)) (staleReadKept 0 2000 (Array.range 0 52)) }
     , { name = "two sets of one version, both kept", value = both (forked 0 1000 (Array.repeat 29 0)) (forkedKept 0 1000 (Array.repeat 29 0)) }
     , { name = "an update whose function reads the version", value = both (updateReads 0 1500 (Array.range 0 40)) (updateReadsKept 0 1500 (Array.range 0 40)) }
+    , { name = "an element of what a pop left read after the push", value = both (popGetAfter 0 1500 (Array.range 0 22)) (popGetAfterKept 0 1500 (Array.range 0 22)) }
     ]
 
 
@@ -357,3 +362,79 @@ updateReadsKept i n acc =
 
     else
         updateReadsKept (i + 1) n (Array.update (md 41 i) (\x -> md 10007 (x + Maybe.withDefault 0 (Array.get (md 41 (i + 1)) acc))) acc)
+
+
+popGet : Int -> Int -> Array Int -> Array Int
+popGet i n acc =
+    if i >= n then
+        acc
+
+    else
+        popGet (i + 1)
+            n
+            (when Array.popLast acc is
+                Just { last, initial } ->
+                    Array.pushLast (md 1000003 (last * 3 + Maybe.withDefault 500 (Array.get (md 23 i - 2) initial) + Array.length initial)) initial
+
+                Nothing ->
+                    [ i ]
+            )
+
+
+popGetKept : Int -> Int -> Array Int -> Array Int
+popGetKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        popGetKept (i + 1)
+            n
+            (when Array.popLast acc is
+                Just { last, initial } ->
+                    Array.pushLast (md 1000003 (last * 3 + Maybe.withDefault 500 (Array.get (md 23 i - 2) initial) + Array.length initial)) initial
+
+                Nothing ->
+                    [ i ]
+            )
+
+
+popGetAfter : Int -> Int -> Array Int -> Array Int
+popGetAfter i n acc =
+    if i >= n then
+        acc
+
+    else
+        popGetAfter (i + 1)
+            n
+            (when Array.popLast acc is
+                Just { last, initial } ->
+                    let
+                        pushed =
+                            Array.pushLast (md 10007 (last + i)) initial
+                    in
+                    Array.set (md 23 i) (Maybe.withDefault 9 (Array.get (md 23 (i + 5)) initial)) pushed
+
+                Nothing ->
+                    [ i ]
+            )
+
+
+popGetAfterKept : Int -> Int -> Array Int -> Array Int
+popGetAfterKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        popGetAfterKept (i + 1)
+            n
+            (when Array.popLast acc is
+                Just { last, initial } ->
+                    let
+                        pushed =
+                            Array.pushLast (md 10007 (last + i)) initial
+                    in
+                    Array.set (md 23 i) (Maybe.withDefault 9 (Array.get (md 23 (i + 5)) initial)) pushed
+
+                Nothing ->
+                    [ i ]
+            )

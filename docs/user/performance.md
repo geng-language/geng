@@ -228,8 +228,9 @@ field, and the function answers that same type. The array, or the record,
 may also be inside `Ok` or `Just`, when the loop answers that same `Result`
 or `Maybe`, matched with a `when` or grown through `Result.map` or
 `Result.andThen` (or `Maybe`'s). Inside the loop the array may only be
-popped and pushed back as above, grown at the end, read by `Array.length`,
-and handed back to the loop or answered. The pass does not look at a loop
+popped and pushed back as above, what the pop left read by `Array.get`
+before the push; grown at the end; set or updated (Dgmk34); read by
+`Array.get` and `Array.length`; and handed back to the loop or answered. The pass does not look at a loop
 defined in a `let`, at a `String.foldl` or a `Parser.loop` step, or at a
 loop that hands the array to a function or captures it in a lambda.
 

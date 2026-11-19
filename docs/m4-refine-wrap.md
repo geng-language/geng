@@ -54,7 +54,8 @@ through the transient (§WR40, Dgmk34), the quadratic shapes report no
 longer naming one (§WR41); and the gap closed, an element a callback of
 `core`'s is handed known as one of its array's, and a `let`'s constant
 read as a top-level one is (§WR42, Dgmk33); and the `BigInt` module's
-exact functions in a predicate (§WR43).**
+exact functions in a predicate (§WR43); and a name a pop left read by
+`get` through the transient (§WR44).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -3647,8 +3648,8 @@ from `harness/scaling/expected.tsv`.
 
 ### WR40.4 · Left
 
-A version read out of a `Popped` name (D699) by `get` is not taken. The
-step loop across a call stays the builder's (Dgmk33).
+A version read out of a `Popped` name (D699) by `get` is not taken; §WR44
+takes it. The step loop across a call stays the builder's (Dgmk33).
 
 ## WR41 · The quadratic shapes report asks the transient pass (2026-11-18)
 
@@ -3849,6 +3850,49 @@ did; a two-argument name, `Shape.add x`, would need its second operand.
 The divisions' `Maybe`s, §WR36.4's; `abs`, `min` and `max`, which would
 need a predicate's terms to split; a `BigInt` exponent in `2 ^ k`
 (§WR38.4).
+
+## WR44 · A name a pop left, read by `get` (2026-11-19)
+
+§WR40.4's. **A loop that pops the array it hands back to itself and reads
+an element of what the pop left before pushing onto it is written through
+the transient, natively and on JavaScript: `when Array.popLast acc is Just
+{ last, initial } -> Array.pushLast (f last (Array.get k initial))
+initial`.**
+
+### WR44.1 · What changed in `Core.Pass.ArrayTransient`
+
+- **`plain` reads a `Popped` name's element.** `Array.get k initial` is
+  `Array`'s index rule over the popped length, `n - 1` (`atIndexOf`, which
+  `atIndex` now is over the transient's own length), and `Just (tr_get …)`
+  or `Nothing`; the primitive `arr_get` on the name is `tr_get`. The
+  popped slot, `n - 1`, is outside, as it is outside `initial`, though the
+  transient still holds `last` there.
+- **A push onto a `Popped` name binds its elements first.** It was `tr_set
+  src (n - 1) x`, with `x` written into the call, and Core evaluates a
+  primitive's arguments in order, so `linear` saw `src` given up before `x`
+  read it, and refused the loop. The elements are now `let`-bound before
+  the write, as the call's arguments are evaluated (`$atp…e0`), which is
+  §WR40.1's order for `set` too.
+
+Nothing else moves: a read after the push still refuses the loop, by
+`linear`, since the write gave the transient up.
+
+### WR44.2 · What holds it
+
+`corpus/accept/array-set-transient` gains two rows, every target passing:
+
+- **an element of what a pop left**: 3,000 rounds of a pop and a push back
+  of `last * 3 + get k initial + length initial` over 19 elements, `k`
+  from -2 to 20, so past both ends, a negative index and the popped slot
+  each come up. The census (`GENG_ARRAYTR_CENSUS`) on `geng-hs` takes
+  `popGet` and refuses `popGetKept`, which hands every version to `keep`.
+  Before the binding it refused both.
+- **an element of what a pop left read after the push**, refused, as it
+  must be: the census refuses `popGetAfter`.
+
+**The case can fail.** With the index rule over the transient's length
+instead of `n - 1`, the popped slot reads as `Just last`, and the first row
+disagrees on `geng-hs` and `geng-c`.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 

@@ -38,6 +38,10 @@ module Case
   forkedKept
   updateReads
   updateReadsKept
+  popGet
+  popGetKept
+  popGetAfter
+  popGetAfterKept
 
 grid : (Basics.Int, Basics.Int -> Array.Array (Array.Array Basics.Int))
 grid =
@@ -795,6 +799,292 @@ outsideKept =
               80i32
             i
             acc
+
+
+popGet : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+popGet =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        app
+          Case.popGet
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          case
+            app
+              Array.popLast
+              acc
+          of
+            (Maybe.Just#0 { initial = initial, last = last }) ->
+              app
+                Array.pushLast
+                app
+                  Case.md
+                  1000003i32
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$add
+                      app
+                        Basics.$i$Num$Int$mul
+                        last
+                        3i32
+                      app
+                        Maybe.withDefault
+                        500i32
+                        app
+                          Array.get
+                          app
+                            Basics.$i$Num$Int$sub
+                            app
+                              Case.md
+                              23i32
+                              i
+                            2i32
+                          initial
+                    app
+                      Array.length
+                      initial
+                initial
+            Maybe.Nothing#1 ->
+              array
+                i
+
+
+
+popGetAfter : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+popGetAfter =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        app
+          Case.popGetAfter
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          case
+            app
+              Array.popLast
+              acc
+          of
+            (Maybe.Just#0 { initial = initial, last = last }) ->
+              let
+                pushed =
+                  app
+                    Array.pushLast
+                    app
+                      Case.md
+                      10007i32
+                      app
+                        Basics.$i$Num$Int$add
+                        last
+                        i
+                    initial
+              in
+                app
+                  Array.set
+                  app
+                    Case.md
+                    23i32
+                    i
+                  app
+                    Maybe.withDefault
+                    9i32
+                    app
+                      Array.get
+                      app
+                        Case.md
+                        23i32
+                        app
+                          Basics.$i$Num$Int$add
+                          i
+                          5i32
+                      initial
+                  pushed
+            Maybe.Nothing#1 ->
+              array
+                i
+
+
+
+popGetAfterKept : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+popGetAfterKept =
+  \i, n, acc ->
+    case
+      case
+        app
+          witapp
+            Basics.ge
+            Basics.$i$Ord$Int
+          i
+          n
+      of
+        Basics.True#0 ->
+          Basics.True#0
+        Basics.False#1 ->
+          app
+            witapp
+              Basics.lt
+              Basics.$i$Ord$Int
+            app
+              Case.keep
+              acc
+            0i32
+
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        app
+          Case.popGetAfterKept
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          case
+            app
+              Array.popLast
+              acc
+          of
+            (Maybe.Just#0 { initial = initial, last = last }) ->
+              let
+                pushed =
+                  app
+                    Array.pushLast
+                    app
+                      Case.md
+                      10007i32
+                      app
+                        Basics.$i$Num$Int$add
+                        last
+                        i
+                    initial
+              in
+                app
+                  Array.set
+                  app
+                    Case.md
+                    23i32
+                    i
+                  app
+                    Maybe.withDefault
+                    9i32
+                    app
+                      Array.get
+                      app
+                        Case.md
+                        23i32
+                        app
+                          Basics.$i$Num$Int$add
+                          i
+                          5i32
+                      initial
+                  pushed
+            Maybe.Nothing#1 ->
+              array
+                i
+
+
+
+popGetKept : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+popGetKept =
+  \i, n, acc ->
+    case
+      case
+        app
+          witapp
+            Basics.ge
+            Basics.$i$Ord$Int
+          i
+          n
+      of
+        Basics.True#0 ->
+          Basics.True#0
+        Basics.False#1 ->
+          app
+            witapp
+              Basics.lt
+              Basics.$i$Ord$Int
+            app
+              Case.keep
+              acc
+            0i32
+
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        app
+          Case.popGetKept
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          case
+            app
+              Array.popLast
+              acc
+          of
+            (Maybe.Just#0 { initial = initial, last = last }) ->
+              app
+                Array.pushLast
+                app
+                  Case.md
+                  1000003i32
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$add
+                      app
+                        Basics.$i$Num$Int$mul
+                        last
+                        3i32
+                      app
+                        Maybe.withDefault
+                        500i32
+                        app
+                          Array.get
+                          app
+                            Basics.$i$Num$Int$sub
+                            app
+                              Case.md
+                              23i32
+                              i
+                            2i32
+                          initial
+                    app
+                      Array.length
+                      initial
+                initial
+            Maybe.Nothing#1 ->
+              array
+                i
+
 
 
 readThenSet : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
@@ -1836,6 +2126,28 @@ results =
         Case.shared
     record
       .name =
+        "an element of what a pop left"
+      .value =
+        app
+          Case.both
+          app
+            Case.popGet
+            0i32
+            3000i32
+            app
+              Array.range
+              0i32
+              18i32
+          app
+            Case.popGetKept
+            0i32
+            3000i32
+            app
+              Array.range
+              0i32
+              18i32
+    record
+      .name =
         "an element read after a set"
       .value =
         app
@@ -1900,4 +2212,26 @@ results =
               Array.range
               0i32
               40i32
+    record
+      .name =
+        "an element of what a pop left read after the push"
+      .value =
+        app
+          Case.both
+          app
+            Case.popGetAfter
+            0i32
+            1500i32
+            app
+              Array.range
+              0i32
+              22i32
+          app
+            Case.popGetAfterKept
+            0i32
+            1500i32
+            app
+              Array.range
+              0i32
+              22i32
 
