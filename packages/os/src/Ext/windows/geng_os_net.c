@@ -488,3 +488,12 @@ geng_cancel geng_os_net_connectLocal(void *path, geng_wait *wait) {
     (void) path;
     return geng_os_fail(wait, ERROR_NOT_SUPPORTED);
 }
+
+
+/* `Os.Net.limitUnsent` (Dnene62): nothing yet on Windows, which has no
+ * `TCP_NOTSENT_LOWAT`; the register's item says what might stand for it. */
+geng_cancel geng_os_net_limitUnsent(void *handle, int32_t bytes, geng_wait *wait) {
+    (void) handle;
+    (void) bytes;
+    return geng_os_succeed(wait, geng_slot_U(0));
+}

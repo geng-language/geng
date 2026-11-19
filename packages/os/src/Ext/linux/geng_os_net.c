@@ -234,6 +234,16 @@ geng_cancel geng_os_net_attemptTake(void *handle, geng_wait *wait) {
     return geng_os_succeed(wait, geng_slot_P(h));
 }
 
+/* `Os.Net.limitUnsent` (Dnene62): at most about `bytes` unsent in the
+ * socket's buffer before `poll` says it is writable again. */
+geng_cancel geng_os_net_limitUnsent(void *handle, int32_t bytes, geng_wait *wait) {
+    geng_os_handle *h = handle;
+    if (h->fd < 0) return geng_os_fail(wait, EBADF);
+    int v = bytes;
+    if (setsockopt(h->fd, IPPROTO_TCP, TCP_NOTSENT_LOWAT, &v, sizeof v) < 0) return geng_os_fail(wait, errno);
+    return geng_os_succeed(wait, geng_slot_U(0));
+}
+
 /* An attempt given up: its connect stopped and its socket closed, unless it
  * was taken. Closing one twice is not an error. */
 geng_cancel geng_os_net_attemptClose(void *handle, geng_wait *wait) {

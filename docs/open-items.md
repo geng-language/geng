@@ -11270,6 +11270,13 @@ below, as D439 put it, stays the bar for a release past alpha.
       file calls that hold the thread), with D708's shapes left to
       `performance.md`. The item stays open for JavaScript's and the
       BEAM's.*
+- [ ] **`Os.Net.limitUnsent` does nothing on Windows** (Dnene62,
+      `m4-puritty.md` §VA68). Windows has no `TCP_NOTSENT_LOWAT`; what
+      might stand for it is its ideal send backlog (`SIO_IDEAL_SEND_BACKLOG_QUERY`
+      and its notification) or a send buffer set small, neither measured.
+      Until then a puritty upload on Windows can sit in front of the
+      session's keys by as much as Windows buffers: measure the echo
+      during an upload on beelink1 first (puritty's `sftp.md` FT12).
 - [ ] **Container splitters at an affine element type** (D937,
       `m4-own.md` §OW15, `m4-own-questions.md` Q5). `Array.remove`,
       `removeMany`, `insertMany`, `setMany`, `splice`, `popLast` and
