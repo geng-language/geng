@@ -229,7 +229,7 @@ SUITES = [
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 511, "failed": 0})],
+        [Run("Main", {"passed": 514, "failed": 0})],
         beam=True,
         native=True,
     ),

@@ -53,7 +53,8 @@ where a loop sets each cell of a row (§WR39.7), and written in place
 through the transient (§WR40, Dgmk34), the quadratic shapes report no
 longer naming one (§WR41); and the gap closed, an element a callback of
 `core`'s is handed known as one of its array's, and a `let`'s constant
-read as a top-level one is (§WR42, Dgmk33).**
+read as a top-level one is (§WR42, Dgmk33); and the `BigInt` module's
+exact functions in a predicate (§WR43).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -3149,7 +3150,7 @@ and `modBy`.
 ### WR36.4 · Left
 
 `2 ^ k` in a predicate, Dgmk30's third piece, which §WR37 builds; the
-module's functions in a predicate; its divisions' `Maybe`s; and a square known to be at least 0,
+module's functions in a predicate, which §WR43 builds; its divisions' `Maybe`s; and a square known to be at least 0,
 which would hold at every type and so is not a `BigInt` change.
 
 ## WR37 · `^` between literals in a predicate (2026-11-18)
@@ -3308,7 +3309,7 @@ A `pow` in code owing its type's range, as a `*` does; a floored quotient
 by a divisor a value names, which `shiftRightBy` by a value needs; `2 ^ k`
 whose exponent is not an `Int` in a predicate (`k` a `BigInt`); a join's
 bound, `2 ^ (2 * k)`, a product of two `pow`s; the module's functions in a
-predicate; its divisions' `Maybe`s; a square at least 0 at every type.
+predicate (§WR43); its divisions' `Maybe`s; a square at least 0 at every type.
 
 ## WR39 · A step loop updating a large array: a survey (2026-11-18)
 
@@ -3776,6 +3777,78 @@ cannot say what a callback makes (§WR31). `Dict`'s and `Set`'s callbacks
 are handed keys and values nothing is known of, since neither carries
 element facts. A name passed for a callback, `Array.map needs sizes`, is
 refused as a value as before (D829); `\n -> needs n` is the way.
+
+## WR43 · `BigInt`'s functions in a predicate (2026-11-19)
+
+§WR36.4's and §WR38.4's "the module's functions in a predicate". **A
+predicate may call the `BigInt` module's functions the checker reads exactly
+in code, `BigInt.fitsUnsigned 64 x`, `BigInt.isEven r`, `r == BigInt.add
+(BigInt.shiftLeftBy 32 hi) lo`, `r == BigInt.fromInt n`, each read as the
+same call in code is. `corpus/refine/bigint-predicate`: 18 goals, the 14
+true ones proved and the 4 false ones refuted.**
+
+### WR43.1 · Which functions
+
+The ones `bigIntOperation` reads exactly (§WR36.2), less those a
+predicate's terms cannot hold:
+
+| in a predicate | read as |
+|---|---|
+| `add`, `mul`, `subBy`, `negate` | `+`, `*`, `a - b` for `subBy b a`, negation |
+| `fromInt`, `fromInt64` | the same value: an `Int`'s or an `Int64`'s said of a `BigInt` |
+| `isZero`, `isNegative`, `isEven`, `isOdd` | the conditions they compute |
+| `fitsSigned w x`, `fitsUnsigned w x` | the range, by a constant width or one a value names (§WR38) |
+| `and`, `or`, `xor`, `complement`, `shiftLeftBy`, `shiftRightBy`, `maskTo`, `toSigned` | `Bits.read`'s runs by a constant, as in code; between values the atom code's call is |
+
+`abs`, `min` and `max` are a choice between two values: in code the walk
+makes one (`OChoose`), but a predicate is a formula with no case split in
+its terms, so each is refused, its error saying what to write instead
+(`-10 < x && x < 10` for `abs x < 10`). The divisions answer a `Maybe`, and
+`bitLength`, `popCount`, `compare`, `toInt` and `powBy` are calls with no
+linear meaning.
+
+### WR43.2 · The front end, the formatter and the checker
+
+| where | what |
+|---|---|
+| fork, `Parse/Type.hs` | `bitOperations` takes the module's names, their operands read as a remainder's, one or two as `oneOperand` says |
+| fork, `Canonicalize/Type.hs` | a qualified call whose home is `core`'s `BigInt` (`ModuleName.bigIntModule`) is a `VarForeign` typed by its own annotation, when `bigIntFunctions` has it with all its arguments; anything else from the module is `RefinementBigIntFunction` |
+| fork, `Reporting/Error/Canonicalize.hs` | `NOT A MEASURE` for it, listing what a predicate may call and what to write for `abs` |
+| `compiler-common`, `Compiler/Parse/Type.geng` | the formatter's parser, the same names |
+| `packages/refine`, `Check.geng` | `predicate` reads `OBigTest` by `bigTest`, and `term` reads `OSame` as its operand |
+
+The parser goes by the name, not the module, as it does for `Bitwise`'s
+methods: it sees only the qualifier, which an import may rename, and the
+canonicalizer says which module the name must be in. A one-argument measure
+of another module with one of these names (`Shape.isEven s`) reads its
+argument as a remainder's operand, which a path is, so it means what it
+did; a two-argument name, `Shape.add x`, would need its second operand.
+
+### WR43.3 · What holds it
+
+- **`corpus/refine/bigint-predicate`**, 18 goals: a mask to 64 bits fits
+  them and one to 65 does not (`2^64`); `toSigned 8` fits 8 signed bits;
+  twice a value is even and one more is not; a negative value's negation is
+  neither negative nor zero; odd as not even; two 32-bit halves joined, said
+  with `add` and `shiftLeftBy`, fitting 64 bits, and its low half the low
+  argument, by its result; `subBy` each way round, one refuted; a field by
+  `and 255`; `fromInt` and `fromInt64` the same value, the second fitting 64
+  signed bits and not 63; a mask to a width a value names fitting it. With
+  the predicate's test and `fromInt` readings dropped, 14 of the goals are
+  not checked and `lowHalf`'s result is refuted.
+- **`corpus/reject/refinement-bigint-choice`**: `BigInt.abs x < 10`, its
+  error naming what a predicate may call.
+- **`compiler-common`'s parser tests**, 3: the names with a width and a
+  value, `fromInt` of a name, and `fitsUnsigned` of a measure
+  unparenthesized refused, as code reads it as three arguments; the suite
+  is 514 on node, the BEAM and natively, and dropping `fitsUnsigned` from
+  the list fails 2.
+
+### WR43.4 · Left
+
+The divisions' `Maybe`s, §WR36.4's; `abs`, `min` and `max`, which would
+need a predicate's terms to split; a `BigInt` exponent in `2 ^ k`
+(§WR38.4).
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 

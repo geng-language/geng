@@ -1,0 +1,125 @@
+module Main exposing (main)
+
+{-| The `BigInt` module's functions in a predicate (`m4-refine-wrap.md`
+§WR43): its arithmetic, `fromInt`, its tests and its bits, each read as the
+checker reads the same call in code, so a width, a parity or a join is
+written as code writes it. -}
+
+import BigInt
+import Task exposing (Task)
+
+
+-- TESTS
+
+
+{-| A value that fits 64 unsigned bits. -}
+needsWord : (x : BigInt where BigInt.fitsUnsigned 64 x) -> BigInt
+needsWord x =
+    x
+
+
+{-| A mask to 64 bits fits them. -}
+masked : BigInt -> BigInt
+masked a =
+    needsWord (BigInt.maskTo 64 a)
+
+
+{-| One to 65 does not: refuted, a value of 2^64. -}
+maskedWide : BigInt -> BigInt
+maskedWide a =
+    needsWord (BigInt.maskTo 65 a)
+
+
+{-| A signed byte from `toSigned`. -}
+signedByte : BigInt -> (r : BigInt where BigInt.fitsSigned 8 r)
+signedByte a =
+    BigInt.toSigned 8 a
+
+
+{-| Twice a value is even. -}
+doubled : BigInt -> (r : BigInt where BigInt.isEven r)
+doubled a =
+    BigInt.mul 2 a
+
+
+{-| One more is not: refuted. -}
+doubledOne : BigInt -> (r : BigInt where BigInt.isEven r)
+doubledOne a =
+    BigInt.add (BigInt.mul 2 a) 1
+
+
+{-| A negative value's negation is not negative, and not zero. -}
+flipped : (x : BigInt where BigInt.isNegative x) -> (r : BigInt where not (BigInt.isNegative r) && not (BigInt.isZero r))
+flipped x =
+    BigInt.negate x
+
+
+{-| An odd value tested as one. -}
+odd : (x : BigInt where BigInt.isOdd x) -> (r : BigInt where not (BigInt.isEven r))
+odd x =
+    x
+
+
+-- ARITHMETIC AND BITS
+
+
+{-| Two 32-bit halves joined, said with the module's own arithmetic. -}
+joined :
+    (hi : BigInt where BigInt.fitsUnsigned 32 hi)
+    -> (lo : BigInt where BigInt.fitsUnsigned 32 lo)
+    -> (r : BigInt where r == BigInt.add (BigInt.shiftLeftBy 32 hi) lo && BigInt.fitsUnsigned 64 r)
+joined hi lo =
+    BigInt.add (BigInt.shiftLeftBy 32 hi) lo
+
+
+{-| The low half of a join is the low argument. -}
+lowHalf : (hi : BigInt where BigInt.fitsUnsigned 32 hi) -> (lo : BigInt where BigInt.fitsUnsigned 32 lo) -> (r : BigInt where r == lo)
+lowHalf hi lo =
+    BigInt.maskTo 32 (joined hi lo)
+
+
+{-| A difference, `subBy` the other way round. -}
+less : (a : BigInt) -> (b : BigInt) -> (r : BigInt where r == BigInt.subBy b a)
+less a b =
+    a - b
+
+
+{-| Not the same way round: refuted. -}
+lessWrong : (a : BigInt) -> (b : BigInt) -> (r : BigInt where r == BigInt.subBy a b)
+lessWrong a b =
+    a - b
+
+
+{-| A field by `and` with a constant, and below its mask. -}
+field : BigInt -> (r : BigInt where r == BigInt.and 255 r && 0 <= r && r < 256)
+field a =
+    BigInt.and 255 (BigInt.shiftRightBy 8 a)
+
+
+{-| An `Int` read as a `BigInt`, the same value. -}
+widened : (n : Int) -> (r : BigInt where r == BigInt.fromInt n)
+widened n =
+    BigInt.fromInt n
+
+
+{-| An `Int64` too, and every one fits 64 signed bits. -}
+widened64 : (n : Int64) -> (r : BigInt where r == BigInt.fromInt64 n && BigInt.fitsSigned 64 r)
+widened64 n =
+    BigInt.fromInt64 n
+
+
+{-| Not 63: refuted. -}
+widened63 : Int64 -> (r : BigInt where BigInt.fitsSigned 63 r)
+widened63 n =
+    BigInt.fromInt64 n
+
+
+{-| A width a value names (§WR38): a mask to `w` bits fits `w`. -}
+maskedBy : (w : Int where 1 <= w && w <= 4096) -> BigInt -> (r : BigInt where BigInt.fitsUnsigned w r)
+maskedBy w a =
+    BigInt.maskTo w a
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

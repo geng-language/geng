@@ -119,6 +119,13 @@ firstOf : (a : Array x where Array.length a > 0) -> x
   `wire == Bitwise.and 7 key` ([`m4-refine-wrap.md`] §WR12, below), or
   between two values, `r == Bitwise.and a b`, each the value the same call
   is in code (§WR27, Dgmk24); and `Bitwise.popCount` of one operand;
+- the `BigInt` module's exact functions, qualified as code writes them:
+  `add`, `mul`, `subBy`, `negate`, `fromInt`, `fromInt64`, the tests
+  `isZero`, `isNegative`, `isEven`, `isOdd`, `fitsSigned` and
+  `fitsUnsigned`, and the bits `and`, `or`, `xor`, `complement`,
+  `shiftLeftBy`, `shiftRightBy`, `maskTo` and `toSigned`:
+  `BigInt.fitsUnsigned 64 x`, `r == BigInt.fromInt n` ([`m4-refine-wrap.md`]
+  §WR43, below);
 - `<`, `<=`, `>`, `>=`, `==` and `/=`, each comparing two numbers, and `==`
   and `/=` comparing two conditions, never a condition and a number;
 - `&&`, `||`, `not`, `True`, `False` and parentheses.
@@ -646,9 +653,12 @@ conditions they test, and `and`, `or`, `xor`, `complement`, `shiftLeftBy`,
 `Bitwise`'s are, reading a negative value as two's complement of unbounded
 width: `BigInt.shiftRightBy 64 a` of a `U128` is below 2^64, and
 `BigInt.shiftLeftBy 64 (BigInt.shiftRightBy 64 a) + BigInt.maskTo 64 a == a`.
-A predicate cannot call the module's functions yet: write a width with
-`modBy` or a comparison. Its divisions, which give a `Maybe`, and two values'
-bits are calls.
+A predicate may call the same functions but `abs`, `min` and `max`, each
+read as in code (§WR43): `(x : BigInt where BigInt.fitsUnsigned 64 x)`, and
+`r == BigInt.add (BigInt.shiftLeftBy 32 hi) lo` for a join. `abs`, `min` and
+`max` choose between two values, which a predicate's terms cannot hold, and
+are refused with what to write instead. Its divisions, which give a `Maybe`,
+and two values' bits are calls.
 
 **`^` between literals** ([`m4-refine-wrap.md`] §WR37). A predicate's `^`
 is between two literals and is the number it makes, so `a < 2 ^ 128` is
@@ -1189,7 +1199,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | after | refined type aliases, and `core`'s `Nat` | built (§RF35) |
 | T1 | records: the checker reads fields, and a predicate reads a record's fields | built (`m4-refine-t1.md` TO4, TO5); a refined alias in a signature's record (TO6, Dnene14); 13 of the 30 rows proved, 10 waiting on constructors (TO7); a predicate on a field (TO8, Dnene15) |
 | T1 | measures with constructors, in six pieces (Dnene16, Dnene17) | `Array.Builder.length` (TO10), constructors and array patterns as facts (TO11), `Maybe.isJust` and `Result.isOk` in `core`'s contracts (TO12), refined payloads (TO13) and `@measure` (TO14) built; recursive measures to come |
-| wrap | wrapping arithmetic, bits and other integer types ([`m4-refine-wrap.md`]) | remainders, `==` on records, equal calls, helpers walked, the JSON report, `@candidate`, `Bitwise` by a constant and between values, `popCount`, the other integer types and `BigInt`, `^` and `2 ^ k`, and refined elements of arrays, builders, record fields and `Maybe` payloads built, and a callback's element handed on (§WR4 to §WR42); `BigInt`'s functions in a predicate to come |
+| wrap | wrapping arithmetic, bits and other integer types ([`m4-refine-wrap.md`]) | remainders, `==` on records, equal calls, helpers walked, the JSON report, `@candidate`, `Bitwise` by a constant and between values, `popCount`, the other integer types and `BigInt`, `^` and `2 ^ k`, and refined elements of arrays, builders, record fields and `Maybe` payloads built, a callback's element handed on, and `BigInt`'s functions in a predicate (§WR4 to §WR43); `BigInt.abs`, `min` and `max` in a predicate to come |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
 resolves each predicate's names and type-checks it, then proves every call,

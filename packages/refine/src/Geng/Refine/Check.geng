@@ -10757,6 +10757,19 @@ predicate names e =
                         _ ->
                             Nothing
 
+                Just (OBigTest name) ->
+                    -- a `BigInt` test, the condition code's call is
+                    -- (§WR36, §WR43)
+                    let
+                        terms =
+                            Array.mapAndKeepJust (term names) args
+                    in
+                    if Array.length terms == Array.length args then
+                        bigTest name terms
+
+                    else
+                        Nothing
+
                 _ ->
                     Nothing
 
@@ -10821,6 +10834,10 @@ term names e =
 
                 { op = Just OSubBy, terms = [ Just b, Just a ] } ->
                     Just (Lin.sub a b)
+
+                { op = Just OSame, terms = [ Just a ] } ->
+                    -- `BigInt.fromInt n`, the same value (§WR43)
+                    Just a
 
                 { op = Just (OIntegral kind), terms = [ Just d, Just n ] } ->
                     Just (remainder (widthOf e.type_ |> Maybe.withDefault Width.int) kind d n)

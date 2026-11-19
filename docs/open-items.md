@@ -11156,9 +11156,10 @@ the way to build the first Geng-written compiler from source.
       values nothing is known of. Left by §WR40: a `Popped` name read
       by `get`. Left by §WR38: a `pow` in code owing its type's range; a
       floored quotient by a value divisor (`shiftRightBy k`); a join's
-      `2 ^ (2 * k)`. Left by §WR36: `BigInt`'s functions in a predicate,
-      its divisions' `Maybe`s, a square known to be at least 0 at every
-      type. Left by §WR33: `withDefault` of a
+      `2 ^ (2 * k)`. `BigInt`'s exact functions in a predicate (§WR43).
+      Left by §WR43: `BigInt.abs`, `min` and `max` in a predicate, which
+      need its terms to split. Left by §WR36: its divisions' `Maybe`s, a
+      square known to be at least 0 at every type. Left by §WR33: `withDefault` of a
       `Maybe` a callback made, a `Dict`'s values and `Result`'s `Ok`,
       `String.firstIndexOf`'s index. Left by §WR32: a signature's record's and a variant's
       fields' elements, and an element written as a refined alias. Left by §WR31:
