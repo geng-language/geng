@@ -4,11 +4,19 @@ same machine over a plain `Array` and over an owned `Array.Builder`,
 `src/Main.geng`, natively (clang), on node and on the BEAM.
 
     ./run.py [TARGET...]
+    ./run.py vt [TARGET...]
 
 TARGET is any of native, node, beam (all three by default). It prints, for
 each memory and size, the nanoseconds a step took, best of three, less
 the same memory's run of no steps (making, converting and summing it), and the
 check value, which every memory and target must agree on.
+
+`./run.py vt` times `vt/src/Main.geng`, puritty's `vt` driven through
+`invert`, `paint` and `compose` (§WR39.7), natively and on node, over `vt`
+as it is (`PURITTY`, default `~/prj/puritty`) and over the copy
+`vt/patch.py` makes, whose folds write a builder. Both are built with
+`GENG_UNCHECKED_REFINEMENTS` (D825): `vt` has refinements today's checker
+does not prove, which a timing does not need.
 """
 
 import os
@@ -54,7 +62,46 @@ def build(column: str) -> tuple[list[str], dict[str, str]]:
     return [str(where / "inplace")], env
 
 
+VT = "github.com/gilramir/puritty-vt"
+
+
+def vt(columns: list[str]) -> int:
+    puritty = Path(os.environ.get("PURITTY", Path.home() / "prj" / "puritty"))
+    patched = WORK / "vt-builder"
+    subprocess.run([sys.executable, str(HERE / "vt" / "patch.py"), str(puritty / "vt"), str(patched)], check=True)
+    rows: dict[str, dict[str, tuple[float, str]]] = {}
+    for column in columns:
+        target = run.TARGETS[{"native": "geng-c", "node": "geng-hs"}[column]]
+        for kind, path in (("array", puritty / "vt"), ("builder", patched)):
+            where = WORK / "vt" / column / kind
+            shutil.rmtree(where, ignore_errors=True)
+            shutil.copytree(HERE / "vt" / "src", where / "src")
+            target.write_manifest(where, {VT: path})
+            # `vt` carries refinements today's checker does not prove (puritty
+            # 1da2ee4's 21 reports); the CLI checks them and refuses nothing
+            # with D825's switch, which is all a timing needs
+            env = {**target.env(), "GENG_UNCHECKED_REFINEMENTS": "1"}
+            if column == "native":
+                env = {**env, "GENG_CC": str(run.devbox_bin() / "clang"), "GENG_CFLAGS": ""}
+                env.pop("GENG_MONO_STRICT", None)
+            sh(target.gren() + ["make", "Main", "--output=vt"], where, env)
+            cmd = [str(where / "vt")] if column == "native" else [str(run.devbox_bin() / "node"), str(where / "vt")]
+            for line in sh(cmd, WORK, dict(os.environ)).splitlines():
+                name, size, calls, ms, check = line.split("\t")
+                rows.setdefault(f"{name} {size}", {})[f"{column} {kind}"] = (int(ms) * 1000 / int(calls), check)
+    heads = [f"{c} {k}" for c in columns for k in ("array", "builder")]
+    print(f"{'us a call':<20}" + "".join(f"{h:>16}" for h in heads) + "   check")
+    for name, row in rows.items():
+        checks = {check for _, check in row.values()}
+        if len(checks) != 1:
+            sys.exit(f"!! {name}: the builds disagree: {row}")
+        print(f"{name:<20}" + "".join(f"{row[h][0]:>16.0f}" if h in row else f"{'':>16}" for h in heads) + f"   {checks.pop()}")
+    return 0
+
+
 def main() -> int:
+    if sys.argv[1:2] == ["vt"]:
+        return vt(sys.argv[2:] or ["native", "node"])
     columns = sys.argv[1:] or ["native", "node", "beam"]
     rows: dict[tuple[str, int], dict[str, tuple[float, str]]] = {}
     for column in columns:

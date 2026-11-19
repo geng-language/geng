@@ -75,3 +75,7 @@
   an owned `Array.Builder` at 256 to 2^20 elements, natively, on node and
   on the BEAM, less each memory's run of no steps; `probe/src/Main.geng` is
   the checker's goals over both memories, each one's truth in its comment.
+  `run.py vt` (§WR39.7) times `vt/src/Main.geng`, puritty's `vt` driven
+  through `invert`, `paint` and `compose`, natively and on node, over `vt`
+  as it is and over the copy `vt/patch.py` makes, whose folds that set an
+  array an element at a time write a builder.

@@ -1,0 +1,155 @@
+module Main exposing (main)
+
+{-| What `Array.set` in a loop's body costs where code has it (geng-lang
+`m4-refine-wrap.md` §WR39.7): puritty's `vt`, a terminal's screen of rows of
+cells, driven through the three calls whose folds set an array an element
+at a time. `invert` turns every cell of the screen inverse (`Vt.geng`'s
+fold over a row's cells and over the screen's rows), `paint` writes a row
+of text into every row (`paintCells`' fold over the row), and `compose`
+lays two panes side by side (`composePane`'s fold over the screen's rows).
+`run.py vt` builds this over `vt` as it is and over a copy whose three
+folds write a builder, which is what a pass writing `Array.set` in place
+would make of them; each prints the microseconds a call took, best of
+three, and a check value both must agree on.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Bytes
+import Console
+import Int64
+import Task exposing (Task)
+import Time
+import Vt
+
+
+rounds : Int
+rounds =
+    3
+
+
+{-| A terminal of `cols` by `rows`, every row written full. -}
+filled : Int -> Int -> Vt.Term
+filled cols rows =
+    let
+        line y =
+            String.repeat cols (String.slice (modBy 26 y) (modBy 26 y + 1) "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+
+        text =
+            Array.range 0 (rows - 1)
+                |> Array.map (\y -> "\u{001B}[" ++ String.fromInt (y + 1) ++ ";1H\u{001B}[3" ++ String.fromInt (modBy 8 y) ++ "m" ++ line y)
+                |> String.join ""
+    in
+    Vt.feed (Bytes.fromString (text ++ "\u{001B}[0m\u{001B}[H")) (term cols rows)
+
+
+term : Int -> Int -> Vt.Term
+term cols rows =
+    Vt.new
+        { cols = cols
+        , rows = rows
+        , scrollbackBytes = Vt.scrollbackBytesFor { cols = cols, rows = 1000 }
+        , pageRows = Vt.defaultPageRows
+        , checksums = False
+        , cellWidth = 0
+        , cellHeight = 0
+        }
+
+
+check : Vt.Term -> Int
+check t =
+    Vt.rowsHash 0 (Vt.scrollbackRows t + 1000) t
+
+
+{-| `n` calls of `f`, each on the term the one before made. -}
+repeated : Int -> (Vt.Term -> Vt.Term) -> (taken t : Vt.Term) -> Vt.Term
+repeated n f t =
+    if n <= 0 then
+        t
+
+    else
+        repeated (n - 1) f (f t)
+
+
+workloads : { cols : Int, rows : Int, calls : Int } -> Array (Task Never {})
+workloads size =
+    let
+        spans =
+            Array.range 0 (size.rows - 1) |> Array.map (\y -> { row = y, from = 0, to = size.cols - 1 })
+
+        paints =
+            Array.range 0 (size.rows - 1) |> Array.map (\y -> { row = y, col = 0, text = String.repeat size.cols "x" })
+
+        label name =
+            name ++ "\t" ++ String.fromInt size.cols ++ "x" ++ String.fromInt size.rows
+    in
+    [ time (label "invert") size.calls (\_ -> check (repeated size.calls (\t -> Vt.invert spans t) (filled size.cols size.rows)))
+    , time (label "paint") size.calls (\_ -> check (repeated size.calls (\t -> Vt.paint paints t) (filled size.cols size.rows)))
+    , time (label "compose") size.calls (\_ -> check (composed size))
+    ]
+
+
+{-| Two panes, each half the terminal, laid side by side `calls` times. -}
+composed : { cols : Int, rows : Int, calls : Int } -> Vt.Term
+composed size =
+    let
+        half =
+            size.cols // 2
+
+        panes =
+            Builder.empty 2
+                |> Builder.pushLast (filled half size.rows)
+                |> Builder.pushLast (filled (size.cols - half) size.rows)
+
+        layout =
+            [ { index = 0, x = 0, y = 0, back = 0 }, { index = 1, x = half, y = 0, back = 0 } ]
+    in
+    composeLoop size.calls panes layout (filled size.cols size.rows)
+
+
+composeLoop : Int -> Builder Vt.Term -> Array { index : Int, x : Int, y : Int, back : Int } -> (taken t : Vt.Term) -> Vt.Term
+composeLoop n panes layout t =
+    if n <= 0 then
+        t
+
+    else
+        composeLoop (n - 1) panes layout (Vt.compose panes layout t)
+
+
+main : Task Never {}
+main =
+    [ { cols = 80, rows = 24, calls = 200 }, { cols = 200, rows = 60, calls = 50 }, { cols = 400, rows = 100, calls = 20 } ]
+        |> Array.map workloads
+        |> Array.flatten
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+time : String -> Int -> ({} -> Int) -> Task x {}
+time name calls work =
+    let
+        once best left =
+            if left == 0 then
+                Task.succeed best
+
+            else
+                Task.await Time.now <| \before ->
+                    let
+                        value =
+                            work {}
+                    in
+                    Task.await Time.now <| \after ->
+                        let
+                            ms =
+                                Int64.toInt (Time.inMilliseconds (Time.diff before after))
+                        in
+                        once
+                            (if ms < best.ms then
+                                { ms = ms, check = value }
+
+                             else
+                                best
+                            )
+                            (left - 1)
+    in
+    once { ms = 1000000, check = 0 } rounds
+        |> Task.andThen (\best -> Console.write (name ++ "\t" ++ String.fromInt calls ++ "\t" ++ String.fromInt best.ms ++ "\t" ++ String.fromInt best.check ++ "\n"))

@@ -356,6 +356,59 @@ Two refined aliases of one shape are refused, and so is a function generic
 in its record (`{ r | at : Int } -> { r | at : Int }`) that writes a field
 an invariant reads: nothing there says which record it is updating.
 
+**An array's elements may be refined** ([`m4-refine-wrap.md`] §WR30 to
+§WR33, Dgmk26 to Dgmk29): `Array (x : Int where 0 <= x && x < 256)`, and
+the same of an `Array.Builder` and of a `Maybe`'s payload, at a signature's
+arguments and result and at a record alias's field. What each element is,
+is known wherever one is read and asked wherever an array is given, a
+table saying what `core`'s array functions do with elements (`set`,
+`pushLast`, a literal, what `map`'s or `initialize`'s callback makes).
+
+A loop that steps a large array writes it as an owned builder
+([`m4-refine-wrap.md`] §WR39, Dgmk33): written in place on every target,
+7 to 21 ns a step natively and on node at any size, where `Array.set`
+copies the whole array each step. The checker answers the same goals of
+either, and the ownership checker promises the builder is never copied:
+
+```gren
+type alias Machine =
+    { memory : Builder (x : Int where 0 <= x && x < 256)
+    , pc : Int where 0 <= pc && pc < Builder.length memory && Builder.length memory <= 1048576
+    , acc : Int where 0 <= acc && acc < 256
+    }
+
+step : (taken s : Machine) -> Machine
+step s =
+    let
+        n =
+            Builder.length s.memory
+
+        -- proved: the invariant puts `pc` inside the memory
+        x =
+            Builder.getProven s.pc s.memory
+
+        acc =
+            modBy 256 (s.acc + x * 3 + 1)
+    in
+    -- asked: `acc` is a byte, and the new `pc` is inside the memory
+    { memory = Builder.set (modBy n (s.pc * 7 + acc)) acc s.memory
+    , pc = modBy n (s.pc + 1 + acc)
+    , acc = acc
+    }
+
+run : Int -> (taken s : Machine) -> Machine
+run k s =
+    if k <= 0 then
+        s
+
+    else
+        run (k - 1) (step s)
+```
+
+The bound on the memory's length is what keeps `s.pc + 1 + acc` within
+`Int`: with only `pc < Builder.length memory`, a memory of 2^31 - 1
+elements would let it wrap.
+
 **A constructor's contract** (Dnene17, [`m4-refine-t1.md` TO13]): when a
 variant's argument is a refined alias, or a record with refined fields, every
 `Decoder b` is asked to show it, and every match knows it of what it binds:

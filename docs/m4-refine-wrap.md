@@ -47,7 +47,9 @@ a value, an exponent an `Int` at every type, read as code's `pow` with its
 facts, and a `BigInt`'s shifts, mask and fit by a width a value names
 through it (§WR38, Dgmk32); and a step loop updating a large array
 surveyed, an owned builder in place at every size where `Array.set` copies,
-and one gap found, a callback's element handed on (§WR39).**
+and one gap found, a callback's element handed on (§WR39, Dgmk33), and
+`Array.set` in a loop's body measured, 2 to 5 times as fast in place
+where a loop sets each cell of a row (§WR39.7).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -3454,7 +3456,7 @@ element at a time it is a builder already (`Hot.geng`, `m4-unique.md`
    inferred and silently lost by a refactor (`m4-unique-questions.md` Q1's
    example).
 
-### WR39.6 · For Gilbert
+### WR39.6 · For Gilbert (answered in §WR39.7)
 
 1. **The step loop's memory is an owned `Array.Builder`, and nothing is
    built to write `Array.set` in place (Dgmk33).** *Leaning: yes.* It is in
@@ -3470,6 +3472,81 @@ element at a time it is a builder already (`Hot.geng`, `m4-unique.md`
    walked, not only where its result is made. *Leaning: build it next*: it
    is a goal refuted that holds, which stops a build, and it is met as soon
    as a program refines what it maps over.
+
+### WR39.7 · Gilbert's answers, and option 2 measured (2026-11-18)
+
+Gilbert took the first and third leanings (Dgmk33) and asked for option
+2 to be measured before it is decided: "probably yes we should do #2, but
+measure first". The census's loops are short arrays, but a loop that sets
+each element of one copies it once a step, so the question is what that
+comes to where code does it.
+
+`bench/refine/inplace/vt/` drives puritty's `vt` (at puritty `1da2ee4`)
+through the three calls whose folds set an array an element at a time,
+`run.py vt` building the driver twice: over `vt` as it is, and over the
+copy `vt/patch.py` makes, in which each of those folds writes a builder,
+made from the array where the loop starts and an array again where it
+ends. That copy is what a pass writing `Array.set` in place would make of
+the loops, its two conversions included. Both are built with D825's
+switch, since `vt` has refinements today's checker does not prove (21 of
+them, puritty `1da2ee4`'s message); the CLI checks them and refuses
+nothing, and every row's check value agrees between the two builds.
+
+- `invert` turns every cell of the screen inverse: a fold over the screen's
+  rows, each row's cells set in a fold of their own (`Vt.geng` 245, 253).
+- `paint` writes a row of text into every row: `paintCells`' fold over the
+  row (`Vt.geng` 528, 532).
+- `compose` lays two panes side by side: `composePane`'s fold over the
+  screen's rows, one set a pane row (`Vt.geng` 383).
+
+Microseconds a call, best of three:
+
+| call | screen | native `Array` | native in place | node `Array` | node in place |
+|---|---|---:|---:|---:|---:|
+| `invert` | 80×24 | 80 | 45 | 440 | 390 |
+| `invert` | 200×60 | 700 | 320 | 4,020 | 2,780 |
+| `invert` | 400×100 | 3,300 | 1,000 | 20,900 | 9,900 |
+| `paint` | 80×24 | 60 | 25 | 200 | 150 |
+| `paint` | 200×60 | 560 | 160 | 2,640 | 1,040 |
+| `paint` | 400×100 | 2,700 | 550 | 13,250 | 3,900 |
+| `compose` | 80×24 | 65 | 60 | 465 | 375 |
+| `compose` | 200×60 | 440 | 460 | 3,520 | 2,940 |
+| `compose` | 400×100 | 1,650 | 1,600 | 12,300 | 11,900 |
+
+- **A loop setting each cell of a row is where it shows**: `invert` 1.8 to
+  3.3 times as fast natively and 1.1 to 2.1 on node, `paint` 2.4 to 4.9
+  and 1.3 to 3.4, the gain growing with the row, since each set copied
+  the row. At 200×60 that is 0.38 and 0.40 ms a call natively and 1.2 and
+  1.6 ms on node.
+- **A set a row is not**: `compose` sets the screen's rows once a pane
+  row, and its time is the cells' own work; within noise either way.
+- **`Low.geng` 1501 is bounded without a timing**: its array is one
+  `when`'s tail arms, set only while the `when` holds more than
+  `returnLimit` (128) returns, once an arm moved out, so a `when` of n arms
+  costs at most n copies of n pointers. At WR39.2's native rate (305 ns
+  for 4,096 elements) a `when` of 1,000 arms is under 0.1 ms of a build.
+- `Pages.geng` 684 and 733 set a cell only for a combining mark or a
+  protected cell as a page is read back, and `unpackText` builds its row
+  by pushes; they were not timed.
+
+What the pass would have to take, from these loops: a version read by
+`Array.get` as well as `Array.length`, each read while it is live (D976's
+`linear` already allows `tr_get`); written by `Array.set` and `update`; and
+a version that is an element read out of another version (`invert`'s row,
+`Array.get sp.row acc.rows`), copied once where its loop starts as any
+entry's is. `invert`'s inner loop is inside the outer one's lambda, so
+both folds have to be opened as loops (`FoldSpec`) for both to be taken.
+
+### WR39.8 · For Gilbert
+
+**Option 2 is built (Dgmk34)**: `Core.Pass.ArrayTransient` takes
+`Array.set` and `Array.update` as writes, `Array.get` as a read while
+live, under D976's `linear`, natively and on JavaScript. *Leaning: yes.*
+`invert` and `paint` are 2 to 5 times as fast natively at the sizes a
+terminal has, and up to 3.4 on node; nothing a program writes changes,
+and a loop the rule refuses copies as it does today. The step loop of
+WR39.1 stays a builder's (Dgmk33): the pass does not reach a step
+function the loop calls, and only a builder promises it.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
@@ -3529,6 +3606,16 @@ after it, the type checker's operator table, the wire, the checker's term
 reader, learns a new operator; a side that is not a literal, an exponent
 below zero and one past 4,096 are refused where they are written, the
 number being one a type is written at (§WR37).
+
+## Dgmk33 · A step loop's memory is an owned builder, and an element a callback is handed carries its fact
+
+A loop that steps a large array writes it as an owned `Array.Builder`,
+in place on every target and promised by the ownership checker; nothing
+is built to write a plain `Array`'s `set` in place across a call
+(§WR39.5's option 3). `ArrayTransient` taking `Array.set` (option 2) is
+measured before it is decided (§WR39.7). The checker's gap is built next:
+an element a callback is handed carries the array's element fact wherever
+the callback is walked, not only where its result is made (§WR39.3).
 
 ## Dgmk32 · A predicate's `2 ^ k` is code's `pow` with an `Int` exponent, known by its facts
 
@@ -3643,3 +3730,6 @@ reads.
   the predicate is canonicalized, its exponent 0 to 4,096 (§WR37).
 - **Dgmk32** — a predicate's `2 ^ k` is code's `pow` with an `Int`
   exponent, known by its facts (§WR38).
+- **Dgmk33** — a step loop's memory is an owned builder; an element a
+  callback is handed carries its fact; `Array.set` in place measured first
+  (§WR39).
