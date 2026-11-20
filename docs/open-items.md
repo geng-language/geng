@@ -11292,6 +11292,14 @@ below, as D439 put it, stays the bar for a release past alpha.
       Until then a puritty upload on Windows can sit in front of the
       session's keys by as much as Windows buffers: measure the echo
       during an upload on beelink1 first (puritty's `sftp.md` FT12).
+- [ ] **`Os.File` cannot set a file's times** (puritty's `sftp.md` FT17).
+      `metadata` reads when a file was changed and read, but nothing sets
+      them (`utimensat` on Linux, `SetFileTime` on Windows, `file:change_time`
+      on the BEAM, `fs.utimes` on node). puritty's transfer engine keeps a
+      file's modification time on an upload, where the server sets it, but
+      cannot on a download: the file comes down with the time it was
+      written here. A call such as `Os.File.setTimes { modified, accessed }`
+      on a path, or on a handle, would close it; neither designed.
 - [ ] **Container splitters at an affine element type** (D937,
       `m4-own.md` §OW15, `m4-own-questions.md` Q5). `Array.remove`,
       `removeMany`, `insertMany`, `setMany`, `splice`, `popLast` and
