@@ -1,0 +1,1302 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Fact = { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } }
+  Case.Part = { atoms : Dict.Dict String.String {  }, formula : Case.Formula }
+  Case.Sum = { exact : Maybe.Maybe (Array.Array String.String), index : Basics.Int, kind : String.String }
+
+-- files
+  0 Case
+
+-- typed
+  atomsOf
+  atomSet
+  factOf
+  isSum
+  isProduct
+  isRemainder
+  isTag
+  factorSet
+  gatherWith
+  show
+  results
+
+data Case.Formula
+  | 0 Case.Comp (Array.Array String.String)
+  | 1 Case.All (Array.Array Case.Formula)
+
+
+derived instance Basics.Eq Case.Formula
+  eq =
+    Case.$i$Eq$Formula$eq
+
+derived instance Basics.Ord Case.Formula
+  compare =
+    Case.$i$Ord$Formula$compare
+
+derived instance Inspect.Inspect Case.Formula
+  inspect =
+    Case.$i$Inspect$Formula$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Formula$inspectAnnotation
+
+
+rec $i$Eq$Formula : { eq : (Case.Formula, Case.Formula -> Basics.Bool) }
+$i$Eq$Formula =
+  record
+    .eq =
+      Case.$i$Eq$Formula$eq
+
+rec $i$Eq$Formula$eq : (Case.Formula, Case.Formula -> Basics.Bool)
+$i$Eq$Formula$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Comp#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Comp#0 $r0) ->
+            app
+              witapp
+                Array.$i$Eq$Array$eq
+                String.$i$Eq$String
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+      (Case.All#1 $l0) ->
+        case
+          $1
+        of
+          (Case.All#1 $r0) ->
+            app
+              witapp
+                Array.$i$Eq$Array$eq
+                Case.$i$Eq$Formula
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Inspect$Formula$inspectAnnotation : (Inspect.Proxy Case.Formula -> Maybe.Maybe String.String)
+$i$Inspect$Formula$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+rec $i$Inspect$Formula : { inspect : (Case.Formula -> String.String), inspectAnnotation : (Inspect.Proxy Case.Formula -> Maybe.Maybe String.String) }
+$i$Inspect$Formula =
+  record
+    .inspect =
+      Case.$i$Inspect$Formula$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Formula$inspectAnnotation
+
+rec $i$Inspect$Formula$inspect : (Case.Formula -> String.String)
+$i$Inspect$Formula$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Comp#0 $c0) ->
+        app
+          Inspect.ctor
+          "Comp"
+          array
+            app
+              Inspect.arg
+              app
+                witapp
+                  Inspect.$i$Inspect$Array$inspect
+                  Inspect.$i$Inspect$String
+                $c0
+      (Case.All#1 $c0) ->
+        app
+          Inspect.ctor
+          "All"
+          array
+            app
+              Inspect.arg
+              app
+                witapp
+                  Inspect.$i$Inspect$Array$inspect
+                  Case.$i$Inspect$Formula
+                $c0
+
+
+rec $i$Ord$Formula : { compare : (Case.Formula, Case.Formula -> Basics.Order) }
+$i$Ord$Formula =
+  record
+    .compare =
+      Case.$i$Ord$Formula$compare
+
+rec $i$Ord$Formula$compare : (Case.Formula, Case.Formula -> Basics.Order)
+$i$Ord$Formula$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Comp#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Comp#0 $r0) ->
+            app
+              witapp
+                Array.$i$Ord$Array$compare
+                String.$i$Ord$String
+              $l0
+              $r0
+          _ ->
+            Basics.LT#0
+
+      (Case.All#1 $l0) ->
+        case
+          $1
+        of
+          (Case.All#1 $r0) ->
+            app
+              witapp
+                Array.$i$Ord$Array$compare
+                Case.$i$Ord$Formula
+              $l0
+              $r0
+          (Case.Comp#0 $_0) ->
+            Basics.GT#2
+
+
+
+atomsOf : (Case.Formula -> Array.Array String.String)
+atomsOf =
+  \f ->
+    case
+      f
+    of
+      (Case.Comp#0 names) ->
+        names
+      (Case.All#1 fs) ->
+        app
+          Array.mapAndFlatten
+          Case.atomsOf
+          fs
+
+
+atomSet : (Case.Formula -> Dict.Dict String.String {  })
+atomSet =
+  \f ->
+    app
+      Array.foldl
+      \a, acc ->
+        app
+          witapp
+            Dict.set
+            String.$i$Ord$String
+          a
+          record
+          acc
+      Dict.empty
+      app
+        Case.atomsOf
+        f
+
+factOf : (Case.Formula, String.String -> { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } })
+factOf =
+  \f, origin ->
+    let
+      conjuncts =
+        case
+          f
+        of
+          (Case.All#1 fs) ->
+            fs
+          _ ->
+            array
+              f
+
+    in
+      record
+        .formula =
+          f
+        .origin =
+          origin
+        .parts =
+          app
+            Array.map
+            \c ->
+              let
+                $fformula$1 =
+                  c
+              in
+                let
+                  $fatoms$1 =
+                    app
+                      Case.atomSet
+                      c
+                in
+                  record
+                    .atoms =
+                      $fatoms$1
+                    .formula =
+                      $fformula$1
+            conjuncts
+
+isProduct : (String.String -> Basics.Bool)
+isProduct =
+  \a ->
+    app
+      String.startsWith
+      "product "
+      a
+
+factorSet : (String.String -> Dict.Dict String.String {  })
+factorSet =
+  \a ->
+    case
+      app
+        Case.isProduct
+        a
+    of
+      Basics.True#0 ->
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              String.split
+              " "
+              a
+            app
+              Array.dropFirst
+              1i32
+          app
+            Array.foldl
+            \n, acc ->
+              app
+                witapp
+                  Dict.set
+                  String.$i$Ord$String
+                n
+                record
+                acc
+            Dict.empty
+      Basics.False#1 ->
+        Dict.empty
+
+
+isRemainder : (String.String -> Basics.Bool)
+isRemainder =
+  \a ->
+    app
+      String.startsWith
+      "rem "
+      a
+
+isSum : (String.String -> Basics.Bool)
+isSum =
+  \a ->
+    app
+      String.startsWith
+      "sum "
+      a
+
+isTag : (String.String -> Basics.Bool)
+isTag =
+  \a ->
+    app
+      String.startsWith
+      "tag "
+      a
+
+gatherWith : (Basics.Bool, Array.Array { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } }, { s | defined : Dict.Dict String.String { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } }, sums : Dict.Dict String.String { exact : Maybe.Maybe (Array.Array String.String), index : Basics.Int, kind : String.String } }, Case.Formula -> { atoms : Array.Array String.String, facts : Array.Array { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } }, hypotheses : Array.Array Case.Formula, sums : Array.Array String.String })
+gatherWith =
+  \followBack, facts, $2, goal ->
+    case
+      $2
+    of
+      { defined = defined, sums = sums } ->
+        let
+          each =
+            app
+              Basics.apR
+              app
+                Basics.apR
+                facts
+                app
+                  Array.indexedMap
+                  \i, fact ->
+                    app
+                      Basics.apR
+                      access .parts
+                        fact
+                      app
+                        Array.indexedMap
+                        \j, c ->
+                          let
+                            $findex =
+                              i
+                          in
+                            let
+                              $forder =
+                                app
+                                  Basics.$i$Num$Int$add
+                                  app
+                                    Basics.$i$Num$Int$mul
+                                    i
+                                    100000i32
+                                  j
+                            in
+                              let
+                                $fkey =
+                                  app
+                                    String.$i$Appendable$String$append
+                                    app
+                                      String.fromInt
+                                      i
+                                    app
+                                      String.$i$Appendable$String$append
+                                      "."
+                                      app
+                                        String.fromInt
+                                        j
+                              in
+                                let
+                                  $fformula =
+                                    access .formula
+                                      c
+                                in
+                                  let
+                                    $forigin =
+                                      access .origin
+                                        fact
+                                  in
+                                    let
+                                      $fatoms =
+                                        access .atoms
+                                          c
+                                    in
+                                      record
+                                        .atoms =
+                                          $fatoms
+                                        .formula =
+                                          $fformula
+                                        .index =
+                                          $findex
+                                        .key =
+                                          $fkey
+                                        .order =
+                                          $forder
+                                        .origin =
+                                          $forigin
+              Array.flatten
+        in
+          let
+            definitionOf =
+              \key ->
+                case
+                  app
+                    witapp
+                      Dict.get
+                      String.$i$Ord$String
+                    key
+                    defined
+                of
+                  (Maybe.Just#0 fact) ->
+                    Maybe.Just#0
+                      access .formula
+                        fact
+                  Maybe.Nothing#1 ->
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          witapp
+                            Dict.get
+                            String.$i$Ord$String
+                          key
+                          sums
+                        app
+                          Maybe.andThen
+                          \$r ->
+                            access .exact
+                              $r
+                      app
+                        Maybe.map
+                        \l ->
+                          Case.Comp#0
+                            app
+                              Array.pushFirst
+                              key
+                              l
+
+          in
+            let
+              tested =
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        case
+                          followBack
+                        of
+                          Basics.True#0 ->
+                            each
+                          Basics.False#1 ->
+                            array
+
+                        app
+                          Array.foldl
+                          \h, acc ->
+                            app
+                              witapp
+                                Dict.union
+                                String.$i$Ord$String
+                              access .atoms
+                                h
+                              acc
+                          Dict.empty
+                      Dict.keys
+                    app
+                      Array.keepIf
+                      \a ->
+                        case
+                          app
+                            Case.isSum
+                            a
+                        of
+                          Basics.True#0 ->
+                            Basics.True#0
+                          Basics.False#1 ->
+                            app
+                              witapp
+                                Dict.member
+                                String.$i$Ord$String
+                              a
+                              defined
+
+                  app
+                    Array.mapAndKeepJust
+                    \a ->
+                      app
+                        Basics.apR
+                        app
+                          definitionOf
+                          a
+                        app
+                          Maybe.map
+                          \d ->
+                            record
+                              .atom =
+                                a
+                              .reads =
+                                app
+                                  Case.atomSet
+                                  d
+            in
+              let
+                byAtom =
+                  app
+                    Array.foldl
+                    \h, acc ->
+                      app
+                        Dict.foldl
+                        \a, $1, inner ->
+                          app
+                            witapp
+                              Dict.update
+                              String.$i$Ord$String
+                            a
+                            \had ->
+                              Maybe.Just#0
+                                app
+                                  Array.pushLast
+                                  h
+                                  app
+                                    Maybe.withDefault
+                                    array
+                                    had
+                            inner
+                        acc
+                        access .atoms
+                          h
+                    Dict.empty
+                    each
+              in
+                let
+                  testedBy =
+                    app
+                      Array.foldl
+                      \t, acc ->
+                        app
+                          Dict.foldl
+                          \a, $1, inner ->
+                            app
+                              witapp
+                                Dict.update
+                                String.$i$Ord$String
+                              a
+                              \had ->
+                                Maybe.Just#0
+                                  app
+                                    Array.pushLast
+                                    access .atom
+                                      t
+                                    app
+                                      Maybe.withDefault
+                                      array
+                                      had
+                              inner
+                          acc
+                          access .reads
+                            t
+                      Dict.empty
+                      tested
+                in
+                  let
+                    opens =
+                      \a ->
+                        case
+                          app
+                            Case.isSum
+                            a
+                        of
+                          Basics.True#0 ->
+                            Basics.True#0
+                          Basics.False#1 ->
+                            case
+                              app
+                                Case.isProduct
+                                a
+                            of
+                              Basics.True#0 ->
+                                Basics.True#0
+                              Basics.False#1 ->
+                                case
+                                  app
+                                    Case.isRemainder
+                                    a
+                                of
+                                  Basics.True#0 ->
+                                    Basics.True#0
+                                  Basics.False#1 ->
+                                    case
+                                      app
+                                        String.startsWith
+                                        "call "
+                                        a
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.True#0
+                                      Basics.False#1 ->
+                                        app
+                                          witapp
+                                            Dict.member
+                                            String.$i$Ord$String
+                                          a
+                                          defined
+
+
+
+
+                  in
+                    let
+                      reachAll =
+                        \wit $w0 ->
+                          \names, acc ->
+                            app
+                              Array.foldl
+                              \a, inner ->
+                                case
+                                  app
+                                    witapp
+                                      Dict.member
+                                      $w0
+                                    a
+                                    access .reached
+                                      inner
+                                of
+                                  Basics.True#0 ->
+                                    inner
+                                  Basics.False#1 ->
+                                    let
+                                      $freached =
+                                        app
+                                          witapp
+                                            Dict.set
+                                            $w0
+                                          a
+                                          record
+                                          access .reached
+                                            inner
+                                    in
+                                      let
+                                        $fqueue =
+                                          app
+                                            Array.pushLast
+                                            a
+                                            access .queue
+                                              inner
+                                      in
+                                        update
+                                          inner
+                                          .queue =
+                                            $fqueue
+                                          .reached =
+                                            $freached
+
+                              acc
+                              names
+                    in
+                      let
+                        choosePart =
+                          \wit $w1, $w2 ->
+                            \h, acc ->
+                              case
+                                app
+                                  witapp
+                                    Dict.member
+                                    $w2
+                                  access .key
+                                    h
+                                  access .chosen
+                                    acc
+                              of
+                                Basics.True#0 ->
+                                  acc
+                                Basics.False#1 ->
+                                  app
+                                    witapp
+                                      reachAll
+                                      $w1
+                                    app
+                                      Dict.keys
+                                      access .atoms
+                                        h
+                                    update
+                                      acc
+                                      .chosen =
+                                        app
+                                          witapp
+                                            Dict.set
+                                            $w2
+                                          access .key
+                                            h
+                                          h
+                                          access .chosen
+                                            acc
+
+                      in
+                        letrec
+                          grow =
+                            \acc ->
+                              case
+                                app
+                                  Array.popLast
+                                  access .queue
+                                    acc
+                              of
+                                Maybe.Nothing#1 ->
+                                  acc
+                                (Maybe.Just#0 { initial = initial, last = last }) ->
+                                  let
+                                    a =
+                                      last
+                                  in
+                                    let
+                                      withParts =
+                                        app
+                                          Array.foldl
+                                          witapp
+                                            choosePart
+                                            String.$i$Ord$String
+                                            String.$i$Ord$String
+                                          update
+                                            acc
+                                            .queue =
+                                              initial
+                                          app
+                                            Basics.apR
+                                            app
+                                              witapp
+                                                Dict.get
+                                                String.$i$Ord$String
+                                              a
+                                              byAtom
+                                            app
+                                              Maybe.withDefault
+                                              array
+                                    in
+                                      let
+                                        withBack =
+                                          app
+                                            witapp
+                                              reachAll
+                                              String.$i$Ord$String
+                                            app
+                                              Basics.apR
+                                              app
+                                                witapp
+                                                  Dict.get
+                                                  String.$i$Ord$String
+                                                a
+                                                testedBy
+                                              app
+                                                Maybe.withDefault
+                                                array
+                                            withParts
+                                      in
+                                        let
+                                          withOpened =
+                                            case
+                                              app
+                                                opens
+                                                a
+                                            of
+                                              Basics.True#0 ->
+                                                app
+                                                  witapp
+                                                    reachAll
+                                                    String.$i$Ord$String
+                                                  app
+                                                    Dict.keys
+                                                    app
+                                                      Basics.apR
+                                                      app
+                                                        Basics.apR
+                                                        app
+                                                          definitionOf
+                                                          a
+                                                        app
+                                                          Maybe.map
+                                                          Case.atomSet
+                                                      app
+                                                        Maybe.withDefault
+                                                        app
+                                                          Case.factorSet
+                                                          a
+                                                  withBack
+                                              Basics.False#1 ->
+                                                withBack
+
+                                        in
+                                          app
+                                            grow
+                                            withOpened
+
+                        in
+                          let
+                            grown =
+                              app
+                                Basics.apR
+                                app
+                                  Array.foldl
+                                  \h, acc ->
+                                    case
+                                      app
+                                        Dict.all
+                                        \name, $1 ->
+                                          app
+                                            Case.isTag
+                                            name
+                                        access .atoms
+                                          h
+                                    of
+                                      Basics.True#0 ->
+                                        app
+                                          witapp
+                                            choosePart
+                                            String.$i$Ord$String
+                                            String.$i$Ord$String
+                                          h
+                                          acc
+                                      Basics.False#1 ->
+                                        acc
+
+                                  app
+                                    witapp
+                                      reachAll
+                                      String.$i$Ord$String
+                                    app
+                                      Dict.keys
+                                      app
+                                        Case.atomSet
+                                        goal
+                                    record
+                                      .chosen =
+                                        Dict.empty
+                                      .queue =
+                                        array
+                                      .reached =
+                                        Dict.empty
+                                  each
+                                grow
+                          in
+                            let
+                              atoms =
+                                app
+                                  Dict.keys
+                                  access .reached
+                                    grown
+                            in
+                              let
+                                reachedSums =
+                                  app
+                                    Array.keepIf
+                                    \a ->
+                                      case
+                                        app
+                                          Case.isSum
+                                          a
+                                      of
+                                        Basics.True#0 ->
+                                          Basics.True#0
+                                        Basics.False#1 ->
+                                          app
+                                            witapp
+                                              Dict.member
+                                              String.$i$Ord$String
+                                            a
+                                            sums
+
+                                    atoms
+                              in
+                                let
+                                  reachedDefined =
+                                    app
+                                      Array.keepIf
+                                      \a ->
+                                        app
+                                          witapp
+                                            Dict.member
+                                            String.$i$Ord$String
+                                          a
+                                          defined
+                                      atoms
+                                in
+                                  let
+                                    $fhypotheses =
+                                      app
+                                        Array.$i$Appendable$Array$append
+                                        app
+                                          Basics.apR
+                                          app
+                                            Basics.apR
+                                            app
+                                              Dict.values
+                                              access .chosen
+                                                grown
+                                            app
+                                              witapp
+                                                Array.sortBy
+                                                Basics.$i$Ord$Int
+                                              \$r ->
+                                                access .order
+                                                  $r
+                                          app
+                                            Array.map
+                                            \$r ->
+                                              access .formula
+                                                $r
+                                        app
+                                          Array.$i$Appendable$Array$append
+                                          app
+                                            Array.mapAndKeepJust
+                                            definitionOf
+                                            reachedSums
+                                          app
+                                            Array.mapAndKeepJust
+                                            definitionOf
+                                            reachedDefined
+                                  in
+                                    let
+                                      $ffacts =
+                                        app
+                                          Array.$i$Appendable$Array$append
+                                          app
+                                            Basics.apR
+                                            app
+                                              Basics.apR
+                                              app
+                                                Basics.apR
+                                                app
+                                                  Dict.values
+                                                  access .chosen
+                                                    grown
+                                                app
+                                                  witapp
+                                                    Array.sortBy
+                                                    Basics.$i$Ord$Int
+                                                  \$r ->
+                                                    access .order
+                                                      $r
+                                              app
+                                                Array.foldl
+                                                \h, acc ->
+                                                  app
+                                                    witapp
+                                                      Dict.update
+                                                      Basics.$i$Ord$Int
+                                                    access .index
+                                                      h
+                                                    \had ->
+                                                      Maybe.Just#0
+                                                        app
+                                                          Array.pushLast
+                                                          access .formula
+                                                            h
+                                                          app
+                                                            Maybe.withDefault
+                                                            array
+                                                            had
+                                                    acc
+                                                Dict.empty
+                                            app
+                                              Dict.foldl
+                                              \i, parts, acc ->
+                                                case
+                                                  app
+                                                    Array.get
+                                                    i
+                                                    facts
+                                                of
+                                                  (Maybe.Just#0 fact) ->
+                                                    case
+                                                      app
+                                                        Basics.$i$Eq$Int$eq
+                                                        app
+                                                          Array.length
+                                                          parts
+                                                        app
+                                                          Array.length
+                                                          access .parts
+                                                            fact
+                                                    of
+                                                      Basics.True#0 ->
+                                                        app
+                                                          Array.pushLast
+                                                          fact
+                                                          acc
+                                                      Basics.False#1 ->
+                                                        app
+                                                          Array.pushLast
+                                                          app
+                                                            Case.factOf
+                                                            Case.All#1
+                                                              parts
+                                                            access .origin
+                                                              fact
+                                                          acc
+
+                                                  Maybe.Nothing#1 ->
+                                                    acc
+
+                                              array
+                                          app
+                                            Array.mapAndKeepJust
+                                            \a ->
+                                              app
+                                                witapp
+                                                  Dict.get
+                                                  String.$i$Ord$String
+                                                a
+                                                defined
+                                            reachedDefined
+                                    in
+                                      let
+                                        $fatoms =
+                                          atoms
+                                      in
+                                        let
+                                          $fsums =
+                                            app
+                                              Basics.apR
+                                              reachedSums
+                                              app
+                                                witapp
+                                                  Array.sortBy
+                                                  Basics.$i$Ord$Int
+                                                \a ->
+                                                  app
+                                                    Basics.apR
+                                                    app
+                                                      Basics.apR
+                                                      app
+                                                        witapp
+                                                          Dict.get
+                                                          String.$i$Ord$String
+                                                        a
+                                                        sums
+                                                      app
+                                                        Maybe.map
+                                                        \$r ->
+                                                          access .index
+                                                            $r
+                                                    app
+                                                      Maybe.withDefault
+                                                      0i32
+                                        in
+                                          record
+                                            .atoms =
+                                              $fatoms
+                                            .facts =
+                                              $ffacts
+                                            .hypotheses =
+                                              $fhypotheses
+                                            .sums =
+                                              $fsums
+
+
+show : (Case.Formula -> String.String)
+show =
+  \f ->
+    case
+      f
+    of
+      (Case.Comp#0 names) ->
+        app
+          String.join
+          " "
+          names
+      (Case.All#1 fs) ->
+        app
+          String.$i$Appendable$String$append
+          "("
+          app
+            String.$i$Appendable$String$append
+            app
+              String.join
+              " & "
+              app
+                Array.map
+                Case.show
+                fs
+            ")"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    fields =
+      app
+        Array.range
+        0i32
+        5i32
+  in
+    let
+      invariant =
+        app
+          Case.factOf
+          Case.All#1
+            app
+              Array.map
+              \i ->
+                Case.Comp#0
+                  array
+                    app
+                      String.$i$Appendable$String$append
+                      "v"
+                      app
+                        String.fromInt
+                        i
+              fields
+          "the invariant"
+    in
+      let
+        tags =
+          app
+            Case.factOf
+            Case.Comp#0
+              array
+                "tag held"
+            "a tag"
+      in
+        let
+          others =
+            app
+              Case.factOf
+              Case.All#1
+                array
+                  Case.Comp#0
+                    array
+                      "x"
+                      "y"
+                  Case.Comp#0
+                    array
+                      "y"
+                      "z"
+              "others"
+        in
+          let
+            known =
+              let
+                $fsums =
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      Dict.empty
+                      app
+                        witapp
+                          Dict.set
+                          String.$i$Ord$String
+                        "sum 1"
+                        record
+                          .exact =
+                            Maybe.Just#0
+                              array
+                                "v1"
+                          .index =
+                            1i32
+                          .kind =
+                            "sum"
+                    app
+                      witapp
+                        Dict.set
+                        String.$i$Ord$String
+                      "sum 2"
+                      record
+                        .exact =
+                          Maybe.Just#0
+                            array
+                              "v2"
+                              "v3"
+                        .index =
+                          2i32
+                        .kind =
+                          "sum"
+              in
+                let
+                  $fdefined =
+                    app
+                      witapp
+                        Dict.singleton
+                        String.$i$Ord$String
+                      "merged"
+                      app
+                        Case.factOf
+                        Case.Comp#0
+                          array
+                            "merged"
+                            "v4"
+                            "x"
+                        "a merge"
+                in
+                  record
+                    .defined =
+                      $fdefined
+                    .label =
+                      "known"
+                    .sums =
+                      $fsums
+          in
+            let
+              cone =
+                \goal ->
+                  let
+                    g =
+                      app
+                        Case.gatherWith
+                        Basics.True#0
+                        array
+                          invariant
+                          tags
+                          others
+                        known
+                        Case.Comp#0
+                          goal
+                  in
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        String.join
+                        ", "
+                        app
+                          Array.map
+                          Case.show
+                          access .hypotheses
+                            g
+                      app
+                        String.$i$Appendable$String$append
+                        " / "
+                        app
+                          String.$i$Appendable$String$append
+                          app
+                            String.join
+                            ","
+                            access .atoms
+                              g
+                          app
+                            String.$i$Appendable$String$append
+                            " / "
+                            app
+                              String.join
+                              "; "
+                              app
+                                Array.map
+                                \$r ->
+                                  access .origin
+                                    $r
+                                access .facts
+                                  g
+            in
+              array
+                record
+                  .name =
+                    "v0"
+                  .value =
+                    app
+                      cone
+                      array
+                        "v0"
+                record
+                  .name =
+                    "a sum of v1"
+                  .value =
+                    app
+                      cone
+                      array
+                        "sum 1"
+                record
+                  .name =
+                    "a sum of v2 and v3"
+                  .value =
+                    app
+                      cone
+                      array
+                        "sum 2"
+                record
+                  .name =
+                    "a merge of v4 and x"
+                  .value =
+                    app
+                      cone
+                      array
+                        "merged"
+                record
+                  .name =
+                    "z"
+                  .value =
+                    app
+                      cone
+                      array
+                        "z"
+                record
+                  .name =
+                    "a product of v5 and y"
+                  .value =
+                    app
+                      cone
+                      array
+                        "product v5 y"
+

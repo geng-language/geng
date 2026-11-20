@@ -100,112 +100,8 @@ foldlHelp$q101 =
         index
         len
 
-foldlHelp$q132 : ({ a | lines : Basics.Int, out : String.String, want : String.String }, Array.Array String.String, Basics.Int, Basics.Int -> { a | lines : Basics.Int, out : String.String, want : String.String })
+foldlHelp$q132 : ({ lines : Basics.Int, out : String.String, want : String.String }, Array.Array String.String, Basics.Int, Basics.Int -> { lines : Basics.Int, out : String.String, want : String.String })
 foldlHelp$q132 =
-  \acc, array, index, len ->
-    join
-      $t0 =
-        \acc, array, index, len ->
-          let
-            $m1 =
-              prim i32_lt
-                index
-                len
-          in
-            case
-              $m1
-            of
-              Basics.True#0 ->
-                let
-                  $q137 =
-                    prim arr_get
-                      array
-                      index
-                  $q138 =
-                    acc
-                  $q141 =
-                    let
-                      $m0 =
-                        app
-                          String.startsWith
-                          "@"
-                          $q137
-                    in
-                      case
-                        $m0
-                      of
-                        Basics.True#0 ->
-                          update
-                            $q138
-                            .want =
-                              app
-                                String.slice
-                                1i32
-                                prim str_length
-                                  $q137
-                                $q137
-                        Basics.False#1 ->
-                          let
-                            $n0 =
-                              prim str_append
-                                $q137
-                                "
-"
-                            $n1 =
-                              prim str_append
-                                " "
-                                $n0
-                            $n2 =
-                              prim str_append
-                                access .want
-                                  $q138
-                                $n1
-                            $n3 =
-                              prim str_append
-                                "#"
-                                $n2
-                            $q139 =
-                              prim str_append_u
-                                access .out
-                                  $q138
-                                $n3
-                          in
-                            let
-                              $q140 =
-                                prim i32_add
-                                  access .lines
-                                    $q138
-                                  1i32
-                            in
-                              update
-                                $q138
-                                .lines =
-                                  $q140
-                                .out =
-                                  $q139
-
-                  $q142 =
-                    prim i32_add
-                      index
-                      1i32
-                in
-                  jump $t0
-                    $q141
-                    array
-                    $q142
-                    len
-              Basics.False#1 ->
-                acc
-
-    in
-      jump $t0
-        acc
-        array
-        index
-        len
-
-foldlHelp$q132$kRcbf29ce4 : ({ lines : Basics.Int, out : String.String, want : String.String }, Array.Array String.String, Basics.Int, Basics.Int -> { lines : Basics.Int, out : String.String, want : String.String })
-foldlHelp$q132$kRcbf29ce4 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -329,7 +225,7 @@ directives =
             text
       in
         app
-          Case.foldlHelp$q132$kRcbf29ce4
+          Case.foldlHelp$q132
           $q129
           $q130
           0i32

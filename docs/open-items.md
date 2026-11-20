@@ -11178,12 +11178,12 @@ the way to build the first Geng-written compiler from source.
       a remainder is written without parentheses; a refutation whose model
       gives a call other than `Bitwise`'s a value is reported as refuted
       though the value may be impossible (§WR26 settles `Bitwise`'s).
-      Left by §WR19: still N^2 past the
-      budget's sizes (34 s natively for 1,000 fields of ten names each): each
-      question visits every fact in scope to choose its cone, and each
-      `if` left looks through every definition; an index of the facts by
-      atom, and of the definitions by key prefix, would make both
-      linear.
+      Left by §WR19, built in §WR49 (Dgmk38): a cone grown by a worklist
+      from an index of its facts, shared by a conjunction's conjuncts, and a
+      branch's definitions found by key; `layers` at 1,000 fields 30.9 s to
+      19.0 s natively. Left by §WR49: an invariant asked at each record
+      built indexes every fact in scope again (36% at `layers` 1,000), which
+      an index kept beside the facts as they come into scope would end.
 - [x] **A record of 20 fields or more is copied into a slow object on
       JavaScript** (found 2026-11-16, `m4-refine-wrap.md` §WR23.3):
       `_Record_update` copied with `for … in` into `{}`, by a computed
@@ -11194,6 +11194,15 @@ the way to build the first Geng-written compiler from source.
       Dgmk22): an update is `{ ...r, f: v }` where it is written, 20 ns
       against 313 over eight shapes, and §WR23.3's first solver, 33 fields
       copied at every step, 8,113 ms to 457 on `clearLowest`.
+- [x] **A fold copy of a `let`'s function typed in its own row variables
+      read a record's fields at the wrong offsets natively** (found
+      2026-11-20, `m4-refine-wrap.md` §WR49.2): `Core.Pass.FoldSpec` matched
+      a `let`'s function to its use's type, which inside another generic
+      `let` still carried the function's rows, so a function it captured was
+      typed in them; Mono closed the row to the fields written and laid the
+      records out by it. The refinement checker's native driver refuted
+      goals the CLI proves. **Fixed**: matched to the callee's parameter at
+      the call, rows included; `corpus/accept/fold-captured-row`.
 - [ ] **An update made in place is a call that loops over an object**
       (found 2026-11-16, `m4-refine-wrap.md` §WR24): `_Record_assign(r,
       { f: v })` builds the object of fields and writes them by a computed

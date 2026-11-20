@@ -1,0 +1,4538 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Fact = { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } }
+  Case.Part = { atoms : Dict.Dict String.String {  }, formula : Case.Formula }
+  Case.Sum = { exact : Maybe.Maybe (Array.Array String.String), index : Basics.Int, kind : String.String }
+
+-- files
+  0 Case
+  1 Array
+  2 Dict
+  3 Array.Builder
+  4 Array.Transient
+  5 Basics
+  6 Inspect
+  7 Maybe
+  8 String
+
+-- typed
+  atomsOf
+  atomSet
+  factOf
+  isSum
+  isProduct
+  isRemainder
+  isTag
+  factorSet
+  gatherWith
+  show
+  results
+
+data Case.Formula
+  | 0 Case.Comp (Array.Array String.String)
+  | 1 Case.All (Array.Array Case.Formula)
+
+
+derived instance Basics.Eq Case.Formula
+  eq =
+    Case.$i$Eq$Formula$eq
+
+derived instance Basics.Ord Case.Formula
+  compare =
+    Case.$i$Ord$Formula$compare
+
+derived instance Inspect.Inspect Case.Formula
+  inspect =
+    Case.$i$Inspect$Formula$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Formula$inspectAnnotation
+
+
+$i$Eq$Formula$eq : (Case.Formula, Case.Formula -> Basics.Bool)
+$i$Eq$Formula$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Comp#0 _) ->
+        case
+          $0
+        of
+          (Case.Comp#0 $l0) ->
+            case
+              $1
+            of
+              (Case.Comp#0 _) ->
+                case
+                  $1
+                of
+                  (Case.Comp#0 $r0) ->
+                    let
+                      $n0 =
+                        prim arr_length
+                          $l0
+                    in
+                      let
+                        $n1 =
+                          prim arr_length
+                            $r0
+                      in
+                        let
+                          $m0 =
+                            prim i32_eq
+                              $n0
+                              $n1
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              app
+                                Array.eqFrom$s8b2acb89
+                                0i32
+                                $l0
+                                $r0
+                            Basics.False#1 ->
+                              Basics.False#1
+
+
+              _ ->
+                Basics.False#1
+
+
+      (Case.All#1 _) ->
+        case
+          $0
+        of
+          (Case.All#1 $l0) ->
+            case
+              $1
+            of
+              (Case.All#1 _) ->
+                case
+                  $1
+                of
+                  (Case.All#1 $r0) ->
+                    app
+                      Array.$i$Eq$Array$eq$s596dd6ed
+                      $l0
+                      $r0
+
+              _ ->
+                Basics.False#1
+
+
+
+
+$i$Eq$Formula : { eq : (Case.Formula, Case.Formula -> Basics.Bool) }
+$i$Eq$Formula =
+  record
+    .eq =
+      Case.$i$Eq$Formula$eq
+
+$i$Inspect$Formula$inspect : (Case.Formula -> String.String)
+$i$Inspect$Formula$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Comp#0 _) ->
+        case
+          $0
+        of
+          (Case.Comp#0 $c0) ->
+            app
+              Inspect.ctor
+              "Comp"
+              array
+                let
+                  $n0 =
+                    app
+                      Inspect.$i$Inspect$Array$inspect$s1793c5fe
+                      $c0
+                in
+                  let
+                    $m0 =
+                      app
+                        Inspect.hasTopLevelSpace
+                        0i32
+                        Maybe.Nothing#1
+                        $n0
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n1 =
+                            prim str_append
+                              $n0
+                              ")"
+                        in
+                          prim str_append
+                            "("
+                            $n1
+                      Basics.False#1 ->
+                        $n0
+
+
+      (Case.All#1 _) ->
+        case
+          $0
+        of
+          (Case.All#1 $c0) ->
+            app
+              Inspect.ctor
+              "All"
+              array
+                let
+                  $n2 =
+                    app
+                      Inspect.$i$Inspect$Array$inspect$se0b8c7b4
+                      $c0
+                in
+                  let
+                    $m1 =
+                      app
+                        Inspect.hasTopLevelSpace
+                        0i32
+                        Maybe.Nothing#1
+                        $n2
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n3 =
+                            prim str_append
+                              $n2
+                              ")"
+                        in
+                          prim str_append
+                            "("
+                            $n3
+                      Basics.False#1 ->
+                        $n2
+
+
+
+
+$i$Inspect$Formula$inspectAnnotation : (Inspect.Proxy Case.Formula -> Maybe.Maybe String.String)
+$i$Inspect$Formula$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Formula : { inspect : (Case.Formula -> String.String), inspectAnnotation : (Inspect.Proxy Case.Formula -> Maybe.Maybe String.String) }
+$i$Inspect$Formula =
+  record
+    .inspect =
+      Case.$i$Inspect$Formula$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Formula$inspectAnnotation
+
+$i$Ord$Formula$compare : (Case.Formula, Case.Formula -> Basics.Order)
+$i$Ord$Formula$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Comp#0 _) ->
+        case
+          $0
+        of
+          (Case.Comp#0 $l0) ->
+            case
+              $1
+            of
+              (Case.Comp#0 _) ->
+                case
+                  $1
+                of
+                  (Case.Comp#0 $r0) ->
+                    app
+                      Array.compareFrom$seae4ae9c
+                      0i32
+                      $l0
+                      $r0
+
+              _ ->
+                Basics.LT#0
+
+
+      (Case.All#1 _) ->
+        case
+          $0
+        of
+          (Case.All#1 $l0) ->
+            case
+              $1
+            of
+              (Case.All#1 _) ->
+                case
+                  $1
+                of
+                  (Case.All#1 $r0) ->
+                    app
+                      Array.$i$Ord$Array$compare$sa5ea8009
+                      $l0
+                      $r0
+
+              (Case.Comp#0 _) ->
+                Basics.GT#2
+
+
+
+
+$i$Ord$Formula : { compare : (Case.Formula, Case.Formula -> Basics.Order) }
+$i$Ord$Formula =
+  record
+    .compare =
+      Case.$i$Ord$Formula$compare
+
+atomsOf : (Case.Formula -> Array.Array String.String)
+atomsOf =
+  \f ->
+    case
+      f
+    of
+      (Case.Comp#0 _) ->
+        case
+          f
+        of
+          (Case.Comp#0 names) ->
+            names
+
+      (Case.All#1 _) ->
+        case
+          f
+        of
+          (Case.All#1 fs) ->
+            let
+              $n0 =
+                Case.atomsOf
+            in
+              let
+                $n1 =
+                  app
+                    Array.mapAndFlattenHelp$kPP
+                    $n0
+                    fs
+                    0i32
+                    prim arr_length
+                      fs
+                    prim tr_new
+                      0i32
+              in
+                prim tr_to_array
+                  $n1
+
+
+
+foldl$q130$tr : (Basics.Int, { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, Dict.Dict String.String (Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }), Dict.Dict String.String {  } -> Dict.Dict String.String (Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }))
+foldl$q130$tr =
+  \$owner, $q131, acc, dict ->
+    join
+      $t0 =
+        \$owner, $q131, acc, dict ->
+          case
+            dict
+          of
+            Dict.RBEmpty_gren_builtin#1 ->
+              acc
+            (Dict.RBNode_gren_builtin#0 _) ->
+              case
+                dict
+              of
+                (Dict.RBNode_gren_builtin#0 { key = key, left = left, right = right }) ->
+                  let
+                    $q136 =
+                      key
+                    $q138 =
+                      app
+                        Case.foldl$q130$tr
+                        $owner
+                        $q131
+                        acc
+                        left
+                    $q144 =
+                      app
+                        Dict.updateT$s45e19cf8$kP
+                        $owner
+                        $q136
+                        \$q139 ->
+                          Maybe.Just#0
+                            let
+                              $n0 =
+                                array
+                              $n2 =
+                                case
+                                  $q139
+                                of
+                                  (Maybe.Just#0 _) ->
+                                    case
+                                      $q139
+                                    of
+                                      (Maybe.Just#0 $n1) ->
+                                        $n1
+
+                                  Maybe.Nothing#1 ->
+                                    $n0
+
+                            in
+                              let
+                                $n3 =
+                                  array
+                                    $q131
+                              in
+                                prim arr_append
+                                  $n2
+                                  $n3
+                        $q138
+                  in
+                    jump $t0
+                      $owner
+                      $q131
+                      $q144
+                      right
+
+
+    in
+      jump $t0
+        $owner
+        $q131
+        acc
+        dict
+
+foldl$q130 : ({ atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, Dict.Dict String.String (Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }), Dict.Dict String.String {  } -> Dict.Dict String.String (Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }))
+foldl$q130 =
+  \$q131, acc, dict ->
+    app
+      Case.foldl$q130$tr
+      prim dict_owner
+        record
+      $q131
+      acc
+      dict
+
+foldl$q156$tr : (Basics.Int, { atom : String.String, reads : Dict.Dict String.String {  } }, Dict.Dict String.String (Array.Array String.String), Dict.Dict String.String {  } -> Dict.Dict String.String (Array.Array String.String))
+foldl$q156$tr =
+  \$owner, $q157, acc, dict ->
+    join
+      $t0 =
+        \$owner, $q157, acc, dict ->
+          case
+            dict
+          of
+            Dict.RBEmpty_gren_builtin#1 ->
+              acc
+            (Dict.RBNode_gren_builtin#0 _) ->
+              case
+                dict
+              of
+                (Dict.RBNode_gren_builtin#0 { key = key, left = left, right = right }) ->
+                  let
+                    $q162 =
+                      key
+                    $q164 =
+                      app
+                        Case.foldl$q156$tr
+                        $owner
+                        $q157
+                        acc
+                        left
+                    $q170 =
+                      app
+                        Dict.updateT$s45e19cf8$kP
+                        $owner
+                        $q162
+                        \$q165 ->
+                          Maybe.Just#0
+                            let
+                              $n0 =
+                                array
+                              $n2 =
+                                case
+                                  $q165
+                                of
+                                  (Maybe.Just#0 _) ->
+                                    case
+                                      $q165
+                                    of
+                                      (Maybe.Just#0 $n1) ->
+                                        $n1
+
+                                  Maybe.Nothing#1 ->
+                                    $n0
+
+                            in
+                              let
+                                $n3 =
+                                  array
+                                    access .atom
+                                      $q157
+                              in
+                                prim arr_append
+                                  $n2
+                                  $n3
+                        $q164
+                  in
+                    jump $t0
+                      $owner
+                      $q157
+                      $q170
+                      right
+
+
+    in
+      jump $t0
+        $owner
+        $q157
+        acc
+        dict
+
+foldl$q156 : ({ atom : String.String, reads : Dict.Dict String.String {  } }, Dict.Dict String.String (Array.Array String.String), Dict.Dict String.String {  } -> Dict.Dict String.String (Array.Array String.String))
+foldl$q156 =
+  \$q157, acc, dict ->
+    app
+      Case.foldl$q156$tr
+      prim dict_owner
+        record
+      $q157
+      acc
+      dict
+
+foldlHelp$q101$tr : (Basics.Int, Dict.Dict String.String {  }, Array.Array String.String, Basics.Int, Basics.Int -> Dict.Dict String.String {  })
+foldlHelp$q101$tr =
+  \$owner, acc, array, index, len ->
+    join
+      $t0 =
+        \$owner, acc, array, index, len ->
+          let
+            $m5 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $q104 =
+                    prim arr_get
+                      array
+                      index
+                  $q105 =
+                    acc
+                  $n0 =
+                    record
+                  $n1 =
+                    app
+                      Dict.setHelpT$sc3f66a44$kU
+                      $owner
+                      $q104
+                      $n0
+                      $q105
+                  $q106 =
+                    join
+                      $j0 =
+                        $n1
+                    in
+                      case
+                        $n1
+                      of
+                        (Dict.RBNode_gren_builtin#0 $m1) ->
+                          case
+                            $m1
+                          of
+                            { color = $m2, left = $m3, right = $m4 } ->
+                              case
+                                $m2
+                              of
+                                Dict.Red#0 ->
+                                  case
+                                    $n1
+                                  of
+                                    (Dict.RBNode_gren_builtin#0 { left = $n2, right = $n3 }) ->
+                                      prim dict_edit
+                                        $owner
+                                        $n1
+                                        Dict.Black#1
+                                        $n2
+                                        $n3
+
+                                _ ->
+                                  jump $j0
+
+
+                        _ ->
+                          jump $j0
+
+                  $q107 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $owner
+                    $q106
+                    array
+                    $q107
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $owner
+        acc
+        array
+        index
+        len
+
+atomSet : (Case.Formula -> Dict.Dict String.String {  })
+atomSet =
+  \f ->
+    let
+      $q99 =
+        app
+          Case.atomsOf
+          f
+    in
+      let
+        $n0 =
+          prim arr_length
+            $q99
+      in
+        app
+          Case.foldlHelp$q101$tr
+          prim dict_owner
+            record
+          Dict.RBEmpty_gren_builtin#1
+          $q99
+          0i32
+          $n0
+
+factOf : (Case.Formula, String.String -> { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } })
+factOf =
+  \f, origin ->
+    let
+      conjuncts =
+        case
+          f
+        of
+          (Case.All#1 _) ->
+            case
+              f
+            of
+              (Case.All#1 fs) ->
+                fs
+
+          _ ->
+            array
+              f
+
+    in
+      record
+        .formula =
+          f
+        .origin =
+          origin
+        .parts =
+          let
+            $n2 =
+              prim arr_length
+                conjuncts
+          in
+            let
+              $n3 =
+                app
+                  Array.mapHelp$kPP
+                  \c ->
+                    let
+                      $fformula$1 =
+                        c
+                    in
+                      let
+                        $n0 =
+                          app
+                            Case.atomsOf
+                            c
+                        $n1 =
+                          prim arr_length
+                            $n0
+                        $fatoms$1 =
+                          app
+                            Case.foldlHelp$q101$tr
+                            prim dict_owner
+                              record
+                            Dict.RBEmpty_gren_builtin#1
+                            $n0
+                            0i32
+                            $n1
+                      in
+                        record
+                          .atoms =
+                            $fatoms$1
+                          .formula =
+                            $fformula$1
+                  conjuncts
+                  0i32
+                  $n2
+                  prim tr_new
+                    $n2
+            in
+              prim tr_to_array
+                $n3
+
+foldl$q242 : (Array.Array { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } }, Array.Array { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } }, Dict.Dict Basics.Int (Array.Array Case.Formula) -> Array.Array { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } })
+foldl$q242 =
+  \$q243, acc, dict ->
+    join
+      $t0 =
+        \$q243, acc, dict ->
+          case
+            dict
+          of
+            Dict.RBEmpty_gren_builtin#1 ->
+              acc
+            (Dict.RBNode_gren_builtin#0 _) ->
+              case
+                dict
+              of
+                (Dict.RBNode_gren_builtin#0 { key = key, left = left, right = right, value = value }) ->
+                  let
+                    $q248 =
+                      key
+                    $q249 =
+                      value
+                    $q250 =
+                      app
+                        Case.foldl$q242
+                        $q243
+                        acc
+                        left
+                    $n0 =
+                      prim arr_length
+                        $q243
+                    $n1 =
+                      let
+                        $m0 =
+                          prim i32_lt
+                            $q248
+                            0i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            prim i32_add
+                              $n0
+                              $q248
+                          Basics.False#1 ->
+                            $q248
+
+                    $q256 =
+                      let
+                        $m3 =
+                          prim i32_lt
+                            $n1
+                            0i32
+                      in
+                        case
+                          $m3
+                        of
+                          Basics.True#0 ->
+                            $q250
+                          Basics.False#1 ->
+                            let
+                              $m2 =
+                                prim i32_lt
+                                  $n1
+                                  $n0
+                            in
+                              case
+                                $m2
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n7 =
+                                      prim arr_get
+                                        $q243
+                                        $n1
+                                  in
+                                    let
+                                      $n8 =
+                                        prim arr_length
+                                          $q249
+                                    in
+                                      let
+                                        $n9 =
+                                          prim arr_length
+                                            access .parts
+                                              $n7
+                                      in
+                                        let
+                                          $m1 =
+                                            prim i32_eq
+                                              $n8
+                                              $n9
+                                        in
+                                          case
+                                            $m1
+                                          of
+                                            Basics.True#0 ->
+                                              let
+                                                $n10 =
+                                                  array
+                                                    $n7
+                                              in
+                                                prim arr_append
+                                                  $q250
+                                                  $n10
+                                            Basics.False#1 ->
+                                              let
+                                                $n11 =
+                                                  app
+                                                    Case.factOf
+                                                    Case.All#1
+                                                      $q249
+                                                    access .origin
+                                                      $n7
+                                              in
+                                                let
+                                                  $n12 =
+                                                    array
+                                                      $n11
+                                                in
+                                                  prim arr_append
+                                                    $q250
+                                                    $n12
+
+                                Basics.False#1 ->
+                                  $q250
+
+
+                  in
+                    jump $t0
+                      $q243
+                      $q256
+                      right
+
+
+    in
+      jump $t0
+        $q243
+        acc
+        dict
+
+foldlHelp$q101 : (Dict.Dict String.String {  }, Array.Array String.String, Basics.Int, Basics.Int -> Dict.Dict String.String {  })
+foldlHelp$q101 =
+  \acc, array, index, len ->
+    app
+      Case.foldlHelp$q101$tr
+      prim dict_owner
+        record
+      acc
+      array
+      index
+      len
+
+foldlHelp$q112$tr : (Basics.Int, Dict.Dict String.String {  }, Array.Array String.String, Basics.Int, Basics.Int -> Dict.Dict String.String {  })
+foldlHelp$q112$tr =
+  \$owner, acc, array, index, len ->
+    join
+      $t0 =
+        \$owner, acc, array, index, len ->
+          let
+            $m5 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $q115 =
+                    prim arr_get
+                      array
+                      index
+                  $q116 =
+                    acc
+                  $n0 =
+                    record
+                  $n1 =
+                    app
+                      Dict.setHelpT$sc3f66a44$kU
+                      $owner
+                      $q115
+                      $n0
+                      $q116
+                  $q117 =
+                    join
+                      $j0 =
+                        $n1
+                    in
+                      case
+                        $n1
+                      of
+                        (Dict.RBNode_gren_builtin#0 $m1) ->
+                          case
+                            $m1
+                          of
+                            { color = $m2, left = $m3, right = $m4 } ->
+                              case
+                                $m2
+                              of
+                                Dict.Red#0 ->
+                                  case
+                                    $n1
+                                  of
+                                    (Dict.RBNode_gren_builtin#0 { left = $n2, right = $n3 }) ->
+                                      prim dict_edit
+                                        $owner
+                                        $n1
+                                        Dict.Black#1
+                                        $n2
+                                        $n3
+
+                                _ ->
+                                  jump $j0
+
+
+                        _ ->
+                          jump $j0
+
+                  $q118 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $owner
+                    $q117
+                    array
+                    $q118
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $owner
+        acc
+        array
+        index
+        len
+
+factorSet : (String.String -> Dict.Dict String.String {  })
+factorSet =
+  \a ->
+    let
+      $m0 =
+        app
+          String.startsWith
+          "product "
+          a
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          let
+            $n0 =
+              app
+                String.split
+                " "
+                a
+            $q110 =
+              app
+                Array.slice$kP
+                1i32
+                prim arr_length
+                  $n0
+                $n0
+          in
+            let
+              $n1 =
+                prim arr_length
+                  $q110
+            in
+              app
+                Case.foldlHelp$q112$tr
+                prim dict_owner
+                  record
+                Dict.RBEmpty_gren_builtin#1
+                $q110
+                0i32
+                $n1
+        Basics.False#1 ->
+          Dict.RBEmpty_gren_builtin#1
+
+
+foldlHelp$q112 : (Dict.Dict String.String {  }, Array.Array String.String, Basics.Int, Basics.Int -> Dict.Dict String.String {  })
+foldlHelp$q112 =
+  \acc, array, index, len ->
+    app
+      Case.foldlHelp$q112$tr
+      prim dict_owner
+        record
+      acc
+      array
+      index
+      len
+
+foldlHelp$q123 : (Dict.Dict String.String {  }, Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, Basics.Int, Basics.Int -> Dict.Dict String.String {  })
+foldlHelp$q123 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q126 =
+                    prim arr_get
+                      array
+                      index
+                  $q127 =
+                    acc
+                  $q128 =
+                    app
+                      Dict.foldl$q414$tr$kU
+                      prim dict_owner
+                        record
+                      $q127
+                      access .atoms
+                        $q126
+                  $q129 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q128
+                    array
+                    $q129
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q149 : (Dict.Dict String.String (Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }), Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, Basics.Int, Basics.Int -> Dict.Dict String.String (Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }))
+foldlHelp$q149 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q152 =
+                    prim arr_get
+                      array
+                      index
+                  $q153 =
+                    acc
+                  $q154 =
+                    app
+                      Case.foldl$q130$tr
+                      prim dict_owner
+                        record
+                      $q152
+                      $q153
+                      access .atoms
+                        $q152
+                  $q155 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q154
+                    array
+                    $q155
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q175 : (Dict.Dict String.String (Array.Array String.String), Array.Array { atom : String.String, reads : Dict.Dict String.String {  } }, Basics.Int, Basics.Int -> Dict.Dict String.String (Array.Array String.String))
+foldlHelp$q175 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q178 =
+                    prim arr_get
+                      array
+                      index
+                  $q179 =
+                    acc
+                  $q180 =
+                    app
+                      Case.foldl$q156$tr
+                      prim dict_owner
+                        record
+                      $q178
+                      $q179
+                      access .reads
+                        $q178
+                  $q181 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q180
+                    array
+                    $q181
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q186 : ({ b | queue : Array.Array String.String, reached : Dict.Dict String.String {  } }, Array.Array String.String, Basics.Int, Basics.Int -> { b | queue : Array.Array String.String, reached : Dict.Dict String.String {  } })
+foldlHelp$q186 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m9 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m9
+            of
+              Basics.True#0 ->
+                let
+                  $q191 =
+                    prim arr_get
+                      array
+                      index
+                  $q192 =
+                    acc
+                  $q195 =
+                    let
+                      $m8 =
+                        app
+                          Dict.get$sa649b667
+                          $q191
+                          access .reached
+                            $q192
+                    in
+                      case
+                        $m8
+                      of
+                        (Maybe.Just#0 _) ->
+                          $q192
+                        Maybe.Nothing#1 ->
+                          let
+                            $n11 =
+                              record
+                            $n21 =
+                              let
+                                $m0 =
+                                  app
+                                    Dict.setHelp$s373c4baf
+                                    $q191
+                                    $n11
+                                    access .reached
+                                      $q192
+                              in
+                                join
+                                  $j1 =
+                                    case
+                                      $m0
+                                    of
+                                      $n20 ->
+                                        $n20
+
+                                in
+                                  case
+                                    $m0
+                                  of
+                                    (Dict.RBNode_gren_builtin#0 $m2) ->
+                                      case
+                                        $m2
+                                      of
+                                        { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                                          case
+                                            $m3
+                                          of
+                                            Dict.Red#0 ->
+                                              case
+                                                $m0
+                                              of
+                                                (Dict.RBNode_gren_builtin#0 { key = $n12, left = $n13, right = $n14, value = $n15 }) ->
+                                                  Dict.RBNode_gren_builtin#0
+                                                    let
+                                                      $n16 =
+                                                        $n12
+                                                    in
+                                                      let
+                                                        $n17 =
+                                                          $n15
+                                                      in
+                                                        let
+                                                          $n18 =
+                                                            $n13
+                                                        in
+                                                          let
+                                                            $n19 =
+                                                              $n14
+                                                          in
+                                                            record
+                                                              .color =
+                                                                Dict.Black#1
+                                                              .key =
+                                                                $n16
+                                                              .left =
+                                                                $n18
+                                                              .right =
+                                                                $n19
+                                                              .value =
+                                                                $n17
+
+                                            _ ->
+                                              jump $j1
+
+
+                                    _ ->
+                                      jump $j1
+
+                          in
+                            let
+                              $n22 =
+                                array
+                                  $q191
+                              $n23 =
+                                prim arr_append
+                                  access .queue
+                                    $q192
+                                  $n22
+                            in
+                              update
+                                $q192
+                                .queue =
+                                  $n23
+                                .reached =
+                                  $n21
+
+                  $q196 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q195
+                    array
+                    $q196
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q186$kR23717dc7 : ({ chosen : Basics.$P, queue : Array.Array String.String, reached : Dict.Dict String.String {  } }, Array.Array String.String, Basics.Int, Basics.Int -> { chosen : Basics.$P, queue : Array.Array String.String, reached : Dict.Dict String.String {  } })
+foldlHelp$q186$kR23717dc7 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m9 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m9
+            of
+              Basics.True#0 ->
+                let
+                  $q191 =
+                    prim arr_get
+                      array
+                      index
+                  $q192 =
+                    acc
+                  $q195 =
+                    let
+                      $m8 =
+                        app
+                          Dict.get$sa649b667$kU
+                          $q191
+                          access .reached
+                            $q192
+                    in
+                      case
+                        $m8
+                      of
+                        (Maybe.Just#0 _) ->
+                          $q192
+                        Maybe.Nothing#1 ->
+                          let
+                            $n11 =
+                              record
+                            $n21 =
+                              let
+                                $m0 =
+                                  app
+                                    Dict.setHelp$s373c4baf$kU
+                                    $q191
+                                    $n11
+                                    access .reached
+                                      $q192
+                              in
+                                join
+                                  $j1 =
+                                    case
+                                      $m0
+                                    of
+                                      $n20 ->
+                                        $n20
+
+                                in
+                                  case
+                                    $m0
+                                  of
+                                    (Dict.RBNode_gren_builtin#0 $m2) ->
+                                      case
+                                        $m2
+                                      of
+                                        { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                                          case
+                                            $m3
+                                          of
+                                            Dict.Red#0 ->
+                                              case
+                                                $m0
+                                              of
+                                                (Dict.RBNode_gren_builtin#0 { key = $n12, left = $n13, right = $n14, value = $n15 }) ->
+                                                  Dict.RBNode_gren_builtin#0
+                                                    let
+                                                      $n16 =
+                                                        $n12
+                                                    in
+                                                      let
+                                                        $n17 =
+                                                          $n15
+                                                      in
+                                                        let
+                                                          $n18 =
+                                                            $n13
+                                                        in
+                                                          let
+                                                            $n19 =
+                                                              $n14
+                                                          in
+                                                            record
+                                                              .color =
+                                                                Dict.Black#1
+                                                              .key =
+                                                                $n16
+                                                              .left =
+                                                                $n18
+                                                              .right =
+                                                                $n19
+                                                              .value =
+                                                                $n17
+
+                                            _ ->
+                                              jump $j1
+
+
+                                    _ ->
+                                      jump $j1
+
+                          in
+                            let
+                              $n22 =
+                                array
+                                  $q191
+                              $n23 =
+                                prim arr_append
+                                  access .queue
+                                    $q192
+                                  $n22
+                            in
+                              update
+                                $q192
+                                .queue =
+                                  $n23
+                                .reached =
+                                  $n21
+
+                  $q196 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q195
+                    array
+                    $q196
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q202 : ((Array.Array String.String, { e | chosen : Dict.Dict String.String { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, queue : Array.Array String.String, reached : Dict.Dict String.String {  } } -> { e | chosen : Dict.Dict String.String { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, queue : Array.Array String.String, reached : Dict.Dict String.String {  } }), { e | chosen : Dict.Dict String.String { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, queue : Array.Array String.String, reached : Dict.Dict String.String {  } }, Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, Basics.Int, Basics.Int -> { e | chosen : Dict.Dict String.String { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, queue : Array.Array String.String, reached : Dict.Dict String.String {  } })
+foldlHelp$q202 =
+  \$q203, acc, array, index, len ->
+    join
+      $t0 =
+        \$q203, acc, array, index, len ->
+          let
+            $m9 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m9
+            of
+              Basics.True#0 ->
+                let
+                  $q206 =
+                    prim arr_get
+                      array
+                      index
+                  $q207 =
+                    acc
+                  $q208 =
+                    let
+                      $m8 =
+                        app
+                          Dict.get$sa649b667
+                          access .key
+                            $q206
+                          access .chosen
+                            $q207
+                    in
+                      case
+                        $m8
+                      of
+                        (Maybe.Just#0 _) ->
+                          $q207
+                        Maybe.Nothing#1 ->
+                          app
+                            $q203
+                            let
+                              $n10 =
+                                app
+                                  Dict.foldl$q329
+                                  prim tr_new
+                                    0i32
+                                  access .atoms
+                                    $q206
+                            in
+                              prim tr_to_array
+                                $n10
+                            update
+                              $q207
+                              .chosen =
+                                let
+                                  $m0 =
+                                    app
+                                      Dict.setHelp$s373c4baf
+                                      access .key
+                                        $q206
+                                      $q206
+                                      access .chosen
+                                        $q207
+                                in
+                                  join
+                                    $j1 =
+                                      case
+                                        $m0
+                                      of
+                                        $n19 ->
+                                          $n19
+
+                                  in
+                                    case
+                                      $m0
+                                    of
+                                      (Dict.RBNode_gren_builtin#0 $m2) ->
+                                        case
+                                          $m2
+                                        of
+                                          { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                                            case
+                                              $m3
+                                            of
+                                              Dict.Red#0 ->
+                                                case
+                                                  $m0
+                                                of
+                                                  (Dict.RBNode_gren_builtin#0 { key = $n11, left = $n12, right = $n13, value = $n14 }) ->
+                                                    Dict.RBNode_gren_builtin#0
+                                                      let
+                                                        $n15 =
+                                                          $n11
+                                                      in
+                                                        let
+                                                          $n16 =
+                                                            $n14
+                                                        in
+                                                          let
+                                                            $n17 =
+                                                              $n12
+                                                          in
+                                                            let
+                                                              $n18 =
+                                                                $n13
+                                                            in
+                                                              record
+                                                                .color =
+                                                                  Dict.Black#1
+                                                                .key =
+                                                                  $n15
+                                                                .left =
+                                                                  $n17
+                                                                .right =
+                                                                  $n18
+                                                                .value =
+                                                                  $n16
+
+                                              _ ->
+                                                jump $j1
+
+
+                                      _ ->
+                                        jump $j1
+
+
+                  $q209 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q203
+                    $q208
+                    array
+                    $q209
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q203
+        acc
+        array
+        index
+        len
+
+foldlHelp$q202$kRcbf29ce4 : ((Array.Array String.String, { chosen : Dict.Dict String.String { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, queue : Array.Array String.String, reached : Dict.Dict String.String {  } } -> { chosen : Dict.Dict String.String { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, queue : Array.Array String.String, reached : Dict.Dict String.String {  } }), { chosen : Dict.Dict String.String { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, queue : Array.Array String.String, reached : Dict.Dict String.String {  } }, Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, Basics.Int, Basics.Int -> { chosen : Dict.Dict String.String { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, queue : Array.Array String.String, reached : Dict.Dict String.String {  } })
+foldlHelp$q202$kRcbf29ce4 =
+  \$q203, acc, array, index, len ->
+    join
+      $t0 =
+        \$q203, acc, array, index, len ->
+          let
+            $m9 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m9
+            of
+              Basics.True#0 ->
+                let
+                  $q206 =
+                    prim arr_get
+                      array
+                      index
+                  $q207 =
+                    acc
+                  $q208 =
+                    let
+                      $m8 =
+                        app
+                          Dict.get$sa649b667$kP
+                          access .key
+                            $q206
+                          access .chosen
+                            $q207
+                    in
+                      case
+                        $m8
+                      of
+                        (Maybe.Just#0 _) ->
+                          $q207
+                        Maybe.Nothing#1 ->
+                          app
+                            $q203
+                            let
+                              $n10 =
+                                app
+                                  Dict.foldl$q329$kPU
+                                  prim tr_new
+                                    0i32
+                                  access .atoms
+                                    $q206
+                            in
+                              prim tr_to_array
+                                $n10
+                            update
+                              $q207
+                              .chosen =
+                                let
+                                  $m0 =
+                                    app
+                                      Dict.setHelp$s373c4baf$kP
+                                      access .key
+                                        $q206
+                                      $q206
+                                      access .chosen
+                                        $q207
+                                in
+                                  join
+                                    $j1 =
+                                      case
+                                        $m0
+                                      of
+                                        $n19 ->
+                                          $n19
+
+                                  in
+                                    case
+                                      $m0
+                                    of
+                                      (Dict.RBNode_gren_builtin#0 $m2) ->
+                                        case
+                                          $m2
+                                        of
+                                          { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                                            case
+                                              $m3
+                                            of
+                                              Dict.Red#0 ->
+                                                case
+                                                  $m0
+                                                of
+                                                  (Dict.RBNode_gren_builtin#0 { key = $n11, left = $n12, right = $n13, value = $n14 }) ->
+                                                    Dict.RBNode_gren_builtin#0
+                                                      let
+                                                        $n15 =
+                                                          $n11
+                                                      in
+                                                        let
+                                                          $n16 =
+                                                            $n14
+                                                        in
+                                                          let
+                                                            $n17 =
+                                                              $n12
+                                                          in
+                                                            let
+                                                              $n18 =
+                                                                $n13
+                                                            in
+                                                              record
+                                                                .color =
+                                                                  Dict.Black#1
+                                                                .key =
+                                                                  $n15
+                                                                .left =
+                                                                  $n17
+                                                                .right =
+                                                                  $n18
+                                                                .value =
+                                                                  $n16
+
+                                              _ ->
+                                                jump $j1
+
+
+                                      _ ->
+                                        jump $j1
+
+
+                  $q209 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q203
+                    $q208
+                    array
+                    $q209
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q203
+        acc
+        array
+        index
+        len
+
+foldlHelp$q216 : (({ atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, { chosen : Dict.Dict String.String { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, queue : Array.Array String.String, reached : Dict.Dict String.String {  } } -> { chosen : Dict.Dict String.String { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, queue : Array.Array String.String, reached : Dict.Dict String.String {  } }), { chosen : Dict.Dict String.String { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, queue : Array.Array String.String, reached : Dict.Dict String.String {  } }, Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, Basics.Int, Basics.Int -> { chosen : Dict.Dict String.String { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, queue : Array.Array String.String, reached : Dict.Dict String.String {  } })
+foldlHelp$q216 =
+  \$q217, acc, array, index, len ->
+    join
+      $t0 =
+        \$q217, acc, array, index, len ->
+          let
+            $m1 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $q222 =
+                    prim arr_get
+                      array
+                      index
+                  $q223 =
+                    acc
+                  $q226 =
+                    let
+                      $m0 =
+                        app
+                          Dict.all$kPU
+                          \$q224, $q225 ->
+                            app
+                              String.startsWith
+                              "tag "
+                              $q224
+                          access .atoms
+                            $q222
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          app
+                            $q217
+                            $q222
+                            $q223
+                        Basics.False#1 ->
+                          $q223
+
+                  $q227 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q217
+                    $q226
+                    array
+                    $q227
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q217
+        acc
+        array
+        index
+        len
+
+foldlHelp$q233$tr : (Basics.Int, Dict.Dict Basics.Int (Array.Array Case.Formula), Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, Basics.Int, Basics.Int -> Dict.Dict Basics.Int (Array.Array Case.Formula))
+foldlHelp$q233$tr =
+  \$owner, acc, array, index, len ->
+    join
+      $t0 =
+        \$owner, acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q237 =
+                    prim arr_get
+                      array
+                      index
+                  $q238 =
+                    acc
+                  $q240 =
+                    app
+                      Dict.updateT$s90701744$kP
+                      $owner
+                      access .index
+                        $q237
+                      \$q239 ->
+                        Maybe.Just#0
+                          let
+                            $n0 =
+                              array
+                            $n2 =
+                              case
+                                $q239
+                              of
+                                (Maybe.Just#0 _) ->
+                                  case
+                                    $q239
+                                  of
+                                    (Maybe.Just#0 $n1) ->
+                                      $n1
+
+                                Maybe.Nothing#1 ->
+                                  $n0
+
+                          in
+                            let
+                              $n3 =
+                                array
+                                  access .formula
+                                    $q237
+                            in
+                              prim arr_append
+                                $n2
+                                $n3
+                      $q238
+                  $q241 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $owner
+                    $q240
+                    array
+                    $q241
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $owner
+        acc
+        array
+        index
+        len
+
+foldlHelp$q233 : (Dict.Dict Basics.Int (Array.Array Case.Formula), Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula, index : Basics.Int, key : String.String, order : Basics.Int, origin : String.String }, Basics.Int, Basics.Int -> Dict.Dict Basics.Int (Array.Array Case.Formula))
+foldlHelp$q233 =
+  \acc, array, index, len ->
+    app
+      Case.foldlHelp$q233$tr
+      prim dict_owner
+        record
+      acc
+      array
+      index
+      len
+
+gatherWith : (Basics.Bool, Array.Array { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } }, { s | defined : Dict.Dict String.String { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } }, sums : Dict.Dict String.String { exact : Maybe.Maybe (Array.Array String.String), index : Basics.Int, kind : String.String } }, Case.Formula -> { atoms : Array.Array String.String, facts : Array.Array { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } }, hypotheses : Array.Array Case.Formula, sums : Array.Array String.String })
+gatherWith =
+  \followBack, facts, $2, goal ->
+    case
+      $2
+    of
+      { defined = defined, sums = sums } ->
+        let
+          $n8 =
+            prim arr_length
+              facts
+          $n9 =
+            app
+              Array.indexedMapHelp
+              \i, fact ->
+                let
+                  $n6 =
+                    prim arr_length
+                      access .parts
+                        fact
+                in
+                  let
+                    $n7 =
+                      app
+                        Array.indexedMapHelp
+                        \j, c ->
+                          let
+                            $findex =
+                              i
+                          in
+                            let
+                              $n0 =
+                                prim i32_mul
+                                  i
+                                  100000i32
+                              $forder =
+                                prim i32_add
+                                  $n0
+                                  j
+                            in
+                              let
+                                $n4 =
+                                  let
+                                    $m0 =
+                                      prim i32_lt
+                                        i
+                                        0i32
+                                  in
+                                    case
+                                      $m0
+                                    of
+                                      Basics.True#0 ->
+                                        let
+                                          $n1 =
+                                            app
+                                              String.intDigits
+                                              i
+                                        in
+                                          prim str_append_uu
+                                            "-"
+                                            $n1
+                                      Basics.False#1 ->
+                                        app
+                                          String.intDigits
+                                          prim i32_neg
+                                            i
+
+                                $n3 =
+                                  let
+                                    $m1 =
+                                      prim i32_lt
+                                        j
+                                        0i32
+                                  in
+                                    case
+                                      $m1
+                                    of
+                                      Basics.True#0 ->
+                                        let
+                                          $n2 =
+                                            app
+                                              String.intDigits
+                                              j
+                                        in
+                                          prim str_append_uu
+                                            "-"
+                                            $n2
+                                      Basics.False#1 ->
+                                        app
+                                          String.intDigits
+                                          prim i32_neg
+                                            j
+
+                                $n5 =
+                                  prim str_append_uu
+                                    "."
+                                    $n3
+                                $fkey =
+                                  prim str_append_uu
+                                    $n4
+                                    $n5
+                              in
+                                let
+                                  $fformula =
+                                    access .formula
+                                      c
+                                in
+                                  let
+                                    $forigin =
+                                      access .origin
+                                        fact
+                                  in
+                                    let
+                                      $fatoms =
+                                        access .atoms
+                                          c
+                                    in
+                                      record
+                                        .atoms =
+                                          $fatoms
+                                        .formula =
+                                          $fformula
+                                        .index =
+                                          $findex
+                                        .key =
+                                          $fkey
+                                        .order =
+                                          $forder
+                                        .origin =
+                                          $forigin
+                        access .parts
+                          fact
+                        0i32
+                        $n6
+                        prim tr_new
+                          $n6
+                  in
+                    prim tr_to_array
+                      $n7
+              facts
+              0i32
+              $n8
+              prim tr_new
+                $n8
+          $n10 =
+            prim tr_to_array
+              $n9
+          $n11 =
+            app
+              Array.flattenHelp
+              $n10
+              0i32
+              prim arr_length
+                $n10
+              prim tr_new
+                0i32
+          each =
+            prim tr_to_array
+              $n11
+        in
+          let
+            definitionOf =
+              \key ->
+                let
+                  $m4 =
+                    app
+                      Dict.get$sa649b667
+                      key
+                      defined
+                in
+                  case
+                    $m4
+                  of
+                    (Maybe.Just#0 _) ->
+                      case
+                        $m4
+                      of
+                        (Maybe.Just#0 fact) ->
+                          Maybe.Just#0
+                            access .formula
+                              fact
+
+                    Maybe.Nothing#1 ->
+                      let
+                        $m3 =
+                          let
+                            $m2 =
+                              app
+                                Dict.get$sa649b667
+                                key
+                                sums
+                          in
+                            case
+                              $m2
+                            of
+                              (Maybe.Just#0 _) ->
+                                case
+                                  $m2
+                                of
+                                  (Maybe.Just#0 $n14) ->
+                                    access .exact
+                                      $n14
+
+                              Maybe.Nothing#1 ->
+                                Maybe.Nothing#1
+
+                      in
+                        case
+                          $m3
+                        of
+                          (Maybe.Just#0 _) ->
+                            case
+                              $m3
+                            of
+                              (Maybe.Just#0 $n16) ->
+                                Maybe.Just#0
+                                  Case.Comp#0
+                                    let
+                                      $n17 =
+                                        array
+                                          key
+                                    in
+                                      prim arr_append
+                                        $n17
+                                        $n16
+
+                          Maybe.Nothing#1 ->
+                            Maybe.Nothing#1
+
+
+          in
+            let
+              tested =
+                app
+                  Array.mapAndKeepJust
+                  \a ->
+                    let
+                      $m5 =
+                        app
+                          definitionOf
+                          a
+                    in
+                      case
+                        $m5
+                      of
+                        (Maybe.Just#0 _) ->
+                          case
+                            $m5
+                          of
+                            (Maybe.Just#0 $n21) ->
+                              Maybe.Just#0
+                                record
+                                  .atom =
+                                    a
+                                  .reads =
+                                    let
+                                      $n22 =
+                                        app
+                                          Case.atomsOf
+                                          $n21
+                                    in
+                                      let
+                                        $n23 =
+                                          prim arr_length
+                                            $n22
+                                      in
+                                        app
+                                          Case.foldlHelp$q101$tr
+                                          prim dict_owner
+                                            record
+                                          Dict.RBEmpty_gren_builtin#1
+                                          $n22
+                                          0i32
+                                          $n23
+
+                        Maybe.Nothing#1 ->
+                          Maybe.Nothing#1
+
+                  let
+                    $q121 =
+                      case
+                        followBack
+                      of
+                        Basics.True#0 ->
+                          each
+                        Basics.False#1 ->
+                          array
+
+                    $n24 =
+                      app
+                        Case.foldlHelp$q123
+                        Dict.RBEmpty_gren_builtin#1
+                        $q121
+                        0i32
+                        prim arr_length
+                          $q121
+                    $n25 =
+                      app
+                        Dict.foldl$q329
+                        prim tr_new
+                          0i32
+                        $n24
+                    $n26 =
+                      prim tr_to_array
+                        $n25
+                  in
+                    let
+                      $n27 =
+                        prim arr_length
+                          $n26
+                    in
+                      let
+                        $n28 =
+                          app
+                            Array.keepIfHelp
+                            \a ->
+                              let
+                                $m7 =
+                                  app
+                                    String.startsWith
+                                    "sum "
+                                    a
+                              in
+                                case
+                                  $m7
+                                of
+                                  Basics.True#0 ->
+                                    Basics.True#0
+                                  Basics.False#1 ->
+                                    let
+                                      $m6 =
+                                        app
+                                          Dict.get$sa649b667
+                                          a
+                                          defined
+                                    in
+                                      case
+                                        $m6
+                                      of
+                                        (Maybe.Just#0 _) ->
+                                          Basics.True#0
+                                        Maybe.Nothing#1 ->
+                                          Basics.False#1
+
+
+                            $n26
+                            0i32
+                            $n27
+                            prim tr_new
+                              $n27
+                      in
+                        prim tr_to_array
+                          $n28
+            in
+              let
+                byAtom =
+                  app
+                    Case.foldlHelp$q149
+                    Dict.RBEmpty_gren_builtin#1
+                    each
+                    0i32
+                    prim arr_length
+                      each
+              in
+                let
+                  testedBy =
+                    app
+                      Case.foldlHelp$q175
+                      Dict.RBEmpty_gren_builtin#1
+                      tested
+                      0i32
+                      prim arr_length
+                        tested
+                in
+                  let
+                    opens =
+                      \a ->
+                        let
+                          $m12 =
+                            app
+                              String.startsWith
+                              "sum "
+                              a
+                        in
+                          case
+                            $m12
+                          of
+                            Basics.True#0 ->
+                              Basics.True#0
+                            Basics.False#1 ->
+                              let
+                                $m11 =
+                                  app
+                                    String.startsWith
+                                    "product "
+                                    a
+                              in
+                                case
+                                  $m11
+                                of
+                                  Basics.True#0 ->
+                                    Basics.True#0
+                                  Basics.False#1 ->
+                                    let
+                                      $m10 =
+                                        app
+                                          String.startsWith
+                                          "rem "
+                                          a
+                                    in
+                                      case
+                                        $m10
+                                      of
+                                        Basics.True#0 ->
+                                          Basics.True#0
+                                        Basics.False#1 ->
+                                          let
+                                            $m9 =
+                                              app
+                                                String.startsWith
+                                                "call "
+                                                a
+                                          in
+                                            case
+                                              $m9
+                                            of
+                                              Basics.True#0 ->
+                                                Basics.True#0
+                                              Basics.False#1 ->
+                                                let
+                                                  $m8 =
+                                                    app
+                                                      Dict.get$sa649b667
+                                                      a
+                                                      defined
+                                                in
+                                                  case
+                                                    $m8
+                                                  of
+                                                    (Maybe.Just#0 _) ->
+                                                      Basics.True#0
+                                                    Maybe.Nothing#1 ->
+                                                      Basics.False#1
+
+
+
+
+
+                  in
+                    let
+                      reachAll$s0 =
+                        \names, acc ->
+                          app
+                            Case.foldlHelp$q186
+                            acc
+                            names
+                            0i32
+                            prim arr_length
+                              names
+                    in
+                      let
+                        choosePart$s0 =
+                          \h, acc ->
+                            let
+                              $m21 =
+                                app
+                                  Dict.get$sa649b667
+                                  access .key
+                                    h
+                                  access .chosen
+                                    acc
+                            in
+                              case
+                                $m21
+                              of
+                                (Maybe.Just#0 _) ->
+                                  acc
+                                Maybe.Nothing#1 ->
+                                  app
+                                    reachAll$s0
+                                    let
+                                      $n39 =
+                                        app
+                                          Dict.foldl$q329
+                                          prim tr_new
+                                            0i32
+                                          access .atoms
+                                            h
+                                    in
+                                      prim tr_to_array
+                                        $n39
+                                    update
+                                      acc
+                                      .chosen =
+                                        let
+                                          $m13 =
+                                            app
+                                              Dict.setHelp$s373c4baf
+                                              access .key
+                                                h
+                                              h
+                                              access .chosen
+                                                acc
+                                        in
+                                          join
+                                            $j14 =
+                                              case
+                                                $m13
+                                              of
+                                                $n48 ->
+                                                  $n48
+
+                                          in
+                                            case
+                                              $m13
+                                            of
+                                              (Dict.RBNode_gren_builtin#0 $m15) ->
+                                                case
+                                                  $m15
+                                                of
+                                                  { color = $m16, key = $m17, left = $m18, right = $m19, value = $m20 } ->
+                                                    case
+                                                      $m16
+                                                    of
+                                                      Dict.Red#0 ->
+                                                        case
+                                                          $m13
+                                                        of
+                                                          (Dict.RBNode_gren_builtin#0 { key = $n40, left = $n41, right = $n42, value = $n43 }) ->
+                                                            Dict.RBNode_gren_builtin#0
+                                                              let
+                                                                $n44 =
+                                                                  $n40
+                                                              in
+                                                                let
+                                                                  $n45 =
+                                                                    $n43
+                                                                in
+                                                                  let
+                                                                    $n46 =
+                                                                      $n41
+                                                                  in
+                                                                    let
+                                                                      $n47 =
+                                                                        $n42
+                                                                    in
+                                                                      record
+                                                                        .color =
+                                                                          Dict.Black#1
+                                                                        .key =
+                                                                          $n44
+                                                                        .left =
+                                                                          $n46
+                                                                        .right =
+                                                                          $n47
+                                                                        .value =
+                                                                          $n45
+
+                                                      _ ->
+                                                        jump $j14
+
+
+                                              _ ->
+                                                jump $j14
+
+
+                      in
+                        letrec
+                          grow =
+                            \acc ->
+                              join
+                                $t0 =
+                                  \acc ->
+                                    let
+                                      $m24 =
+                                        app
+                                          Array.popLast
+                                          access .queue
+                                            acc
+                                    in
+                                      case
+                                        $m24
+                                      of
+                                        Maybe.Nothing#1 ->
+                                          acc
+                                        (Maybe.Just#0 _) ->
+                                          case
+                                            $m24
+                                          of
+                                            (Maybe.Just#0 { initial = initial, last = last }) ->
+                                              let
+                                                a =
+                                                  last
+                                              in
+                                                let
+                                                  $q199 =
+                                                    update
+                                                      acc
+                                                      .queue =
+                                                        initial
+                                                  $q197 =
+                                                    app
+                                                      Dict.get$sa649b667
+                                                      a
+                                                      byAtom
+                                                  $n49 =
+                                                    array
+                                                  $q200 =
+                                                    case
+                                                      $q197
+                                                    of
+                                                      (Maybe.Just#0 _) ->
+                                                        case
+                                                          $q197
+                                                        of
+                                                          (Maybe.Just#0 $n50) ->
+                                                            $n50
+
+                                                      Maybe.Nothing#1 ->
+                                                        $n49
+
+                                                  withParts =
+                                                    app
+                                                      Case.foldlHelp$q202
+                                                      reachAll$s0
+                                                      $q199
+                                                      $q200
+                                                      0i32
+                                                      prim arr_length
+                                                        $q200
+                                                in
+                                                  let
+                                                    withBack =
+                                                      app
+                                                        reachAll$s0
+                                                        let
+                                                          $q210 =
+                                                            app
+                                                              Dict.get$sa649b667
+                                                              a
+                                                              testedBy
+                                                        in
+                                                          case
+                                                            $q210
+                                                          of
+                                                            (Maybe.Just#0 _) ->
+                                                              case
+                                                                $q210
+                                                              of
+                                                                (Maybe.Just#0 $n52) ->
+                                                                  $n52
+
+                                                            Maybe.Nothing#1 ->
+                                                              let
+                                                                $n51 =
+                                                                  array
+                                                              in
+                                                                $n51
+
+                                                        withParts
+                                                  in
+                                                    let
+                                                      withOpened =
+                                                        let
+                                                          $m23 =
+                                                            app
+                                                              opens
+                                                              a
+                                                        in
+                                                          case
+                                                            $m23
+                                                          of
+                                                            Basics.True#0 ->
+                                                              app
+                                                                reachAll$s0
+                                                                let
+                                                                  $q211 =
+                                                                    let
+                                                                      $m22 =
+                                                                        app
+                                                                          definitionOf
+                                                                          a
+                                                                    in
+                                                                      case
+                                                                        $m22
+                                                                      of
+                                                                        (Maybe.Just#0 _) ->
+                                                                          case
+                                                                            $m22
+                                                                          of
+                                                                            (Maybe.Just#0 $n55) ->
+                                                                              Maybe.Just#0
+                                                                                let
+                                                                                  $n60 =
+                                                                                    app
+                                                                                      Case.atomsOf
+                                                                                      $n55
+                                                                                in
+                                                                                  let
+                                                                                    $n61 =
+                                                                                      prim arr_length
+                                                                                        $n60
+                                                                                  in
+                                                                                    app
+                                                                                      Case.foldlHelp$q101$tr
+                                                                                      prim dict_owner
+                                                                                        record
+                                                                                      Dict.RBEmpty_gren_builtin#1
+                                                                                      $n60
+                                                                                      0i32
+                                                                                      $n61
+
+                                                                        Maybe.Nothing#1 ->
+                                                                          Maybe.Nothing#1
+
+                                                                  $n56 =
+                                                                    app
+                                                                      Case.factorSet
+                                                                      a
+                                                                  $n58 =
+                                                                    case
+                                                                      $q211
+                                                                    of
+                                                                      (Maybe.Just#0 _) ->
+                                                                        case
+                                                                          $q211
+                                                                        of
+                                                                          (Maybe.Just#0 $n57) ->
+                                                                            $n57
+
+                                                                      Maybe.Nothing#1 ->
+                                                                        $n56
+
+                                                                in
+                                                                  let
+                                                                    $n59 =
+                                                                      app
+                                                                        Dict.foldl$q329
+                                                                        prim tr_new
+                                                                          0i32
+                                                                        $n58
+                                                                  in
+                                                                    prim tr_to_array
+                                                                      $n59
+                                                                withBack
+                                                            Basics.False#1 ->
+                                                              withBack
+
+                                                    in
+                                                      jump $t0
+                                                        withOpened
+
+
+                              in
+                                jump $t0
+                                  acc
+                        in
+                          let
+                            grown =
+                              app
+                                grow
+                                let
+                                  $q213 =
+                                    app
+                                      reachAll$s0
+                                      let
+                                        $n62 =
+                                          app
+                                            Case.atomsOf
+                                            goal
+                                        $n63 =
+                                          prim arr_length
+                                            $n62
+                                        $n64 =
+                                          app
+                                            Case.foldlHelp$q101$tr
+                                            prim dict_owner
+                                              record
+                                            Dict.RBEmpty_gren_builtin#1
+                                            $n62
+                                            0i32
+                                            $n63
+                                      in
+                                        let
+                                          $n65 =
+                                            app
+                                              Dict.foldl$q329
+                                              prim tr_new
+                                                0i32
+                                              $n64
+                                        in
+                                          prim tr_to_array
+                                            $n65
+                                      record
+                                        .chosen =
+                                          Dict.RBEmpty_gren_builtin#1
+                                        .queue =
+                                          array
+                                        .reached =
+                                          Dict.RBEmpty_gren_builtin#1
+                                in
+                                  app
+                                    Case.foldlHelp$q216
+                                    choosePart$s0
+                                    $q213
+                                    each
+                                    0i32
+                                    prim arr_length
+                                      each
+                          in
+                            let
+                              $n66 =
+                                app
+                                  Dict.foldl$q329
+                                  prim tr_new
+                                    0i32
+                                  access .reached
+                                    grown
+                              atoms =
+                                prim tr_to_array
+                                  $n66
+                            in
+                              let
+                                $n67 =
+                                  prim arr_length
+                                    atoms
+                                $n68 =
+                                  app
+                                    Array.keepIfHelp
+                                    \a ->
+                                      let
+                                        $m26 =
+                                          app
+                                            String.startsWith
+                                            "sum "
+                                            a
+                                      in
+                                        case
+                                          $m26
+                                        of
+                                          Basics.True#0 ->
+                                            Basics.True#0
+                                          Basics.False#1 ->
+                                            let
+                                              $m25 =
+                                                app
+                                                  Dict.get$sa649b667
+                                                  a
+                                                  sums
+                                            in
+                                              case
+                                                $m25
+                                              of
+                                                (Maybe.Just#0 _) ->
+                                                  Basics.True#0
+                                                Maybe.Nothing#1 ->
+                                                  Basics.False#1
+
+
+                                    atoms
+                                    0i32
+                                    $n67
+                                    prim tr_new
+                                      $n67
+                                reachedSums =
+                                  prim tr_to_array
+                                    $n68
+                              in
+                                let
+                                  $n69 =
+                                    prim arr_length
+                                      atoms
+                                  $n70 =
+                                    app
+                                      Array.keepIfHelp
+                                      \a ->
+                                        let
+                                          $m27 =
+                                            app
+                                              Dict.get$sa649b667
+                                              a
+                                              defined
+                                        in
+                                          case
+                                            $m27
+                                          of
+                                            (Maybe.Just#0 _) ->
+                                              Basics.True#0
+                                            Maybe.Nothing#1 ->
+                                              Basics.False#1
+
+                                      atoms
+                                      0i32
+                                      $n69
+                                      prim tr_new
+                                        $n69
+                                  reachedDefined =
+                                    prim tr_to_array
+                                      $n70
+                                in
+                                  let
+                                    $n72 =
+                                      app
+                                        Array.sortBy$s752bbe64
+                                        \$r ->
+                                          access .order
+                                            $r
+                                        let
+                                          $n71 =
+                                            app
+                                              Dict.foldl$q415
+                                              prim tr_new
+                                                0i32
+                                              access .chosen
+                                                grown
+                                        in
+                                          prim tr_to_array
+                                            $n71
+                                    $n73 =
+                                      prim arr_length
+                                        $n72
+                                    $n74 =
+                                      app
+                                        Array.mapHelp
+                                        \$r ->
+                                          access .formula
+                                            $r
+                                        $n72
+                                        0i32
+                                        $n73
+                                        prim tr_new
+                                          $n73
+                                    $n77 =
+                                      prim tr_to_array
+                                        $n74
+                                    $n75 =
+                                      app
+                                        Array.mapAndKeepJust
+                                        definitionOf
+                                        reachedSums
+                                    $n76 =
+                                      app
+                                        Array.mapAndKeepJust
+                                        definitionOf
+                                        reachedDefined
+                                    $n78 =
+                                      prim arr_append
+                                        $n75
+                                        $n76
+                                    $fhypotheses =
+                                      prim arr_append
+                                        $n77
+                                        $n78
+                                  in
+                                    let
+                                      $q231 =
+                                        app
+                                          Array.sortBy$s752bbe64
+                                          \$r ->
+                                            access .order
+                                              $r
+                                          let
+                                            $n79 =
+                                              app
+                                                Dict.foldl$q415
+                                                prim tr_new
+                                                  0i32
+                                                access .chosen
+                                                  grown
+                                          in
+                                            prim tr_to_array
+                                              $n79
+                                      $n80 =
+                                        prim arr_length
+                                          $q231
+                                      $q228 =
+                                        app
+                                          Case.foldlHelp$q233$tr
+                                          prim dict_owner
+                                            record
+                                          Dict.RBEmpty_gren_builtin#1
+                                          $q231
+                                          0i32
+                                          $n80
+                                      $n81 =
+                                        app
+                                          Case.foldl$q242
+                                          facts
+                                          array
+                                          $q228
+                                      $n82 =
+                                        app
+                                          Array.mapAndKeepJust
+                                          \a ->
+                                            app
+                                              Dict.get$sa649b667
+                                              a
+                                              defined
+                                          reachedDefined
+                                      $ffacts =
+                                        prim arr_append
+                                          $n81
+                                          $n82
+                                    in
+                                      let
+                                        $fatoms =
+                                          atoms
+                                      in
+                                        let
+                                          $fsums =
+                                            app
+                                              Array.sortBy$s752bbe64
+                                              \a ->
+                                                let
+                                                  $m28 =
+                                                    app
+                                                      Dict.get$sa649b667
+                                                      a
+                                                      sums
+                                                in
+                                                  case
+                                                    $m28
+                                                  of
+                                                    (Maybe.Just#0 _) ->
+                                                      case
+                                                        $m28
+                                                      of
+                                                        (Maybe.Just#0 $n84) ->
+                                                          access .index
+                                                            $n84
+
+                                                    Maybe.Nothing#1 ->
+                                                      0i32
+
+                                              reachedSums
+                                        in
+                                          record
+                                            .atoms =
+                                              $fatoms
+                                            .facts =
+                                              $ffacts
+                                            .hypotheses =
+                                              $fhypotheses
+                                            .sums =
+                                              $fsums
+
+
+gatherWith$kRa90a250a : (Basics.Bool, Array.Array { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } }, { defined : Dict.Dict String.String { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } }, label : Basics.$P, sums : Dict.Dict String.String { exact : Maybe.Maybe (Array.Array String.String), index : Basics.Int, kind : String.String } }, Case.Formula -> { atoms : Array.Array String.String, facts : Array.Array { formula : Case.Formula, origin : String.String, parts : Array.Array { atoms : Dict.Dict String.String {  }, formula : Case.Formula } }, hypotheses : Array.Array Case.Formula, sums : Array.Array String.String })
+gatherWith$kRa90a250a =
+  \followBack, facts, $2, goal ->
+    case
+      $2
+    of
+      { defined = defined, sums = sums } ->
+        let
+          $n8 =
+            prim arr_length
+              facts
+          $n9 =
+            app
+              Array.indexedMapHelp$kPP
+              \i, fact ->
+                let
+                  $n6 =
+                    prim arr_length
+                      access .parts
+                        fact
+                in
+                  let
+                    $n7 =
+                      app
+                        Array.indexedMapHelp$kPP
+                        \j, c ->
+                          let
+                            $findex =
+                              i
+                          in
+                            let
+                              $n0 =
+                                prim i32_mul
+                                  i
+                                  100000i32
+                              $forder =
+                                prim i32_add
+                                  $n0
+                                  j
+                            in
+                              let
+                                $n4 =
+                                  let
+                                    $m0 =
+                                      prim i32_lt
+                                        i
+                                        0i32
+                                  in
+                                    case
+                                      $m0
+                                    of
+                                      Basics.True#0 ->
+                                        let
+                                          $n1 =
+                                            app
+                                              String.intDigits
+                                              i
+                                        in
+                                          prim str_append_uu
+                                            "-"
+                                            $n1
+                                      Basics.False#1 ->
+                                        app
+                                          String.intDigits
+                                          prim i32_neg
+                                            i
+
+                                $n3 =
+                                  let
+                                    $m1 =
+                                      prim i32_lt
+                                        j
+                                        0i32
+                                  in
+                                    case
+                                      $m1
+                                    of
+                                      Basics.True#0 ->
+                                        let
+                                          $n2 =
+                                            app
+                                              String.intDigits
+                                              j
+                                        in
+                                          prim str_append_uu
+                                            "-"
+                                            $n2
+                                      Basics.False#1 ->
+                                        app
+                                          String.intDigits
+                                          prim i32_neg
+                                            j
+
+                                $n5 =
+                                  prim str_append_uu
+                                    "."
+                                    $n3
+                                $fkey =
+                                  prim str_append_uu
+                                    $n4
+                                    $n5
+                              in
+                                let
+                                  $fformula =
+                                    access .formula
+                                      c
+                                in
+                                  let
+                                    $forigin =
+                                      access .origin
+                                        fact
+                                  in
+                                    let
+                                      $fatoms =
+                                        access .atoms
+                                          c
+                                    in
+                                      record
+                                        .atoms =
+                                          $fatoms
+                                        .formula =
+                                          $fformula
+                                        .index =
+                                          $findex
+                                        .key =
+                                          $fkey
+                                        .order =
+                                          $forder
+                                        .origin =
+                                          $forigin
+                        access .parts
+                          fact
+                        0i32
+                        $n6
+                        prim tr_new
+                          $n6
+                  in
+                    prim tr_to_array
+                      $n7
+              facts
+              0i32
+              $n8
+              prim tr_new
+                $n8
+          $n10 =
+            prim tr_to_array
+              $n9
+          $n12 =
+            app
+              Array.flattenHelp$kP
+              $n10
+              0i32
+              prim arr_length
+                $n10
+              prim tr_new
+                0i32
+          each =
+            prim tr_to_array
+              $n12
+        in
+          let
+            definitionOf =
+              \key ->
+                let
+                  $m4 =
+                    app
+                      Dict.get$sa649b667$kP
+                      key
+                      defined
+                in
+                  case
+                    $m4
+                  of
+                    (Maybe.Just#0 _) ->
+                      case
+                        $m4
+                      of
+                        (Maybe.Just#0 fact) ->
+                          Maybe.Just#0
+                            access .formula
+                              fact
+
+                    Maybe.Nothing#1 ->
+                      let
+                        $m3 =
+                          let
+                            $m2 =
+                              app
+                                Dict.get$sa649b667$kP
+                                key
+                                sums
+                          in
+                            case
+                              $m2
+                            of
+                              (Maybe.Just#0 _) ->
+                                case
+                                  $m2
+                                of
+                                  (Maybe.Just#0 $n15) ->
+                                    access .exact
+                                      $n15
+
+                              Maybe.Nothing#1 ->
+                                Maybe.Nothing#1
+
+                      in
+                        case
+                          $m3
+                        of
+                          (Maybe.Just#0 _) ->
+                            case
+                              $m3
+                            of
+                              (Maybe.Just#0 $n17) ->
+                                Maybe.Just#0
+                                  Case.Comp#0
+                                    let
+                                      $n18 =
+                                        array
+                                          key
+                                    in
+                                      prim arr_append
+                                        $n18
+                                        $n17
+
+                          Maybe.Nothing#1 ->
+                            Maybe.Nothing#1
+
+
+          in
+            let
+              tested =
+                app
+                  Array.mapAndKeepJust$kPP
+                  \a ->
+                    let
+                      $m5 =
+                        app
+                          definitionOf
+                          a
+                    in
+                      case
+                        $m5
+                      of
+                        (Maybe.Just#0 _) ->
+                          case
+                            $m5
+                          of
+                            (Maybe.Just#0 $n22) ->
+                              Maybe.Just#0
+                                record
+                                  .atom =
+                                    a
+                                  .reads =
+                                    let
+                                      $n23 =
+                                        app
+                                          Case.atomsOf
+                                          $n22
+                                    in
+                                      let
+                                        $n24 =
+                                          prim arr_length
+                                            $n23
+                                      in
+                                        app
+                                          Case.foldlHelp$q101$tr
+                                          prim dict_owner
+                                            record
+                                          Dict.RBEmpty_gren_builtin#1
+                                          $n23
+                                          0i32
+                                          $n24
+
+                        Maybe.Nothing#1 ->
+                          Maybe.Nothing#1
+
+                  let
+                    $q121 =
+                      case
+                        followBack
+                      of
+                        Basics.True#0 ->
+                          each
+                        Basics.False#1 ->
+                          array
+
+                    $n25 =
+                      app
+                        Case.foldlHelp$q123
+                        Dict.RBEmpty_gren_builtin#1
+                        $q121
+                        0i32
+                        prim arr_length
+                          $q121
+                    $n27 =
+                      app
+                        Dict.foldl$q329$kPU
+                        prim tr_new
+                          0i32
+                        $n25
+                    $n28 =
+                      prim tr_to_array
+                        $n27
+                  in
+                    let
+                      $n29 =
+                        prim arr_length
+                          $n28
+                    in
+                      let
+                        $n30 =
+                          app
+                            Array.keepIfHelp$kP
+                            \a ->
+                              let
+                                $m7 =
+                                  app
+                                    String.startsWith
+                                    "sum "
+                                    a
+                              in
+                                case
+                                  $m7
+                                of
+                                  Basics.True#0 ->
+                                    Basics.True#0
+                                  Basics.False#1 ->
+                                    let
+                                      $m6 =
+                                        app
+                                          Dict.get$sa649b667$kP
+                                          a
+                                          defined
+                                    in
+                                      case
+                                        $m6
+                                      of
+                                        (Maybe.Just#0 _) ->
+                                          Basics.True#0
+                                        Maybe.Nothing#1 ->
+                                          Basics.False#1
+
+
+                            $n28
+                            0i32
+                            $n29
+                            prim tr_new
+                              $n29
+                      in
+                        prim tr_to_array
+                          $n30
+            in
+              let
+                byAtom =
+                  app
+                    Case.foldlHelp$q149
+                    Dict.RBEmpty_gren_builtin#1
+                    each
+                    0i32
+                    prim arr_length
+                      each
+              in
+                let
+                  testedBy =
+                    app
+                      Case.foldlHelp$q175
+                      Dict.RBEmpty_gren_builtin#1
+                      tested
+                      0i32
+                      prim arr_length
+                        tested
+                in
+                  let
+                    opens =
+                      \a ->
+                        let
+                          $m12 =
+                            app
+                              String.startsWith
+                              "sum "
+                              a
+                        in
+                          case
+                            $m12
+                          of
+                            Basics.True#0 ->
+                              Basics.True#0
+                            Basics.False#1 ->
+                              let
+                                $m11 =
+                                  app
+                                    String.startsWith
+                                    "product "
+                                    a
+                              in
+                                case
+                                  $m11
+                                of
+                                  Basics.True#0 ->
+                                    Basics.True#0
+                                  Basics.False#1 ->
+                                    let
+                                      $m10 =
+                                        app
+                                          String.startsWith
+                                          "rem "
+                                          a
+                                    in
+                                      case
+                                        $m10
+                                      of
+                                        Basics.True#0 ->
+                                          Basics.True#0
+                                        Basics.False#1 ->
+                                          let
+                                            $m9 =
+                                              app
+                                                String.startsWith
+                                                "call "
+                                                a
+                                          in
+                                            case
+                                              $m9
+                                            of
+                                              Basics.True#0 ->
+                                                Basics.True#0
+                                              Basics.False#1 ->
+                                                let
+                                                  $m8 =
+                                                    app
+                                                      Dict.get$sa649b667$kP
+                                                      a
+                                                      defined
+                                                in
+                                                  case
+                                                    $m8
+                                                  of
+                                                    (Maybe.Just#0 _) ->
+                                                      Basics.True#0
+                                                    Maybe.Nothing#1 ->
+                                                      Basics.False#1
+
+
+
+
+
+                  in
+                    let
+                      reachAll$s0$kR23717dc7 =
+                        \names, acc ->
+                          app
+                            Case.foldlHelp$q186$kR23717dc7
+                            acc
+                            names
+                            0i32
+                            prim arr_length
+                              names
+                    in
+                      let
+                        choosePart$s0$kR36613909Rcbf29ce4U =
+                          \h, acc ->
+                            let
+                              $m21 =
+                                app
+                                  Dict.get$sa649b667$kP
+                                  access .key
+                                    h
+                                  access .chosen
+                                    acc
+                            in
+                              case
+                                $m21
+                              of
+                                (Maybe.Just#0 _) ->
+                                  acc
+                                Maybe.Nothing#1 ->
+                                  app
+                                    reachAll$s0$kR23717dc7
+                                    let
+                                      $n41 =
+                                        app
+                                          Dict.foldl$q329$kPU
+                                          prim tr_new
+                                            0i32
+                                          access .atoms
+                                            h
+                                    in
+                                      prim tr_to_array
+                                        $n41
+                                    update
+                                      acc
+                                      .chosen =
+                                        let
+                                          $m13 =
+                                            app
+                                              Dict.setHelp$s373c4baf$kP
+                                              access .key
+                                                h
+                                              h
+                                              access .chosen
+                                                acc
+                                        in
+                                          join
+                                            $j14 =
+                                              case
+                                                $m13
+                                              of
+                                                $n50 ->
+                                                  $n50
+
+                                          in
+                                            case
+                                              $m13
+                                            of
+                                              (Dict.RBNode_gren_builtin#0 $m15) ->
+                                                case
+                                                  $m15
+                                                of
+                                                  { color = $m16, key = $m17, left = $m18, right = $m19, value = $m20 } ->
+                                                    case
+                                                      $m16
+                                                    of
+                                                      Dict.Red#0 ->
+                                                        case
+                                                          $m13
+                                                        of
+                                                          (Dict.RBNode_gren_builtin#0 { key = $n42, left = $n43, right = $n44, value = $n45 }) ->
+                                                            Dict.RBNode_gren_builtin#0
+                                                              let
+                                                                $n46 =
+                                                                  $n42
+                                                              in
+                                                                let
+                                                                  $n47 =
+                                                                    $n45
+                                                                in
+                                                                  let
+                                                                    $n48 =
+                                                                      $n43
+                                                                  in
+                                                                    let
+                                                                      $n49 =
+                                                                        $n44
+                                                                    in
+                                                                      record
+                                                                        .color =
+                                                                          Dict.Black#1
+                                                                        .key =
+                                                                          $n46
+                                                                        .left =
+                                                                          $n48
+                                                                        .right =
+                                                                          $n49
+                                                                        .value =
+                                                                          $n47
+
+                                                      _ ->
+                                                        jump $j14
+
+
+                                              _ ->
+                                                jump $j14
+
+
+                      in
+                        letrec
+                          grow$kRcbf29ce4 =
+                            \acc ->
+                              join
+                                $t0 =
+                                  \acc ->
+                                    let
+                                      $m24 =
+                                        app
+                                          Array.popLast$kP
+                                          access .queue
+                                            acc
+                                    in
+                                      case
+                                        $m24
+                                      of
+                                        Maybe.Nothing#1 ->
+                                          acc
+                                        (Maybe.Just#0 _) ->
+                                          case
+                                            $m24
+                                          of
+                                            (Maybe.Just#0 { initial = initial, last = last }) ->
+                                              let
+                                                a =
+                                                  last
+                                              in
+                                                let
+                                                  $q199 =
+                                                    update
+                                                      acc
+                                                      .queue =
+                                                        initial
+                                                  $q197 =
+                                                    app
+                                                      Dict.get$sa649b667$kP
+                                                      a
+                                                      byAtom
+                                                  $n51 =
+                                                    array
+                                                  $q200 =
+                                                    case
+                                                      $q197
+                                                    of
+                                                      (Maybe.Just#0 _) ->
+                                                        case
+                                                          $q197
+                                                        of
+                                                          (Maybe.Just#0 $n52) ->
+                                                            $n52
+
+                                                      Maybe.Nothing#1 ->
+                                                        $n51
+
+                                                  withParts =
+                                                    app
+                                                      Case.foldlHelp$q202$kRcbf29ce4
+                                                      reachAll$s0$kR23717dc7
+                                                      $q199
+                                                      $q200
+                                                      0i32
+                                                      prim arr_length
+                                                        $q200
+                                                in
+                                                  let
+                                                    withBack =
+                                                      app
+                                                        reachAll$s0$kR23717dc7
+                                                        let
+                                                          $q210 =
+                                                            app
+                                                              Dict.get$sa649b667$kP
+                                                              a
+                                                              testedBy
+                                                        in
+                                                          case
+                                                            $q210
+                                                          of
+                                                            (Maybe.Just#0 _) ->
+                                                              case
+                                                                $q210
+                                                              of
+                                                                (Maybe.Just#0 $n54) ->
+                                                                  $n54
+
+                                                            Maybe.Nothing#1 ->
+                                                              let
+                                                                $n53 =
+                                                                  array
+                                                              in
+                                                                $n53
+
+                                                        withParts
+                                                  in
+                                                    let
+                                                      withOpened =
+                                                        let
+                                                          $m23 =
+                                                            app
+                                                              opens
+                                                              a
+                                                        in
+                                                          case
+                                                            $m23
+                                                          of
+                                                            Basics.True#0 ->
+                                                              app
+                                                                reachAll$s0$kR23717dc7
+                                                                let
+                                                                  $q211 =
+                                                                    let
+                                                                      $m22 =
+                                                                        app
+                                                                          definitionOf
+                                                                          a
+                                                                    in
+                                                                      case
+                                                                        $m22
+                                                                      of
+                                                                        (Maybe.Just#0 _) ->
+                                                                          case
+                                                                            $m22
+                                                                          of
+                                                                            (Maybe.Just#0 $n57) ->
+                                                                              Maybe.Just#0
+                                                                                let
+                                                                                  $n62 =
+                                                                                    app
+                                                                                      Case.atomsOf
+                                                                                      $n57
+                                                                                in
+                                                                                  let
+                                                                                    $n63 =
+                                                                                      prim arr_length
+                                                                                        $n62
+                                                                                  in
+                                                                                    app
+                                                                                      Case.foldlHelp$q101$tr
+                                                                                      prim dict_owner
+                                                                                        record
+                                                                                      Dict.RBEmpty_gren_builtin#1
+                                                                                      $n62
+                                                                                      0i32
+                                                                                      $n63
+
+                                                                        Maybe.Nothing#1 ->
+                                                                          Maybe.Nothing#1
+
+                                                                  $n58 =
+                                                                    app
+                                                                      Case.factorSet
+                                                                      a
+                                                                  $n60 =
+                                                                    case
+                                                                      $q211
+                                                                    of
+                                                                      (Maybe.Just#0 _) ->
+                                                                        case
+                                                                          $q211
+                                                                        of
+                                                                          (Maybe.Just#0 $n59) ->
+                                                                            $n59
+
+                                                                      Maybe.Nothing#1 ->
+                                                                        $n58
+
+                                                                in
+                                                                  let
+                                                                    $n61 =
+                                                                      app
+                                                                        Dict.foldl$q329$kPU
+                                                                        prim tr_new
+                                                                          0i32
+                                                                        $n60
+                                                                  in
+                                                                    prim tr_to_array
+                                                                      $n61
+                                                                withBack
+                                                            Basics.False#1 ->
+                                                              withBack
+
+                                                    in
+                                                      jump $t0
+                                                        withOpened
+
+
+                              in
+                                jump $t0
+                                  acc
+                        in
+                          let
+                            $q213 =
+                              app
+                                reachAll$s0$kR23717dc7
+                                let
+                                  $n64 =
+                                    app
+                                      Case.atomsOf
+                                      goal
+                                  $n65 =
+                                    prim arr_length
+                                      $n64
+                                  $n66 =
+                                    app
+                                      Case.foldlHelp$q101$tr
+                                      prim dict_owner
+                                        record
+                                      Dict.RBEmpty_gren_builtin#1
+                                      $n64
+                                      0i32
+                                      $n65
+                                in
+                                  let
+                                    $n67 =
+                                      app
+                                        Dict.foldl$q329$kPU
+                                        prim tr_new
+                                          0i32
+                                        $n66
+                                  in
+                                    prim tr_to_array
+                                      $n67
+                                record
+                                  .chosen =
+                                    Dict.RBEmpty_gren_builtin#1
+                                  .queue =
+                                    array
+                                  .reached =
+                                    Dict.RBEmpty_gren_builtin#1
+                            $n68 =
+                              app
+                                Case.foldlHelp$q216
+                                choosePart$s0$kR36613909Rcbf29ce4U
+                                $q213
+                                each
+                                0i32
+                                prim arr_length
+                                  each
+                            grown =
+                              app
+                                grow$kRcbf29ce4
+                                $n68
+                          in
+                            let
+                              $n69 =
+                                app
+                                  Dict.foldl$q329$kPU
+                                  prim tr_new
+                                    0i32
+                                  access .reached
+                                    grown
+                              atoms =
+                                prim tr_to_array
+                                  $n69
+                            in
+                              let
+                                $n70 =
+                                  prim arr_length
+                                    atoms
+                                $n71 =
+                                  app
+                                    Array.keepIfHelp$kP
+                                    \a ->
+                                      let
+                                        $m26 =
+                                          app
+                                            String.startsWith
+                                            "sum "
+                                            a
+                                      in
+                                        case
+                                          $m26
+                                        of
+                                          Basics.True#0 ->
+                                            Basics.True#0
+                                          Basics.False#1 ->
+                                            let
+                                              $m25 =
+                                                app
+                                                  Dict.get$sa649b667$kP
+                                                  a
+                                                  sums
+                                            in
+                                              case
+                                                $m25
+                                              of
+                                                (Maybe.Just#0 _) ->
+                                                  Basics.True#0
+                                                Maybe.Nothing#1 ->
+                                                  Basics.False#1
+
+
+                                    atoms
+                                    0i32
+                                    $n70
+                                    prim tr_new
+                                      $n70
+                                reachedSums =
+                                  prim tr_to_array
+                                    $n71
+                              in
+                                let
+                                  $n72 =
+                                    prim arr_length
+                                      atoms
+                                  $n73 =
+                                    app
+                                      Array.keepIfHelp$kP
+                                      \a ->
+                                        let
+                                          $m27 =
+                                            app
+                                              Dict.get$sa649b667$kP
+                                              a
+                                              defined
+                                        in
+                                          case
+                                            $m27
+                                          of
+                                            (Maybe.Just#0 _) ->
+                                              Basics.True#0
+                                            Maybe.Nothing#1 ->
+                                              Basics.False#1
+
+                                      atoms
+                                      0i32
+                                      $n72
+                                      prim tr_new
+                                        $n72
+                                  reachedDefined =
+                                    prim tr_to_array
+                                      $n73
+                                in
+                                  let
+                                    $n75 =
+                                      app
+                                        Array.sortBy$s752bbe64$kP
+                                        \$r ->
+                                          access .order
+                                            $r
+                                        let
+                                          $n74 =
+                                            app
+                                              Dict.foldl$q415$kPP
+                                              prim tr_new
+                                                0i32
+                                              access .chosen
+                                                grown
+                                        in
+                                          prim tr_to_array
+                                            $n74
+                                    $n76 =
+                                      prim arr_length
+                                        $n75
+                                    $n77 =
+                                      app
+                                        Array.mapHelp$kPP
+                                        \$r ->
+                                          access .formula
+                                            $r
+                                        $n75
+                                        0i32
+                                        $n76
+                                        prim tr_new
+                                          $n76
+                                    $n80 =
+                                      prim tr_to_array
+                                        $n77
+                                    $n78 =
+                                      app
+                                        Array.mapAndKeepJust$kPP
+                                        definitionOf
+                                        reachedSums
+                                    $n79 =
+                                      app
+                                        Array.mapAndKeepJust$kPP
+                                        definitionOf
+                                        reachedDefined
+                                    $n81 =
+                                      prim arr_append
+                                        $n78
+                                        $n79
+                                    $fhypotheses =
+                                      prim arr_append
+                                        $n80
+                                        $n81
+                                  in
+                                    let
+                                      $q231 =
+                                        app
+                                          Array.sortBy$s752bbe64$kP
+                                          \$r ->
+                                            access .order
+                                              $r
+                                          let
+                                            $n82 =
+                                              app
+                                                Dict.foldl$q415$kPP
+                                                prim tr_new
+                                                  0i32
+                                                access .chosen
+                                                  grown
+                                          in
+                                            prim tr_to_array
+                                              $n82
+                                      $n83 =
+                                        prim arr_length
+                                          $q231
+                                      $q228 =
+                                        app
+                                          Case.foldlHelp$q233$tr
+                                          prim dict_owner
+                                            record
+                                          Dict.RBEmpty_gren_builtin#1
+                                          $q231
+                                          0i32
+                                          $n83
+                                      $n84 =
+                                        app
+                                          Case.foldl$q242
+                                          facts
+                                          array
+                                          $q228
+                                      $n85 =
+                                        app
+                                          Array.mapAndKeepJust$kPP
+                                          \a ->
+                                            app
+                                              Dict.get$sa649b667$kP
+                                              a
+                                              defined
+                                          reachedDefined
+                                      $ffacts =
+                                        prim arr_append
+                                          $n84
+                                          $n85
+                                    in
+                                      let
+                                        $fatoms =
+                                          atoms
+                                      in
+                                        let
+                                          $fsums =
+                                            app
+                                              Array.sortBy$s752bbe64$kP
+                                              \a ->
+                                                let
+                                                  $m28 =
+                                                    app
+                                                      Dict.get$sa649b667$kP
+                                                      a
+                                                      sums
+                                                in
+                                                  case
+                                                    $m28
+                                                  of
+                                                    (Maybe.Just#0 _) ->
+                                                      case
+                                                        $m28
+                                                      of
+                                                        (Maybe.Just#0 $n87) ->
+                                                          access .index
+                                                            $n87
+
+                                                    Maybe.Nothing#1 ->
+                                                      0i32
+
+                                              reachedSums
+                                        in
+                                          record
+                                            .atoms =
+                                              $fatoms
+                                            .facts =
+                                              $ffacts
+                                            .hypotheses =
+                                              $fhypotheses
+                                            .sums =
+                                              $fsums
+
+
+isProduct : (String.String -> Basics.Bool)
+isProduct =
+  \a ->
+    app
+      String.startsWith
+      "product "
+      a
+
+isRemainder : (String.String -> Basics.Bool)
+isRemainder =
+  \a ->
+    app
+      String.startsWith
+      "rem "
+      a
+
+isSum : (String.String -> Basics.Bool)
+isSum =
+  \a ->
+    app
+      String.startsWith
+      "sum "
+      a
+
+isTag : (String.String -> Basics.Bool)
+isTag =
+  \a ->
+    app
+      String.startsWith
+      "tag "
+      a
+
+show : (Case.Formula -> String.String)
+show =
+  \f ->
+    case
+      f
+    of
+      (Case.Comp#0 _) ->
+        case
+          f
+        of
+          (Case.Comp#0 names) ->
+            app
+              String.join
+              " "
+              names
+
+      (Case.All#1 _) ->
+        case
+          f
+        of
+          (Case.All#1 fs) ->
+            let
+              $n3 =
+                app
+                  String.join
+                  " & "
+                  let
+                    $n0 =
+                      Case.show
+                  in
+                    let
+                      $n1 =
+                        prim arr_length
+                          fs
+                    in
+                      let
+                        $n2 =
+                          app
+                            Array.mapHelp$kPP
+                            $n0
+                            fs
+                            0i32
+                            $n1
+                            prim tr_new
+                              $n1
+                      in
+                        prim tr_to_array
+                          $n2
+              $n4 =
+                prim str_append
+                  $n3
+                  ")"
+            in
+              prim str_append
+                "("
+                $n4
+
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    fields =
+      app
+        Array.range
+        0i32
+        5i32
+  in
+    let
+      invariant =
+        app
+          Case.factOf
+          Case.All#1
+            let
+              $n2 =
+                prim arr_length
+                  fields
+            in
+              let
+                $n3 =
+                  app
+                    Array.mapHelp$kI4P
+                    \i ->
+                      Case.Comp#0
+                        array
+                          let
+                            $n1 =
+                              let
+                                $m0 =
+                                  prim i32_lt
+                                    i
+                                    0i32
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    let
+                                      $n0 =
+                                        app
+                                          String.intDigits
+                                          i
+                                    in
+                                      prim str_append_uu
+                                        "-"
+                                        $n0
+                                  Basics.False#1 ->
+                                    app
+                                      String.intDigits
+                                      prim i32_neg
+                                        i
+
+                          in
+                            prim str_append_uu
+                              "v"
+                              $n1
+                    fields
+                    0i32
+                    $n2
+                    prim tr_new
+                      $n2
+              in
+                prim tr_to_array
+                  $n3
+          "the invariant"
+    in
+      let
+        tags =
+          app
+            Case.factOf
+            Case.Comp#0
+              array
+                "tag held"
+            "a tag"
+      in
+        let
+          others =
+            app
+              Case.factOf
+              Case.All#1
+                array
+                  Case.Comp#0
+                    array
+                      "x"
+                      "y"
+                  Case.Comp#0
+                    array
+                      "y"
+                      "z"
+              "others"
+        in
+          let
+            $n4 =
+              record
+                .exact =
+                  Maybe.Just#0
+                    array
+                      "v1"
+                .index =
+                  1i32
+                .kind =
+                  "sum"
+            $q257 =
+              let
+                $m1 =
+                  app
+                    Dict.setHelp$s373c4baf$kP
+                    "sum 1"
+                    $n4
+                    Dict.RBEmpty_gren_builtin#1
+              in
+                join
+                  $j2 =
+                    case
+                      $m1
+                    of
+                      $n13 ->
+                        $n13
+
+                in
+                  case
+                    $m1
+                  of
+                    (Dict.RBNode_gren_builtin#0 $m3) ->
+                      case
+                        $m3
+                      of
+                        { color = $m4, key = $m5, left = $m6, right = $m7, value = $m8 } ->
+                          case
+                            $m4
+                          of
+                            Dict.Red#0 ->
+                              case
+                                $m1
+                              of
+                                (Dict.RBNode_gren_builtin#0 { key = $n5, left = $n6, right = $n7, value = $n8 }) ->
+                                  Dict.RBNode_gren_builtin#0
+                                    let
+                                      $n9 =
+                                        $n5
+                                    in
+                                      let
+                                        $n10 =
+                                          $n8
+                                      in
+                                        let
+                                          $n11 =
+                                            $n6
+                                        in
+                                          let
+                                            $n12 =
+                                              $n7
+                                          in
+                                            record
+                                              .color =
+                                                Dict.Black#1
+                                              .key =
+                                                $n9
+                                              .left =
+                                                $n11
+                                              .right =
+                                                $n12
+                                              .value =
+                                                $n10
+
+                            _ ->
+                              jump $j2
+
+
+                    _ ->
+                      jump $j2
+
+            $n14 =
+              record
+                .exact =
+                  Maybe.Just#0
+                    array
+                      "v2"
+                      "v3"
+                .index =
+                  2i32
+                .kind =
+                  "sum"
+            $fsums =
+              let
+                $m9 =
+                  app
+                    Dict.setHelp$s373c4baf$kP
+                    "sum 2"
+                    $n14
+                    $q257
+              in
+                join
+                  $j10 =
+                    case
+                      $m9
+                    of
+                      $n23 ->
+                        $n23
+
+                in
+                  case
+                    $m9
+                  of
+                    (Dict.RBNode_gren_builtin#0 $m11) ->
+                      case
+                        $m11
+                      of
+                        { color = $m12, key = $m13, left = $m14, right = $m15, value = $m16 } ->
+                          case
+                            $m12
+                          of
+                            Dict.Red#0 ->
+                              case
+                                $m9
+                              of
+                                (Dict.RBNode_gren_builtin#0 { key = $n15, left = $n16, right = $n17, value = $n18 }) ->
+                                  Dict.RBNode_gren_builtin#0
+                                    let
+                                      $n19 =
+                                        $n15
+                                    in
+                                      let
+                                        $n20 =
+                                          $n18
+                                      in
+                                        let
+                                          $n21 =
+                                            $n16
+                                        in
+                                          let
+                                            $n22 =
+                                              $n17
+                                          in
+                                            record
+                                              .color =
+                                                Dict.Black#1
+                                              .key =
+                                                $n19
+                                              .left =
+                                                $n21
+                                              .right =
+                                                $n22
+                                              .value =
+                                                $n20
+
+                            _ ->
+                              jump $j10
+
+
+                    _ ->
+                      jump $j10
+
+            $n24 =
+              app
+                Case.factOf
+                Case.Comp#0
+                  array
+                    "merged"
+                    "v4"
+                    "x"
+                "a merge"
+            $fdefined =
+              Dict.RBNode_gren_builtin#0
+                let
+                  $n25 =
+                    "merged"
+                in
+                  let
+                    $n26 =
+                      $n24
+                  in
+                    let
+                      $n27 =
+                        Dict.RBEmpty_gren_builtin#1
+                    in
+                      let
+                        $n28 =
+                          Dict.RBEmpty_gren_builtin#1
+                      in
+                        record
+                          .color =
+                            Dict.Black#1
+                          .key =
+                            $n25
+                          .left =
+                            $n27
+                          .right =
+                            $n28
+                          .value =
+                            $n26
+            known =
+              record
+                .defined =
+                  $fdefined
+                .label =
+                  "known"
+                .sums =
+                  $fsums
+          in
+            let
+              cone =
+                \goal ->
+                  let
+                    g =
+                      app
+                        Case.gatherWith$kRa90a250a
+                        Basics.True#0
+                        array
+                          invariant
+                          tags
+                          others
+                        known
+                        Case.Comp#0
+                          goal
+                  in
+                    let
+                      $n38 =
+                        app
+                          String.join
+                          ", "
+                          let
+                            $n29 =
+                              Case.show
+                          in
+                            let
+                              $n30 =
+                                prim arr_length
+                                  access .hypotheses
+                                    g
+                            in
+                              let
+                                $n31 =
+                                  app
+                                    Array.mapHelp$kPP
+                                    $n29
+                                    access .hypotheses
+                                      g
+                                    0i32
+                                    $n30
+                                    prim tr_new
+                                      $n30
+                              in
+                                prim tr_to_array
+                                  $n31
+                    in
+                      let
+                        $n35 =
+                          app
+                            String.join
+                            ","
+                            access .atoms
+                              g
+                        $n34 =
+                          app
+                            String.join
+                            "; "
+                            let
+                              $n32 =
+                                prim arr_length
+                                  access .facts
+                                    g
+                            in
+                              let
+                                $n33 =
+                                  app
+                                    Array.mapHelp$kPP
+                                    \$r ->
+                                      access .origin
+                                        $r
+                                    access .facts
+                                      g
+                                    0i32
+                                    $n32
+                                    prim tr_new
+                                      $n32
+                              in
+                                prim tr_to_array
+                                  $n33
+                        $n36 =
+                          prim str_append
+                            " / "
+                            $n34
+                        $n37 =
+                          prim str_append
+                            $n35
+                            $n36
+                        $n39 =
+                          prim str_append
+                            " / "
+                            $n37
+                      in
+                        prim str_append
+                          $n38
+                          $n39
+            in
+              array
+                record
+                  .name =
+                    "v0"
+                  .value =
+                    app
+                      cone
+                      array
+                        "v0"
+                record
+                  .name =
+                    "a sum of v1"
+                  .value =
+                    app
+                      cone
+                      array
+                        "sum 1"
+                record
+                  .name =
+                    "a sum of v2 and v3"
+                  .value =
+                    app
+                      cone
+                      array
+                        "sum 2"
+                record
+                  .name =
+                    "a merge of v4 and x"
+                  .value =
+                    app
+                      cone
+                      array
+                        "merged"
+                record
+                  .name =
+                    "z"
+                  .value =
+                    app
+                      cone
+                      array
+                        "z"
+                record
+                  .name =
+                    "a product of v5 and y"
+                  .value =
+                    app
+                      cone
+                      array
+                        "product v5 y"
+

@@ -63,7 +63,11 @@ container's elements, `(x : a where Array.member x items) -> b`, asked
 where the function calls it and known in a caller's lambda (§WR47,
 Dgmk36); and a function passed by its name, or given some of its
 arguments, for a callback `core` hands elements read as the lambda that
-calls it (§WR48, Dgmk37).**
+calls it (§WR48, Dgmk37); and §WR19's two scans made lookups, a
+cone grown from facts indexed by atom and a branch's definitions found by
+key, `layers` at 1,000 fields checked natively in 19.0 s where it was
+30.9 s, and a fold specializer defect that made the native checker refute
+what it proves found and fixed (§WR49, Dgmk38).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -4198,6 +4202,107 @@ nothing refined of it, is not followed; nor is one stored in a record or
 returned. A partial application of a constructor or of a lambda is read
 as a value as before.
 
+## WR49 · The checker's cone and branches by index, and a fold copy typed in its own rows (2026-11-20)
+
+§WR19's "what is left": each question visited every fact in scope on each
+round of growing its cone (`gatherWith`), and each `if` left looked
+through every definition (`leaveBranch`).
+
+**Measured before** (gmktec7, the checker at §WR48, `bench/refine/wide-records`):
+
+| shape | fields | CLI build | native check |
+|---|---|---|---|
+| queues | 300 | 3.36 s | 0.52 s |
+| queues | 1,000 | 19.56 s | 3.81 s |
+| stages | 1,000 | 14.98 s | 2.73 s |
+| chains | 1,000 | 3.59 s | 1.14 s |
+| layers | 300 | 14.32 s | 4.95 s |
+| layers | 1,000 | 98.31 s | 30.92 s |
+
+### WR49.1 · What was built
+
+- **A branch's definitions by key.** `define` files each definition under
+  the key it is about and each of that key's prefixes at a `.`
+  (`State.definedAbout`), which is what `leaveBranch`'s `about` asks, so
+  an `if` left looks up its value's keys rather than walking
+  `state.defined`.
+- **A cone grown by a worklist.** `coneIndex` takes a goal's facts once:
+  each conjunct, the conjuncts by the atoms they read, the tested
+  definitions by theirs, and the conjuncts of tags alone. `gatherFrom`
+  grows a cone from it, each atom reached bringing in only what reads
+  it, where each round had walked every conjunct in scope. The closure is
+  the same, so every cone is.
+- **One index for a goal's conjuncts.** `decideHow` asks a conjunction one
+  conjunct at a time (§WR16), each of the same facts; the index is built
+  once for them. Asking only marks sums owed and changes no definition,
+  so it holds for each.
+
+**Measured after**, with every count (goals, verdicts, questions, Omega
+tests, hypotheses and atoms) the same as before in every row:
+
+| shape | fields | CLI build | native check |
+|---|---|---|---|
+| queues | 300 | 2.78 s | 0.37 s |
+| queues | 1,000 | 13.69 s | 2.18 s |
+| stages | 1,000 | 9.97 s | 1.39 s |
+| chains | 1,000 | 2.62 s | 0.96 s |
+| layers | 300 | 11.36 s | 4.10 s |
+| layers | 1,000 | 66.62 s | 18.97 s |
+
+Step by step at `layers` 1,000, natively: 30.92 s, 20.55 s with the
+worklist and the definitions' index, 18.97 s with the index shared.
+
+**What is left** is `layers`: 1.20, 4.10 and 18.97 s at 100, 300 and
+1,000 fields, still more than linear. `perf` at 1,000 puts 51% in the
+solver, whose questions are the same size at every N, and 36% in
+`coneIndex`: an invariant asked where each record is built is a question of
+its own, and indexes every fact in scope again. An index kept beside the
+facts as they come into scope would make a question its own size, but
+facts are plain values with no identity, appended in sixteen places, so
+that is a change of its own.
+
+### WR49.2 · A fold copy typed in its own rows
+
+The first build of the worklist proved every goal through the CLI and
+refuted most of them in the native driver: `stages` at 100 fields, 102
+goals proved on JavaScript and 2 natively. The checker's source was the
+same; the native build differed. Building the driver with the Core passes
+named one at a time (`GENG_CORE_PASSES`) found it: with `foldspec` the
+answer was wrong, without it right.
+
+`grow` hands `choosePart`, a `let`'s function, to `Array.foldl`.
+`choosePart` reads `.key` and `.atoms` of a part, so it generalized as
+`{ z1 | atoms, key }`, and it captures `reachAll`. The fold specializer's
+`classify` retyped a `let`'s function by matching its type against its
+use's, with `Specialize.matchT`, which binds no row variable; the use
+inside `grow`, itself generic in its accumulator's row, still carried
+`choosePart`'s rows, so the capture was typed in `z1`. The copy's call then
+had the capture in `z1` beside an array of six-field parts, and Mono, which
+keeps the first binding of a variable, closed `z1` to the two fields
+written and laid each part out as two. Natively `.key` and `.atoms` were
+read at the wrong offsets; JavaScript reads a field by name.
+
+**Fixed** (fork, `Core.Pass.FoldSpec`): a `let`'s function is matched to
+the callee's parameter at the call, which carries the instance, and rows
+are matched and substituted as Mono's are (`rowMatch`, `rowSubst`).
+`corpus/accept/fold-captured-row` is the checker's `gatherWith` with its
+formulas made small; it failed on `geng-c` before and passes on every
+target now. The fork's suite (394 examples) passes.
+
+### WR49.3 · What holds it
+
+- Every `refine` case's report unchanged (72), and the counts above.
+- **`corpus/accept/fold-captured-row`**: before the fix, `geng-c` lost the
+  invariant's parts from every cone (`v0 = tag held, tag held`), with
+  `stock-gren`, `geng-hs` and `geng-beam` agreeing.
+- **`core-golden`** re-recorded for two cases the fix moved, and for the
+  new case. In `append-by-field` the fold's copy is now typed at its call
+  as the closed record it is folded over, so its signature drops the row
+  variable and Mono no longer makes a second copy of it (`$kR…`). In
+  `local-generic-copied` the copy's accumulator binder is no longer renamed
+  by that second copy. The `deps.sha256` lists only add the new case's
+  modules; no hash of `core`'s Core changed.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
@@ -4256,6 +4361,13 @@ after it, the type checker's operator table, the wire, the checker's term
 reader, learns a new operator; a side that is not a literal, an exponent
 below zero and one past 4,096 are refused where they are written, the
 number being one a type is written at (§WR37).
+
+## Dgmk38 · A cone is grown from an index of its facts, and a branch's definitions are found by key
+
+A goal's facts are indexed once, conjuncts and tested definitions by the
+atoms they read, and a cone grows by a worklist from it; a conjunction's
+conjuncts share the index. Definitions are filed by key and prefix as they
+are made. Neither changes a cone (§WR49).
 
 ## Dgmk37 · A function passed by its name for a callback `core` hands elements is the lambda that calls it
 
@@ -4425,3 +4537,6 @@ reads.
   with `member`, read as where the value came from (§WR47).
 - **Dgmk37** — a function passed by its name, or partially applied, for a
   callback `core` hands elements is the lambda that calls it (§WR48).
+- **Dgmk38** — a cone is grown from an index of its facts, shared by a
+  conjunction's conjuncts, and a branch's definitions are found by key
+  (§WR49).
