@@ -1,0 +1,77 @@
+module Main exposing (main)
+
+{-| `BigInt.abs`, `min` and `max` in a predicate (`m4-refine-wrap.md`
+§WR52): a choice between two values, read by splitting the comparison that
+holds it on which is chosen, so it is known of an argument and asked of a
+result as code's call is.
+-}
+
+import BigInt
+import Task exposing (Task)
+
+
+-- ASKED OF A RESULT
+
+
+{-| Within ten of zero either way. -}
+nearZero : (x : BigInt where -10 < x && x < 10) -> (r : BigInt where BigInt.abs r < 10)
+nearZero x =
+    x
+
+
+{-| Not within nine: refuted, with `x = -9`. -}
+nearZeroShort : (x : BigInt where -10 < x && x < 10) -> (r : BigInt where BigInt.abs r < 9)
+nearZeroShort x =
+    x
+
+
+{-| Code's `max` is at least either. -}
+larger : (a : BigInt) -> (b : BigInt) -> (r : BigInt where BigInt.max a b == r)
+larger a b =
+    BigInt.max a b
+
+
+{-| And the predicate's `min` is not it: refuted where `a` and `b` differ. -}
+smallerIsLarger : (a : BigInt) -> (b : BigInt) -> (r : BigInt where BigInt.min a b == r)
+smallerIsLarger a b =
+    BigInt.max a b
+
+
+-- KNOWN OF AN ARGUMENT
+
+
+{-| Known within ten of zero, it is above -10. -}
+lower : (x : BigInt where BigInt.abs x < 10) -> (r : BigInt where -10 < r)
+lower x =
+    x
+
+
+{-| An argument at most both of two bounds is at most the smaller, nested
+inside a sum. -}
+under : (lo : BigInt) -> (hi : BigInt) -> (x : BigInt where BigInt.add x (BigInt.fromInt 1) <= BigInt.min lo hi) -> (r : BigInt where r < hi)
+under lo hi x =
+    x
+
+
+{-| Above the larger is not below it: refuted, the choice is the other. -}
+overShort : (lo : BigInt) -> (hi : BigInt) -> (x : BigInt where BigInt.max lo hi < x) -> (r : BigInt where r < lo)
+overShort lo hi x =
+    x
+
+
+main : Task Never {}
+main =
+    let
+        two =
+            BigInt.fromInt 2
+
+        three =
+            BigInt.fromInt 3
+
+        _ =
+            [ nearZero two, nearZeroShort two, larger two three, smallerIsLarger two three, lower two ]
+
+        _ =
+            [ under two three (BigInt.fromInt 1), overShort two three (BigInt.fromInt 4) ]
+    in
+    Task.succeed {}

@@ -72,7 +72,8 @@ learns indexed as it learns them, so a question costs its cone and
 `layers` grows linearly, 1,000 fields checked natively in 12.2 s (§WR50,
 Dgmk39); and the elements `mapAndKeepJust`, `mapAndFlatten` and `update`
 make, and what `reverse`, `keepIf` and the other keeping functions return
-known to be the original's (§WR51).**
+known to be the original's (§WR51); and `BigInt.abs`, `min` and `max`
+in a predicate, the comparison holding one split on the choice (§WR52).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -4407,6 +4408,35 @@ the 17 true ones proved and the 4 false ones refuted.**
 
 **Left:** a join's (`append`'s) callbacks; `Dict.update`'s values, its
 callback handed a `Maybe`; a value one of a container's by equality.
+
+## WR52 · `BigInt.abs`, `min` and `max` in a predicate (2026-11-20)
+
+What §WR43 left. **`corpus/refine/bigint-choice`: 12 goals, the 9 true
+ones proved and the 3 false ones refuted, each refutation's values ones
+that break it.**
+
+A predicate's term was one `Lin`, and `abs`, `min` and `max` are a choice
+between two. The checker now reads a term as its cases (`termCases`): a
+`Lin` under the conditions it is that value in, one case with none for
+every term but these. A comparison, or a `BigInt` test, holding a term of
+more than one case is the disjunction of each way of taking one case of
+each operand, its guards with it: `BigInt.min a b < c` is `(a <= b && a <
+c) || (b < a && b < c)`. That is the comparison's meaning, not a
+weakening, so it reads the same as a goal and as a fact, and a nested
+choice, `BigInt.add x 1 <= BigInt.min lo hi`, splits through the sum. A
+predicate with no choice reads exactly as before.
+
+The fork's parser takes `abs` of one operand and `min` and `max` of two
+(`Parse.Type.oneOperand`, `bitOperations`), its canonicalizer adds them to
+`bigIntFunctions`, and the refusal's text lists them and names what is
+still refused: the divisions, which answer a `Maybe`, and the counts,
+`bitLength` and `popCount`. `compiler-common`'s parser, the formatter's,
+matches, with a test (516). `corpus/reject/refinement-bigint-choice`
+became `refinement-bigint-count`, refusing `BigInt.bitLength`.
+
+**Held by:** the quick gate set (refine 74/74, oracle 69/69, the refine
+and `compiler-common` suites on every runtime, every `geng-hs` case) and
+the fork's suite (455 examples). The full sweep is pending.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 

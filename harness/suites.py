@@ -227,11 +227,12 @@ SUITES = [
     # since §WR27: `Bitwise.popCount` of a remainder's operand, and of a
     # measure unparenthesized refused. 511 since §WR37: `^` in a predicate.
     # 514 since §WR43: `BigInt`'s functions in one. 515 since §WR47: a
-    # container's `member` in a callback's predicate.
+    # container's `member` in a callback's predicate. 516 since §WR52:
+    # `BigInt`'s `abs`, `min` and `max` in one.
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 515, "failed": 0})],
+        [Run("Main", {"passed": 516, "failed": 0})],
         beam=True,
         native=True,
     ),

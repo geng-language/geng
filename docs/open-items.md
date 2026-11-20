@@ -11182,8 +11182,8 @@ the way to build the first Geng-written compiler from source.
       the push, through the transient (§WR44), which §WR40 left. Code's `b ^ k` owes its type's range (§WR45). Left by §WR38: a
       floored quotient by a value divisor (`shiftRightBy k`); a join's
       `2 ^ (2 * k)`. `BigInt`'s exact functions in a predicate (§WR43).
-      Left by §WR43: `BigInt.abs`, `min` and `max` in a predicate, which
-      need its terms to split. Left by §WR36: its divisions' `Maybe`s, a
+      Left by §WR43, built in §WR52: `BigInt.abs`, `min` and `max` in a
+      predicate, the comparison split on the choice. Left by §WR36: its divisions' `Maybe`s, a
       square known to be at least 0 at every type. Left by §WR33: `withDefault` of a
       `Maybe` a callback made, a `Dict`'s values and `Result`'s `Ok`,
       `String.firstIndexOf`'s index. Left by §WR32: a signature's record's and a variant's

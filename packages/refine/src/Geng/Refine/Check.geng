@@ -11642,11 +11642,23 @@ predicateApp : Dict String Value -> Expr -> Array Expr -> Maybe Formula
 predicateApp names fn args =
     when operation Dict.empty (headOf fn) args is
         Just (OCompare { f }) ->
-            when Array.map (term names) args is
-                [ Just a, Just b ] ->
+            -- each side's cases, a choice split (§WR52)
+            when Array.map (termCases names) args |> allJust |> Maybe.map crossCases is
+                Just [ { guards = [], lins = [ a, b ] } ] ->
                     Just (f a b)
 
-                _ ->
+                Just cases ->
+                    casesFormula cases
+                        (\lins ->
+                            when lins is
+                                [ a, b ] ->
+                                    Just (f a b)
+
+                                _ ->
+                                    Nothing
+                        )
+
+                Nothing ->
                     Nothing
 
         Just ONot ->
@@ -11672,19 +11684,192 @@ predicateApp names fn args =
 
         Just (OBigTest name) ->
             -- a `BigInt` test, the condition code's call is
-            -- (§WR36, §WR43)
-            let
-                terms =
-                    Array.mapAndKeepJust (term names) args
-            in
-            if Array.length terms == Array.length args then
-                bigTest name terms
+            -- (§WR36, §WR43), each operand's cases split (§WR52)
+            when Array.map (termCases names) args |> allJust |> Maybe.map crossCases is
+                Just [ { guards = [], lins = terms } ] ->
+                    bigTest name terms
 
-            else
-                Nothing
+                Just cases ->
+                    casesFormula cases (bigTest name)
+
+                Nothing ->
+                    Nothing
 
         _ ->
             Nothing
+
+
+{-| A predicate's term as the values it may be, each under the conditions
+it is that value in: one with none, but for `BigInt`'s `abs`, `min` and
+`max`, which a term cannot hold, so that the comparison reading it is split
+on them, `min a b < c` read as `(a <= b && a < c) || (b < a && b < c)`. The
+split is the comparison's meaning, so it holds of a goal and of a fact alike
+(§WR52). -}
+termCases : Dict String Value -> Expr -> Maybe (Array { guards : Array Formula, lin : Lin })
+termCases names e =
+    let
+        one =
+            term names e |> Maybe.map (\l -> [ { guards = [], lin = l } ])
+
+        -- the cases of each pair of the operands' cases
+        pairs args combine =
+            when Array.map (termCases names) args is
+                [ Just xs, Just ys ] ->
+                    Just (Array.mapAndFlatten (\x -> Array.mapAndKeepJust (\y -> combine x.lin y.lin |> Maybe.map (\l -> { guards = x.guards ++ y.guards, lin = l })) ys) xs)
+
+                _ ->
+                    Nothing
+
+        each args combine =
+            when Array.map (termCases names) args is
+                [ Just xs ] ->
+                    Just (Array.map (\x -> { x | lin = combine x.lin }) xs)
+
+                _ ->
+                    Nothing
+
+        splits args =
+            Array.any
+                (\a ->
+                    when termCases names a is
+                        Just [ { guards = [] } ] ->
+                            False
+
+                        _ ->
+                            True
+                )
+                args
+    in
+    when e.node is
+        EApp { fn, args } ->
+            when operation Dict.empty (headOf fn) args is
+                Just OAbs ->
+                    when Array.map (termCases names) args is
+                        [ Just xs ] ->
+                            Just
+                                (Array.mapAndFlatten
+                                    (\x ->
+                                        [ { guards = Array.pushLast (F.le (Lin.fromInt 0) x.lin) x.guards, lin = x.lin }
+                                        , { guards = Array.pushLast (F.lt x.lin (Lin.fromInt 0)) x.guards, lin = Lin.negate x.lin }
+                                        ]
+                                    )
+                                    xs
+                                )
+
+                        _ ->
+                            Nothing
+
+                Just (OChoose choice) ->
+                    when { choice = choice, cases = Array.map (termCases names) args } is
+                        { choice = "min", cases = [ Just xs, Just ys ] } ->
+                            Just (chooseCases F.le xs ys)
+
+                        { choice = "max", cases = [ Just xs, Just ys ] } ->
+                            Just (chooseCases F.ge xs ys)
+
+                        _ ->
+                            Nothing
+
+                Just OAdd ->
+                    if splits args then
+                        pairs args (\a b -> Just (Lin.add a b))
+
+                    else
+                        one
+
+                Just OSub ->
+                    if splits args then
+                        pairs args (\a b -> Just (Lin.sub a b))
+
+                    else
+                        one
+
+                Just OSubBy ->
+                    if splits args then
+                        pairs args (\b a -> Just (Lin.sub a b))
+
+                    else
+                        one
+
+                Just OMul ->
+                    if splits args then
+                        pairs args multiply
+
+                    else
+                        one
+
+                Just ONegate ->
+                    if splits args then
+                        each args Lin.negate
+
+                    else
+                        one
+
+                Just OSame ->
+                    if splits args then
+                        each args identity
+
+                    else
+                        one
+
+                _ ->
+                    one
+
+        _ ->
+            one
+
+
+{-| `min` (with `F.le`) or `max` (with `F.ge`) of two terms' cases: the
+first where it is chosen, the second where it is not. -}
+chooseCases : (Lin -> Lin -> Formula) -> Array { guards : Array Formula, lin : Lin } -> Array { guards : Array Formula, lin : Lin } -> Array { guards : Array Formula, lin : Lin }
+chooseCases first xs ys =
+    Array.mapAndFlatten
+        (\x ->
+            Array.mapAndFlatten
+                (\y ->
+                    [ { guards = x.guards ++ y.guards ++ [ first x.lin y.lin ], lin = x.lin }
+                    , { guards = x.guards ++ y.guards ++ [ F.not (first x.lin y.lin) ], lin = y.lin }
+                    ]
+                )
+                ys
+        )
+        xs
+
+
+{-| Each way of taking one case of each term, its guards together. -}
+crossCases : Array (Array { guards : Array Formula, lin : Lin }) -> Array { guards : Array Formula, lins : Array Lin }
+crossCases terms =
+    Array.foldl
+        (\cases acc ->
+            Array.mapAndFlatten (\soFar -> Array.map (\c -> { guards = soFar.guards ++ c.guards, lins = Array.pushLast c.lin soFar.lins }) cases) acc
+        )
+        [ { guards = [], lins = [] } ]
+        terms
+
+
+{-| A condition read of each way the terms may be, under its guards: true
+when one of them is. -}
+casesFormula : Array { guards : Array Formula, lins : Array Lin } -> (Array Lin -> Maybe Formula) -> Maybe Formula
+casesFormula cases read =
+    cases
+        |> Array.map (\c -> read c.lins |> Maybe.map (\f -> F.all (c.guards ++ [ f ])))
+        |> allJust
+        |> Maybe.map (\fs -> F.any fs |> simplify)
+
+
+allJust : Array (Maybe a) -> Maybe (Array a)
+allJust ms =
+    Array.foldl
+        (\m acc ->
+            when { m = m, acc = acc } is
+                { m = Just x, acc = Just xs } ->
+                    Just (Array.pushLast x xs)
+
+                _ ->
+                    Nothing
+        )
+        (Just [])
+        ms
 
 
 term : Dict String Value -> Expr -> Maybe Lin
