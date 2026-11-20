@@ -100,8 +100,8 @@ closed `Num`/`Integral`/`Fractional`/`Bits`, whose membership is a table lookup.
 
 ```
 Signature ::= { binder : Binder, named : [Named] }                -- D824
-Named     ::= { path : [Arg Int | Result | Element], binder : Binder
-              , predicate : Expr?, source : Text, moved : Bool }    -- moved: D920; Element: Dgmk26, Dgmk29
+Named     ::= { path : [Arg Int | Result | Field Name | Element | Key], binder : Binder
+              , predicate : Expr?, source : Text, moved : Bool }    -- moved: D920; Element: Dgmk26, Dgmk29; Key: Dgmk35; Field: Dgmk40
 ```
 
 And every signature that names an argument or its result (D814), top-level
@@ -123,7 +123,12 @@ payload of the `Maybe` there, an array of at most one (§WR33, Dgmk29), or each
 value of the `Dict` there (§WR46), its binder typed as the element, and on
 the wire the path is the position's and `Named.element`, field 6, is true. It
 may instead be `Key` (§WR46, Dgmk35): each key of the `Dict` there, on the
-wire `Named.key`, field 7; never both. No pass reads them, and a backend drops
+wire `Named.key`, field 7; never both. Before it may come `Field` steps
+(§WR61, Dgmk40), the element or key of a field of the record at the
+position, outermost field first: `[Arg 0, Field cells, Element]` is each
+element of the first argument's `cells`; on the wire the path is the
+position's and `Named.fields`, field 8, the field names, each a string
+index. No pass reads them, and a backend drops
 them with the module, which is the erasure D797 asks for.
 
 ```
@@ -155,6 +160,14 @@ field 5, an index into `strings`, 0 for none; `m4-refine-t1.md` TO24): the
 words a `meant`'s reason shows in the checks report, which the refinement
 checker reads and nothing else does. Printed Core shows it after the
 constructor as `{-| ... -}`.
+
+A `Ctor` whose one argument is a closed record a field of which names its
+elements carries those names (`Ctor.elements`, wire field 6, each a `Named`
+at `[Arg 0]` and its field steps, with `element` or `key`;
+`m4-refine-wrap.md` §WR62, Dgmk40): part of the constructor's contract,
+which the refinement checker asks where the constructor is applied and
+knows where a pattern matches it. Printed Core shows each on its own line
+under the constructor, as `field.name where "..."`.
 
 ```
 marks : [Meant]                                                   -- TO23

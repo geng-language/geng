@@ -691,11 +691,16 @@ checkWith options own modules =
                         (\data inner ->
                             Array.foldl
                                 (\c most ->
-                                    when c.refinement is
-                                        Just named ->
-                                            Dict.set (qualKey c.name) named most
+                                    -- and the elements its record's fields
+                                    -- name (§WR62)
+                                    when { refinement = c.refinement, elements = c.elements, arg = Array.first c.fields } is
+                                        { refinement = Nothing, elements = [] } ->
+                                            most
 
-                                        Nothing ->
+                                        { refinement = refinement, elements = elements, arg = Just arg } ->
+                                            Dict.set (qualKey c.name) { refinement = refinement, elements = elements, argType = arg } most
+
+                                        _ ->
                                             most
                                 )
                                 inner
@@ -1023,7 +1028,7 @@ function whose predicates are all facts given to its caller, as
 `Array.pushLast`'s result is, owes it nothing, the binary's `owesCheck` rule.
 A program with no refinement is not walked at all.
 -}
-callsRefined : Dict String Core.Signature -> Dict String Core.Named -> { invariants : Dict String TypeInvariant, foreignShaped : Dict String { shapes : Array String, direct : Maybe String } } -> Core.Module -> Bool
+callsRefined : Dict String Core.Signature -> Dict String CtorContract -> { invariants : Dict String TypeInvariant, foreignShaped : Dict String { shapes : Array String, direct : Maybe String } } -> Core.Module -> Bool
 callsRefined globals contracts scoped m =
     Array.foldl (\bind acc -> refs bind.value acc) Dict.empty m.defs
         |> Dict.any
@@ -1045,7 +1050,7 @@ buildsInvariant invariants r =
 
 {-| Whether a reference is to a constructor with a contract
 (`m4-refine-t1.md` TO13), which asks its argument of whoever applies it. -}
-buildsRefined : Dict String Core.Named -> String -> Bool
+buildsRefined : Dict String CtorContract -> String -> Bool
 buildsRefined contracts r =
     String.startsWith "c:" r && Dict.member (String.dropFirst 2 r) contracts
 
@@ -1072,7 +1077,7 @@ that calls one of those loops, since D831 infers a loop's invariant from each
 call to it and checks it at each. A definition that owes nothing has no goal,
 and nothing it says reaches one that does.
 -}
-owingDefs : Dict String Core.Signature -> Dict String Core.Named -> { invariants : Dict String TypeInvariant, foreignShaped : Dict String { shapes : Array String, direct : Maybe String } } -> Dict String Core.Signature -> Dict String TopLoop -> Core.Module -> Array Core.Bind
+owingDefs : Dict String Core.Signature -> Dict String CtorContract -> { invariants : Dict String TypeInvariant, foreignShaped : Dict String { shapes : Array String, direct : Maybe String } } -> Dict String Core.Signature -> Dict String TopLoop -> Core.Module -> Array Core.Bind
 owingDefs globals contracts scoped local tops m =
     let
         invariants =
@@ -1250,7 +1255,7 @@ walked to infer their invariants, with goals off, and then walked again
 knowing them; the second walk's atoms start where the first's stopped, so the
 loops' parameters keep the atoms their invariants are about.
 -}
-checkModule : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool } -> { ctorDocs : Dict String String, globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String Core.Named, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, seenOf : Dict String (Dict String {}), mentionsOf : Dict String { shapes : Array String, direct : Maybe String }, parametric : Dict String {} } -> Core.Module -> { goals : Array Goal, queries : Array Query }
+checkModule : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool } -> { ctorDocs : Dict String String, globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String CtorContract, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, seenOf : Dict String (Dict String {}), mentionsOf : Dict String { shapes : Array String, direct : Maybe String }, parametric : Dict String {} } -> Core.Module -> { goals : Array Goal, queries : Array Query }
 checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, seenOf, mentionsOf, parametric } m =
     let
         -- The invariants this module sees, the modules that cannot see one
@@ -1567,12 +1572,22 @@ type alias TopLoop =
     }
 
 
+{-| A constructor's contract (`m4-refine-t1.md` TO13): its argument's
+refinement, at `[StepArg 0]`, the elements its record's fields name (§WR62),
+and the argument's type, which the fields are read by. -}
+type alias CtorContract =
+    { refinement : Maybe Core.Named
+    , elements : Array Core.Named
+    , argType : Core.Type
+    }
+
+
 type alias Context =
     { globals : Dict String Core.Signature
     , constants : Dict String Constant
     , prims : Dict String PrimWrapper
     , ctorTags : Dict String { lo : Int, hi : Int }
-    , ctorContracts : Dict String Core.Named
+    , ctorContracts : Dict String CtorContract
     , measureDefs : Dict String MeasureDef
     , local : Dict String Core.Signature
     , module_ : String
@@ -1831,6 +1846,8 @@ type alias Tail =
     , named : Maybe Core.Named
     , names : Dict String Value
     , elements : Array Core.Named
+    -- the result's type, which a field's elements are read through (§WR61)
+    , type_ : Maybe Core.Type
     }
 
 
@@ -1993,6 +2010,11 @@ refined ctx env written loopInfo bind state =
         valueAt i =
             Array.get i bound.values |> Maybe.withDefault VOther
 
+        -- the type of argument `i`, which a field's elements are read through
+        -- (§WR61)
+        argTypeAt i =
+            functionType sig.binder.type_ |> Maybe.andThen (\f -> Array.get i f.args)
+
         tooFew =
             Array.any
                 (\named ->
@@ -2100,12 +2122,12 @@ refined ctx env written loopInfo bind state =
         elementEntry st =
             Array.foldl
                 (\n acc ->
-                    when n.path is
+                    when slotPath n.path is
                         [ StepArg i, StepElement ] ->
-                            elementsFromNamed ("from the refinement on `" ++ n.binder.name ++ "`") names n (valueAt i) acc
+                            elementsFromNamed ("from the refinement on `" ++ n.binder.name ++ "`") names n (slotThrough (argTypeAt i) n (valueAt i)) acc
 
                         [ StepArg i, StepKey ] ->
-                            elementsFromNamed ("from the refinement on `" ++ n.binder.name ++ "`") names n (keysOf (valueAt i)) acc
+                            elementsFromNamed ("from the refinement on `" ++ n.binder.name ++ "`") names n (slotThrough (argTypeAt i) n (valueAt i)) acc
 
                         _ ->
                             acc
@@ -2129,7 +2151,7 @@ refined ctx env written loopInfo bind state =
                 sig.named
 
         tail =
-            resultTail (Result env.definition) names sig.named
+            resultTail (Result env.definition) names sig.named (functionType sig.binder.type_ |> Maybe.map .result)
 
         inner =
             { env
@@ -2788,7 +2810,7 @@ leaf ctx env e state =
                     -- by the contract's name for it, which the error names
                     -- (`m4-refine-t1.md` TO13.3).
                     shown =
-                        when { arg = Array.first args |> Maybe.map (\a -> (stripTypes a).node), contract = Dict.get (qualKey name) ctx.ctorContracts } is
+                        when { arg = Array.first args |> Maybe.map (\a -> (stripTypes a).node), contract = Dict.get (qualKey name) ctx.ctorContracts |> Maybe.andThen .refinement } is
                             { arg = Just (EVar n), contract = Just named } ->
                                 if String.startsWith "$" n then
                                     renameShown n named.binder.name made.state
@@ -2819,13 +2841,22 @@ leaf ctx env e state =
                     -- refinement is.
                     asked =
                         when { contract = Dict.get (qualKey name) ctx.ctorContracts, arg = Array.first walked.values } is
-                            { contract = Just named, arg = Just v } ->
-                                when named.predicate is
-                                    Just p ->
-                                        require noted e.span (Argument { callee = name.name, name = named.binder.name }) named.source (Dict.singleton named.binder.name v) p shown
+                            { contract = Just contract, arg = Just v } ->
+                                let
+                                    whole =
+                                        when contract.refinement |> Maybe.andThen (\named -> named.predicate |> Maybe.map (\p -> { named = named, p = p })) is
+                                            Just { named, p } ->
+                                                require noted e.span (Argument { callee = name.name, name = named.binder.name }) named.source (Dict.singleton named.binder.name v) p shown
 
-                                    Nothing ->
-                                        shown
+                                            Nothing ->
+                                                shown
+                                in
+                                -- each element its record's fields name, owed
+                                -- of the field's container (§WR62)
+                                Array.foldl
+                                    (\named acc -> owesElements noted e.span (Argument { callee = name.name, name = named.binder.name }) Dict.empty named (slotThrough (Just contract.argType) named v) acc)
+                                    whole
+                                    contract.elements
 
                             _ ->
                                 shown
@@ -4136,16 +4167,19 @@ callRefined ctx env e callable args state =
 
                             -- an argument's elements, each asked to meet the
                             -- refinement on them (§WR30)
-                            { path = [ StepArg i, StepElement ] } ->
-                                owesElements env e.span (Argument { callee = callable.name, name = named.binder.name }) names named (Array.get i plain.values |> Maybe.withDefault VOther) acc
-
-                            -- a `Dict`'s keys, each asked to meet the
-                            -- refinement on them (§WR46)
-                            { path = [ StepArg i, StepKey ] } ->
-                                owesElements env e.span (Argument { callee = callable.name, name = named.binder.name }) names named (keysOf (Array.get i plain.values |> Maybe.withDefault VOther)) acc
-
                             _ ->
-                                acc
+                                -- an argument's elements, or a `Dict`'s
+                                -- keys, through its record's fields or not
+                                -- (§WR30, §WR46, §WR61)
+                                when slotPath named.path is
+                                    [ StepArg i, StepElement ] ->
+                                        owesElements env e.span (Argument { callee = callable.name, name = named.binder.name }) names named (slotThrough (Array.get i args |> Maybe.map .type_) named (Array.get i plain.values |> Maybe.withDefault VOther)) acc
+
+                                    [ StepArg i, StepKey ] ->
+                                        owesElements env e.span (Argument { callee = callable.name, name = named.binder.name }) names named (slotThrough (Array.get i args |> Maybe.map .type_) named (Array.get i plain.values |> Maybe.withDefault VOther)) acc
+
+                                    _ ->
+                                        acc
                     )
                     withCallbacks
                     callable.named
@@ -4216,7 +4250,7 @@ callRefined ctx env e callable args state =
         withElements =
             Array.foldl
                 (\named acc ->
-                    when named.path is
+                    when slotPath named.path is
                         [ StepResult, lastStep ] ->
                             let
                                 resultName =
@@ -4225,7 +4259,7 @@ callRefined ctx env e callable args state =
                                         |> Maybe.withDefault names
                             in
                             if lastStep == StepElement || lastStep == StepKey then
-                                elementsFromNamed ("from the result refinement of `" ++ callable.name ++ "`") resultName named (slotOf named made.value) acc
+                                elementsFromNamed ("from the result refinement of `" ++ callable.name ++ "`") resultName named (slotThrough (Just e.type_) named made.value) acc
 
                             else
                                 acc
@@ -4430,6 +4464,25 @@ knowContract env ctor named value state =
             state
 
 
+{-| What a constructor's contract says of its argument: its refinement, and
+each element its record's fields name (§WR62). -}
+knowCtorContract : Env -> String -> CtorContract -> Value -> State -> State
+knowCtorContract env ctor contract value state =
+    let
+        whole =
+            when contract.refinement is
+                Just named ->
+                    knowContract env ctor named value state
+
+                Nothing ->
+                    state
+    in
+    Array.foldl
+        (\named acc -> elementsFromNamed ("from the refinement of `" ++ ctor ++ "`'s argument") Dict.empty named (slotThrough (Just contract.argType) named value) acc)
+        whole
+        contract.elements
+
+
 {-| What a result refinement says about the value a call gave. -}
 knowResult : Env -> String -> Array Core.Named -> Dict String Value -> Value -> State -> State
 knowResult env name named names value state =
@@ -4514,22 +4567,22 @@ type alias Made =
 argument's elements. -}
 isCallbackPath : Array Step -> Bool
 isCallbackPath path =
-    Array.length path > 1 && Array.get 1 path /= Just StepElement && Array.get 1 path /= Just StepKey
+    Array.length path > 1 && Array.get 1 path /= Just StepElement && Array.get 1 path /= Just StepKey && Basics.not (isFieldStep (Array.get 1 path))
 
 
 {-| What a result owes, read with `names`: its refinement, and those on its
 elements; `Nothing` when it owes nothing. -}
-resultTail : About -> Dict String Value -> Array Core.Named -> Maybe Tail
-resultTail about names named =
+resultTail : About -> Dict String Value -> Array Core.Named -> Maybe Core.Type -> Maybe Tail
+resultTail about names named type_ =
     let
         own =
             Array.findFirst (\n -> isResult n.path) named |> Maybe.map .value
 
         elements =
-            Array.keepIf (\n -> (n.path == [ StepResult, StepElement ] || n.path == [ StepResult, StepKey ]) && hasPredicate n) named
+            Array.keepIf (\n -> isResultSlot n.path && hasPredicate n) named
     in
     if Array.any hasPredicate (maybeToArray own) || Basics.not (Array.isEmpty elements) then
-        Just { about = about, named = own, names = names, elements = elements }
+        Just { about = about, named = own, names = names, elements = elements, type_ = type_ }
 
     else
         Nothing
@@ -4613,6 +4666,86 @@ slotOf named value =
 
     else
         value
+
+
+{-| A name's path's field steps, outermost first (§WR61, Dgmk40). -}
+pathFields : Array Step -> Array String
+pathFields path =
+    Array.mapAndKeepJust
+        (\st ->
+            when st is
+                StepField f ->
+                    Just f
+
+                _ ->
+                    Nothing
+        )
+        path
+
+
+{-| A path's position and its last step, the fields between taken off: an
+argument's or the result's element or key, the record's field's or not. -}
+slotPath : Array Step -> Array Step
+slotPath path =
+    Array.keepIf
+        (\st ->
+            when st is
+                StepField _ ->
+                    False
+
+                _ ->
+                    True
+        )
+        path
+
+
+{-| Whether a path is the result's element or key, through fields or not. -}
+isResultSlot : Array Step -> Bool
+isResultSlot path =
+    slotPath path == [ StepResult, StepElement ] || slotPath path == [ StepResult, StepKey ]
+
+
+{-| The value at a name's fields under the value at its position, of type
+`type_`: a record's field, as it is known or a value of its type nothing is
+known of (§WR61). A field of a value that is not a record, or of a type not
+known, is no value the checker follows. -}
+throughFields : Maybe Core.Type -> Array String -> Value -> Value
+throughFields type_ fields value =
+    when Array.first fields is
+        Nothing ->
+            value
+
+        Just f ->
+            when { value = value, type_ = Maybe.map recordFieldsOf type_ |> Maybe.withDefault Nothing } is
+                { value = VRecord r, type_ = Just fts } ->
+                    when Array.findFirst (\x -> x.field == f) fts is
+                        Just found ->
+                            throughFields (Just found.value.type_) (Array.dropFirst 1 fields) (fieldValue r f found.value.type_)
+
+                        Nothing ->
+                            VOther
+
+                _ ->
+                    VOther
+
+
+recordFieldsOf : Core.Type -> Maybe (Array Core.FieldType)
+recordFieldsOf type_ =
+    when type_ is
+        Core.TRecord { fields } ->
+            Just fields
+
+        Core.TForall { body } ->
+            recordFieldsOf body
+
+        _ ->
+            Nothing
+
+
+{-| `slotOf` through the name's fields, the position's type `type_`. -}
+slotThrough : Maybe Core.Type -> Core.Named -> Value -> Value
+slotThrough type_ named value =
+    slotOf named (throughFields type_ (pathFields named.path) value)
 
 
 {-| `Just`'s tag: `core` declares `Maybe` as `Just a | Nothing`. -}
@@ -6122,7 +6255,7 @@ callbackLambda ctx env callee names callbacks handed lambda state =
                         callbacks
 
                 tail =
-                    resultTail (CallbackResult callee) cbNames callbacks
+                    resultTail (CallbackResult callee) cbNames callbacks Nothing
 
                 inner =
                     bound.env
@@ -8826,7 +8959,7 @@ patternType pattern =
 
 {-| A constructor's pattern bound (`bindPattern`): each argument out of a
 value the checker knows, or what its contract says of one it does not. -}
-bindCtor : Dict String Core.Named -> Value -> Core.QualName -> Array Pattern -> Env -> State -> { env : Env, state : State }
+bindCtor : Dict String CtorContract -> Value -> Core.QualName -> Array Pattern -> Env -> State -> { env : Env, state : State }
 bindCtor contracts subject name args env state =
     let
         inner p acc =
@@ -8862,8 +8995,8 @@ bindCtor contracts subject name args env state =
                             bound
             in
             when { contract = contract, arg = arg } is
-                { contract = Just named, arg = Just a } ->
-                    { read | state = knowContract read.env name.name named (customPart v name.name 0 a) read.state }
+                { contract = Just c, arg = Just a } ->
+                    { read | state = knowCtorContract read.env name.name c (customPart v name.name 0 a) read.state }
 
                 _ ->
                     read
@@ -8871,15 +9004,15 @@ bindCtor contracts subject name args env state =
         -- A refined constructor matched in a value the checker knows
         -- nothing of: its argument is a fresh value of the argument's
         -- type, known to meet the contract (`m4-refine-t1.md` TO13).
-        { contract = Just named, arg = Just a } ->
+        { contract = Just c, arg = Just a } ->
             let
                 made =
-                    freshFor (name.name ++ "'s argument") named.binder.type_ state
+                    freshFor (name.name ++ "'s argument") c.argType state
 
                 bound =
                     bindPattern contracts made.value a env made.state
             in
-            { bound | state = knowContract bound.env name.name named made.value bound.state }
+            { bound | state = knowCtorContract bound.env name.name c made.value bound.state }
 
         _ ->
             Array.foldl inner { env = env, state = state } args
@@ -8932,7 +9065,7 @@ reads them, so what it said of them is said of the binders; an array's
 items as fresh values, and its tail as a fresh array whose length is the
 array's less the items'.
 -}
-bindPattern : Dict String Core.Named -> Value -> Pattern -> Env -> State -> { env : Env, state : State }
+bindPattern : Dict String CtorContract -> Value -> Pattern -> Env -> State -> { env : Env, state : State }
 bindPattern contracts subject pattern env state =
     let
         bindAs b value =
@@ -9078,7 +9211,7 @@ owe env span tail value state =
                 _ ->
                     state
     in
-    Array.foldl (\named acc -> owesElements env span tail.about names named (slotOf named value) acc) own tail.elements
+    Array.foldl (\named acc -> owesElements env span tail.about names named (slotThrough tail.type_ named value) acc) own tail.elements
 
 
 {-| A predicate, its names bound to `names`, decided under the facts here. -}
@@ -14086,6 +14219,19 @@ isArgStep step =
             False
 
         StepKey ->
+            False
+
+        StepField _ ->
+            False
+
+
+isFieldStep : Maybe Step -> Bool
+isFieldStep step =
+    when step is
+        Just (StepField _) ->
+            True
+
+        _ ->
             False
 
 

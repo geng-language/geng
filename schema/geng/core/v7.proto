@@ -275,6 +275,11 @@ message Ctor {
   // `strings`, 0 for none. The refinement checker reads it for a `meant`'s
   // reason.
   uint32 doc = 5;
+  // The elements its record argument's fields name (m4-refine-wrap.md §WR62,
+  // Dgmk40): each a `Named` at `[StepArg 0]` with its field steps in
+  // `fields` and `element` or `key` set, part of the constructor's contract.
+  // A pure addition: an older reader sees none.
+  repeated Named elements = 6;
 }
 
 // `classes.md` §2.5. An abstract type derives nothing implicitly.
@@ -666,7 +671,10 @@ message Signature {
 // the value there (`m4-refine-wrap.md` §WR30, Dgmk26; §WR33, §WR46): its
 // binder's type is the element's, and its predicate holds of every element.
 // `key` is whether it is each key of the `Dict` at `path` (§WR46, Dgmk35); a
-// name is never both.
+// name is never both. `fields` are the fields, outermost first, of the record
+// at `path` the element or key is of (§WR61, Dgmk40), each a string index:
+// `[1]` with field `cells` and `element` is each element of the first
+// argument's `cells`. A name with fields is an element or a key.
 message Named {
   repeated uint32 path = 1;
   Binder binder = 2;
@@ -675,6 +683,7 @@ message Named {
   bool taken = 5;
   bool element = 6;
   bool key = 7;
+  repeated uint32 fields = 8;
 }
 
 // EXPRESSIONS

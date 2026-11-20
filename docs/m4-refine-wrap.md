@@ -82,7 +82,9 @@ side (§WR56); and `Dict.update`'s values, with four holes found on the way
 (§WR57); and a value equal to a container's element one of its members
 (§WR58); and a remainder's call operand bracketed, a refutation that
 assumes a call's result saying so, and a `pow`'s wrong model asked again
-(§WR59).**
+(§WR59); and a record alias's field's element written as a refined alias
+(§WR60); and a signature's record's fields' elements, by a field step in
+a name's path (§WR61, Dgmk40), and a variant's record's (§WR62).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -4647,6 +4649,102 @@ gains two tests that both atoms read back (223).
   is proved. Its `10 ^ k` still owes `Int`'s range and is refuted at `k =
   10`, as it should be.
 
+## WR60 · A record alias's field's element written as a refined alias (2026-11-20)
+
+What §WR32 left. **`corpus/refine/aliased-elements`: 7 goals, the 5 true
+ones proved and the 2 false ones refuted.**
+
+`type alias Screen = { width : Int, cells : Array Byte }`, `Byte` a refined
+alias, was the plain `Array Int`: a cell read knew nothing and a screen
+built of 257s was accepted. It is now the field element `cells : Array (b :
+Int where 0 <= b && b < 256)` would be, named by the alias's own name for
+its value (`b`) and with its predicate, an invariant of `Screen` (TO17):
+owed where a record of the shape is built or updated, known wherever one is
+met. The fork reads it in `aliasFieldElements` as a second kind of field
+element, `FieldElementAliased`, the alias resolved while the record alias is
+canonicalized (`elementAliasesPlain`, so the field's type is the plain
+`Array Int` everywhere else). A field whose alias names another field's
+alias as well is left as it was: the name would be the record's twice.
+
+## WR61 · A signature's record's fields' elements (2026-11-20)
+
+What §WR32 left, by Dgmk40. **`corpus/refine/field-elements`: 24 goals, the
+20 true ones proved and the 4 false ones refuted.**
+
+`firstCell : { width : Int, cells : Array (c : Int where 0 <= c && c <
+256) } -> ...` was refused as a misplaced refinement. A record at a
+signature's position whose field names its elements is now that position's
+contract (TO6): asked of the record a caller gives (`firstCell { width = 1,
+cells = [ 1, 300 ] }` is refuted, `c = 300`), known by the function of the
+record it is given, and the same of a result. A field of a field
+(`innerCell`), a `Dict`'s value (`sizeOf`), and a record that has a field's
+own predicate (TO8, `cursorCell`) or a refined alias's field (`scaled`)
+beside the named elements, are each read; both the record's predicate and
+the elements are asked and known.
+
+- **The path.** A name's path gains `StepField name` after its positional
+  steps and before `StepElement` or `StepKey`: `[StepArg 0, StepField
+  "cells", StepElement]`. The fork's `containerElement` builds it from a
+  closed record with a field that names elements (`namesElement`),
+  canonicalizing the record with the names off; `recordRefinement` reads
+  such a field's type the same way, and `position` gathers the elements
+  beside a record's own refinement (`recordElements`).
+- **The wire.** `Named` gains field 8, `fields`, the field names in order
+  (indexes into `strings`); `path` keeps the positional steps, and a
+  decoder refuses fields with neither `element` nor `key`
+  (`NamedFieldsWithoutSlot`). It is a pure addition, so the version stays 7
+  (Dgmk26's field 6 was the same). `core.md`'s `Named` grammar says it.
+- **The checker.** Where a name was matched on `[StepArg i, StepElement]`
+  it is matched on its path with the field steps off (`slotPath`), and the
+  value is walked through the fields (`slotThrough`, `throughFields`),
+  each field read by the record type at that place: the argument's type
+  from the signature, a call's argument's type, a result's from the
+  signature's result. A record value the walk has no field for, or whose
+  type is unknown, gives an unknown value, so the goal is undecided rather
+  than passed. A callback's names keep their own paths, and a field step is
+  not a callback's (`isCallbackPath`).
+- **`geng package diff`** keys a name by its path (`pathKey`), a field step
+  as `f` and its name, so a tightened field element is the change it is.
+  `geng docs` writes the step as `field f`.
+
+A variant's record (`type T = T { cells : Array (c : ...) }`) is §WR62.
+
+## WR62 · A variant's record's fields' elements (2026-11-20)
+
+What §WR32 left, by Dgmk40's other half. **`corpus/refine/variant-elements`:
+18 goals, the 13 true ones proved and the 5 false ones refuted.**
+
+`type Screen = Screen { width : Int, cells : Array (c : Int where 0 <= c &&
+c < 256) }` names a field's elements in a variant's record. They are part
+of the constructor's contract (TO13): asked where `Screen` is applied
+(`Screen { width = 1, cells = [ 1, 300 ] }` is refuted, `c = 300`) and known
+where a pattern matches it, whether the value matched is one the checker
+built or one it knows nothing of. A field of a field, a `Dict`'s value, and
+a record with a refined alias's field beside the named elements
+(`Tally { count : Count, marks : Array (m : ...) }`, both asked and known)
+are read as a signature's are (§WR61).
+
+- **The fork.** `canonicalizeVariantArg` gathers a closed record's element
+  names at `[Arg 0]` (`recordElements`), each read by its own predicate
+  only, and the module carries them by constructor (`_ctorElements`, beside
+  `_ctorRefinements`): numbered, typed (`constrainCtorElement`, the
+  element's type variables flexible as a contract's are) and resolved as a
+  contract is. Lowering gives each constructor its elements as `Named`s,
+  the signature's form (`Expr.named`); `checkerReads` keeps a module whose
+  constructors carry them, and what their predicates read.
+- **The wire.** `Ctor` gains field 6, `elements`, each a `Named` at
+  `[StepArg 0]` with its field steps (§WR61) and `element` or `key` set. A
+  decoder refuses one not at its one argument's field
+  (`CtorElementNotItsField`). A pure addition; the version stays 7.
+- **The checker.** A constructor's contract is now its refinement, its
+  elements and its argument's type (`CtorContract`). Where it is applied,
+  each element is owed of the field's container (`owesElements` through
+  `slotThrough`); where it is matched, each is known (`knowCtorContract`).
+
+`geng package diff` compares signatures only, as before: a constructor's
+contract, an alias's invariant and now these elements are not compared,
+which `open-items.md` now registers.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
@@ -4720,6 +4818,21 @@ holds in and its place, and a question takes a learned part only where
 that scope holds and, for a sum's obligation, if it was learned before the
 sum; the definitions are filed by the atoms they read as they are made. A
 question indexes only its `Env`'s facts. No cone changes (§WR50).
+
+## Dgmk40 · A record's field at a signature's or a variant's position may name its elements, by a field step in the name's path
+
+Gilbert, 2026-11-20, taking §WR32.5's last leftover: `f : { cells : Array
+(c : Int where c < 256) } -> ...` and `type T = T { cells : Array (c :
+...) }` name a field's elements where the record is, as a record alias's
+field does. It extends the split TO6 and TO17 already make for a field's
+value to its elements: at a signature's or a variant's position it is a
+contract of that crossing, asked where a value crosses it and known on the
+other side; on a record alias it is the type's invariant, asked where a
+record of the shape is built or updated and known wherever one is met.
+Where both apply to one record, both are asked and known. The name's path
+gains a step, `StepField name`, after its positional steps and before an
+element or a key; on the wire it is `Named`'s field 8, the field names in
+order, a pure addition that keeps the version (as Dgmk26's field 6 did).
 
 ## Dgmk37 · A function passed by its name for a callback `core` hands elements is the lambda that calls it
 

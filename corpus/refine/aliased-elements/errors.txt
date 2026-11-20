@@ -1,0 +1,43 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+Every `Screen` keeps this, so a record of its shape built or updated here must:
+
+    0 <= b && b < 256
+
+and I cannot show it here:
+
+43|     { width = 4, cells = Array.map (\x -> modBy 257 x) raw }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= b && b <= 255
+
+What I know here:
+
+    modBy 257 x == b    from what `map`'s callback makes
+
+With `b = 256`, `modBy 257 x = 256` and `x = 256`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+Every `Screen` keeps this, so a record of its shape built or updated here must:
+
+    0 <= b && b < 256
+
+and I cannot show it here:
+
+55|     { screen | cells = Array.set i 256 screen.cells }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= b && b <= 255
+
+What I know here:
+
+    b == 256 || (0 <= b && b <= 255)    from what `set` is given
+
+With `b = 256`, it is False.
+

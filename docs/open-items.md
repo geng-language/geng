@@ -10798,6 +10798,13 @@ the way to build the first Geng-written compiler from source.
       diff says nothing. The comparison would hold the measure's two bodies
       to each other, as it holds two predicates. Waits on a package that
       publishes a measure.
+- [ ] **A type's contracts are unseen by `geng package diff`**
+      (`m4-refine-wrap.md` §WR62): it compares signatures only, so a
+      constructor's contract (TO13), a record alias's invariant (TO17) and
+      the elements a variant's or an alias's record's fields name (§WR32,
+      §WR62) may tighten between versions and the diff says nothing. Each
+      is a `Named` keyed by its path, as a signature's is, so the comparison
+      would be Semver's, run over each type's contracts by its name.
 - [ ] **`Array.Builder.get` has no result refinement** (`m4-proof-report.md`
       PR13): `Array.get`'s, `Maybe.isJust r == (index < length && 0 <= index
       + length)`, is not provable of `Builder.get` as `actualIndex` is
@@ -11186,8 +11193,9 @@ the way to build the first Geng-written compiler from source.
       `Maybe`s, a square known to be at least 0 at every type. Left by §WR33: a custom type's
       arguments; `withDefault` of a `Maybe` a callback made and
       `String.firstIndexOf`'s index are built (§WR53), and `Result`'s `Ok`
-      (§WR54). Left by §WR32: a signature's record's and a variant's
-      fields' elements, and an element written as a refined alias. Left by §WR31, all
+      (§WR54). Left by §WR32, all built: a signature's record's fields'
+      elements (§WR61, Dgmk40), a variant's record's (§WR62), and an
+      element written as a refined alias (§WR60). Left by §WR31, all
       built: `update`'s, `mapAndKeepJust`'s and `mapAndFlatten`'s elements
       (§WR51), a join's callbacks (§WR56) and `Dict.update`'s values
       (§WR57). Left by §WR21, built in §WR59:

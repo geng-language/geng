@@ -1,0 +1,121 @@
+module Main exposing (main)
+
+{-| A record's field's elements named at a signature's position (`m4-refine-
+wrap.md` §WR61, Dgmk40): a contract of the crossing, asked where a record
+crosses it and known on the other side, through a field and a field of a
+field, beside fields that name nothing.
+-}
+
+import Array
+import Dict exposing (Dict)
+import Task exposing (Task)
+
+
+-- KNOWN OF AN ARGUMENT
+
+
+{-| The first cell is a byte. -}
+firstCell : { width : Int, cells : Array (c : Int where 0 <= c && c < 256) } -> (r : Int where 0 <= r && r < 256)
+firstCell screen =
+    when Array.first screen.cells is
+        Just c ->
+            c
+
+        Nothing ->
+            0
+
+
+{-| Through a field of a field. -}
+innerCell : { name : String, screen : { cells : Array (c : Int where 0 <= c && c < 256) } } -> (r : Int where 0 <= r && r < 256)
+innerCell window =
+    when Array.first window.screen.cells is
+        Just c ->
+            c
+
+        Nothing ->
+            0
+
+
+{-| A `Dict`'s values in a field. -}
+sizeOf : { sizes : Dict String (n : Int where n > 0) } -> (r : Int where r > 0)
+sizeOf config =
+    Maybe.withDefault 1 (Dict.get "a" config.sizes)
+
+
+{-| Not below 255: refuted, a cell 255. -}
+firstCellShort : { width : Int, cells : Array (c : Int where 0 <= c && c < 256) } -> (r : Int where 0 <= r && r < 255)
+firstCellShort screen =
+    when Array.first screen.cells is
+        Just c ->
+            c
+
+        Nothing ->
+            0
+
+
+-- ASKED OF A RESULT
+
+
+{-| Cells a map wrapped. -}
+fromRaw : Array Int -> { width : Int, cells : Array (c : Int where 0 <= c && c < 256) }
+fromRaw raw =
+    { width = 4, cells = Array.map (\x -> modBy 256 x) raw }
+
+
+{-| Not wrapped enough: refuted, a cell 256. -}
+fromRawOver : Array Int -> { width : Int, cells : Array (c : Int where 0 <= c && c < 256) }
+fromRawOver raw =
+    { width = 4, cells = Array.map (\x -> modBy 257 x) raw }
+
+
+-- MIXED: A FIELD'S PREDICATE AND A REFINED ALIAS BESIDE NAMED ELEMENTS
+
+
+{-| A positive count. -}
+type alias Count =
+    (n : Int where n > 0)
+
+
+{-| The cursor is in the cells, and the cells are bytes: the record's own
+predicate and its field's elements, both known.
+-}
+cursorCell : { cursor : Int where 0 <= cursor && cursor < Array.length cells, cells : Array (c : Int where 0 <= c && c < 256) } -> (r : Int where 0 <= r && r < 256)
+cursorCell screen =
+    when Array.get screen.cursor screen.cells is
+        Just c ->
+            c
+
+        Nothing ->
+            0
+
+
+{-| A refined alias's field beside named elements: both known. -}
+scaled : { count : Count, cells : Array (c : Int where 0 <= c && c < 256) } -> (r : Int where r >= 0)
+scaled screen =
+    when Array.first screen.cells is
+        Just c ->
+            c
+
+        Nothing ->
+            screen.count
+
+
+main : Task Never {}
+main =
+    let
+        screen =
+            fromRaw [ 1, 300 ]
+
+        _ =
+            [ firstCell screen, firstCell { width = 1, cells = [ 1, 300 ] }, firstCellShort screen ]
+
+        _ =
+            [ innerCell { name = "w", screen = { cells = [ 7 ] } }, sizeOf { sizes = Dict.singleton "a" 3 } ]
+
+        _ =
+            fromRawOver [ 1 ]
+
+        _ =
+            [ cursorCell { cursor = 0, cells = [ 5 ] }, cursorCell { cursor = 0, cells = [ 500 ] }, scaled { count = 2, cells = [ 9 ] } ]
+    in
+    Task.succeed {}

@@ -1,0 +1,119 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`Window` requires this of its argument `n`:
+
+    n > 0
+
+and I cannot show it here:
+
+101|     Window { name = "w", inner = { sizes = Dict.singleton "a" 0 } }
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 < n
+
+What I know here:
+
+    n == 0    from what `singleton` is given
+
+With `n = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`firstCellShort` promises this of its result:
+
+    0 <= r && r < 255
+
+and I cannot show it here:
+
+62|             c
+                ^
+
+Here, with this value for its result, that is:
+
+    0 <= first's result at 60:10.Just.0 && first's result at 60:10.Just.0 <= 254
+
+What I know here:
+
+    $0 is Screen                       from the patterns on line 59
+    first's result at 60:10 is Just    from the patterns on line 60
+    first's result at 60:10 is Just == 0 < Array.length $0.Screen.0.cells
+        from the result refinement of `first`
+    0 <= first's result at 60:10.Just.0 && first's result at 60:10.Just.0 <= 255
+        from the refinement of `Screen`'s argument
+
+With `Array.length $0.Screen.0.cells = 1` and `first's result at 60:10.Just.0 =
+255`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`Screen` requires this of its argument `c`:
+
+    0 <= c && c < 256
+
+and I cannot show it here:
+
+95|     Screen { width = 4, cells = Array.map (\x -> modBy 257 x) raw }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= c && c <= 255
+
+What I know here:
+
+    modBy 257 x == c    from what `map`'s callback makes
+
+With `c = 256`, `modBy 257 x = 256` and `x = 256`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`Screen` requires this of its argument `c`:
+
+    0 <= c && c < 256
+
+and I cannot show it here:
+
+108|             [ firstCell (fromRaw [ 1, 300 ]), firstCell (Screen { width = 1
+, cells = [ 1, 300 ] }), firstCellShort (fromRaw [ 2 ]) ]
+                                                             ^^^^^^^^^^^^^^^^^^^
+^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= c && c <= 255
+
+What I know here:
+
+    c == 1 || c == 300    an array's own elements
+
+With `c = 300`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`Tally` requires this of its argument `m`:
+
+    m >= 0
+
+and I cannot show it here:
+
+114|             [ total (Tally { count = 2, marks = [ 0, 4 ] }), total (Tally {
+ count = 1, marks = [ -1 ] }) ]
+                                                                        ^^^^^^^^
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= m
+
+What I know here:
+
+    m + 1 == 0    an array's own elements
+
+With `m = -1`, it is False.
+

@@ -1,0 +1,119 @@
+module Main exposing (main)
+
+{-| A variant's record's fields' elements named (`m4-refine-wrap.md` §WR62,
+Dgmk40): part of the constructor's contract, asked where it is applied and
+known where a pattern matches it, through a field and a field of a field,
+and beside the record's own refined field.
+-}
+
+import Array
+import Dict exposing (Dict)
+import Task exposing (Task)
+
+
+type Screen
+    = Screen { width : Int, cells : Array (c : Int where 0 <= c && c < 256) }
+
+
+type Window
+    = Window { name : String, inner : { sizes : Dict String (n : Int where n > 0) } }
+    | Closed
+
+
+{-| A positive count. -}
+type alias Count =
+    (k : Int where k > 0)
+
+
+type Tally
+    = Tally { count : Count, marks : Array (m : Int where m >= 0) }
+
+
+-- KNOWN WHERE MATCHED
+
+
+{-| The first cell is a byte. -}
+firstCell : Screen -> (r : Int where 0 <= r && r < 256)
+firstCell (Screen screen) =
+    when Array.first screen.cells is
+        Just c ->
+            c
+
+        Nothing ->
+            0
+
+
+{-| A size is positive, through a field of a field. -}
+sizeOf : Window -> (r : Int where r > 0)
+sizeOf window =
+    when window is
+        Window w ->
+            Maybe.withDefault 1 (Dict.get "a" w.inner.sizes)
+
+        Closed ->
+            1
+
+
+{-| Too much: refuted, a cell 255. -}
+firstCellShort : Screen -> (r : Int where 0 <= r && r < 255)
+firstCellShort (Screen screen) =
+    when Array.first screen.cells is
+        Just c ->
+            c
+
+        Nothing ->
+            0
+
+
+{-| Both the alias's field and the elements are known. -}
+total : Tally -> (r : Int where r > 0)
+total (Tally t) =
+    when Array.first t.marks is
+        Just m ->
+            if m > 0 then
+                m
+
+            else
+                t.count
+
+        Nothing ->
+            t.count
+
+
+-- ASKED WHERE APPLIED
+
+
+{-| Bytes, kept. -}
+fromRaw : Array Int -> Screen
+fromRaw raw =
+    Screen { width = 4, cells = Array.map (\x -> modBy 256 x) raw }
+
+
+{-| Not bytes: refuted, a cell 256. -}
+fromRawOver : Array Int -> Screen
+fromRawOver raw =
+    Screen { width = 4, cells = Array.map (\x -> modBy 257 x) raw }
+
+
+{-| A size 0: refuted. -}
+emptySize : Window
+emptySize =
+    Window { name = "w", inner = { sizes = Dict.singleton "a" 0 } }
+
+
+main : Task Never {}
+main =
+    let
+        _ =
+            [ firstCell (fromRaw [ 1, 300 ]), firstCell (Screen { width = 1, cells = [ 1, 300 ] }), firstCellShort (fromRaw [ 2 ]) ]
+
+        _ =
+            [ sizeOf (Window { name = "w", inner = { sizes = Dict.singleton "a" 3 } }), sizeOf emptySize, sizeOf Closed ]
+
+        _ =
+            [ total (Tally { count = 2, marks = [ 0, 4 ] }), total (Tally { count = 1, marks = [ -1 ] }) ]
+
+        _ =
+            fromRawOver [ 1 ]
+    in
+    Task.succeed {}

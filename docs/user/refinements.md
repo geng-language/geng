@@ -398,6 +398,26 @@ sizes` is proved when `sizes`' elements are what `needs` asks (§WR42). A
 `let`'s constant with a signature, `sizes : Array (n : Int where ...)`, is
 known by its signature where it is read, as a top-level one is.
 
+A record's field may name its elements where the record is a signature's
+argument or result ([`m4-refine-wrap.md`] §WR61, Dgmk40), as a record
+alias's field does:
+
+```geng
+firstCell : { width : Int, cells : Array (c : Int where 0 <= c && c < 256) } -> (r : Int where 0 <= r && r < 256)
+```
+
+There it is a contract of the call, asked of the record a caller gives
+and known by the function, where on a record alias it is the alias's
+invariant, asked wherever a record of its shape is built. A variant's
+record may name them too, `type Screen = Screen { cells : Array (c : Int
+where 0 <= c && c < 256) }`: they are asked where `Screen` is applied and
+known where a pattern matches it (§WR62). A field of a
+field, a `Dict`'s value and a record whose other fields are refined are
+read the same way. A record alias's field's element may also be written
+as a refined alias, `cells : Array Byte` for `type alias Byte = (b : Int
+where 0 <= b && b < 256)`, and means what `cells : Array (b : Int where 0
+<= b && b < 256)` does (§WR60).
+
 A `Set`'s elements are refined as an array's, `Set (d : Int where 0 <= d &&
 d < 16)`, and a `Dict`'s keys and values each, `Dict (k : Int where 0 <= k
 && k < 16) (v : Int where v > 0)` ([`m4-refine-wrap.md`] §WR46, Dgmk35).
@@ -1259,7 +1279,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | after | refined type aliases, and `core`'s `Nat` | built (§RF35) |
 | T1 | records: the checker reads fields, and a predicate reads a record's fields | built (`m4-refine-t1.md` TO4, TO5); a refined alias in a signature's record (TO6, Dnene14); 13 of the 30 rows proved, 10 waiting on constructors (TO7); a predicate on a field (TO8, Dnene15) |
 | T1 | measures with constructors, in six pieces (Dnene16, Dnene17) | `Array.Builder.length` (TO10), constructors and array patterns as facts (TO11), `Maybe.isJust` and `Result.isOk` in `core`'s contracts (TO12), refined payloads (TO13) and `@measure` (TO14) built; recursive measures to come |
-| wrap | wrapping arithmetic, bits and other integer types ([`m4-refine-wrap.md`]) | remainders, `==` on records, equal calls, helpers walked, the JSON report, `@candidate`, `Bitwise` by a constant and between values, `popCount`, the other integer types and `BigInt`, `^` and `2 ^ k`, and refined elements of arrays, builders, record fields and `Maybe` payloads built, a callback's element handed on, `BigInt`'s functions in a predicate, code's `b ^ k` owing its range, refined `Set` elements and `Dict` keys and values, a function's own callback promised its container's elements with `member`, and a function passed by its name where `core` hands elements (§WR4 to §WR48; §WR49 and §WR50 make the checker faster at scale), the elements `update`, `mapAndKeepJust` and `mapAndFlatten` make (§WR51), and `BigInt.abs`, `min` and `max` in a predicate (§WR52), and `withDefault` of a callback's payload and `String`'s found indexes (§WR53), and a `Result`'s `Ok` refined (§WR54), and `BigInt`'s divisions and a square (§WR55), and a join's callbacks (§WR56), and `Dict.update`'s values (§WR57), and a member by equality (§WR58), and two report fixes (§WR59) |
+| wrap | wrapping arithmetic, bits and other integer types ([`m4-refine-wrap.md`]) | remainders, `==` on records, equal calls, helpers walked, the JSON report, `@candidate`, `Bitwise` by a constant and between values, `popCount`, the other integer types and `BigInt`, `^` and `2 ^ k`, and refined elements of arrays, builders, record fields and `Maybe` payloads built, a callback's element handed on, `BigInt`'s functions in a predicate, code's `b ^ k` owing its range, refined `Set` elements and `Dict` keys and values, a function's own callback promised its container's elements with `member`, and a function passed by its name where `core` hands elements (§WR4 to §WR48; §WR49 and §WR50 make the checker faster at scale), the elements `update`, `mapAndKeepJust` and `mapAndFlatten` make (§WR51), and `BigInt.abs`, `min` and `max` in a predicate (§WR52), and `withDefault` of a callback's payload and `String`'s found indexes (§WR53), and a `Result`'s `Ok` refined (§WR54), and `BigInt`'s divisions and a square (§WR55), and a join's callbacks (§WR56), and `Dict.update`'s values (§WR57), and a member by equality (§WR58), and two report fixes (§WR59), and a refined alias as a record alias's field's element (§WR60) and a signature's and a variant's record's fields' elements (§WR61, §WR62) |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
 resolves each predicate's names and type-checks it, then proves every call,

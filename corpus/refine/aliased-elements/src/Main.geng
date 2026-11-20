@@ -1,0 +1,67 @@
+module Main exposing (main)
+
+{-| What §WR32 left (`m4-refine-wrap.md` §WR60): a record alias's field's
+element written as a refined alias, `cells : Array Byte`, its predicate the
+alias's, owed where a record is built or updated and known wherever one is
+met, as `cells : Array (c : Int where ...)` is.
+-}
+
+import Array
+import Task exposing (Task)
+
+
+type alias Byte =
+    (b : Int where 0 <= b && b < 256)
+
+
+type alias Screen =
+    { width : Int
+    , cells : Array Byte
+    }
+
+
+{-| A cell read is a byte. -}
+cellAt : Screen -> Int -> (r : Int where 0 <= r && r < 256)
+cellAt screen i =
+    when Array.get i screen.cells is
+        Just c ->
+            c
+
+        Nothing ->
+            0
+
+
+{-| A screen of bytes built from a map. -}
+fromRaw : Array Int -> Screen
+fromRaw raw =
+    { width = 4, cells = Array.map (\x -> modBy 256 x) raw }
+
+
+{-| Not bytes: refuted, a cell 256. -}
+fromRawOver : Array Int -> Screen
+fromRawOver raw =
+    { width = 4, cells = Array.map (\x -> modBy 257 x) raw }
+
+
+{-| A byte set is kept a byte. -}
+paint : Screen -> Int -> (v : Int where 0 <= v && v < 256) -> Screen
+paint screen i v =
+    { screen | cells = Array.set i v screen.cells }
+
+
+{-| A value set that is not one: refuted, the value 256. -}
+paintOver : Screen -> Int -> Screen
+paintOver screen i =
+    { screen | cells = Array.set i 256 screen.cells }
+
+
+main : Task Never {}
+main =
+    let
+        screen =
+            fromRaw [ 1, 2 ]
+
+        _ =
+            [ cellAt screen 0, cellAt (paint screen 0 3) 1, cellAt (fromRawOver [ 5 ]) 0, cellAt (paintOver screen 0) 0 ]
+    in
+    Task.succeed {}

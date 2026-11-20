@@ -193,11 +193,15 @@ type Table
   - `NamedWithoutPath`: a `Named` whose `path` has no step.
   - `NamedElementAndKey`: a `Named` that is both an element and a `Dict`'s
     key (geng-lang `m4-refine-wrap.md` §WR46).
+  - `NamedFieldsWithoutSlot`: a `Named` with field steps that is neither an
+    element nor a key (§WR61, Dgmk40).
   - `SourceWithoutPredicate`, `PredicateWithoutSource`: a `Named`'s `source`
     is present exactly when its `predicate` is (D812).
   - `CtorRefinementNotItsArgument`: a `Ctor`'s `refinement` whose path is not
     `[StepArg 0]`, or on a constructor that has not one field
     (`m4-refine-t1.md` TO13).
+  - `CtorElementNotItsField`: a `Ctor`'s element whose path is not its one
+    argument's field's element or key, `[StepArg 0, StepField f, ..]` (§WR62).
   - `AliasInvariantNotItsRecord`: an `Alias`'s `invariant` whose path is not
     `[StepArg 0]`, or on an alias with parameters (`m4-refine-t1.md` TO17).
   - `AliasElementNotItsField`: an `Alias`'s element whose path is not
@@ -229,9 +233,11 @@ type Rule
     | SignatureNamesNothing
     | NamedWithoutPath
     | NamedElementAndKey
+    | NamedFieldsWithoutSlot
     | SourceWithoutPredicate
     | PredicateWithoutSource
     | CtorRefinementNotItsArgument
+    | CtorElementNotItsField
     | AliasInvariantNotItsRecord
     | AliasElementNotItsField
     | NotABigInt String
@@ -1066,7 +1072,11 @@ dataDecl ctx (V7.DataDecl d) =
                                                                             |> Result.andThen
                                                                                 (\refinement ->
                                                                                     string "doc" c k.doc
-                                                                                        |> Result.map (\doc -> { name = ctorName, tag = k.tag, fields = fields, refinement = refinement, doc = doc })
+                                                                                        |> Result.andThen
+                                                                                            (\doc ->
+                                                                                                each "elements" (ctorElement (Array.length fields)) c k.elements
+                                                                                                    |> Result.map (\elements -> { name = ctorName, tag = k.tag, fields = fields, refinement = refinement, doc = doc, elements = elements })
+                                                                                            )
                                                                                 )
                                                                     )
                                                         )
@@ -1317,6 +1327,26 @@ ctorRefinement ctx fields given =
                     )
 
 
+{-| An element a constructor's record argument's field names (§WR62): a
+`Named` at `[StepArg 0]` and its field steps, with `element` or `key`. -}
+ctorElement : Int -> Ctx -> V7.Named -> Result Failure Core.Named
+ctorElement fields ctx n =
+    namedEntry ctx n
+        |> Result.andThen
+            (\named ->
+                when Array.slice 0 2 named.path is
+                    [ Core.StepArg 0, Core.StepField _ ] ->
+                        if fields == 1 then
+                            Ok named
+
+                        else
+                            fail ctx CtorElementNotItsField
+
+                    _ ->
+                        fail ctx CtorElementNotItsField
+            )
+
+
 {-| A record alias's invariant (`m4-refine-t1.md` TO17): a `Named` of its
 record, at `[StepArg 0]`, on an alias with no parameters. -}
 aliasInvariant : Ctx -> Int -> Maybe V7.Named -> Result Failure (Maybe Core.Named)
@@ -1369,41 +1399,54 @@ namedEntry ctx (V7.Named n) =
     else if n.element && n.key then
         fail (at "key" ctx) NamedElementAndKey
 
+    else if Basics.not (Array.isEmpty n.fields) && Basics.not (n.element || n.key) then
+        fail (at "fields" ctx) NamedFieldsWithoutSlot
+
     else
-        required "binder" binder ctx n.binder
-            |> Result.andThen
-                (\bndr ->
-                    optional "predicate" expr ctx n.predicate
-                        |> Result.andThen
-                            (\predicate ->
-                                string "source" ctx n.source
-                                    |> Result.andThen
-                                        (\source ->
-                                            if String.isEmpty source && not (isNothing predicate) then
-                                                fail (at "source" ctx) PredicateWithoutSource
+        allOk (string "fields" ctx) n.fields
+            |> Result.andThen (\fields -> namedWithFields ctx (V7.Named n) fields)
 
-                                            else if not (String.isEmpty source) && isNothing predicate then
-                                                fail (at "source" ctx) SourceWithoutPredicate
 
-                                            else
-                                                Ok
-                                                    { path =
-                                                        if n.element then
-                                                            Array.pushLast Core.StepElement (Array.map stepOf n.path)
+namedWithFields : Ctx -> V7.Named -> Array String -> Result Failure Core.Named
+namedWithFields ctx (V7.Named n) fields =
+    let
+        positional =
+            Array.map stepOf n.path ++ Array.map Core.StepField fields
+    in
+    required "binder" binder ctx n.binder
+        |> Result.andThen
+            (\bndr ->
+                optional "predicate" expr ctx n.predicate
+                    |> Result.andThen
+                        (\predicate ->
+                            string "source" ctx n.source
+                                |> Result.andThen
+                                    (\source ->
+                                        if String.isEmpty source && not (isNothing predicate) then
+                                            fail (at "source" ctx) PredicateWithoutSource
 
-                                                        else if n.key then
-                                                            Array.pushLast Core.StepKey (Array.map stepOf n.path)
+                                        else if not (String.isEmpty source) && isNothing predicate then
+                                            fail (at "source" ctx) SourceWithoutPredicate
 
-                                                        else
-                                                            Array.map stepOf n.path
-                                                    , binder = bndr
-                                                    , predicate = predicate
-                                                    , source = source
-                                                    , taken = n.taken
-                                                    }
-                                        )
-                            )
-                )
+                                        else
+                                            Ok
+                                                { path =
+                                                    if n.element then
+                                                        Array.pushLast Core.StepElement positional
+
+                                                    else if n.key then
+                                                        Array.pushLast Core.StepKey positional
+
+                                                    else
+                                                        positional
+                                                , binder = bndr
+                                                , predicate = predicate
+                                                , source = source
+                                                , taken = n.taken
+                                                }
+                                    )
+                        )
+            )
 
 
 stepOf : UInt32 -> Core.Step
@@ -2202,16 +2245,34 @@ seeSignature sig seen =
             seeBinder n.binder acc
                 |> (\s -> Maybe.withDefault s (Maybe.map (\p -> seeExpr p s) n.predicate))
                 |> seeString n.source
+                |> seeFields n.path
         )
         (seeBinder sig.binder seen)
         sig.named
+
+
+{-| A name's field steps' names, after its source, as the encoder writes
+them (§WR61). -}
+seeFields : Array Core.Step -> Seen -> Seen
+seeFields path seen =
+    Array.foldl
+        (\step acc ->
+            when step is
+                Core.StepField f ->
+                    seeString f acc
+
+                _ ->
+                    acc
+        )
+        seen
+        path
 
 
 seeDataDecl : Core.DataDecl -> Seen -> Seen
 seeDataDecl d seen =
     seeName d.name seen
         |> (\s -> Array.foldl seeString s d.params)
-        |> (\s -> Array.foldl (\k acc -> seeString k.doc (seeCtorRefinement k.refinement (Array.foldl seeType (seeName k.name acc) k.fields))) s d.ctors)
+        |> (\s -> Array.foldl (\k acc -> Array.foldl (\n inner -> seeCtorRefinement (Just n) inner) (seeString k.doc (seeCtorRefinement k.refinement (Array.foldl seeType (seeName k.name acc) k.fields))) k.elements) s d.ctors)
         |> (\s -> Array.foldl seeName s d.classes)
 
 
@@ -2226,6 +2287,7 @@ seeCtorRefinement refinement seen =
             seeBinder n.binder seen
                 |> (\s -> Maybe.withDefault s (Maybe.map (\p -> seeExpr p s) n.predicate))
                 |> seeString n.source
+                |> seeFields n.path
 
 
 seeFieldElement : Core.FieldElement -> Seen -> Seen
@@ -2848,22 +2910,50 @@ emitSignature t sig =
 
 emitNamed : Tables -> Core.Named -> Result String V7.Named
 emitNamed t n =
-    Result.map3
-        (\binder_ predicate source ->
-            V7.Named
-                { path = Array.map stepCode (Array.keepIf (\step -> step /= Core.StepElement && step /= Core.StepKey) n.path)
-                , binder = Just binder_
-                , predicate = predicate
-                , source = source
-                , taken = n.taken
-                , element = Array.last n.path == Just Core.StepElement
-                , key = Array.last n.path == Just Core.StepKey
-                , unknown_fields = []
-                }
+    let
+        isPositional step =
+            when step is
+                Core.StepArg _ ->
+                    True
+
+                Core.StepResult ->
+                    True
+
+                _ ->
+                    False
+    in
+    Result.map2 (\made fields -> made fields)
+        (Result.map3
+            (\binder_ predicate source fields ->
+                V7.Named
+                    { path = Array.map stepCode (Array.keepIf isPositional n.path)
+                    , binder = Just binder_
+                    , predicate = predicate
+                    , source = source
+                    , taken = n.taken
+                    , element = Array.last n.path == Just Core.StepElement
+                    , key = Array.last n.path == Just Core.StepKey
+                    , fields = fields
+                    , unknown_fields = []
+                    }
+            )
+            (emitBinder t zeroBases n.binder)
+            (maybeOk (emitExpr t zeroBases) n.predicate)
+            (strIx t n.source)
         )
-        (emitBinder t zeroBases n.binder)
-        (maybeOk (emitExpr t zeroBases) n.predicate)
-        (strIx t n.source)
+        (allOk (strIx t)
+            (Array.mapAndKeepJust
+                (\step ->
+                    when step is
+                        Core.StepField f ->
+                            Just f
+
+                        _ ->
+                            Nothing
+                )
+                n.path
+            )
+        )
 
 
 stepCode : Core.Step -> UInt32
@@ -2881,6 +2971,10 @@ stepCode s =
 
         -- `emitNamed` writes it as `key`, and it is only ever last.
         Core.StepKey ->
+            UInt32.fromInt 0
+
+        -- `emitNamed` writes it in `fields` (§WR61).
+        Core.StepField _ ->
             UInt32.fromInt 0
 
 
@@ -2910,7 +3004,7 @@ emitDataDecl t d =
         (allOk
             (\k ->
                 Result.map3
-                    (\name fields refinement -> \doc -> V7.Ctor { name = name, tag = k.tag, fields = fields, refinement = refinement, doc = doc, unknown_fields = [] })
+                    (\name fields refinement -> \doc -> \elements -> V7.Ctor { name = name, tag = k.tag, fields = fields, refinement = refinement, doc = doc, elements = elements, unknown_fields = [] })
                     (nameIx t k.name)
                     (allOk (typeIx t) k.fields)
                     (when k.refinement is
@@ -2921,6 +3015,7 @@ emitDataDecl t d =
                             emitNamed t n |> Result.map Just
                     )
                     |> Result.andThen (\build -> strIx t k.doc |> Result.map build)
+                    |> Result.andThen (\build -> allOk (emitNamed t) k.elements |> Result.map build)
             )
             d.ctors
         )

@@ -1341,6 +1341,7 @@ type Ctor
         , fields : Array.Array Basics.UInt32
         , refinement : Maybe.Maybe Named
         , doc : Basics.UInt32
+        , elements : Array.Array Named
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -1353,6 +1354,7 @@ defaultCtor =
         , fields = []
         , refinement = Maybe.Nothing
         , doc = 0
+        , elements = []
         , unknown_fields = []
         }
 
@@ -1379,6 +1381,9 @@ decodeCtor =
                     5 ->
                         Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (Ctor m) -> Ctor { m | doc = v }))
 
+                    6 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeNamed (\(Ctor m) -> m.elements) (\v (Ctor m) -> Ctor { m | elements = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Ctor m) -> Ctor { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -1394,6 +1399,7 @@ encodeCtor =
             , Protobuf.Encode.repeated Protobuf.Encode.uint32 3 m.fields
             , Protobuf.Encode.optional encodeNamed 4 m.refinement
             , Protobuf.Encode.field Protobuf.Encode.uint32 5 m.doc
+            , Protobuf.Encode.repeated encodeNamed 6 m.elements
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )
@@ -2311,6 +2317,7 @@ type Named
         , taken : Basics.Bool
         , element : Basics.Bool
         , key : Basics.Bool
+        , fields : Array.Array Basics.UInt32
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -2325,6 +2332,7 @@ defaultNamed =
         , taken = Basics.False
         , element = Basics.False
         , key = Basics.False
+        , fields = []
         , unknown_fields = []
         }
 
@@ -2357,6 +2365,9 @@ decodeNamed =
                     7 ->
                         Maybe.Just (Protobuf.Decode.field Protobuf.Decode.bool (\v (Named m) -> Named { m | key = v }))
 
+                    8 ->
+                        Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.uint32 (\(Named m) -> m.fields) (\v (Named m) -> Named { m | fields = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Named m) -> Named { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -2374,6 +2385,7 @@ encodeNamed =
             , Protobuf.Encode.field Protobuf.Encode.bool 5 m.taken
             , Protobuf.Encode.field Protobuf.Encode.bool 6 m.element
             , Protobuf.Encode.field Protobuf.Encode.bool 7 m.key
+            , Protobuf.Encode.repeated Protobuf.Encode.uint32 8 m.fields
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

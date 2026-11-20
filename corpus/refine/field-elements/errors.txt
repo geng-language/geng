@@ -1,0 +1,95 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`firstCellShort` promises this of its result:
+
+    0 <= r && r < 255
+
+and I cannot show it here:
+
+50|             c
+                ^
+
+Here, with this value for its result, that is:
+
+    0 <= first's result at 48:10.Just.0 && first's result at 48:10.Just.0 <= 254
+
+What I know here:
+
+    first's result at 48:10 is Just    from the patterns on line 48
+    first's result at 48:10 is Just == 0 < Array.length screen.cells
+        from the result refinement of `first`
+    0 <= first's result at 48:10.Just.0 && first's result at 48:10.Just.0 <= 255
+        from the refinement on `c`
+
+With `Array.length screen.cells = 1` and `first's result at 48:10.Just.0 = 255`,
+it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`fromRawOver` promises this of its result:
+
+    0 <= c && c < 256
+
+and I cannot show it here:
+
+68|     { width = 4, cells = Array.map (\x -> modBy 257 x) raw }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= c && c <= 255
+
+What I know here:
+
+    modBy 257 x == c    from what `map`'s callback makes
+
+With `c = 256`, `modBy 257 x = 256` and `x = 256`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`firstCell` requires this of its argument `c`:
+
+    0 <= c && c < 256
+
+and I cannot show it here:
+
+110|             [ firstCell screen, firstCell { width = 1, cells = [ 1, 300 ] }
+, firstCellShort screen ]
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= c && c <= 255
+
+What I know here:
+
+    c == 1 || c == 300    an array's own elements
+
+With `c = 300`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`cursorCell` requires this of its argument `c`:
+
+    0 <= c && c < 256
+
+and I cannot show it here:
+
+119|             [ cursorCell { cursor = 0, cells = [ 5 ] }, cursorCell { cursor
+ = 0, cells = [ 500 ] }, scaled { count = 2, cells = [ 9 ] } ]
+                                                             ^^^^^^^^^^^^^^^^^^^
+^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= c && c <= 255
+
+What I know here:
+
+    c == 500    an array's own elements
+
+With `c = 500`, it is False.
+

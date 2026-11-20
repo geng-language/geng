@@ -209,6 +209,10 @@ type alias Ctor =
     -- the variant's doc comment, trimmed, "" for none (geng-lang
     -- `m4-refine-t1.md` TO24)
     , doc : String
+    -- the elements its record argument's fields name (geng-lang
+    -- `m4-refine-wrap.md` §WR62, Dgmk40), each at `[StepArg 0, StepField f
+    -- .., StepElement]` or its key's: part of its contract
+    , elements : Array Named
     }
 
 
@@ -383,12 +387,16 @@ argument of a callback that is the second argument, and
 its `Dict` (`m4-refine-wrap.md` §WR30, Dgmk25; §WR33, §WR46), and
 `[StepArg 1, StepKey]` each key of the `Dict` that is the second argument
 (§WR46, Dgmk35). `StepElement` and `StepKey` are only ever the last step.
+`[StepArg 0, StepField "cells", StepElement]` is each element of the `cells`
+field of the record that is the first argument (§WR61, Dgmk40): field steps
+come after every positional step and before an element or a key.
 -}
 type Step
     = StepArg Int
     | StepResult
     | StepElement
     | StepKey
+    | StepField String
 
 
 -- EXPRESSIONS
