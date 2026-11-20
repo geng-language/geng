@@ -1,0 +1,112 @@
+diff --git a/compiler/src/Type/Constrain/Module.hs b/compiler/src/Type/Constrain/Module.hs
+index 489ab770..ca09b406 100644
+--- a/compiler/src/Type/Constrain/Module.hs
++++ b/compiler/src/Type/Constrain/Module.hs
+@@ -10,6 +10,7 @@ import AST.Canonical qualified as Can
+ import Data.Map.Strict qualified as Map
+ import Data.Name qualified as Name
+ import Type.Constrain.Expression qualified as Expr
++import Type.Instantiate qualified as Instantiate
+ import Type.Type (Constraint (..))
+ 
+ -- CONSTRAIN
+@@ -17,6 +18,7 @@ import Type.Type (Constraint (..))
+ constrain :: Can.Module -> IO Constraint
+ constrain (Can.Module _ _ _ decls unions aliases _ instances _ _ _ _ _ ctorRefinements _ _ _ _ ctorElements) =
+   do
++    Instantiate.resetClosed
+     inner <- constrainInstances instances
+     contracts <- constrainCtorRefinements unions ctorRefinements
+     -- Each record alias's invariant (geng-lang m4-refine-t1.md TO17), typed
+diff --git a/compiler/src/Type/Instantiate.hs b/compiler/src/Type/Instantiate.hs
+index 29a7fe5b..01c6d124 100644
+--- a/compiler/src/Type/Instantiate.hs
++++ b/compiler/src/Type/Instantiate.hs
+@@ -4,14 +4,77 @@
+ module Type.Instantiate
+   ( FreeVars,
+     fromSrcType,
++    resetClosed,
+   )
+ where
+ 
+ import AST.Canonical qualified as Can
++import Control.Concurrent (ThreadId, myThreadId)
++import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
+ import Data.Map.Strict ((!))
+ import Data.Map.Strict qualified as Map
+ import Data.Name qualified as Name
++import Gren.ModuleName qualified as ModuleName
++import System.IO.Unsafe (unsafePerformIO)
+ import Type.Type
++import Type.UnionFind qualified as UF
++
++-- PROTOTYPE (RAM survey): one variable per closed zero-argument alias per
++-- thread, so an annotation's mention of it does not build its structure anew.
++{-# NOINLINE closedCache #-}
++closedCache :: IORef (Map.Map ThreadId (Map.Map (ModuleName.Canonical, Name.Name) Variable))
++closedCache = unsafePerformIO (newIORef Map.empty)
++
++isClosed :: Can.Type -> Bool
++isClosed t =
++  case t of
++    Can.TLambda a b -> isClosed a && isClosed b
++    Can.TVar _ -> False
++    Can.TType _ _ args -> all isClosed args
++    Can.TAlias _ _ args aliased ->
++      all (isClosed . snd) args
++        && case aliased of
++          Can.Filled r -> isClosed r
++          Can.Holey r -> null args && isClosed r
++    Can.TRecord fields ext ->
++      ext == Nothing && all (\(Can.FieldType _ f) -> isClosed f) (Map.elems fields)
++
++closedVar :: Can.Type -> IO Variable
++closedVar t =
++  let reg c = UF.fresh (Descriptor c outermostRank noMark Nothing)
++   in case t of
++        Can.TLambda a b -> do
++          av <- closedVar a
++          bv <- closedVar b
++          reg (Structure (Fun1 av bv))
++        Can.TType home name args -> do
++          vs <- traverse closedVar args
++          reg (Structure (App1 home name vs))
++        Can.TAlias home name [] aliased -> do
++          tid <- myThreadId
++          m <- readIORef closedCache
++          case Map.lookup tid m >>= Map.lookup (home, name) of
++            Just v -> return v
++            Nothing -> do
++              real <- closedVar (case aliased of Can.Filled r -> r; Can.Holey r -> r)
++              v <- reg (Alias home name [] real)
++              atomicModifyIORef' closedCache (\c -> (Map.insertWith Map.union tid (Map.singleton (home, name) v) c, ()))
++              return v
++        Can.TAlias home name args aliased -> do
++          vs <- traverse (traverse closedVar) args
++          real <- closedVar (case aliased of Can.Filled r -> r; Can.Holey r -> r)
++          reg (Alias home name vs real)
++        Can.TRecord fields _ -> do
++          fs <- traverse (\(Can.FieldType _ f) -> closedVar f) fields
++          e <- reg (Structure EmptyRecord1)
++          reg (Structure (Record1 fs e))
++        Can.TVar _ -> error "closedVar: a variable"
++
++-- | Forget the current thread's shared aliases, at the start of a module.
++resetClosed :: IO ()
++resetClosed = do
++  tid <- myThreadId
++  atomicModifyIORef' closedCache (\c -> (Map.delete tid c, ()))
+ 
+ -- FREE VARS
+ 
+@@ -23,6 +86,9 @@ type FreeVars =
+ fromSrcType :: Map.Map Name.Name Type -> Can.Type -> IO Type
+ fromSrcType freeVars sourceType =
+   case sourceType of
++    Can.TAlias _ _ [] _
++      | isClosed sourceType ->
++          VarN <$> closedVar sourceType
+     Can.TLambda arg result ->
+       FunN
+         <$> fromSrcType freeVars arg

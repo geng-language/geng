@@ -1,0 +1,163 @@
+# M4 · The compiler's memory on a large program (survey, 2026-11-20)
+
+Status: **survey, measured on gmktec7; questions for Gilbert in §CR6.**
+Nothing in the compiler is changed. The prototype of §CR4 is a patch against
+the fork, `bench/ram/closed-alias.patch`, and `bench/ram/measure.py` with
+`bench/ram/build.sh.example` is what measured it.
+
+The register's item (`open-items.md`, "The compiler's memory on a large
+program") has `geng` at 10.3 GB when any module of puritty's app changes and
+16.6 GB when its `Main` does, measured on nene, and guessed that most of it
+was a pass over the whole program. **It is not: it is the type checker on
+the one module, and most of that is one annotation's alias built again at
+every mention.**
+
+## CR1 · What was measured
+
+puritty as checked out here (1da2ee4, older than nene's: `Main` is 7,416
+lines, nene's 8,400), its app copied to a work directory and built with
+`app/build.sh`'s passes and `GENG_UNCHECKED_REFINEMENTS=1` (this checkout's
+`vt` has 21 checker reports against today's checker, its own commit says).
+The build stops at the C step, since `freetype2`'s `.pc` file is not on this
+machine's path; everything before it, the whole of `geng`'s work, runs.
+`measure.py` samples every process's RSS twice a second and timestamps the
+build's lines. The fork is 36bd9e64.
+
+One `geng` process serves the whole build (the CLI's backend), so its peak
+is the build's.
+
+| build | `geng` peak RSS | node peak | wall |
+|---|---|---|---|
+| cold, app modules not cached (dependencies cached) | 8.5 GB | 1.3 GB | 140 s |
+| nothing changed | 1.4 GB | 1.3 GB | 133 s |
+| a leaf module changed, its interface not | 1.4 GB | 1.4 GB | 122 s |
+| `Main` changed | 9.3 GB (5.3 GB on a second run) | 1.4 GB | 136 s |
+
+In the cold build the RSS goes from 1.2 GB to 8.5 GB while module 28 of 31
+compiles (3.5 s to 19.8 s), and the 90 s after it, the whole program's
+stage, adds nothing. With nothing to recompile the whole-program stage takes
+`geng` from 0.4 GB to 1.4 GB. So the whole-program stage costs about 1 GB
+here; recompiling `Main` costs the rest. A change to a module whose
+interface changes recompiles `Main` too, which is likely nene's 10.3 GB.
+
+The two runs of the same `Main` build differ by 4 GB: RSS is where the
+copying collector happened to be, which is why §CR2 counts the heap
+instead.
+
+## CR2 · Where it goes
+
+A `geng` built with `-rtsopts` (`-hT`, by closure type) and one built for
+profiling (`-hc`, by cost centre), over the `Main` build:
+
+- **Live data peaks at 3.45 GB** (GHC's `maximum residency`), and **7.0 GB is
+  in use**: the copying collector keeps room for a copy of the old
+  generation. RSS adds the allocation areas of 16 capabilities.
+- By closure type, the peak is the solver's graph: `MUT_VAR`/`STRef` 1.0 GB,
+  `Descriptor` 0.5 GB, `UnionFind.Info` 0.4 GB, `App1` 0.28 GB, `Structure`
+  0.16 GB, lists 0.37 GB. Core and the canonical AST are under 0.03 GB.
+  0.5 GB of `Descriptor`s is about 12 million unification variables, 1,700
+  for each line of `Main`.
+- By cost centre, **93% of the live heap was made by `typeToVariable` called
+  from `solve`**: half for a `let`'s header (the annotated arguments), half
+  for an expectation (`expectedToVariable`).
+
+The constraint generator turns an annotation into a constraint `Type`
+(`Instantiate.fromSrcType`), and an alias stays an `AliasN` holding its
+expansion. The solver's `typeToVar` builds a fresh variable for every node
+of it, each time it meets it. `Main`'s `Model` has about 70 fields, many
+of them other aliases (`Vt.Term`, `Config`, `View.Shadow`), each expanded in
+full, and 137 of `Main`'s 237 signatures mention it, some twice: one copy
+of `Model`'s structure for each mention. The solver gives a closed
+structure the outermost rank, so none of it is ever generalized away; it
+lives until the module is solved. The `_nodes` map (a variable per
+expression node, `m1a-node-types.md`) holds the graph to the end as well,
+but a closed copy would be held by its rank's pool without it.
+
+This is stock Gren's solver, which is Elm's: the fork did not add the
+cost, though its node types keep what would have been held anyway. Neither
+tracker has an issue for it (searched `gren-lang/compiler` and
+`elm/compiler` for memory, alias and record; elm#1691 and elm#2214 are
+runaway inference on a type error, not this).
+
+## CR3 · The collector's flags (one run each)
+
+| `GHCRTS` | `geng` peak | wall |
+|---|---|---|
+| `-N` (as built) | 5.3 GB | 137 s |
+| `-c` (compact the old generation) | 4.2 GB | 179 s |
+| `-c -F1.2` | 4.0 GB | 298 s |
+| `-F1.2` | 7.0 GB | 134 s |
+| `--nonmoving-gc` | 7.8 GB | 131 s |
+| `-N4` | 8.0 GB | 124 s |
+
+Compaction brings the peak toward the live data, at 30% or more of the
+build's time; nothing brings it below 3.45 GB, which is the heap the solver
+keeps. The runs vary by gigabytes (§CR1), so these are directions, not
+numbers to decide on.
+
+## CR4 · The prototype: one variable per closed alias
+
+`closed-alias.patch` makes `fromSrcType` answer a zero-argument alias whose
+expansion has no type variable and no open record with one variable per
+module, built once at the outermost rank, rather than an `AliasN` to build
+at every mention. A closed type cannot be refined by unification, so the
+copies were equal; the solver already shares a closed nullary type this way
+(`defaultAmbiguous`'s comment, `makeCopyHelp`'s rank test). The prototype
+keys its cache by thread, a module being solved on one; a real one would
+carry it through `Constrain`.
+
+| `Main` build | before | prototype |
+|---|---|---|
+| maximum residency | 3.45 GB | 1.32 GB |
+| total in use | 7.0 GB | 2.7 GB |
+| `geng` peak RSS | 5.3–9.3 GB | 2.8 GB |
+
+And nothing else moved: `core-golden` (242 items: every case's Core, its
+types included, byte for byte), `run.py -t geng-hs` (419 case-runs, 373
+pass, 46 skip, as before) and `run.py -t geng-hs -k reject` (138 case-runs,
+every error the same).
+
+The 1.3 GB left is still the solver's (4.4 million descriptors): aliases
+with arguments, closed records written in place, and the constraint
+generator's own types are not shared.
+
+**What sharing can change.** A mismatch merges both sides into `Error`
+(`Unify`), and a shared alias in that merge is `Error` for every later
+mention in the module, which then unifies with anything. A module with one
+type error is refused the same; one with two errors that both involve the
+same alias may report only the first. No reject case has that shape. An
+`Error` copy made for the mismatch, leaving the shared variable as it was,
+would keep every report; that is the design question in §CR6.
+
+## CR5 · What else was seen
+
+- The whole-program stage (Core passes, the native backend's lowering) is
+  1 GB over the cache here, and the refinement checker's node process 1.4
+  GB. Neither is what the register guessed.
+- Splitting `Main` does not help by itself: the cost is per mention of a
+  large closed alias, wherever the mentions are.
+- The front end written in Geng (the register's other answer) would not
+  have this cost unless its checker builds annotations the same way; it is
+  not needed for this fix.
+
+## CR6 · Questions for Gilbert
+
+1. **Share closed aliases in the solver**, as §CR4, carried through
+   `Constrain` rather than by thread, extended to aliases with closed
+   arguments? *Leaning yes:* it is a third of the live heap's peak or less
+   for the shape puritty has, and the corpus does not move.
+2. **What to do about the second error.** (a) Accept that two errors on one
+   shared alias may report one, as a compile with errors is refused either
+   way; or (b) have a mismatch on a shared variable unify a fresh copy, so
+   every report stays as it is, at more code in `Unify`. *Leaning (b)*,
+   since error reports are what the language is judged on.
+3. **Compaction** (`-c` in `-with-rtsopts`): it takes the peak toward the
+   live data at 30% of the build's time on this build. *Leaning no for now*:
+   measure again after 1, when the live data is smaller, and decide then.
+4. **An upstream report.** Stock Gren builds the same copies; a standalone
+   reproduction (one module, one wide closed alias, many signatures) on
+   stock `gren`, written up in `docs/upstream/` and not filed. *Leaning yes,
+   after 1 is built.*
+5. **Releasing** (`open-items.md`'s item): if 1 brings puritty's `Main` from
+   9–16 GB to about 3 GB, the Haskell front end does not need dropping for
+   memory, and a first release with it is not held back by this.

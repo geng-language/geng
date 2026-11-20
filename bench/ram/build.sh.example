@@ -1,0 +1,13 @@
+#!/bin/sh
+# W is a work directory holding a copy of puritty (app, packages, vt,
+# vendor/xcb-imdkit) and geng-wrap.sh; measure.py runs this as build.sh there.
+cd $W/puritty/app/linux
+R=/home/gram/prj/geng-lang
+I=$(realpath ../../vendor/xcb-imdkit/puritty/lib/pkgconfig)
+C=$R/vendor/gren-lang/compiler
+PATH=$R/.devbox/nix/profile/default/bin:$PATH \
+GENG_BIN=$W/geng-wrap.sh GENG_CORE=$R/vendor/gren-lang/core GENG_CC=$R/.devbox/nix/profile/default/bin/clang NIX_HARDENING_ENABLE= \
+GENG_PKG_CONFIG=$(command -v pkg-config) \
+PKG_CONFIG_PATH=$I:$PKG_CONFIG_PATH \
+GENG_CORE_PASSES=specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace,drop,appends \
+  exec node $C/app make Main --output=$W/puritty-bin "$@"

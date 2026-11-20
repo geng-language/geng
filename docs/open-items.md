@@ -4661,6 +4661,12 @@ referenced rather than repeated.
       together, so a first release whose Haskell front end still has the
       problem, fixed in the second, is probably acceptable; decided after
       measuring.
+      *Surveyed 2026-11-20 (`m4-compiler-ram.md`): it is not a
+      whole-program pass but the type checker on `Main`, 3.45 GB live
+      and 7 GB in use, 93% of it an annotation's closed alias (`Model`)
+      built anew at each of its mentions. Sharing one variable per closed
+      alias (a prototype) takes it to 1.32 GB live and 2.8 GB RSS, the
+      corpus unchanged; §CR6 has the questions.*
 - [ ] **Nothing first-party is published** (§MF8.5). `geng init` and `geng
       package install` of a `github.com/geng-language/` package resolve against
       an organization with no repositories, so `init` cannot finish. The tree
