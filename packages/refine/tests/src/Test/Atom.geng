@@ -14,6 +14,7 @@ import Dict
 import Expect exposing (Expectation)
 import Fuzz exposing (Fuzzer)
 import Geng.Refine.Atom as Atom
+import Geng.Refine.Check as Check
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Lin as Lin exposing (Lin, Model)
 import Geng.Refine.Width as Width
@@ -26,6 +27,12 @@ tests =
         [ describe "names read back"
             [ fuzz lin "a linear form, encoded and decoded" <| \l -> Atom.decodeLin (Atom.encodeLin l) |> Expect.equal (Just l)
             , fuzz name "an atom's name, escaped and unescaped" <| \a -> Atom.unescapeAtom (Atom.escapeAtom a) |> Expect.equal a
+            , fuzz2 lin name "an Int's membership reads back as its sum and its container (m4-refine-wrap.md §WR58)" <| \l container ->
+                Check.memberParts (Atom.callKey "b" ("member of " ++ container) [ "i" ++ Atom.encodeLin l ])
+                    |> Expect.equal (Just { id = Lin.toString l, container = container })
+            , test "another value's membership reads back as its key and its container (§WR47)" <| \_ ->
+                Check.memberParts "member v3.index of items"
+                    |> Expect.equal (Just { id = "v3.index", container = "items" })
             , fuzz2 lin lin "a remainder's parts" <| \d n ->
                 Atom.remainderParts (Atom.remainderKey "m" d n)
                     |> Expect.equal (Just { kind = "m", divisor = d, dividend = n })

@@ -11167,10 +11167,9 @@ the way to build the first Geng-written compiler from source.
       constant is read as a top-level one is (§WR42, Dgmk33). A function's
       own callback promised only its container's elements, `(x : a where
       Array.member x items)`, asked where called and known in a caller's
-      lambda (§WR47, Dgmk36), which §WR42 left. Left by §WR47: a value one
-      of a container's by equality rather than by where it was read; an
+      lambda (§WR47, Dgmk36), which §WR42 left. Left by §WR47, both built: an
       element of `reverse`'s or `keepIf`'s array as one of the original's
-      is built (§WR51).
+      (§WR51), and a value one of a container's by equality (§WR58).
       A function passed by its name, or partially applied, where `core`
       hands its callback elements is the lambda that calls it (§WR48,
       Dgmk37), which §WR42 and §WR47 left. Left by §WR48: a name handed

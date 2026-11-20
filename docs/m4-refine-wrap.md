@@ -79,7 +79,8 @@ indexes within its count (§WR53); and a `Result`'s `Ok` refined as a
 `Maybe`'s payload is (§WR54); and `BigInt`'s divisions' `Maybe`s, and a
 square at least 0 (§WR55); and a join's elements where a callback made one
 side (§WR56); and `Dict.update`'s values, with four holes found on the way
-(§WR57).**
+(§WR57); and a value equal to a container's element one of its members
+(§WR58).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -4588,6 +4589,32 @@ it prove meant four fixes, each a hole of its own:
   a `oneOf` over them.
 
 No other report moved.
+
+## WR58 · A member by equality (2026-11-20)
+
+What §WR47 left. **`corpus/refine/member-equal`: 13 goals, the 11 true
+ones proved and the 2 false ones refuted.**
+
+`Array.member x items` was an atom named by `x`'s text and `items`, so a
+value equal to an element read was a different atom, and nothing related
+the two: `if y == Array.getProven 0 items then keep y` was refuted. An
+`Int`'s membership is now a call's atom, `b[member of items/i…]` of the
+sum (`Identity`, `memberFormula`), so §WR7's `callLemmas` relate two of one
+container: equal values are both members or neither. Another value's, a
+record's, a custom value's or a type variable's, is its key as before, with
+no arithmetic to compare. `memberParts` reads both back as they were shown,
+so reports and `geng package diff` print `member y items` as before.
+
+Filed under its value, every element read would bring its membership into
+every cone about that value. An `Int`'s membership is filed instead under
+its container (`membersOf`, an atom no problem keeps), so a goal or a
+fact about one membership takes in the container's others, and only it;
+reached, it opens to its value, as a call opens to its arguments.
+
+`member-callbacks`' `nextOf`, `keep (x + 1)` for an `x` of `items`, now
+also owes `x + 1` its range, refuted at `x = 2147483647`: the membership
+reaches the sum, and a sum reached owes (D799). `packages/refine`'s suite
+gains two tests that both atoms read back (223).
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 

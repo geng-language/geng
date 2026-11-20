@@ -75,7 +75,7 @@ import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Core.Prim as Prim
-import Geng.Refine.Atom exposing (callKey, callLemmas, callOperands, callParts, decodeLin, encodeLin, escapeAtom, isRemainder, largestWithin, powLemmas, remainderKey, remainderLemmas, remainderOperands, remainderParts)
+import Geng.Refine.Atom exposing (callKey, callLemmas, callOperands, callParts, decodeLin, encodeLin, escapeAtom, isRemainder, largestWithin, powLemmas, remainderKey, remainderLemmas, remainderOperands, remainderParts, unescapeAtom)
 import Geng.Refine.Bits as Bits
 import Geng.Refine.Blast as Blast
 import Geng.Refine.Formula as F exposing (Formula)
@@ -4687,33 +4687,47 @@ knowMembers env names p state =
 {-| Which value a value is, for the membership `Array.member x items` says
 (§WR47): an `Int`'s sum, and the key of a record, a custom type's value, a
 container or a value of a type variable. A `Bool` or a function is none. -}
-memberIdentity : Value -> Maybe String
+memberIdentity : Value -> Maybe Identity
 memberIdentity value =
     when value is
         VInt l ->
-            Just (Lin.toString l)
+            Just (IntMember l)
 
         VRecord r ->
-            Just r.key
+            Just (KeyMember r.key)
 
         VCustom c ->
-            Just c.key
+            Just (KeyMember c.key)
 
         VContainer key ->
-            Just key
+            Just (KeyMember key)
 
         VOpaque key ->
-            Just key
+            Just (KeyMember key)
 
         _ ->
             Nothing
 
 
+{-| A member's value: an `Int`'s sum, or another value's key. -}
+type Identity
+    = IntMember Lin
+    | KeyMember String
+
+
 {-| That the value `id` names is one of the container `key`'s, as a `Bool`'s
-atom: its name has spaces, so no program's value has it. -}
-memberFormula : String -> String -> Formula
+atom: its name has spaces, so no program's value has it. An `Int`'s is a
+call's atom, `member of key` of the sum (§WR58), so that two equal values
+are both members or neither, as two calls of one function are (§WR7's
+`callLemmas`), and the cone follows it to the value's atoms. -}
+memberFormula : Identity -> String -> Formula
 memberFormula id key =
-    F.eq (Lin.variable ("member " ++ id ++ " of " ++ key)) (Lin.fromInt 1)
+    when id is
+        IntMember l ->
+            F.eq (Lin.variable (callKey "b" ("member of " ++ key) [ "i" ++ encodeLin l ])) (Lin.fromInt 1)
+
+        KeyMember k ->
+            F.eq (Lin.variable ("member " ++ k ++ " of " ++ key)) (Lin.fromInt 1)
 
 
 {-| The containers every element of `key`'s is a member of, besides `key`,
@@ -10173,7 +10187,7 @@ gatherFrom index { sums, defined, readers } goal =
 
                         withOpened =
                             if opens a then
-                                reachAll (Dict.keys (definitionOf a |> Maybe.map atomSet |> Maybe.withDefault (factorSet a))) withBack
+                                reachAll (Dict.keys (definitionOf a |> Maybe.map atomSet |> Maybe.withDefault (Dict.union (factorSet a) (callOperands a)))) withBack
 
                             else
                                 withBack
@@ -10190,7 +10204,7 @@ gatherFrom index { sums, defined, readers } goal =
                 |> grow
 
         atoms =
-            Dict.keys grown.reached
+            Dict.keys grown.reached |> Array.keepIf (\a -> Basics.not (isMembersOf a))
 
         -- a sum, or a power code wrote (§WR45), kept with the sums
         reachedSums =
@@ -10259,7 +10273,35 @@ factorSet atom =
             Dict.empty |> Dict.set f.left {} |> Dict.set f.right {}
 
         Nothing ->
-            Dict.union (remainderOperands atom) (callOperands atom)
+            when intMembership atom is
+                -- an `Int`'s membership is filed under its container, not
+                -- its value, so that a read element's cone does not take
+                -- every membership in, while one about membership takes
+                -- the container's others, which `callLemmas` relates
+                -- (§WR58)
+                Just container ->
+                    Dict.singleton (membersOf container) {}
+
+                Nothing ->
+                    Dict.union (remainderOperands atom) (callOperands atom)
+
+
+{-| The container an `Int`'s membership atom is of (§WR58). -}
+intMembership : String -> Maybe String
+intMembership atom =
+    callParts atom |> Maybe.andThen (\p -> memberCallParts (unescapeAtom p.function) p.args) |> Maybe.map .container
+
+
+{-| The atom every `Int` membership of `container` is filed under: never a
+value, and left out of a problem's atoms. -}
+membersOf : String -> String
+membersOf container =
+    "members of " ++ container
+
+
+isMembersOf : String -> Bool
+isMembersOf atom =
+    String.startsWith "members of " atom
 
 
 atomSet : Formula -> Dict String {}
@@ -13572,6 +13614,31 @@ displayOfAtom state atom =
 (§WR47): the container's key has no space, while the value's sum may. -}
 memberParts : String -> Maybe { id : String, container : String }
 memberParts atom =
+    when callParts atom |> Maybe.andThen (\p -> memberCallParts (unescapeAtom p.function) p.args) is
+        Just found ->
+            Just found
+
+        Nothing ->
+            memberKeyParts atom
+
+
+{-| An `Int`'s membership, a call's atom (§WR58): its sum as the id. -}
+memberCallParts : String -> Array String -> Maybe { id : String, container : String }
+memberCallParts function args =
+    when { container = String.startsWith "member of " function, args = args } is
+        { container = True, args = [ arg ] } ->
+            if String.startsWith "i" arg then
+                decodeLin (String.dropFirst 1 arg) |> Maybe.map (\l -> { id = Lin.toString l, container = String.dropFirst 10 function })
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+memberKeyParts : String -> Maybe { id : String, container : String }
+memberKeyParts atom =
     if String.startsWith "member " atom then
         when String.split " of " (String.dropFirst 7 atom) |> Array.popLast is
             Just { last, initial } ->

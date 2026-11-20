@@ -1,0 +1,71 @@
+module Main exposing (main)
+
+{-| What §WR47 left (`m4-refine-wrap.md` §WR58): a value equal to one of a
+container's elements is one of them too, as two calls of one function on
+equal arguments are equal, so a callback promised only `items`' elements
+may be handed a value tested equal to one.
+-}
+
+import Array
+import Task exposing (Task)
+
+
+{-| A value tested equal to the first element. -}
+equalToFirst : ((x : Int where Array.member x items) -> Bool) -> (items : Array Int where 1 <= Array.length items) -> Int -> Bool
+equalToFirst keep items y =
+    if y == Array.getProven 0 items then
+        keep y
+
+    else
+        False
+
+
+{-| One more than an element is not one: refuted. -}
+nextOfFirst : ((x : Int where Array.member x items) -> Bool) -> (items : Array Int where 1 <= Array.length items) -> Bool
+nextOfFirst keep items =
+    let
+        first =
+            Array.getProven 0 items
+    in
+    if first < 100 then
+        keep (first + 1)
+
+    else
+        False
+
+
+{-| Equal to an element of another array: refuted. -}
+equalToOther : ((x : Int where Array.member x items) -> Bool) -> (items : Array Int) -> (others : Array Int where 1 <= Array.length others) -> Int -> Bool
+equalToOther keep items others y =
+    if y == Array.getProven 0 others then
+        keep y
+
+    else
+        False
+
+
+{-| A sum equal to an element, through a `let`. -}
+shifted : ((x : Int where Array.member x items) -> Bool) -> (items : Array Int where 1 <= Array.length items) -> (y : Int where -100 <= y && y <= 100) -> Bool
+shifted keep items y =
+    let
+        z =
+            y + 1
+    in
+    if z == Array.getProven 0 items then
+        keep (y + 1)
+
+    else
+        False
+
+
+main : Task Never {}
+main =
+    let
+        always _ =
+            True
+    in
+    let
+        _ =
+            [ equalToFirst always [ 1 ] 1, nextOfFirst always [ 1 ], equalToOther always [ 1 ] [ 2 ] 2, shifted always [ 1 ] 0 ]
+    in
+    Task.succeed {}
