@@ -4031,8 +4031,8 @@ callRefined ctx env e callable args state =
         -- callback's facts as a lambda's body is.
         callbackArg i arg =
             if not (refinedCallback i) then
-                if isLambda arg && Array.any (\h -> h.callback == i) (maybeToArray handed) then
-                    Just (stripTypes arg)
+                if Array.any (\h -> h.callback == i) (maybeToArray handed) then
+                    handedCallback ctx env arg
 
                 else
                     Nothing
@@ -5201,16 +5201,8 @@ evalHanded ctx env e args state =
 
         lambdaAt =
             handed
-                |> Maybe.andThen (\h -> Array.get h.callback args |> Maybe.map (\arg -> { i = h.callback, arg = stripTypes arg }))
-                |> Maybe.andThen
-                    (\c ->
-                        when c.arg.node is
-                            ELam _ ->
-                                Just c
-
-                            _ ->
-                                Nothing
-                    )
+                |> Maybe.andThen (\h -> Array.get h.callback args |> Maybe.map (\arg -> { i = h.callback, arg = arg }))
+                |> Maybe.andThen (\c -> handedCallback ctx env c.arg |> Maybe.map (\lambda -> { c | arg = lambda }))
     in
     when lambdaAt is
         Nothing ->
@@ -5784,6 +5776,114 @@ callbackLambda ctx env callee names callbacks handed lambda state =
 
         _ ->
             state
+
+
+{-| What a callback `core` hands elements is walked as: a lambda as it is, and
+a function's name as the lambda that calls it, `\x -> keep x` for `keep`, so
+its call is one the checker sees knowing what it is handed (§WR48). A name
+whose type is not a function's, or any other expression, is Nothing.
+-}
+handedCallback : Context -> Env -> Expr -> Maybe Expr
+handedCallback ctx env arg =
+    let
+        -- the lambda's arguments named as the function names its own, so a
+        -- refutation reads `n = -1`
+        own named =
+            Array.keepIf
+                (\n ->
+                    when n.path is
+                        [ StepArg _ ] ->
+                            True
+
+                        _ ->
+                            False
+                )
+                named
+    in
+    when (stripTypes arg).node is
+        ELam _ ->
+            Just (stripTypes arg)
+
+        EVar name ->
+            when Dict.get name env.locals is
+                Just (VFunction callable) ->
+                    etaExpand (own callable.named) arg
+
+                _ ->
+                    etaExpand [] arg
+
+        EGlobal q ->
+            etaExpand (Dict.get (qualKey q) ctx.globals |> Maybe.map (\sig -> own sig.named) |> Maybe.withDefault []) arg
+
+        EApp { fn, args } ->
+            -- a partial application, `scaled 2`, as `\n -> scaled 2 n`: its
+            -- arguments' names after the function's own, but where one would
+            -- capture a name the given arguments may read
+            let
+                named =
+                    when (stripTypes fn).node is
+                        EGlobal q ->
+                            Dict.get (qualKey q) ctx.globals |> Maybe.map (\sig -> own sig.named) |> Maybe.withDefault []
+
+                        EVar name ->
+                            when Dict.get name env.locals is
+                                Just (VFunction callable) ->
+                                    own callable.named
+
+                                _ ->
+                                    []
+
+                        _ ->
+                            []
+
+                given =
+                    Array.length args
+
+                nameAt j =
+                    let
+                        written =
+                            Array.findFirst (\n -> n.path == [ StepArg (given + j) ]) named
+                                |> Maybe.map (\found -> found.value.binder.name)
+                    in
+                    when written is
+                        Just n ->
+                            if Dict.member n env.locals || Dict.member n env.names then
+                                "$eta" ++ String.fromInt j
+
+                            else
+                                n
+
+                        Nothing ->
+                            "$eta" ++ String.fromInt j
+            in
+            when { head = (stripTypes fn).node, type_ = functionType arg.type_ } is
+                { head = EGlobal _, type_ = Just t } ->
+                    Just (partialLambda nameAt fn args t arg)
+
+                { head = EVar _, type_ = Just t } ->
+                    Just (partialLambda nameAt fn args t arg)
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| `\x -> f a x` for `f a`, its arguments named by `nameAt`. -}
+partialLambda : (Int -> String) -> Expr -> Array Expr -> { args : Array Core.Type, result : Core.Type } -> Expr -> Expr
+partialLambda nameAt fn given t arg =
+    let
+        binders =
+            Array.indexedMap (\j ty -> { name = nameAt j, type_ = ty, span = arg.span }) t.args
+
+        applied =
+            { node = EApp { fn = fn, args = given ++ Array.map (\b -> { node = EVar b.name, type_ = b.type_, span = arg.span }) binders }
+            , type_ = t.result
+            , span = arg.span
+            }
+    in
+    { node = ELam { binders = binders, body = applied }, type_ = arg.type_, span = arg.span }
 
 
 {-| `f` as `\i x -> f i x`, by its type's arity, or Nothing when its type is

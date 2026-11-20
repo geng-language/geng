@@ -61,7 +61,9 @@ a `Dict`'s keys and values refined, read and owed as an array's elements
 are (§WR46, Dgmk35); and a function's own callback promised only its
 container's elements, `(x : a where Array.member x items) -> b`, asked
 where the function calls it and known in a caller's lambda (§WR47,
-Dgmk36).**
+Dgmk36); and a function passed by its name, or given some of its
+arguments, for a callback `core` hands elements read as the lambda that
+calls it (§WR48, Dgmk37).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -4135,7 +4137,66 @@ an element of `Array.reverse items` or `keepIf`'s known to be one of
 `items`', as only a `Maybe` is within its array. `Dict.member` is of keys;
 a dictionary's values have no `member`. The callback passed by its name
 to a function, `Array.any keep items`, is not followed (D829); the lambda
-`\x -> keep x` is the way.
+`\x -> keep x` is the way. (§WR48 follows it.)
+
+## WR48 · A function passed by its name for a callback `core` hands elements (2026-11-19)
+
+§WR42.4's and §WR47.5's "the name passed for a callback is not followed".
+**`Array.map needs sizes` is read as `Array.map (\n -> needs n) sizes`,
+and `Array.map (scaled 2) sizes` as `Array.map (\n -> scaled 2 n) sizes`,
+wherever `core`'s table says the callback is handed an array's elements, a
+`Maybe`'s payload, a `Set`'s members or a `Dict`'s keys and values: the
+call inside is one the checker sees, knowing what it is handed, where
+before the name was a value and its refinements `not checked` (D829).
+`corpus/refine/named-callbacks`: 24 goals, 19 proved, 3 refuted, a name
+handed to a function not `core`'s not checked as before, and a fold's
+inferred invariant.**
+
+### WR48.1 · What it reads
+
+`callbackLambda` (§WR42) walks a lambda passed where `handedOf` names a
+callback, for a callee with a signature and without. A name there,
+global or a `let`'s, of a function type, is now first made the lambda
+that calls it by `etaExpand` (D853), which a refined callback already
+used; a partial application, `f a`, the lambda `\x -> f a x`. The
+lambda's arguments take the names the function gives its own, so a
+refutation reads `n = -1` and not `$eta0 = -1`, except where the name
+is one the given arguments may read: in `Array.map (bounded n) sizes` the
+element is `$eta0` and `bounded`'s `k` is refuted with the caller's
+`n = -1`, as it should be.
+
+A name passed anywhere else, to a function of a package's that takes a
+callback with nothing refined, is a value as before (D829): its calls are
+not seen. A fold's named step was already called with each turn's values
+(Dnene57); a refined step in `Array.foldl step 0 sizes` is proved.
+
+### WR48.2 · What holds it
+
+- **`corpus/refine/named-callbacks`**: `map`, piped `map`, `keepIf`,
+  `indexedMap`, `Maybe.map`, `Set.any`, a `let`'s function with a
+  signature, a fold's step and a partial application, each proved;
+  refuted, elements up to one past (`n = 1048577`), an array nothing is
+  known of (`n = -1`) and the capture above; and a name handed to a
+  function of the program's, not checked. With `handedCallback` taking
+  only a lambda, as before, the case fails.
+- **`callbacks`**: `Array.map (getProven 0) rows` was `not checked` (the
+  call gives 1 of its 2 arguments) and is refuted, `Array.length a = 0`:
+  a row may be empty.
+- **`member-callbacks`**: `byName`'s `Array.any keep items`, `not
+  checked` in §WR47, is proved.
+- **`loops`**: `escapes` handed its loop to `Array.map`, which now sees
+  its calls; it hands it to a function of its own instead, so the loop
+  used as a value is still held, its report unchanged.
+- **Every gate but `fmt-fuzz`**, no syntax changed: `string-promoted` on
+  `geng-c-gc` came under the full run's load and passes alone; `refine`
+  is 72 cases, `oracle` 67 programs.
+
+### WR48.3 · Left
+
+A name handed to a package's own function that takes a callback, with
+nothing refined of it, is not followed; nor is one stored in a record or
+returned. A partial application of a constructor or of a lambda is read
+as a value as before.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
@@ -4195,6 +4256,14 @@ after it, the type checker's operator table, the wire, the checker's term
 reader, learns a new operator; a side that is not a literal, an exponent
 below zero and one past 4,096 are refused where they are written, the
 number being one a type is written at (§WR37).
+
+## Dgmk37 · A function passed by its name for a callback `core` hands elements is the lambda that calls it
+
+Where `core`'s table says a callback is handed elements, a function's
+name, or a partial application of one, is read as the lambda that calls
+it with the rest of its arguments, as D853 reads one passed for a refined
+callback, its arguments named as the function names its own unless that
+would capture a name (§WR48). D829 holds everywhere else.
 
 ## Dgmk36 · A callback handed only its container's elements says so with `member`
 
@@ -4354,3 +4423,5 @@ reads.
   element and its key a step of its own, `Named.key` on the wire (§WR46).
 - **Dgmk36** — a callback handed only its container's elements says so
   with `member`, read as where the value came from (§WR47).
+- **Dgmk37** — a function passed by its name, or partially applied, for a
+  callback `core` hands elements is the lambda that calls it (§WR48).

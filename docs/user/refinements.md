@@ -971,6 +971,15 @@ see its calls. Pass a lambda that calls it, so that the call is seen with what
 the lambda is told: `Array.indexedMap (\i _ -> Array.getProven i b) a`, when `b`
 is as long as `a`.
 
+Where `core` hands the callback elements, as `Array.map`, `keepIf`, `any`,
+`indexedMap`, `Maybe.map` and `Set`'s and `Dict`'s functions do, such a
+function may be passed by its name, or with some of its arguments given: the
+checker reads `Array.map needs sizes` as `Array.map (\n -> needs n) sizes`
+and `Array.map (scaled 2) sizes` as `Array.map (\n -> scaled 2 n) sizes`, so
+each call is seen knowing the element ([`m4-refine-wrap.md`] §WR48,
+Dgmk37). Handed to a function of your own, or stored, it is still a value
+whose calls are not seen.
+
 **A function passed for a refined callback** is checked as if it were the
 lambda that calls it. A function `small : (i : Int where 0 <= i && i < 3) ->
 Int` passed for a callback that is promised only `0 <= i && i < 4` is
@@ -1234,7 +1243,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | after | refined type aliases, and `core`'s `Nat` | built (§RF35) |
 | T1 | records: the checker reads fields, and a predicate reads a record's fields | built (`m4-refine-t1.md` TO4, TO5); a refined alias in a signature's record (TO6, Dnene14); 13 of the 30 rows proved, 10 waiting on constructors (TO7); a predicate on a field (TO8, Dnene15) |
 | T1 | measures with constructors, in six pieces (Dnene16, Dnene17) | `Array.Builder.length` (TO10), constructors and array patterns as facts (TO11), `Maybe.isJust` and `Result.isOk` in `core`'s contracts (TO12), refined payloads (TO13) and `@measure` (TO14) built; recursive measures to come |
-| wrap | wrapping arithmetic, bits and other integer types ([`m4-refine-wrap.md`]) | remainders, `==` on records, equal calls, helpers walked, the JSON report, `@candidate`, `Bitwise` by a constant and between values, `popCount`, the other integer types and `BigInt`, `^` and `2 ^ k`, and refined elements of arrays, builders, record fields and `Maybe` payloads built, a callback's element handed on, `BigInt`'s functions in a predicate, code's `b ^ k` owing its range, refined `Set` elements and `Dict` keys and values, and a function's own callback promised its container's elements with `member` (§WR4 to §WR47); `BigInt.abs`, `min` and `max` in a predicate to come |
+| wrap | wrapping arithmetic, bits and other integer types ([`m4-refine-wrap.md`]) | remainders, `==` on records, equal calls, helpers walked, the JSON report, `@candidate`, `Bitwise` by a constant and between values, `popCount`, the other integer types and `BigInt`, `^` and `2 ^ k`, and refined elements of arrays, builders, record fields and `Maybe` payloads built, a callback's element handed on, `BigInt`'s functions in a predicate, code's `b ^ k` owing its range, refined `Set` elements and `Dict` keys and values, a function's own callback promised its container's elements with `member`, and a function passed by its name where `core` hands elements (§WR4 to §WR48); `BigInt.abs`, `min` and `max` in a predicate to come |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
 resolves each predicate's names and type-checks it, then proves every call,

@@ -1,0 +1,140 @@
+module Main exposing (main)
+
+{-| A function passed by its name for a callback `core` hands elements
+(`m4-refine-wrap.md` §WR48): `Array.map needs sizes` is read as `Array.map
+(\n -> needs n) sizes`, so the call inside is one the checker sees, knowing
+its argument is one of `sizes`'. The same for `keepIf`, `indexedMap`,
+`Maybe.map`, `Set.any`, a `let`'s function, a fold's step and a partial
+application, `Array.map (scaled 2) sizes`. A name handed to a function that
+is not `core`'s is not followed, as before (D829).
+-}
+
+import Array
+import Set exposing (Set)
+import Task exposing (Task)
+
+
+needs : (n : Int where 0 <= n && n <= 1048576) -> Int
+needs n =
+    n
+
+
+small : (n : Int where 0 <= n && n <= 1048576) -> Bool
+small n =
+    needs n < 9
+
+
+at : Int -> (n : Int where 0 <= n && n <= 1048576) -> Int
+at i n =
+    i + needs n
+
+
+scaled : Int -> (n : Int where 0 <= n && n <= 1048576) -> Int
+scaled k n =
+    k * needs n
+
+
+bounded : (k : Int where 0 <= k && k <= 1048576) -> (n : Int where 0 <= n && n <= 1048576) -> Int
+bounded k n =
+    needs k + needs n
+
+
+step : (n : Int where 0 <= n && n <= 1048576) -> Int -> Int
+step n acc =
+    max acc (needs n)
+
+
+{-| Each size is one `needs` takes. -}
+mapped : Array (n : Int where 0 <= n && n <= 1048576) -> Array Int
+mapped sizes =
+    Array.map needs sizes
+
+
+{-| Not with sizes up to one more: refuted, a size 1048577. -}
+mappedWide : Array (n : Int where 0 <= n && n <= 1048577) -> Array Int
+mappedWide sizes =
+    Array.map needs sizes
+
+
+{-| Piped, the same. -}
+piped : Array (n : Int where 0 <= n && n <= 1048576) -> Array Int
+piped sizes =
+    sizes |> Array.map needs
+
+
+{-| `keepIf`'s test. -}
+kept : Array (n : Int where 0 <= n && n <= 1048576) -> Array Int
+kept sizes =
+    Array.keepIf small sizes
+        |> Array.map needs
+
+
+{-| `indexedMap`'s element, beside its index. -}
+indexed : Array (n : Int where 0 <= n && n <= 1048576) -> Array Int
+indexed sizes =
+    Array.indexedMap at sizes
+
+
+{-| A `Maybe`'s payload. -}
+payload : Array (n : Int where 0 <= n && n <= 1048576) -> Maybe Int
+payload sizes =
+    Maybe.map needs (Array.get 0 sizes)
+
+
+{-| A `Set`'s members. -}
+members : Set (n : Int where 0 <= n && n <= 1048576) -> Bool
+members sizes =
+    Set.any small sizes
+
+
+{-| A `let`'s function with a signature of its own. -}
+local : Array (n : Int where 0 <= n && n <= 1048576) -> Array Int
+local sizes =
+    let
+        twice : (m : Int where 0 <= m && m <= 1048576) -> Int
+        twice m =
+            needs m + needs m
+    in
+    Array.map twice sizes
+
+
+{-| A fold's step, called with each element. -}
+folded : Array (n : Int where 0 <= n && n <= 1048576) -> Int
+folded sizes =
+    Array.foldl step 0 sizes
+
+
+{-| An array nothing is known of: refuted, `n = -1`. -}
+unknown : Array Int -> Array Int
+unknown raw =
+    Array.map needs raw
+
+
+{-| A partial application, its element the argument it is not given. -}
+partial : Array (n : Int where 0 <= n && n <= 1048576) -> Array Int
+partial sizes =
+    Array.map (scaled 2) sizes
+
+
+{-| `bounded n`'s `n` is the caller's, not the element: the lambda's
+argument does not take its name, and `k` is refuted, `n = -1`. -}
+captured : Array (m : Int where 0 <= m && m <= 1048576) -> Int -> Array Int
+captured sizes n =
+    Array.map (bounded n) sizes
+
+
+apply : (Int -> Int) -> Array Int -> Array Int
+apply f xs =
+    Array.map f xs
+
+
+{-| Handed to a function that is not `core`'s, whose calls are not seen
+(D829). -}
+unseen : Array (n : Int where 0 <= n && n <= 1048576) -> Array Int
+unseen sizes =
+    apply needs sizes
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

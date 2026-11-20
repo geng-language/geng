@@ -11156,6 +11156,11 @@ the way to build the first Geng-written compiler from source.
       lambda (§WR47, Dgmk36), which §WR42 left. Left by §WR47: a value one
       of a container's by equality rather than by where it was read, and an
       element of `reverse`'s or `keepIf`'s array as one of the original's.
+      A function passed by its name, or partially applied, where `core`
+      hands its callback elements is the lambda that calls it (§WR48,
+      Dgmk37), which §WR42 and §WR47 left. Left by §WR48: a name handed
+      to a package's own function taking a callback with nothing refined,
+      stored, or returned (D829).
       `Set`'s elements and `Dict`'s keys and values
       refined, known where read and handed to `core`'s callbacks, and
       owed where made (§WR46, Dgmk35). A name a pop left read by `get` before
