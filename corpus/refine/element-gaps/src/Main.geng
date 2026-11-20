@@ -1,0 +1,159 @@
+module Main exposing (main)
+
+{-| What §WR31 and §WR47 left (`m4-refine-wrap.md` §WR51): the elements
+`mapAndKeepJust` and `mapAndFlatten` make, each one of the callback's
+result's; `update`'s, each the array's element or the callback's result for
+it; and an element of what `reverse`, `keepIf` and the other keeping
+functions return, one of the original's.
+-}
+
+import Array
+import Array.Builder
+import Dict exposing (Dict)
+import Set exposing (Set)
+import Task exposing (Task)
+
+
+-- KEPT
+
+
+{-| Each kept is one the callback tested. -}
+bytes : Array Int -> Array (c : Int where 0 <= c && c < 256)
+bytes raw =
+    Array.mapAndKeepJust
+        (\x ->
+            if 0 <= x && x < 256 then
+                Just x
+
+            else
+                Nothing
+        )
+        raw
+
+
+{-| Not below 255: refuted, an element 255. -}
+bytesShort : Array Int -> Array (c : Int where 0 <= c && c < 255)
+bytesShort raw =
+    Array.mapAndKeepJust
+        (\x ->
+            if 0 <= x && x < 256 then
+                Just x
+
+            else
+                Nothing
+        )
+        raw
+
+
+{-| A `Set`'s, the same way. -}
+digits : Set Int -> Set (d : Int where 0 <= d && d < 10)
+digits raw =
+    Set.mapAndKeepJust
+        (\x ->
+            if 0 <= x && x < 10 then
+                Just x
+
+            else
+                Nothing
+        )
+        raw
+
+
+{-| A `Dict`'s values, its callback handed a key and a value. -}
+small : Dict String Int -> Dict String (v : Int where 0 <= v && v < 10)
+small table =
+    Dict.mapAndKeepJust
+        (\_ v ->
+            if 0 <= v && v < 10 then
+                Just (v + 0)
+
+            else
+                Nothing
+        )
+        table
+
+
+-- FLATTENED
+
+
+{-| Each is one of an array the callback made. -}
+spread : Array Int -> Array (e : Int where 0 <= e && e < 10)
+spread raw =
+    Array.mapAndFlatten (\x -> Array.repeat 2 (modBy 10 x)) raw
+
+
+{-| Not below 9: refuted, an element 9. -}
+spreadShort : Array Int -> Array (e : Int where 0 <= e && e < 9)
+spreadShort raw =
+    Array.mapAndFlatten (\x -> Array.repeat 2 (modBy 10 x)) raw
+
+
+-- UPDATED
+
+
+{-| Each is a byte kept, or one the callback wrapped. -}
+bumped : Int -> Array (c : Int where 0 <= c && c < 256) -> Array (r : Int where 0 <= r && r < 256)
+bumped i cells =
+    Array.update i (\x -> modBy 256 (x + 1)) cells
+
+
+{-| Not wrapped: refuted, an element 256. -}
+bumpedOver : Int -> Array (c : Int where 0 <= c && c < 256) -> Array (r : Int where 0 <= r && r < 256)
+bumpedOver i cells =
+    Array.update i (\x -> x + 1) cells
+
+
+{-| A builder's, the same way. -}
+cleared : Int -> Array (c : Int where 0 <= c && c < 256) -> Array (r : Int where 0 <= r && r < 256)
+cleared i cells =
+    Array.Builder.toArray (Array.Builder.update i (\x -> modBy 16 x) (Array.Builder.fromArray cells))
+
+
+-- KEPT FROM THE ORIGINAL
+
+
+{-| An element of the reversed array is one of `items`. -}
+lastOf : ((x : a where Array.member x items) -> Bool) -> (items : Array a where 1 <= Array.length items) -> Bool
+lastOf keep items =
+    keep (Array.getProven 0 (Array.reverse items))
+
+
+{-| And of what `keepIf` kept. -}
+keptOf : ((x : a where Array.member x items) -> Bool) -> (items : Array a) -> Bool
+keptOf keep items =
+    when Array.first (Array.keepIf (\_ -> True) items) is
+        Just x ->
+            keep x
+
+        Nothing ->
+            False
+
+
+{-| One pushed on is not: refuted. -}
+pushedOf : ((x : a where Array.member x items) -> Bool) -> (items : Array a) -> a -> Bool
+pushedOf keep items extra =
+    keep (Array.getProven 0 (Array.pushFirst extra items))
+
+
+main : Task Never {}
+main =
+    let
+        raw =
+            [ 3, 300, -1 ]
+
+        _ =
+            [ Array.length (bytes raw), Array.length (bytesShort raw), Set.count (digits (Set.fromArray raw)), Dict.count (small (Dict.singleton "a" 3)) ]
+
+        _ =
+            [ Array.length (spread raw), Array.length (spreadShort raw) ]
+
+        cells =
+            [ 1, 255 ]
+
+        _ =
+            [ bumped 1 cells, bumpedOver 1 cells, cleared 0 cells ]
+
+        _ =
+            [ lastOf (\x -> x > 0) [ 1 ], keptOf (\x -> x > 0) [ 1 ], pushedOf (\x -> x > 0) [ 1 ] 2 ]
+    in
+    Task.succeed {}

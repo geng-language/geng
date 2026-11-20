@@ -1,0 +1,101 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`bumpedOver` promises this of its result:
+
+    0 <= r && r < 256
+
+and I cannot show it here:
+
+103|     Array.update i (\x -> x + 1) cells
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= r && r <= 255
+
+What I know here:
+
+    0 <= x && x <= 255      from the refinement on `c`
+    x == r || x + 1 == r    from what `update`'s callback makes
+
+With `r = 256` and `x = 255`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`bytesShort` promises this of its result:
+
+    0 <= c && c < 255
+
+and I cannot show it here:
+
+37|>    Array.mapAndKeepJust
+38|>        (\x ->
+39|>            if 0 <= x && x < 256 then
+40|>                Just x
+41|>
+42|>            else
+43|>                Nothing
+44|>        )
+45|>        raw
+
+Here, with this value for its result, that is:
+
+    0 <= c && c <= 254
+
+What I know here:
+
+    the case at 39:13 is Just        from what `mapAndKeepJust`'s callback makes
+    the case at 39:13.Just.0 == c    from the `Just` written here
+    (0 <= x && x <= 255 && the case at 39:13 is Just)
+        || ((x < 0 || 256 <= x) && the case at 39:13 is Nothing)
+        from the case on line 39
+    (0 <= x && x <= 255 && the case at 39:13 is Just && x == the case at 39:13.J
+ust.0)
+        || ((x < 0 || 256 <= x) && the case at 39:13 is Nothing)
+        from the case on line 39
+
+With `c = 255`, `the case at 39:13.Just.0 = 255` and `x = 255`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`keep` requires this of its argument `x`:
+
+    Array.member x items
+
+and I cannot show it here:
+
+135|     keep (Array.getProven 0 (Array.pushFirst extra items))
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    member (getProven's result at 135:10) items == 1
+
+I know nothing here that bears on it.
+
+With `member (getProven's result at 135:10) items = False`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`spreadShort` promises this of its result:
+
+    0 <= e && e < 9
+
+and I cannot show it here:
+
+88|     Array.mapAndFlatten (\x -> Array.repeat 2 (modBy 10 x)) raw
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= e && e <= 8
+
+What I know here:
+
+    modBy 10 x == e    from what `repeat` is given
+
+With `e = 9`, `modBy 10 x = 9` and `x = 9`, it is False.
+

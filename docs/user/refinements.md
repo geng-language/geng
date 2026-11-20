@@ -379,7 +379,11 @@ the same of an `Array.Builder` and of a `Maybe`'s payload, at a signature's
 arguments and result and at a record alias's field. What each element is,
 is known wherever one is read and asked wherever an array is given, a
 table saying what `core`'s array functions do with elements (`set`,
-`pushLast`, a literal, what `map`'s or `initialize`'s callback makes). A
+`pushLast`, a literal, what the callback of `map`, `initialize`, `update`,
+`mapAndKeepJust` or `mapAndFlatten` makes, §WR51). What `reverse`,
+`keepIf`, `slice` and the other functions that keep some of an array's
+elements return is known to hold only the original's, so an element read
+out of it is `Array.member` of the original. A
 lambda given to `core`'s `map`, `indexedMap`, `keepIf`, `any`, `all`,
 `findFirst`, `update`, `sortBy`, `sortWith` or `Maybe.map` knows each
 element it is handed as one of the array's, so `Array.map (\n -> needs n)

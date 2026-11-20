@@ -70,7 +70,9 @@ key, `layers` at 1,000 fields checked natively in 19.0 s where it was
 what it proves found and fixed (§WR49, Dgmk38); and the facts the walk
 learns indexed as it learns them, so a question costs its cone and
 `layers` grows linearly, 1,000 fields checked natively in 12.2 s (§WR50,
-Dgmk39).**
+Dgmk39); and the elements `mapAndKeepJust`, `mapAndFlatten` and `update`
+make, and what `reverse`, `keepIf` and the other keeping functions return
+known to be the original's (§WR51).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -4378,6 +4380,33 @@ growing cones, and none in indexing.
   `accept/string-promoted` on `geng-c-gc` and `scaling`'s
   `source/declarations` at 64,000 timed out under the full load and pass
   alone, the two flakes seen before.
+
+## WR51 · The elements `mapAndKeepJust`, `mapAndFlatten` and `update` make (2026-11-20)
+
+What §WR31.3 and §WR47 left. **`corpus/refine/element-gaps`: 21 goals,
+the 17 true ones proved and the 4 false ones refuted.**
+
+- **`mapAndKeepJust` and `mapAndFlatten`** (`Array`'s, `Set`'s
+  `mapAndKeepJust`, and `Dict`'s for its values, its callback handed a key
+  and a value) are §WR33's `flatten`: each element is one of the
+  callback's result's, a `Just`'s payload or an array's element, walked
+  again as §WR31 walks `map`'s. A payload taken so is known to come from a
+  `Just` (`justTag`); without that, `if 0 <= x && x < 256 then Just x
+  else Nothing` was refuted with `x = -1`, the `Nothing` branch's payload.
+  The same holds for `Maybe.andThen`'s payload, which is read only where
+  its result is a `Just`.
+- **`update`** (`Array`'s and `Array.Builder`'s): `Made.orElement`, the
+  element handed or the callback's result for it, `x == r || f x == r`,
+  the disjunction §WR31.3 said `made` did not hold. `Builder.update`'s
+  callback is handed an element, as `Array.update`'s was.
+- **Kept elements are members** (§WR47): what `slice`, `take…`, `drop…`,
+  `reverse`, the sorts, `keepIf`, `remove…`, `Builder`'s copies and `Set`'s
+  `intersect`, `diff`, `remove`, `keepIf`, `fromArray` and `toArray` return
+  holds only the original's elements (`knowWithin`), so an element read out
+  of it is `Array.member` of the original. One `pushFirst` made is not.
+
+**Left:** a join's (`append`'s) callbacks; `Dict.update`'s values, its
+callback handed a `Maybe`; a value one of a container's by equality.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 

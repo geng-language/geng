@@ -11168,8 +11168,9 @@ the way to build the first Geng-written compiler from source.
       own callback promised only its container's elements, `(x : a where
       Array.member x items)`, asked where called and known in a caller's
       lambda (§WR47, Dgmk36), which §WR42 left. Left by §WR47: a value one
-      of a container's by equality rather than by where it was read, and an
-      element of `reverse`'s or `keepIf`'s array as one of the original's.
+      of a container's by equality rather than by where it was read; an
+      element of `reverse`'s or `keepIf`'s array as one of the original's
+      is built (§WR51).
       A function passed by its name, or partially applied, where `core`
       hands its callback elements is the lambda that calls it (§WR48,
       Dgmk37), which §WR42 and §WR47 left. Left by §WR48: a name handed
@@ -11187,8 +11188,9 @@ the way to build the first Geng-written compiler from source.
       `Maybe` a callback made, a `Dict`'s values and `Result`'s `Ok`,
       `String.firstIndexOf`'s index. Left by §WR32: a signature's record's and a variant's
       fields' elements, and an element written as a refined alias. Left by §WR31:
-      `update`, `mapAndKeepJust` and `mapAndFlatten`'s elements, and a
-      join's callbacks. Left by §WR21: a call inside
+      a join's callbacks; `update`'s, `mapAndKeepJust`'s and
+      `mapAndFlatten`'s elements are built (§WR51), and `Dict.update`'s
+      values are left. Left by §WR21: a call inside
       a remainder is written without parentheses; a refutation whose model
       gives a call other than `Bitwise`'s a value is reported as refuted
       though the value may be impossible (§WR26 settles `Bitwise`'s).

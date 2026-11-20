@@ -4479,7 +4479,8 @@ array `element.from` at its argument `element.binder`, or for an index at
 `index.binder` from `index.low` up to and not including `index.high`. `env`
 is where the call was, and `ctx` its module's. With `flatten`, the element is
 not the result but its own element, as `Maybe.andThen`'s payload is its
-callback's result's (§WR33). `key` is a `Dict`'s key `Dict.map` hands its
+callback's result's (§WR33). With `orElement`, the element is the result or
+the element it was handed, as `update`'s are (§WR51). `key` is a `Dict`'s key `Dict.map` hands its
 callback beside the value (§WR46), one of the keys of `key.from`.
 -}
 type alias Made =
@@ -4490,6 +4491,7 @@ type alias Made =
     , key : Maybe { binder : Int, from : String }
     , index : Maybe { binder : Int, low : Lin, high : Lin }
     , flatten : Bool
+    , orElement : Bool
     , origin : String
     }
 
@@ -4862,10 +4864,22 @@ madeElement env e made state =
             in
             when { flatten = made.flatten, value = walked.value } is
                 { flatten = False, value = VInt r } ->
-                    knowHere env (F.eq e r) made.origin after
+                    if made.orElement then
+                        -- the element handed, kept, or the result made of it
+                        when made.element |> Maybe.andThen (\el -> valueAt el.binder) is
+                            Just (VInt x) ->
+                                knowHere env (F.any [ F.eq e x, F.eq e r ]) made.origin after
+
+                            _ ->
+                                after
+
+                    else
+                        knowHere env (F.eq e r) made.origin after
 
                 { flatten = True, value = VCustom c } ->
-                    readElement env c.key (VInt e) (payloadKnown c after)
+                    -- a payload, so the callback's `Maybe` was a `Just`
+                    -- (§WR51)
+                    readElement env c.key (VInt e) (knowHere env (F.eq c.tag (Lin.fromInt justTag)) made.origin (payloadKnown c after))
 
                 { flatten = True, value = VContainer key } ->
                     readElement env key (VInt e) after
@@ -5128,6 +5142,9 @@ handedOf e args =
                             { module_ = "Array", name = "update", arity = 3 } ->
                                 Just { callback = 1, elements = [ { binder = 0, from = 2, keys = False } ] }
 
+                            { module_ = "Array.Builder", name = "update", arity = 3 } ->
+                                Just { callback = 1, elements = [ { binder = 0, from = 2, keys = False } ] }
+
                             { module_ = "Array", name = "sortWith", arity = 2 } ->
                                 Just { callback = 0, elements = [ { binder = 0, from = 1, keys = False }, { binder = 1, from = 1, keys = False } ] }
 
@@ -5322,6 +5339,40 @@ elementTable ctx env e exprs args result state =
 
         -- with `flatten`, each element is one of the callback's result's
         byCallbackAs flatten at element dictKey index st =
+            byCallbackHow { flatten = flatten, orElement = False } at element dictKey index st
+
+        -- each element of the array at `from` kept, or the callback at `at`'s
+        -- result for it (§WR51)
+        updated at from =
+            when arg from is
+                VContainer key ->
+                    byCallbackHow { flatten = False, orElement = True } at (Just { binder = 0, from = key }) Nothing Nothing state
+
+                _ ->
+                    state
+
+        -- each element one of the callback at `at`'s result's, for an
+        -- element of the container at `from` (§WR51): `mapAndKeepJust`'s a
+        -- `Just`'s payload, `mapAndFlatten`'s an array's element
+        flattened at from =
+            when arg from is
+                VContainer key ->
+                    byCallbackAs True at (Just { binder = 0, from = key }) Nothing Nothing state
+
+                _ ->
+                    state
+
+        -- the result's elements each one of the container's at `i`
+        -- (§WR47, §WR51), after `st`
+        within i st =
+            when { inner = containerKey result, outer = containerKey (arg i) } is
+                { inner = Just inner, outer = Just outer } ->
+                    knowWithin inner outer st
+
+                _ ->
+                    st
+
+        byCallbackHow how at element dictKey index st =
             when { result = containerKey result, callback = Array.get at exprs |> Maybe.andThen asLambda } is
                 { result = Just key, callback = Just callback } ->
                     let
@@ -5339,7 +5390,8 @@ elementTable ctx env e exprs args result state =
                               , element = element
                               , key = dictKey
                               , index = index
-                              , flatten = flatten
+                              , flatten = how.flatten
+                              , orElement = how.orElement
                               , origin = "from what `" ++ (callee |> Maybe.map .name |> Maybe.withDefault "") ++ "`'s callback makes"
                               }
                             ]
@@ -5528,6 +5580,18 @@ elementTable ctx env e exprs args result state =
                         _ ->
                             state
 
+                { module_ = "Array", name = "mapAndKeepJust", arity = 2 } ->
+                    flattened 0 1
+
+                { module_ = "Array", name = "mapAndFlatten", arity = 2 } ->
+                    flattened 0 1
+
+                { module_ = "Array", name = "update", arity = 3 } ->
+                    updated 1 2
+
+                { module_ = "Array.Builder", name = "update", arity = 3 } ->
+                    updated 1 2
+
                 { module_ = "Array", name = "append", arity = 2 } ->
                     made [] [ 0, 1 ]
 
@@ -5552,14 +5616,14 @@ elementTable ctx env e exprs args result state =
                 { module_ = "Array", name = name, arity = arity } ->
                     -- each keeps some of its last argument's elements
                     if Array.member name [ "slice", "takeFirst", "takeLast", "dropFirst", "dropLast", "reverse", "sort", "sortBy", "sortWith", "keepIf", "indexedKeepIf", "remove", "removeMany" ] && arity >= 1 then
-                        made [] [ arity - 1 ]
+                        within (arity - 1) (made [] [ arity - 1 ])
 
                     else
                         state
 
                 { module_ = "Array.Builder", name = name, arity = arity } ->
                     if Array.member name [ "fromArray", "toArray", "copy", "slice", "copyWithin", "rotate" ] && arity >= 1 then
-                        made [] [ arity - 1 ]
+                        within (arity - 1) (made [] [ arity - 1 ])
 
                     else
                         state
@@ -5599,17 +5663,20 @@ elementTable ctx env e exprs args result state =
                         _ ->
                             state
 
+                { module_ = "Set", name = "mapAndKeepJust", arity = 2 } ->
+                    flattened 0 1
+
                 { module_ = "Set", name = name, arity = arity } ->
                     -- each keeps some of its first argument's elements, or
                     -- its last's
                     if Array.member name [ "intersect", "diff" ] && arity == 2 then
-                        made [] [ 0 ]
+                        within 0 (made [] [ 0 ])
 
                     else if Array.member name [ "remove", "keepIf" ] && arity == 2 then
-                        made [] [ 1 ]
+                        within 1 (made [] [ 1 ])
 
                     else if Array.member name [ "fromArray", "toArray" ] && arity == 1 then
-                        made [] [ 0 ]
+                        within 0 (made [] [ 0 ])
 
                     else
                         state
@@ -5652,7 +5719,14 @@ elementTable ctx env e exprs args result state =
                         dictOf [] [] [ 1 ]
 
                     else if name == "mapAndKeepJust" && arity == 2 then
-                        madeKeys state [] [ 1 ]
+                        -- its values each a `Just`'s payload its callback
+                        -- makes of a key and a value (§WR51)
+                        when arg 1 is
+                            VContainer from ->
+                                madeKeys (byCallbackAs True 0 (Just { binder = 1, from = from }) (containerKey (keysOf (arg 1)) |> Maybe.map (\k -> { binder = 0, from = k })) Nothing state) [] [ 1 ]
+
+                            _ ->
+                                madeKeys state [] [ 1 ]
 
                     else if name == "update" && arity == 3 then
                         madeKeys state [ 0 ] [ 2 ]
