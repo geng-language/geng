@@ -1,8 +1,8 @@
-module Refined exposing (getProven, half, count, index, size, each, keep, Count, total, cells, paints, Screen, digit, lookup)
+module Refined exposing (getProven, half, count, index, size, each, keep, Count, total, cells, paints, Screen, digit, lookup, visit)
 
 {-| Each change here can break a caller's program, so the diff is a MAJOR (m4-refine.md §RF11.4, §RF29).
 
-@docs getProven, half, count, index, size, each, keep, Count, total, cells, paints, Screen, digit, lookup
+@docs getProven, half, count, index, size, each, keep, Count, total, cells, paints, Screen, digit, lookup, visit
 -}
 
 import Dict exposing (Dict)
@@ -107,3 +107,9 @@ digit code =
 lookup : Dict (k : Int where 0 <= k && k < 16) String -> Int
 lookup table =
     Dict.count table
+
+
+{-| `visit`: no longer promises its callback anything. -}
+visit : (a -> Bool) -> Array a -> Bool
+visit f items =
+    Array.any (\x -> f x) items

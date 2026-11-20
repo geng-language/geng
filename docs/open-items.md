@@ -11150,9 +11150,13 @@ the way to build the first Geng-written compiler from source.
       through the transient (§WR40, Dgmk34). Quad's `accwalk` no longer
       names a set the pass writes in place (§WR41). An element a callback
       of `core`'s is handed is known as one of its array's, and a `let`'s
-      constant is read as a top-level one is (§WR42, Dgmk33). Left by
-      §WR42: a package's own callbacks handing elements, which no
-      signature can say. `Set`'s elements and `Dict`'s keys and values
+      constant is read as a top-level one is (§WR42, Dgmk33). A function's
+      own callback promised only its container's elements, `(x : a where
+      Array.member x items)`, asked where called and known in a caller's
+      lambda (§WR47, Dgmk36), which §WR42 left. Left by §WR47: a value one
+      of a container's by equality rather than by where it was read, and an
+      element of `reverse`'s or `keepIf`'s array as one of the original's.
+      `Set`'s elements and `Dict`'s keys and values
       refined, known where read and handed to `core`'s callbacks, and
       owed where made (§WR46, Dgmk35). A name a pop left read by `get` before
       the push, through the transient (§WR44), which §WR40 left. Code's `b ^ k` owes its type's range (§WR45). Left by §WR38: a

@@ -448,7 +448,18 @@ modelText context model f =
         |> Array.map
             (\atom ->
                 { name = displayAtom context atom
-                , value = Dict.get atom model |> Maybe.map BigInt.toString |> Maybe.withDefault "0"
+                , value =
+                    when Check.memberParts atom is
+                        -- a membership, a `Bool` (§WR47)
+                        Just _ ->
+                            if Dict.get atom model == Just BigInt.one then
+                                "True"
+
+                            else
+                                "False"
+
+                        Nothing ->
+                            Dict.get atom model |> Maybe.map BigInt.toString |> Maybe.withDefault "0"
                 }
             )
         |> Array.sortBy
@@ -467,6 +478,16 @@ modelText context model f =
 
 displayAtom : Context -> String -> String
 displayAtom context atom =
+    when Check.memberParts atom is
+        Just m ->
+            "member " ++ (Dict.get m.id context.display |> Maybe.withDefault m.id) ++ " " ++ (Dict.get m.container context.display |> Maybe.withDefault m.container)
+
+        Nothing ->
+            displayMeasureAtom context atom
+
+
+displayMeasureAtom : Context -> String -> String
+displayMeasureAtom context atom =
     when String.split " " atom is
         [ measure, key ] ->
             measure ++ " " ++ (Dict.get key context.display |> Maybe.withDefault key)

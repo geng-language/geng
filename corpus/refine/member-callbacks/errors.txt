@@ -1,0 +1,133 @@
+-- REFINEMENT NOT CHECKED ---------------------------------------- src/Main.geng
+
+I cannot check `keep`'s refinements here:
+
+80|     Array.any keep items
+                  ^^^^
+
+The reason: keep is used as a value, so its calls are not seen (D829).
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`keep` requires this of its argument `x`:
+
+    Array.member x items
+
+and I cannot show it here:
+
+66|     Array.any (\x -> keep x) others
+                         ^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    member x items == 1
+
+I know nothing here that bears on it.
+
+With `member x items = False`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`needs` requires this of its argument `n`:
+
+    0 <= n && n <= 1048576
+
+and I cannot show it here:
+
+152|     Lib.everyOf (\x -> needs x > 4) sizes
+                            ^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= x && x <= 1048576
+
+What I know here:
+
+    0 <= x && x <= 1048577    from the refinement on `n`
+
+With `x = 1048577`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`needs` requires this of its argument `n`:
+
+    0 <= n && n <= 1048576
+
+and I cannot show it here:
+
+122|     anyOf (\x -> needs x > 4) sizes
+                      ^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= x && x <= 1048576
+
+I know nothing here that bears on it.
+
+With `x = -1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`needs` requires this of its argument `n`:
+
+    0 <= n && n <= 1048576
+
+and I cannot show it here:
+
+116|     anyOf (\x -> needs x > 4) sizes
+                      ^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= x && x <= 1048576
+
+What I know here:
+
+    0 <= x && x <= 1048577    from the refinement on `n`
+
+With `x = 1048577`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`keep` requires this of its argument `x`:
+
+    Array.member x items
+
+and I cannot show it here:
+
+72|     Array.any (\x -> keep (x + 1)) items
+                         ^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    member (x + 1) items == 1
+
+I know nothing here that bears on it.
+
+With `member (x + 1) items = False`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`keep` requires this of its argument `x`:
+
+    Array.member x items
+
+and I cannot show it here:
+
+60|     keep fallback
+        ^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    member fallback items == 1
+
+I know nothing here that bears on it.
+
+With `member fallback items = False`, it is False.
+

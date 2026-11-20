@@ -58,7 +58,10 @@ exact functions in a predicate (§WR43); and a name a pop left read by
 `get` through the transient (§WR44); and code's `b ^ k` at a fixed width
 owing its type's range, as a `*` does (§WR45); and a `Set`'s elements and
 a `Dict`'s keys and values refined, read and owed as an array's elements
-are (§WR46, Dgmk35).**
+are (§WR46, Dgmk35); and a function's own callback promised only its
+container's elements, `(x : a where Array.member x items) -> b`, asked
+where the function calls it and known in a caller's lambda (§WR47,
+Dgmk36).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -4045,6 +4048,95 @@ neither is handed one; `toKeyValues`, `fromStringPairs` and both
 measure of their own, so that it has a key is not known where its keys
 are owed. A package's own callbacks handing elements is §WR42.4's first.
 
+## WR47 · A function's own callback handed its container's elements (2026-11-19)
+
+§WR42.4's first and §WR46.5's last. **A signature may say that its
+callback is handed only elements of one of its containers,
+`((x : a where Array.member x items) -> Bool) -> (items : Array a) -> Bool`,
+or `Set.member x s`, or `Dict.member k d` of a dictionary's keys. Where the
+function calls the callback, the argument is asked to be one, which it is
+when it was read out of `items`; where a caller passes a lambda, the lambda
+knows its argument is one, and so knows what `items`' elements are known
+to be. `corpus/refine/member-callbacks`: 21 goals, the 14 true ones
+proved, the 6 false ones refuted, and a callback passed by its name not
+checked, as D829 has it.**
+
+### WR47.1 · The form
+
+The callback's own argument is refined, as `each`'s `(i : Int where 0 <= i
+&& i < n)` already is, by a call a program could write: `Array.member x
+items` is what `x` is, so it is not a new syntax, and the name it reads,
+`items`, is an argument after it, which a callback's predicate may already
+name (§RF13.2). A signature promising its callback nothing writes `(a ->
+Bool) -> Array a -> Bool` as before. The other form considered was a
+marker on the container, which would have been grammar of its own.
+
+Code writes its own such functions: a rough count of top-level signatures
+taking a function and an `Array`, `Set` or `Dict` finds 7 in puritty and 48
+in `packages/`, outside tests.
+
+### WR47.2 · The front end
+
+Both parsers take `member` as they take `BigInt`'s two-operand functions,
+by the name (`bitOperations`; `compiler-common`'s parse test gains one, 515
+tests). The canonicalizer accepts it only of `core`'s `Array`, `Set` or
+`Dict`, and only of two names or fields: it says where a value came from,
+so `Array.member (x + 1) items` is `NOT A MEASURE` with what it takes
+(`RefinementMemberArguments`). `member` asks `Eq` or `Ord` of its type; a
+membership is no comparison, so its annotation is taken with its classes
+cleared, and the signature is asked for neither and Core is handed no
+dictionary.
+
+### WR47.3 · The checker
+
+A membership is a `Bool`'s atom, `member <value> of <container>`, its
+container the key that container's elements are known by (a `Dict`'s
+keys' for `Dict.member`, `keysOf`). A value is named by what it is: an
+`Int` by its sum, a record, a custom type's value or a container by its
+key, and a value of a type variable by a key of its own, `VOpaque`, where
+before it was a value nothing could be said of. A refutation shows it as
+the predicate reads, `member x items = False`, and `geng package diff`'s
+reasons do too.
+
+`readElement` knows the membership of what it reads, in its container and
+in every container that container is within: a `Maybe` that `get`,
+`first`, `last`, `findFirst` or `findLast` gives is within its array
+(`State.within`), so `when Array.get 0 items is Just x -> keep x` is
+proved. Where a refinement is known, each top-level `member` of it is read
+as if the value were read out of its container (`knowMembers`): a
+function's own arguments at its entry, a callback's arguments in a
+caller's lambda, and a call's result. That last is how a caller's lambda
+learns `needs x`'s `0 <= x`: `x` is one of `sizes`', whose elements are.
+
+### WR47.4 · What holds it
+
+- **`corpus/refine/member-callbacks`**, 21 goals, two modules: the
+  callback called with `Array.any`'s, `Array.map`'s, `get`'s and `last`'s
+  element, with an argument promised the same, and through another
+  function promising the same; a `Set`'s members and a `Dict`'s keys; a
+  caller's lambda knowing its array's, set's and keys' facts, in its own
+  module and across one. Refuted: a value the caller gave, an element of
+  another array, `x + 1`, and a caller whose elements may be one past, or
+  of whom nothing is known. With `readElement` knowing no membership the
+  case fails.
+- **`corpus/reject/refinement-member-arguments`**.
+- **`corpus/refine/semver/major`** gains a callback whose membership
+  promise is gone, a MAJOR change.
+- **Every gate but `fmt-fuzz`**, as `member` is a call's name and no new
+  syntax: `scaling`'s `source/declarations` timeout and `string-promoted`
+  on `geng-c-gc` came under the full run's load and pass alone; `refine`
+  is 71 cases, `oracle` 66 programs.
+
+### WR47.5 · Left
+
+A value is one of a container's by what it is named, not by what it
+equals: `keep 3` is not proved when `3` is known to be an element, nor is
+an element of `Array.reverse items` or `keepIf`'s known to be one of
+`items`', as only a `Maybe` is within its array. `Dict.member` is of keys;
+a dictionary's values have no `member`. The callback passed by its name
+to a function, `Array.any keep items`, is not followed (D829); the lambda
+`\x -> keep x` is the way.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
@@ -4103,6 +4195,15 @@ after it, the type checker's operator table, the wire, the checker's term
 reader, learns a new operator; a side that is not a literal, an exponent
 below zero and one past 4,096 are refused where they are written, the
 number being one a type is written at (§WR37).
+
+## Dgmk36 · A callback handed only its container's elements says so with `member`
+
+A function promises its callback only elements of its container by
+refining the callback's argument with `Array.member x items`,
+`Set.member x s` or `Dict.member k d`, a call a program could write and no
+new grammar. The checker reads it as where the value came from, an atom
+an element read out of the container makes true, never as a comparison,
+so the type is asked for no `Eq` or `Ord` (§WR47).
 
 ## Dgmk35 · A `Dict`'s value is its element and its key a step of its own
 
@@ -4251,3 +4352,5 @@ reads.
   transient (§WR40).
 - **Dgmk35** — a `Set` is refined as an array; a `Dict`'s value is its
   element and its key a step of its own, `Named.key` on the wire (§WR46).
+- **Dgmk36** — a callback handed only its container's elements says so
+  with `member`, read as where the value came from (§WR47).

@@ -126,6 +126,9 @@ firstOf : (a : Array x where Array.length a > 0) -> x
   `shiftLeftBy`, `shiftRightBy`, `maskTo` and `toSigned`:
   `BigInt.fitsUnsigned 64 x`, `r == BigInt.fromInt n` ([`m4-refine-wrap.md`]
   §WR43, below);
+- `Array.member`, `Set.member` and `Dict.member` of two names or fields, a
+  value and its container: `(x : a where Array.member x items)`, that the
+  value was read out of the container ([`m4-refine-wrap.md`] §WR47, below);
 - `<`, `<=`, `>`, `>=`, `==` and `/=`, each comparing two numbers, and `==`
   and `/=` comparing two conditions, never a condition and a number;
 - `&&`, `||`, `not`, `True`, `False` and parentheses.
@@ -392,6 +395,25 @@ lambda given to `map`, `keepIf`, `any`, `all`, `findFirst` or `partition`
 reads one, and asked of what `set`, `singleton`, `union`, `remove`,
 `update` and `map` make. A key or a value names each in turn, so only its
 own predicate reads it, and neither is `taken`: its `Dict` is.
+
+A function of your own may promise its callback only elements of one of
+its containers, by refining the callback's argument with `member`
+([`m4-refine-wrap.md`] §WR47, Dgmk36):
+
+```geng
+anyOf : ((x : a where Array.member x items) -> Bool) -> (items : Array a) -> Bool
+anyOf keep items =
+    Array.any (\x -> keep x) items
+```
+
+Where `anyOf` calls `keep`, its argument must have been read out of
+`items`: by a lambda `core`'s functions hand it to, a fold, or the `Just`
+of `get`, `first`, `last` or `findFirst`. A caller's lambda,
+`anyOf (\x -> needs x > 4) sizes`, then knows `x` is one of `sizes`', and
+so whatever `sizes`' elements are known to be. `Set.member x s` says the
+same of a set, and `Dict.member k d` of a dictionary's keys. `member` takes
+two names, never an expression, and asks no `Eq` or `Ord` of the type,
+since it says where the value came from rather than comparing it.
 
 A loop that steps a large array writes it as an owned builder
 ([`m4-refine-wrap.md`] §WR39, Dgmk33): written in place on every target,
@@ -1212,7 +1234,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | after | refined type aliases, and `core`'s `Nat` | built (§RF35) |
 | T1 | records: the checker reads fields, and a predicate reads a record's fields | built (`m4-refine-t1.md` TO4, TO5); a refined alias in a signature's record (TO6, Dnene14); 13 of the 30 rows proved, 10 waiting on constructors (TO7); a predicate on a field (TO8, Dnene15) |
 | T1 | measures with constructors, in six pieces (Dnene16, Dnene17) | `Array.Builder.length` (TO10), constructors and array patterns as facts (TO11), `Maybe.isJust` and `Result.isOk` in `core`'s contracts (TO12), refined payloads (TO13) and `@measure` (TO14) built; recursive measures to come |
-| wrap | wrapping arithmetic, bits and other integer types ([`m4-refine-wrap.md`]) | remainders, `==` on records, equal calls, helpers walked, the JSON report, `@candidate`, `Bitwise` by a constant and between values, `popCount`, the other integer types and `BigInt`, `^` and `2 ^ k`, and refined elements of arrays, builders, record fields and `Maybe` payloads built, a callback's element handed on, `BigInt`'s functions in a predicate, code's `b ^ k` owing its range, and refined `Set` elements and `Dict` keys and values (§WR4 to §WR46); `BigInt.abs`, `min` and `max` in a predicate to come |
+| wrap | wrapping arithmetic, bits and other integer types ([`m4-refine-wrap.md`]) | remainders, `==` on records, equal calls, helpers walked, the JSON report, `@candidate`, `Bitwise` by a constant and between values, `popCount`, the other integer types and `BigInt`, `^` and `2 ^ k`, and refined elements of arrays, builders, record fields and `Maybe` payloads built, a callback's element handed on, `BigInt`'s functions in a predicate, code's `b ^ k` owing its range, refined `Set` elements and `Dict` keys and values, and a function's own callback promised its container's elements with `member` (§WR4 to §WR47); `BigInt.abs`, `min` and `max` in a predicate to come |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
 resolves each predicate's names and type-checks it, then proves every call,

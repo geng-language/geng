@@ -103,5 +103,17 @@ This is a MAJOR change.
             -> (c : Refined.Count where 0 <= c && c < 1000)
         `c`'s refinement promises a caller more than it did.
 
+      - visit :
+            ((x : a where Array.member x items) -> Basics.Bool)
+            -> (items : Array.Array a)
+            -> Basics.Bool
+        -- may call `f` more than once
+        -- lends `f` its 1st argument to look at
+      + visit : (a -> Basics.Bool) -> Array.Array a -> Basics.Bool
+        -- may call `f` more than once
+        -- lends `f` its 1st argument to look at
+        `x`'s refinement `Array.member x items` is gone, and a caller may rely
+        on it: nothing now rules out `member x items = False`.
+
 
 

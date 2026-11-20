@@ -226,10 +226,12 @@ SUITES = [
     # a field's predicate ending at the comma after a shift (§WR12). 510
     # since §WR27: `Bitwise.popCount` of a remainder's operand, and of a
     # measure unparenthesized refused. 511 since §WR37: `^` in a predicate.
+    # 514 since §WR43: `BigInt`'s functions in one. 515 since §WR47: a
+    # container's `member` in a callback's predicate.
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 514, "failed": 0})],
+        [Run("Main", {"passed": 515, "failed": 0})],
         beam=True,
         native=True,
     ),

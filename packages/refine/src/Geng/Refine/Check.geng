@@ -7,6 +7,7 @@ module Geng.Refine.Check exposing
     , atomBounds
     , check
     , checkWith
+    , memberParts
     , predicateOver
     , refused
     , render
@@ -1476,6 +1477,7 @@ type Value
     | VCustom Custom
     | VFunction Callable
     | VInline Inline
+    | VOpaque String
     | VOther
 
 
@@ -1705,6 +1707,9 @@ type alias State =
     -- the refinements on each `Maybe`'s payload that is not an `Int`, by its
     -- key (§WR33)
     , payloadFacts : Dict String (Array PayloadFact)
+    -- the containers each container's elements are all members of, by its
+    -- key: a `Maybe` `Array.get` answered is within its array (§WR47)
+    , within : Dict String (Array String)
     }
 
 
@@ -1802,6 +1807,7 @@ emptyState recording explaining =
     , meantUsed = Dict.empty
     , reasonWords = Dict.empty
     , elements = Dict.empty
+    , within = Dict.empty
     , found = Dict.empty
     , payloadFacts = Dict.empty
     }
@@ -2096,6 +2102,21 @@ refined ctx env written loopInfo bind state =
                 st
                 sig.named
 
+        -- An argument its refinement says is one of a container's, read as
+        -- one (§WR47).
+        memberEntry st =
+            Array.foldl
+                (\n acc ->
+                    when { path = n.path, predicate = n.predicate } is
+                        { path = [ StepArg _ ], predicate = Just p } ->
+                            knowMembers inner names p acc
+
+                        _ ->
+                            acc
+                )
+                st
+                sig.named
+
         tail =
             resultTail (Result env.definition) names sig.named
 
@@ -2124,7 +2145,7 @@ refined ctx env written loopInfo bind state =
         notChecked env sig.binder.span (OwnRefinements env.definition) "" "its definition does not name every argument a refinement is on" reported
 
     else
-        (eval ctx inner tail lambda.body (elementEntry (measuredEntry reported))).state
+        (eval ctx inner tail lambda.body (memberEntry (elementEntry (measuredEntry reported)))).state
 
 
 {-| A loop's line in the report: the invariant inferred for it, as an author
@@ -4410,6 +4431,7 @@ knowResult env name named names value state =
                     when predicate unfolded.names unfolded.expr is
                         Just f ->
                             knowHere env f ("from the result refinement of `" ++ name ++ "`") unfolded.state
+                                |> knowMembers env unfolded.names unfolded.expr
 
                         Nothing ->
                             state
@@ -4598,7 +4620,21 @@ payloadKnown c state =
 {-| An element read out of the array `key` names, where it is read: what its
 elements are known to be is known of it. -}
 readElement : Env -> String -> Value -> State -> State
-readElement env key value state =
+readElement env key value state0 =
+    let
+        -- one of `key`'s, and of every container `key`'s elements are all
+        -- members of (§WR47)
+        state =
+            when memberIdentity value is
+                Just id ->
+                    Array.foldl
+                        (\container acc -> knowHere env (memberFormula id container) "from where it was read" acc)
+                        state0
+                        (Array.pushFirst key (withinOf key state0))
+
+                Nothing ->
+                    state0
+    in
     when value is
         VInt l ->
             when elementsAs state key l is
@@ -4610,6 +4646,142 @@ readElement env key value state =
 
         _ ->
             state
+
+
+{-| What `p`'s top-level `member` calls say, read as elements read out of
+their containers (§WR47). -}
+knowMembers : Env -> Dict String Value -> Expr -> State -> State
+knowMembers env names p state =
+    Array.foldl (\m st -> readElement env m.container m.value (knowPayload env m.container m.value st)) state (membersSaid names p)
+
+
+{-| Which value a value is, for the membership `Array.member x items` says
+(§WR47): an `Int`'s sum, and the key of a record, a custom type's value, a
+container or a value of a type variable. A `Bool` or a function is none. -}
+memberIdentity : Value -> Maybe String
+memberIdentity value =
+    when value is
+        VInt l ->
+            Just (Lin.toString l)
+
+        VRecord r ->
+            Just r.key
+
+        VCustom c ->
+            Just c.key
+
+        VContainer key ->
+            Just key
+
+        VOpaque key ->
+            Just key
+
+        _ ->
+            Nothing
+
+
+{-| That the value `id` names is one of the container `key`'s, as a `Bool`'s
+atom: its name has spaces, so no program's value has it. -}
+memberFormula : String -> String -> Formula
+memberFormula id key =
+    F.eq (Lin.variable ("member " ++ id ++ " of " ++ key)) (Lin.fromInt 1)
+
+
+{-| The containers every element of `key`'s is a member of, besides `key`,
+nearest first. -}
+withinOf : String -> State -> Array String
+withinOf key state =
+    Dict.get key state.within |> Maybe.withDefault []
+
+
+{-| The container `inner` holds only elements of `outer`'s (§WR47). -}
+knowWithin : String -> String -> State -> State
+knowWithin inner outer state =
+    { state | within = Dict.set inner (Array.pushFirst outer (withinOf outer state)) state.within }
+
+
+{-| The containers a predicate's top-level `member` calls say a value is one
+of (§WR47), each with the value: read where the predicate is known as if the
+value were read out of the container, so what its elements are known to be is
+known of it. -}
+membersSaid : Dict String Value -> Expr -> Array { value : Value, container : String }
+membersSaid names e =
+    when e.node is
+        EApp { fn, args } ->
+            when memberCall names fn args is
+                Just m ->
+                    [ m ]
+
+                Nothing ->
+                    []
+
+        -- `a && b`, which the lowering writes as a match on `a` whose
+        -- `False` is `False`
+        ECase { scrutinee, alts, fallback = Nothing } ->
+            let
+                branch ctor =
+                    Array.findFirst
+                        (\alt ->
+                            when alt.pattern is
+                                PCtor { name } ->
+                                    isCore "Basics" ctor name
+
+                                _ ->
+                                    False
+                        )
+                        alts
+                        |> Maybe.map (\found -> found.value.body)
+
+                isFalse body =
+                    when body.node is
+                        ECtor { name, args = [] } ->
+                            isCore "Basics" "False" name
+
+                        _ ->
+                            False
+            in
+            when { yes = branch "True", no = branch "False" } is
+                { yes = Just yes, no = Just no } ->
+                    if isFalse no then
+                        membersSaid names scrutinee ++ membersSaid names yes
+
+                    else
+                        []
+
+                _ ->
+                    []
+
+        _ ->
+            []
+
+
+{-| `Array.member x items`, `Set.member x s` or `Dict.member k d` in a
+predicate (§WR47): the value and the key its container's elements are known
+by, a `Dict`'s keys for `Dict.member`. -}
+memberCall : Dict String Value -> Expr -> Array Expr -> Maybe { value : Value, container : String }
+memberCall names fn args =
+    when (headOf fn).fn.node is
+        EGlobal q ->
+            if q.home.package == "core" && q.name == "member" && Array.member q.home.module_ [ "Array", "Set", "Dict" ] then
+                when Array.map (pathValue names) args is
+                    [ Just v, Just c ] ->
+                        (if q.home.module_ == "Dict" then
+                            keysOf c
+
+                         else
+                            c
+                        )
+                            |> containerKey
+                            |> Maybe.map (\key -> { value = v, container = key })
+
+                    _ ->
+                        Nothing
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
 
 
 {-| `e`, an element of an array a callback made, read where `env` is: the
@@ -5181,12 +5353,15 @@ elementTable ctx env e exprs args result state =
         maybeGives i =
             when { from = arg i, result = result } is
                 { from = VContainer key, result = VCustom c } ->
-                    when Dict.get key state.elements is
-                        Just fact ->
-                            knowElements c.key fact state
+                    knowWithin c.key key state
+                        |> (\st ->
+                                when Dict.get key st.elements is
+                                    Just fact ->
+                                        knowElements c.key fact st
 
-                        Nothing ->
-                            state
+                                    Nothing ->
+                                        st
+                           )
 
                 _ ->
                     state
@@ -5196,7 +5371,7 @@ elementTable ctx env e exprs args result state =
         finds i =
             when { from = arg i, result = result } is
                 { from = VContainer key, result = VCustom c } ->
-                    { state | found = Dict.set c.key key state.found }
+                    knowWithin c.key key { state | found = Dict.set c.key key state.found }
 
                 _ ->
                     state
@@ -5589,8 +5764,23 @@ callbackLambda ctx env callee names callbacks handed lambda state =
                         )
                         withElements
                         handed
+
+                -- an argument the callback's refinement says is one of a
+                -- container's, read as one (§WR47)
+                withMembers =
+                    Array.foldl
+                        (\named acc ->
+                            when { path = named.path, predicate = named.predicate } is
+                                { path = [ StepArg _ ], predicate = Just p } ->
+                                    knowMembers inner cbNames p acc
+
+                                _ ->
+                                    acc
+                        )
+                        withHanded
+                        callbacks
             in
-            (eval ctx { inner | facts = facts } tail body withHanded).state
+            (eval ctx { inner | facts = facts } tail body withMembers).state
 
         _ ->
             state
@@ -9451,7 +9641,7 @@ solve kind definitionName problem goal state =
                                     in
                                     { name = displayOf state a
                                     , value =
-                                        if String.startsWith "b" a then
+                                        if String.startsWith "b" a || isJust (memberParts a) then
                                             if BigInt.compare number BigInt.one == EQ then
                                                 "True"
 
@@ -11041,51 +11231,61 @@ predicate names e =
                     Nothing
 
         EApp { fn, args } ->
-            when operation Dict.empty (headOf fn) args is
-                Just (OCompare { f }) ->
-                    when Array.map (term names) args is
-                        [ Just a, Just b ] ->
-                            Just (f a b)
+            when memberCall names fn args is
+                Just m ->
+                    memberIdentity m.value |> Maybe.map (\id -> memberFormula id m.container)
 
-                        _ ->
-                            Nothing
+                Nothing ->
+                    predicateApp names fn args
 
-                Just ONot ->
-                    Array.first args
-                        |> Maybe.andThen (predicate names)
-                        |> Maybe.map F.not
+        _ ->
+            Nothing
 
-                Just (OEquiv same) ->
-                    when Array.map (predicate names) args is
-                        [ Just a, Just b ] ->
-                            Just (equivalent same a b)
 
-                        _ ->
-                            Nothing
-
-                Just (OIsCtor k) ->
-                    when Array.map (pathValue names) args is
-                        [ Just (VCustom c) ] ->
-                            Just (F.eq c.tag (Lin.fromInt k))
-
-                        _ ->
-                            Nothing
-
-                Just (OBigTest name) ->
-                    -- a `BigInt` test, the condition code's call is
-                    -- (§WR36, §WR43)
-                    let
-                        terms =
-                            Array.mapAndKeepJust (term names) args
-                    in
-                    if Array.length terms == Array.length args then
-                        bigTest name terms
-
-                    else
-                        Nothing
+predicateApp : Dict String Value -> Expr -> Array Expr -> Maybe Formula
+predicateApp names fn args =
+    when operation Dict.empty (headOf fn) args is
+        Just (OCompare { f }) ->
+            when Array.map (term names) args is
+                [ Just a, Just b ] ->
+                    Just (f a b)
 
                 _ ->
                     Nothing
+
+        Just ONot ->
+            Array.first args
+                |> Maybe.andThen (predicate names)
+                |> Maybe.map F.not
+
+        Just (OEquiv same) ->
+            when Array.map (predicate names) args is
+                [ Just a, Just b ] ->
+                    Just (equivalent same a b)
+
+                _ ->
+                    Nothing
+
+        Just (OIsCtor k) ->
+            when Array.map (pathValue names) args is
+                [ Just (VCustom c) ] ->
+                    Just (F.eq c.tag (Lin.fromInt k))
+
+                _ ->
+                    Nothing
+
+        Just (OBigTest name) ->
+            -- a `BigInt` test, the condition code's call is
+            -- (§WR36, §WR43)
+            let
+                terms =
+                    Array.mapAndKeepJust (term names) args
+            in
+            if Array.length terms == Array.length args then
+                bigTest name terms
+
+            else
+                Nothing
 
         _ ->
             Nothing
@@ -11384,7 +11584,9 @@ predicateOver keys e =
                     customAt entry.key
 
                 Neither ->
-                    VOther
+                    -- a type variable's value, which a membership names
+                    -- (§WR47)
+                    lazyValue entry.key entry.type_
     in
     predicate (Dict.map (\_ entry -> valueOf entry) keys) e
 
@@ -12012,7 +12214,19 @@ freshFor display type_ state =
             { value = customAt made.key, state = made.state }
 
         Neither ->
-            { value = VOther, state = state }
+            when type_ is
+                Core.TVar _ ->
+                    -- a value of a type variable, nothing known of it but
+                    -- which value it is, so that it can be one of a
+                    -- container's (§WR47)
+                    let
+                        made =
+                            freshKey display state
+                    in
+                    { value = VOpaque made.key, state = made.state }
+
+                _ ->
+                    { value = VOther, state = state }
 
 
 {-| A record's field: what was written there, or the value its key names
@@ -12077,7 +12291,12 @@ lazyValue key type_ =
             customAt key
 
         Neither ->
-            VOther
+            when type_ is
+                Core.TVar _ ->
+                    VOpaque key
+
+                _ ->
+                    VOther
 
 
 {-| A custom type's value nothing is known of: its tag the atom `key.tag`. -}
@@ -12382,6 +12601,55 @@ displayOf state atom =
 
 displayOfAtom : State -> String -> String
 displayOfAtom state atom =
+    when memberParts atom is
+        Just m ->
+            "member " ++ memberValueDisplay state m.id ++ " " ++ keyDisplay state m.container
+
+        Nothing ->
+            displayOfAtomBy state atom
+
+
+{-| A membership's atom, `memberFormula`'s, as the value and the container
+(§WR47): the container's key has no space, while the value's sum may. -}
+memberParts : String -> Maybe { id : String, container : String }
+memberParts atom =
+    if String.startsWith "member " atom then
+        when String.split " of " (String.dropFirst 7 atom) |> Array.popLast is
+            Just { last, initial } ->
+                if Array.isEmpty initial then
+                    Nothing
+
+                else
+                    Just { id = String.join " of " initial, container = last }
+
+            Nothing ->
+                Nothing
+
+    else
+        Nothing
+
+
+{-| A membership's value: a key by its name, and a sum as its text, in
+parentheses when it has a space. -}
+memberValueDisplay : State -> String -> String
+memberValueDisplay state id =
+    let
+        shown =
+            if String.contains " " id then
+                id
+
+            else
+                keyDisplay state id
+    in
+    if String.contains " " shown then
+        "(" ++ shown ++ ")"
+
+    else
+        shown
+
+
+displayOfAtomBy : State -> String -> String
+displayOfAtomBy state atom =
     when String.split " " atom is
         [ measure, key ] ->
             measureShown state measure ++ " " ++ keyDisplay state key

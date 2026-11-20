@@ -1,0 +1,16 @@
+-- NOT A MEASURE ------------------------------------------------- src/Main.geng
+
+This refinement calls `Array.member` with something other than two names:
+
+9| visit : ((x : Int where Array.member (x + 1) items) -> Bool) -> (items : Array Int) -> Bool
+                           ^^^^^^^^^^^^
+A refinement may say a value is one of a container's, `Array.member x items`,
+where `x` and `items` are each a name of the signature or a field of one. The
+checker reads it as where `x` came from, so it takes no other expression.
+
+A callback whose argument says so, `(x : a where Array.member x items) -> b`, is
+handed only values read out of `items`, and a caller's lambda knows what
+`items`' elements are known to be.
+
+
+Detected problems in 1 module.

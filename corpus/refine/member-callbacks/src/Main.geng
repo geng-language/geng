@@ -1,0 +1,157 @@
+module Main exposing (main)
+
+{-| A function's own callback promised only its container's elements
+(`m4-refine-wrap.md` §WR47, Dgmk36): `(x : a where Array.member x items)`
+is asked where the function calls the callback, of a value read out of
+`items`, and known where a caller's lambda is called, so the lambda knows
+what `items`' elements are known to be.
+-}
+
+import Array
+import Dict exposing (Dict)
+import Lib
+import Set exposing (Set)
+import Task exposing (Task)
+
+
+needs : (n : Int where 0 <= n && n <= 1048576) -> Int
+needs n =
+    n
+
+
+{-| Each element `Array.any` hands its callback is one of `items`'.
+-}
+anyOf : ((x : a where Array.member x items) -> Bool) -> (items : Array a) -> Bool
+anyOf keep items =
+    Array.any (\x -> keep x) items
+
+
+{-| So is `Array.map`'s. -}
+mapAll : ((x : a where Array.member x items) -> b) -> (items : Array a) -> Array b
+mapAll f items =
+    Array.map (\x -> f x) items
+
+
+{-| And `Array.get`'s payload. -}
+firstWhere : ((x : a where Array.member x items) -> Bool) -> (items : Array a) -> Bool
+firstWhere keep items =
+    when Array.get 0 items is
+        Just x ->
+            keep x
+
+        Nothing ->
+            False
+
+
+{-| `Array.last`'s too. -}
+lastWhere : ((x : a where Array.member x items) -> Bool) -> (items : Array a) -> Bool
+lastWhere keep items =
+    when Array.last items is
+        Just x ->
+            keep x
+
+        Nothing ->
+            False
+
+
+{-| A value the caller gave, not one of `items`': refuted. -}
+orFallback : ((x : a where Array.member x items) -> Bool) -> (items : Array a) -> a -> Bool
+orFallback keep items fallback =
+    keep fallback
+
+
+{-| An element of another array: refuted. -}
+fromOthers : ((x : a where Array.member x items) -> Bool) -> (items : Array a) -> Array a -> Bool
+fromOthers keep items others =
+    Array.any (\x -> keep x) others
+
+
+{-| A value made from an element is not one: refuted. -}
+nextOf : ((x : Int where Array.member x items) -> Bool) -> (items : Array Int) -> Bool
+nextOf keep items =
+    Array.any (\x -> keep (x + 1)) items
+
+
+{-| The callback passed by its name to `core`'s `Array.any`, whose callback
+is promised nothing: not checked, since a name passed as a callback is not
+followed. -}
+byName : ((x : a where Array.member x items) -> Bool) -> (items : Array a) -> Bool
+byName keep items =
+    Array.any keep items
+
+
+{-| Handed on to a function that promises its callback the same. -}
+handedOn : ((x : a where Array.member x items) -> Bool) -> (items : Array a) -> Bool
+handedOn keep items =
+    anyOf (\x -> keep x) items
+
+
+{-| An argument promised to be one of `items`' may be handed on. -}
+handOn : ((x : a where Array.member x items) -> Bool) -> (items : Array a) -> (y : a where Array.member y items) -> Bool
+handOn keep items y =
+    keep y
+
+
+{-| A `Set`'s members. -}
+anyMember : ((x : a where Set.member x s) -> Bool) -> (s : Set a) -> Bool
+anyMember keep s =
+    Set.any (\x -> keep x) s
+
+
+{-| A `Dict`'s keys, which `Dict.member` asks of. -}
+anyKey : ((k : key where Dict.member k d) -> Bool) -> (d : Dict key v) -> Bool
+anyKey keep d =
+    Dict.any (\k _ -> keep k) d
+
+
+{-| A caller's lambda knows what `sizes`' elements are. -}
+callerAny : Array (n : Int where 0 <= n && n <= 1048576) -> Bool
+callerAny sizes =
+    anyOf (\x -> needs x > 4) sizes
+
+
+{-| Not when they may be one more: refuted, a size 1048577. -}
+callerWide : Array (n : Int where 0 <= n && n <= 1048577) -> Bool
+callerWide sizes =
+    anyOf (\x -> needs x > 4) sizes
+
+
+{-| Nor when nothing is known of them: refuted. -}
+callerUnknown : Array Int -> Bool
+callerUnknown sizes =
+    anyOf (\x -> needs x > 4) sizes
+
+
+{-| Through `mapAll`. -}
+callerMapped : Array (n : Int where 0 <= n && n <= 1048576) -> Array Int
+callerMapped sizes =
+    mapAll (\x -> needs x) sizes
+
+
+{-| A `Set`'s members, through `anyMember`. -}
+callerSet : Set (n : Int where 0 <= n && n <= 1048576) -> Bool
+callerSet sizes =
+    anyMember (\x -> needs x > 4) sizes
+
+
+{-| A `Dict`'s keys, through `anyKey`. -}
+callerKeys : Dict (n : Int where 0 <= n && n <= 1048576) String -> Bool
+callerKeys table =
+    anyKey (\k -> needs k > 4) table
+
+
+{-| Another module's function promises the same. -}
+callerLib : Array (n : Int where 0 <= n && n <= 1048576) -> Bool
+callerLib sizes =
+    Lib.everyOf (\x -> needs x > 4) sizes
+
+
+{-| And not more: refuted, a size 1048577. -}
+callerLibWide : Array (n : Int where 0 <= n && n <= 1048577) -> Bool
+callerLibWide sizes =
+    Lib.everyOf (\x -> needs x > 4) sizes
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
