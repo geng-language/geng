@@ -1519,6 +1519,9 @@ type alias Custom =
     , tag : Lin
     , ctor : Maybe String
     , known : Dict String Value
+    -- the constructor whose argument is its element, as a container's:
+    -- `Just`, or a `Result`'s `Ok` (§WR54)
+    , payload : String
     }
 
 
@@ -2827,7 +2830,7 @@ leaf ctx env e state =
                             _ ->
                                 shown
                 in
-                { value = VCustom { key = made.key, tag = Lin.fromInt (UInt32.toInt tag), ctor = Just name.name, known = known }, state = asked }
+                { value = VCustom { key = made.key, tag = Lin.fromInt (UInt32.toInt tag), ctor = Just name.name, known = known, payload = payloadOfCtor name }, state = asked }
 
         ERecord { fields } ->
             let
@@ -4614,9 +4617,12 @@ function given it knows the payload as one whose payload is refined is known
 -}
 payloadKnown : Custom -> State -> State
 payloadKnown c state =
-    when { ctor = c.ctor, payload = Dict.get "Just.0" c.known } is
+    when { ctor = c.ctor, payload = Dict.get (c.payload ++ ".0") c.known } is
         { ctor = Just "Nothing" } ->
             madeOf c.key "from `Nothing`" [] [] state
+
+        { ctor = Just "Err" } ->
+            madeOf c.key "from `Err`" [] [] state
 
         { payload = Just v } ->
             if Dict.member c.key state.elements then
@@ -5030,12 +5036,12 @@ owesElements env span about names named container state =
                     -- what its key is known to be
                     let
                         payload =
-                            when Dict.get "Just.0" c.known is
+                            when Dict.get (c.payload ++ ".0") c.known is
                                 Just v ->
                                     v
 
                                 Nothing ->
-                                    lazyValue (c.key ++ ".Just.0") named.binder.type_
+                                    lazyValue (c.key ++ "." ++ c.payload ++ ".0") named.binder.type_
 
                         entered =
                             enter env state
@@ -5162,6 +5168,14 @@ handedOf e args =
                                 else
                                     Nothing
 
+                            -- §WR54
+                            { module_ = "Result", name = name, arity = 2 } ->
+                                if Array.member name [ "map", "andThen" ] then
+                                    one
+
+                                else
+                                    Nothing
+
                             -- §WR46
                             { module_ = "Set", name = name, arity = 2 } ->
                                 if Array.member name [ "map", "keepIf", "mapAndKeepJust", "findFirst", "findLast", "any", "all", "partition" ] then
@@ -5276,7 +5290,7 @@ elementTable ctx env e exprs args result state =
                 EApp app ->
                     when (headOf app.fn).fn.node is
                         EGlobal q ->
-                            if q.home.package == "core" && Array.member q.home.module_ [ "Array", "Array.Builder", "Maybe", "Set", "Dict" ] then
+                            if q.home.package == "core" && Array.member q.home.module_ [ "Array", "Array.Builder", "Maybe", "Result", "Set", "Dict" ] then
                                 Just q
 
                             else
@@ -5430,6 +5444,55 @@ elementTable ctx env e exprs args result state =
                 _ ->
                     state
 
+        -- `withDefault`'s: the default or the payload, of a `Maybe` or a
+        -- `Result`
+        defaulted {} =
+            when { d = arg 0, m = maybeAt 1, r = result } is
+                { d = VInt d, m = Just m, r = VInt r } ->
+                    when elementsAs m.state m.key r is
+                        Just known ->
+                            if Array.isEmpty known.made then
+                                knowHere env (F.any [ F.eq r d, known.formula ]) ("the default or " ++ known.origin) m.state
+
+                            else
+                                -- a payload a callback made (§WR53):
+                                -- the callback walked for a payload
+                                -- of its own, in a scope of its own,
+                                -- since what it learns holds only if
+                                -- there is one; then the default, or
+                                -- that payload and all it learned
+                                let
+                                    placeholder =
+                                        elementAtom m.state
+
+                                    payload =
+                                        Lin.variable placeholder.atom
+
+                                    entered =
+                                        enter env placeholder.state
+
+                                    before =
+                                        Array.length entered.state.known
+
+                                    walked =
+                                        Array.foldl (\mk st -> madeElement entered.env payload mk st) entered.state known.made
+
+                                    learned =
+                                        Array.dropFirst before walked.known
+                                            |> Array.keepIf (\k -> k.scope == entered.env.scope)
+                                            |> Array.map .formula
+
+                                    itself =
+                                        elementsAs walked m.key payload |> Maybe.map .formula |> Maybe.withDefault (F.Truth True)
+                                in
+                                knowHere env (F.any [ F.eq r d, F.all ([ F.eq r payload, itself ] ++ learned) ]) ("the default or " ++ known.origin) walked
+
+                        Nothing ->
+                            m.state
+
+                _ ->
+                    state
+
         -- the `Maybe` at `i`, its payload's fact under its key when it was
         -- written in place
         maybeAt i =
@@ -5489,53 +5552,37 @@ elementTable ctx env e exprs args result state =
                 { module_ = "Maybe", name = "keepIf", arity = 2 } ->
                     made [] [ 1 ]
 
-                { module_ = "Maybe", name = "withDefault", arity = 2 } ->
-                    -- the default or the payload
-                    when { d = arg 0, m = maybeAt 1, r = result } is
-                        { d = VInt d, m = Just m, r = VInt r } ->
-                            when elementsAs m.state m.key r is
-                                Just known ->
-                                    if Array.isEmpty known.made then
-                                        knowHere env (F.any [ F.eq r d, known.formula ]) ("the default or " ++ known.origin) m.state
+                -- a `Result`'s `Ok` as a `Maybe`'s `Just` (§WR54)
+                { module_ = "Result", name = "map", arity = 2 } ->
+                    when maybeAt 1 is
+                        Just m ->
+                            byCallbackAs False 0 (Just { binder = 0, from = m.key }) Nothing Nothing m.state
 
-                                    else
-                                        -- a payload a callback made (§WR53):
-                                        -- the callback walked for a payload
-                                        -- of its own, in a scope of its own,
-                                        -- since what it learns holds only if
-                                        -- there is one; then the default, or
-                                        -- that payload and all it learned
-                                        let
-                                            placeholder =
-                                                elementAtom m.state
-
-                                            payload =
-                                                Lin.variable placeholder.atom
-
-                                            entered =
-                                                enter env placeholder.state
-
-                                            before =
-                                                Array.length entered.state.known
-
-                                            walked =
-                                                Array.foldl (\mk st -> madeElement entered.env payload mk st) entered.state known.made
-
-                                            learned =
-                                                Array.dropFirst before walked.known
-                                                    |> Array.keepIf (\k -> k.scope == entered.env.scope)
-                                                    |> Array.map .formula
-
-                                            itself =
-                                                elementsAs walked m.key payload |> Maybe.map .formula |> Maybe.withDefault (F.Truth True)
-                                        in
-                                        knowHere env (F.any [ F.eq r d, F.all ([ F.eq r payload, itself ] ++ learned) ]) ("the default or " ++ known.origin) walked
-
-                                Nothing ->
-                                    m.state
-
-                        _ ->
+                        Nothing ->
                             state
+
+                { module_ = "Result", name = "andThen", arity = 2 } ->
+                    when maybeAt 1 is
+                        Just m ->
+                            byCallbackAs True 0 (Just { binder = 0, from = m.key }) Nothing Nothing m.state
+
+                        Nothing ->
+                            state
+
+                { module_ = "Result", name = "mapError", arity = 2 } ->
+                    made [] [ 1 ]
+
+                { module_ = "Result", name = "toMaybe", arity = 1 } ->
+                    made [] [ 0 ]
+
+                { module_ = "Result", name = "fromMaybe", arity = 2 } ->
+                    made [] [ 1 ]
+
+                { module_ = "Result", name = "withDefault", arity = 2 } ->
+                    defaulted {}
+
+                { module_ = "Maybe", name = "withDefault", arity = 2 } ->
+                    defaulted {}
 
                 { module_ = "Array", name = "singleton", arity = 1 } ->
                     made [ 0 ] []
@@ -8101,7 +8148,7 @@ mergeCustoms origin keyed cs state0 =
         merged =
             Array.foldl payload { known = Dict.empty, state = tagged } ats
     in
-    { value = VCustom { key = made.key, tag = Lin.variable tagAtom, ctor = Nothing, known = merged.known }, state = merged.state }
+    { value = VCustom { key = made.key, tag = Lin.variable tagAtom, ctor = Nothing, known = merged.known, payload = Array.first cs |> Maybe.map (\c -> c.x.payload) |> Maybe.withDefault "Just" }, state = merged.state }
 
 
 {-| Records merged field by field under one key: a field the same in every
@@ -8449,7 +8496,7 @@ lazyFor key p =
                 boolAtom key
 
             else
-                customAt key
+                customAt (payloadOfCtor name) key
 
         PRecord _ ->
             VRecord { key = key, known = Dict.empty }
@@ -8518,7 +8565,7 @@ bindCtor contracts subject name args env state =
                 read =
                     when arg is
                         Just a ->
-                            if isCore "Maybe" "Just" name then
+                            if isCore "Maybe" "Just" name || isCore "Result" "Ok" name then
                                 let
                                     payload =
                                         customPart v name.name 0 a
@@ -12196,7 +12243,7 @@ predicateOver keys e =
                     boolAtom entry.key
 
                 IsCustom ->
-                    customAt entry.key
+                    customAt (payloadOf entry.type_) entry.key
 
                 Neither ->
                     -- a type variable's value, which a membership names
@@ -12826,7 +12873,7 @@ freshFor display type_ state =
                 made =
                     freshKey display state
             in
-            { value = customAt made.key, state = made.state }
+            { value = customAt (payloadOf type_) made.key, state = made.state }
 
         Neither ->
             when type_ is
@@ -12903,7 +12950,7 @@ lazyValue key type_ =
             boolAtom key
 
         IsCustom ->
-            customAt key
+            customAt (payloadOf type_) key
 
         Neither ->
             when type_ is
@@ -12915,9 +12962,35 @@ lazyValue key type_ =
 
 
 {-| A custom type's value nothing is known of: its tag the atom `key.tag`. -}
-customAt : String -> Value
-customAt key =
-    VCustom { key = key, tag = Lin.variable (tagKey key), ctor = Nothing, known = Dict.empty }
+customAt : String -> String -> Value
+customAt payload key =
+    VCustom { key = key, tag = Lin.variable (tagKey key), ctor = Nothing, known = Dict.empty, payload = payload }
+
+
+{-| The constructor whose argument a custom type's element is: a
+`Result`'s `Ok`, and `Just` for a `Maybe` and any other (§WR54). Both are
+their type's first constructor, tag 0 (`justTag`). -}
+payloadOf : Core.Type -> String
+payloadOf type_ =
+    when type_ is
+        Core.TCon { name } ->
+            if isCore "Result" "Result" name then
+                "Ok"
+
+            else
+                "Just"
+
+        _ ->
+            "Just"
+
+
+payloadOfCtor : Core.QualName -> String
+payloadOfCtor name =
+    if isCore "Result" "Ok" name || isCore "Result" "Err" name then
+        "Ok"
+
+    else
+        "Just"
 
 
 {-| A tag's value named by its constructor, so that `key.#tag == k` is shown

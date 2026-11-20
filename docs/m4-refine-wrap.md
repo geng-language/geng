@@ -75,7 +75,8 @@ make, and what `reverse`, `keepIf` and the other keeping functions return
 known to be the original's (§WR51); and `BigInt.abs`, `min` and `max`
 in a predicate, the comparison holding one split on the choice (§WR52);
 and `withDefault` of a `Maybe` a callback made, and `String`'s found
-indexes within its count (§WR53).**
+indexes within its count (§WR53); and a `Result`'s `Ok` refined as a
+`Maybe`'s payload is (§WR54).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -4468,6 +4469,41 @@ true ones proved and the 3 false ones refuted.**
 **Left:** `Result`'s `Ok` and a custom type's arguments refined, which the
 fork still refuses in that place; `findIndex`'s -1; `withDefault` of a
 `Maybe` whose payload is a record, for an `Int` read.
+
+## WR54 · A `Result`'s `Ok` refined (2026-11-20)
+
+What §WR33.6 left. **`corpus/refine/result-ok`: 19 goals, the 17 true
+ones proved and the 2 false ones refuted.**
+
+A `Result`'s `Ok` is its element, as a `Maybe`'s `Just` is: `Result
+String (d : Int where 0 <= d && d < 10)`. Both are their type's first
+constructor, tag 0, so every tag test §WR33 wrote holds unchanged; what
+differs is the payload's name, `Ok.0` against `Just.0`.
+
+- **The fork** (`Canonicalize.Type.containerElement`) takes a name on a
+  `Result`'s second argument as its element, at `[..., Element]`; its first,
+  the error, is canonicalized as any type's argument, so a name there is
+  refused as before. The placement errors list a `Result`'s `Ok` beside a
+  `Maybe`'s payload; ten reject recordings move by that wording alone.
+- **The checker's custom value** carries the constructor whose argument is
+  its element (`Custom.payload`, `Just` or `Ok`), set from the type where a
+  value is made fresh (`payloadOf`) and from the constructor where one is
+  written or matched (`payloadOfCtor`). `payloadKnown` reads `Err` as
+  `Nothing`, a match on `Ok` reads its argument as a `Just`'s is, and a
+  payload owed is named `.Ok.0` in a refutation.
+- **`core`'s `Result`** joins the element table: `map` and `andThen` as
+  `Maybe`'s (walked callbacks, §WR31, §WR33), `withDefault` sharing
+  `Maybe`'s row (with §WR53's walk), `toMaybe`, `fromMaybe` and `mapError`
+  keeping their argument's payload; `handedOf` hands `map`'s and
+  `andThen`'s callbacks the `Ok`.
+
+The three reject cases that refined an `Ok` to be refused
+(`refinement-misplaced`, `refinement-alias-misplaced`,
+`refinement-field-placement`) refine the error instead.
+
+**Left:** a custom type's arguments beyond these; `Result`'s `Ok` in
+`geng package diff`'s comparison, which reads a payload's step but has not
+been tried on a `Result`.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 

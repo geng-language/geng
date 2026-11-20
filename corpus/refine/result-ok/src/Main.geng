@@ -1,0 +1,95 @@
+module Main exposing (main)
+
+{-| A `Result`'s `Ok` refined as a `Maybe`'s payload is (`m4-refine-wrap.md`
+§WR54): asked where an `Ok` is given, known where a match finds one, and
+read through `core`'s `Result` functions.
+-}
+
+import Task exposing (Task)
+
+
+-- ASKED
+
+
+{-| A digit, or why there is none. -}
+digit : Int -> Result String (d : Int where 0 <= d && d < 10)
+digit n =
+    if n < 0 then
+        Err "negative"
+
+    else
+        Ok (modBy 10 n)
+
+
+{-| Not below 9: refuted, with `n = 9`. -}
+digitShort : Int -> Result String (d : Int where 0 <= d && d < 9)
+digitShort n =
+    if n < 0 then
+        Err "negative"
+
+    else
+        Ok (modBy 10 n)
+
+
+-- KNOWN
+
+
+{-| An `Ok` matched is a digit. -}
+fromOk : Result String (d : Int where 0 <= d && d < 10) -> (r : Int where 0 <= r && r < 10)
+fromOk result =
+    when result is
+        Ok d ->
+            d
+
+        Err _ ->
+            0
+
+
+{-| `withDefault`, the default or a digit. -}
+orZero : Result String (d : Int where 0 <= d && d < 10) -> (r : Int where 0 <= r && r < 10)
+orZero result =
+    Result.withDefault 0 result
+
+
+{-| `map`'s callback is handed a digit. -}
+next : Result String (d : Int where 0 <= d && d < 10) -> Result String (e : Int where 1 <= e && e <= 10)
+next result =
+    Result.map (\d -> d + 1) result
+
+
+{-| Not handed a digit, `map`'s result is not one more: refuted. -}
+nextShort : Result String (d : Int where 0 <= d && d < 10) -> Result String (e : Int where 1 <= e && e < 10)
+nextShort result =
+    Result.map (\d -> d + 1) result
+
+
+{-| `andThen`'s `Ok` is its callback's. -}
+small : Result String (d : Int where 0 <= d && d < 10) -> Result String (e : Int where 0 <= e && e < 5)
+small result =
+    Result.andThen
+        (\d ->
+            if d < 5 then
+                Ok d
+
+            else
+                Err "big"
+        )
+        result
+
+
+{-| `toMaybe`'s `Just` is the `Ok`. -}
+asMaybe : Result String (d : Int where 0 <= d && d < 10) -> Maybe (e : Int where 0 <= e && e < 10)
+asMaybe result =
+    Result.toMaybe result
+
+
+main : Task Never {}
+main =
+    let
+        _ =
+            [ fromOk (digit 3), orZero (digit 4), Result.withDefault 0 (next (digit 5)), Result.withDefault 0 (nextShort (digit 5)) ]
+
+        _ =
+            [ Result.withDefault 0 (small (digit 6)), Maybe.withDefault 0 (asMaybe (digit 7)), Result.withDefault 0 (digitShort 8) ]
+    in
+    Task.succeed {}

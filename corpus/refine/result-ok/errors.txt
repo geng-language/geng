@@ -1,0 +1,45 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`digitShort` promises this of its result:
+
+    0 <= d && d < 9
+
+and I cannot show it here:
+
+31|         Ok (modBy 10 n)
+            ^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= modBy 10 n && modBy 10 n <= 8
+
+What I know here:
+
+    0 <= n    from the test on line 27
+    True      where it is `Just`
+
+With `modBy 10 n = 9` and `n = 9`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`nextShort` promises this of its result:
+
+    1 <= e && e < 10
+
+and I cannot show it here:
+
+63|     Result.map (\d -> d + 1) result
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 < the call at 63:5.Ok.0 && the call at 63:5.Ok.0 <= 9
+
+What I know here:
+
+    0 <= d && d <= 9                  from the refinement on `d`
+    d + 1 == the call at 63:5.Ok.0    from what `map`'s callback makes
+
+With `d = 9` and `the call at 63:5.Ok.0 = 10`, it is False.
+
