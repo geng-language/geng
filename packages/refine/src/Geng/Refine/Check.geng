@@ -10377,6 +10377,34 @@ solve kind definitionName problem goal state =
                 _ ->
                     { verdict = verdict, tests = 0 }
 
+        -- a model whose `pow` is not the power of its arguments is asked
+        -- again knowing the power at that exponent, a fact of `pow`, a few
+        -- rounds at most (§WR59): `10 ^ k >= 1` for `k` up to 10 at `Int`
+        -- was refuted at `k = 10` with `pow 10 k = 0`, where it is
+        -- 1,410,065,408
+        powPinned =
+            powRounds 4 hypotheses pinned
+
+        powRounds n hs at =
+            when at.verdict is
+                F.Refuted model ->
+                    let
+                        lemmas =
+                            Array.mapAndKeepJust (powAt model) problem.atoms
+                    in
+                    if n <= 0 || Array.isEmpty lemmas then
+                        { verdict = at.verdict, tests = at.tests, hypotheses = hs }
+
+                    else
+                        let
+                            again =
+                                F.validCounted (hs ++ lemmas) goal
+                        in
+                        powRounds (n - 1) (hs ++ lemmas) { verdict = again.verdict, tests = at.tests + again.tests }
+
+                _ ->
+                    { verdict = at.verdict, tests = at.tests, hypotheses = hs }
+
         -- a question that holds a bit operation between values, or a count
         -- of a value's bits, and that the Omega test did not prove, is put
         -- to the bit-blaster, which reads those exactly where the Omega
@@ -10384,12 +10412,12 @@ solve kind definitionName problem goal state =
         -- Dgmk21): its model is values the program can have
         blasted =
             if Array.any (\f -> Array.any Blast.isBitCall (F.atoms f)) (Array.pushLast goal hypotheses) then
-                when pinned.verdict is
+                when powPinned.verdict is
                     F.Proved ->
                         Nothing
 
                     _ ->
-                        Just (Blast.satisfiable blastBudget (Array.pushLast (F.not goal) hypotheses))
+                        Just (Blast.satisfiable blastBudget (Array.pushLast (F.not goal) powPinned.hypotheses))
 
             else
                 Nothing
@@ -10408,7 +10436,7 @@ solve kind definitionName problem goal state =
                             F.Undecided
 
                 Nothing ->
-                    pinned.verdict
+                    powPinned.verdict
 
         outcome =
             when settled is
@@ -10459,7 +10487,7 @@ solve kind definitionName problem goal state =
                 Nothing
     , state =
         if state.recording then
-            { state | queries = Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = hypotheses, goal = goal, verdict = settled, tests = firstTry.tests + secondTry.tests + pinned.tests } state.queries }
+            { state | queries = Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = powPinned.hypotheses, goal = goal, verdict = settled, tests = firstTry.tests + secondTry.tests + powPinned.tests } state.queries }
 
         else
             state
@@ -10587,75 +10615,93 @@ callNotes state model outcome atoms =
             []
 
 
-{-| Whether a model's value of a `pow` call is the power of its arguments'
-values, wrapped to its type as code's is: then nothing is assumed of it
-(§WR59). An exponent past 4,096 is not computed. -}
-powHolds : Lin.Model -> String -> Bool
-powHolds model atom =
+{-| The value of a `pow` call at its arguments' values in a model, wrapped
+to its type as code's is: its exponent, the exponent's value and the power
+(§WR59). Nothing for another atom, or an exponent past 4,096. -}
+powExact : Lin.Model -> String -> Maybe { exponent : Lin, at : BigInt, value : BigInt }
+powExact model atom =
     when callParts atom is
         Just { function, args } ->
             if isPow (unescapeAtom function) then
-                when Array.map
-                    (\arg ->
-                        if String.startsWith "i" arg then
-                            decodeLin (String.dropFirst 1 arg)
+                when
+                    Array.map
+                        (\arg ->
+                            if String.startsWith "i" arg then
+                                decodeLin (String.dropFirst 1 arg)
 
-                        else
-                            Nothing
-                    )
-                    args is
+                            else
+                                Nothing
+                        )
+                        args
+                is
                     [ Just b, Just e ] ->
                         let
                             base =
                                 Lin.valueIn model b
 
-                            exponent =
+                            at =
                                 Lin.valueIn model e
-
-                            given =
-                                Dict.get atom model |> Maybe.withDefault BigInt.zero
-
-                            expected =
-                                if BigInt.isNegative exponent then
-                                    Just BigInt.zero
-
-                                else
-                                    BigInt.toInt exponent
-                                        |> Maybe.andThen
-                                            (\k ->
-                                                if k <= 4096 then
-                                                    Just (BigInt.powBy k base)
-
-                                                else
-                                                    Nothing
-                                            )
 
                             wrapped x =
                                 when (Width.ofAtom atom).fixed is
                                     Just fixed ->
-                                        let
-                                            size =
-                                                BigInt.add (BigInt.subBy fixed.lo fixed.hi) BigInt.one
-                                        in
-                                        BigInt.modBy size (BigInt.subBy fixed.lo x)
+                                        BigInt.modBy (BigInt.add (BigInt.subBy fixed.lo fixed.hi) BigInt.one) (BigInt.subBy fixed.lo x)
                                             |> Maybe.map (\m -> BigInt.add m fixed.lo)
                                             |> Maybe.withDefault x
 
                                     Nothing ->
                                         x
                         in
-                        when expected is
-                            Just x ->
-                                BigInt.compare (wrapped x) given == EQ
+                        if Basics.not (Lin.isConstant b) then
+                            Nothing
 
-                            Nothing ->
-                                False
+                        else if BigInt.isNegative at then
+                            Just { exponent = e, at = at, value = BigInt.zero }
+
+                        else
+                            BigInt.toInt at
+                                |> Maybe.andThen
+                                    (\k ->
+                                        if k <= 4096 then
+                                            Just { exponent = e, at = at, value = wrapped (BigInt.powBy k base) }
+
+                                        else
+                                            Nothing
+                                    )
 
                     _ ->
-                        False
+                        Nothing
 
             else
-                False
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| Where a model's `pow` is not the power, the fact that at that exponent it
+is: `e /= k || pow == b^k` (§WR59). -}
+powAt : Lin.Model -> String -> Maybe Formula
+powAt model atom =
+    powExact model atom
+        |> Maybe.andThen
+            (\x ->
+                if BigInt.compare x.value (Dict.get atom model |> Maybe.withDefault BigInt.zero) == EQ then
+                    Nothing
+
+                else
+                    Just (F.any [ F.not (F.eq x.exponent (Lin.constant x.at)), F.eq (Lin.variable atom) (Lin.constant x.value) ])
+            )
+
+
+{-| Whether a model's value of a `pow` call is the power of its arguments'
+values, wrapped to its type as code's is: then nothing is assumed of it
+(§WR59). An exponent past 4,096 is not computed. -}
+powHolds : Lin.Model -> String -> Bool
+powHolds model atom =
+    when powExact model atom is
+        Just x ->
+            BigInt.compare x.value (Dict.get atom model |> Maybe.withDefault BigInt.zero) == EQ
 
         Nothing ->
             False

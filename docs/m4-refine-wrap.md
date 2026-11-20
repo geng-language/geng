@@ -80,8 +80,9 @@ indexes within its count (§WR53); and a `Result`'s `Ok` refined as a
 square at least 0 (§WR55); and a join's elements where a callback made one
 side (§WR56); and `Dict.update`'s values, with four holes found on the way
 (§WR57); and a value equal to a container's element one of its members
-(§WR58); and a remainder's call operand bracketed, and a refutation that
-assumes a call's result saying so (§WR59).**
+(§WR58); and a remainder's call operand bracketed, a refutation that
+assumes a call's result saying so, and a `pow`'s wrong model asked again
+(§WR59).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -4635,9 +4636,16 @@ gains two tests that both atoms read back (223).
   bit operation is not named, since the bit-blaster reads it exactly
   (§WR26), nor a membership, which values agreeing on equal values always
   meet (§WR58), nor a `pow` whose value is its arguments' power wrapped to
-  its type, computed from the model (`powHolds`). The one `pow` named,
-  `power-range`'s `tensTooFar`, is right to be: its model says `pow 10 k =
-  0` at `k = 10`, and 10¹⁰ wrapped to `Int` is 1,410,065,408.
+  its type, computed from the model (`powHolds`).
+- **A `pow` whose model value is not the power** is asked again knowing
+  the power at that exponent, `e /= k || pow == b^k`, a fact of `pow`, for
+  at most four rounds (`powAt`), as a product's values are pinned
+  (TO19.4); the lemmas are recorded with the question, so the oracle's Z3
+  reads what proved it. `power-range`'s `tensTooFar`, `10 ^ k >= 1` for `k`
+  from 0 to 10 at `Int`, was refuted with `pow 10 k = 0` at `k = 10`; the
+  power there is 1,410,065,408, and the goal, true at every `k` in range,
+  is proved. Its `10 ^ k` still owes `Int`'s range and is refuted at `k =
+  10`, as it should be.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
