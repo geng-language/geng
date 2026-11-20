@@ -75,7 +75,7 @@ import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Core.Prim as Prim
-import Geng.Refine.Atom exposing (callKey, callLemmas, callOperands, callParts, decodeLin, encodeLin, escapeAtom, isRemainder, largestWithin, powLemmas, remainderKey, remainderLemmas, remainderOperands, remainderParts, unescapeAtom)
+import Geng.Refine.Atom exposing (callKey, callLemmas, callOperands, callParts, decodeLin, encodeLin, escapeAtom, isPow, isRemainder, largestWithin, powLemmas, remainderKey, remainderLemmas, remainderOperands, remainderParts, unescapeAtom)
 import Geng.Refine.Bits as Bits
 import Geng.Refine.Blast as Blast
 import Geng.Refine.Formula as F exposing (Formula)
@@ -7822,17 +7822,15 @@ remainderDisplay state atom =
         |> Maybe.map
             (\{ kind, divisor, dividend } ->
                 let
+                    -- an operand whose text has a space, a remainder, a
+                    -- call, a measure or a product, in parentheses, as code
+                    -- writes it: `modBy 8 (Bitwise.and 7 key)` (§WR59)
                     shown l =
-                        when Lin.variables l is
-                            [ inner ] ->
-                                if isAtom l && isRemainder inner then
-                                    "(" ++ renderLin state l ++ ")"
+                        if isAtom l && String.contains " " (renderLin state l) && Basics.not (String.startsWith "(" (renderLin state l)) then
+                            "(" ++ renderLin state l ++ ")"
 
-                                else
-                                    operand state l
-
-                            _ ->
-                                operand state l
+                        else
+                            operand state l
                 in
                 when kind is
                     "m" ->
@@ -9256,7 +9254,7 @@ decideHow always env span about source goal state =
                     else
                         []
             in
-            { after | goals = Array.pushLast { raised | here = renderFormula after goal, facts = shownFacts after problem.facts, notes = env.notes ++ explained } after.goals }
+            { after | goals = Array.pushLast { raised | here = renderFormula after goal, facts = shownFacts after problem.facts, notes = env.notes ++ explained ++ callNotes after asked.model outcome problem.atoms } after.goals }
 
         else
             after
@@ -10543,6 +10541,124 @@ is undecided: `clearLowest`, two counts of related bits, takes about 6,100
 blastBudget : Int
 blastBudget =
     100000
+
+
+{-| A refutation's caveat (§WR59): the calls its values give a result the
+checker cannot check the function answers for those arguments, a pure
+function's (`u[` or `b[`) but a bit operation, which the bit-blaster reads
+exactly, and a membership, which any values that agree on equal values are
+of some container. Such values may be ones the program cannot have, so the
+error says so beside them. -}
+callNotes : State -> Maybe Lin.Model -> Outcome -> Array String -> Array String
+callNotes state model outcome atoms =
+    let
+        unchecked a =
+            isJust (callParts a)
+                && isNothing (intMembership a)
+                && Basics.not (Blast.isBitCall a)
+                && Basics.not (Maybe.withDefault False (Maybe.map (\m -> powHolds m a) model))
+
+        names =
+            atoms
+                |> Array.keepIf unchecked
+                |> Array.map (\a -> "`" ++ displayOf state a ++ "`")
+                |> Array.foldl
+                    (\n acc ->
+                        if Array.member n acc then
+                            acc
+
+                        else
+                            Array.pushLast n acc
+                    )
+                    []
+    in
+    when { outcome = outcome, names = names } is
+        { outcome = Refuted _, names = [ one ] } ->
+            [ "These values give " ++ one ++ " a result I do not check the call can answer, so they may be values the program cannot have." ]
+
+        { outcome = Refuted _ } ->
+            if Array.isEmpty names then
+                []
+
+            else
+                [ "These values give " ++ String.join ", " names ++ " results I do not check the calls can answer, so they may be values the program cannot have." ]
+
+        _ ->
+            []
+
+
+{-| Whether a model's value of a `pow` call is the power of its arguments'
+values, wrapped to its type as code's is: then nothing is assumed of it
+(§WR59). An exponent past 4,096 is not computed. -}
+powHolds : Lin.Model -> String -> Bool
+powHolds model atom =
+    when callParts atom is
+        Just { function, args } ->
+            if isPow (unescapeAtom function) then
+                when Array.map
+                    (\arg ->
+                        if String.startsWith "i" arg then
+                            decodeLin (String.dropFirst 1 arg)
+
+                        else
+                            Nothing
+                    )
+                    args is
+                    [ Just b, Just e ] ->
+                        let
+                            base =
+                                Lin.valueIn model b
+
+                            exponent =
+                                Lin.valueIn model e
+
+                            given =
+                                Dict.get atom model |> Maybe.withDefault BigInt.zero
+
+                            expected =
+                                if BigInt.isNegative exponent then
+                                    Just BigInt.zero
+
+                                else
+                                    BigInt.toInt exponent
+                                        |> Maybe.andThen
+                                            (\k ->
+                                                if k <= 4096 then
+                                                    Just (BigInt.powBy k base)
+
+                                                else
+                                                    Nothing
+                                            )
+
+                            wrapped x =
+                                when (Width.ofAtom atom).fixed is
+                                    Just fixed ->
+                                        let
+                                            size =
+                                                BigInt.add (BigInt.subBy fixed.lo fixed.hi) BigInt.one
+                                        in
+                                        BigInt.modBy size (BigInt.subBy fixed.lo x)
+                                            |> Maybe.map (\m -> BigInt.add m fixed.lo)
+                                            |> Maybe.withDefault x
+
+                                    Nothing ->
+                                        x
+                        in
+                        when expected is
+                            Just x ->
+                                BigInt.compare (wrapped x) given == EQ
+
+                            Nothing ->
+                                False
+
+                    _ ->
+                        False
+
+            else
+                False
+
+        Nothing ->
+            False
 
 
 {-| Why a goal about a product is undecided: what is known of products,

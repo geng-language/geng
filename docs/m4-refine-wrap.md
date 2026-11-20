@@ -80,7 +80,8 @@ indexes within its count (§WR53); and a `Result`'s `Ok` refined as a
 square at least 0 (§WR55); and a join's elements where a callback made one
 side (§WR56); and `Dict.update`'s values, with four holes found on the way
 (§WR57); and a value equal to a container's element one of its members
-(§WR58).**
+(§WR58); and a remainder's call operand bracketed, and a refutation that
+assumes a call's result saying so (§WR59).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -4615,6 +4616,28 @@ reached, it opens to its value, as a call opens to its arguments.
 also owes `x + 1` its range, refuted at `x = 2147483647`: the membership
 reaches the sum, and a sum reached owes (D799). `packages/refine`'s suite
 gains two tests that both atoms read back (223).
+
+## WR59 · Two report fixes §WR21 left (2026-11-20)
+
+- **A remainder's operand in parentheses** where its text has a space: a
+  call, a measure, a product or another remainder, `divFloor 256
+  (Bitwise.or … blue)` and `modBy (pow 2 k) a` where both were written
+  without them (`remainderDisplay`). A sum shown already in its own
+  parentheses is not given a second pair. `bits-between` and
+  `exponent-value` move by that alone.
+- **A refutation whose values give a call a result** the checker cannot
+  check, a pure function's of the program or of `core` (`mix a`,
+  `getProven 0 bytes`), now says so beside the values: "These values give
+  `mix a`, `mix b` results I do not check the calls can answer, so they may
+  be values the program cannot have." (`callNotes`). It stays refuted,
+  since the values are what the checker has and usually are a real case;
+  making it undecided, tried first, emptied eleven useful counterexamples. A
+  bit operation is not named, since the bit-blaster reads it exactly
+  (§WR26), nor a membership, which values agreeing on equal values always
+  meet (§WR58), nor a `pow` whose value is its arguments' power wrapped to
+  its type, computed from the model (`powHolds`). The one `pow` named,
+  `power-range`'s `tensTooFar`, is right to be: its model says `pow 10 k =
+  0` at `k = 10`, and 10¹⁰ wrapped to `Int` is 1,410,065,408.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 

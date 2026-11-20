@@ -11190,10 +11190,10 @@ the way to build the first Geng-written compiler from source.
       fields' elements, and an element written as a refined alias. Left by §WR31, all
       built: `update`'s, `mapAndKeepJust`'s and `mapAndFlatten`'s elements
       (§WR51), a join's callbacks (§WR56) and `Dict.update`'s values
-      (§WR57). Left by §WR21: a call inside
-      a remainder is written without parentheses; a refutation whose model
-      gives a call other than `Bitwise`'s a value is reported as refuted
-      though the value may be impossible (§WR26 settles `Bitwise`'s).
+      (§WR57). Left by §WR21, built in §WR59:
+      a call inside a remainder is bracketed, and a refutation whose model
+      gives a call other than `Bitwise`'s a value says the value may be
+      impossible (§WR26 settles `Bitwise`'s; `pow`'s are computed).
       Left by §WR19, built in §WR49 (Dgmk38): a cone grown by a worklist
       from an index of its facts, shared by a conjunction's conjuncts, and a
       branch's definitions found by key; `layers` at 1,000 fields 30.9 s to
