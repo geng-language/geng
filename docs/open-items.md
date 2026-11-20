@@ -11184,9 +11184,9 @@ the way to build the first Geng-written compiler from source.
       `2 ^ (2 * k)`. `BigInt`'s exact functions in a predicate (§WR43).
       Left by §WR43, built in §WR52: `BigInt.abs`, `min` and `max` in a
       predicate, the comparison split on the choice. Left by §WR36: its divisions' `Maybe`s, a
-      square known to be at least 0 at every type. Left by §WR33: `withDefault` of a
-      `Maybe` a callback made, a `Dict`'s values and `Result`'s `Ok`,
-      `String.firstIndexOf`'s index. Left by §WR32: a signature's record's and a variant's
+      square known to be at least 0 at every type. Left by §WR33: `Result`'s `Ok`;
+      `withDefault` of a `Maybe` a callback made and
+      `String.firstIndexOf`'s index are built (§WR53). Left by §WR32: a signature's record's and a variant's
       fields' elements, and an element written as a refined alias. Left by §WR31:
       a join's callbacks; `update`'s, `mapAndKeepJust`'s and
       `mapAndFlatten`'s elements are built (§WR51), and `Dict.update`'s

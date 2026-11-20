@@ -73,7 +73,9 @@ learns indexed as it learns them, so a question costs its cone and
 Dgmk39); and the elements `mapAndKeepJust`, `mapAndFlatten` and `update`
 make, and what `reverse`, `keepIf` and the other keeping functions return
 known to be the original's (§WR51); and `BigInt.abs`, `min` and `max`
-in a predicate, the comparison holding one split on the choice (§WR52).**
+in a predicate, the comparison holding one split on the choice (§WR52);
+and `withDefault` of a `Maybe` a callback made, and `String`'s found
+indexes within its count (§WR53).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -4437,6 +4439,35 @@ became `refinement-bigint-count`, refusing `BigInt.bitLength`.
 **Held by:** the quick gate set (refine 74/74, oracle 69/69, the refine
 and `compiler-common` suites on every runtime, every `geng-hs` case) and
 the fork's suite (455 examples). The full sweep is pending.
+
+## WR53 · `withDefault` of a callback's payload, and `String`'s found indexes (2026-11-20)
+
+Two of what §WR33.6 left. **`corpus/refine/payload-gaps`: 8 goals, the 5
+true ones proved and the 3 false ones refuted.**
+
+- **`withDefault` of a `Maybe` a callback made** (`Maybe.map`'s,
+  `andThen`'s, `Array.first` mapped): the payload's fact is a callback to
+  walk (§WR31), not a formula, and `withDefault` read only the formula.
+  The callback is now walked for a payload atom of its own, in a scope of
+  its own, and what that walk learns is taken back only inside the
+  disjunct it belongs to: the result is the default, or that payload with
+  everything the walk learned. Learned outside it, the facts would hold
+  where there is no payload and the callback never ran.
+- **`String.firstIndexOf`, `firstIndexOfFrom` and `lastIndexOf`** answer
+  `Maybe (i : Int where 0 <= i && i <= String.count string)`. The index is
+  `primOffsetToIndex` of an offset `primFind` or `primFindLast` answered,
+  and that prim now declares it: an offset of at least 0, at a codepoint's
+  boundary and within the string, is an index from 0 to the count, as
+  every runtime's conversion counts codepoints before it. Its other use,
+  in `Json.Value`, is a declaration of its own and unchanged. Clamping
+  with `min (count string)` instead would have proved it in Geng, but
+  `count` is a scan on JavaScript where the search may stop early. `core`'s
+  report gains eleven goals, every one proved, and `core-golden` moves only
+  `core.String`'s hashes.
+
+**Left:** `Result`'s `Ok` and a custom type's arguments refined, which the
+fork still refuses in that place; `findIndex`'s -1; `withDefault` of a
+`Maybe` whose payload is a record, for an `Int` read.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 

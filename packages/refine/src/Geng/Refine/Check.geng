@@ -5495,7 +5495,41 @@ elementTable ctx env e exprs args result state =
                         { d = VInt d, m = Just m, r = VInt r } ->
                             when elementsAs m.state m.key r is
                                 Just known ->
-                                    knowHere env (F.any [ F.eq r d, known.formula ]) ("the default or " ++ known.origin) m.state
+                                    if Array.isEmpty known.made then
+                                        knowHere env (F.any [ F.eq r d, known.formula ]) ("the default or " ++ known.origin) m.state
+
+                                    else
+                                        -- a payload a callback made (§WR53):
+                                        -- the callback walked for a payload
+                                        -- of its own, in a scope of its own,
+                                        -- since what it learns holds only if
+                                        -- there is one; then the default, or
+                                        -- that payload and all it learned
+                                        let
+                                            placeholder =
+                                                elementAtom m.state
+
+                                            payload =
+                                                Lin.variable placeholder.atom
+
+                                            entered =
+                                                enter env placeholder.state
+
+                                            before =
+                                                Array.length entered.state.known
+
+                                            walked =
+                                                Array.foldl (\mk st -> madeElement entered.env payload mk st) entered.state known.made
+
+                                            learned =
+                                                Array.dropFirst before walked.known
+                                                    |> Array.keepIf (\k -> k.scope == entered.env.scope)
+                                                    |> Array.map .formula
+
+                                            itself =
+                                                elementsAs walked m.key payload |> Maybe.map .formula |> Maybe.withDefault (F.Truth True)
+                                        in
+                                        knowHere env (F.any [ F.eq r d, F.all ([ F.eq r payload, itself ] ++ learned) ]) ("the default or " ++ known.origin) walked
 
                                 Nothing ->
                                     m.state

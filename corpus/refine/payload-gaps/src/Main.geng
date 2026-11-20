@@ -1,0 +1,81 @@
+module Main exposing (main)
+
+{-| What §WR33 left (`m4-refine-wrap.md` §WR53): `withDefault` of a `Maybe`
+a callback made, the default or the payload the callback made, what the
+callback learns holding only of the payload; and `String.firstIndexOf`'s,
+`firstIndexOfFrom`'s and `lastIndexOf`'s index, within the string's count.
+-}
+
+import Array
+import String
+import Task exposing (Task)
+
+
+{-| A digit or zero. -}
+digitOr : Array Int -> (r : Int where 0 <= r && r < 10)
+digitOr raw =
+    Maybe.withDefault 0 (Maybe.map (\x -> modBy 10 x) (Array.first raw))
+
+
+{-| Not below 9: refuted, the payload 9. -}
+digitOrShort : Array Int -> (r : Int where 0 <= r && r < 9)
+digitOrShort raw =
+    Maybe.withDefault 0 (Maybe.map (\x -> modBy 10 x) (Array.first raw))
+
+
+{-| A default outside: refuted, the default 10. -}
+digitOrTen : Array Int -> (r : Int where 0 <= r && r < 10)
+digitOrTen raw =
+    Maybe.withDefault 10 (Maybe.map (\x -> modBy 10 x) (Array.first raw))
+
+
+{-| A payload `andThen`'s callback tested, or zero. -}
+smallOr : Array Int -> (r : Int where 0 <= r && r < 5)
+smallOr raw =
+    Maybe.withDefault 0
+        (Maybe.andThen
+            (\x ->
+                if 0 <= x && x < 5 then
+                    Just x
+
+                else
+                    Nothing
+            )
+            (Array.first raw)
+        )
+
+
+{-| Where the colon is, or 0: within the line. -}
+colon : (line : String) -> (r : Int where 0 <= r && r <= String.count line)
+colon line =
+    Maybe.withDefault 0 (String.firstIndexOf ":" line)
+
+
+{-| The last one, and one from a start, the same. -}
+lastColon : (line : String) -> (r : Int where 0 <= r && r <= String.count line)
+lastColon line =
+    when String.lastIndexOf ":" line is
+        Just i ->
+            Maybe.withDefault i (String.firstIndexOfFrom 3 ":" line)
+
+        Nothing ->
+            0
+
+
+{-| Not before the end: refuted, an empty line, whose default 0 is its
+count. -}
+colonShort : (line : String) -> (r : Int where 0 <= r && r < String.count line)
+colonShort line =
+    Maybe.withDefault 0 (String.lastIndexOf ":" line)
+
+
+main : Task Never {}
+main =
+    let
+        raw =
+            [ 3, 12 ]
+
+        _ =
+            [ digitOr raw, digitOrShort raw, digitOrTen raw, smallOr raw, colon "a:b", lastColon "a:b", colonShort "a:b" ]
+    in
+    Task.succeed {}

@@ -226,7 +226,10 @@ A function of your own promises the same way, `(r : Maybe Int where
 Maybe.isJust r == (0 <= x))`, and is held to it. `Array.get`'s `Just` does not
 say its index is not negative, since `get -1` reads the last item. What is
 inside a `Just` is said by refining the payload, `Maybe (x : Int where 0 <= x
-&& x < 10)` (below, Dgmk29).
+&& x < 10)` (below, Dgmk29). `String.firstIndexOf`, `firstIndexOfFrom` and
+`lastIndexOf` say theirs is from 0 to `String.count` of the string searched,
+and `withDefault` of a `Maybe` that `Maybe.map`'s or `andThen`'s callback
+made is the default or what the callback made (§WR53).
 
 **A predicate's arithmetic is exact** (D809). It is never run, so
 `at + 4 <= Bytes.length b` means what it says over the integers, and is the
@@ -1249,7 +1252,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | after | refined type aliases, and `core`'s `Nat` | built (§RF35) |
 | T1 | records: the checker reads fields, and a predicate reads a record's fields | built (`m4-refine-t1.md` TO4, TO5); a refined alias in a signature's record (TO6, Dnene14); 13 of the 30 rows proved, 10 waiting on constructors (TO7); a predicate on a field (TO8, Dnene15) |
 | T1 | measures with constructors, in six pieces (Dnene16, Dnene17) | `Array.Builder.length` (TO10), constructors and array patterns as facts (TO11), `Maybe.isJust` and `Result.isOk` in `core`'s contracts (TO12), refined payloads (TO13) and `@measure` (TO14) built; recursive measures to come |
-| wrap | wrapping arithmetic, bits and other integer types ([`m4-refine-wrap.md`]) | remainders, `==` on records, equal calls, helpers walked, the JSON report, `@candidate`, `Bitwise` by a constant and between values, `popCount`, the other integer types and `BigInt`, `^` and `2 ^ k`, and refined elements of arrays, builders, record fields and `Maybe` payloads built, a callback's element handed on, `BigInt`'s functions in a predicate, code's `b ^ k` owing its range, refined `Set` elements and `Dict` keys and values, a function's own callback promised its container's elements with `member`, and a function passed by its name where `core` hands elements (§WR4 to §WR48; §WR49 and §WR50 make the checker faster at scale), the elements `update`, `mapAndKeepJust` and `mapAndFlatten` make (§WR51), and `BigInt.abs`, `min` and `max` in a predicate (§WR52) |
+| wrap | wrapping arithmetic, bits and other integer types ([`m4-refine-wrap.md`]) | remainders, `==` on records, equal calls, helpers walked, the JSON report, `@candidate`, `Bitwise` by a constant and between values, `popCount`, the other integer types and `BigInt`, `^` and `2 ^ k`, and refined elements of arrays, builders, record fields and `Maybe` payloads built, a callback's element handed on, `BigInt`'s functions in a predicate, code's `b ^ k` owing its range, refined `Set` elements and `Dict` keys and values, a function's own callback promised its container's elements with `member`, and a function passed by its name where `core` hands elements (§WR4 to §WR48; §WR49 and §WR50 make the checker faster at scale), the elements `update`, `mapAndKeepJust` and `mapAndFlatten` make (§WR51), and `BigInt.abs`, `min` and `max` in a predicate (§WR52), and `withDefault` of a callback's payload and `String`'s found indexes (§WR53) |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
 resolves each predicate's names and type-checks it, then proves every call,

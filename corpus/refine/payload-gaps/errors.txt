@@ -1,0 +1,77 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`colonShort` promises this of its result:
+
+    0 <= r && r < String.count line
+
+and I cannot show it here:
+
+69|     Maybe.withDefault 0 (String.lastIndexOf ":" line)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= the call at 69:5 && the call at 69:5 < String.count line
+
+What I know here:
+
+    the call at 69:5 == 0
+        || (0 <= the call at 69:5 && the call at 69:5 <= String.count line)
+        the default or from the result refinement of `lastIndexOf`
+
+With `String.count line = 0` and `the call at 69:5 = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`digitOrShort` promises this of its result:
+
+    0 <= r && r < 9
+
+and I cannot show it here:
+
+23|     Maybe.withDefault 0 (Maybe.map (\x -> modBy 10 x) (Array.first raw))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= the call at 23:5 && the call at 23:5 <= 8
+
+What I know here:
+
+    the call at 23:5 == 0
+        || (an element 8 == the call at 23:5 && member x first's result at 23:55
+ == 1 && member x raw == 1 && modBy 10 x == an element 8)
+        the default or from what `map`'s callback makes
+
+With `Array.length raw = 1`, `an element 8 = 9`, `member x first's result at
+23:55 = True`, `member x raw = True`, `modBy 10 x = 9`, `the call at 23:5 = 9`
+and `x = 9`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`digitOrTen` promises this of its result:
+
+    0 <= r && r < 10
+
+and I cannot show it here:
+
+29|     Maybe.withDefault 10 (Maybe.map (\x -> modBy 10 x) (Array.first raw))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= the call at 29:5 && the call at 29:5 <= 9
+
+What I know here:
+
+    the call at 29:5 == 10
+        || (an element 8 == the call at 29:5 && member x first's result at 29:56
+ == 1 && member x raw == 1 && modBy 10 x == an element 8)
+        the default or from what `map`'s callback makes
+
+With `Array.length raw = 1`, `an element 8 = 0`, `member x first's result at
+29:56 = False`, `member x raw = False`, `modBy 10 x = 0`, `the call at 29:5 = 10`
+and `x = 0`, it is False.
+
