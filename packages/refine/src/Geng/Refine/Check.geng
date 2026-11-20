@@ -1460,7 +1460,7 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
                     fresh =
                         carry prev
                 in
-                { fresh | fresh = probed.fresh, display = probed.display, measures = probed.measures, defined = probed.defined, definedAbout = probed.definedAbout }
+                { fresh | fresh = probed.fresh, display = probed.display, measures = probed.measures, defined = probed.defined, definedAbout = probed.definedAbout, readers = probed.readers }
         in
         walkAll { ctx | tops = inferred } restart { initial | queries = inferring }
             |> named
@@ -1658,6 +1658,10 @@ type alias State =
     { fresh : Int
     , goals : Array Goal
     , known : Array Known
+    -- `known` indexed for questions (§WR50), and the definitions in
+    -- `defined` and `sums` by the atoms they read, with each one's atoms
+    , knownIndex : KnownIndex
+    , readers : Readers
     , display : Dict String String
     , sums : Dict String Sum
     , owed : Dict String {}
@@ -1779,6 +1783,8 @@ emptyState recording explaining =
     { fresh = 0
     , goals = []
     , known = []
+    , knownIndex = { upTo = 0, parts = emptyPartIndex }
+    , readers = { byAtom = Dict.empty, reads = Dict.empty }
     , display = Dict.empty
     , sums = Dict.empty
     , owed = Dict.empty
@@ -2620,6 +2626,7 @@ letLoops ctx env tail binds loops body state =
             , measures = probed.measures
             , defined = probed.defined
             , definedAbout = probed.definedAbout
+            , readers = probed.readers
             , queries = Dict.foldl (\_ loop acc -> acc ++ loop.queries) probed.queries inferred
         }
 
@@ -7147,6 +7154,13 @@ newSum env e kind text exact state =
             | fresh = state.fresh + 1
             , display = Dict.set key text state.display
             , sums = Dict.set key sum state.sums
+            , readers =
+                when exact is
+                    Just l ->
+                        addReaders key (F.eq (Lin.variable key) l) state.readers
+
+                    Nothing ->
+                        state.readers
         }
     }
 
@@ -8689,8 +8703,13 @@ decideHow always env span about source goal state =
 
     else
         let
-            facts =
-                env.facts ++ visible env.scope state.known
+            -- the facts here indexed: those the walk learned are indexed
+            -- as it learns them, and only `env`'s for each question (§WR50)
+            indexed =
+                indexKnown state
+
+            index =
+                questionIndex env indexed
 
             -- A goal that is a conjunction is asked one conjunct at a
             -- time, each with its own cone (geng-lang `m4-refine-wrap.md`
@@ -8702,24 +8721,20 @@ decideHow always env span about source goal state =
             chosen =
                 when conjuncts goal is
                     [] ->
-                        askConjunct env facts Nothing state goal
+                        askConjunct env index indexed goal
 
                     [ only ] ->
-                        askConjunct env facts Nothing state only
+                        askConjunct env index indexed only
 
                     parts ->
-                        let
-                            -- one index of the facts for every conjunct's
-                            -- question, which all ask of them (§WR49)
-                            shared =
-                                Just (coneIndex True facts state)
-                        in
+                        -- one index of the facts for every conjunct's
+                        -- question, which all ask of them (§WR49)
                         Array.foldl
                             (\part acc ->
                                 if isProved acc.asked.outcome then
                                     let
                                         next =
-                                            askConjunct env facts shared acc.asked.state part
+                                            askConjunct env index acc.asked.state part
 
                                         problem_ =
                                             next.problem
@@ -8734,7 +8749,7 @@ decideHow always env span about source goal state =
                                             { next | problem = { problem_ | facts = acc.problem.facts ++ problem_.facts } }
 
                                         Refuted _ ->
-                                            widened goal facts part next
+                                            widened goal part next
 
                                         _ ->
                                             next
@@ -8748,9 +8763,9 @@ decideHow always env span about source goal state =
                                         asked_ =
                                             acc.asked
                                     in
-                                    { acc | asked = { asked_ | state = (askConjunct env facts shared asked_.state part).asked.state } }
+                                    { acc | asked = { asked_ | state = (askConjunct env index asked_.state part).asked.state } }
                             )
-                            { problem = { hypotheses = [], facts = [], atoms = [], sums = [] }, asked = { outcome = Proved, model = Nothing, state = state } }
+                            { problem = { hypotheses = [], facts = [], atoms = [], sums = [] }, asked = { outcome = Proved, model = Nothing, state = indexed } }
                             parts
 
             -- a refuted conjunct's values name its own cone's atoms, which
@@ -8758,14 +8773,14 @@ decideHow always env span about source goal state =
             -- with none, `n < n` from `f n` for `0 <= i && i < n`, is asked
             -- again under the whole goal's cone, so that its counterexample
             -- says `n = 0`
-            widened whole partFacts part found =
+            widened whole part found =
                 if Basics.not (Array.isEmpty found.problem.atoms) || Array.isEmpty (F.atoms whole) then
                     found
 
                 else
                     let
                         wide =
-                            gather partFacts found.asked.state whole
+                            gather (factsHere env indexed) found.asked.state whole
 
                         again =
                             solve "goal" env.definition wide part (oweSums wide.sums found.asked.state)
@@ -8809,16 +8824,11 @@ decideHow always env span about source goal state =
 
 {-| One conjunct of a goal decided (§WR16): its cone, tried first without
 the facts that bring in sums it does not reach (Dnene35). -}
-askConjunct : Env -> Array Fact -> Maybe ConeIndex -> State -> Formula -> { problem : { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }, asked : { outcome : Outcome, model : Maybe Lin.Model, state : State } }
-askConjunct env facts index state goal =
+askConjunct : Env -> ConeIndex -> State -> Formula -> { problem : { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }, asked : { outcome : Outcome, model : Maybe Lin.Model, state : State } }
+askConjunct env index state goal =
     let
         full =
-            when index is
-                Just shared ->
-                    gatherFrom shared facts state goal
-
-                Nothing ->
-                    gather facts state goal
+            gatherFrom index state goal
 
         -- A fact that brings in a sum the goal does not reach is tried
         -- without first (Dnene35): when the goal holds without it, that
@@ -8840,13 +8850,12 @@ askConjunct env facts index state goal =
                     bringsExtra f =
                         Array.any (\k -> Dict.member k (withFactors (atomSet f.formula))) extra
 
-                    kept =
-                        Array.keepIf (\f -> Basics.not (bringsExtra f)) facts
-
                     -- a value defined through such a sum, a `withDefault`
                     -- of the call, is left undefined too
                     smaller =
-                        gatherWith False kept { sums = state.sums, defined = Dict.keepIf (\_ f -> Basics.not (bringsExtra f)) state.defined } goal
+                        gatherFrom { index | followBack = False, keep = Just (\f -> Basics.not (bringsExtra f)) }
+                            { sums = state.sums, defined = Dict.keepIf (\_ f -> Basics.not (bringsExtra f)) state.defined, readers = state.readers }
+                            goal
                 in
                 if Array.any (\k -> Basics.not (Array.member k ownSums)) smaller.sums then
                     Nothing
@@ -9458,117 +9467,179 @@ sum it reaches, and every atom in it. The cone follows a sum to its operands
 and never back, so a value computed from the goal's atoms, a hash of an index,
 is not in it unless the goal or a fact in it reads that value.
 -}
-gather : Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
+gather : Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
 gather facts known goal =
     gatherWith True facts known goal
 
 
-{-| What a cone is grown from, for one array of facts: each conjunct of each
-fact, the conjuncts by the atoms they read, and the tested definitions by the
-atoms they read. Built once for a goal's facts and shared by its conjuncts'
+{-| What a cone is grown from: the parts of an array of facts, by the atoms
+they read, and those of the facts the walk learned (`State.knownIndex`),
+which are indexed as they are learned and are chosen only where they hold
+(`visible`), so that a question costs its cone and not every fact in scope
+(§WR50). Built once for a goal's facts and shared by its conjuncts'
 questions, which ask of the same facts (§WR49). -}
 type alias ConeIndex =
-    { each : Array ConePart
-    , byAtom : Dict String (Array ConePart)
-    , testedBy : Dict String (Array String)
-    , tagged : Array ConePart
+    { own : PartIndex
+    , known : PartIndex
+    , scope : Array Int
+    , knownUpTo : Int
+    , followBack : Bool
+    , keep : Maybe (Fact -> Bool)
     }
 
 
+{-| Conjuncts by the atoms they read, each by its key, and those all of whose
+atoms are tags. -}
+type alias PartIndex =
+    { byAtom : Dict String (Dict String ConePart)
+    , tagged : Dict String ConePart
+    }
+
+
+{-| A conjunct of a fact: the fact's place (its index in an array of facts,
+or `knownBase` and its index in `State.known`), its own place in the fact,
+the scope the fact holds in and the fact. -}
 type alias ConePart =
-    { index : Int, order : Int, key : String, formula : Formula, origin : String, atoms : Dict String {} }
+    { fact : Int, part : Int, key : String, formula : Formula, atoms : Dict String {}, scope : Array Int, whole : Fact }
 
 
-coneIndex : Bool -> Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact } -> ConeIndex
-coneIndex followBack facts { sums, defined } =
-    let
-        -- each conjunct of a fact on its own, so that a goal about `t.x`
-        -- takes the invariant's comparisons that reach `t.x` and not the
-        -- other twenty (`m4-refine-t1.md` TO19.2); and a fact about a product
-        -- is about its factors too: `Array.length a == rows * cols` bears on
-        -- a read at `y * cols`
-        each =
-            facts
-                |> Array.indexedMap
-                    (\i fact ->
-                        fact.parts
-                            |> Array.indexedMap
-                                (\j c ->
-                                    { index = i
-                                    , order = i * 100000 + j
-                                    , key = String.fromInt i ++ "." ++ String.fromInt j
-                                    , formula = c.formula
-                                    , origin = fact.origin
-                                    , atoms = c.atoms
-                                    }
-                                )
-                    )
-                |> Array.flatten
+{-| The facts the walk learned, indexed up to `upTo` (§WR50). -}
+type alias KnownIndex =
+    { upTo : Int, parts : PartIndex }
 
-        -- A sum's exact value, or what a merged `if` or a `min` is (D850):
-        -- a definition, followed from the atom it defines and never back.
-        definitionOf key =
-            when Dict.get key defined is
-                Just fact ->
-                    Just fact.formula
 
-                Nothing ->
-                    Dict.get key sums
-                        |> Maybe.andThen .exact
-                        |> Maybe.map (\l -> F.eq (Lin.variable key) l)
+emptyPartIndex : PartIndex
+emptyPartIndex =
+    { byAtom = Dict.empty, tagged = Dict.empty }
 
-        -- A sum or a merged value some fact tests, `rest > 15` beside `rest =
-        -- Bytes.length b - at`: followed back from the atoms its definition
-        -- reads once one of them is reached, so a goal on `at + 15` takes the
-        -- test in (`m4-refine-t1.md` TO29, Dnene60). One no fact tests, a
-        -- hash `h = i * 31 + 7`, is still never reached from `i` (D830).
-        tested =
-            (if followBack then
-                each
 
-             else
-                []
+{-| Where a learned fact's place starts, past any array of facts a question
+holds besides them. -}
+knownBase : Int
+knownBase =
+    1000000000
+
+
+{-| Each conjunct of a fact on its own, so that a goal about `t.x` takes the
+invariant's comparisons that reach `t.x` and not the other twenty
+(`m4-refine-t1.md` TO19.2); and a fact about a product is about its factors
+too: `Array.length a == rows * cols` bears on a read at `y * cols`. A part
+all of whose atoms are tags, or that has none, is chosen whatever the goal
+reaches. -}
+indexFact : String -> Int -> Array Int -> Fact -> PartIndex -> PartIndex
+indexFact prefix i scope fact index =
+    fact.parts
+        |> Array.indexedFoldl
+            (\j c acc ->
+                let
+                    part =
+                        { fact = i
+                        , part = j
+                        , key = prefix ++ String.fromInt i ++ "." ++ String.fromInt j
+                        , formula = c.formula
+                        , atoms = c.atoms
+                        , scope = scope
+                        , whole = fact
+                        }
+                in
+                { byAtom = Dict.foldl (\a _ inner -> Dict.update a (\had -> Just (Dict.set part.key part (Maybe.withDefault Dict.empty had))) inner) acc.byAtom c.atoms
+                , tagged =
+                    if Dict.all (\name _ -> isTag name) c.atoms then
+                        Dict.set part.key part acc.tagged
+
+                    else
+                        acc.tagged
+                }
             )
-                |> Array.foldl (\h acc -> Dict.union h.atoms acc) Dict.empty
-                |> Dict.keys
-                |> Array.keepIf (\a -> isSum a || Dict.member a defined)
-                |> Array.mapAndKeepJust (\a -> definitionOf a |> Maybe.map (\d -> { atom = a, reads = atomSet d }))
+            index
 
-        -- each part by the atoms it reads, and each tested definition by
-        -- the atoms it reads, so that growing the cone visits only what an
-        -- atom newly reached brings in, not every part in scope again on
-        -- each round (§WR49)
-        byAtom =
-            Array.foldl
-                (\h acc -> Dict.foldl (\a _ inner -> Dict.update a (\had -> Just (Array.pushLast h (Maybe.withDefault [] had))) inner) acc h.atoms)
-                Dict.empty
-                each
 
-        testedBy =
-            Array.foldl
-                (\t acc -> Dict.foldl (\a _ inner -> Dict.update a (\had -> Just (Array.pushLast t.atom (Maybe.withDefault [] had))) inner) acc t.reads)
-                Dict.empty
-                tested
+{-| The facts the walk learned indexed up to the last (§WR50): those learned
+since the last question are added. -}
+indexKnown : State -> State
+indexKnown state =
+    let
+        had =
+            if state.knownIndex.upTo <= Array.length state.known then
+                state.knownIndex
 
-        -- a part all of whose atoms are tags, or that has none, is chosen
-        -- whatever the goal reaches
-        tagged =
-            Array.keepIf (\h -> Dict.all (\name _ -> isTag name) h.atoms) each
+            else
+                { upTo = 0, parts = emptyPartIndex }
     in
-    { each = each, byAtom = byAtom, testedBy = testedBy, tagged = tagged }
+    if had.upTo == Array.length state.known then
+        state
+
+    else
+        { state
+            | knownIndex =
+                { upTo = Array.length state.known
+                , parts =
+                    Array.dropFirst had.upTo state.known
+                        |> Array.indexedFoldl
+                            (\n k acc -> indexFact "k" (knownBase + had.upTo + n) k.scope { formula = k.formula, origin = k.origin, parts = k.parts } acc)
+                            had.parts
+                }
+        }
+
+
+{-| An array of facts indexed for a question with nothing the walk learned. -}
+coneIndex : Bool -> Array Fact -> ConeIndex
+coneIndex followBack facts =
+    { own = Array.indexedFoldl (\i fact acc -> indexFact "" i [] fact acc) emptyPartIndex facts
+    , known = emptyPartIndex
+    , scope = []
+    , knownUpTo = 0
+    , followBack = followBack
+    , keep = Nothing
+    }
+
+
+{-| The question's index at a goal: the facts in its `Env` and those the
+walk learned that hold in its scope. The state must be `indexKnown`'s. -}
+questionIndex : Env -> State -> ConeIndex
+questionIndex env state =
+    { own = Array.indexedFoldl (\i fact acc -> indexFact "" i [] fact acc) emptyPartIndex env.facts
+    , known = state.knownIndex.parts
+    , scope = env.scope
+    , knownUpTo = Array.length state.known
+    , followBack = True
+    , keep = Nothing
+    }
+
+
+{-| A sum's obligation's index: the facts where it was made, those in its
+`Env` and those the walk had learned by then that hold in its scope. The
+state must be `indexKnown`'s. -}
+sumIndex : Sum -> State -> ConeIndex
+sumIndex sum state =
+    { own = Array.indexedFoldl (\i fact acc -> indexFact "" i [] fact acc) emptyPartIndex sum.facts
+    , known = state.knownIndex.parts
+    , scope = sum.scope
+    , knownUpTo = sum.known
+    , followBack = True
+    , keep = Nothing
+    }
+
+
+{-| The facts a question holds, as an array: `env`'s and those the walk
+learned that hold in its scope. -}
+factsHere : Env -> State -> Array Fact
+factsHere env state =
+    env.facts ++ visible env.scope state.known
 
 
 {-| The cone, following a tested sum back or not (TO29): a goal tried
 without the facts that bring in sums it does not reach itself (Dnene35) does
 not follow one back either, since that brings one in. -}
-gatherWith : Bool -> Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
+gatherWith : Bool -> Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
 gatherWith followBack facts known goal =
-    gatherFrom (coneIndex followBack facts known) facts known goal
+    gatherFrom (coneIndex followBack facts) known goal
 
 
-{-| A goal's cone grown from an index of its facts (`coneIndex`). -}
-gatherFrom : ConeIndex -> Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
-gatherFrom { byAtom, testedBy, tagged } facts { sums, defined } goal =
+{-| A goal's cone grown from an index of its facts (`coneIndex`,
+`questionIndex`). -}
+gatherFrom : ConeIndex -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
+gatherFrom index { sums, defined, readers } goal =
     let
         -- A sum's exact value, or what a merged `if` or a `min` is (D850):
         -- a definition, followed from the atom it defines and never back.
@@ -9585,6 +9656,40 @@ gatherFrom { byAtom, testedBy, tagged } facts { sums, defined } goal =
         opens a =
             isSum a || isProduct a || isRemainder a || isJust (callParts a) || Dict.member a defined
 
+        scope =
+            index.scope
+
+        -- a learned fact holds where it was learned and in the scopes
+        -- inside it (`visible`), if it was learned by the time asked of
+        holds h =
+            h.fact < knownBase + index.knownUpTo && Array.length h.scope <= Array.length scope && Array.takeFirst (Array.length h.scope) scope == h.scope
+
+        partsReading a =
+            [ Dict.get a index.own.byAtom, Dict.get a index.known.byAtom ]
+                |> Array.mapAndKeepJust identity
+
+        -- A sum or a merged value some fact here tests, `rest > 15` beside
+        -- `rest = Bytes.length b - at`: followed back from the atoms its
+        -- definition reads once one of them is reached, so a goal on `at +
+        -- 15` takes the test in (`m4-refine-t1.md` TO29, Dnene60). One no
+        -- fact tests, a hash `h = i * 31 + 7`, is still never reached from
+        -- `i` (D830). The definitions reading an atom are `State.readers`'s,
+        -- each checked against what its atom is now defined as (§WR50).
+        testedReading a =
+            if index.followBack then
+                Dict.get a readers.byAtom
+                    |> Maybe.withDefault Dict.empty
+                    |> Dict.keys
+                    |> Array.keepIf
+                        (\d ->
+                            (Dict.member d defined || (isSum d && (Dict.get d sums |> Maybe.andThen .exact) /= Nothing))
+                                && (Dict.get d readers.reads |> Maybe.map (Dict.member a) |> Maybe.withDefault False)
+                                && Array.any (\ps -> Dict.any (\_ h -> holds h) ps) (partsReading d)
+                        )
+
+            else
+                []
+
         -- reach each atom not yet reached, queueing it
         reachAll names acc =
             Array.foldl
@@ -9598,12 +9703,31 @@ gatherFrom { byAtom, testedBy, tagged } facts { sums, defined } goal =
                 acc
                 names
 
+        -- a part whose fact holds here and is kept (Dnene35's lean
+        -- question keeps only the facts that bring in no sum the goal does
+        -- not reach), each fact's keeping asked once
         choosePart h acc =
-            if Dict.member h.key acc.chosen then
+            if Dict.member h.key acc.chosen || Basics.not (holds h) then
                 acc
 
             else
-                reachAll (Dict.keys h.atoms) { acc | chosen = Dict.set h.key h acc.chosen }
+                when index.keep is
+                    Nothing ->
+                        reachAll (Dict.keys h.atoms) { acc | chosen = Dict.set h.key h acc.chosen }
+
+                    Just keep ->
+                        let
+                            kept =
+                                Dict.get h.fact acc.kept |> Maybe.withDefault (keep h.whole)
+
+                            marked =
+                                { acc | kept = Dict.set h.fact kept acc.kept }
+                        in
+                        if kept then
+                            reachAll (Dict.keys h.atoms) { marked | chosen = Dict.set h.key h marked.chosen }
+
+                        else
+                            marked
 
         grow acc =
             when Array.popLast acc.queue is
@@ -9616,10 +9740,10 @@ gatherFrom { byAtom, testedBy, tagged } facts { sums, defined } goal =
                             last
 
                         withParts =
-                            Array.foldl choosePart { acc | queue = initial } (Dict.get a byAtom |> Maybe.withDefault [])
+                            Array.foldl (\ps inner -> Dict.foldl (\_ h deeper -> choosePart h deeper) inner ps) { acc | queue = initial } (partsReading a)
 
                         withBack =
-                            reachAll (Dict.get a testedBy |> Maybe.withDefault []) withParts
+                            reachAll (testedReading a) withParts
 
                         withOpened =
                             if opens a then
@@ -9631,7 +9755,12 @@ gatherFrom { byAtom, testedBy, tagged } facts { sums, defined } goal =
                     grow withOpened
 
         grown =
-            Array.foldl (\h acc -> choosePart h acc) (reachAll (Dict.keys (atomSet goal)) { reached = Dict.empty, chosen = Dict.empty, queue = [] }) tagged
+            Dict.foldl (\_ h acc -> choosePart h acc)
+                (Dict.foldl (\_ h acc -> choosePart h acc)
+                    (reachAll (Dict.keys (atomSet goal)) { reached = Dict.empty, chosen = Dict.empty, queue = [], kept = Dict.empty })
+                    index.own.tagged
+                )
+                index.known.tagged
                 |> grow
 
         atoms =
@@ -9643,35 +9772,43 @@ gatherFrom { byAtom, testedBy, tagged } facts { sums, defined } goal =
 
         reachedDefined =
             Array.keepIf (\a -> Dict.member a defined) atoms
+
+        -- the chosen parts in the order of their facts, and of each fact's
+        -- conjuncts
+        chosen =
+            Dict.values grown.chosen
+                |> Array.sortWith
+                    (\x y ->
+                        when compare x.fact y.fact is
+                            EQ ->
+                                compare x.part y.part
+
+                            other ->
+                                other
+                    )
     in
     { hypotheses =
-        (Dict.values grown.chosen |> Array.sortBy .order |> Array.map .formula)
+        Array.map .formula chosen
             ++ Array.mapAndKeepJust definitionOf reachedSums
             ++ Array.mapAndKeepJust definitionOf reachedDefined
             ++ productLemmas atoms
             ++ remainderLemmas atoms
             ++ callLemmas atoms
-            ++ powLemmas atoms (Array.mapAndFlatten formulaConstants ([ goal ] ++ Array.map .formula (Dict.values grown.chosen)))
+            ++ powLemmas atoms (Array.mapAndFlatten formulaConstants ([ goal ] ++ Array.map .formula chosen))
     , facts =
         -- each fact any of whose conjuncts was chosen, as its chosen
         -- conjuncts: a record's invariant over N fields shows the one a
         -- goal reached, not all N (§WR19); a fact all of whose conjuncts
         -- were chosen is shown as written
-        (Dict.values grown.chosen
-            |> Array.sortBy .order
-            |> Array.foldl (\h acc -> Dict.update h.index (\had -> Just (Array.pushLast h.formula (Maybe.withDefault [] had))) acc) Dict.empty
+        (chosen
+            |> Array.foldl (\h acc -> Dict.update h.fact (\had -> Just { whole = h.whole, parts = Array.pushLast h.formula (Maybe.map .parts had |> Maybe.withDefault []) }) acc) Dict.empty
             |> Dict.foldl
-                (\i parts acc ->
-                    when Array.get i facts is
-                        Just fact ->
-                            if Array.length parts == Array.length fact.parts then
-                                Array.pushLast fact acc
+                (\_ one acc ->
+                    if Array.length one.parts == Array.length one.whole.parts then
+                        Array.pushLast one.whole acc
 
-                            else
-                                Array.pushLast (factOf (F.all parts) fact.origin) acc
-
-                        Nothing ->
-                            acc
+                    else
+                        Array.pushLast (factOf (F.all one.parts) one.whole.origin) acc
                 )
                 []
         )
@@ -10056,22 +10193,22 @@ oweSums keys state =
 where it was done. A product of two values is not linear and is not checked.
 -}
 oweSum : Sum -> State -> State
-oweSum sum state =
+oweSum sum unindexed =
     let
+        state =
+            indexKnown unindexed
+
         raised outcome =
             newGoal sum.definition sum.span (Obligation { kind = sum.kind, text = sum.text, width = sum.width.name }) "" outcome
     in
     when { exact = sum.exact, power = sum.power } is
         { power = Just { base, exponent, top } } ->
             let
-                facts =
-                    sum.facts ++ visible sum.scope (Array.takeFirst sum.known state.known)
-
                 within =
                     F.le exponent (Lin.fromInt top)
 
                 problem =
-                    gather facts state within
+                    gatherFrom (sumIndex sum state) state within
 
                 solved =
                     solve "obligation" sum.definition problem within (oweSums problem.sums state)
@@ -10110,11 +10247,8 @@ oweSum sum state =
 
         { exact = Just l } ->
             let
-                facts =
-                    sum.facts ++ visible sum.scope (Array.takeFirst sum.known state.known)
-
                 problem =
-                    gather facts state (Width.within sum.width l)
+                    gatherFrom (sumIndex sum state) state (Width.within sum.width l)
 
                 owing =
                     oweSums problem.sums state
@@ -10142,7 +10276,7 @@ oweSum sum state =
                         { rewrite = Nothing, state = asked.state }
 
                     else
-                        rewriteFor sum facts asked.state
+                        rewriteFor sum (sum.facts ++ visible sum.scope (Array.takeFirst sum.known state.known)) asked.state
 
                 after =
                     offered.state
@@ -12938,6 +13072,26 @@ define key f origin state =
     { state
         | defined = Dict.set key (factOf f origin) state.defined
         , definedAbout = Array.foldl (\p acc -> Dict.update p (\had -> Just (Dict.set key {} (Maybe.withDefault Dict.empty had))) acc) state.definedAbout prefixes
+        , readers = addReaders key f state.readers
+    }
+
+
+{-| The definitions in `State.defined` and `State.sums`, by the atoms they
+read, and the atoms each reads (§WR50). -}
+type alias Readers =
+    { byAtom : Dict String (Dict String {}), reads : Dict String (Dict String {}) }
+
+
+{-| A definition of `key` filed under each atom it reads, which a cone that
+reaches one follows back to `key` when a fact tests it (§WR50). -}
+addReaders : String -> Formula -> Readers -> Readers
+addReaders key f readers =
+    let
+        atoms =
+            atomSet f
+    in
+    { byAtom = Dict.foldl (\a _ acc -> Dict.update a (\had -> Just (Dict.set key {} (Maybe.withDefault Dict.empty had))) acc) readers.byAtom atoms
+    , reads = Dict.set key atoms readers.reads
     }
 
 

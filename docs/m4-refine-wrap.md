@@ -67,7 +67,10 @@ calls it (§WR48, Dgmk37); and §WR19's two scans made lookups, a
 cone grown from facts indexed by atom and a branch's definitions found by
 key, `layers` at 1,000 fields checked natively in 19.0 s where it was
 30.9 s, and a fold specializer defect that made the native checker refute
-what it proves found and fixed (§WR49, Dgmk38).**
+what it proves found and fixed (§WR49, Dgmk38); and the facts the walk
+learns indexed as it learns them, so a question costs its cone and
+`layers` grows linearly, 1,000 fields checked natively in 12.2 s (§WR50,
+Dgmk39).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -4303,6 +4306,79 @@ target now. The fork's suite (394 examples) passes.
   by that second copy. The `deps.sha256` lists only add the new case's
   modules; no hash of `core`'s Core changed.
 
+## WR50 · The facts the walk learns indexed as it learns them (2026-11-20)
+
+§WR49's "what is left": `layers` still grew faster than its size, a third
+of its time in `coneIndex`.
+
+**Where the time was.** A trace of each question at `layers` 100 found two
+`decide`s in the whole step, the result record's invariant at 200
+conjuncts and `s`'s; the 902 goals are nearly all sums' obligations
+(`oweSum`), one for each `modBy 256 (t + k)` and raised under a
+conjunct's question as its cone reaches the sum. Each obligation took its
+facts as `sum.facts ++ visible sum.scope (takeFirst sum.known
+state.known)` and indexed them all, and among them is the invariant
+assumed of `s`, 2N conjuncts. So each of 9N obligations indexed 2N parts:
+§WR49's "an invariant asked at each record built" was this.
+
+### WR50.1 · What was built
+
+- **An index of `State.known` kept in `State`** (`knownIndex`): each fact
+  the walk learns is indexed by `indexKnown` before the next question, its
+  parts by the atoms they read, with the scope it holds in and its place in
+  `known`. A question's cone takes a learned part only if its scope holds
+  where the question is asked (what `visible` tested) and, for a sum's
+  obligation, if it was learned before the sum was made (what `takeFirst
+  sum.known` cut). Only the `Env`'s own facts, a handful, are indexed for
+  each question (`questionIndex`, `sumIndex`). `known` only grows, so the
+  index is good up to `upTo` and extended from there.
+- **Definitions by the atoms they read** (`State.readers`), filled where a
+  definition is made (`define`, a sum with an exact value). Following a
+  tested sum back (TO29) asked for every atom any fact in scope read, to
+  find the sums and definitions among them; now a reached atom looks up the
+  definitions reading it and keeps each that a fact holding here reads.
+  `readers` is copied wherever `defined` is (the two restarts after a trial
+  walk); a sum it names that the state does not have is passed over.
+- **Dnene35's lean question** is the same index with each fact that brings
+  in another sum left out, asked once per fact as its first part is met,
+  where it had filtered and indexed every fact again.
+
+The first build kept only the definitions' keys and recomputed each
+candidate's atoms per reached atom: `stages` at 1,000 fields went from 1.45
+to 2.82 s natively, 77% in `atomSet`. Each definition's atoms are now kept
+beside it (`Readers.reads`).
+
+**Measured after** (gmktec7, `run.py --sizes 100,300,1000`), every count,
+goals, verdicts, questions, Omega tests, hypotheses and atoms, the same as
+§WR49's in every row:
+
+| shape | fields | CLI build | native check |
+|---|---|---|---|
+| queues | 300 | 2.62 s | 0.32 s |
+| queues | 1,000 | 13.34 s | 1.26 s |
+| stages | 1,000 | 10.62 s | 1.25 s |
+| chains | 1,000 | 2.69 s | 0.93 s |
+| layers | 100 | 3.73 s | 1.17 s |
+| layers | 300 | 9.97 s | 3.63 s |
+| layers | 1,000 | 42.69 s | 12.21 s |
+
+Step by step at `layers` 1,000, natively with the time to read the Core
+left in: 20.26 s at §WR49, 19.20 s with `known` indexed for `decide`
+alone, 13.55 s with sums' obligations asked of it, 13.27 s with each
+definition's atoms kept. `layers` now grows 3.1 and 3.4 times for 3 and
+3.3 times the fields. `perf` at 1,000 puts 71% in the solver
+(`Formula.decide`), whose questions are the same size at every N, 6% in
+growing cones, and none in indexing.
+
+### WR50.2 · What holds it
+
+- Every `refine` case's report unchanged (72), the `oracle` gate's 67
+  programs, and the counts above, row for row.
+- The full gate set but `fmt-fuzz` (no syntax changed): `run`'s
+  `accept/string-promoted` on `geng-c-gc` and `scaling`'s
+  `source/declarations` at 64,000 timed out under the full load and pass
+  alone, the two flakes seen before.
+
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
 Gilbert, 2026-11-17, taking §WR28.5's leanings: the lengths `core`'s array
@@ -4368,6 +4444,14 @@ A goal's facts are indexed once, conjuncts and tested definitions by the
 atoms they read, and a cone grows by a worklist from it; a conjunction's
 conjuncts share the index. Definitions are filed by key and prefix as they
 are made. Neither changes a cone (§WR49).
+
+## Dgmk39 · The facts the walk learns are indexed in its state as they are learned
+
+`State.known` is indexed as it grows, each part with the scope its fact
+holds in and its place, and a question takes a learned part only where
+that scope holds and, for a sum's obligation, if it was learned before the
+sum; the definitions are filed by the atoms they read as they are made. A
+question indexes only its `Env`'s facts. No cone changes (§WR50).
 
 ## Dgmk37 · A function passed by its name for a callback `core` hands elements is the lambda that calls it
 

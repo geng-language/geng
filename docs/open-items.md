@@ -4647,6 +4647,20 @@ referenced rather than repeated.
       library shipped in the toolchain as Go's is, a tarball per platform
       from 0.7.0, and CI. It settles the next two items and "`core` in an
       install".
+- [ ] **The compiler's memory on a large program** (Gilbert, 2026-11-20,
+      from puritty's work on nene): `geng` alone peaks at 10.3 GB when any
+      module of puritty's app changes and at 16.6 GB when its 8,400-line
+      `Main` does, against 1.7 GB with every module cached, measured by
+      sampling every process of the build. Most of it is a pass over the
+      whole program, so splitting `Main` cannot lower it. Next after the
+      §WR leftovers: find the pass by measurement before choosing a fix;
+      dropping the Haskell front end is one possible answer, not yet a
+      decision. It bears on releasing: a first release may ship the
+      Haskell front end so it builds from source, and a second the Geng
+      one, built by the first (Gilbert, undecided). The two would be close
+      together, so a first release whose Haskell front end still has the
+      problem, fixed in the second, is probably acceptable; decided after
+      measuring.
 - [ ] **Nothing first-party is published** (§MF8.5). `geng init` and `geng
       package install` of a `github.com/geng-language/` package resolve against
       an organization with no repositories, so `init` cannot finish. The tree
@@ -11181,9 +11195,10 @@ the way to build the first Geng-written compiler from source.
       Left by §WR19, built in §WR49 (Dgmk38): a cone grown by a worklist
       from an index of its facts, shared by a conjunction's conjuncts, and a
       branch's definitions found by key; `layers` at 1,000 fields 30.9 s to
-      19.0 s natively. Left by §WR49: an invariant asked at each record
-      built indexes every fact in scope again (36% at `layers` 1,000), which
-      an index kept beside the facts as they come into scope would end.
+      19.0 s natively. Left by §WR49, built in §WR50 (Dgmk39): each sum's
+      obligation indexed every fact in scope again (36% at `layers`
+      1,000); the facts the walk learns are indexed as it learns them, and
+      `layers` at 1,000 fields is 12.2 s natively, growing linearly.
 - [x] **A record of 20 fields or more is copied into a slow object on
       JavaScript** (found 2026-11-16, `m4-refine-wrap.md` §WR23.3):
       `_Record_update` copied with `for … in` into `{}`, by a computed
