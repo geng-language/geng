@@ -1,0 +1,74 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`halves` promises this of its result:
+
+    r + r <= n
+
+and I cannot show it here:
+
+55|     divFloor d n
+        ^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    2 * divFloor d n <= n
+
+What I know here:
+
+    d == 2    from the refinement on `d`
+    0 <= n    from the refinement on `n`
+
+With `d = 2`, `divFloor d n = 4` and `n = 6`, it is False.
+
+These values give `divFloor d n` a result I do not check the call can answer, so
+they may be values the program cannot have.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`notAlwaysZero` promises this of its result:
+
+    r == 0
+
+and I cannot show it here:
+
+50|     divFloor d n
+        ^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    divFloor d n == 0
+
+What I know here:
+
+    0 < d               from the refinement on `d`
+    0 <= n && n <= d    from the refinement on `n`
+
+With `d = 1`, `divFloor d n = 1` and `n = 1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`notShiftedOut` promises this of its result:
+
+    r == 0
+
+and I cannot show it here:
+
+75|     BigInt.shiftRightBy k a
+        ^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    the shiftRightBy at 75:5 == 0
+
+What I know here:
+
+    0 <= k && k <= 1024       from the refinement on `k`
+    0 <= a && a <= pow 2 k    from the refinement on `a`
+    k < 0 || divFloor (pow 2 k) a == the shiftRightBy at 75:5
+        from `BigInt.shiftRightBy` on line 75
+
+With `a = 1`, `divFloor (pow 2 k) a = 1`, `k = 0`, `pow 2 k = 1` and `the
+shiftRightBy at 75:5 = 1`, it is False.
+

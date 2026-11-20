@@ -10524,6 +10524,7 @@ solve kind definitionName problem goal state =
                     let
                         lemmas =
                             Array.mapAndKeepJust (powAt model) problem.atoms
+                                ++ Array.mapAndKeepJust (remainderAtModel model) problem.atoms
                     in
                     if n <= 0 || Array.isEmpty lemmas then
                         { verdict = at.verdict, tests = at.tests, hypotheses = hs }
@@ -10714,10 +10715,13 @@ callNotes : State -> Maybe Lin.Model -> Outcome -> Array String -> Array String
 callNotes state model outcome atoms =
     let
         unchecked a =
-            isJust (callParts a)
+            (isJust (callParts a)
                 && isNothing (intMembership a)
                 && Basics.not (Blast.isBitCall a)
                 && Basics.not (Maybe.withDefault False (Maybe.map (\m -> powHolds m a) model))
+            )
+                -- a quotient by a value the re-asking left wrong (§WR63)
+                || Basics.not (Maybe.withDefault True (Maybe.map (\m -> remainderHolds m a) model))
 
         names =
             atoms
@@ -10825,6 +10829,98 @@ powAt model atom =
                 else
                     Just (F.any [ F.not (F.eq x.exponent (Lin.constant x.at)), F.eq (Lin.variable atom) (Lin.constant x.value) ])
             )
+
+
+{-| The value of a remainder or quotient by a divisor a value names at its
+operands' values in a model, as `Basics` computes it, wrapped to its type
+(§WR63): its divisor, dividend, their values and the result. Nothing for
+another atom, or one by a literal, whose lemmas are exact. -}
+remainderExact : Lin.Model -> String -> Maybe { divisor : Lin, dividend : Lin, d : BigInt, n : BigInt, value : BigInt }
+remainderExact model atom =
+    when remainderParts atom is
+        Just { kind, divisor, dividend } ->
+            if Lin.isConstant divisor then
+                Nothing
+
+            else
+                let
+                    d =
+                        Lin.valueIn model divisor
+
+                    n =
+                        Lin.valueIn model dividend
+
+                    wrapped x =
+                        when (Width.ofAtom atom).fixed is
+                            Just fixed ->
+                                BigInt.modBy (BigInt.add (BigInt.subBy fixed.lo fixed.hi) BigInt.one) (BigInt.subBy fixed.lo x)
+                                    |> Maybe.map (\m -> BigInt.add m fixed.lo)
+                                    |> Maybe.withDefault x
+
+                            Nothing ->
+                                x
+
+                    value =
+                        if BigInt.isZero d then
+                            if kind == "f" then
+                                Just BigInt.zero
+
+                            else
+                                Just n
+
+                        else
+                            when kind is
+                                "m" ->
+                                    BigInt.modBy d n
+
+                                "f" ->
+                                    BigInt.divBy d n
+
+                                "t" ->
+                                    BigInt.remainderBy d n
+
+                                _ ->
+                                    Nothing
+                in
+                value |> Maybe.map (\v -> { divisor = divisor, dividend = dividend, d = d, n = n, value = wrapped v })
+
+        Nothing ->
+            Nothing
+
+
+{-| Where a model's remainder or quotient by a value is not what `Basics`
+gives at its operands' values, the fact that there it is: `d /= dv || n /=
+nv || r == value` (§WR63). -}
+remainderAtModel : Lin.Model -> String -> Maybe Formula
+remainderAtModel model atom =
+    remainderExact model atom
+        |> Maybe.andThen
+            (\x ->
+                if BigInt.compare x.value (Dict.get atom model |> Maybe.withDefault BigInt.zero) == EQ then
+                    Nothing
+
+                else
+                    Just
+                        (F.any
+                            [ F.not (F.eq x.divisor (Lin.constant x.d))
+                            , F.not (F.eq x.dividend (Lin.constant x.n))
+                            , F.eq (Lin.variable atom) (Lin.constant x.value)
+                            ]
+                        )
+            )
+
+
+{-| Whether a model's value of a remainder or quotient by a value is what
+`Basics` gives at its operands' values; a remainder by a literal always is
+(§WR63). -}
+remainderHolds : Lin.Model -> String -> Bool
+remainderHolds model atom =
+    when remainderExact model atom is
+        Just x ->
+            BigInt.compare x.value (Dict.get atom model |> Maybe.withDefault BigInt.zero) == EQ
+
+        Nothing ->
+            True
 
 
 {-| Whether a model's value of a `pow` call is the power of its arguments'

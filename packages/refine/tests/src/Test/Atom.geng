@@ -75,7 +75,7 @@ tests =
         , describe "remainders by a literal, against Basics"
             [ test "modBy is sound and exact" <| \_ -> literalExact "m" (\k v -> modBy k v) (\k v -> divFloor k v) "f", test "divFloor is sound and exact" <| \_ -> literalExact "f" (\k v -> divFloor k v) (\k v -> modBy k v) "m", test "remainderBy is sound and exact" <| \_ -> literalExact "t" (\k v -> remainderBy k v) (\k v -> v // magnitude k) "q", test "// is sound and exact" <| \_ -> literalExact "q" (\k v -> v // k) (\k v -> remainderBy k v) "t" ]
         , describe "remainders by a value, against Basics"
-            [ test "modBy's fact holds of what it answers" <| \_ -> valueSound "m" (\d v -> modBy d v), test "divFloor's fact holds of what it answers" <| \_ -> valueSound "f" (\d v -> divFloor d v), test "remainderBy's fact holds of what it answers" <| \_ -> valueSound "t" (\d v -> remainderBy d v) ]
+            [ test "modBy's fact holds of what it answers" <| \_ -> valueSound "m" (\d v -> modBy d v), test "divFloor's fact holds of what it answers" <| \_ -> valueSound "f" (\d v -> divFloor d v), test "remainderBy's fact holds of what it answers" <| \_ -> valueSound "t" (\d v -> remainderBy d v), test "divFloor's fact pins it within a divisor of 0" <| \_ -> quotientNearZero ]
         , describe "equal calls"
             [ test "equal arguments, different results: refused" <| \_ -> callsAllowed { a = 3, b = 3, ra = 1, rb = 2 } |> Expect.equal False
             , test "equal arguments, equal results: allowed" <| \_ -> callsAllowed { a = 3, b = 3, ra = 1, rb = 1 } |> Expect.equal True
@@ -195,6 +195,39 @@ valueSound kind answer =
 
                             else
                                 Just ("d = " ++ String.fromInt d ++ ", v = " ++ String.fromInt v)
+                        )
+                        dividends
+                )
+                (Array.range -6 6)
+    in
+    Expect.equal [] failures
+
+
+{-| Where a dividend is within one divisor of 0, on either side, `divFloor`'s
+fact by a value pins its answer: 0 or -1, as `Basics` gives, and no other
+value in a box around it (§WR63). Away from 0 it only bounds it. -}
+quotientNearZero : Expectation
+quotientNearZero =
+    let
+        key =
+            Atom.remainderKey "f" y x
+
+        lemmas =
+            Atom.remainderLemmas [ key ]
+
+        holds d v r =
+            Array.all (F.holdsAt (model [ { first = "x", second = v }, { first = "y", second = d }, { first = key, second = r } ])) lemmas
+
+        failures =
+            Array.mapAndFlatten
+                (\d ->
+                    Array.mapAndKeepJust
+                        (\v ->
+                            if d /= 0 && (magnitude v < magnitude d || v == Basics.negate d) && Array.any (\r -> r /= divFloor d v && holds d v r) (Array.range -25 25) then
+                                Just ("d = " ++ String.fromInt d ++ ", v = " ++ String.fromInt v)
+
+                            else
+                                Nothing
                         )
                         dividends
                 )

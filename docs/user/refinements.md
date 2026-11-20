@@ -681,7 +681,10 @@ the checker says so:
 `modBy 8 (p + 1)` is in `0..7` and differs from `p + 1` by a multiple of 8,
 so a cursor that wraps stays a slot, and `modBy 16 c` is `c` when `c` is
 `0..9` already. By any other divisor, only what holds for each sign of it:
-`modBy size hash` with `0 < size` known is in `0..size - 1`. None of the three
+`modBy size hash` with `0 < size` known is in `0..size - 1`, and `divFloor
+size n` is 0 where `0 <= n < size` and between 0 and `n` where `n` is at
+least 0 (§WR63); it is not `n / size`, so `2 * divFloor 2 n <= n` with a
+`2` a value names is not shown. None of the three
 can wrap, so none owes anything; its operands owe what they always did.
 A remainder written in a predicate is read the same way, and the same
 remainder of the same sum is one value wherever it is written, so a ring
@@ -752,8 +755,8 @@ masked k a =
 
 A `BigInt`'s `maskTo`, `shiftLeftBy`, `shiftRightBy`, `fitsUnsigned` and
 `fitsSigned` by a count a value names are read through it, each where the
-count is at least 0 (1 for a mask or a fit); `shiftRightBy`'s quotient by
-a value is known only in part. The base is a literal of at least 2. At a
+count is at least 0 (1 for a mask or a fit); `shiftRightBy k a` is 0 for
+`0 <= a < 2 ^ k` and at most `a`, as a quotient by a value is (§WR63). The base is a literal of at least 2. At a
 fixed width `2 ^ k` is code's, which wraps past the type: say how large
 `k` is, `k <= 30` at `Int`. Code's own `2 ^ k` at a fixed width owes it, as
 a `+` owes its range (§WR45): where a goal reaches it, `k` must be at most

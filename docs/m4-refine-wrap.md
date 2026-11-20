@@ -84,7 +84,9 @@ side (§WR56); and `Dict.update`'s values, with four holes found on the way
 assumes a call's result saying so, and a `pow`'s wrong model asked again
 (§WR59); and a record alias's field's element written as a refined alias
 (§WR60); and a signature's record's fields' elements, by a field step in
-a name's path (§WR61, Dgmk40), and a variant's record's (§WR62).**
+a name's path (§WR61, Dgmk40), and a variant's record's (§WR62); and a
+floored quotient by a value known on each side of its divisor's sign, so a
+`BigInt` shifted right past its bits is 0 (§WR63).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -4744,6 +4746,39 @@ are read as a signature's are (§WR61).
 `geng package diff` compares signatures only, as before: a constructor's
 contract, an alias's invariant and now these elements are not compared,
 which `open-items.md` now registers.
+
+## WR63 · A floored quotient by a value (2026-11-20)
+
+What §WR38.4 left. **`corpus/refine/quotient-value`: 12 goals, the 9 true
+ones proved and the 3 false ones refuted; the old checker proved one, by 0.**
+
+`divFloor d n` by a divisor a value names had one fact, that `d` is not 0
+or the quotient is. It now has what holds on each side of `d`'s sign
+(`Atom.remainderLemmas`), as one `or` with nothing for the solver to choose
+but the case: for `d` at least 1, the quotient is 0 where `0 <= n < d`, -1
+where `-d <= n < 0`, from 1 to `n` where `n >= d`, and from `n` to -2 below
+`-d`; for `d` at most -1, the same of `-n` by `-d`; and 0 by 0. Each is a
+fact of the integers, and the problem stays linear. So
+`BigInt.shiftRightBy k a` is 0 for `0 <= a < 2 ^ k`, and -1 for `-(2 ^ k)
+<= a < 0`, which §WR38 left unshown.
+
+The quotient is not `n / d`: `r + r <= n` at `d == 2` would need `2 * r`
+against `d * r`, a product of two values. Its model then gives the quotient
+a value `Basics` would not (`divFloor 2 6 = 4`), so a model's remainder or
+quotient by a value is asked again knowing its value at those operands, as
+a `pow`'s is (§WR59), and one still wrong after the rounds is named in the
+refutation's caveat that the values may be ones the program cannot have.
+
+- **`Test.Atom`**: the fact pins the quotient, 0 or -1, wherever the
+  dividend is within one divisor of 0 on either side, and no other value in
+  a box around it (the old fact pinned none); the soundness test against
+  `Basics.divFloor` at every divisor from -6 to 6 holds as before. The suite
+  is 224.
+
+**Left:** a join's bound, `2 ^ (2 * k)`, which needs `hi * 2^k + lo <
+2^k * 2^k` from `hi < 2^k`, a product bounded by a product, past what the
+linear lemmas say of products. `//` by a value has no atom of its own and
+stays a value as before.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 

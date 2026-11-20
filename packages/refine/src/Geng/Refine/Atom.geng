@@ -239,7 +239,24 @@ remainderLemmas atoms =
                                 ]
 
                             "f" ->
-                                [ F.any [ F.ne d zero, F.eq v zero ] ]
+                                let
+                                    -- floor (n / d) for d at least 1, each
+                                    -- case by where n lies against d and -d
+                                    byPositive dd nn q =
+                                        F.any
+                                            [ F.all [ F.le zero nn, F.lt nn dd, F.eq q zero ]
+                                            , F.all [ F.ge nn dd, F.ge q one, F.le q nn ]
+                                            , F.all [ F.le (Lin.negate dd) nn, F.lt nn zero, F.eq q (Lin.negate one) ]
+                                            , F.all [ F.lt nn (Lin.negate dd), F.le nn q, F.le q (Lin.fromInt -2) ]
+                                            ]
+                                in
+                                [ F.any
+                                    [ F.all [ F.eq d zero, F.eq v zero ]
+                                    , F.all [ F.ge d one, byPositive d n v ]
+                                    -- floor (n / d) is floor (-n / -d)
+                                    , F.all [ F.le d (Lin.negate one), byPositive (Lin.negate d) (Lin.negate n) v ]
+                                    ]
+                                ]
 
                             "t" ->
                                 [ F.any

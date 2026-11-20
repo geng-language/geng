@@ -11186,8 +11186,8 @@ the way to build the first Geng-written compiler from source.
       refined, known where read and handed to `core`'s callbacks, and
       owed where made (§WR46, Dgmk35). A name a pop left read by `get` before
       the push, through the transient (§WR44), which §WR40 left. Code's `b ^ k` owes its type's range (§WR45). Left by §WR38: a
-      floored quotient by a value divisor (`shiftRightBy k`); a join's
-      `2 ^ (2 * k)`. `BigInt`'s exact functions in a predicate (§WR43).
+      floored quotient by a value divisor (`shiftRightBy k`), built in
+      §WR63; a join's `2 ^ (2 * k)`, a product bounded by a product, left. `BigInt`'s exact functions in a predicate (§WR43).
       Left by §WR43, built in §WR52: `BigInt.abs`, `min` and `max` in a
       predicate, the comparison split on the choice. Left by §WR36, built in §WR55: its divisions'
       `Maybe`s, a square known to be at least 0 at every type. Left by §WR33: a custom type's

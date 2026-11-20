@@ -1,0 +1,80 @@
+module Main exposing (main)
+
+{-| A floored quotient by a divisor a value names (m4-refine-wrap.md §WR63,
+what §WR38 left): `divFloor d n` is known within `n` and 0 on each side of
+`d`'s sign, 0 where `n` lies from 0 to below `d`, and -1 from `-d` to below
+0, so a `BigInt` shifted right by a width a value names past its own bits
+is 0. The quotient is not `n / d` itself, which would multiply two values:
+that it halves at `d = 2` is not shown. -}
+
+import BigInt
+import Task exposing (Task)
+
+
+type alias Width =
+    (k : Int where 0 <= k && k <= 1024)
+
+
+below : (d : Int where d >= 1) -> (n : Int where 0 <= n && n < d) -> (r : Int where r == 0)
+below d n =
+    divFloor d n
+
+
+justBelow : (d : Int where d >= 1) -> (n : Int where -d <= n && n < 0) -> (r : Int where r == -1)
+justBelow d n =
+    divFloor d n
+
+
+within : (d : Int where d >= 1) -> (n : Int where n >= 0) -> (r : Int where 0 <= r && r <= n)
+within d n =
+    divFloor d n
+
+
+negativeDivisor : (d : Int where d <= -1) -> (n : Int where 0 < n && n <= -d) -> (r : Int where r == -1)
+negativeDivisor d n =
+    divFloor d n
+
+
+positiveFromNegatives : (d : Int where d <= -1) -> (n : Int where n <= d) -> (r : Int where r >= 1)
+positiveFromNegatives d n =
+    divFloor d n
+
+
+byZero : (n : Int where n > 0) -> (d : Int where d == 0) -> (r : Int where r == 0)
+byZero n d =
+    divFloor d n
+
+
+notAlwaysZero : (d : Int where d >= 1) -> (n : Int where 0 <= n && n <= d) -> (r : Int where r == 0)
+notAlwaysZero d n =
+    divFloor d n
+
+
+halves : (d : Int where d == 2) -> (n : Int where n >= 0) -> (r : Int where r + r <= n)
+halves d n =
+    divFloor d n
+
+
+shiftedOut : Width -> (a : BigInt where 0 <= a && a < 2 ^ k) -> (r : BigInt where r == 0)
+shiftedOut k a =
+    BigInt.shiftRightBy k a
+
+
+shiftedOutNegative : Width -> (a : BigInt where -(2 ^ k) <= a && a < 0) -> (r : BigInt where r == -1)
+shiftedOutNegative k a =
+    BigInt.shiftRightBy k a
+
+
+shiftedSmaller : Width -> (a : BigInt where a >= 0) -> (r : BigInt where 0 <= r && r <= a)
+shiftedSmaller k a =
+    BigInt.shiftRightBy k a
+
+
+notShiftedOut : Width -> (a : BigInt where 0 <= a && a <= 2 ^ k) -> (r : BigInt where r == 0)
+notShiftedOut k a =
+    BigInt.shiftRightBy k a
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
