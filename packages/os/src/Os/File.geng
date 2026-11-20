@@ -22,6 +22,7 @@ module Os.File exposing
     , remove
     , seek
     , setLength
+    , setTimes
     , standardError
     , standardInput
     , standardOutput
@@ -54,7 +55,7 @@ which only the application can get (D258). The same one serves
 
 ## Metadata
 
-@docs Metadata, Kind, metadata, linkMetadata
+@docs Metadata, Kind, metadata, linkMetadata, setTimes
 
 ## Handles
 
@@ -223,6 +224,38 @@ linkMetadata _ path =
     metadataExtern (Path.toBytes path) 0
         |> Task.map toMetadata
         |> Row.attempt "linkMetadata" (Just path)
+
+
+{-| Set when a file was last changed and last read, to the millisecond,
+following links (geng-lang `m3-os.md` §OS39). A time given as `Nothing` is
+left as it is, so a file can keep the time it was changed elsewhere and still
+show when it was read here:
+
+    File.setTimes fs { modified = Just m.modified, accessed = Nothing } path
+
+On Linux it is `utimensat`'s, on Windows `SetFileTime`'s, where a directory
+can be given too. Windows has no time before 1601, and refuses one with
+`Other`.
+-}
+setTimes : Permission -> { modified : Maybe Time.Posix, accessed : Maybe Time.Posix } -> Path -> Task Error {}
+setTimes _ times path =
+    let
+        given t =
+            when t is
+                Just at ->
+                    { set = 1, millis = Time.posixToMillis at }
+
+                Nothing ->
+                    { set = 0, millis = Int64.fromInt 0 }
+
+        modified =
+            given times.modified
+
+        accessed =
+            given times.accessed
+    in
+    setTimesExtern (Path.toBytes path) modified.millis accessed.millis (modified.set + 2 * accessed.set)
+        |> Row.attempt "setTimes" (Just path)
 
 
 toMetadata : Array Int64 -> Metadata
@@ -551,6 +584,10 @@ realPathExtern : Bytes -> Task Int Bytes
 
 @extern(c, "geng_os_file_metadata")
 metadataExtern : Bytes -> Int -> Task Int (Array Int64)
+
+
+@extern(c, "geng_os_file_setTimes")
+setTimesExtern : Bytes -> Int64 -> Int64 -> Int -> Task Int {}
 
 
 @extern(c, "geng_os_file_open")

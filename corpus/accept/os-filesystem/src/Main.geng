@@ -17,6 +17,7 @@ paths, and `InvalidPath` for a NUL. A handle is read and written in pieces,
 moved with `seek` and cut with `setLength`, and fails after `close` with
 `Other`, since the platform's `EBADF` is a program's bug and has no kind. A
 second handle's `tryLock` is refused while the first holds the lock (§OS35).
+A file's times are set, both and one, to the millisecond (§OS39).
 -}
 
 import Bytes exposing (Bytes)
@@ -28,6 +29,7 @@ import Os.Error exposing (Error)
 import Os.File as File exposing (Access(..), Creation(..), Kind(..), Position(..))
 import Os.Path as Path exposing (Path)
 import Task exposing (Task)
+import Time
 
 
 text : Bytes -> String
@@ -113,6 +115,12 @@ steps fs dir =
 
         int n =
             Int64.fromInt n
+
+        posix seconds ms =
+            Time.millisToPosix (Int64.fromInt seconds * Int64.fromInt 1000 + Int64.fromInt ms)
+
+        times m =
+            "changed " ++ String.fromInt64 (Time.posixToMillis m.modified) ++ ", read " ++ String.fromInt64 (Time.posixToMillis m.accessed)
     in
     row "write then read"
         (File.writeFile fs (Bytes.fromString "hello") (at "a.txt")
@@ -134,6 +142,25 @@ steps fs dir =
                         |> Task.map (\m -> kind m.kind ++ ", 11 bytes: " ++ yesNo (m.size == int 11))
                     )
             )
+        |> Task.andThen
+            (\_ ->
+                -- both times, to the millisecond, then the read time alone,
+                -- the change's kept (§OS39)
+                row "set times"
+                    (File.setTimes fs { modified = Just (posix 1577934245 123), accessed = Just (posix 1609470245 456) } (at "a.txt")
+                        |> Task.andThen (\_ -> File.metadata fs (at "a.txt"))
+                        |> Task.map times
+                    )
+            )
+        |> Task.andThen
+            (\_ ->
+                row "set the read time only"
+                    (File.setTimes fs { modified = Nothing, accessed = Just (posix 1600000000 0) } (at "a.txt")
+                        |> Task.andThen (\_ -> File.metadata fs (at "a.txt"))
+                        |> Task.map times
+                    )
+            )
+        |> Task.andThen (\_ -> row "set times, missing" (File.setTimes fs { modified = Just (posix 0 0), accessed = Nothing } (at "missing.txt") |> Task.map (\_ -> "set")))
         |> Task.andThen (\_ -> row "exists" (File.exists fs (at "a.txt") |> Task.map yesNo))
         |> Task.andThen (\_ -> row "exists, missing" (File.exists fs (at "missing.txt") |> Task.map yesNo))
         |> Task.andThen (\_ -> row "exists, under a file" (File.exists fs (at "a.txt/x") |> Task.map yesNo))

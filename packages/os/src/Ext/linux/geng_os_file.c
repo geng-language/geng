@@ -190,6 +190,28 @@ geng_cancel geng_os_file_metadata(void *path, int32_t follow, geng_wait *wait) {
     return geng_os_succeed(wait, metadata(&st));
 }
 
+/* A time in milliseconds since the epoch, as `utimensat` takes it: the
+ * seconds rounded down, so a time before 1970 keeps its milliseconds. */
+static struct timespec timespec_of(int64_t ms) {
+    int64_t s = ms / 1000, r = ms % 1000;
+    if (r < 0) {
+        r += 1000;
+        s -= 1;
+    }
+    return (struct timespec) {.tv_sec = (time_t) s, .tv_nsec = (long) r * 1000000};
+}
+
+/* `which` is 1 to set the time of the last change, 2 the last read, 3 both;
+ * the one not set is left as it is (m3-os.md §OS39). Following links. */
+geng_cancel geng_os_file_setTimes(void *path, int64_t modified, int64_t accessed, int32_t which, geng_wait *wait) {
+    GENG_OS_CPATH(p, path, wait);
+    struct timespec ts[2];
+    ts[0] = (which & 2) ? timespec_of(accessed) : (struct timespec) {.tv_nsec = UTIME_OMIT};
+    ts[1] = (which & 1) ? timespec_of(modified) : (struct timespec) {.tv_nsec = UTIME_OMIT};
+    if (utimensat(AT_FDCWD, p, ts, 0) < 0) return geng_os_fail(wait, errno);
+    return geng_os_succeed(wait, geng_slot_U(0));
+}
+
 /* 1 when something is there, following links; 0 when nothing is, which is
  * also when a directory on the way is a file. */
 geng_cancel geng_os_file_exists(void *path, geng_wait *wait) {

@@ -2067,3 +2067,41 @@ it and the other changed cases pass on `geng-c` and `geng-c-gc`, their
 Windows forms unchanged (`os-process-terminal-windows` keeps its known
 Wine divergence). puritty's pty under the gate's font says 720 by 408
 for 80 by 24 cells of 9 by 17 (puritty `docs/images.md` IM21).
+
+## OS39 · Setting a file's times (Dnene63, 2026-11-20)
+
+*Why.* puritty's transfer engine keeps a file's modification time across
+a copy (puritty `docs/sftp.md` FT17). An upload's is set by the server
+(`fsetstat`); a download's has to be set here, and `Os.File` could read a
+file's times (`metadata`) but not set them, so a download came down with
+the time it was written.
+
+**Dnene63**: `Os.File.setTimes : Permission -> { modified : Maybe
+Time.Posix, accessed : Maybe Time.Posix } -> Path -> Task Error {}` sets
+when a file was last changed and last read, to the millisecond,
+following links. A `Nothing` leaves that time as it is, which both
+platforms can say: a copy wants its source's modification time and has
+no reason to invent a read time. By path, not by handle: the caller
+sets the time once the file is written and closed, and a later write
+through a handle would move it again.
+
+- Linux: `utimensat(AT_FDCWD, path, times, 0)`, a time not given as
+  `UTIME_OMIT`. Seconds are rounded down, so a time before 1970 keeps
+  its milliseconds.
+- Windows: the path opened with `FILE_WRITE_ATTRIBUTES` and
+  `FILE_FLAG_BACKUP_SEMANTICS` (a directory too), then `SetFileTime`,
+  a time not given as `NULL`. A `FILETIME` has nothing before 1601: such a
+  time is refused with `ERROR_INVALID_PARAMETER`, whose kind is `Other`.
+
+Neither platform lacks it. The creation time Windows keeps is not set:
+Linux has none to set, and no caller wants one.
+
+**Tested.** `accept/os-filesystem` gains three rows: both times set and
+read back to the millisecond, the read time alone set with the changed
+time kept, and a missing file's `NotFound`. They pass on `geng-c`,
+`geng-c-gc` and `geng-c-windows` (Wine), and on beelink1 (Windows 11),
+where the case's program built by `bench/windows-kit/build.py -f
+os-filesystem` prints `expected.txt` to the line; every other `os-*`
+case passes as before. puritty's `transfer.py` `download` pin now says
+the file's time is the host's.
+
