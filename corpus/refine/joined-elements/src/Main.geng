@@ -1,0 +1,64 @@
+module Main exposing (main)
+
+{-| What §WR31 left (`m4-refine-wrap.md` §WR56): a join's elements, each one
+of either array's, where one of them a callback made, the callback walked
+again for each element read as §WR31's are.
+-}
+
+import Array
+import Task exposing (Task)
+
+
+{-| Bytes a callback made, joined to bytes refined. -}
+joined : Array (b : Int where 0 <= b && b < 256) -> Array Int -> Array (c : Int where 0 <= c && c < 256)
+joined fixed raw =
+    Array.append fixed (Array.map (\x -> modBy 256 x) raw)
+
+
+{-| Not below 255: refuted, an element 255 of either. -}
+joinedShort : Array (b : Int where 0 <= b && b < 256) -> Array Int -> Array (c : Int where 0 <= c && c < 255)
+joinedShort fixed raw =
+    Array.append fixed (Array.map (\x -> modBy 256 x) raw)
+
+
+{-| A byte pushed on. -}
+pushed : Int -> Array Int -> Array (c : Int where 0 <= c && c < 256)
+pushed x raw =
+    Array.pushLast (modBy 256 x) (Array.map (\y -> modBy 256 y) raw)
+
+
+{-| A value pushed on that is not one: refuted, the value 256. -}
+pushedOver : Array Int -> Array (c : Int where 0 <= c && c < 256)
+pushedOver raw =
+    Array.pushLast 256 (Array.map (\y -> modBy 256 y) raw)
+
+
+{-| Two elements read are two, not one: refuted, two different elements. -}
+two : (raw : Array Int where 2 <= Array.length raw) -> (r : Int where r == 0)
+two raw =
+    let
+        both =
+            Array.append (Array.map (\x -> modBy 256 x) raw) []
+    in
+    Array.getProven 0 both - Array.getProven 1 both
+
+
+{-| An element read with `getProven` is a byte. -}
+firstOf : (raw : Array Int where 1 <= Array.length raw) -> (r : Int where 0 <= r && r < 256)
+firstOf raw =
+    Array.getProven 0 (Array.append (Array.map (\x -> modBy 256 x) raw) [ 7 ])
+
+
+main : Task Never {}
+main =
+    let
+        raw =
+            [ 3, 300 ]
+
+        _ =
+            [ joined [ 1 ] raw, joinedShort [ 1 ] raw, pushed 5 raw, pushedOver raw ]
+
+        _ =
+            [ two raw, firstOf raw ]
+    in
+    Task.succeed {}

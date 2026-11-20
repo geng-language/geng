@@ -4473,7 +4473,18 @@ type alias ElementFact =
     , formula : Formula
     , origin : String
     , made : Array Made
+    , oneOf : Array OneOf
     }
+
+
+{-| An element that is one of several containers' elements or one of some
+values, `append`'s or `pushLast`'s of an array a callback made (§WR56): each
+container's element is read where the element is, in a scope of its own, as
+§WR31's callbacks are walked, and what each read learns is one side of a
+disjunction.
+-}
+type alias OneOf =
+    { keys : Array String, values : Array Lin }
 
 
 {-| A callback that made an array's elements, `map`'s, `indexedMap`'s or
@@ -4543,10 +4554,10 @@ elementAtom state =
 
 
 {-| What the elements of the array `key` names are known to be, said of `e`. -}
-elementsAs : State -> String -> Lin -> Maybe { formula : Formula, origin : String, made : Array Made }
+elementsAs : State -> String -> Lin -> Maybe { formula : Formula, origin : String, made : Array Made, oneOf : Array OneOf }
 elementsAs state key e =
     Dict.get key state.elements
-        |> Maybe.map (\fact -> { formula = mapLin (Lin.substitute fact.atom e) fact.formula, origin = fact.origin, made = fact.made })
+        |> Maybe.map (\fact -> { formula = mapLin (Lin.substitute fact.atom e) fact.formula, origin = fact.origin, made = fact.made, oneOf = fact.oneOf })
 
 
 {-| `fact` known of every element of the array `key` names, besides what was
@@ -4557,7 +4568,7 @@ knowElements key fact state =
         joined =
             when elementsAs state key (Lin.variable fact.atom) is
                 Just old ->
-                    { fact | formula = F.all [ old.formula, fact.formula ], origin = old.origin, made = old.made ++ fact.made }
+                    { fact | formula = F.all [ old.formula, fact.formula ], origin = old.origin, made = old.made ++ fact.made, oneOf = old.oneOf ++ fact.oneOf }
 
                 Nothing ->
                     fact
@@ -4657,7 +4668,7 @@ readElement env key value state0 =
         VInt l ->
             when elementsAs state key l is
                 Just known ->
-                    Array.foldl (madeElement env l) (knowHere env known.formula known.origin state) known.made
+                    walkMade env l known (knowHere env known.formula known.origin state)
 
                 Nothing ->
                     state
@@ -4807,6 +4818,49 @@ callback walked once more for one element of its array or one index, nothing
 else known of it, and `e` its result (§WR31). Its goals were asked where the
 array was made, and are not asked again.
 -}
+walkMade : Env -> Lin -> { k | made : Array Made, oneOf : Array OneOf } -> State -> State
+walkMade env e fact state =
+    Array.foldl (madeElement env e) state fact.made
+        |> knowOneOf env e fact.oneOf
+
+
+{-| `e`, an element of each `OneOf`'s containers or values (§WR56): each
+container's element read in a scope of its own, and the element what one of
+those reads learned, or one of the values. -}
+knowOneOf : Env -> Lin -> Array OneOf -> State -> State
+knowOneOf env e sets state =
+    Array.foldl
+        (\set st ->
+            let
+                walked =
+                    Array.foldl
+                        (\k acc ->
+                            let
+                                entered =
+                                    enter env acc.state
+
+                                before =
+                                    Array.length entered.state.known
+
+                                after =
+                                    readElement entered.env k (VInt e) entered.state
+
+                                learned =
+                                    Array.dropFirst before after.known
+                                        |> Array.keepIf (\x -> x.scope == entered.env.scope)
+                                        |> Array.map .formula
+                            in
+                            { state = after, disjuncts = Array.pushLast (F.all learned) acc.disjuncts }
+                        )
+                        { state = st, disjuncts = Array.map (\v -> F.eq e v) set.values }
+                        set.keys
+            in
+            knowHere env (F.any walked.disjuncts) "from one of the arrays joined" walked.state
+        )
+        state
+        sets
+
+
 madeElement : Env -> Lin -> Made -> State -> State
 madeElement env e made state =
     when made.callback.node is
@@ -4921,7 +4975,7 @@ elementsFromNamed origin names named container state =
             in
             when predicate unfolded.names unfolded.expr is
                 Just f ->
-                    knowElements key { atom = placeholder.atom, formula = f, origin = origin, made = [] } unfolded.state
+                    knowElements key { atom = placeholder.atom, formula = f, origin = origin, made = [], oneOf = [] } unfolded.state
 
                 Nothing ->
                     state
@@ -5002,7 +5056,15 @@ owesElements env span about names named container state =
                         made =
                             when fresh.value is
                                 VInt l ->
-                                    { fresh | state = Array.foldl (madeElement entered.env l) entered.state (Dict.get key entered.state.elements |> Maybe.map .made |> Maybe.withDefault []) }
+                                    { fresh
+                                        | state =
+                                            when Dict.get key entered.state.elements is
+                                                Just fact ->
+                                                    walkMade entered.env l fact entered.state
+
+                                                Nothing ->
+                                                    entered.state
+                                    }
 
                                 _ ->
                                     { fresh | state = entered.state }
@@ -5102,8 +5164,42 @@ madeOf key origin values from state =
                     state
 
         _ ->
-            if Array.length ones == Array.length values && Array.length others == Array.length from then
-                knowElements key { atom = placeholder.atom, formula = F.any (ones ++ others), origin = origin, made = [] } placeholder.state
+            let
+                keys =
+                    Array.mapAndKeepJust containerKey from
+
+                ints =
+                    Array.mapAndKeepJust
+                        (\v ->
+                            when v is
+                                VInt l ->
+                                    Just l
+
+                                _ ->
+                                    Nothing
+                        )
+                        values
+
+                -- a container whose elements a callback made, or that are
+                -- themselves one of others', is read where an element is
+                -- (§WR56)
+                walked =
+                    Array.any
+                        (\k ->
+                            when Dict.get k state.elements is
+                                Just fact ->
+                                    Basics.not (Array.isEmpty fact.made && Array.isEmpty fact.oneOf)
+
+                                Nothing ->
+                                    False
+                        )
+                        keys
+            in
+            if walked && Array.length keys == Array.length from && Array.length ints == Array.length values then
+                knowElements key { atom = placeholder.atom, formula = F.Truth True, origin = origin, made = [], oneOf = [ { keys = keys, values = ints } ] } placeholder.state
+
+            else if Array.length ones == Array.length values && Array.length others == Array.length from then
+                knowElements key { atom = placeholder.atom, formula = F.any (ones ++ others), origin = origin, made = [], oneOf = [] } placeholder.state
 
             else
                 state
@@ -5409,6 +5505,7 @@ elementTable ctx env e exprs args result state =
                               , origin = "from what `" ++ (callee |> Maybe.map .name |> Maybe.withDefault "") ++ "`'s callback makes"
                               }
                             ]
+                        , oneOf = []
                         }
                         placeholder.state
 
@@ -5451,7 +5548,7 @@ elementTable ctx env e exprs args result state =
                 { d = VInt d, m = Just m, r = VInt r } ->
                     when elementsAs m.state m.key r is
                         Just known ->
-                            if Array.isEmpty known.made then
+                            if Array.isEmpty known.made && Array.isEmpty known.oneOf then
                                 knowHere env (F.any [ F.eq r d, known.formula ]) ("the default or " ++ known.origin) m.state
 
                             else
@@ -5475,7 +5572,7 @@ elementTable ctx env e exprs args result state =
                                         Array.length entered.state.known
 
                                     walked =
-                                        Array.foldl (\mk st -> madeElement entered.env payload mk st) entered.state known.made
+                                        walkMade entered.env payload known entered.state
 
                                     learned =
                                         Array.dropFirst before walked.known
@@ -5710,7 +5807,7 @@ elementTable ctx env e exprs args result state =
                                 el =
                                     Lin.variable placeholder.atom
                             in
-                            knowElements key { atom = placeholder.atom, formula = F.all [ F.le from el, F.le el to ], origin = "from `range`'s ends", made = [] } placeholder.state
+                            knowElements key { atom = placeholder.atom, formula = F.all [ F.le from el, F.le el to ], origin = "from `range`'s ends", made = [], oneOf = [] } placeholder.state
 
                         _ ->
                             state

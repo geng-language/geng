@@ -77,7 +77,8 @@ in a predicate, the comparison holding one split on the choice (§WR52);
 and `withDefault` of a `Maybe` a callback made, and `String`'s found
 indexes within its count (§WR53); and a `Result`'s `Ok` refined as a
 `Maybe`'s payload is (§WR54); and `BigInt`'s divisions' `Maybe`s, and a
-square at least 0 (§WR55).**
+square at least 0 (§WR55); and a join's elements where a callback made one
+side (§WR56).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -4527,6 +4528,32 @@ old checker refuted or left undecided six of the 17.**
   product of two values at least 0. `corpus/refine/bigint`'s `square`, left
   undecided by §WR36 for this, is proved. A product of two different
   values is still undecided where its sign is in question.
+
+## WR56 · A join's callbacks (2026-11-20)
+
+What §WR31.3 left. **`corpus/refine/joined-elements`: 14 goals, the 11
+true ones proved and the 3 false ones refuted.**
+
+A join's elements (`append`'s, `pushLast`'s, every row of the element
+table that makes elements of several containers or values) were the
+disjunction of each side's formula, and a side's callbacks were dropped: an
+array `map` made has no formula, so `append fixed (map (modBy 256) raw)`
+knew nothing of half its elements. Folding the callbacks into the formula
+when the join is made is not sound, for §WR31.1's reason: the callback's
+binder would be one atom for every element read, and two elements read
+would be one (`two`, refuted with `x = 0` and `x = 1`).
+
+`ElementFact` gains `oneOf`, sets of containers and values an element is
+one of. Where it is read (`readElement`, `owesElements`, `withDefault`'s
+walk, through `walkMade`), each container's element is read for it in a
+scope of its own, as §WR53 walks a payload, and what each read learned is
+one side of a disjunction whose other sides are the values. `madeOf` makes
+one only when a side carries callbacks or is itself one of others', so a
+join of formulas is read as before and no other report moves.
+
+**Left:** `Dict.update`'s values, its callback handed a `Maybe` of one of
+the dictionary's values and answering one: an `orElement` over a `flatten`
+that §WR51's `Made` does not have.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 

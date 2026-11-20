@@ -11189,9 +11189,9 @@ the way to build the first Geng-written compiler from source.
       `String.firstIndexOf`'s index are built (§WR53), and `Result`'s `Ok`
       (§WR54). Left by §WR32: a signature's record's and a variant's
       fields' elements, and an element written as a refined alias. Left by §WR31:
-      a join's callbacks; `update`'s, `mapAndKeepJust`'s and
-      `mapAndFlatten`'s elements are built (§WR51), and `Dict.update`'s
-      values are left. Left by §WR21: a call inside
+      `Dict.update`'s values; `update`'s, `mapAndKeepJust`'s and
+      `mapAndFlatten`'s elements are built (§WR51), and a join's
+      callbacks (§WR56). Left by §WR21: a call inside
       a remainder is written without parentheses; a refutation whose model
       gives a call other than `Bitwise`'s a value is reported as refuted
       though the value may be impossible (§WR26 settles `Bitwise`'s).
