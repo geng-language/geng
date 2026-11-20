@@ -1,0 +1,98 @@
+module Main exposing (main)
+
+{-| What §WR36 left (`m4-refine-wrap.md` §WR55): `BigInt`'s divisions answer
+a `Maybe`, a `Just` exactly where the divisor is not 0, its payload the
+remainder or quotient code's own `modBy` and `//` are; and a square is at
+least 0 at every type.
+-}
+
+import BigInt
+import Task exposing (Task)
+
+
+-- DIVISIONS
+
+
+{-| The last decimal digit, or 0. -}
+lowDigit : BigInt -> (r : BigInt where 0 <= r && r < 10)
+lowDigit n =
+    Maybe.withDefault 0 (BigInt.modBy 10 n)
+
+
+{-| Not below 9: refuted, a digit 9. -}
+lowDigitShort : BigInt -> (r : BigInt where 0 <= r && r < 9)
+lowDigitShort n =
+    Maybe.withDefault 0 (BigInt.modBy 10 n)
+
+
+{-| Half of something below 100 is below 50. -}
+half : (n : BigInt where 0 <= n && n < 100) -> (r : BigInt where 0 <= r && r < 50)
+half n =
+    Maybe.withDefault 0 (BigInt.quotBy 2 n)
+
+
+{-| By a divisor known positive, the modulus is below it. -}
+within : (d : BigInt where 0 < d) -> BigInt -> (r : BigInt where 0 <= r && r < d)
+within d n =
+    when BigInt.modBy d n is
+        Just m ->
+            m
+
+        Nothing ->
+            0
+
+
+{-| By a divisor not 0 there is always an answer. -}
+always : (d : BigInt where d /= 0) -> BigInt -> (r : Int where r == 1)
+always d n =
+    when BigInt.remainderBy d n is
+        Just _ ->
+            1
+
+        Nothing ->
+            0
+
+
+{-| By any divisor there may be none: refuted, with `d = 0`. -}
+sometimes : BigInt -> BigInt -> (r : Int where r == 1)
+sometimes d n =
+    when BigInt.divBy d n is
+        Just _ ->
+            1
+
+        Nothing ->
+            0
+
+
+-- SQUARES
+
+
+{-| A square is at least 0, whatever its sign. -}
+squared : (x : Int where -100 <= x && x <= 100) -> (r : Int where 0 <= r)
+squared x =
+    x * x
+
+
+{-| And at `BigInt`. -}
+squaredBig : BigInt -> (r : BigInt where 0 <= r)
+squaredBig x =
+    BigInt.mul x x
+
+
+{-| Two different factors may not be: not proved, undecided, since a
+product's values are not a model the solver can vouch for. -}
+product : (x : Int where -100 <= x && x <= 100) -> (y : Int where -100 <= y && y <= 100) -> (r : Int where 0 <= r)
+product x y =
+    x * y
+
+
+main : Task Never {}
+main =
+    let
+        _ =
+            [ lowDigit 1234, lowDigitShort 1239, half 77, within 7 100, squaredBig 5 ]
+
+        _ =
+            [ always 3 10, sometimes 0 10, squared 9, product 3 4 ]
+    in
+    Task.succeed {}

@@ -76,7 +76,8 @@ known to be the original's (§WR51); and `BigInt.abs`, `min` and `max`
 in a predicate, the comparison holding one split on the choice (§WR52);
 and `withDefault` of a `Maybe` a callback made, and `String`'s found
 indexes within its count (§WR53); and a `Result`'s `Ok` refined as a
-`Maybe`'s payload is (§WR54).**
+`Maybe`'s payload is (§WR54); and `BigInt`'s divisions' `Maybe`s, and a
+square at least 0 (§WR55).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -4504,6 +4505,28 @@ The three reject cases that refined an `Ok` to be refused
 **Left:** a custom type's arguments beyond these; `Result`'s `Ok` in
 `geng package diff`'s comparison, which reads a payload's step but has not
 been tried on a `Result`.
+
+## WR55 · `BigInt`'s divisions' `Maybe`s, and a square (2026-11-20)
+
+What §WR36.4 left. **`corpus/refine/bigint-division`: 20 goals, the 17
+true ones proved, 2 false ones refuted and one undecided, as written; the
+old checker refuted or left undecided six of the 17.**
+
+- **The divisions** (`BigInt.modBy`, `divBy`, `remainderBy`, `quotBy`,
+  `quotRemBy`, `divModBy`) answer a `Just` exactly where the divisor is not
+  0, known where they are called: `(tag == Just && d /= 0) || (tag ==
+  Nothing && d == 0)`. `modBy`'s, `divBy`'s and `remainderBy`'s payload is
+  the remainder atom code's own `modBy`, `divFloor` and `remainderBy` make
+  (`remainder` at `Width.bigInt`), so `remainderLemmas` gives it its meaning
+  and `Maybe.withDefault 0 (BigInt.modBy 10 n)` is a digit. `quotBy`'s is
+  the truncating quotient's atom, by a literal divisor only, as `//`'s is;
+  by a value divisor it is known only to be there. The two that answer a
+  record know their tag and nothing of the record.
+- **A square** is at least 0, `x * x >= 0` whatever `x`'s sign
+  (`productLemmas`), at every type: it was the sign lemma, which knows a
+  product of two values at least 0. `corpus/refine/bigint`'s `square`, left
+  undecided by §WR36 for this, is proved. A product of two different
+  values is still undecided where its sign is in question.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 

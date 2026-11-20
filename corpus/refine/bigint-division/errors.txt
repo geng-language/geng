@@ -1,0 +1,64 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`lowDigitShort` promises this of its result:
+
+    0 <= r && r < 9
+
+and I cannot show it here:
+
+25|     Maybe.withDefault 0 (BigInt.modBy 10 n)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= the call at 25:5 && the call at 25:5 <= 8
+
+What I know here:
+
+    the call at 25:5 == 0 || modBy 10 n == the call at 25:5
+        the default or from `BigInt.modBy`
+
+With `modBy 10 n = 9`, `n = 9` and `the call at 25:5 = 9`, it is False.
+
+
+-- CANNOT DECIDE A REFINEMENT ------------------------------------ src/Main.geng
+
+`product` promises this of its result:
+
+    0 <= r
+
+and I could not decide whether it holds here:
+
+86|     x * y
+        ^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= x * y
+
+What I know here:
+
+    -100 <= x && x <= 100    from the refinement on `x`
+    -100 <= y && y <= 100    from the refinement on `y`
+
+I cannot decide it: it is about a product of two values, and what I know of
+products does not settle it: two values at least 0 multiply to one at least 0, a
+row's cells end before the next row's begin, and a product stays inside `Int`
+when one value is at most 2^j and the other at most 2^k, with j + k at most 30,
+as when both are at most 32,768. A tighter bound on one of them, or a test just
+before it, can settle it.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`sometimes` promises this of its result:
+
+    r == 1
+
+and I cannot show it here:
+
+64|             0
+                ^
+
+With this value for its result, it can never hold.
+

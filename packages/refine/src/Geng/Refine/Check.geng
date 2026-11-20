@@ -5290,7 +5290,7 @@ elementTable ctx env e exprs args result state =
                 EApp app ->
                     when (headOf app.fn).fn.node is
                         EGlobal q ->
-                            if q.home.package == "core" && Array.member q.home.module_ [ "Array", "Array.Builder", "Maybe", "Result", "Set", "Dict" ] then
+                            if q.home.package == "core" && Array.member q.home.module_ [ "Array", "Array.Builder", "Maybe", "Result", "Set", "Dict", "BigInt" ] then
                                 Just q
 
                             else
@@ -5551,6 +5551,60 @@ elementTable ctx env e exprs args result state =
 
                 { module_ = "Maybe", name = "keepIf", arity = 2 } ->
                     made [] [ 1 ]
+
+                -- `BigInt`'s divisions, `Just` exactly where the divisor is
+                -- not 0 and its payload the remainder or quotient code's
+                -- own `modBy` and `//` are (§WR55)
+                { module_ = "BigInt", name = name, arity = 2 } ->
+                    when { d = arg 0, n = arg 1, r = result } is
+                        { d = VInt d, n = VInt n, r = VCustom c } ->
+                            let
+                                origin =
+                                    "from `BigInt." ++ name ++ "`"
+
+                                payload =
+                                    when name is
+                                        "modBy" ->
+                                            Just (remainder Width.bigInt IModBy d n)
+
+                                        "divBy" ->
+                                            Just (remainder Width.bigInt IDivFloor d n)
+
+                                        "remainderBy" ->
+                                            Just (remainder Width.bigInt IRemainderBy d n)
+
+                                        "quotBy" ->
+                                            truncatedQuotient n d |> Maybe.map (retypeLin Width.bigInt)
+
+                                        _ ->
+                                            Nothing
+
+                                divides =
+                                    Array.member name [ "modBy", "divBy", "remainderBy", "quotBy", "quotRemBy", "divModBy" ]
+
+                                tagged =
+                                    if divides then
+                                        knowHere env
+                                            (F.any
+                                                [ F.all [ F.eq c.tag (Lin.fromInt justTag), F.NonZero d ]
+                                                , F.all [ F.eq c.tag (Lin.fromInt (justTag + 1)), F.Zero d ]
+                                                ]
+                                            )
+                                            origin
+                                            state
+
+                                    else
+                                        state
+                            in
+                            when payload is
+                                Just answer ->
+                                    madeOf c.key origin [ VInt answer ] [] tagged
+
+                                Nothing ->
+                                    tagged
+
+                        _ ->
+                            state
 
                 -- a `Result`'s `Ok` as a `Maybe`'s `Just` (§WR54)
                 { module_ = "Result", name = "map", arity = 2 } ->
@@ -7221,8 +7275,14 @@ productLemmas atoms =
         zero =
             Lin.fromInt 0
 
+        -- a square is at least 0 whatever its factor's sign, at every
+        -- type (§WR55)
         sign p =
-            F.any [ F.lt (v p.left) zero, F.lt (v p.right) zero, F.ge (v p.key) zero ]
+            if p.left == p.right then
+                F.ge (v p.key) zero
+
+            else
+                F.any [ F.lt (v p.left) zero, F.lt (v p.right) zero, F.ge (v p.key) zero ]
 
         -- `a * s` and `n * s`: the factor in common and each one's other
         shared p q =
