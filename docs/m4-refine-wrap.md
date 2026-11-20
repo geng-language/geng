@@ -78,7 +78,8 @@ and `withDefault` of a `Maybe` a callback made, and `String`'s found
 indexes within its count (§WR53); and a `Result`'s `Ok` refined as a
 `Maybe`'s payload is (§WR54); and `BigInt`'s divisions' `Maybe`s, and a
 square at least 0 (§WR55); and a join's elements where a callback made one
-side (§WR56).**
+side (§WR56); and `Dict.update`'s values, with four holes found on the way
+(§WR57).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -4552,8 +4553,41 @@ one only when a side carries callbacks or is itself one of others', so a
 join of formulas is read as before and no other report moves.
 
 **Left:** `Dict.update`'s values, its callback handed a `Maybe` of one of
-the dictionary's values and answering one: an `orElement` over a `flatten`
-that §WR51's `Made` does not have.
+the dictionary's values and answering one, which §WR57 builds.
+
+## WR57 · `Dict.update`'s values, and four holes found on the way (2026-11-20)
+
+What §WR56 left. **`corpus/refine/joined-elements` gains `Dict.update`'s
+three, two proved and one refuted, and `payload-gaps` gains `rewrapped`,
+proved where it was refuted.**
+
+`Dict.update k f d`'s values are each one of `d`'s or the payload of what
+`f` answers for a `Maybe` of one of them: a `oneOf` (§WR56) over `d` and a
+container of `f`'s answers, whose element `f` makes (`Made.flatten`). Making
+it prove meant four fixes, each a hole of its own:
+
+- **A callback's binder that is a `Maybe` of an element** is given its
+  container's elements (`madeElement`), as an `Int` binder is given one
+  element's facts.
+- **A partial application passed as a callback**, `Maybe.map f`, is
+  `etaExpand`ed to `Maybe.map f m`, its arguments added to the application,
+  where it had been `(Maybe.map f) m`, a call of one argument no row of the
+  element table matched.
+- **`withDefault` reads the tag**: the default where there is no payload,
+  the payload where there is one. It had been "the default or the
+  payload", which a `Nothing` merged out of a `when` leaves free: the
+  merge's payload atom is defined only on the `Just` side. A fact reading a
+  fresh value's tag is shown as `is Just` or `is not Just`, as a merged
+  one's is; three recorded errors gain the condition, and `digitOrTen`'s
+  counterexample becomes an empty array, which is the one that breaks it.
+- **What binding a pattern learned leaves the branch** with the rest
+  (`leaveBranch` counts the branch's facts from before the pattern is
+  bound): `when m is Just v -> Just v` had lost `v`'s refinement, so
+  `withDefault 0` of it was refuted with `v = -1`. A merged custom value
+  whose payload is not one atom of its own takes its branches' elements, as
+  a `oneOf` over them.
+
+No other report moved.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 

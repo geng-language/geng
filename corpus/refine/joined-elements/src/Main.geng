@@ -2,10 +2,12 @@ module Main exposing (main)
 
 {-| What §WR31 left (`m4-refine-wrap.md` §WR56): a join's elements, each one
 of either array's, where one of them a callback made, the callback walked
-again for each element read as §WR31's are.
+again for each element read as §WR31's are; and `Dict.update`'s values, the
+dictionary's or what its callback answers for one of them.
 -}
 
 import Array
+import Dict exposing (Dict)
 import Task exposing (Task)
 
 
@@ -49,6 +51,33 @@ firstOf raw =
     Array.getProven 0 (Array.append (Array.map (\x -> modBy 256 x) raw) [ 7 ])
 
 
+{-| A value kept, or one the callback wrapped. -}
+bumped : Dict String (v : Int where 0 <= v && v < 256) -> Dict String (w : Int where 0 <= w && w < 256)
+bumped table =
+    Dict.update "a" (Maybe.map (\v -> modBy 256 (v + 1))) table
+
+
+{-| Not wrapped: refuted, a value 256. -}
+bumpedOver : Dict String (v : Int where 0 <= v && v < 256) -> Dict String (w : Int where 0 <= w && w < 256)
+bumpedOver table =
+    Dict.update "a" (Maybe.map (\v -> v + 1)) table
+
+
+{-| A value set where there was none. -}
+filled : Dict String (v : Int where 0 <= v && v < 256) -> Dict String (w : Int where 0 <= w && w < 256)
+filled table =
+    Dict.update "a"
+        (\m ->
+            when m is
+                Just v ->
+                    Just v
+
+                Nothing ->
+                    Just 0
+        )
+        table
+
+
 main : Task Never {}
 main =
     let
@@ -60,5 +89,11 @@ main =
 
         _ =
             [ two raw, firstOf raw ]
+
+        table =
+            Dict.singleton "a" 1
+
+        _ =
+            [ bumped table, bumpedOver table, filled table ]
     in
     Task.succeed {}

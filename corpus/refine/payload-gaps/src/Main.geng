@@ -69,6 +69,21 @@ colonShort line =
     Maybe.withDefault 0 (String.lastIndexOf ":" line)
 
 
+{-| A `when` answering `Just` its payload or `Nothing`: what binding the
+pattern learned is kept after it, and `withDefault` takes the default only
+where there is no payload (§WR56). -}
+rewrapped : Maybe (v : Int where 0 <= v && v < 256) -> (w : Int where 0 <= w && w < 256)
+rewrapped m =
+    Maybe.withDefault 0
+        (when m is
+            Just v ->
+                Just v
+
+            Nothing ->
+                Nothing
+        )
+
+
 main : Task Never {}
 main =
     let
@@ -76,6 +91,6 @@ main =
             [ 3, 12 ]
 
         _ =
-            [ digitOr raw, digitOrShort raw, digitOrTen raw, smallOr raw, colon "a:b", lastColon "a:b", colonShort "a:b" ]
+            [ digitOr raw, digitOrShort raw, digitOrTen raw, smallOr raw, colon "a:b", lastColon "a:b", colonShort "a:b", rewrapped (Just 3) ]
     in
     Task.succeed {}
