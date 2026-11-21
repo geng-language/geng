@@ -11301,6 +11301,18 @@ the way to build the first Geng-written compiler from source.
       `MakeRenderBox` and `Comments`, and the files of 2,900 to 3,600 lines
       (`Print`, `Wire`, `Emit`, `Crypto`, `Toml.Edit`).
 
+- [ ] **A refutation shows a record's `Bool` field as a number**
+      (§WR64): `lagging-copy`'s `nextCopyWrong` is refuted "with
+      `m.pending = 1`", where a reader expects `True`.
+- [ ] **A loop nothing calls reads as proved** (found 2026-11-20, writing
+      the home page's binary search): a recursive function that is not
+      exposed and has no caller has its parameters' invariant inferred over
+      no entries, which leaves every candidate, contradictory ones among
+      them (`low == high && low > high`), so every goal in its body is
+      proved, an overflow included. That is sound, since the body never
+      runs, but the report should say the loop is never called rather than
+      that its goals hold.
+
 ### M7 — before the public release (D439)
 
 **D439 · A milestone after every platform is built and before Geng is released

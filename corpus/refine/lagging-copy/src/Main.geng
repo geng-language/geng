@@ -1,0 +1,39 @@
+module Main exposing (main)
+
+{-| A copy that lags its source by at most one update, and only while
+`pending` (m4-refine-wrap.md §WR64, after `idioms-probe`'s): the copy's next
+value is its current one unless `pending`. Looking at the wrong flag,
+`changed`, is refuted: the copy still moves one update after its source
+changed. -}
+
+import Task exposing (Task)
+
+
+type alias Mirror =
+    { pending : Bool
+    , source : Int
+    , copy : Int where pending || copy == source
+    }
+
+
+update : Mirror -> Bool -> Int -> Mirror
+update m changed value =
+    { pending = changed
+    , source = if changed then value else m.source
+    , copy = m.source
+    }
+
+
+nextCopy : (m : Mirror) -> (c : Int where m.pending || c == m.copy)
+nextCopy m =
+    m.source
+
+
+nextCopyWrong : (m : Mirror) -> (changed : Bool) -> (c : Int where changed || c == m.copy)
+nextCopyWrong m changed =
+    m.source
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

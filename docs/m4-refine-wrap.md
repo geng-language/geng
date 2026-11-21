@@ -86,7 +86,7 @@ assumes a call's result saying so, and a `pow`'s wrong model asked again
 (§WR60); and a signature's record's fields' elements, by a field step in
 a name's path (§WR61, Dgmk40), and a variant's record's (§WR62); and a
 floored quotient by a value known on each side of its divisor's sign, so a
-`BigInt` shifted right past its bits is 0 (§WR63).**
+`BigInt` shifted right past its bits is 0 (§WR63); and the last reference cases, each as expected (§WR64).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -4779,6 +4779,26 @@ refutation's caveat that the values may be ones the program cannot have.
 2^k * 2^k` from `hi < 2^k`, a product bounded by a product, past what the
 linear lemmas say of products. `//` by a value has no atom of its own and
 stays a value as before.
+
+## WR64 · The last reference cases (2026-11-20)
+
+Three of the plan's reference cases were not yet cases of their own. **All
+three now are, each as expected, with no change to the checker:**
+
+- **`corpus/refine/progress`**, 6 goals: a counter whose `done` never passes
+  its `total`, stepped with a restart and a tick, proved; the same step with
+  the restart's new total allowed up to 16 refuted at `newTotal = 13`, a
+  looser contract on an argument breaking a fact about the state.
+- **`corpus/refine/lagging-copy`**, 3 goals: `idioms-probe`'s copy that lags
+  its source by one update, proved, and `nextCopyWrong`, which looks at
+  `changed` where `pending` decides, refuted.
+- **`corpus/refine/bit-flags`**, 9 goals: only allowed flags passed on, a
+  bitset's lowest set bit a single bit of the set, an attribute word's
+  two-bit field read by a shift and a mask, and successive Gray codes one
+  bit apart, all proved; `lowestWrong` refuted at `set = 0`.
+
+**Left:** `nextCopyWrong`'s refutation shows the record's `Bool` field as
+`m.pending = 1`, where it should say `True`.
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 

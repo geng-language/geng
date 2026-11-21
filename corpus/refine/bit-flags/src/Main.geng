@@ -1,0 +1,52 @@
+module Main exposing (main)
+
+{-| Bit flags and bitsets (m4-refine-wrap.md §WR64): only allowed flags
+passed on, a bitset's lowest set bit a single bit of the set, a field of an
+attribute word read by a shift and a mask, and successive Gray codes one bit
+apart. `lowestWrong` answers a flag the set does not have when it is empty. -}
+
+import Bitwise
+import Task exposing (Task)
+
+
+restrict : (allowed : Int) -> Int -> (r : Int where Bitwise.and r (Bitwise.complement allowed) == 0)
+restrict allowed requested =
+    Bitwise.and requested allowed
+
+
+lowest : (set : Int where 0 <= set) -> (r : Int where Bitwise.popCount r <= 1 && Bitwise.and r (Bitwise.complement set) == 0)
+lowest set =
+    Bitwise.and set (negate set)
+
+
+lowestWrong : (set : Int where 0 <= set) -> (r : Int where Bitwise.and r (Bitwise.complement set) == 0)
+lowestWrong set =
+    if set == 0 then
+        1
+
+    else
+        Bitwise.and set (negate set)
+
+
+type alias Attrs =
+    (a : Int where 0 <= a && a < 256)
+
+
+underline : Attrs -> (r : Int where 0 <= r && r < 4)
+underline a =
+    Bitwise.and (Bitwise.shiftRightBy 2 a) 3
+
+
+gray : Int -> Int
+gray b =
+    Bitwise.xor b (Bitwise.shiftRightBy 1 b)
+
+
+grayStep : (b : Int where 0 <= b && b < 15) -> (r : Bool where r)
+grayStep b =
+    Bitwise.popCount (Bitwise.xor (gray b) (gray (b + 1))) == 1
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

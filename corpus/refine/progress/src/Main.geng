@@ -1,0 +1,43 @@
+module Main exposing (main)
+
+{-| A progress counter: `done` never passes `total`, kept by a field's
+refinement, and a restart's new total held to the same bound by the
+argument's (m4-refine-wrap.md §WR64). A looser contract on the argument,
+a total up to 16, breaks the state's fact at 13. -}
+
+import Task exposing (Task)
+
+
+type alias Progress =
+    { total : Int where 0 <= total && total <= 12
+    , done : Int where 0 <= done && done <= total
+    }
+
+
+step : Progress -> Bool -> (newTotal : Int where 1 <= newTotal && newTotal <= 12) -> Bool -> Progress
+step p restart newTotal tick =
+    if restart then
+        { total = newTotal, done = 0 }
+
+    else if tick && p.done /= p.total then
+        { p | done = p.done + 1 }
+
+    else
+        p
+
+
+stepLoose : Progress -> Bool -> (newTotal : Int where 1 <= newTotal && newTotal <= 16) -> Bool -> Progress
+stepLoose p restart newTotal tick =
+    if restart then
+        { total = newTotal, done = 0 }
+
+    else if tick && p.done /= p.total then
+        { p | done = p.done + 1 }
+
+    else
+        p
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
