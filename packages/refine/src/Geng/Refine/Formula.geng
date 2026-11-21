@@ -16,6 +16,7 @@ module Geng.Refine.Formula exposing
     , ne
     , not
     , satisfiable
+    , splits
     , toSmtLib
     , toString
     , valid
@@ -35,7 +36,7 @@ one branch at a time, each branch put to the test again. More tests than
 
 @docs Formula, lt, le, gt, ge, eq, ne, all, any, not
 @docs Verdict, valid, validCounted, satisfiable, branchBudget
-@docs atoms, cone, holdsAt, toString, toSmtLib
+@docs atoms, cone, holdsAt, splits, toString, toSmtLib
 
 -}
 
@@ -210,6 +211,28 @@ constantTrue f =
 
         _ ->
             False
+
+
+{-| Whether deciding `f` may split: an `or`, or a `/=`, which is `<` or `>`,
+among its conjuncts once negation is pushed down. A formula that does not
+split is comparisons the Omega test takes in one test however many there
+are; one that does may double the tests.
+-}
+splits : Formula -> Bool
+splits f =
+    let
+        branching g =
+            when g is
+                Or _ ->
+                    True
+
+                NonZero _ ->
+                    True
+
+                _ ->
+                    False
+    in
+    Array.any branching (conjuncts (normal True f))
 
 
 {-| A formula's conjuncts, through nested conjunctions. -}

@@ -1,0 +1,45 @@
+module Main exposing (main)
+
+{-| A block's offset in its plane, `64 * blockIndex`, where the block index
+is clamped and is an element of a range whose end is a product of products
+(m4-refine-wrap.md §WR65): its sums cannot wrap, which the facts nearest the
+goal show when the whole problem runs past the search's budget, and the
+coefficient read at the offset can be missing, with values whose products
+are their factors' products.
+-}
+
+import Task exposing (Task)
+
+
+type alias Frame =
+    { mcusX : Int, mcusY : Int }
+
+
+type alias Component =
+    { h : Int, v : Int }
+
+
+offsets : Frame -> Component -> Int -> Array Int -> Int
+offsets f c off coefs =
+    let
+        bpl =
+            f.mcusX * c.h
+    in
+    Array.foldl
+        (\blockIndex0 o ->
+            let
+                blockIndex =
+                    clamp 0 6250000 blockIndex0
+
+                at =
+                    clamp 0 400000000 off + 64 * blockIndex
+            in
+            o + Maybe.withDefault 0 (Array.get at coefs)
+        )
+        0
+        (Array.range 0 (bpl * f.mcusY * c.v - 1))
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

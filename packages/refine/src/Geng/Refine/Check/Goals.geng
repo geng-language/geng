@@ -1140,7 +1140,7 @@ solve kind definitionName problem goal state =
 
                 _ ->
                     if kind == "obligation" then
-                        first ++ productBounds first (Array.keepIf isProduct (F.atoms goal))
+                        first ++ productBounds first (Array.keepIf isProduct (F.atoms goal)) (Array.keepIf isProduct problem.atoms)
 
                     else
                         first
@@ -1170,13 +1170,33 @@ solve kind definitionName problem goal state =
                         let
                             again =
                                 F.validCounted (hypotheses ++ pinProducts model problem.atoms) goal
+
+                            -- pins from a model whose products are not
+                            -- its factors' contradict one another where a
+                            -- factor is itself a product's value, `bpl =
+                            -- f.mcusX * c.h` in `bpl * f.mcusY`: asked
+                            -- again with one factor of each product held
+                            -- to a small value, each product is linear and
+                            -- exact, and a model is one of the integers
+                            -- (§WR65)
+                            linear _ =
+                                F.validCounted (hypotheses ++ linearProducts model problem.atoms) goal
                         in
                         when again.verdict is
                             F.Refuted m ->
                                 { verdict = F.Refuted m, tests = again.tests }
 
                             _ ->
-                                { verdict = verdict, tests = again.tests }
+                                let
+                                    made =
+                                        linear {}
+                                in
+                                when made.verdict is
+                                    F.Refuted m ->
+                                        { verdict = F.Refuted m, tests = again.tests + made.tests }
+
+                                    _ ->
+                                        { verdict = verdict, tests = again.tests + made.tests }
 
                 _ ->
                     { verdict = verdict, tests = 0 }
@@ -1227,7 +1247,7 @@ solve kind definitionName problem goal state =
             else
                 Nothing
 
-        settled =
+        decided =
             when blasted is
                 Just b ->
                     when b.answer is
@@ -1242,6 +1262,24 @@ solve kind definitionName problem goal state =
 
                 Nothing ->
                     powPinned.verdict
+
+        -- a question past the search's budget is asked again of the facts
+        -- nearest its goal, ring by ring: `64 * blockIndex` with
+        -- `blockIndex` a `clamp` of an element of a range whose end is a
+        -- product went past it, where the `clamp` alone settles it. Fewer
+        -- facts that prove the goal prove it under all of them; one
+        -- refuted by fewer is not refuted, and stays undecided
+        -- (`m4-refine-wrap.md` §WR65)
+        nearest =
+            when decided is
+                F.Undecided ->
+                    nearer powPinned.hypotheses goal
+
+                _ ->
+                    { verdict = decided, tests = 0 }
+
+        settled =
+            nearest.verdict
 
         outcome =
             when settled is
@@ -1292,7 +1330,7 @@ solve kind definitionName problem goal state =
                 Nothing
     , state =
         if state.recording then
-            { state | queries = Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = powPinned.hypotheses, goal = goal, verdict = settled, tests = firstTry.tests + secondTry.tests + powPinned.tests } state.queries }
+            { state | queries = Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = powPinned.hypotheses, goal = goal, verdict = settled, tests = firstTry.tests + secondTry.tests + powPinned.tests + nearest.tests } state.queries }
 
         else
             state
@@ -1304,11 +1342,48 @@ it has: each factor's least power of two `2^k` with `|x| <= 2^k` proved,
 found by halving, and the product's `2^(kx + ky)` when that is inside
 `Int`. Each is a linear question, about ten for a product, and a bound is a
 fact of the integers, so the problem stays one. Only an obligation's own
-products are bounded (`solve`): a bound is what its range needs, and
-nothing else does.
+products are bounded (`solve`), and the problem's others its factors may
+be: a bound is what its range needs, and nothing else does.
 -}
-productBounds : Array Formula -> Array String -> Array Formula
-productBounds hypotheses atoms =
+productBounds : Array Formula -> Array String -> Array String -> Array Formula
+productBounds given goalProducts problemProducts =
+    let
+        -- a factor that is a product's value, `bpl = f.mcusX * c.h` in
+        -- `bpl * f.mcusY`, or a product itself, in `(by * mcusX) * h`, is
+        -- bounded by that product's own bound: the problem's other
+        -- products are bounded first, a pass at a time while a pass bounds
+        -- one more, so that the goal's are bounded from theirs (§WR65)
+        inner =
+            Array.keepIf (\a -> Basics.not (Array.member a goalProducts)) problemProducts
+
+        passes n hs left =
+            if n <= 0 || Array.isEmpty left then
+                hs
+
+            else
+                let
+                    found =
+                        Array.map (\a -> { atom = a, bound = boundsWith hs [ a ] }) left
+
+                    bounded =
+                        Array.keepIf (\x -> Basics.not (Array.isEmpty x.bound)) found
+                in
+                if Array.isEmpty bounded then
+                    hs
+
+                else
+                    passes (n - 1) (hs ++ Array.mapAndFlatten .bound bounded) (Array.keepIf (\x -> Array.isEmpty x.bound) found |> Array.map .atom)
+
+        withInner =
+            passes 3 given inner
+    in
+    Array.dropFirst (Array.length given) withInner ++ boundsWith withInner goalProducts
+
+
+{-| The bounds `productBounds` finds for `atoms`, each product's from its
+factors' under `hypotheses`. -}
+boundsWith : Array Formula -> Array String -> Array Formula
+boundsWith hypotheses atoms =
     let
         power k =
             BigInt.fromInt 2 |> BigInt.powBy k
@@ -1651,6 +1726,54 @@ pinProducts model atoms =
         atoms
 
 
+{-| Each product among `atoms` made linear: one factor, one that is not a
+product itself, held to its value in `model` brought within -64 to 64 (1 for
+0), and the product that value times the other factor. A model of these is one whose
+products are their factors' products.
+-}
+linearProducts : Lin.Model -> Array String -> Array Formula
+linearProducts model atoms =
+    let
+        -- 0 makes the product 0, and a range whose end it is empty: 1
+        within v =
+            if BigInt.compare v BigInt.zero == EQ then
+                BigInt.one
+
+            else if BigInt.compare v (BigInt.fromInt 64) == GT then
+                BigInt.fromInt 64
+
+            else if BigInt.compare v (BigInt.fromInt -64) == LT then
+                BigInt.fromInt -64
+
+            else
+                v
+
+        made a held other =
+            let
+                v =
+                    within (Dict.get held model |> Maybe.withDefault BigInt.zero)
+            in
+            [ F.eq (Lin.variable held) (Lin.constant v), F.eq (Lin.variable a) (Lin.scale v (Lin.variable other)) ]
+    in
+    Array.mapAndFlatten
+        (\a ->
+            when productFactors a is
+                Just f ->
+                    if Basics.not (isProduct f.right) then
+                        made a f.right f.left
+
+                    else if Basics.not (isProduct f.left) then
+                        made a f.left f.right
+
+                    else
+                        []
+
+                Nothing ->
+                    []
+        )
+        atoms
+
+
 {-| Whether a model's product atoms are their factors' products, so that it
 is a counterexample of the integers and not only of the linear problem.
 -}
@@ -1670,6 +1793,124 @@ productsHold model atoms =
                     True
         )
         atoms
+
+
+{-| A goal asked again of fewer of its hypotheses, after the search ran past
+its budget (§WR65). Each hypothesis that does not split, comparisons the
+Omega test takes in one test however many, is kept; of those that split,
+the `or`s whose splitting ran the budget out, only the nearest the goal: by
+the ring each is first reached in, those that mention one of the goal's own
+atoms, then those that mention an atom one hypothesis away, and so on up to
+`nearRings`. The nearest 1, 2, 4 and so on are asked, the nearest put where
+the search splits first, until one proves it or all of them have been
+asked. Proved when one does; otherwise undecided, since a goal refuted by
+some of its facts may hold under the rest.
+
+`Vt.Parse.printUnicode`'s fallback at line 379 is 155 hypotheses, 21 of
+them `or`s, past the budget together; Z3 proves it from the nearest 7, and
+every hypothesis over the atoms two rings out takes in all 21.
+-}
+nearer : Array Formula -> Formula -> { verdict : F.Verdict, tests : Int }
+nearer hypotheses goal =
+    let
+        withAtoms =
+            Array.indexedMap (\i h -> { index = i, formula = h, atoms = F.atoms h, splits = F.splits h }) hypotheses
+
+        splitting =
+            Array.keepIf .splits withAtoms
+
+        plain =
+            Array.keepIf (\h -> Basics.not h.splits) withAtoms |> Array.map .formula
+
+        touches reached h =
+            Array.any (\a -> Dict.member a reached) h.atoms
+
+        widen reached =
+            Array.foldl
+                (\h acc ->
+                    if touches reached h then
+                        Array.foldl (\a inner -> Dict.set a {} inner) acc h.atoms
+
+                    else
+                        acc
+                )
+                reached
+                withAtoms
+
+        start =
+            Array.foldl (\a acc -> Dict.set a {} acc) Dict.empty (F.atoms goal)
+
+        -- the ring each hypothesis that splits is first reached in, so that
+        -- those nearest the goal are put last, where the search splits
+        -- first: one far from it is split only in a branch the near ones
+        -- did not close
+        firsts =
+            let
+                go n reached acc =
+                    let
+                        marked =
+                            Array.foldl
+                                (\h inner ->
+                                    if touches reached h && Basics.not (Dict.member h.index inner) then
+                                        Dict.set h.index n inner
+
+                                    else
+                                        inner
+                                )
+                                acc
+                                splitting
+
+                        wider =
+                            widen reached
+                    in
+                    if n >= nearRings || Dict.count wider == Dict.count reached then
+                        marked
+
+                    else
+                        go (n + 1) wider marked
+            in
+            go 0 start Dict.empty
+
+        -- the hypotheses that split, nearest the goal first, those no ring
+        -- reaches last
+        nearestFirst =
+            splitting
+                |> Array.sortWith
+                    (\x y ->
+                        when compare (Dict.get x.index firsts |> Maybe.withDefault nearRings) (Dict.get y.index firsts |> Maybe.withDefault nearRings) is
+                            EQ ->
+                                compare x.index y.index
+
+                            other ->
+                                other
+                    )
+                |> Array.map .formula
+
+        -- the nearest 1, 2, 4 and so on, each put last, where the search
+        -- splits first, the nearest of all last
+        ask size tests =
+            let
+                asked =
+                    F.validCounted (plain ++ Array.reverse (Array.takeFirst size nearestFirst)) goal
+            in
+            when asked.verdict is
+                F.Proved ->
+                    { verdict = F.Proved, tests = tests + asked.tests }
+
+                _ ->
+                    if size >= Array.length nearestFirst then
+                        { verdict = F.Undecided, tests = tests + asked.tests }
+
+                    else
+                        ask (size * 2) (tests + asked.tests)
+    in
+    ask 1 0
+
+
+{-| How many rings `nearer` asks before it gives up. -}
+nearRings : Int
+nearRings =
+    4
 
 
 {-| Each of `keys`' obligations not yet raised, in the order the sums were

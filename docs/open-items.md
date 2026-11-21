@@ -11338,7 +11338,7 @@ the way to build the first Geng-written compiler from source.
       built**: Gilbert wants it settled against the real program that
       needs it (§FR4's questions).
 
-- [ ] **A goal decided alone is undecided in a larger problem** (found
+- [x] **A goal decided alone is undecided in a larger problem** (found
       2026-11-21, bringing puritty's work from nene onto this checker):
       `Vt.Jpeg.transformed`'s `64 * blockIndex`, with `blockIndex` clamped
       to 6,250,000, is "could not decide" under `geng checks`, while the same
@@ -11348,7 +11348,12 @@ the way to build the first Geng-written compiler from source.
       `Vt.Parse.printUnicode`'s fallback at line 379 is undecided the same
       way, where nene's checker (before §WR2) decided it. Since §WR7 a cone
       follows a call's arguments; puritty's bounds (its 2026-11-21 commits)
-      stand in for what this item should give back.
+      stand in for what this item should give back. **Done 2026-11-21
+      (`m4-refine-wrap.md` §WR65):** a question past the search's budget is
+      asked again of the facts nearest its goal; a counterexample through
+      products is made exact by holding a factor of each; a product of
+      products is bounded from the inner one's. Puritty's checks list has
+      nothing open.
 - [ ] **A sum beside a goal owes its range though the proof does not use
       it** (2026-11-21): since §WR7 a goal's problem reaches the sums and
       products in a call's arguments beside the value it is about, and each

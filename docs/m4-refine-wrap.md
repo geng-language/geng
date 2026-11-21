@@ -86,7 +86,7 @@ assumes a call's result saying so, and a `pow`'s wrong model asked again
 (§WR60); and a signature's record's fields' elements, by a field step in
 a name's path (§WR61, Dgmk40), and a variant's record's (§WR62); and a
 floored quotient by a value known on each side of its divisor's sign, so a
-`BigInt` shifted right past its bits is 0 (§WR63); and the last reference cases, each as expected (§WR64).**
+`BigInt` shifted right past its bits is 0 (§WR63); and the last reference cases, each as expected (§WR64); and a goal undecided in a larger problem asked again of the facts nearest it, a product's counterexample made exact, and a product of products bounded (§WR65).**
 
 The refinement checker (`m4-refine.md`, `m4-refine-t1.md`) reads linear
 `Int` arithmetic, `//` by a positive literal, `core`'s measures and tag
@@ -4799,6 +4799,60 @@ three now are, each as expected, with no change to the checker:**
 
 **Left:** `nextCopyWrong`'s refutation shows the record's `Bool` field as
 `m.pending = 1`, where it should say `True`.
+
+## WR65 · A goal undecided in a larger problem (2026-11-21)
+
+Bringing puritty's work from nene onto this checker left 19 open checks in
+its checks list (`open-items.md`, "A goal decided alone is undecided in a
+larger problem"): 18 in `Vt.Jpeg`, one in `Vt.Parse.printUnicode`. Three
+gaps in the checker were behind them, each found from the questions it put
+to its solver (`geng checks` now writes them where `GENG_REFINE_QUERIES`
+says, as `build` does, and the questions a `Maybe.withDefault`'s fallback
+asks are no longer dropped from them):
+
+1. **The search ran past its budget on facts the proof does not need.**
+   `64 * blockIndex`, `blockIndex` a `clamp 0 6250000` of an element of
+   `Array.range 0 (bpl * f.mcusY * c.v - 1)`: the `clamp` settles it, but
+   the cone takes in the range's end and its products' case splits, and
+   the 1,024 Omega tests ran out. A question past the budget is now asked
+   again (`nearer`): every fact that does not split, which the Omega test
+   takes in one test, and of the `or`s only the nearest the goal, by the
+   ring each is first reached in, the nearest 1, 2, 4 and so on, the
+   nearest put where the search splits first. Fewer facts that prove a
+   goal prove it under all of them; one refuted by fewer stays undecided.
+   `printUnicode`'s fallback at line 379, 155 facts and 21 `or`s, is
+   proved so; Z3 proves it from the nearest 7, and taking the facts whole
+   by rings took in all 21 two rings out.
+2. **A counterexample through products was never one of the integers.**
+   The solver treats a product as a value of its own; its model had
+   `f.mcusX * c.h = 1` with both factors 0. The retry that held each
+   factor and product to the model's values contradicted itself where a
+   factor is a product's value (`bpl = f.mcusX * c.h` in `bpl *
+   f.mcusY`). It is now also asked with one factor of each product held to
+   a small value (its model's, within -64 to 64, 1 for 0), so each product
+   is linear and exact: the JPEG fallback that can run says so, with
+   `coefs` empty and every factor 1, and `bigint-division`'s `x * y >= 0`
+   for `x`, `y` in -100 to 100 is refuted at `x = -1, y = 1` where it was
+   undecided.
+3. **A product of products had no bound.** `(by * mcusX) * h` with each
+   factor bounded: only the goal's own products were bounded, and the
+   inner product, or a name defined as one, had none. The problem's other
+   products are now bounded first, a pass at a time.
+
+`corpus/refine/checks/products-in-context` holds the first two.
+
+**puritty** states the bounds its JPEG decoder already keeps, which the
+first two gaps had hidden behind "could not decide": a component's
+sampling factors 1 to 4 and a frame's sizes as `frameOf` tests them (a
+`Component` and a `Frame` invariant), a block's place through `blockBase`'s
+clamps, a scan's segment count and a band's base clamped, and a run length
+masked to the 4 bits a symbol byte gives it. Its checks list then has
+nothing open, and `TmuxMode.listKey`'s entry is gone from its baseline
+(the fallback is proved never to run).
+
+**Left:** the second item registered with it, a sum the cone reaches owing
+its range though the proof does not use it, stays as the rule is, by
+Gilbert's choice (2026-11-21).
 
 ## Dgmk25 · Lengths first, then refinements on `Array`'s and `Array.Builder`'s elements by a table of `core`'s functions
 
