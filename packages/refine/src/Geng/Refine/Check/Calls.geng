@@ -27,7 +27,7 @@ import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom exposing (largestWithin)
 import Geng.Refine.Check.Elements exposing (slotThrough)
-import Geng.Refine.Check.Terms exposing (callArgShown, define, elementsFromNamed, freshIntKey, headOf, isCore, isJust, knowHere, mapLin, measureKey, multiply, nameCall, numMethod, operand, powAtom, predicate, pureCallAtom, qualKey, remainder, spanText, stripTypes, unfoldMeasures)
+import Geng.Refine.Check.Terms exposing (callArgShown, callShown, define, elementsFromNamed, freshIntKey, headOf, isCore, isJust, knowHere, mapLin, measureKey, multiply, nameCall, numMethod, operand, powAtom, predicate, pureCallAtom, qualKey, remainder, spanText, stripTypes, unfoldMeasures)
 import Geng.Refine.Check.Types exposing (Callable, Context, CtorContract, Env, Inline, Integral(..), Loop, MeasureDef, Operation(..), State, Value(..), Walked)
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Lin as Lin exposing (Lin)
@@ -399,7 +399,7 @@ bigIntByValue e width name ints state =
                     powAtom width (Lin.fromInt 2) k
 
                 fresh =
-                    freshIntKey e.type_ ("the " ++ name ++ " at " ++ spanText e.span) (nameCall p state)
+                    freshIntKey e.type_ (callShown state ("BigInt." ++ name) (Array.map VInt ints)) (nameCall p state)
 
                 v =
                     Lin.variable fresh.key

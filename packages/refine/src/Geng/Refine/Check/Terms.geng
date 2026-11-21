@@ -6,6 +6,7 @@ module Geng.Refine.Check.Terms exposing
     , atomSet
     , binderKey
     , callArgShown
+    , callShown
     , constantTag
     , containerKey
     , customPart
@@ -1216,8 +1217,9 @@ applyOperation env e op args values state =
 
         { op = OChoose name, values = ints } ->
             let
+                -- named by the call as written, `max 1 (p.maxHealth - 100)`
                 made =
-                    freshIntKey e.type_ ("the " ++ name ++ " at " ++ spanText e.span) state
+                    freshIntKey e.type_ (callShown state name ints) state
 
                 r =
                     Lin.variable made.key
@@ -1362,7 +1364,7 @@ arithmetic env e kind written exact state =
             { value = VInt l, state = state }
 
         { exact = Nothing, unbounded = True } ->
-            freshFor (kind ++ " at " ++ spanText e.span) e.type_ state
+            freshFor written e.type_ state
 
         { exact = Just l } ->
             if Lin.isConstant l && inRange l.const then
@@ -1373,6 +1375,33 @@ arithmetic env e kind written exact state =
 
         { exact = Nothing } ->
             newSum env e kind written exact state
+
+
+{-| A call of `name` as the program writes it, each argument an operand, a
+negative constant in parentheses too: `max 1 (p.maxHealth - 100)`. What
+names a choice's or a shift's value in a report, where its place in the
+source did before.
+-}
+callShown : State -> String -> Array Value -> String
+callShown state name values =
+    let
+        argument v =
+            when v is
+                VInt l ->
+                    let
+                        shown =
+                            operand state l
+                    in
+                    if String.startsWith "-" shown then
+                        "(" ++ shown ++ ")"
+
+                    else
+                        shown
+
+                _ ->
+                    "_"
+    in
+    String.join " " ([ name ] ++ Array.map argument values)
 
 
 {-| An operand as written: one atom or a constant as itself, a sum's atom in

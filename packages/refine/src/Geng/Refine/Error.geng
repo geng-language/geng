@@ -179,7 +179,7 @@ opening goal undecided =
     let
         stated intro =
             [ Prose intro
-            , Code [ "    " ++ goal.requirement ]
+            , Code (codeLines goal.requirement)
             , Prose
                 (if undecided then
                     "and I could not decide whether it holds here:"
@@ -229,7 +229,7 @@ reading goal =
 
     else
         [ Prose ("Here, with " ++ boundTo goal.about ++ ", that is:")
-        , Code [ "    " ++ goal.here ]
+        , Code (codeLines goal.here)
         ]
 
 
@@ -242,6 +242,9 @@ boundTo about =
 
         CallbackResult _ ->
             "this value for its result"
+
+        TypeInvariant _ ->
+            "the new record's fields"
 
         _ ->
             "this call's values for its names"
@@ -286,6 +289,19 @@ known goal =
         [ Prose "What I know here:"
         , Code (Array.mapAndFlatten lines goal.facts)
         ]
+
+
+{-| A requirement as code: on one line when it fits, otherwise broken before
+its top-level `&&` and `||` as a long fact is, so no word is split where the
+report is wrapped to its width.
+-}
+codeLines : String -> Array String
+codeLines text =
+    if 4 + String.count text <= width then
+        [ "    " ++ text ]
+
+    else
+        broken text
 
 
 {-| The width the compiler's reports are laid out to. -}
