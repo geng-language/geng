@@ -50,15 +50,18 @@ rows cp =
     [ row "a terminal, and the controlling one" (onTerminal cp "test -t 0 && test -t 1 && test -t 2 && tty >/dev/null && echo yes")
     , row "the size it was started with" (onTerminal cp "stty size")
     , row "utf8 True" (onTerminal cp "stty -a | grep -o -- '-*iutf8'")
-    , row "utf8 False" (shOn cp { columns = 80, rows = 24, utf8 = False } "stty -a | grep -o -- '-*iutf8'" |> Task.andThen (readToEnd ""))
+    , row "utf8 False" (shOn cp { columns = 80, rows = 24, widthInPixels = 0, heightInPixels = 0, utf8 = False } "stty -a | grep -o -- '-*iutf8'" |> Task.andThen (readToEnd ""))
     , row "a resize the program is told of" (resized cp)
     , row "300,000 bytes before the end" (manyBytes cp)
     , row "the terminal's echo" (echoed cp)
     , row "closing the handle hangs up" (hungUp cp)
     , row "a second child does not hold the terminal" (notInherited cp)
-    , row "0 columns" (shOn cp { columns = 0, rows = 24, utf8 = True } "true" |> Task.map (\_ -> "started"))
-    , row "32,768 rows" (shOn cp { columns = 80, rows = 32768, utf8 = True } "true" |> Task.map (\_ -> "started"))
-    , row "32,767 columns" (shOn cp { columns = 32767, rows = 24, utf8 = True } "stty size" |> Task.andThen (readToEnd ""))
+    , row "0 columns" (shOn cp { columns = 0, rows = 24, widthInPixels = 0, heightInPixels = 0, utf8 = True } "true" |> Task.map (\_ -> "started"))
+    , row "32,768 rows" (shOn cp { columns = 80, rows = 32768, widthInPixels = 0, heightInPixels = 0, utf8 = True } "true" |> Task.map (\_ -> "started"))
+    , row "32,767 columns" (shOn cp { columns = 32767, rows = 24, widthInPixels = 0, heightInPixels = 0, utf8 = True } "stty size" |> Task.andThen (readToEnd ""))
+    , row "the pixels it was started with" (shOn cp { columns = 80, rows = 24, widthInPixels = 800, heightInPixels = 480, utf8 = True } pixels |> Task.andThen (readToEnd ""))
+    , row "the pixels a resize gives" (resizedPixels cp)
+    , row "65,536 pixels wide" (shOn cp { columns = 80, rows = 24, widthInPixels = 65536, heightInPixels = 0, utf8 = True } "true" |> Task.map (\_ -> "started"))
     , row "a resize to 0 rows" (badResize cp)
     , row "a program that is not there" (Process.spawn cp "geng-no-such-program" [] (Process.defaultSpawnOptions (Terminal size)) |> Task.map (\_ -> "started"))
     , row "pipes and terminal apart" (apart cp)
@@ -93,7 +96,7 @@ describeError e =
 
 size : Process.TerminalOptions
 size =
-    { columns = 160, rows = 50, utf8 = True }
+    { columns = 160, rows = 50, widthInPixels = 0, heightInPixels = 0, utf8 = True }
 
 
 {-| `sh -c script` on a terminal, and its child and terminal. -}
@@ -176,6 +179,28 @@ shown s =
     s |> String.replace "\u{000D}" "\\r" |> String.replace "\n" "\\n"
 
 
+{-| The terminal's size in pixels as a program on it reads it
+(`TIOCGWINSZ`'s `ws_xpixel` and `ws_ypixel`), which no shell command
+prints (`m3-os.md` OS38). -}
+pixels : String
+pixels =
+    "python3 -c 'import fcntl, termios, struct; print(*struct.unpack(\"4H\", fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8)))[2:])'"
+
+
+resizedPixels : Process.Permission -> Task Error String
+resizedPixels cp =
+    shOn cp size ("trap '" ++ String.replace "'" "'\\''" pixels ++ "; exit 0' WINCH; echo ready; while :; do sleep 0.05; done")
+        |> Task.andThen
+            (\started ->
+                readUntil "ready\u{000D}\n" (Process.terminalHandle started.terminal) ""
+                    |> Task.andThen
+                        (\first ->
+                            Process.resize started.terminal { columns = 99, rows = 33, widthInPixels = 990, heightInPixels = 660 }
+                                |> Task.andThen (\_ -> readToEnd first started)
+                        )
+            )
+
+
 resized : Process.Permission -> Task Error String
 resized cp =
     shOn cp size "trap 'stty size; exit 0' WINCH; echo ready; while :; do sleep 0.05; done"
@@ -184,7 +209,7 @@ resized cp =
                 readUntil "ready\u{000D}\n" (Process.terminalHandle started.terminal) ""
                     |> Task.andThen
                         (\first ->
-                            Process.resize started.terminal { columns = 99, rows = 33 }
+                            Process.resize started.terminal { columns = 99, rows = 33, widthInPixels = 0, heightInPixels = 0 }
                                 |> Task.andThen (\_ -> readToEnd first started)
                         )
             )
@@ -334,7 +359,7 @@ badResize cp =
     shOn cp size "read line"
         |> Task.andThen
             (\started ->
-                Process.resize started.terminal { columns = 80, rows = 0 }
+                Process.resize started.terminal { columns = 80, rows = 0, widthInPixels = 0, heightInPixels = 0 }
                     |> Task.map (\_ -> "resized")
                     |> Task.onError (\e -> Task.succeed ("failed: " ++ describeError e))
                     |> Task.andThen

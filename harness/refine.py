@@ -325,6 +325,10 @@ def checks(case: Path) -> tuple[str | None, str]:
     if not page.exists() or "/*DATA*/null" in page.read_text():
         problems.append("the page was not written with its data")
     if problems:
+        if proc.returncode != 0 and not (app / "out.json").exists():
+            # a program that does not compile has no report to write
+            # (PR18): its errors and the status are the case's output
+            return f"exit non-zero\n{text}", ""
         return None, "; ".join(problems) + "\n" + text
     return f"exit {'0' if proc.returncode == 0 else 'non-zero'}\n{text}", ""
 

@@ -2341,3 +2341,37 @@ refusals on `geng-c` and `geng-c-gc`. A connection it makes is held by
 puritty's `packages/ssh/tests/sshd.py`, whose four agent cases connect to
 an `ssh-agent` of their own, list its keys, and have it sign a login
 OpenSSH 9.6 takes.
+
+
+## VA68 · A socket that keeps little unsent (Dnene62) (2026-11-19)
+
+puritty's ssh client runs channels beside a session on the same
+connection, an upload beside the shell (its `sftp.md` FT12). Its loop
+sends the upload a packet at a time, racing `Os.Net.writable` (D1049), but
+measured to gmktec7 a key's echo still took 32.5 ms (median) during a
+256 MiB upload against 3.9 ms idle: the keys waited behind about 1.5 MB in
+the socket's send buffer, which `writable` reports room in long before it
+is sent.
+
+### Dnene62 · `Os.Net.limitUnsent : Int -> Socket -> Task Error {}`
+
+At most about that many bytes written and not yet sent in the system's
+buffer: `writable` waits until less is left, and `write` between its
+pieces. On Linux it is `TCP_NOTSENT_LOWAT`. On Windows it does nothing
+yet, and the register says so (M7). It is a call of its own, not a
+default for every socket, since it changes when `writable` answers for
+everything a socket carries, and only a loop that sends urgent bytes
+beside a bulk transfer gains from it.
+
+**Measured** (puritty's `ssh-tests session --echo` to gmktec7, 80 echoes
+50 ms apart during a 256 MiB upload on a side channel, the limit at
+64 KiB and 32 KiB sent each time the socket has room): the echo 5.4 ms
+median over three runs (p90 7.2 to 7.8 ms), the upload 34.5 MB/s, against
+32.5 ms and 49 MB/s without the limit. The same code reaches 385 MB/s to
+a local sshd, so the loop is not what costs the 30% on that link; the
+small buffer is. puritty takes the latency (its FT12 has the table).
+
+**How it is held.** puritty's `packages/ssh` tests build against it and
+run on Linux; the Windows build compiles its stub. No corpus case holds
+it: the effect is a timing, which a case cannot pin.
+

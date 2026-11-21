@@ -8986,6 +8986,21 @@ every milestone piece starts (a survey that is meant to find things):
       so that D99 recompiles its users. An alias refines its own value only,
       21 of `core`'s 132 refined places; the index shape (20) needs value
       parameters.
+- [ ] **The Haskell backend's memory on puritty's app: about 10 GB for any
+      change, 16.6 GB when `Main` changes** (measured 2026-11-19 on nene,
+      puritty's `app/build.sh`, every process the build starts sampled every
+      0.2 s; puritty's `sftp.md` FT13). The memory is `geng`'s alone, the
+      fork's Haskell backend; `node`'s driver peaks at 1.6 GB and `clang` at
+      0.6 GB after it. With nothing changed the build hits the cache and
+      `geng` peaks at 1.7 GB. A comment changed in `Clock.geng` (85 lines)
+      takes it to 10.3 GB, and in `Main.geng` (8,400 lines) to 16.6 GB,
+      each about 160 s in `geng`, both peaks some 55 to 59 s in. So most of
+      it is a pass over the whole program, which splitting `Main` cannot
+      lower; the 6 GB more when `Main` changed might or might not shrink
+      with a split, untested. A build under puritty's 12 GB cap was killed
+      for it, and puritty now builds under 24 GB. Recorded, not fixed (D761):
+      a target for the Geng-based compiler, and a size a CI machine must
+      have until then. Which pass holds it is not measured.
 - [ ] **What refined aliases leave** (`m4-refine.md` §RF35.3): an alias
       with value parameters (D868), which `core`'s 111 places reading
       another argument would need; an alias of
@@ -11499,6 +11514,18 @@ below, as D439 put it, stays the bar for a release past alpha.
       file calls that hold the thread), with D708's shapes left to
       `performance.md`. The item stays open for JavaScript's and the
       BEAM's.*
+- [ ] **`Os.Net.limitUnsent` does nothing on Windows** (Dnene62,
+      `m4-puritty.md` §VA68). Windows has no `TCP_NOTSENT_LOWAT`; what
+      might stand for it is its ideal send backlog (`SIO_IDEAL_SEND_BACKLOG_QUERY`
+      and its notification) or a send buffer set small, neither measured.
+      Until then a puritty upload on Windows can sit in front of the
+      session's keys by as much as Windows buffers: measure the echo
+      during an upload on beelink1 first (puritty's `sftp.md` FT12).
+- [x] **`Os.File` cannot set a file's times** (puritty's `sftp.md` FT17).
+      *Done, Dnene63 (`m3-os.md` §OS39):* `Os.File.setTimes` sets the
+      modified and accessed times by path, either one left as it is, by
+      `utimensat` on Linux and `SetFileTime` on Windows. puritty's
+      downloads keep the host's time.
 - [ ] **Container splitters at an affine element type** (D937,
       `m4-own.md` §OW15, `m4-own-questions.md` Q5). `Array.remove`,
       `removeMany`, `insertMany`, `setMany`, `splice`, `popLast` and

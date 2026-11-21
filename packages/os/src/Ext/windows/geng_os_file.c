@@ -256,6 +256,33 @@ geng_cancel geng_os_file_metadata(void *path, int32_t follow, geng_wait *wait) {
     return geng_os_succeed(wait, m);
 }
 
+/* A time in milliseconds since the Unix epoch as a FILETIME, 0 when there is
+ * none: before 1601, or past what 63 bits of ticks hold. */
+static int filetime_of(int64_t ms, FILETIME *t) {
+    if (ms < -11644473600000LL || ms > (INT64_MAX - 116444736000000000LL) / 10000) return 0;
+    uint64_t ticks = (uint64_t) (ms * 10000 + 116444736000000000LL);
+    t->dwLowDateTime = (DWORD) ticks;
+    t->dwHighDateTime = (DWORD) (ticks >> 32);
+    return 1;
+}
+
+/* `which` is 1 to set the time of the last change, 2 the last read, 3 both;
+ * the one not set is left as it is, which SetFileTime's NULL says (m3-os.md
+ * §OS39). Following links, and a directory too. */
+geng_cancel geng_os_file_setTimes(void *path, int64_t modified, int64_t accessed, int32_t which, geng_wait *wait) {
+    GENG_OS_WPATH(p, path, wait);
+    FILETIME m, a;
+    if (((which & 1) && !filetime_of(modified, &m)) || ((which & 2) && !filetime_of(accessed, &a)))
+        return geng_os_fail(wait, ERROR_INVALID_PARAMETER);
+    HANDLE h = CreateFileW(p, FILE_WRITE_ATTRIBUTES, share_all, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (h == INVALID_HANDLE_VALUE) return fail_at(wait, p, 0);
+    BOOL ok = SetFileTime(h, NULL, (which & 2) ? &a : NULL, (which & 1) ? &m : NULL);
+    DWORD e = GetLastError();
+    CloseHandle(h);
+    if (!ok) return geng_os_fail(wait, geng_os_file_code(p, e));
+    return geng_os_succeed(wait, geng_slot_U(0));
+}
+
 /* 1 when something is there, following links; 0 when nothing is, which is
  * also when a directory on the way is a file. */
 geng_cancel geng_os_file_exists(void *path, geng_wait *wait) {

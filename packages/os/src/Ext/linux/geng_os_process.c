@@ -43,6 +43,13 @@
  *
  * A pipe's own end is non-blocking and, like every descriptor `os` opens,
  * closed on exec, so a second child does not hold the first one's pipes open.
+ * A child gets descriptors 0, 1 and 2 and no others, whoever opened them: a
+ * library's opened without close-on-exec (FreeType's font files, by
+ * `fopen`) was every child's too, and so its children's (puritty's shell
+ * held its font files, m3-os.md §OS37). With glibc 2.34 the spawn closes
+ * the rest itself (`addclosefrom_np`); before it the parent marks every
+ * descriptor from 3 close-on-exec just before the spawn, which a thread of
+ * the program's opening one in that moment could still leak.
  * The child's signal mask is emptied and `SIGPIPE` set back to its default.
  *
  * A child on a terminal (`m3-os.md` §OS25, D1024) starts in a session of its
@@ -80,6 +87,36 @@
 
 #if (!defined(__GLIBC__) || __GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 29)) && !defined(GENG_OS_NO_ADDFCHDIR)
 #define HAVE_ADDFCHDIR 1
+#endif
+
+#if defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 34)) && !defined(GENG_OS_NO_ADDCLOSEFROM)
+#define HAVE_ADDCLOSEFROM 1
+#else
+#include <dirent.h>
+/* Every descriptor from 3 marked close-on-exec, for a glibc whose spawn
+ * cannot close them: those `/proc/self/fd` lists, or, without it, every
+ * number up to the limit. */
+static void closed_on_exec_from(int first) {
+    DIR *d = opendir("/proc/self/fd");
+    if (d != NULL) {
+        int own = dirfd(d);
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            int fd = atoi(e->d_name);
+            if (fd >= first && fd != own) {
+                int flags = fcntl(fd, F_GETFD);
+                if (flags >= 0 && !(flags & FD_CLOEXEC)) fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
+            }
+        }
+        closedir(d);
+        return;
+    }
+    long most = sysconf(_SC_OPEN_MAX);
+    for (int fd = first; fd < (most > 0 && most < 65536 ? most : 65536); fd++) {
+        int flags = fcntl(fd, F_GETFD);
+        if (flags >= 0 && !(flags & FD_CLOEXEC)) fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
+    }
+}
 #endif
 
 /* The system call numbers a C library older than the calls may not name
@@ -259,13 +296,18 @@ static void close_all(int *fds, int count) {
         if (fds[k] >= 0) close(fds[k]);
 }
 
-/* A new pty's master, `columns` by `rows`, `IUTF8` set or cleared, and its
- * slave's name in `slave`; -1 with `errno` set when it cannot be made. */
-static int open_master(int32_t columns, int32_t rows, int32_t utf8, char *slave, size_t size) {
+/* A new pty's master, `columns` by `rows` (`width` by `height` pixels, 0
+ * unknown), `IUTF8` set or cleared, and its slave's name in `slave`; -1 with
+ * `errno` set when it cannot be made. */
+static int open_master(int32_t columns, int32_t rows, int32_t width, int32_t height, int32_t utf8, char *slave,
+                       size_t size) {
     int master = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
     if (master < 0) return -1;
     struct termios modes;
-    struct winsize window = {.ws_row = (unsigned short) rows, .ws_col = (unsigned short) columns};
+    struct winsize window = {.ws_row = (unsigned short) rows,
+                             .ws_col = (unsigned short) columns,
+                             .ws_xpixel = (unsigned short) width,
+                             .ws_ypixel = (unsigned short) height};
     int code = 0;
     if (grantpt(master) < 0 || unlockpt(master) < 0 || tcgetattr(master, &modes) < 0) code = errno;
     if (code == 0) code = ptsname_r(master, slave, size);
@@ -286,11 +328,12 @@ static int open_master(int32_t columns, int32_t rows, int32_t utf8, char *slave,
  * `EXTERNAL` and `CAPTURED` the handles of its standard input (none for
  * `CAPTURED`), output and error, and for `TERMINAL` the master's. `cwd` is
  * the working directory's bytes when `has_cwd` is 1. `mode`, `names` and
- * `values` are `environment`'s. `columns`, `rows` and `utf8` are a terminal's,
- * its size already held to 1 to 32,767 by `Os.Process`. */
+ * `values` are `environment`'s. `columns`, `rows`, `width`, `height` and
+ * `utf8` are a terminal's, its size already held to 1 to 32,767 and its
+ * pixels to 0 to 65,535 by `Os.Process`. */
 geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, void *cwd, int32_t mode, void *names,
-                                  void *values, int32_t connection, int32_t columns, int32_t rows, int32_t utf8,
-                                  geng_wait *wait) {
+                                  void *values, int32_t connection, int32_t columns, int32_t rows, int32_t width,
+                                  int32_t height, int32_t utf8, geng_wait *wait) {
     GENG_OS_CPATH(name, program, wait);
     int32_t argc = geng_array_length(args);
     geng_bytes **arg = geng_array_items(args);
@@ -332,7 +375,7 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
         err[0] = p[1], err[1] = p[0];
     }
     if (connection == TERMINAL) {
-        *master = open_master(columns, rows, utf8, slave, sizeof slave);
+        *master = open_master(columns, rows, width, height, utf8, slave, sizeof slave);
         if (*master < 0) goto failed;
     }
 
@@ -369,6 +412,12 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
         posix_spawn_file_actions_adddup2(&actions, 0, 1);
         posix_spawn_file_actions_adddup2(&actions, 0, 2);
     }
+    /* 0, 1 and 2, and no other */
+#ifdef HAVE_ADDCLOSEFROM
+    posix_spawn_file_actions_addclosefrom_np(&actions, 3);
+#else
+    closed_on_exec_from(3);
+#endif
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
     sigset_t none, pipe_only;
@@ -459,10 +508,14 @@ failed:
 
 /* The terminal whose master `handle` is made `columns` by `rows`, which tells
  * the program on it (`SIGWINCH`). A closed handle fails with `EBADF`. */
-geng_cancel geng_os_process_resize(void *handle, int32_t columns, int32_t rows, geng_wait *wait) {
+geng_cancel geng_os_process_resize(void *handle, int32_t columns, int32_t rows, int32_t width, int32_t height,
+                                   geng_wait *wait) {
     geng_os_handle *h = handle;
     if (h->fd < 0) return geng_os_fail(wait, EBADF);
-    struct winsize window = {.ws_row = (unsigned short) rows, .ws_col = (unsigned short) columns};
+    struct winsize window = {.ws_row = (unsigned short) rows,
+                             .ws_col = (unsigned short) columns,
+                             .ws_xpixel = (unsigned short) width,
+                             .ws_ypixel = (unsigned short) height};
     if (ioctl(h->fd, TIOCSWINSZ, &window) < 0) return geng_os_fail(wait, errno);
     return geng_os_succeed(wait, geng_slot_U(0));
 }

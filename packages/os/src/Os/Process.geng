@@ -438,7 +438,7 @@ spawnAsBytes _ program arguments options =
         checked =
             when connection.terminal is
                 Just given ->
-                    sizeChecked "spawn" (Just (Path.fromBytes program)) { columns = given.columns, rows = given.rows }
+                    sizeChecked "spawn" (Just (Path.fromBytes program)) { columns = given.columns, rows = given.rows, widthInPixels = given.widthInPixels, heightInPixels = given.heightInPixels }
 
                 Nothing ->
                     Task.succeed {}
@@ -501,15 +501,25 @@ On Windows the terminal is a pseudo console (geng-lang `m4-windows.md`
 type alias TerminalOptions =
     { columns : Int
     , rows : Int
+    , widthInPixels : Int
+    , heightInPixels : Int
     , utf8 : Bool
     }
 
 
-{-| A terminal's size, for [`resize`](#resize): 1 to 32,767 each.
+{-| A terminal's size, for [`resize`](#resize): its columns and rows, 1 to
+32,767 each, and its size in pixels, 0 to 65,535 each, 0 when not known.
+
+The pixels are what a program on the terminal reads with its size
+(`TIOCGWINSZ`'s `ws_xpixel` and `ws_ypixel`), as programs that draw
+images size them by. On Windows a pseudo console has no size in pixels,
+and they are not passed on.
 -}
 type alias TerminalSize =
     { columns : Int
     , rows : Int
+    , widthInPixels : Int
+    , heightInPixels : Int
     }
 
 
@@ -554,7 +564,7 @@ program that has ended is not, and the resize does nothing.
 resize : Terminal -> TerminalSize -> Task Error {}
 resize (TerminalOf (Handle.Handle handle)) size =
     sizeChecked "resize" Nothing size
-        |> Task.andThen (\_ -> resizeExtern handle.handle size.columns size.rows |> Row.attempt "resize" Nothing)
+        |> Task.andThen (\_ -> resizeExtern handle.handle size.columns size.rows size.widthInPixels size.heightInPixels |> Row.attempt "resize" Nothing)
 
 
 {-| What runs in the terminal's foreground: `Nothing` while the program
@@ -602,7 +612,8 @@ directory (TerminalOf (Handle.Handle handle)) =
 
 {-| A terminal's size held to what every platform can say, 1 to 32,767 each:
 Linux's `unsigned short` holds 65,535, but a Windows console's size is a
-signed `SHORT` (geng-lang `m4-windows.md` §WN25, Dnene6).
+signed `SHORT` (geng-lang `m4-windows.md` §WN25, Dnene6). Its pixels are
+Linux's alone, an `unsigned short` each (`m3-os.md` OS38, Dnene61).
 -}
 sizeChecked : String -> Maybe Path -> TerminalSize -> Task Error {}
 sizeChecked operation path given =
@@ -623,6 +634,14 @@ sizeChecked operation path given =
 
     else if outside given.rows then
         failed "rows" given.rows
+
+    else if given.widthInPixels < 0 || given.widthInPixels > 65535 || given.heightInPixels < 0 || given.heightInPixels > 65535 then
+        Task.fail
+            { kind = Os.Error.Other
+            , operation = operation
+            , path = path
+            , detail = "a terminal of " ++ String.fromInt given.widthInPixels ++ " by " ++ String.fromInt given.heightInPixels ++ " pixels: each is 0 to 65,535"
+            }
 
     else
         Task.succeed {}
@@ -702,6 +721,8 @@ start operation program arguments workingDirectory environmentVariables connecti
                 connection
                 size.columns
                 size.rows
+                size.width
+                size.height
                 size.utf8
                 |> Task.andThen (toChild (onTerm /= Nothing))
 
@@ -710,6 +731,8 @@ start operation program arguments workingDirectory environmentVariables connecti
                 Just given ->
                     { columns = given.columns
                     , rows = given.rows
+                    , width = given.widthInPixels
+                    , height = given.heightInPixels
                     , utf8 =
                         if given.utf8 then
                             1
@@ -719,7 +742,7 @@ start operation program arguments workingDirectory environmentVariables connecti
                     }
 
                 Nothing ->
-                    { columns = 0, rows = 0, utf8 = 0 }
+                    { columns = 0, rows = 0, width = 0, height = 0, utf8 = 0 }
     in
     when workingDirectory is
         Just runIn ->
@@ -802,7 +825,7 @@ runningExtern : Int -> Task x Int
 
 
 @extern(c, "geng_os_process_spawn")
-spawnExtern : Bytes -> Array Bytes -> Int -> Bytes -> Int -> Array Bytes -> Array Bytes -> Int -> Int -> Int -> Int -> Task Int (Array Extern.Handle)
+spawnExtern : Bytes -> Array Bytes -> Int -> Bytes -> Int -> Array Bytes -> Array Bytes -> Int -> Int -> Int -> Int -> Int -> Int -> Task Int (Array Extern.Handle)
 
 
 @extern(c, "geng_os_process_wait")
@@ -822,4 +845,4 @@ directoryExtern : Extern.Handle -> Task Int (Array Bytes)
 
 
 @extern(c, "geng_os_process_resize")
-resizeExtern : Extern.Handle -> Int -> Int -> Task Int {}
+resizeExtern : Extern.Handle -> Int -> Int -> Int -> Int -> Task Int {}

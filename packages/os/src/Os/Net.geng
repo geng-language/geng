@@ -8,6 +8,7 @@ module Os.Net exposing
     , connect
     , connectLocal
     , initialize
+    , limitUnsent
     , listen
     , listenerPort
     , read
@@ -27,7 +28,7 @@ A connect has no timeout of its own: race it against
 [`Process.sleep`](Process#sleep), and the connection that lost is given up
 and closed.
 
-@docs Permission, initialize, Socket, connect, connectLocal, read, write, writeSome, writable, close
+@docs Permission, initialize, Socket, connect, connectLocal, read, write, writeSome, writable, limitUnsent, close
 
 ## Listening
 
@@ -161,6 +162,23 @@ writable : Socket -> Task Error {}
 writable (Socket s) =
     writableExtern s.handle
         |> Row.attempt ("write " ++ s.name) Nothing
+
+
+{-| Keep at most about `bytes` written and not yet sent in the system's
+buffer (`m4-puritty.md` §VA68, Dnene62): [`writable`](#writable) waits until
+less than that is left unsent, and so does [`write`](#write) between its
+pieces. A loop that races `writable` to send a large transfer beside
+small, urgent writes, as an ssh session's keys beside a file, keeps the
+urgent ones from waiting behind the whole buffer, which on a busy link is
+tens of milliseconds.
+
+On Linux it is `TCP_NOTSENT_LOWAT`. On Windows it does nothing yet: the
+socket's writes wait as before (the register's item).
+-}
+limitUnsent : Int -> Socket -> Task Error {}
+limitUnsent bytes (Socket s) =
+    limitUnsentExtern s.handle bytes
+        |> Row.attempt ("limit " ++ s.name) Nothing
 
 
 {-| Close the connection. A read or a write after it fails.
@@ -460,6 +478,10 @@ writeSomeExtern : Extern.Handle -> Bytes -> Task Int Int
 
 @extern(c, "geng_os_file_writable")
 writableExtern : Extern.Handle -> Task Int {}
+
+
+@extern(c, "geng_os_net_limitUnsent")
+limitUnsentExtern : Extern.Handle -> Int -> Task Int {}
 
 
 @extern(c, "geng_os_file_close")

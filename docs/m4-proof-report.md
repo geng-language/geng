@@ -758,3 +758,23 @@ it and did not take it. Gilbert to decide whether to take it up now.
 16–65% more instructions, against stale words that moved what is
 promoted on three programs of twelve, this one the largest.*
 
+
+## PR18 · A program that does not compile fails `geng checks` (2026-11-18)
+
+`geng checks` exited 0 when the program did not compile. `checksCommand`
+(`src/Main.geng`) ended in `Task.map (\_ -> 0)`, dropping the build's
+status that `Terminal.Refine.checks` hands back; the errors were printed,
+but no report followed, and nothing failed. puritty's unit gate
+(`harness/units.py`, VC66) read the status alone and called its checks
+`ok` with an empty report while `app/linux` did not build: a new module
+there named `Array.keepJust`, which no test compiled.
+
+Fixed: the build's status is the command's. A program that compiles and
+is held at the refinement cut still exits 0 (puritty's whole program,
+73 entries against its list, 0 new: exit 0); one that does not exits
+non-zero. puritty's gate also requires the report's "entries against"
+line now, so neither alone can pass it. The refine gate's `checks` cases
+take a run with no report when it failed (`harness/refine.py`), and the
+new case `checks/does-not-compile` holds it: a name not defined, its
+error and `exit non-zero`. Under the old command the case has no report
+and status 0, which the harness calls "does not run".

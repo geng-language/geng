@@ -2017,3 +2017,91 @@ not to compile, so the defines reach the build. puritty's RHEL8 build,
 run in an AlmaLinux 8 container under Xvfb with and without
 `GENG_OS_NO_PIDFD_OPEN`, ends by itself when its program does
 (puritty `docs/rhel8-etx.md` RE5). The real kernel is Gilbert's VM.
+
+## OS37 · A child gets descriptors 0, 1 and 2, and no others (2026-11-15)
+
+Gilbert, on puritty: the shell it starts held puritty's font files.
+Measured on gmktec7, a zsh under puritty had descriptors 4 and 5 open on
+`Fira_Code_Light.ttf`, and every program it ran had them too. `os` opens
+every descriptor of its own close-on-exec (§OS20), but a library's need
+not be: FreeType opens a face's file with `fopen`, which is not, and keeps
+it open while the face lives.
+
+**Now** a spawn closes every descriptor from 3 in the child, whoever opened
+it: with glibc 2.34 and later by the spawn's own last file action,
+`posix_spawn_file_actions_addclosefrom_np(3)`, after the ones that set up 0,
+1 and 2; before 2.34 (RHEL8's 2.28) the parent marks every descriptor from
+3 close-on-exec just before the spawn (`closed_on_exec_from`, by
+`/proc/self/fd`, or every number up to the limit without it), which a
+thread of the program's opening one in that moment could still leak. Windows
+needs nothing: a child on a pseudo console inherits no handles, and a piped
+one only those its handle list names.
+
+Measured, puritty built three ways and a shell run under it on a virtual
+display listing `/proc/$$/fd`: without the change, 0, 1, 2, the shell's own
+10 and the four DejaVu Sans Mono faces (4 to 7); with it, by either path
+(the fallback forced), 0, 1, 2 and 10. The `os` cases pass on `geng-c` and
+`geng-c-gc` (46, the rest Windows').
+
+## OS38 · A terminal's size in pixels (Dnene61, 2026-11-17)
+
+puritty draws images (Sixel, Kitty's, iTerm2's), and a program that draws
+one sizes it by the terminal's pixels: timg reads them from `TIOCGWINSZ`
+when they are set, other programs read only that. `Os.Process` gave the
+size in cells alone, so every pty puritty started said 0 by 0 pixels.
+
+**Dnene61**: `TerminalOptions` and `TerminalSize` carry the terminal's
+size in pixels beside its cells, `widthInPixels` and `heightInPixels`, 0
+when not known, 0 to 65,535 each (Linux's `unsigned short`); a value
+outside is refused before anything starts, as a size in cells out of
+range is (§OS25). On Linux they are the pty's `ws_xpixel` and
+`ws_ypixel`, at the start and at each `resize`. On Windows a pseudo
+console has no size in pixels: they are checked and not passed on. A
+record field each, not a second function: Geng has no users to keep
+(the callers were puritty's three and five corpus cases).
+
+Measured: `os-process-terminal` gains three rows, the pixels a program
+reads at the start (800 by 480) and after a resize (990 by 660), by
+Python's `ioctl` since no shell command prints them, and 65,536 refused;
+it and the other changed cases pass on `geng-c` and `geng-c-gc`, their
+Windows forms unchanged (`os-process-terminal-windows` keeps its known
+Wine divergence). puritty's pty under the gate's font says 720 by 408
+for 80 by 24 cells of 9 by 17 (puritty `docs/images.md` IM21).
+
+## OS39 · Setting a file's times (Dnene63, 2026-11-20)
+
+*Why.* puritty's transfer engine keeps a file's modification time across
+a copy (puritty `docs/sftp.md` FT17). An upload's is set by the server
+(`fsetstat`); a download's has to be set here, and `Os.File` could read a
+file's times (`metadata`) but not set them, so a download came down with
+the time it was written.
+
+**Dnene63**: `Os.File.setTimes : Permission -> { modified : Maybe
+Time.Posix, accessed : Maybe Time.Posix } -> Path -> Task Error {}` sets
+when a file was last changed and last read, to the millisecond,
+following links. A `Nothing` leaves that time as it is, which both
+platforms can say: a copy wants its source's modification time and has
+no reason to invent a read time. By path, not by handle: the caller
+sets the time once the file is written and closed, and a later write
+through a handle would move it again.
+
+- Linux: `utimensat(AT_FDCWD, path, times, 0)`, a time not given as
+  `UTIME_OMIT`. Seconds are rounded down, so a time before 1970 keeps
+  its milliseconds.
+- Windows: the path opened with `FILE_WRITE_ATTRIBUTES` and
+  `FILE_FLAG_BACKUP_SEMANTICS` (a directory too), then `SetFileTime`,
+  a time not given as `NULL`. A `FILETIME` has nothing before 1601: such a
+  time is refused with `ERROR_INVALID_PARAMETER`, whose kind is `Other`.
+
+Neither platform lacks it. The creation time Windows keeps is not set:
+Linux has none to set, and no caller wants one.
+
+**Tested.** `accept/os-filesystem` gains three rows: both times set and
+read back to the millisecond, the read time alone set with the changed
+time kept, and a missing file's `NotFound`. They pass on `geng-c`,
+`geng-c-gc` and `geng-c-windows` (Wine), and on beelink1 (Windows 11),
+where the case's program built by `bench/windows-kit/build.py -f
+os-filesystem` prints `expected.txt` to the line; every other `os-*`
+case passes as before. puritty's `transfer.py` `download` pin now says
+the file's time is the host's.
+
